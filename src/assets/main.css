@@ -1,0 +1,86 @@
+:root {
+  color: #14283d;
+  background: #f4f7fb;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+.page-width {
+  width: min(100% - 2.5rem, 55rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  background: #14283d;
+  color: #fff;
+}
+
+.wordmark {
+  padding-block: 1.125rem;
+  font-size: 1.375rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+main {
+  padding-block: clamp(2rem, 7vw, 5rem);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(2.25rem, 7vw, 4.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+
+.intro {
+  margin-block: 0.75rem 2rem;
+  color: #475c72;
+}
+
+.exam-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-end: 1px solid #cad5e2;
+}
+
+.exam-list li {
+  padding-block: 1rem;
+  border-block-start: 1px solid #cad5e2;
+}
+
+.exam-list h2 {
+  font-size: 1.25rem;
+}
+
+.exam-list p {
+  margin-block-start: 0.25rem;
+  color: #475c72;
+}
+
+button {
+  min-height: 2.75rem;
+  margin-block-start: 0.75rem;
+  padding-inline: 0.9rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: #174984;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid #174984;
+  outline-offset: 3px;
+}

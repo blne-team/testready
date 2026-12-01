@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "testready",
+  "compatibility_date": "2026-11-27",
+  "main": "server/index.ts",
+  "assets": {
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "testready",
+      // Local placeholder. Replace it with a Cloudflare D1 database ID before deployment.
+      "database_id": "00000000-0000-0000-0000-000000000001"
+    }
+  ]
+}

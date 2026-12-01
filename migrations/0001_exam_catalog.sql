@@ -1,0 +1,6 @@
+CREATE TABLE exams (
+  slug TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  credential TEXT NOT NULL,
+  category TEXT NOT NULL
+) STRICT;
