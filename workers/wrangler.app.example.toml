@@ -1,0 +1,39 @@
+name = "testready-app"
+main = "src/saas/app.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+APP_ORIGIN = "<testready-https-origin>"
+OIDC_ISSUER = "<access-oidc-issuer>"
+OIDC_CLIENT_ID = "<access-oidc-client-id>"
+AI_MODEL = "<workers-ai-text-generation-model>"
+# Exact HTTPS base URLs managers can select. Enable only providers approved for this environment.
+# AI_ALLOWED_ENDPOINTS = "https://api.openai.com/v1,https://integrate.api.nvidia.com/v1"
+# Set AI_CONFIG_ENCRYPTION_KEY and optional AI_PROVIDER_KEYS through Wrangler secrets.
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "<testready-d1-name>"
+database_id = "<testready-d1-id>"
+
+[[ratelimits]]
+name = "ATTEMPT_START_LIMIT"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "LEARNING_AI_LIMIT"
+namespace_id = "1003"
+simple = { limit = 6, period = 60 }
+
+[triggers]
+crons = ["15 4 * * *"]
+
+[observability.logs]
+enabled = true
+invocation_logs = false

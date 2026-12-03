@@ -6,14 +6,21 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "test": "node --test tests/saas.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "hono": "^4.7.0"
+    "hono": "^4.13.23",
+    "openid-client": "^6.9.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260710.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261129.0-beta",
     "typescript": "~5.8.0",
-    "wrangler": "^4.10.0"
+    "wrangler": "^4.170.0"
+  },
+  "overrides": {
+    "miniflare": { "ws": "^8.23.1" }
   }
 }

@@ -15,6 +15,7 @@ const props = defineProps<{
   streaming?: boolean
   /** Inline (span) rendering without block wrappers. */
   inline?: boolean
+  tutor?: boolean
 }>()
 
 const i18n = useI18nStore()
@@ -24,6 +25,7 @@ const html = computed(() => {
   const labels = {
     copyLabel: i18n.t('mdCopy'),
     copiedLabel: i18n.t('mdCopied'),
+    tutorImages: props.tutor ? { imageLabel: i18n.t('workspaceTutorImage'), linkLabel: i18n.t('workspaceTutorImageLink') } : undefined,
   }
   return props.inline
     ? renderInlineMarkdown(props.text, labels)

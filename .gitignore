@@ -4,6 +4,8 @@ src-tauri/binaries/
 frontend/dist/
 workers/public/
 workers/.wrangler/
+workers/*.local.toml
+workers/.dev.vars*
 .DS_Store
 *.log
 *.jks
@@ -20,6 +22,7 @@ gen/
 frontend/public/ocr/
 
 # Internal tooling (not part of the open-source release)
+.codegraph/
 docs/
 opencode.json
 release.keystore

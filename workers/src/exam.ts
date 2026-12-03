@@ -1,5 +1,5 @@
 import { Ai } from '@cloudflare/workers-types'
-import { aiChat, aiChatOverrides } from './ai'
+import { aiChat, aiChatOverrides, type ChatCompletion } from './ai'
 import { ExamParams, Question, QuestionType, Difficulty, MAX_DOC_TEXT_CHARS, MAX_PROMPT_CHARS, MAX_QUESTIONS_PER_REQUEST, type AIRequestOptions } from './types'
 import { clampNumber, clampText } from './guard'
 
@@ -10,18 +10,23 @@ export async function generateExam(
   model?: string,
   options?: AIRequestOptions
 ): Promise<Question[]> {
+  return generateExamWithChat(input => aiChat(ai, input), text, params, model, options)
+}
+
+export async function generateExamWithChat(
+  chat: ChatCompletion, text: string, params: ExamParams, model?: string, options?: AIRequestOptions,
+): Promise<Question[]> {
   const systemPrompt = buildSystemPrompt(params.auto_chapter)
   const docText = params.text || text
   const userPrompt = buildUserPrompt(docText, params)
   const overrides = aiChatOverrides(options)
-  const response = await aiChat(ai, {
+  const response = await chat({
     model,
     systemPrompt,
     userPrompt,
     ...overrides,
     maxTokens: overrides.maxTokens ?? params.max_tokens,
   })
-  console.log('AI response preview:', response.substring(0, 200))
   return normalizeQuestionDifficulty(parseQuestions(response), params.difficulty)
 }
 
@@ -153,7 +158,6 @@ function parseQuestions(jsonStr: unknown): Question[] {
   } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.questions)) {
     questions = parsed.questions
   } else {
-    console.error('Unexpected AI response structure:', JSON.stringify(parsed).substring(0, 200))
     throw new Error('AI response is neither an array nor { questions: [...] }')
   }
 

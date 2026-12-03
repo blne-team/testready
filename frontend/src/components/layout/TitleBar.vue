@@ -2,6 +2,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri, isMacOS, isWindows, isLinux } from '@/utils/platform'
 import { useI18nStore } from '@/stores/i18n'
+import { product } from '@/config/product'
 import WindowControls from './WindowControls.vue'
 
 const i18n = useI18nStore()
@@ -29,8 +30,8 @@ function onMouseDown(e: MouseEvent) {
     :style="{ backgroundColor: 'rgb(var(--md-surface))' }"
     @mousedown="onMouseDown"
   >
-    <router-link to="/practice" class="flex items-center gap-2 no-underline">
-      <img src="/logo.png" alt="Exameow" class="w-5 h-5 rounded-md shrink-0" />
+    <router-link to="/exams" class="flex items-center gap-2 no-underline">
+      <img :src="product.logo" alt="" width="20" height="20" class="w-5 h-5 shrink-0" />
       <span class="text-xs font-medium" :style="{ color: 'rgb(var(--md-on-surface-variant))' }">
         {{ i18n.t('appName') }}
       </span>

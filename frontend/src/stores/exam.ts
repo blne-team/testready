@@ -5,6 +5,7 @@ import { api } from '@/api'
 import { useConfigStore } from './config'
 import { usePracticeStore } from './practice'
 import { useI18nStore } from './i18n'
+import { generationLocaleCode } from '@/i18n/locales'
 import type { ParseProgressReport } from '@/utils/fileParser'
 import { isTauri, isCloudflare } from '@/utils/platform'
 import { tagQuestions } from '@/utils/questionMetadata'
@@ -45,12 +46,17 @@ function errorText(error: unknown): string {
 }
 
 export const useExamStore = defineStore('exam', () => {
+  const i18n = useI18nStore()
   const questionTypes = ref<QuestionType[]>([])
   const typeCounts = reactive<Record<string, number>>(
     Object.fromEntries(ALL_TYPES.map((t) => [t, 0])),
   )
   const difficulty = ref<Difficulty>('medium' as Difficulty)
-  const language = ref('zh-CN')
+  const selectedLanguage = ref<string>()
+  const language = computed({
+    get: () => selectedLanguage.value ?? generationLocaleCode(i18n.locale),
+    set: value => { selectedLanguage.value = value },
+  })
   const topicFilter = ref('')
   const autoChapter = ref(false)
   const subject = ref('')

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import type { HostedAccount } from '@exameow/shared'
 import { useI18nStore } from '@/stores/i18n'
 import { useImageSearch } from '@/composables/useImageSearch'
 import { isMobileDevice } from '@/utils/platform'
@@ -10,11 +10,10 @@ import {
   PhotoIcon,
   ArrowPathIcon,
 } from '@heroicons/vue/24/outline'
-import { AdjustmentsHorizontalIcon } from '@heroicons/vue/24/outline'
-import SearchPanel from '@/components/search/SearchPanel.vue'
-import SearchSettingsPanel from '@/components/search/SearchSettingsPanel.vue'
+import HostedSearchPanel from '@/components/search/HostedSearchPanel.vue'
 
-const router = useRouter()
+defineProps<{ account: HostedAccount }>()
+const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const { phase, error, busy, recognize, cancel } = useImageSearch()
 
@@ -27,7 +26,6 @@ const dragging = ref(false)
 let currentFile: File | null = null
 
 const showCamera = isMobileDevice()
-const showSettings = ref(false)
 
 function pickCamera() {
   cameraInput.value?.click()
@@ -71,15 +69,15 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <div class="flex items-center gap-2 mb-1">
-      <button class="btn-icon" @click="router.push('/search')">
-        <ArrowLeftIcon class="w-5 h-5" />
-      </button>
+      <RouterLink to="/search" class="btn-icon" :aria-label="i18n.t('btnBack')">
+        <ArrowLeftIcon class="size-5 rtl:rotate-180" aria-hidden="true" />
+      </RouterLink>
       <h1 class="text-display-sm flex-1">{{ i18n.t('searchModePhoto') }}</h1>
     </div>
     <p class="text-body-lg mb-4" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('searchModePhotoDesc') }}</p>
 
     <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" @change="onFileChange" />
-    <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="onFileChange" />
+    <input ref="fileInput" type="file" accept="image/*" class="hidden" :aria-label="i18n.t('searchPhotoUpload')" @change="onFileChange" />
 
     <div
       class="card-filled p-5 mb-4 transition-all"
@@ -88,18 +86,6 @@ onBeforeUnmount(() => {
       @dragleave="dragging = false"
       @drop.prevent="onDrop"
     >
-      <div class="flex items-start justify-end gap-2 mb-4">
-        <button
-          class="btn-tonal text-sm shrink-0 !px-3 !py-2"
-          :style="{ color: showSettings ? 'rgb(var(--md-primary))' : 'rgb(var(--md-on-surface-variant))' }"
-          @click="showSettings = !showSettings"
-          :title="i18n.t('searchSettings')"
-        >
-          <AdjustmentsHorizontalIcon class="w-4 h-4" />
-          <span class="hidden sm:inline">{{ i18n.t('searchSettings') }}</span>
-        </button>
-      </div>
-
       <template v-if="!previewUrl">
         <div class="flex flex-col items-center gap-4 text-center">
           <div
@@ -128,7 +114,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <img :src="previewUrl" class="max-h-72 mx-auto rounded-2xl mb-4 object-contain" />
+        <img :src="previewUrl" :alt="i18n.t('searchModePhoto')" class="max-h-72 mx-auto rounded-2xl mb-4 object-contain" />
         <div class="flex items-center justify-center gap-3 flex-wrap">
           <button v-if="showCamera" class="btn-tonal text-sm" :disabled="busy" @click="pickCamera">
             <CameraIcon class="w-4 h-4" />
@@ -141,9 +127,6 @@ onBeforeUnmount(() => {
         </div>
       </template>
 
-      <div v-if="showSettings" class="mt-4 pt-4" style="border-top: 1px solid rgb(var(--md-outline-variant) / 0.4)">
-        <SearchSettingsPanel />
-      </div>
     </div>
 
     <div v-if="busy" class="card-outlined p-4 mb-4 flex items-center justify-between">
@@ -154,7 +137,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else-if="error" class="card-outlined p-4 mb-4">
-      <p class="text-body-md mb-3" :style="{ color: 'rgb(var(--md-error))' }">{{ error }}</p>
+      <p class="text-body-md mb-3" role="alert" :style="{ color: 'rgb(var(--md-error))' }">{{ i18n.t('workspacePhotoUnreadable') }}</p>
       <div class="flex gap-2 flex-wrap">
         <button class="btn-tonal !h-8 text-xs !px-3" @click="currentFile && handleFile(currentFile)">
           {{ i18n.t('searchRetry') }}
@@ -166,6 +149,6 @@ onBeforeUnmount(() => {
       {{ i18n.t('searchPhotoEmpty') }}
     </p>
 
-    <SearchPanel v-if="previewUrl && !busy" v-model:query="query" />
+    <HostedSearchPanel v-if="previewUrl && !busy" v-model:query="query" :account="account" @denied="emit('denied')" />
   </div>
 </template>

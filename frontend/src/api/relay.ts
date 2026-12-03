@@ -6,12 +6,11 @@ import type {
   SubmitExamRequest,
   SubmitExamResponse,
 } from '@exameow/shared'
-
-const CF_RELAY = 'https://exam.superagentparty.com'
+import { product } from '@/config/product'
+import { isTauri } from '@/utils/platform'
 
 const RELAY_BASE: string =
-  (import.meta.env.VITE_EXAM_RELAY as string | undefined) ||
-  ('__TAURI__' in window || '__TAURI_INTERNALS__' in window ? CF_RELAY : '')
+  (import.meta.env.VITE_EXAM_RELAY || (isTauri() ? product.nativeRelayUrl : '')).replace(/\/+$/, '')
 
 export function examLinkFor(code: string): string {
   return `${RELAY_BASE}/#/take/${encodeURIComponent(code)}`
@@ -32,6 +31,7 @@ export class RelayError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (isTauri() && !RELAY_BASE) throw new RelayError(503, 'relay_not_configured')
   const res = await fetch(`${RELAY_BASE}${path}`, init)
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok) {
@@ -93,6 +93,7 @@ export interface AdminReportRow {
 }
 
 async function adminRequest<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  if (isTauri() && !RELAY_BASE) throw new RelayError(503, 'relay_not_configured')
   const res = await fetch(`${RELAY_BASE}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init?.headers || {}) },

@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/nickzyl/tauri/refs/heads/master/crates/tauri-config-schema/schema.json",
-  "productName": "Exameow",
+  "productName": "TestReady",
   "version": "1.7.8",
   "identifier": "com.exameow.app",
   "build": {
@@ -51,7 +51,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Exameow",
+        "title": "TestReady",
         "width": 1024,
         "height": 768,
         "minWidth": 320,

@@ -1,5 +1,7 @@
 // Auto-generated 100% native multi-language translation file
-export type Locale = 'zh' | 'zh-TW' | 'en' | 'ja' | 'ko' | 'es' | 'fr' | 'de' | 'ru' | 'ar'
+import type { Locale } from '@exameow/shared/locales'
+export type { Locale } from '@exameow/shared/locales'
+export { supportedLocales as SUPPORTED_LOCALES } from '@exameow/shared/locales'
 
 export interface LocaleMessages {
   mediaCsvOmitted: string
@@ -74,8 +76,6 @@ export interface LocaleMessages {
   practiceClearRecords: string
   practiceClearRecordsMsg: string
 
-  appName: string
-  appSubtitle: string
   navConfig: string
   navGenerate: string
   navPreview: string
@@ -634,7 +634,7 @@ export interface LocaleMessages {
 
 export const zh: LocaleMessages = {
   mcpTitle: 'MCP / AI 客户端接入',
-  mcpEnable: '允许 AI 客户端通过 MCP 控制 Exameow',
+  mcpEnable: '允许 AI 客户端通过 MCP 控制 {appName}',
   mcpEnableHint: '任意 AI 客户端可通过 MCP 读取题库、生成题目、练习并发布考试',
   mcpPort: '端口',
   mcpLan: '允许局域网访问',
@@ -653,8 +653,8 @@ export const zh: LocaleMessages = {
   mcpCopyCommand: '复制接入指令',
   mcpSecurityHint: '令牌等同于完整控制权，请勿分享。',
   mcpInstallTitle: '给 AI 的接入指令',
-  mcpInstallHint: '复制下面这段话，粘贴到任意 AI 客户端的输入框，它就会自动接入 Exameow MCP。',
-  mcpInstallPrompt: '请通过 MCP 接入 Exameow：传输方式使用 Streamable HTTP，名称 exameow，地址 {endpoint}。{auth}\n接入后请调用 tools/list 确认可用工具。',
+  mcpInstallHint: '复制下面这段话，粘贴到任意 AI 客户端的输入框，它就会自动接入 {appName} MCP。',
+  mcpInstallPrompt: '请通过 MCP 接入 {appName}：传输方式使用 Streamable HTTP，名称 exameow，地址 {endpoint}。{auth}\n接入后请调用 tools/list 确认可用工具。',
   mcpAuthNone: '这是本机回环地址，无需鉴权。',
   mcpAuthBearer: '请求头需要携带 Authorization: Bearer {token}。',
   mineMcpDesc: 'MCP 接入与 AI 安装指令',
@@ -730,8 +730,6 @@ export const zh: LocaleMessages = {
   configRetryHint: "仅重试临时网络错误、超时、HTTP 408/429 和 5xx，最多额外尝试 5 次。每次尝试可能计费。",
   configTimeout: "每次请求超时（秒）",
 
-  appName: '过了喵',
-  appSubtitle: 'AI 智能出题',
   navConfig: '配置',
   navGenerate: '出题',
   navPreview: '预览',
@@ -1266,7 +1264,7 @@ export const zh: LocaleMessages = {
 
 export const zhTW: LocaleMessages = {
   mcpTitle: 'MCP / AI 用戶端接入',
-  mcpEnable: '允許 AI 用戶端透過 MCP 控制 Exameow',
+  mcpEnable: '允許 AI 用戶端透過 MCP 控制 {appName}',
   mcpEnableHint: '任意 AI 用戶端可透過 MCP 讀取題庫、生成題目、練習並發佈考試',
   mcpPort: '埠號',
   mcpLan: '允許區域網路存取',
@@ -1285,8 +1283,8 @@ export const zhTW: LocaleMessages = {
   mcpCopyCommand: '複製接入指令',
   mcpSecurityHint: '權杖等同於完整控制權，請勿分享。',
   mcpInstallTitle: '給 AI 的接入指令',
-  mcpInstallHint: '複製下面這段話，貼到任意 AI 用戶端的輸入框，它就會自動接入 Exameow MCP。',
-  mcpInstallPrompt: '請透過 MCP 接入 Exameow：傳輸方式使用 Streamable HTTP，名稱 exameow，位址 {endpoint}。{auth}\n接入後請呼叫 tools/list 確認可用工具。',
+  mcpInstallHint: '複製下面這段話，貼到任意 AI 用戶端的輸入框，它就會自動接入 {appName} MCP。',
+  mcpInstallPrompt: '請透過 MCP 接入 {appName}：傳輸方式使用 Streamable HTTP，名稱 exameow，位址 {endpoint}。{auth}\n接入後請呼叫 tools/list 確認可用工具。',
   mcpAuthNone: '這是本機回環位址，無需驗證。',
   mcpAuthBearer: '請求標頭需要攜帶 Authorization: Bearer {token}。',
   mineMcpDesc: 'MCP 接入與 AI 安裝指令',
@@ -1362,8 +1360,6 @@ export const zhTW: LocaleMessages = {
   configRetryHint: "僅重試暫時性網路錯誤、逾時、HTTP 408/429 與 5xx，最多額外嘗試 5 次。每次嘗試可能計費。",
   configTimeout: "每次請求逾時（秒）",
 
-  appName: '過瞭喵',
-  appSubtitle: 'AI 智能出題',
   navConfig: '配置',
   navGenerate: '出題',
   navPreview: '预览',
@@ -1898,7 +1894,7 @@ export const zhTW: LocaleMessages = {
 
 export const en: LocaleMessages = {
   mcpTitle: 'MCP / AI client access',
-  mcpEnable: 'Let AI clients control Exameow over MCP',
+  mcpEnable: 'Let AI clients control {appName} over MCP',
   mcpEnableHint: 'Any AI client can read banks, generate questions, run practice and publish exams over MCP',
   mcpPort: 'Port',
   mcpLan: 'Allow LAN access',
@@ -1917,8 +1913,8 @@ export const en: LocaleMessages = {
   mcpCopyCommand: 'Copy install prompt',
   mcpSecurityHint: 'The token grants full control — never share it.',
   mcpInstallTitle: 'Prompt for your AI',
-  mcpInstallHint: 'Copy the text below and paste it into any AI client — it will connect to Exameow MCP for you.',
-  mcpInstallPrompt: 'Connect to the Exameow MCP server: use the Streamable HTTP transport, name it exameow, and point it at {endpoint}. {auth}\nThen call tools/list to confirm the available tools.',
+  mcpInstallHint: 'Copy the text below and paste it into any AI client — it will connect to {appName} MCP for you.',
+  mcpInstallPrompt: 'Connect to the {appName} MCP server: use the Streamable HTTP transport, name it exameow, and point it at {endpoint}. {auth}\nThen call tools/list to confirm the available tools.',
   mcpAuthNone: 'This is a loopback address, so no authentication is needed.',
   mcpAuthBearer: 'Send the header Authorization: Bearer {token}.',
   mineMcpDesc: 'MCP access & AI install prompt',
@@ -1994,8 +1990,6 @@ export const en: LocaleMessages = {
   configRetryHint: "Retries transient network errors, timeouts, HTTP 408/429 and 5xx, up to 5 extra attempts. Each attempt may incur charges.",
   configTimeout: "Timeout per attempt (seconds)",
 
-  appName: 'Exameow',
-  appSubtitle: 'AI Question Generator',
   navConfig: 'Config',
   navGenerate: 'Generate',
   navPreview: 'Preview',
@@ -2530,7 +2524,7 @@ export const en: LocaleMessages = {
 
 export const ja: LocaleMessages = {
   mcpTitle: 'MCP / AI クライアント接続',
-  mcpEnable: 'AI クライアントが MCP 経由で Exameow を操作することを許可',
+  mcpEnable: 'AI クライアントが MCP 経由で {appName} を操作することを許可',
   mcpEnableHint: '任意の AI クライアントが MCP 経由で問題バンクの読み取り、問題生成、演習、試験公開を行えます',
   mcpPort: 'ポート',
   mcpLan: 'LAN アクセスを許可',
@@ -2549,8 +2543,8 @@ export const ja: LocaleMessages = {
   mcpCopyCommand: '接続プロンプトをコピー',
   mcpSecurityHint: 'トークンは完全な制御権を持ちます。共有しないでください。',
   mcpInstallTitle: 'AI への接続手順',
-  mcpInstallHint: '下の文をコピーして任意の AI クライアントの入力欄に貼り付けると、自動で Exameow MCP に接続します。',
-  mcpInstallPrompt: 'Exameow の MCP に接続してください：トランスポートは Streamable HTTP、名前は exameow、URL は {endpoint} です。{auth}\n接続後に tools/list を呼び出して利用可能なツールを確認してください。',
+  mcpInstallHint: '下の文をコピーして任意の AI クライアントの入力欄に貼り付けると、自動で {appName} MCP に接続します。',
+  mcpInstallPrompt: '{appName} の MCP に接続してください：トランスポートは Streamable HTTP、名前は exameow、URL は {endpoint} です。{auth}\n接続後に tools/list を呼び出して利用可能なツールを確認してください。',
   mcpAuthNone: 'これはローカルループバックアドレスなので、認証は不要です。',
   mcpAuthBearer: 'リクエストヘッダーに Authorization: Bearer {token} を含めてください。',
   mineMcpDesc: 'MCP 接続と AI 向けインストール手順',
@@ -2626,8 +2620,6 @@ export const ja: LocaleMessages = {
   configRetryHint: "一時的なネットワークエラー、タイムアウト、HTTP 408/429、5xx のみ最大 5 回まで再試行します。試行ごとに課金される場合があります。",
   configTimeout: "1 回あたりのタイムアウト（秒）",
 
-  appName: 'Exameow',
-  appSubtitle: 'AI問題ジェネレーター',
   navConfig: '設定',
   navGenerate: '問題作成',
   navPreview: 'プレビュー',
@@ -3162,7 +3154,7 @@ export const ja: LocaleMessages = {
 
 export const ko: LocaleMessages = {
   mcpTitle: 'MCP / AI 클라이언트 연결',
-  mcpEnable: 'AI 클라이언트가 MCP로 Exameow를 제어하도록 허용',
+  mcpEnable: 'AI 클라이언트가 MCP로 {appName}를 제어하도록 허용',
   mcpEnableHint: '모든 AI 클라이언트가 MCP로 문제 은행 조회, 문제 생성, 연습, 시험 배포를 수행할 수 있습니다',
   mcpPort: '포트',
   mcpLan: 'LAN 접근 허용',
@@ -3181,8 +3173,8 @@ export const ko: LocaleMessages = {
   mcpCopyCommand: '연결 프롬프트 복사',
   mcpSecurityHint: '토큰은 전체 제어 권한을 가집니다. 공유하지 마세요.',
   mcpInstallTitle: 'AI용 연결 안내',
-  mcpInstallHint: '아래 문장을 복사해 아무 AI 클라이언트 입력창에 붙여 넣으면 Exameow MCP에 자동으로 연결됩니다.',
-  mcpInstallPrompt: 'Exameow MCP에 연결해 주세요: 전송 방식은 Streamable HTTP, 이름은 exameow, 주소는 {endpoint}입니다. {auth}\n연결 후 tools/list를 호출해 사용 가능한 도구를 확인하세요.',
+  mcpInstallHint: '아래 문장을 복사해 아무 AI 클라이언트 입력창에 붙여 넣으면 {appName} MCP에 자동으로 연결됩니다.',
+  mcpInstallPrompt: '{appName} MCP에 연결해 주세요: 전송 방식은 Streamable HTTP, 이름은 exameow, 주소는 {endpoint}입니다. {auth}\n연결 후 tools/list를 호출해 사용 가능한 도구를 확인하세요.',
   mcpAuthNone: '이 주소는 로컬 루프백 주소이므로 인증이 필요하지 않습니다.',
   mcpAuthBearer: '요청 헤더에 Authorization: Bearer {token}을 포함하세요.',
   mineMcpDesc: 'MCP 연결 및 AI 설치 안내',
@@ -3258,8 +3250,6 @@ export const ko: LocaleMessages = {
   configRetryHint: "일시적 네트워크 오류, 시간 초과, HTTP 408/429, 5xx만 최대 5회 재시도합니다. 시도마다 요금이 부과될 수 있습니다.",
   configTimeout: "요청당 시간 초과(초)",
 
-  appName: 'Exameow',
-  appSubtitle: 'AI 문제 생성기',
   navConfig: '설정',
   navGenerate: '문제 생성',
   navPreview: '미리보기',
@@ -3794,7 +3784,7 @@ export const ko: LocaleMessages = {
 
 export const es: LocaleMessages = {
   mcpTitle: 'MCP / acceso de clientes de IA',
-  mcpEnable: 'Permitir que los clientes de IA controlen Exameow por MCP',
+  mcpEnable: 'Permitir que los clientes de IA controlen {appName} por MCP',
   mcpEnableHint: 'Cualquier cliente de IA puede leer bancos, generar preguntas, practicar y publicar exámenes por MCP',
   mcpPort: 'Puerto',
   mcpLan: 'Permitir acceso por LAN',
@@ -3813,8 +3803,8 @@ export const es: LocaleMessages = {
   mcpCopyCommand: 'Copiar instrucciones de conexión',
   mcpSecurityHint: 'El token otorga control total: no lo compartas.',
   mcpInstallTitle: 'Instrucciones para tu IA',
-  mcpInstallHint: 'Copia el texto de abajo y pégalo en la caja de cualquier cliente de IA; se conectará solo a Exameow MCP.',
-  mcpInstallPrompt: 'Conéctate al servidor MCP de Exameow: usa el transporte Streamable HTTP, llámalo exameow y apúntalo a {endpoint}. {auth}\nDespués llama a tools/list para confirmar las herramientas disponibles.',
+  mcpInstallHint: 'Copia el texto de abajo y pégalo en la caja de cualquier cliente de IA; se conectará solo a {appName} MCP.',
+  mcpInstallPrompt: 'Conéctate al servidor MCP de {appName}: usa el transporte Streamable HTTP, llámalo exameow y apúntalo a {endpoint}. {auth}\nDespués llama a tools/list para confirmar las herramientas disponibles.',
   mcpAuthNone: 'Es una dirección de bucle local, así que no hace falta autenticación.',
   mcpAuthBearer: 'Envía la cabecera Authorization: Bearer {token}.',
   mineMcpDesc: 'Acceso MCP e instrucciones para la IA',
@@ -3890,8 +3880,6 @@ export const es: LocaleMessages = {
   configRetryHint: "Reintenta errores de red transitorios, tiempos de espera, HTTP 408/429 y 5xx, hasta 5 intentos extra. Cada intento puede generar cargos.",
   configTimeout: "Tiempo de espera por intento (segundos)",
 
-  appName: 'Exameow',
-  appSubtitle: 'Generador de Exámenes IA',
   navConfig: 'Configuración',
   navGenerate: 'Generar',
   navPreview: 'Vista Previa',
@@ -4426,7 +4414,7 @@ export const es: LocaleMessages = {
 
 export const fr: LocaleMessages = {
   mcpTitle: 'MCP / accès des clients IA',
-  mcpEnable: "Autoriser les clients IA à contrôler Exameow via MCP",
+  mcpEnable: "Autoriser les clients IA à contrôler {appName} via MCP",
   mcpEnableHint: "Tout client IA peut lire les banques, générer des questions, s'entraîner et publier des examens via MCP",
   mcpPort: 'Port',
   mcpLan: 'Autoriser l’accès au réseau local',
@@ -4445,8 +4433,8 @@ export const fr: LocaleMessages = {
   mcpCopyCommand: 'Copier les instructions de connexion',
   mcpSecurityHint: 'Le jeton donne un contrôle total — ne le partagez jamais.',
   mcpInstallTitle: 'Instructions pour votre IA',
-  mcpInstallHint: 'Copiez le texte ci-dessous et collez-le dans la zone de saisie de n’importe quel client IA : il se connectera à Exameow MCP.',
-  mcpInstallPrompt: 'Connecte-toi au serveur MCP Exameow : utilise le transport Streamable HTTP, nomme-le exameow et pointe-le vers {endpoint}. {auth}\nAppelle ensuite tools/list pour vérifier les outils disponibles.',
+  mcpInstallHint: 'Copiez le texte ci-dessous et collez-le dans la zone de saisie de n’importe quel client IA : il se connectera à {appName} MCP.',
+  mcpInstallPrompt: 'Connecte-toi au serveur MCP {appName} : utilise le transport Streamable HTTP, nomme-le exameow et pointe-le vers {endpoint}. {auth}\nAppelle ensuite tools/list pour vérifier les outils disponibles.',
   mcpAuthNone: 'Il s’agit d’une adresse de bouclage locale, aucune authentification n’est nécessaire.',
   mcpAuthBearer: 'Ajoutez l’en-tête Authorization: Bearer {token}.',
   mineMcpDesc: 'Accès MCP et instructions pour l’IA',
@@ -4522,8 +4510,6 @@ export const fr: LocaleMessages = {
   configRetryHint: "Réessaie les erreurs réseau temporaires, les délais d'attente, HTTP 408/429 et 5xx, jusqu'à 5 tentatives supplémentaires. Chaque tentative peut être facturée.",
   configTimeout: "Délai par tentative (secondes)",
 
-  appName: 'Exameow',
-  appSubtitle: 'Générateur d\\\\\\\\\\\\\\\'Examens IA',
   navConfig: 'Configuration',
   navGenerate: 'Générer',
   navPreview: 'Aperçu',
@@ -5058,7 +5044,7 @@ export const fr: LocaleMessages = {
 
 export const de: LocaleMessages = {
   mcpTitle: 'MCP / KI-Client-Zugriff',
-  mcpEnable: 'KI-Clients dürfen Exameow über MCP steuern',
+  mcpEnable: 'KI-Clients dürfen {appName} über MCP steuern',
   mcpEnableHint: 'Jeder KI-Client kann über MCP Banken lesen, Fragen erzeugen, üben und Prüfungen veröffentlichen',
   mcpPort: 'Port',
   mcpLan: 'LAN-Zugriff erlauben',
@@ -5077,8 +5063,8 @@ export const de: LocaleMessages = {
   mcpCopyCommand: 'Verbindungsanweisung kopieren',
   mcpSecurityHint: 'Das Token gewährt volle Kontrolle — niemals weitergeben.',
   mcpInstallTitle: 'Anweisung für deine KI',
-  mcpInstallHint: 'Kopiere den Text unten und füge ihn in ein beliebiges KI-Eingabefeld ein — der Client verbindet sich dann mit Exameow MCP.',
-  mcpInstallPrompt: 'Verbinde dich mit dem Exameow-MCP-Server: Nutze den Streamable-HTTP-Transport, nenne ihn exameow und richte ihn auf {endpoint}. {auth}\nRufe danach tools/list auf, um die verfügbaren Werkzeuge zu prüfen.',
+  mcpInstallHint: 'Kopiere den Text unten und füge ihn in ein beliebiges KI-Eingabefeld ein — der Client verbindet sich dann mit {appName} MCP.',
+  mcpInstallPrompt: 'Verbinde dich mit dem {appName}-MCP-Server: Nutze den Streamable-HTTP-Transport, nenne ihn exameow und richte ihn auf {endpoint}. {auth}\nRufe danach tools/list auf, um die verfügbaren Werkzeuge zu prüfen.',
   mcpAuthNone: 'Dies ist eine lokale Loopback-Adresse, daher ist keine Authentifizierung nötig.',
   mcpAuthBearer: 'Sende den Header Authorization: Bearer {token}.',
   mineMcpDesc: 'MCP-Zugriff und KI-Installationsanweisung',
@@ -5154,8 +5140,6 @@ export const de: LocaleMessages = {
   configRetryHint: "Wiederholt nur vorübergehende Netzwerkfehler, Zeitüberschreitungen, HTTP 408/429 und 5xx, bis zu 5 zusätzliche Versuche. Jeder Versuch kann Kosten verursachen.",
   configTimeout: "Zeitlimit pro Versuch (Sekunden)",
 
-  appName: 'Exameow',
-  appSubtitle: 'KI Prüfungsgenerator',
   navConfig: 'Konfiguration',
   navGenerate: 'Erstellen',
   navPreview: 'Vorschau',
@@ -5690,7 +5674,7 @@ export const de: LocaleMessages = {
 
 export const ru: LocaleMessages = {
   mcpTitle: 'MCP / доступ ИИ-клиентов',
-  mcpEnable: 'Разрешить ИИ-клиентам управлять Exameow через MCP',
+  mcpEnable: 'Разрешить ИИ-клиентам управлять {appName} через MCP',
   mcpEnableHint: 'Любой ИИ-клиент может читать банки, генерировать вопросы, проходить практику и публиковать экзамены через MCP',
   mcpPort: 'Порт',
   mcpLan: 'Разрешить доступ по локальной сети',
@@ -5709,8 +5693,8 @@ export const ru: LocaleMessages = {
   mcpCopyCommand: 'Копировать инструкцию подключения',
   mcpSecurityHint: 'Токен даёт полный контроль — никому его не передавайте.',
   mcpInstallTitle: 'Инструкция для ИИ',
-  mcpInstallHint: 'Скопируйте текст ниже и вставьте его в поле ввода любого ИИ-клиента — он сам подключится к Exameow MCP.',
-  mcpInstallPrompt: 'Подключись к MCP-серверу Exameow: используй транспорт Streamable HTTP, имя exameow и адрес {endpoint}. {auth}\nЗатем вызови tools/list, чтобы проверить доступные инструменты.',
+  mcpInstallHint: 'Скопируйте текст ниже и вставьте его в поле ввода любого ИИ-клиента — он сам подключится к {appName} MCP.',
+  mcpInstallPrompt: 'Подключись к MCP-серверу {appName}: используй транспорт Streamable HTTP, имя exameow и адрес {endpoint}. {auth}\nЗатем вызови tools/list, чтобы проверить доступные инструменты.',
   mcpAuthNone: 'Это локальный loopback-адрес, авторизация не требуется.',
   mcpAuthBearer: 'Добавь заголовок Authorization: Bearer {token}.',
   mineMcpDesc: 'Доступ по MCP и инструкция для ИИ',
@@ -5786,8 +5770,6 @@ export const ru: LocaleMessages = {
   configRetryHint: "Повторяет только временные сетевые ошибки, тайм-ауты, HTTP 408/429 и 5xx, до 5 дополнительных попыток. Каждая попытка может тарифицироваться.",
   configTimeout: "Тайм-аут на попытку (секунды)",
 
-  appName: 'Exameow',
-  appSubtitle: 'ИИ Генератор Тестов',
   navConfig: 'Настройки',
   navGenerate: 'Создать',
   navPreview: 'Просмотр',
@@ -6322,7 +6304,7 @@ export const ru: LocaleMessages = {
 
 export const ar: LocaleMessages = {
   mcpTitle: 'MCP / وصول عملاء الذكاء الاصطناعي',
-  mcpEnable: 'السماح لعملاء الذكاء الاصطناعي بالتحكم في Exameow عبر MCP',
+  mcpEnable: 'السماح لعملاء الذكاء الاصطناعي بالتحكم في {appName} عبر MCP',
   mcpEnableHint: 'يمكن لأي عميل ذكاء اصطناعي قراءة بنوك الأسئلة وإنشاء الأسئلة والتدرب ونشر الاختبارات عبر MCP',
   mcpPort: 'المنفذ',
   mcpLan: 'السماح بالوصول عبر الشبكة المحلية',
@@ -6341,8 +6323,8 @@ export const ar: LocaleMessages = {
   mcpCopyCommand: 'نسخ تعليمات الاتصال',
   mcpSecurityHint: 'يمنح الرمز تحكمًا كاملًا — لا تشاركه.',
   mcpInstallTitle: 'تعليمات الاتصال للذكاء الاصطناعي',
-  mcpInstallHint: 'انسخ النص أدناه والصقه في مربع الإدخال لأي عميل ذكاء اصطناعي، وسيتصل تلقائيًا بـ Exameow MCP.',
-  mcpInstallPrompt: 'اتصل بخادم Exameow MCP: استخدم نقل Streamable HTTP، وسمّه exameow، ووجّهه إلى {endpoint}. {auth}\nثم استدعِ tools/list لتأكيد الأدوات المتاحة.',
+  mcpInstallHint: 'انسخ النص أدناه والصقه في مربع الإدخال لأي عميل ذكاء اصطناعي، وسيتصل تلقائيًا بـ {appName} MCP.',
+  mcpInstallPrompt: 'اتصل بخادم {appName} MCP: استخدم نقل Streamable HTTP، وسمّه exameow، ووجّهه إلى {endpoint}. {auth}\nثم استدعِ tools/list لتأكيد الأدوات المتاحة.',
   mcpAuthNone: 'هذا عنوان محلي (loopback)، لذا لا حاجة إلى مصادقة.',
   mcpAuthBearer: 'أضف الترويسة Authorization: Bearer {token}.',
   mineMcpDesc: 'وصول MCP وتعليمات التثبيت للذكاء الاصطناعي',
@@ -6418,8 +6400,6 @@ export const ar: LocaleMessages = {
   configRetryHint: "يعيد المحاولة فقط لأخطاء الشبكة المؤقتة والمهلات وHTTP 408/429 و5xx، حتى 5 محاولات إضافية. قد تُحتسب كل محاولة.",
   configTimeout: "المهلة لكل محاولة (ثوانٍ)",
 
-  appName: 'Exameow',
-  appSubtitle: 'مولد أسئلة الامتحانات بالذكاء الاصطناعي',
   navConfig: 'الإعدادات',
   navGenerate: 'توليد',
   navPreview: 'معاينة',
@@ -6952,21 +6932,12 @@ export const ar: LocaleMessages = {
   practiceClearRecordsMsg: "سيؤدي هذا إلى مسح تقدم هذا البنك في جميع الأوضاع (التسلسلي، العشوائي، وغيرها). لا يمكن التراجع. هل تريد المتابعة؟",
 }
 
-export interface LocaleOption {
-  code: Locale
-  name: string
-  nativeName: string
+export function generationLocaleCode(locale: Locale): string {
+  if (locale === 'zh') return 'zh-CN'
+  if (locale === 'en') return 'en-US'
+  return locale
 }
 
-export const SUPPORTED_LOCALES: LocaleOption[] = [
-  { code: 'zh', name: 'Chinese (Simplified)', nativeName: '简体中文' },
-  { code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '繁體中文' },
-  { code: 'en', name: 'English', nativeName: 'English' },
-  { code: 'ja', name: 'Japanese', nativeName: '日本語' },
-  { code: 'ko', name: 'Korean', nativeName: '한국어' },
-  { code: 'es', name: 'Spanish', nativeName: 'Español' },
-  { code: 'fr', name: 'French', nativeName: 'Français' },
-  { code: 'de', name: 'German', nativeName: 'Deutsch' },
-  { code: 'ru', name: 'Russian', nativeName: 'Русский' },
-  { code: 'ar', name: 'Arabic', nativeName: 'العربية' },
-]
+export function localeDirection(locale: Locale) {
+  return locale === 'ar' ? 'rtl' : 'ltr'
+}

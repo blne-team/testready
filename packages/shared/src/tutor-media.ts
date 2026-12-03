@@ -1,0 +1,74 @@
+import type { CanvasProposal } from './learning-canvas'
+import type { TutorCitation } from './study-material'
+
+export interface TutorImage {
+  kind: 'inline' | 'link'
+  src: string
+  alt?: string
+}
+
+export interface TutorReply {
+  explanation: string
+  images?: TutorImage[]
+  citations?: TutorCitation[]
+  turnId?: string
+  canvasOutputId?: string
+  canvas?: CanvasProposal
+  omittedInlineImages?: boolean
+}
+
+export const practiceTutorTurnLimit = 50
+
+export interface SavedPracticeTutorTurn {
+  message: string | null
+  reply: TutorReply & { turnId: string }
+  reported: boolean
+}
+
+export interface PracticeTutorReportSummary {
+  id: string
+  locale: string
+  reportedAt: number
+  bankSlug: string
+}
+
+export interface PracticeTutorReport extends Omit<PracticeTutorReportSummary, 'bankSlug'> {
+  message: string | null
+  stem: string
+  options: string[]
+  expectedAnswer: string
+  referenceAnalysis: string
+  learnerAnswer: string
+  reply: {
+    explanation: string
+    citations?: Omit<TutorCitation, 'href'>[]
+    imageDescriptions?: string[]
+  }
+  trace: object
+  status: number | null
+}
+
+export function tutorImageSource(value: unknown): Pick<TutorImage, 'kind' | 'src'> | undefined {
+  if (typeof value !== 'string') return
+  if (value.startsWith('data:')) {
+    // Cap the encoded size and allow only raster formats supported by the tutor.
+    if (value.length > 2_800_000) return
+    const [, mime, encoded] = /^data:image\/(png|jpeg|gif|webp);base64,([a-z0-9+/]+={0,2})$/i.exec(value) ?? []
+    if (!mime || !encoded || encoded.length < 16 || encoded.length % 4 !== 0) return
+    const bytes = atob(encoded.slice(0, 16))
+    const signatures = { png: '\x89PNG\r\n\x1a\n', jpeg: '\xff\xd8\xff', gif: 'GIF8' }
+    const format = mime.toLowerCase()
+    const valid = format === 'webp'
+      ? bytes.startsWith('RIFF') && bytes.endsWith('WEBP')
+      : bytes.startsWith(signatures[format as keyof typeof signatures])
+    if (valid) return { kind: 'inline', src: value }
+    return
+  }
+  if (value.length > 2048) return
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'https:' && !url.username && !url.password) return { kind: 'link', src: url.href }
+  } catch {
+    // A model may return a relative URL or an invalid image reference.
+  }
+}
