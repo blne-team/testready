@@ -1,32 +1,140 @@
-<p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Exameow — AI-powered exam question generator: upload study materials, get exam questions in seconds">
-</p>
+<img src="./frontend/public/logo.png" width="72" height="72" alt="">
 
-<p align="center">
-  <a href="https://github.com/heshengtao/exameow/releases"><img src="https://img.shields.io/github/v/release/heshengtao/exameow?style=flat-square&color=1A6CFF" alt="GitHub release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1A6CFF?style=flat-square" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20/%20macOS%20/%20Linux%20/%20Android%20/%20Web-1A6CFF?style=flat-square" alt="Platforms: Windows, macOS, Linux, Android, Web">
-  <a href="https://hub.docker.com/r/ailm32442/exameow"><img src="https://img.shields.io/docker/pulls/ailm32442/exameow?style=flat-square&color=1A6CFF" alt="Docker pulls"></a>
-</p>
+# TestReady
 
-<p align="center">
-  <a href="README_zh.md"><b>简体中文</b></a> ·
-  <a href="README_zh_TW.md"><b>繁體中文</b></a> ·
-  <a href="README.md"><b>English</b></a> ·
-  <a href="README_ja.md"><b>日本語</b></a> ·
-  <a href="README_ko.md"><b>한국어</b></a> ·
-  <a href="README_es.md"><b>Español</b></a> ·
-  <a href="README_fr.md"><b>Français</b></a> ·
-  <a href="README_de.md"><b>Deutsch</b></a> ·
-  <a href="README_ru.md"><b>Русский</b></a> ·
-  <a href="README_ar.md"><b>العربية</b></a>
-</p>
+TestReady is a responsive exam preparation website built on [Exameow](https://github.com/heshengtao/exameow). Open it in your phone, tablet, or desktop browser. Browse the catalog under **Exams**. Sign in under **My practice** to try the Red Seal Construction Electrician set, save attempts, and resume on another browser.
 
-<p align="center">
-  <a href="https://exam.superagentparty.com/"><b>Live Demo</b></a> ·
-  <a href="https://github.com/heshengtao/exameow/releases">Download</a> ·
-  <a href="https://hub.docker.com/r/ailm32442/exameow">Docker Hub</a>
-</p>
+## Run locally
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev --host 0.0.0.0
+```
+
+Open the Vite URL on port 5273 for the public catalog.
+
+To review sign-in, saved practice, and the manager workspace locally, run from the repo root:
+
+```sh
+npm --prefix workers ci
+pnpm preview:local
+```
+
+For live frontend updates with the same local sign-in and practice features, run `pnpm dev:local` from the repo root. Vite watches frontend changes and updates the browser while the preview Worker and its in-memory data stay running. Restart the command to apply Worker or database schema changes. Both commands use port 8790, so stop one with Ctrl+C before starting the other.
+
+Open [My practice](http://localhost:8790/#/my-practice) and select **Sign in**. Choose **Continue as learner** to save and resume practice, or **Continue as owner** to open **Manager workspace**. Sign out to switch accounts. In a dev container, forward port 8790 to the same port on your machine and use the localhost URL.
+
+Both commands run the preview Workers against a seeded, in-memory D1 database. Restarting clears changes. The preview uses a local sign-in provider. To test AI locally, sign in as the preview owner and open **AI Config**. The preview approves the built-in provider endpoints by default. Set `NVIDIA_API` in the root `.env` to use a server-side credential when you select NVIDIA NIM. For live Workers AI in the preview, set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers AI access. `AI_MODEL` optionally overrides the preview’s initial Workers AI model.
+
+## Deploy TestReady on Cloudflare
+
+1. Install Worker dependencies with `npm --prefix workers ci`. Create an empty TestReady D1 database for the target environment. Copy `workers/wrangler.app.example.toml` and `workers/wrangler.toml` to separate `workers/*.local.toml` configuration files. Set the database name and ID, Worker names, public custom domain, and application Service Binding target. Use separate resources and rate-limit namespaces per environment.
+2. Create a Generic OIDC SaaS application in Cloudflare Access. Set the allowed redirect to the exact TestReady origin plus `/api/v1/auth/callback`, enable S256 PKCE, and grant access to the invited learners. Set `APP_ORIGIN`, `OIDC_ISSUER`, and `OIDC_CLIENT_ID` in the private Worker configuration. Stage `OIDC_CLIENT_SECRET` in the private Worker's secret bindings. [Cloudflare Access OIDC setup](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/saas-apps/generic-oidc-saas/)
+3. From the repo root, initialize the empty database once, then deploy. In the commands below, use your environment's config paths.
+
+   ```sh
+   export TESTREADY_APP_CONFIG=workers/app.local.toml
+   export TESTREADY_SITE_CONFIG=workers/site.local.toml
+   seed_file=$(mktemp)
+   cat workers/schema.sql > "$seed_file"
+   node workers/scripts/catalog-sql.mjs >> "$seed_file"
+   workers/node_modules/.bin/wrangler d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file "$seed_file"
+   rm "$seed_file"
+   bash scripts/deploy-cf.sh "$TESTREADY_APP_CONFIG" "$TESTREADY_SITE_CONFIG"
+   ```
+
+The private Worker has the D1 binding and no public route. The public Worker serves the Vue assets and forwards `/api/v1/*` through a Service Binding. See [SAAS_DESIGN.md](SAAS_DESIGN.md) for the trust boundaries and release checks.
+
+For a rollout with existing learner accounts, review direct and group grants before deployment. `search.explain` now applies to Search. Assign `learning.explain`, `practice.explain`, `personal.use`, and `personal.explain` where those workflows were intended. Update an existing database in place using the current schema as the reference. The initialization commands above are for an empty database.
+
+### Configure hosted AI
+
+Set `AI_MODEL` and the `AI` binding for the initial Workers AI connection. Keep `LEARNING_AI_LIMIT` enabled for either provider. To use an OpenAI-compatible provider, set `AI_ALLOWED_ENDPOINTS` in the private Worker config to a comma-separated list of approved HTTPS API base URLs, including the API path such as `/v1`. Generate a 32-byte encryption key and store it as the private Worker secret `AI_CONFIG_ENCRYPTION_KEY`.
+
+```sh
+openssl rand -base64 32 | workers/node_modules/.bin/wrangler secret put AI_CONFIG_ENCRYPTION_KEY --config "$TESTREADY_APP_CONFIG"
+```
+
+Sign in as an owner or as a manager with **View AI configuration** and **Edit AI provider settings and rotate the API key**. Open **AI Config** in the manager workspace to see the site default and saved profiles. Select **Create a model profile** and choose the provider, endpoint, credential, and model. The endpoint picker recognizes approved OpenAI, NVIDIA NIM, Google Gemini, DeepSeek, and OpenRouter Chat Completions URLs, along with additional approved compatible URLs. **Fetch Models** loads a list to choose from. Advanced settings include reasoning effort, token budget, temperature, and Top P. API-key connections also support a choice of token parameter, timeout, and retries. **Save profile** verifies the connection. When there is no usable default or saved profile, the first profile suggests **Use as the site default**. Clear that option to save a profile for group assignment.
+
+Multiple profiles can share an endpoint and a named key. Select a key under **API Key** or choose **Add a new API key**. Saving stores the choice with the profile and encrypts a new key in D1. To replace a stored key, open a saved profile that uses it and choose **Rotate stored API key**. TestReady verifies the replacement with each linked profile and switches them together. If verification fails, the current key stays active. Rotate deployment keys through the private Worker secret.
+
+Open **Group assignments** directly from the manager navigation or select **Assign to a group** on a saved profile. The assignments page lists each visible learner group, its profile, and its priority. The profile list also shows whether a profile is assigned to a group visible to your account. Select a learner group, choose a saved model profile, and enter a unique priority. You can also choose **Uses site default** to clear an assignment. Viewing this page requires AI configuration read access and learner group read access. Assigning a profile requires AI configuration edit access and edit access to that group. Generation, explanations, and short-answer grading use the assigned profile. If several assignments match, the lowest priority number wins. Learners without a matching assignment use the site default. The groups and accounts still need the learning-tool permissions for each operation.
+
+An existing database needs the `hosted_ai_endpoint_keys` and `hosted_ai_group_routes` tables from `workers/schema.sql` before deploying this version. Existing site defaults and encrypted credentials remain readable.
+
+Practice Tutor history and reports use the `practice_tutor_runs` and `practice_tutor_turns` tables and their indexes in `workers/schema.sql`. Apply those definitions to a previously initialized database before deploying the Worker. In Practice Tutor, **Report this answer** shares a selected exchange with the owner. Open **Tutor reports** in the owner workspace to inspect the conversation excerpt and trace or download the report for review. Treat downloaded reports as learner data and remove identifying details before preparing evaluation cases.
+
+The optional private Worker secret `AI_PROVIDER_KEYS` maps exact approved base URLs to objects of key names and secret values. For example, use the shape `{"https://api.openai.com/v1":{"Primary":"<secret>","Evaluation":"<secret>"}}`. An existing single-string entry appears as **Default deployment key**. Keep the encryption secret stable within each deployment and retain it securely for restores that include the corresponding D1 data. [Workers AI binding](https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+Run `npm --prefix workers test` for the local Worker/D1 integration test with a mock OIDC issuer. Run `pnpm --dir frontend run type-check` to check the Vue app.
+
+### Provision or recover a site owner
+
+1. Admit the intended owner in the target environment's Cloudflare Access policy and have them sign in. Confirm their TestReady account ID from the signed-in `/api/v1/auth/session` response. A trusted D1 operator verifies that ID against its `auth_identities` issuer and subject in the target database.
+2. Set the verified account's `users.role` to `owner` in that database, advance its `access_revision`, and record the operator, account ID, and change in the restricted deployment audit record. Have the owner verify that their session reports the `owner` role and that they can open the management workspace.
+3. For a handover, complete that verification with the replacement owner before retiring the old one. Remove the old owner's Cloudflare Access admission if they are leaving the site. In D1, change their role to `learner`, clear their staff grants, revoke their sessions, and suspend the account if it is leaving the site. Apply these D1 changes together and record the handover in the deployment audit record. Verify the replacement owner still has management access.
+
+## Manage learning resources
+
+1. Invite the learner through Cloudflare Access and have them sign in once to create the TestReady account. As an owner, open **Manager workspace → Users** to grant learning permissions directly, or **Groups** to add the account to a group with those permissions. In Cloudflare Access, include the OIDC `email` scope so staff can find accounts by email. Use the TestReady account ID if more than one account matches. A site owner can also grant or remove the manager role.
+2. Under **Collections**, create a collection, choose its audience, and save it. Create a practice set, preview its questions, save its draft, and publish the saved version. Publish the collection to make its sets available to the chosen audience.
+3. Use **Audit history** to review changes. Archiving a collection removes it from the learner catalog. Existing attempts keep their original question versions and remain available to learners who still have access.
+
+Under a collection, open **Study materials** and select **Add study material**. Import document text or paste a section, enter the source title and any edition or original HTTPS link, and choose the practice sets that should use it. PDF import keeps the page numbers of extracted text. Review the text, save the draft, and publish the material. The parent collection must also be published for learners to find the material. A collection may contain study materials without practice sets.
+
+Under **Learning**, create a top-level space or add child spaces for specific topics. Each space has an outline, approved sources and its own tutor context. Publish each space on the path to make it visible to the collection audience. Withdrawing a space hides its branch. Select a space under **Learning spaces**, then add a lesson with its language, order, objectives and Markdown text. Link published material sections, outside resources such as videos, and an optional practice set. Select individual questions to give the Practice tutor the lesson’s linked sections. Preview the lesson, save the draft and publish it. Under **Tutor guide**, write or import Markdown teaching instructions for the collection. Staff with **Test draft tutor guides** can test a draft on a sample question before publishing.
+
+Grant **Read learning spaces and lessons** to show **Learning** to a learner or group. The learner can open a lesson on a full-page canvas with its reading, sources, progress, and practice link. Choose a note or shape on the board to edit it. Notes, shapes, arrows and freehand ink save to the learner’s account. An existing space note opens as a card on the first published lesson in that space.
+
+**Use the guided Learning tutor** enables cited questions and drawing proposals in a lesson. Select canvas items and source excerpts before asking. The tutor decides when an editable drawing would help. Review and save the drawing or explanation on the canvas. Saved tutor output follows the current access to its sources. The same permission enables key concepts, study guides and self-check questions on the space page. Practice continues to use its own tutor. Starting a linked set requires the existing practice permissions. The local preview includes a transformer lesson in English, French and Simplified Chinese.
+
+In **Search**, the tutor can use all published materials the learner can access. In **Learning** and for explicitly mapped Practice questions, it uses the linked sections. Other Practice questions use the published materials linked to the bank. The published collection guide applies to Learning and answered Practice questions. Withdrawing a material removes it from the reader, tutor retrieval and citation links. To change a lesson’s source revision or practice edition, update its links and publish the new lesson revision.
+
+The public **Exams** page shows curated exam descriptions. Its sample links carry the selected exam and language through sign-in to the current published edition in **My practice**. All sets a learner can access are available under **All practice sets**.
+
+Under **Accounts and groups**, a site owner can edit a group's learning permissions or assign learning permissions directly to an account. Access combines direct grants and grants from every group the account belongs to. New accounts start without protected learning permissions. Signed-in users can open and export their own practice records. Owners can use staff presets or individual grants to give managers site-wide access, group assignments, or collection assignments. The account editor shows direct and inherited learner grants.
+
+Generate and Search appear in the main navigation when the account can generate questions or search the catalog. Each tutor has its own additional grant. Changing access affects subsequent API requests immediately. Users can refresh to see their updated navigation.
+
+Generate accepts pasted text and documents parsed in the browser. Staff with collection access can save the generated questions as a draft and review them in the practice set editor. Search offers Text Search and Photo Search for published sets. Photo Search reads the image in the browser and lets the user edit the extracted text before submitting it. Learner results respect group membership and leave answer keys in the practice flow. Staff with content management permission can review keys for the material they manage.
+
+For learner offboarding, verify the TestReady account ID, suspend the account in **Manager workspace → Users**, and remove its Cloudflare Access admission. Suspension revokes its TestReady sessions and blocks new ones. For a verified data deletion request, record the account ID in a restricted recovery log outside that database before deleting its `users` row. Foreign keys delete the linked identity, sessions, and practice history. On restore, revoke restored sessions and reapply logged deletions before opening the API.
+
+## Study in a personal learning space
+
+In **Learning → My learning spaces**, create a space and choose **New canvas**. Add a study goal, take notes, or draw directly on the canvas. Add documents or pasted text under **Sources**, and link any available guided topic to bring in its sources and practice sets. File import extracts text in the browser and keeps PDF page labels. The space stores the extracted text.
+
+The **AI tutor** can answer a first question in a blank canvas, use the selected sources and notes, or ask self-check questions. Cited answers link to supporting passages. The canvas saves notes and the conversation to the learner’s account. Grant **Create personal spaces and upload private sources** to enable the workspace and **Use the Personal Learning tutor** to enable messages. Select private sources before sharing them with the provider. Linking guided topics requires guided Learning access. Download your own notes, uploads, and progress under **Settings → Learning data**, including after feature access ends.
+
+## Customize TestReady
+
+| Change | File |
+| --- | --- |
+| App name, logo path, repository link, and default locale | [product.ts](frontend/src/config/product.ts) |
+| Translated app, navigation, catalog, and browser metadata copy | [copy.ts](frontend/src/config/copy.ts) |
+| Built-in interface translations and available languages | [locales.ts](frontend/src/i18n/locales.ts) |
+| Catalog entries and locale selection | [Shared catalog](packages/shared/src/catalog/construction-electrician.ts) · [Frontend localization](frontend/src/config/catalog.ts) |
+| Construction Electrician titles and descriptions | [Catalog metadata](packages/shared/src/catalog/construction-electrician.ts) |
+| Preview and initial deployment questions, choices, answers, and explanations | [Server-side seed questions](workers/scripts/catalog/construction-electrician.ts) |
+| Privacy and terms templates | [policies](frontend/src/config/policies) |
+
+- Edit the [TestReady logo source](assets/brand/testready.svg) and update the browser logo and favicons in [frontend/public](frontend/public).
+- Change the interface language from the header or System Settings. To override an existing label, add its key from `locales.ts` to the matching language in `copy.ts`. Keep placeholders such as `{n}` in translated values. The generation form defaults to the current interface language and lets users choose a different output language.
+- Each shared catalog set has a slug, version, and at least an English edition. Increment the version when changing a published question so saved attempts continue to reference the original edition.
+- Review the policy templates for your deployment.
+
+Edit these files in the repository and rebuild to ship changes.
+
+---
+
+## Contributing to TestReady
+
+See the [contribution guide](CONTRIBUTING.md) and [Contributor License Agreement](CLA.md) before submitting changes. Report TestReady issues in the [project issue tracker](https://github.com/blne-team/testready/issues).
+
+## Upstream Exameow reference
+
+The sections below describe upstream Exameow, including its native downloads and self-hosted deployment. TestReady releases are published as the [Cloudflare website](#deploy-testready-on-cloudflare).
 
 ## What is Exameow?
 
@@ -330,7 +438,7 @@ exameow/
 - The demo site (exam.superagentparty.com) is a free public service with **no guarantee of availability or data persistence** (exam data is retained for at most 7 days). Back up anything important.
 - By using this project you accept all associated risks and agree to comply with the laws of your jurisdiction.
 
-## Support
+## Support Exameow
 
 ### Please star us!
 ⭐ Your support is the driving force for us to move forward!
@@ -360,7 +468,7 @@ If you have any questions or issues with the project, you are welcome to join ou
 
 2. Discord: [Discord link](https://discord.gg/f2dsAKKr2V)
 
-## Contributors
+## Exameow contributors
 
 <a href="https://github.com/heshengtao/exameow/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=heshengtao/exameow" alt="Contributors to heshengtao/exameow" />

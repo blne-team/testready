@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Question } from '@exameow/shared'
+import type { Locale, Question } from '@exameow/shared'
 import { useI18nStore } from '@/stores/i18n'
+import MarkdownText from '@/components/common/MarkdownText.vue'
+import { localeDirection } from '@/i18n/locales'
 
 const i18n = useI18nStore()
-const props = defineProps<{ questions: Question[] }>()
+const props = defineProps<{ questions: Question[]; questionLanguage?: Locale }>()
+const direction = computed(() => props.questionLanguage ? localeDirection(props.questionLanguage) : undefined)
 
 const typeLabel: Record<string, string> = {
   single_choice: 'typeSingle', multi_choice: 'typeMulti',
@@ -33,7 +36,7 @@ const rows = computed(() =>
     id: q.id || `${i + 1}`,
     qtype: q.type,
     stem: q.stem,
-    options: q.options.join(' · '),
+    options: q.options,
     answer: q.answer,
     analysis: q.analysis,
   })),
@@ -48,7 +51,7 @@ const rows = computed(() =>
         <thead>
           <tr :style="{ borderBottom: '1px solid rgb(var(--md-outline-variant) / 0.3)' }">
             <th class="text-left px-3 sm:px-5 py-2.5 sm:py-3.5 text-label-sm w-8 sm:w-10" style="color: rgb(var(--md-on-surface-variant))">#</th>
-            <th class="text-left px-1 sm:px-5 py-2.5 sm:py-3.5 text-label-sm w-[84px] sm:w-24 whitespace-nowrap" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('tableType') }}</th>
+            <th class="text-left px-1 sm:px-5 py-2.5 sm:py-3.5 text-label-sm w-28 sm:w-36" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('tableType') }}</th>
             <th class="text-left px-3 sm:px-5 py-2.5 sm:py-3.5 text-label-sm" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('tableQuestion') }}</th>
             <th class="text-left px-3 sm:px-5 py-2.5 sm:py-3.5 text-label-sm w-[45%] sm:w-auto hidden sm:table-cell" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('tableOptions') }}</th>
             <th class="text-left px-3 sm:px-5 py-2.5 sm:py-3.5 text-label-sm w-24 sm:w-28 whitespace-nowrap" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('tableAnswer') }}</th>
@@ -65,23 +68,28 @@ const rows = computed(() =>
             @mouseleave="(e: MouseEvent) => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent' }"
           >
             <td class="px-3 sm:px-5 py-2 sm:py-3 text-body-sm" style="color: rgb(var(--md-on-surface-variant))">{{ idx + 1 }}</td>
-            <td class="px-1 sm:px-5 py-2 sm:py-3 whitespace-nowrap">
+            <td class="px-1 sm:px-5 py-2 sm:py-3">
               <span
-                class="inline-block px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-xs font-semibold whitespace-nowrap"
+                class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold sm:px-3 sm:py-1"
                 :style="{ backgroundColor: typeBg[row.qtype] || 'rgba(var(--md-on-surface-variant) / 0.12)', color: typeColor[row.qtype] || 'rgb(var(--md-on-surface-variant))' }"
               >
                 {{ i18n.t((typeLabel[row.qtype] || row.qtype) as any) }}
               </span>
             </td>
             <td class="px-3 sm:px-5 py-2 sm:py-3 font-medium" style="color: rgb(var(--md-on-surface))">
-              <div class="line-clamp-3">{{ row.stem }}</div>
+              <MarkdownText :text="row.stem" :lang="questionLanguage" :dir="direction" />
             </td>
             <td class="px-3 sm:px-5 py-2 sm:py-3 text-body-sm hidden sm:table-cell" style="color: rgb(var(--md-on-surface-variant))">
-              <div class="line-clamp-2">{{ row.options || '-' }}</div>
+              <ul v-if="row.options.length" class="space-y-1" :lang="questionLanguage" :dir="direction">
+                <li v-for="(option, index) in row.options" :key="index" class="flex gap-1.5">
+                  <span>{{ String.fromCharCode(65 + index) }}.</span>
+                  <MarkdownText inline :text="option" class="min-w-0 break-words" />
+                </li>
+              </ul>
             </td>
-            <td class="px-3 sm:px-5 py-2 sm:py-3 font-semibold whitespace-nowrap" style="color: #1B6D3C">{{ row.answer }}</td>
+            <td class="px-3 sm:px-5 py-2 sm:py-3 break-words font-semibold" style="color: rgb(var(--md-primary))"><MarkdownText inline :text="row.answer" /></td>
             <td class="px-3 sm:px-5 py-2 sm:py-3 text-body-sm hidden sm:table-cell" style="color: rgb(var(--md-on-surface-variant))">
-              <div class="line-clamp-2">{{ row.analysis || '-' }}</div>
+              <MarkdownText v-if="row.analysis" :text="row.analysis" :lang="questionLanguage" :dir="direction" />
             </td>
           </tr>
         </tbody>

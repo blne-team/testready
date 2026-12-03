@@ -27,7 +27,7 @@ function commit(d: Date) {
 
 const displayText = computed(() => {
   const d = parseModel()
-  return d.toLocaleString(i18n.locale === 'zh' ? 'zh-CN' : 'en-US', {
+  return d.toLocaleString(i18n.locale, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -36,7 +36,7 @@ const displayText = computed(() => {
 })
 
 const monthLabel = computed(() =>
-  new Date(viewYear.value, viewMonth.value, 1).toLocaleString(i18n.locale === 'zh' ? 'zh-CN' : 'en-US', {
+  new Date(viewYear.value, viewMonth.value, 1).toLocaleString(i18n.locale, {
     year: 'numeric',
     month: 'long',
   }),
@@ -46,7 +46,7 @@ const weekDays = computed(() => {
   const mondayFirst = i18n.locale === 'zh'
   const base = mondayFirst ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6]
   return base.map((dow) =>
-    new Date(2024, 0, dow === 0 ? 7 : dow).toLocaleString(i18n.locale === 'zh' ? 'zh-CN' : 'en-US', { weekday: 'short' }),
+    new Date(2024, 0, dow === 0 ? 7 : dow).toLocaleString(i18n.locale, { weekday: 'short' }),
   )
 })
 

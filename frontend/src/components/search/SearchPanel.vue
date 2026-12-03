@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18nStore } from '@/stores/i18n'
 import { usePracticeStore } from '@/stores/practice'
@@ -10,13 +10,13 @@ import { searchQuestions, type MatchScope, type SearchHit } from '@/utils/questi
 import { useSearchSettings, getSearchSettings } from '@/composables/useSearchSettings'
 import type { AnswerResult, QuestionType } from '@exameow/shared'
 import {
-  MagnifyingGlassIcon,
   AdjustmentsHorizontalIcon,
   SparklesIcon,
 } from '@heroicons/vue/24/outline'
 import SearchHitCard from '@/components/search/SearchHitCard.vue'
 import MarkdownText from '@/components/common/MarkdownText.vue'
 import SearchSettingsPanel from '@/components/search/SearchSettingsPanel.vue'
+import SearchComposer from '@/components/search/SearchComposer.vue'
 
 const query = defineModel<string>('query', { default: '' })
 
@@ -34,18 +34,6 @@ const showSettings = ref(false)
 const hits = ref<SearchHit[]>([])
 const searched = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-const queryInput = ref<HTMLTextAreaElement | null>(null)
-const QUERY_MAX_HEIGHT = 280
-
-function autoGrow() {
-  const el = queryInput.value
-  if (!el) return
-  el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, QUERY_MAX_HEIGHT)}px`
-}
-
-watch(query, () => nextTick(autoGrow))
 
 function runSearch() {
   hits.value = searchQuestions(query.value, practiceStore.banks, {
@@ -118,7 +106,6 @@ function cancelAI() {
 
 onMounted(() => {
   if (!configStore.configured) configStore.loadSaved()
-  nextTick(autoGrow)
 })
 
 onBeforeUnmount(() => {
@@ -132,17 +119,8 @@ const hasBanks = computed(() => practiceStore.banks.length > 0)
 <template>
   <div>
     <!-- Search input -->
-    <div class="card-filled p-4 mb-4">
-      <div class="flex items-start gap-2">
-        <MagnifyingGlassIcon class="w-5 h-5 mt-2 shrink-0" style="color: rgb(var(--md-on-surface-variant))" />
-        <textarea
-          ref="queryInput"
-          v-model="query"
-          rows="2"
-          class="flex-1 bg-transparent resize-none outline-none text-body-lg"
-          :placeholder="i18n.t('searchInputPlaceholder')"
-          style="color: rgb(var(--md-on-surface)); overflow-y: auto"
-        />
+    <SearchComposer v-model="query">
+      <template #controls>
         <button
           class="btn-tonal text-sm shrink-0 !px-3 !py-2"
           :style="{ color: showSettings ? 'rgb(var(--md-primary))' : 'rgb(var(--md-on-surface-variant))' }"
@@ -152,13 +130,13 @@ const hasBanks = computed(() => practiceStore.banks.length > 0)
           <AdjustmentsHorizontalIcon class="w-4 h-4" />
           <span class="hidden sm:inline">{{ i18n.t('searchSettings') }}</span>
         </button>
-      </div>
+      </template>
 
       <!-- Settings panel -->
       <div v-if="showSettings" class="mt-4 pt-4" style="border-top: 1px solid rgb(var(--md-outline-variant) / 0.4)">
         <SearchSettingsPanel />
       </div>
-    </div>
+    </SearchComposer>
 
     <!-- AI row -->
     <div class="flex items-center justify-between mb-4">
@@ -235,7 +213,8 @@ const hasBanks = computed(() => practiceStore.banks.length > 0)
         </span>
       </div>
       <div class="space-y-3">
-        <SearchHitCard v-for="(hit, idx) in exactHits" :key="`e-${hit.bankId}-${hit.question.id}-${idx}`" :hit="hit" />
+        <SearchHitCard v-for="(hit, idx) in exactHits" :key="`e-${hit.bankId}-${hit.question.id}-${idx}`"
+          :question="hit.question" :source="hit.bankName" :score="hit.score" />
       </div>
     </div>
 
@@ -250,7 +229,8 @@ const hasBanks = computed(() => practiceStore.banks.length > 0)
         </span>
       </div>
       <div class="space-y-3">
-        <SearchHitCard v-for="(hit, idx) in fuzzyHits" :key="`f-${hit.bankId}-${hit.question.id}-${idx}`" :hit="hit" />
+        <SearchHitCard v-for="(hit, idx) in fuzzyHits" :key="`f-${hit.bankId}-${hit.question.id}-${idx}`"
+          :question="hit.question" :source="hit.bankName" :score="hit.score" />
       </div>
     </div>
   </div>

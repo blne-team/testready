@@ -24,6 +24,10 @@ const props = defineProps<{
   submitted: boolean
   questionNumber: number
   autoAdvancing: boolean
+  locked?: boolean
+  hideAi?: boolean
+  hostedGrading?: boolean
+  answerMaxLength?: number
   wrongCount?: number
   isWrongMode?: boolean
   flashcardMode?: boolean
@@ -71,7 +75,7 @@ const showFlashcardPreview = computed(() => {
 })
 
 const interactive = computed(() => {
-  return !props.submitted && !props.flashcardMode
+  return !props.submitted && !props.flashcardMode && !props.locked
 })
 
 const optionLabels = 'ABCDEFGH'.split('')
@@ -406,6 +410,7 @@ function getBadgeStyle(opt: string) {
         :value="userAnswer ?? ''"
         :placeholder="i18n.t('practiceInputAnswer')"
         :disabled="!interactive"
+        :maxlength="answerMaxLength"
         @input="handleTextInput"
       />
       <input
@@ -414,6 +419,7 @@ function getBadgeStyle(opt: string) {
         :value="userAnswer ?? ''"
         :placeholder="i18n.t('practiceInputAnswerShort')"
         :disabled="!interactive"
+        :maxlength="answerMaxLength"
         @input="handleTextInput"
       />
 
@@ -430,7 +436,7 @@ function getBadgeStyle(opt: string) {
           <button
             v-if="question.type === 'short_answer'"
             class="btn-filled !h-9 text-sm flex-1"
-            :disabled="!aiConfigured || aiJudging"
+            :disabled="(!aiConfigured && !hostedGrading) || aiJudging"
             @click="emit('aiJudge')"
           >
             <SparklesIcon class="w-4 h-4" />
@@ -444,7 +450,7 @@ function getBadgeStyle(opt: string) {
             {{ i18n.t('searchCancel') }}
           </button>
           <button
-            v-else
+            v-else-if="!hostedGrading"
             class="btn-outlined !h-9 text-sm flex-1"
             @click="answerRevealed = true"
           >
@@ -453,10 +459,11 @@ function getBadgeStyle(opt: string) {
         </div>
         <div class="text-xs mt-2 text-center" :style="{ color: 'rgb(var(--md-on-surface-variant))' }">
           {{ question.type === 'fill_blank' ? i18n.t('practiceSubmitAutoHint') : i18n.t('practiceAiJudgeHint') }}
-          · {{ i18n.t('practiceRevealHint') }}
+          <template v-if="!hostedGrading"> · {{ i18n.t('practiceRevealHint') }}</template>
+          <template v-else-if="question.type === 'short_answer'"> · {{ i18n.t('workspaceShortAnswerData') }}</template>
         </div>
         <button
-          v-if="question.type === 'short_answer' && !aiConfigured"
+          v-if="question.type === 'short_answer' && !aiConfigured && !hostedGrading"
           class="text-xs mt-1 mx-auto flex items-center gap-1 underline"
           :style="{ color: 'rgb(var(--md-error))' }"
           @click="goConfig"
@@ -526,7 +533,7 @@ function getBadgeStyle(opt: string) {
       </div>
 
       <!-- Regrade (short answer, after submit) -->
-      <div v-if="submitted && question.type === 'short_answer' && !flashcardMode" class="mt-3">
+      <div v-if="submitted && question.type === 'short_answer' && !flashcardMode && !hostedGrading" class="mt-3">
         <div class="text-xs mb-2 text-center" :style="{ color: 'rgb(var(--md-on-surface-variant))' }">
           {{ i18n.t('practiceRegradeHint') }}
         </div>
@@ -578,7 +585,7 @@ function getBadgeStyle(opt: string) {
     </div>
 
     <!-- Analysis for choice types (normal submitted) -->
-    <div v-if="submitted && question.analysis && !showFlashcardPreview" class="mt-3">
+    <div v-if="submitted && question.analysis && !showFlashcardPreview && (!hostedGrading || isChoiceType)" class="mt-3">
       <div class="px-3 py-2.5 rounded-xl text-sm" :style="{ backgroundColor: 'rgb(var(--md-surface-container-low))', color: 'rgb(var(--md-on-surface-variant))' }">
         <span class="text-label-sm mr-2" :style="{ color: 'rgb(var(--md-on-surface-variant))' }">{{ i18n.t('practiceReviewAnalysis') }}：</span>
         <MarkdownText :text="question.analysis" />
@@ -586,7 +593,7 @@ function getBadgeStyle(opt: string) {
     </div>
 
     <!-- AI analysis (submitted, non-mock modes) -->
-    <div v-if="submitted && mode !== 'mock'" class="mt-3">
+    <div v-if="submitted && mode !== 'mock' && !hideAi" class="mt-3">
       <div class="px-3 py-2.5 rounded-xl text-sm" :style="{ backgroundColor: 'rgb(var(--md-surface-container-low))' }">
         <div class="flex items-center justify-between gap-2" :class="{ 'mb-1': question.aiAnalysis || aiExplaining }">
           <span class="text-label-sm flex items-center gap-1" :style="{ color: 'rgb(var(--md-on-surface-variant))' }">

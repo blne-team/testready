@@ -38,7 +38,7 @@ function optionalNumber(value: unknown): number | undefined {
 
 const VALID_TYPES = new Set<string>(Object.values(QuestionType))
 const VALID_DIFFICULTIES = new Set<string>(Object.values(Difficulty))
-const VALID_SOURCES = new Set<string>(['ai-generated', 'csv-import', 'xlsx-import'])
+const VALID_SOURCES = new Set<string>(['ai-generated', 'csv-import', 'xlsx-import', 'catalog'])
 const VALID_MODES = new Set<string>(['sequential', 'random', 'mock', 'wrong'])
 
 const JUDGE_ANSWERS = new Set(['对', '错', '√', '×', '是', '否', '正确', '错误', 'true', 'false'])

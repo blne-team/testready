@@ -19,15 +19,20 @@ export function aiChatOverrides(options?: AIRequestOptions): AIChatOverrides {
   }
 }
 
-interface AIChatInput {
+export interface AIChatInput {
   model?: string
   systemPrompt: string
   userPrompt: string
   maxTokens?: number
   temperature?: number
   omitTemperature?: boolean
+  topP?: number
+  reasoningEffort?: string
+  tokenLimit?: number
   extraPrompt?: string
 }
+
+export type ChatCompletion = (input: AIChatInput) => Promise<string>
 
 function withExtraPrompt(system: string, extra?: string): string {
   const trimmed = extra?.trim().slice(0, MAX_PROMPT_CHARS)
@@ -82,12 +87,7 @@ async function readStreamText(stream: ReadableStream): Promise<string> {
   return out.text
 }
 
-export async function aiChat(
-  ai: Ai,
-  input: AIChatInput
-): Promise<string> {
-  const model = input.model || DEFAULT_MODEL
-
+export function buildAiChatOptions(input: AIChatInput) {
   const options: Record<string, unknown> = {
     messages: [
       { role: 'system', content: withExtraPrompt(input.systemPrompt, input.extraPrompt) },
@@ -102,12 +102,26 @@ export async function aiChat(
     typeof input.maxTokens === 'number' && Number.isFinite(input.maxTokens)
       ? Math.floor(input.maxTokens)
       : MAX_OUTPUT_TOKENS
-  options.max_tokens = Math.min(Math.max(requestedTokens, 1), MAX_OUTPUT_TOKENS)
+  options.max_tokens = Math.min(Math.max(requestedTokens, 1), input.tokenLimit ?? MAX_OUTPUT_TOKENS)
+  if (input.topP !== undefined) options.top_p = input.topP
+  if (input.reasoningEffort !== undefined) options.reasoning_effort = input.reasoningEffort
+  return options
+}
+
+export async function aiChat(
+  ai: Ai,
+  input: AIChatInput
+): Promise<string> {
+  const model = input.model || DEFAULT_MODEL
+  const options = buildAiChatOptions(input)
 
   const result: any = await ai.run(model as any, options)
 
   console.log('AI result type:', typeof result, 'keys:', result ? Object.keys(result) : 'null')
+  return decodeAiChatText(result)
+}
 
+export async function decodeAiChatText(result: any): Promise<string> {
   // CF Workers AI returns { response: string } for text generation
   if (typeof result === 'string') {
     if (!result.trim()) throw new Error('AI returned empty response')

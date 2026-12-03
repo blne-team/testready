@@ -1,21 +1,23 @@
 # AGENTS.md
 
-Architecture reference for AI agents working on **Exameow**. Read this before exploring the codebase.
+Architecture reference for **TestReady**, a production multi-user exam-preparation SaaS built on Exameow.
 
-## What Exameow Is
+## TestReady release target
+
+TestReady ships as a responsive website on Cloudflare. Use the [hosted deployment instructions](README.md#deploy-testready-on-cloudflare) for releases and the [browser release checks](SAAS_DESIGN.md#implementation-sequence-and-release-gates) for validation. The inherited Exameow packaging workflows are archived in [.github/legacy-workflows](.github/legacy-workflows).
+
+## Hosted SaaS features
+
+- Identify the learners, staff roles, and groups affected before designing a feature. Account for their actual differences in workflow, exam catalog, locale, permissions, and configuration. Give participants a usable default and add settings where requirements differ.
+- Reuse the existing account, group, and collection policies. Define the scope of each setting and how defaults and overlapping group assignments resolve. Enforce access and shared configuration in the hosted Worker and keep learner data and provider credentials within their authorized scope.
+- Verify relevant workflows with distinct user accounts or groups, including the default and restricted cases. Cover overlapping memberships when a feature resolves group settings. Use the seeded local preview for development and exercise production behavior through the same hosted routes.
+- For hosted data ownership, provider routing, and deployment, read [SAAS_DESIGN.md](SAAS_DESIGN.md) and [README.md](README.md). For identity, roles, group permissions, or collection access, read [AUTHORIZATION_DESIGN.md](AUTHORIZATION_DESIGN.md).
+
+The hosted app uses Vue, a public Cloudflare Worker, and a private application Worker backed by D1. Its application routes are in `workers/src/saas`, with shared types in `packages/shared/src/saas.ts` and schema in `workers/schema.sql`. The sections below also cover the inherited Exameow runtimes.
+
+## Exameow foundation
 
 AI-powered exam question generator. Users upload study materials (PDF, DOCX, XLSX, PPTX, EPUB, ODT, TXT, CSV, HTML) and get exam questions generated via any OpenAI-compatible API. Includes a built-in practice/quiz mode with wrong-question tracking. Exports to XLSX/CSV.
-
-Version `1.7.7` (kept in sync across root `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `workers/package.json`).
-
-## Release Rules
-
-- **版本号语义（semver）**：第一位 = 不兼容的大更新；第二位 = 新功能；第三位 = Bug 修复。
-- **Bump 版本时**：同步改 5 个文件（根 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`packages/cli/Cargo.toml`、`workers/package.json`）+ `Cargo.lock` 中 `name = "exameow"` 与 `name = "exameow-cli"` 条目（**只改这两个条目，千万别全局替换**——`cesu8` 等依赖锁版本也是 x.y.z，误改会导致全平台构建失败）。
-- **发布流程**：bump 提交 → 打 `v*` tag 推送触发 CI（desktop/mobile/docker 三条流水线）→ CI 生成的 GitHub Release **默认是草稿，必须发布（`gh release edit vX.Y.Z --draft=false`），否则 Tauri 更新器看不到 `latest.json`** → 用 `bash scripts/deploy-cf.sh` 顺便更新 Cloudflare 线上版。
-- **移动端 OTA 热更新**：`src-tauri/src/ota.rs` 自研实现（assets 替换 + 三态回滚 staged→booting→committed），仅 Android/iOS 生效，桌面端仍用官方 updater。CI 随 release 附加 `mobile-dist.tar.gz` + `mobile-ota.json`；App 查 `releases/latest/download/mobile-ota.json`。**若某版本前端依赖新增的原生能力（Rust 命令/插件），发版前必须把仓库根 `ota.json` 的 `minShell` 提高到能支持它的最低 APK 版本**，否则旧壳会热更到不兼容的前端，调新命令时报 `command xxx not found`（v1.3.5 真实事故：`explain_question` 新增但 minShell 滞留 1.3.0，旧壳热更后 AI 解析全挂；且已中招设备无法靠 OTA 自愈——minShell 只在下载决策时校验，必须重装新 APK）。纯前端修复无需动 `minShell`。**防忘**：mobile CI 首步跑 `scripts/check-ota-minshell.sh`，自动 diff 前端 `invoke()` 命令集与上一 tag 原生代码（`src-tauri/` + `plugins/`），发现新命令但 `minShell` 未提到 ≥ 当前版本则流水线直接失败。
-
-**章节功能发布提醒**：`auto_chapter` / `chapter_names` 依赖本次新增的 Rust 生成提示词能力。下次发布此功能时须升级次版本，并将 `ota.json` 的 `minShell` 提高到包含该能力的新壳版本；旧 1.5.0 壳会忽略这些参数，不能仅靠新命令检测覆盖此兼容性变化。
 
 ## Tech Stack
 
@@ -26,9 +28,9 @@ Version `1.7.7` (kept in sync across root `package.json`, `src-tauri/Cargo.toml`
 - **Shared core logic**: Rust crate `exameow-core` (parsing, AI client, exam gen, export, encrypted config)
 - **Package mgmt**: pnpm workspace + Cargo workspace (monorepo)
 
-## Three-Backend Architecture (KEY CONCEPT)
+## Inherited Exameow backends
 
-The **same Vue frontend** targets three interchangeable backends. `frontend/src/api/index.ts` auto-detects the platform at runtime and routes accordingly:
+The current TestReady Vue entry point uses the hosted `/api/v1` interface. The inherited Exameow dispatcher in `frontend/src/api/index.ts` selects among these backends for its callers.
 
 | Platform | Detector | API module | Backend |
 |----------|----------|-----------|---------|
@@ -123,6 +125,7 @@ scripts/               deploy-cf.sh, docker-build.sh, start-android-emulator.sh,
 |------|---------|
 | Install deps | `pnpm install` |
 | Frontend dev | `cd frontend && pnpm dev` (port 5273) |
+| Hosted SaaS dev | `pnpm dev:local` (port 8790) |
 | Frontend build | `cd frontend && pnpm build` |
 | Frontend typecheck | `cd frontend && pnpm run type-check` |
 | Axum server | `cargo run -p exameow-server` (port 3000) |
@@ -131,11 +134,12 @@ scripts/               deploy-cf.sh, docker-build.sh, start-android-emulator.sh,
 | Build CLI sidecar | `pnpm build:cli` |
 | CF Worker dev | `cd workers && pnpm dev` |
 | CF Worker typecheck | `cd workers && pnpm typecheck` |
+| Hosted Worker integration tests | `pnpm --dir workers test` |
 | CF deploy | `bash scripts/deploy-cf.sh` |
 | Docker | `docker compose up -d --build` |
 | Quick launcher | `./start.sh` (macOS/Linux) / `start.bat` |
 
-**No test suite exists. No ESLint/rustfmt/clippy config files.** Use `pnpm run type-check` (frontend), `pnpm typecheck` (workers), and `cargo build` for verification.
+For hosted changes, run the relevant Worker integration tests and TypeScript checks. For inherited Rust changes, use the relevant Cargo build and tests.
 
 ## Data Models
 
@@ -150,7 +154,7 @@ Defined in `packages/shared/src/types.ts` (TS) and `packages/core/src/exam/types
 - **WrongQuestionEntry**: `{ questionId, wrongCount, consecutiveCorrect, lastWrongAt, addedAt }`
 - **AIConfig**: `{ endpoint, api_key, model }`
 
-## Storage (no database)
+## Inherited Exameow storage
 
 - **Browser `localStorage`**: question banks, practice sessions, wrong questions, config. Keys: `exameow-banks`, `exameow-practice-session`, `exameow-wrong`, `exameow-questions`, `exameow-sourcefile`.
 - **Native (Tauri/Axum)**: AI credentials encrypted with AES-256-GCM via `ConfigStore` in OS config dir (macOS `~/Library/Application Support/Exameow/`, Linux `~/.config/Exameow/`, Windows `%APPDATA%/Exameow/`).
@@ -193,4 +197,3 @@ Defined in `packages/shared/src/types.ts` (TS) and `packages/core/src/exam/types
 - **Material You theme** in `frontend/tailwind.config.js` (full tonal palette + custom animations).
 - **Scratchpad**: `components/common/ScratchPad.vue` is a canvas overlay used by `PracticeView` (floating FAB) and `LearnView` (composer chip); drawings are keyed per question in module memory (not persisted).
 - Docs: `README.md` (EN), `README_zh.md` (ZH). `frontend/README.md` is boilerplate.
-- CI releases on `v*` tags: Tauri (linux/windows/macOS, x86_64+aarch64) + Docker to Docker Hub (`<DOCKERHUB_USERNAME>/exameow`).

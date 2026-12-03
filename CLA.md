@@ -1,16 +1,16 @@
 # Contributor License Agreement (CLA)
 
-Thank you for your interest in contributing to **Exameow** (the "Project"). By contributing to this Project, you agree to the following terms and conditions:
+This agreement applies to contributions submitted to **TestReady** (the "Project"), maintained by [blne-team](https://github.com/blne-team) (the "Maintainer"). By contributing to the Project, you agree to the following terms and conditions.
 
 ---
 
 **1. Grant of Copyright License**
 
-You hereby grant to the Project maintainer (heshengtao) a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute your contributions and such derivative works.
+You hereby grant to the Maintainer a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute your contributions and such derivative works.
 
 **2. Grant of Patent License**
 
-You hereby grant to the Project maintainer (heshengtao) a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Project, where such license applies only to those patent claims licensable by you that are necessarily infringed by your contribution(s) alone or by combination of your contribution(s) with the Project to which such contribution(s) were submitted. If any entity institutes patent litigation against you or any other entity (including a cross-claim or counterclaim in a lawsuit) alleging that your contribution, or the Project to which you have contributed, constitutes direct or contributory patent infringement, then any patent licenses granted to that entity under this Agreement for that contribution or the Project shall terminate as of the date such litigation is filed.
+You hereby grant to the Maintainer a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Project, where such license applies only to those patent claims licensable by you that are necessarily infringed by your contribution(s) alone or by combination of your contribution(s) with the Project to which such contribution(s) were submitted. If any entity institutes patent litigation against you or any other entity (including a cross-claim or counterclaim in a lawsuit) alleging that your contribution, or the Project to which you have contributed, constitutes direct or contributory patent infringement, then any patent licenses granted to that entity under this Agreement for that contribution or the Project shall terminate as of the date such litigation is filed.
 
 **3. License Compatibility with Apache 2.0**
 
@@ -22,7 +22,7 @@ You agree that your contributions may be used for commercial purposes, including
 
 **5. Future License Adjustments**
 
-You agree that the Project maintainer (heshengtao) may, in its sole discretion, relicense the Project under other open-source licenses that are compatible with the Apache 2.0 License (including but not limited to GPLv3, AGPLv3, MIT, or BSD), or under a dual-licensing scheme that includes a commercial license, provided that your contributions shall remain available under the Apache 2.0 License or a successor license chosen under this section. You agree that your contributions may be included in such relicensed versions.
+You agree that the Maintainer may, in its sole discretion, relicense the Project under other open-source licenses that are compatible with the Apache 2.0 License (including but not limited to GPLv3, AGPLv3, MIT, or BSD), or under a dual-licensing scheme that includes a commercial license, provided that your contributions shall remain available under the Apache 2.0 License or a successor license chosen under this section. You agree that your contributions may be included in such relicensed versions.
 
 **6. Representations and Warranties**
 
@@ -30,7 +30,7 @@ You represent that you are legally entitled to grant the above licenses. If your
 
 **7. No Obligation**
 
-You understand that the decision to include your contribution in any project or source repository is entirely at the discretion of the Project maintainer (heshengtao), and this agreement does not obligate the Project maintainer to accept your contributions.
+You understand that the decision to include your contribution in any project or source repository is entirely at the discretion of the Maintainer, and this agreement does not obligate the Maintainer to accept your contributions.
 
 **8. CLA Acceptance**
 
@@ -42,6 +42,6 @@ This Agreement shall be governed by the laws of the People's Republic of China, 
 
 ---
 
-If you have any questions or need further assistance, please contact us at hst97@qq.com.
+For questions about contributing to TestReady, open an issue in the [TestReady issue tracker](https://github.com/blne-team/testready/issues).
 
-© 2026 heshengtao hst97@qq.com
+Adapted from the [Exameow Contributor License Agreement](https://github.com/heshengtao/exameow/blob/17246a51fa81463b51bdedb62371f6a7e7c477d0/CLA.md), © 2026 heshengtao.

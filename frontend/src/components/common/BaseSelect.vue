@@ -12,6 +12,7 @@ const props = defineProps<{
   modelValue: any
   options: SelectOption[]
   placeholder?: string
+  label?: string
 }>()
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: any): void }>()
@@ -48,6 +49,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   <div ref="root" class="relative">
     <button
       type="button"
+      :aria-label="label && selected ? `${label}: ${selected.label}` : label"
+      :aria-expanded="open"
       class="w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl text-sm font-medium outline-none transition-all duration-200 cursor-pointer shadow-xs"
       :style="{
         border: `1.5px solid ${open ? 'rgb(var(--md-primary))' : 'rgb(var(--md-outline-variant)/0.5)'}`,

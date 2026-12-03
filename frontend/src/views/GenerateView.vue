@@ -71,7 +71,7 @@ async function copyFailureDetails() {
   const platform = isTauri ? 'Tauri' : import.meta.env.VITE_CLOUDFLARE === 'true' ? 'Cloudflare' : 'Web'
   const config = configStore.getConfig()
   const header = [
-    `Exameow v${appVersion} · ${platform}`,
+    `${i18n.t('appName')} v${appVersion} · ${platform}`,
     `endpoint: ${config.endpoint || '(server env)'}`,
     `model: ${config.model || '(empty)'}`,
     `ua: ${navigator.userAgent}`,

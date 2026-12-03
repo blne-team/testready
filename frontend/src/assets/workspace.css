@@ -1,0 +1,63 @@
+.staff-workspace {
+  --workspace-ink: rgb(var(--md-on-surface));
+  --workspace-muted: rgb(var(--md-on-surface-variant));
+  --workspace-line: rgb(var(--md-outline-variant) / .72);
+  --workspace-panel: rgb(var(--md-surface-container-low));
+  --workspace-accent: rgb(var(--md-primary));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+  color: var(--workspace-ink);
+}
+
+.workspace-content, .workspace-rail { min-width: 0; }
+.workspace-rail { border-bottom: 1px solid var(--workspace-line); padding-bottom: .85rem; }
+.workspace-nav ul { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; padding: 0; margin: 0; }
+.workspace-nav-link {
+  display: flex; align-items: center; gap: .6rem; min-height: 2.55rem; padding: .4rem .625rem;
+  border-radius: .5rem; font-size: .875rem; font-weight: 520; text-decoration: none; color: var(--workspace-muted);
+}
+.workspace-nav-link svg { flex: none; width: 1rem; height: 1rem; }
+.workspace-nav-link:hover { color: var(--workspace-ink); background: var(--workspace-panel); }
+.workspace-nav-link[aria-current='page'] { color: rgb(var(--md-on-secondary-container)); background: rgb(var(--md-secondary-container)); font-weight: 680; }
+.workspace-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; margin-bottom: 1.5rem; }
+.workspace-heading h1, .workspace-entry h1 { margin: 0; font-size: 1.85rem; line-height: 1.18; letter-spacing: -.025em; font-weight: 750; }
+.workspace-heading p { margin: .45rem 0 0; color: var(--workspace-muted); font-size: .95rem; max-width: 62ch; }
+.workspace-stack > .workspace-heading { margin-bottom: .35rem; }
+.workspace-entry { display: grid; gap: 1rem; max-width: 34rem; }
+.workspace-panel { border: 1px solid var(--workspace-line); border-radius: .75rem; padding: 1rem; }
+.workspace-panel-title { margin: 0; font-size: 1.08rem; font-weight: 730; letter-spacing: -.012em; }
+.workspace-notice { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .8rem .95rem; border: 1px solid var(--workspace-line); border-radius: .625rem; background: var(--workspace-panel); font-size: .875rem; }
+.workspace-notice p { margin: 0; }
+.workspace-notice-error { color: rgb(var(--md-error)); border-color: rgb(var(--md-error) / .4); }
+.workspace-stack { display: grid; gap: 1rem; }
+.workspace-field { display: grid; gap: .4rem; color: var(--workspace-ink); font-size: .875rem; font-weight: 600; }
+.workspace-field :is(input, select, textarea) { width: 100%; font-weight: 400; }
+.workspace-hint { color: var(--workspace-muted); font-size: .825rem; line-height: 1.5; }
+.workspace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.staff-workspace--manager :is(.btn-filled, .btn-outlined, .btn-text) { border-radius: .55rem; min-height: 2.6rem; }
+.staff-workspace :is(.workspace-nav-link, button, input, textarea, select, summary):focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
+.staff-workspace :is(input, textarea) { caret-color: var(--workspace-accent); }
+.staff-workspace input[type='checkbox'] { accent-color: var(--workspace-accent); }
+.workspace-result-list { border-top: 1px solid var(--workspace-line); list-style: none; padding: 0; margin: 0; }
+.workspace-result-list > li { border-bottom: 1px solid var(--workspace-line); padding: .75rem 0; min-width: 0; }
+.workspace-meta { color: var(--workspace-muted); font-size: .75rem; }
+
+@media (max-width: 374px) {
+  .workspace-nav--full ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workspace-nav--full .workspace-nav-link {
+    height: 100%;
+    gap: .35rem;
+    padding-inline: .35rem;
+    font-size: .8rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (min-width: 860px) {
+  .staff-workspace--manager { grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; }
+  .workspace-rail { position: sticky; top: 5.25rem; align-self: start; border-bottom: 0; border-inline-end: 1px solid var(--workspace-line); padding: 0 1rem 1.5rem 0; }
+  .workspace-nav ul { display: grid; }
+  .workspace-panel { padding: 1.15rem; }
+}

@@ -211,6 +211,11 @@ onMounted(() => {
   if (route.query.resume === '1' && practiceStore.session) {
     resumeSession()
     router.replace({ path: '/practice' })
+    return
+  }
+  const bankId = route.query.bank
+  if (typeof bankId === 'string' && practiceStore.getBank(bankId)) {
+    selectBank(bankId)
   }
 })
 

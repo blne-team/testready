@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18nStore } from '@/stores/i18n'
-import type { SearchHit } from '@/utils/questionSearch'
+import type { Question } from '@exameow/shared'
 import MarkdownText from '@/components/common/MarkdownText.vue'
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import { trueFalseLetter } from '@/utils/trueFalseAnswer'
 
-const props = defineProps<{ hit: SearchHit }>()
+const props = defineProps<{
+  question: Pick<Question, 'type' | 'stem' | 'options'> & { answer?: string | null; analysis?: string | null }
+  source: string
+  score?: number
+}>()
 const i18n = useI18nStore()
 const showAnalysis = ref(false)
 
@@ -19,7 +23,8 @@ const typeLabelKeys: Record<string, 'typeSingle' | 'typeMulti' | 'typeTrueFalse'
 }
 
 function isCorrectOption(idx: number): boolean {
-  const q = props.hit.question
+  const q = props.question
+  if (!q.answer) return false
   if (q.type === 'single_choice' || q.type === 'multi_choice') {
     const letters = q.answer.toUpperCase().replace(/[^A-H]/g, '')
     return letters.includes(String.fromCharCode(65 + idx))
@@ -40,24 +45,24 @@ function isCorrectOption(idx: number): boolean {
         class="text-[11px] font-medium px-2 py-0.5 rounded-full"
         :style="{ backgroundColor: 'rgb(var(--md-secondary-container))', color: 'rgb(var(--md-on-secondary-container))' }"
       >
-        {{ i18n.t(typeLabelKeys[hit.question.type] || 'typeShortAnswer') }}
+        {{ i18n.t(typeLabelKeys[question.type] || 'typeShortAnswer') }}
       </span>
       <span
         class="text-[11px] px-2 py-0.5 rounded-full truncate max-w-[50%]"
         :style="{ backgroundColor: 'rgb(var(--md-surface-container-highest))', color: 'rgb(var(--md-on-surface-variant))' }"
       >
-        {{ hit.bankName }}
+        {{ source }}
       </span>
-      <span class="text-[11px] ml-auto tabular-nums" style="color: rgb(var(--md-primary))">
-        {{ i18n.t('searchSimilarity') }} {{ Math.round(hit.score * 100) }}%
+      <span v-if="score !== undefined" class="text-[11px] ms-auto tabular-nums" style="color: rgb(var(--md-primary))">
+        {{ i18n.t('searchSimilarity') }} {{ Math.round(score * 100) }}%
       </span>
     </div>
 
-    <p class="text-body-lg mb-2 whitespace-pre-wrap">{{ hit.question.stem }}</p>
+    <MarkdownText :text="question.stem" class="mb-2 text-body-lg" />
 
-    <div v-if="hit.question.options.length" class="space-y-1 mb-2">
+    <div v-if="question.options.length" class="space-y-1 mb-2">
       <div
-        v-for="(opt, oi) in hit.question.options"
+        v-for="(opt, oi) in question.options"
         :key="oi"
         class="text-body-md flex gap-2"
         :style="{
@@ -70,12 +75,12 @@ function isCorrectOption(idx: number): boolean {
       </div>
     </div>
 
-    <div class="text-body-md mb-1">
+    <div v-if="question.answer" class="text-body-md mb-1">
       <span class="text-label-lg mr-2" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('tableAnswer') }}</span>
-      <MarkdownText inline :text="hit.question.answer" class="font-semibold" style="color: rgb(var(--md-primary))" />
+      <MarkdownText inline :text="question.answer" class="font-semibold" style="color: rgb(var(--md-primary))" />
     </div>
 
-    <template v-if="hit.question.analysis">
+    <template v-if="question.analysis">
       <button
         class="flex items-center gap-1 text-sm font-medium"
         style="color: rgb(var(--md-primary))"
@@ -88,7 +93,7 @@ function isCorrectOption(idx: number): boolean {
         />
       </button>
       <div v-if="showAnalysis" class="text-body-md mt-2" style="color: rgb(var(--md-on-surface-variant))">
-        <MarkdownText :text="hit.question.analysis" />
+        <MarkdownText :text="question.analysis" />
       </div>
     </template>
   </div>

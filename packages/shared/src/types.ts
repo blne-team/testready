@@ -57,7 +57,7 @@ export interface QuestionBank {
   name: string
   questions: Question[]
   createdAt: number
-  source: 'ai-generated' | 'csv-import' | 'xlsx-import'
+  source: 'ai-generated' | 'csv-import' | 'xlsx-import' | 'catalog'
 }
 
 export type PracticeMode = 'sequential' | 'random' | 'mock' | 'wrong'

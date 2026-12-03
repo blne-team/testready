@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18nStore } from '@/stores/i18n'
-import { SUPPORTED_LOCALES } from '@/i18n/locales'
+import { product } from '@/config/product'
 import { useTheme, type Theme, type AccentColor } from '@/composables/useTheme'
 import { useDesktopUpdater } from '@/composables/useDesktopUpdater'
 import { isTauri, isMobileDevice, isDesktopTauri } from '@/utils/platform'
 import BaseSelect from '@/components/common/BaseSelect.vue'
+import type { LearningExportPage, LearningExportRecord } from '@exameow/shared'
+import { hostedRequest } from '@/api/hosted'
+import { useHostedSession } from '@/stores/hostedSession'
 import {
   ArrowLeftIcon,
   LanguageIcon,
@@ -19,6 +22,41 @@ import {
 
 const router = useRouter()
 const i18n = useI18nStore()
+const session = useHostedSession()
+const learningExportController = new AbortController()
+const exportingLearning = ref(false)
+const learningExportFailed = ref(false)
+onUnmounted(() => learningExportController.abort())
+
+async function downloadLearning() {
+  const owner = session.account?.id
+  if (!owner || exportingLearning.value) return
+  exportingLearning.value = true
+  learningExportFailed.value = false
+  const { signal } = learningExportController
+  try {
+    const records: LearningExportRecord[] = []
+    let cursor: string | null = null
+    do {
+      const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
+      const page: LearningExportPage = await hostedRequest(`/learning/export${query}`, signal)
+      if (signal.aborted) return
+      if (page.accountId !== owner || session.account?.id !== owner) throw new Error('Account changed')
+      records.push(...page.records)
+      cursor = page.nextCursor
+    } while (cursor)
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ records }, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'testready-learning.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    if (!signal.aborted) learningExportFailed.value = true
+  } finally {
+    exportingLearning.value = false
+  }
+}
 const { theme, accent, setTheme, setAccent } = useTheme()
 const version = import.meta.env.VITE_APP_VERSION
 
@@ -42,13 +80,13 @@ const accentOptions: {
 ]
 
 // Mobile OTA
-const showOta = isTauri() && isMobileDevice()
+const showOta = product.nativeUpdates && isTauri() && isMobileDevice()
 const otaBundle = ref('')
 const otaMessage = ref('')
 const otaBusy = ref(false)
 
 // Desktop updater
-const showDesktopUpdate = isDesktopTauri()
+const showDesktopUpdate = product.nativeUpdates && isDesktopTauri()
 const updater = useDesktopUpdater()
 
 onMounted(async () => {
@@ -87,11 +125,18 @@ async function handleOtaCheck() {
 <template>
   <div>
     <div class="flex items-center gap-2 mb-6">
-      <button class="btn-icon" @click="router.push('/mine')">
+      <button class="btn-icon" type="button" :aria-label="i18n.t('btnBack')" @click="router.push('/exams')">
         <ArrowLeftIcon class="w-5 h-5 rtl:rotate-180" />
       </button>
       <h1 class="text-display-sm">{{ i18n.t('settingsTitle') }}</h1>
     </div>
+    <section v-if="session.account" class="card-filled mb-4 grid justify-items-start gap-3 p-5">
+      <h2 class="font-medium">{{ i18n.t('learningExportHeading') }}</h2>
+      <button class="btn-outlined" type="button" :disabled="exportingLearning" @click="downloadLearning">
+        {{ i18n.t(exportingLearning ? 'savedLoading' : 'learningExport') }}
+      </button>
+      <p v-if="learningExportFailed" class="text-sm" role="alert">{{ i18n.t('learningExportError') }}</p>
+    </section>
 
     <!-- Language -->
     <div class="card-filled p-5 mb-4">
@@ -102,7 +147,8 @@ async function handleOtaCheck() {
       <div class="max-w-[280px] mx-auto">
         <BaseSelect
           :model-value="i18n.locale"
-          :options="SUPPORTED_LOCALES.map(l => ({ value: l.code, label: l.nativeName }))"
+          :label="i18n.t('settingsLanguage')"
+          :options="i18n.supportedLocales.map(l => ({ value: l.code, label: l.nativeName }))"
           @update:model-value="i18n.setLocale($event)"
         />
       </div>
@@ -118,6 +164,7 @@ async function handleOtaCheck() {
         <div class="w-[160px]">
           <BaseSelect
             :model-value="theme"
+            :label="i18n.t('settingsTheme')"
             :options="themeOptions.map(o => ({ value: o.value, label: i18n.t(o.key) }))"
             @update:model-value="setTheme($event)"
           />
@@ -135,13 +182,10 @@ async function handleOtaCheck() {
 
         <!-- Pixel Live UI Preview Widget -->
         <div class="p-4 sm:p-5 rounded-[28px] border border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface-container))] mb-5 overflow-hidden transition-all duration-300 shadow-inner">
-          <div class="text-[11px] font-bold uppercase tracking-widest mb-3 text-center" style="color: rgb(var(--md-on-surface-variant))">
-            ✨ Material You Live Preview
-          </div>
           <div class="flex flex-wrap items-center justify-center gap-3">
             <button class="btn-filled !h-9 text-xs !px-4 gap-1.5 shadow-sm pointer-events-none">
               <SparklesIcon class="w-4 h-4" />
-              <span>Exameow AI</span>
+              <span>{{ i18n.t('appName') }}</span>
             </button>
             <div class="chip-filter chip-filter-active !h-9 !px-3.5 text-xs font-semibold !rounded-full pointer-events-none shadow-xs">
               <span>{{ i18n.t('typeSingle') }}</span>
@@ -167,6 +211,7 @@ async function handleOtaCheck() {
               boxShadow: accent === a.value ? '0 4px 16px rgba(var(--md-primary) / 0.18)' : 'none',
             }"
             :title="i18n.t(a.key)"
+            :aria-pressed="accent === a.value"
             @click="setAccent(a.value)"
           >
             <!-- Dual-Tone Concentric Circle Swatch -->

@@ -68,7 +68,7 @@ const monthLabels = computed(() => {
     if (m !== lastMonth) {
       labels.push({
         col: i,
-        text: new Date(week[0]!.key + 'T00:00:00').toLocaleString(i18n.locale === 'zh' ? 'zh-CN' : 'en-US', { month: 'short' }),
+        text: new Date(week[0]!.key + 'T00:00:00').toLocaleString(i18n.locale, { month: 'short' }),
       })
       lastMonth = m
     }

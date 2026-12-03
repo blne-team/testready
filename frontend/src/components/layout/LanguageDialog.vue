@@ -1,30 +1,26 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { useI18nStore } from '@/stores/i18n'
-import { SUPPORTED_LOCALES, type Locale } from '@/i18n/locales'
-import { CheckIcon, XMarkIcon, LanguageIcon } from '@heroicons/vue/24/outline'
+import { CheckIcon, LanguageIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 
-defineEmits<{ (e: 'close'): void }>()
+const emit = defineEmits<{ (e: 'close'): void }>()
 
 const i18n = useI18nStore()
+const dialog = ref<HTMLDialogElement>()
 
-function select(code: Locale) {
-  i18n.setLocale(code)
-}
+onMounted(() => dialog.value?.showModal())
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
-    <!-- Backdrop Scrim -->
-    <div
-      class="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300"
-      @click="$emit('close')"
-    />
-
-    <!-- Dialog Card -->
-    <div
-      class="relative z-10 w-full max-w-md rounded-[32px] p-6 shadow-2xl transition-all duration-300 animate-scale-in"
-      style="background-color: rgb(var(--md-surface-container-high)); color: rgb(var(--md-on-surface));"
-    >
+  <dialog
+    ref="dialog"
+    class="m-auto w-[calc(100%-2rem)] max-w-md p-0 rounded-[32px] shadow-2xl"
+    style="background-color: rgb(var(--md-surface-container-high)); color: rgb(var(--md-on-surface));"
+    aria-labelledby="interface-language"
+    @click.self="emit('close')"
+    @cancel.prevent="emit('close')"
+  >
+    <div class="p-6">
       <div class="flex items-center justify-between mb-4">
         <div class="flex items-center gap-2.5">
           <div
@@ -33,15 +29,9 @@ function select(code: Locale) {
           >
             <LanguageIcon class="w-5 h-5" />
           </div>
-          <div>
-            <h3 class="text-title-md font-bold tracking-tight">Language / 语言</h3>
-            <p class="text-label-sm" style="color: rgb(var(--md-on-surface-variant));">Select Interface Language</p>
-          </div>
+          <h2 id="interface-language" class="text-title-md font-bold tracking-tight">{{ i18n.t('settingsLanguage') }}</h2>
         </div>
-        <button
-          class="btn-icon !w-9 !h-9"
-          @click="$emit('close')"
-        >
+        <button class="btn-icon !w-9 !h-9" type="button" :aria-label="i18n.t('pubClose')" @click="emit('close')">
           <XMarkIcon class="w-5 h-5" />
         </button>
       </div>
@@ -49,9 +39,10 @@ function select(code: Locale) {
       <!-- Language List -->
       <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1">
         <button
-          v-for="item in SUPPORTED_LOCALES"
+          v-for="item in i18n.supportedLocales"
           :key="item.code"
-          class="w-full flex items-center justify-between px-4 py-3 rounded-2xl text-left transition-all duration-200 cursor-pointer border active:scale-[0.98]"
+          :aria-pressed="i18n.locale === item.code"
+          class="w-full flex items-center justify-between px-4 py-3 rounded-2xl text-start transition-all duration-200 cursor-pointer border active:scale-[0.98]"
           :style="i18n.locale === item.code
             ? {
                 backgroundColor: 'rgb(var(--md-primary-container))',
@@ -63,19 +54,9 @@ function select(code: Locale) {
                 color: 'rgb(var(--md-on-surface))',
                 borderColor: 'rgb(var(--md-outline-variant)/0.3)',
               }"
-          @click="select(item.code); $emit('close')"
+          @click="i18n.setLocale(item.code); emit('close')"
         >
-          <div class="flex items-center gap-3">
-            <div>
-              <div class="text-sm font-bold leading-tight">{{ item.nativeName }}</div>
-              <div
-                class="text-xs mt-0.5"
-                :style="{ color: i18n.locale === item.code ? 'rgb(var(--md-on-primary-container)/0.8)' : 'rgb(var(--md-on-surface-variant))' }"
-              >
-                {{ item.name }}
-              </div>
-            </div>
-          </div>
+          <span :lang="item.code" class="text-sm font-bold leading-tight">{{ item.nativeName }}</span>
           <CheckIcon
             v-if="i18n.locale === item.code"
             class="w-5 h-5 animate-spring-pop shrink-0"
@@ -83,5 +64,12 @@ function select(code: Locale) {
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
+
+<style scoped>
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+  backdrop-filter: blur(4px);
+}
+</style>

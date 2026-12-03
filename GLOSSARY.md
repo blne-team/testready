@@ -1,0 +1,26 @@
+# TestReady
+
+TestReady is a hosted exam-preparation site with curated study content, personal Learning, and saved Practice.
+
+## Language
+
+**Learner group**
+A named set of accounts that can receive shared **Learning grants**, qualify for a **Collection audience**, or use an assigned AI profile. An account can belong to several groups.
+
+**Learning grant**
+An assignment to one account or a **Learner group** that contributes to the ability to use a learner workflow, such as reading lessons, submitting practice answers, or requesting tutor explanations.
+
+**Collection audience**
+The signed-in accounts eligible to see a collection's published content. Eligibility can include all signed-in accounts or members of specified **Learner groups**.
+
+**Staff assignment**
+A management responsibility assigned to a manager at site scope, for a named **Learner group**, or for a collection.
+
+**Guided Learning**
+Staff-published study spaces, lessons, and references governed by a **Collection audience**.
+
+**Personal learning space**
+An account-owned workspace for canvases, study goals, and private sources. It can link to published **Guided Learning** topics.
+
+**Practice attempt**
+An account-owned run of one published practice-set edition, with saved position, submissions, and outcomes.

@@ -3,7 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18nStore } from '@/stores/i18n'
 import { addFileInputs, removeFileInput, clearFileInputs, fileInputsRef, fileNamesRef } from '@/stores/fileInput'
 import { isMobileDevice } from '@/utils/platform'
-import { DocumentArrowUpIcon, DocumentTextIcon, CameraIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import { DocumentTextIcon, CameraIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import FileDropZone from './FileDropZone.vue'
 
 const i18n = useI18nStore()
 const props = defineProps<{ isTauri: boolean }>()
@@ -98,8 +99,8 @@ function onCameraChange(event: Event) {
   if (!file) return
   input.value = ''
   const now = new Date()
-  const dateStr = now.toLocaleDateString(i18n.locale === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: '2-digit', day: '2-digit' })
-  const timeStr = now.toLocaleTimeString(i18n.locale === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit' })
+  const dateStr = now.toLocaleDateString(i18n.locale, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const timeStr = now.toLocaleTimeString(i18n.locale, { hour: '2-digit', minute: '2-digit' })
   const ext = file.name.split('.').pop() || 'jpg'
   const name = `${i18n.t('genTakePhoto')} ${dateStr} ${timeStr}.${ext}`
   const photoFile = new File([file], name, { type: file.type })
@@ -128,40 +129,11 @@ function onDrop(e: DragEvent) {
     @drop="onDrop"
   >
     <!-- Drop Zone -->
-    <button
-      v-if="fileNames.length === 0"
-      class="flex flex-col items-center gap-4 group cursor-pointer w-full h-full min-h-[200px] sm:min-h-[220px] justify-center rounded-[32px] transition-all duration-300 border-2"
-      :style="{
-        borderColor: isDragOver
-          ? 'rgb(var(--md-primary))'
-          : 'rgb(var(--md-outline-variant) / 0.4)',
-        backgroundColor: isDragOver
-          ? 'rgba(var(--md-primary) / 0.08)'
-          : 'rgb(var(--md-surface-container-low))',
-      }"
-      @click="pick"
-    >
-      <div
-        class="w-20 h-20 rounded-[28px] flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:scale-110 group-active:scale-95 shadow-md"
-        :style="{ backgroundColor: 'rgb(var(--md-primary-container))' }"
-      >
-        <DocumentArrowUpIcon class="w-10 h-10 transition-transform duration-300 group-hover:-translate-y-0.5" style="color: rgb(var(--md-on-primary-container))" />
-      </div>
-      <div class="px-4">
-        <div class="text-title-md font-bold tracking-tight" style="color: rgb(var(--md-primary))">{{ i18n.t('genSelectFile') }}</div>
-        <div class="text-body-sm mt-1.5 font-medium" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genFileHint') }}</div>
-        <div class="text-[11px] mt-1" style="color: rgb(var(--md-on-surface-muted))">{{ i18n.t('practiceMultiFileHint') }}</div>
-      </div>
-
-      <input
-        ref="webFileInput"
-        type="file"
-        :accept="acceptAttr"
-        multiple
-        class="hidden"
-        @change="onWebFilesChange"
-      />
-    </button>
+    <FileDropZone v-if="fileNames.length === 0" :dragging="isDragOver" @click="pick">
+      <span class="mt-1.5 block text-body-sm font-medium" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genFileHint') }}</span>
+      <span class="mt-1 block text-[11px]" style="color: rgb(var(--md-on-surface-muted))">{{ i18n.t('practiceMultiFileHint') }}</span>
+    </FileDropZone>
+    <input ref="webFileInput" type="file" :accept="acceptAttr" multiple class="hidden" @change="onWebFilesChange" />
 
     <input
       ref="cameraInput"
@@ -221,14 +193,6 @@ function onDrop(e: DragEvent) {
         </button>
       </div>
 
-      <input
-        ref="webFileInput"
-        type="file"
-        :accept="acceptAttr"
-        multiple
-        class="hidden"
-        @change="onWebFilesChange"
-      />
     </div>
   </div>
 </template>

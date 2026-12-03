@@ -101,6 +101,7 @@ async function handleExportBank(bank: QuestionBank, format: BankExportFormat) {
 
 const sourceLabel = (source: string): string => {
   if (source === 'ai-generated') return i18n.t('practiceSourceAI')
+  if (source === 'catalog') return i18n.t('catalogSource')
   return i18n.t('practiceSourceImport')
 }
 
@@ -126,6 +127,7 @@ async function handleDownloadTemplate() {
   try {
     const XLSX = await import('xlsx')
     const copy = TEMPLATE_COPY[i18n.locale] ?? TEMPLATE_COPY.en
+    const appName = i18n.t('appName')
     const h = copy.headers
     const includeMedia = supportsLocalMedia()
     const baseHeaders = [
@@ -142,7 +144,7 @@ async function handleDownloadTemplate() {
       ? [...baseHeaders, h.stemImage, ...h.optionImages]
       : baseHeaders
     const baseData = [
-      copy.sample.stem,
+      copy.sample.stem.replaceAll('{appName}', () => appName),
       copy.sample.typeValue,
       copy.sample.optionA,
       copy.sample.optionB,
@@ -153,7 +155,7 @@ async function handleDownloadTemplate() {
       '',
       '',
       'A',
-      copy.sample.analysis,
+      copy.sample.analysis.replaceAll('{appName}', () => appName),
       '',
       copy.sample.chapter,
       '',

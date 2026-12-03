@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { tutorImageSource } from '@exameow/shared'
 import MarkdownIt from 'markdown-it'
 import katexPlugin from '@vscode/markdown-it-katex'
 import footnote from 'markdown-it-footnote'
@@ -33,6 +34,7 @@ export interface MarkdownRenderOptions {
   /** Localized copy-button chrome. */
   copyLabel?: string
   copiedLabel?: string
+  tutorImages?: { imageLabel: string; linkLabel: string }
 }
 
 interface PendingMath {
@@ -117,6 +119,19 @@ function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine 
 
   const imageRule = md.renderer.rules.image
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const tutor = (env as MarkdownRenderOptions)?.tutorImages
+    if (tutor) {
+      const token = tokens[idx]
+      const image = tutorImageSource(token?.attrGet('src'))
+      const alt = md.utils.escapeHtml(token?.content || tutor.imageLabel)
+      if (!image) return alt
+      const src = md.utils.escapeHtml(image.src)
+      if (image.kind === 'link') {
+        const label = token?.content ? alt : md.utils.escapeHtml(tutor.linkLabel)
+        return `<a href="${src}" target="_blank" rel="noopener noreferrer">${label}</a>`
+      }
+      return `<img src="${src}" alt="${alt}" loading="lazy" decoding="async">`
+    }
     tokens[idx]?.attrSet('loading', 'lazy')
     tokens[idx]?.attrSet('decoding', 'async')
     return imageRule
@@ -181,11 +196,11 @@ function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine 
   return {
     render(text, options) {
       pending.length = 0
-      return finalize(md.render(normalizeMathDelimiters(text)), options)
+      return finalize(md.render(normalizeMathDelimiters(text), options), options)
     },
     renderInline(text, options) {
       pending.length = 0
-      return finalize(md.renderInline(normalizeMathDelimiters(text)), options)
+      return finalize(md.renderInline(normalizeMathDelimiters(text), options), options)
     },
   }
 }

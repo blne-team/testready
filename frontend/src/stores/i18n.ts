@@ -1,87 +1,56 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
-import {
-  zh,
-  zhTW,
-  en,
-  ja,
-  ko,
-  es,
-  fr,
-  de,
-  ru,
-  ar,
-  SUPPORTED_LOCALES,
-  type Locale,
-  type LocaleMessages,
-} from '@/i18n/locales'
+import { ref, watch } from 'vue'
+import { localeDirection, SUPPORTED_LOCALES, type Locale } from '@/i18n/locales'
+import { getMessage, isLocale } from '@/i18n/messages'
+import { type MessageKey } from '@/config/copy'
+import { product } from '@/config/product'
 
 export type { Locale }
 
 const LOCALE_KEY = 'exameow-locale'
 
-const localeMap: Record<Locale, LocaleMessages> = {
-  zh,
-  'zh-TW': zhTW,
-  en,
-  ja,
-  ko,
-  es,
-  fr,
-  de,
-  ru,
-  ar,
-}
-
 function detectLocale(): Locale {
-  const saved = localStorage.getItem(LOCALE_KEY) as Locale
-  if (saved && localeMap[saved]) return saved
-  const lang = (navigator.language || '').toLowerCase()
-  if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.startsWith('zh-hant')) return 'zh-TW'
-  if (lang.startsWith('zh')) return 'zh'
-  if (lang.startsWith('ja')) return 'ja'
-  if (lang.startsWith('ko')) return 'ko'
-  if (lang.startsWith('es')) return 'es'
-  if (lang.startsWith('fr')) return 'fr'
-  if (lang.startsWith('de')) return 'de'
-  if (lang.startsWith('ru')) return 'ru'
-  if (lang.startsWith('ar')) return 'ar'
-  return 'en'
+  const saved = localStorage.getItem(LOCALE_KEY)
+  if (saved && isLocale(saved)) return saved
+
+  for (const preferred of navigator.languages) {
+    const language = preferred.toLowerCase()
+    if (/^zh-(tw|hk|mo|hant)(-|$)/.test(language)) return 'zh-TW'
+    const base = language.split('-')[0]!
+    if (isLocale(base)) return base
+  }
+
+  return product.defaultLocale
 }
 
 export const useI18nStore = defineStore('i18n', () => {
   const locale = ref<Locale>(detectLocale())
 
-  // Dynamic RTL / LTR document direction switching
-  watch(locale, (newLoc) => {
-    document.documentElement.dir = newLoc === 'ar' ? 'rtl' : 'ltr'
-    document.documentElement.lang = newLoc
+  watch(locale, (newLocale) => {
+    document.documentElement.dir = localeDirection(newLocale)
+    document.documentElement.lang = newLocale
+    document.title = `${t('appName')} · ${t('appSubtitle')}`
+    document.querySelector('meta[name="description"]')?.setAttribute('content', t('appDescription'))
   }, { immediate: true })
 
-  const messages = computed<LocaleMessages>(() => localeMap[locale.value] || en)
-
   function setLocale(newLocale: Locale) {
-    if (localeMap[newLocale]) {
+    if (isLocale(newLocale)) {
       locale.value = newLocale
       localStorage.setItem(LOCALE_KEY, newLocale)
     }
   }
 
   function toggle() {
-    const list: Locale[] = ['zh', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'ar']
-    const nextIdx = (list.indexOf(locale.value) + 1) % list.length
-    setLocale(list[nextIdx]!)
+    const index = SUPPORTED_LOCALES.findIndex(option => option.code === locale.value)
+    setLocale(SUPPORTED_LOCALES[(index + 1) % SUPPORTED_LOCALES.length]!.code)
   }
 
-  function t(key: keyof LocaleMessages, params?: Record<string, string | number>): string {
-    let text = messages.value[key] || en[key] || String(key)
-    if (params) {
-      for (const [k, v] of Object.entries(params)) {
-        text = text.replace(`{${k}}`, String(v))
-      }
-    }
-    return text
+  function t(key: MessageKey, params?: Record<string, string | number>): string {
+    return getMessage(locale.value, key).replace(/\{(\w+)\}/g, (token, name: string) => {
+      if (params && Object.hasOwn(params, name)) return String(params[name])
+      return name === 'appName' ? getMessage(locale.value, 'appName') : token
+    })
   }
 
-  return { locale, messages, setLocale, toggle, t, supportedLocales: SUPPORTED_LOCALES }
+  return { locale, setLocale, toggle, t, supportedLocales: SUPPORTED_LOCALES }
 })

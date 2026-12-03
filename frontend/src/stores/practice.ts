@@ -10,6 +10,7 @@ import { supportsLocalMedia } from '@/utils/capabilities'
 import { normalizeBanks, normalizeQuestion, normalizeSession } from '@/utils/dataCompat'
 import { gradeTrueFalse } from '@/utils/trueFalseAnswer'
 import { matchesFillBlank } from '@/utils/fillBlankAnswer'
+import { useI18nStore } from '@/stores/i18n'
 
 const STORAGE_KEY = 'exameow-banks'
 const SESSION_KEY = 'exameow-practice-session'
@@ -282,11 +283,12 @@ export const usePracticeStore = defineStore('practice', () => {
 
   function saveGeneratedAsBank(questions: Question[], sourceName: string) {
     if (questions.length === 0) return
+    const i18n = useI18nStore()
     const today = new Date()
     const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
     const bank: QuestionBank = {
       id: generateId(),
-      name: `AI 出题 - ${dateStr} (${sourceName || '题库'})`,
+      name: i18n.t('generatedBankName', { date: dateStr, source: sourceName || i18n.t('generatedBankSource') }),
       questions,
       createdAt: today.getTime(),
       source: 'ai-generated',
