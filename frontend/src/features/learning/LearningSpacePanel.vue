@@ -17,11 +17,6 @@ const tabs = [
   { id: 'sources', label: 'learningSources' },
   { id: 'study', label: 'learningSessions' },
 ] as const
-const modes = [
-  { id: 'concepts', label: 'learningConcepts' },
-  { id: 'guide', label: 'learningStudyGuide' },
-  { id: 'selfCheck', label: 'learningSelfCheck' },
-] as const
 const tab = ref<typeof tabs[number]['id']>(route.query.session ? 'study' : 'outline')
 const children = computed(() => props.collection?.spaces.filter(item => item.parentId === props.space.id) ?? [])
 const lessons = computed(() => props.collection?.lessons.filter(item => item.spaceId === props.space.id) ?? [])
@@ -97,8 +92,6 @@ watch(() => route.query.session, id => { if (id) tab.value = 'study' })
       <div class="min-w-0">
         <div v-if="canAsk" class="flex flex-wrap gap-2 mb-4">
           <button type="button" class="btn-filled" :disabled="tutor?.busy" @click="tutor?.startNew()">{{ i18n.t('learningNewSession') }}</button>
-          <button v-for="mode in modes" :key="mode.id" type="button" class="btn-outlined" :disabled="tutor?.busy"
-            @click="tutor?.startNew(mode.id)">{{ i18n.t(mode.label) }}</button>
         </div>
         <p v-else class="space-hint">{{ i18n.t('learningStudyDenied') }}</p>
         <LearningSessions ref="tutor" :space="{ kind: 'guided', id: space.id }" :can-ask="canAsk"

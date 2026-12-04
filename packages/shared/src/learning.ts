@@ -54,8 +54,6 @@ export interface LearningNotes {
   revision: number
 }
 
-export const learningStudyModes = ['ask', 'concepts', 'guide', 'selfCheck'] as const
-export type LearningStudyMode = typeof learningStudyModes[number]
 
 export interface LessonInput {
   title: string

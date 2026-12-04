@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
+import { PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import {
-  formatMediaTime, learningSessionLimits, learningToolLimits, learningStudyModes, type LearningSessionPage,
-  type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LearningStudyMode, type LessonMediaMoment, type TutorCanvasAction,
+  formatMediaTime, learningSessionLimits, learningToolLimits, type LearningSessionPage,
+  type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment, type TutorCanvasAction,
 } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { learningSessions, personalCanvasRoute, type LearningSessionSpace, type LearningSessionSubmission } from './api'
@@ -53,16 +53,12 @@ const page = shallowRef<LearningSessionPage>()
 const turns = ref<LearningSessionTurn[]>([])
 const before = ref<number>()
 const selection = ref<LearningSessionSources>({ curatedSources: [], privateSources: [] })
-/** A study activity to start once a newly opened session has loaded. */
-const starter = shallowRef<{ id: string; mode: LearningStudyMode }>()
-const starterModes = learningStudyModes.filter(mode => mode !== 'ask')
 const confirming = ref(false)
 const moment = shallowRef<LessonMediaMoment>()
 const previews = new Map<number, string>()
 type TurnCommand = { id: string; submission: LearningSessionSubmission }
 let trigger: HTMLElement | null = null
 
-const modeLabels = { ask: 'learningAsk', concepts: 'learningConcepts', guide: 'learningStudyGuide', selfCheck: 'learningSelfCheck' } satisfies Record<LearningStudyMode, MessageKey>
 const {
   draft, attachment, pending, streaming, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed,
 } = useTutorConversation<TurnCommand>({
@@ -174,7 +170,6 @@ function focusQuestion() {
 }
 
 async function close(restoreFocus = true) {
-  starter.value = undefined
   moment.value = undefined
   if (sessionId.value) await router.replace(scopedRoute())
   listVisible.value = false
@@ -184,9 +179,9 @@ async function close(restoreFocus = true) {
 
 /**
  * Opens a new conversation straight away; its first question names it. An untitled session for the same lesson or
- * canvas is reused rather than adding another empty one. `mode` starts the conversation with a study activity.
+ * canvas is reused rather than adding another empty one.
  */
-function startNew(mode: LearningStudyMode = 'ask', media?: LessonMediaMoment) {
+function startNew(media?: LessonMediaMoment) {
   if (busy.value || !props.canAsk) return
   message.value = null
   confirming.value = false
@@ -202,21 +197,15 @@ function startNew(mode: LearningStudyMode = 'ask', media?: LessonMediaMoment) {
       list.value = [session, ...(list.value ?? []).filter(item => item.id !== id)]
     }
     moment.value = media
-    starter.value = mode === 'ask' ? undefined : { id, mode }
     await router.push(scopedRoute(id))
   }, undefined, 'learningSessionCreateError')
 }
 
 watch(page, loaded => {
-  if (!loaded || turns.value.length) return
-  const pending = starter.value
-  starter.value = undefined
-  if (pending?.id === loaded.session.id) ask({ text: i18n.t(modeLabels[pending.mode]) }, pending.mode)
-  else void nextTick(focus)
+  if (loaded && !turns.value.length) void nextTick(focus)
 })
 
 async function backToList() {
-  starter.value = undefined
   moment.value = undefined
   message.value = null
   if (sessionId.value) await router.push(scopedRoute())
@@ -239,7 +228,7 @@ function remove() {
   }, undefined, 'learningSessionDeleteError')
 }
 
-function ask(prompt = readDraft(), mode: LearningStudyMode = 'ask') {
+function ask(prompt = readDraft()) {
   const id = sessionId.value
   if (!id || !canSend.value || !prompt.text) return
   const previous = turns.value.at(-1)?.index ?? 0
@@ -253,7 +242,7 @@ function ask(prompt = readDraft(), mode: LearningStudyMode = 'ask') {
         return
       }
       return { id, submission: {
-        question: prompt.text, locale: i18n.locale, submissionId: crypto.randomUUID(), previous, ...(mode !== 'ask' && !previous && { mode }),
+        question: prompt.text, locale: i18n.locale, submissionId: crypto.randomUUID(), previous,
         ...selection.value, items, image: prompt.attachment?.dataUrl, media: moment.value,
       } }
     },
@@ -377,15 +366,9 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
           <span v-if="selectionCount" class="tutor-meta">{{ i18n.t('canvasItemsSelected', { n: selectionCount }) }}</span>
           <span v-if="moment" class="tutor-meta">{{ i18n.t('lessonMomentAt', { time: formatMediaTime(moment.timeMs) }) }}</span>
         </template>
-        <template #tools>
-          <TutorMicrophone v-if="transcribe && canTranscribe && open" :request="transcribe" :disabled="!canSend || busy || !!failed"
+        <template v-if="transcribe && canTranscribe && open" #actions>
+          <TutorMicrophone :request="transcribe" :disabled="!canSend || busy || !!failed"
             @start="pauseMedia?.()" @text="insertTranscript" @denied="emit('denied', $event)" />
-          <template v-if="!turns.length && !pending">
-            <button v-for="mode in starterModes" :key="mode" class="btn-text" type="button" :disabled="!canSend || busy || !!failed"
-              @click="ask({ text: i18n.t(modeLabels[mode]) }, mode)">
-              <CheckIcon class="size-4" aria-hidden="true" />{{ i18n.t(modeLabels[mode]) }}
-            </button>
-          </template>
         </template>
       </TutorComposer>
     </template>

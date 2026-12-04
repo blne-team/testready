@@ -118,16 +118,12 @@ describe('learning sessions', () => {
     await json(await newSession(second, reader.cookie))
     const selected = { curatedSources: [curated] }
     await json(await sendTurn(first, reader.cookie, 'Ratios in the first study session\nwith a second line', selected))
-    await json(await sendTurn(second, reader.cookie, 'A separate self-check', { ...selected, mode: 'selfCheck' }))
+    await json(await sendTurn(second, reader.cookie, 'A separate self-check', selected))
     expect(userInput(modelProvider.lastChat().body)).not.toHaveProperty('followUp')
-    expect(systemPrompt(modelProvider.lastChat().body)).toMatch(/self-check/i)
     // The first question names the session; later questions keep that title.
     const titles = async () => Object.fromEntries((await json(await call(sessions, { cookie: reader.cookie }))).sessions
       .map((session: { id: string; title: string }) => [session.id, session.title]))
     expect(await titles()).toEqual({ [first.split('/').at(-1)!]: 'Ratios in the first study session', [second.split('/').at(-1)!]: 'A separate self-check' })
-    // A study activity applies only to the opening request.
-    expect((await sendTurn(second, reader.cookie, 'Another self-check', { ...selected, previous: 1, mode: 'selfCheck' })).status).toBe(400)
-    expect((await sendTurn(second, reader.cookie, 'Unknown activity', { ...selected, mode: 'lecture' })).status).toBe(400)
 
     const resumed = await signedIn('lesson-reader')
     expect(new Set((await json(await call(sessions, { cookie: resumed.cookie }))).sessions.map((session: { id: string }) => session.id)))
@@ -159,12 +155,12 @@ describe('learning sessions', () => {
     await readerCanvas(fixture)
     const topic = `${sessions}/${crypto.randomUUID()}`
     await json(await newSession(topic, reader.cookie))
-    const reply = (await json(await sendTurn(topic, reader.cookie, 'Key concepts', { curatedSources: [curated], mode: 'concepts' }))).turn.reply
+    const reply = (await json(await sendTurn(topic, reader.cookie, 'Key concepts', { curatedSources: [curated] }))).turn.reply
     expect(reply.citations[0].locator).toBe('Page 2')
     expect((await call(reply.citations[0].href, { cookie: reader.cookie })).status).toBe(200)
     expect((await call(reply.citations[0].href, { cookie: peer.cookie })).status).toBe(404)
     const { body } = modelProvider.lastChat()
-    expect(systemPrompt(body)).toMatch(/most important concepts/)
+    expect(systemPrompt(body)).toMatch(/- key-concepts: /)
     expect(JSON.stringify(body.messages[1])).toMatch(/guidedsourcexyz/)
     expect(JSON.stringify(body.messages[1])).not.toMatch(/Unlinked material|My private notes/)
     expect((await sendTurn(topic, peer.cookie, 'Key concepts', { curatedSources: [curated] })).status).toBe(404)

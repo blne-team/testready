@@ -84,8 +84,9 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), discard
       <button type="button" class="tutor-icon" :disabled="locked" :aria-label="i18n.t('workspaceTutorAttachImage')" @click="picker?.click()">
         <PhotoIcon class="size-5" aria-hidden="true" />
       </button>
-      <textarea ref="input" v-model="draft" dir="auto" rows="1" :maxlength="maxLength" :placeholder="label"
+      <textarea ref="input" v-model="draft" dir="auto" rows="3" :maxlength="maxLength" :placeholder="label"
         :aria-label="label" :disabled="disabled" :readonly="busy" @keydown.enter="onEnter" @paste="pasteImage" />
+      <span v-if="$slots.actions" class="tutor-actions"><slot name="actions" /></span>
       <button class="btn-filled tutor-send" type="submit" :disabled="!canSend" :aria-label="i18n.t('learnSend')">
         <ArrowUpIcon class="size-5" aria-hidden="true" />
       </button>
@@ -109,7 +110,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), discard
 .tutor-icon:disabled { opacity: .5; cursor: default; }
 .tutor-field {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: end;
   gap: .4rem;
   padding: .3rem;
@@ -121,8 +122,8 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), discard
 .tutor-field textarea {
   field-sizing: content;
   min-width: 0;
-  min-height: 2.75rem;
-  max-height: min(7rem, calc(var(--tutor-viewport-height, 100dvh) * .24));
+  min-height: 4.75rem;
+  max-height: min(14rem, calc(var(--tutor-viewport-height, 100dvh) * .35));
   resize: none;
   padding: .65rem .5rem;
   border-radius: .5rem;
@@ -133,4 +134,5 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), discard
 }
 .tutor-field textarea::placeholder { color: rgb(var(--md-on-surface-variant)); opacity: 1; }
 .tutor-send { width: 2.75rem; height: 2.75rem; padding: 0; }
+.tutor-actions { display: flex; align-items: center; gap: .15rem; }
 </style>

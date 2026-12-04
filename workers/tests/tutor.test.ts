@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
-import { toolResults, userInput } from './helpers/completion'
+import { systemPrompt, toolResults, userInput } from './helpers/completion'
 import {
   command, generation, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
 } from './helpers/fixtures'
@@ -57,6 +57,26 @@ describe('search tutor', () => {
     expect(reply.turnId).toEqual(expect.any(String))
     expect(reply.explanation).toBe('Current follows a single path in a series circuit. English')
     expect((await askSearchTutor(learner.cookie, { ...searchQuestion, locale: 'zh' })).explanation).toMatch(/Simplified Chinese$/)
+  })
+
+  it('offers tutor skills that the model loads on demand and the run trace records', async () => {
+    await useModelProvider((await owner()).cookie)
+    const learner = await signedIn('alice', { permissions: searching })
+    const asks = (query: string) => (request: { messages: { content: unknown }[] }) => JSON.stringify(request.messages[1]?.content).includes(query)
+    scriptTool(asks('What matters most in series circuits?'), 'use_skill', { name: 'key-concepts' },
+      result => ({ content: result.instructions.includes('most important concepts') ? 'Followed the key concepts skill.' : 'Missing instructions.' }))
+    const reply = await askSearchTutor(learner.cookie, { query: 'What matters most in series circuits?', locale: 'en' })
+    expect(reply.explanation).toBe('Followed the key concepts skill.')
+    const first = modelProvider.calls.find(call => call.body?.tools?.some(tool => tool.function.name === 'use_skill'))!.body!
+    expect(systemPrompt(first)).toMatch(/- key-concepts: .*\n- study-guide: .*\n- self-check: /)
+    const run = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ? ORDER BY started_at DESC').bind(learner.id).first<{ trace: string }>()
+    expect(JSON.parse(run!.trace).toolCalls).toEqual([expect.objectContaining({ name: 'use_skill', skill: 'key-concepts', ok: true })])
+
+    // An unknown skill reaches the model as a tool error, and the turn still completes.
+    scriptTool(asks('Quiz me on a made-up skill'), 'use_skill', { name: 'lecture' },
+      result => ({ content: result.instructions ? 'Loaded an unknown skill.' : 'That skill is not available.' }))
+    const unknown = await askSearchTutor(learner.cookie, { query: 'Quiz me on a made-up skill', locale: 'en' })
+    expect(unknown.explanation).toBe('That skill is not available.')
   })
 
   it('continues only from the server-side history of the account\'s own turn', async () => {
@@ -117,7 +137,7 @@ describe('search tutor', () => {
     expect(JSON.stringify(reply)).not.toContain('Provider-only reasoning.')
 
     const [toolRound, answerRound] = modelProvider.calls.slice(-2).map(entry => entry.body!)
-    expect(toolRound!.tools!.map(tool => tool.function.name)).toEqual(['calculate', 'search_catalog', 'review_my_practice'])
+    expect(toolRound!.tools!.map(tool => tool.function.name)).toEqual(['use_skill', 'calculate', 'search_catalog', 'review_my_practice'])
     expect(answerRound!.messages[2]!.reasoning_content).toBe('Provider-only reasoning.')
     const results = toolResults(answerRound!.messages)
     expect(results.get('math')).toEqual({ value: 3 })

@@ -71,7 +71,6 @@ async function toggle() {
   controller = new AbortController()
   const { signal } = controller
   emit('start')
-  window.speechSynthesis?.cancel()
   try {
     const input = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, channelCount: 1 }, video: false })
     if (signal.aborted) { input.getTracks().forEach(track => track.stop()); return }
@@ -95,14 +94,28 @@ async function toggle() {
 </script>
 
 <template>
-  <div class="min-w-0">
-    <button type="button" class="btn-text inline-flex items-center gap-1.5" :aria-pressed="phase === 'recording'"
-      :disabled="phase !== 'recording' && (disabled || phase !== 'idle')" @click="toggle">
-      <StopIcon v-if="phase === 'recording'" class="size-4 text-[rgb(var(--md-error))]" aria-hidden="true" />
-      <MicrophoneIcon v-else class="size-4" aria-hidden="true" />
-      {{ i18n.t(phase === 'recording' ? 'tutorVoiceStop' : 'tutorVoiceRecord') }}
+  <span class="tutor-mic">
+    <button type="button" class="tutor-icon" :class="{ 'tutor-mic-recording': phase === 'recording' }" :disabled="disabled || phase === 'permission' || phase === 'transcribing'"
+      :aria-pressed="phase === 'recording'" :aria-busy="phase === 'transcribing'"
+      :aria-label="i18n.t(phase === 'recording' ? 'tutorVoiceStop' : 'tutorVoiceRecord')" :title="i18n.t(phase === 'recording' ? 'tutorVoiceStop' : 'tutorVoiceRecord')"
+      @click="toggle">
+      <StopIcon v-if="phase === 'recording'" class="size-5" aria-hidden="true" />
+      <MicrophoneIcon v-else class="size-5" :class="{ 'animate-pulse': phase === 'transcribing' }" aria-hidden="true" />
     </button>
-    <p v-if="phase === 'transcribing'" class="text-xs" role="status">{{ i18n.t('tutorVoiceTranscribing') }}</p>
-    <p v-if="error" class="text-xs text-[rgb(var(--md-error))]" role="alert">{{ i18n.t(error) }}</p>
-  </div>
+    <span v-if="phase === 'transcribing'" class="tutor-mic-note" role="status">{{ i18n.t('tutorVoiceTranscribing') }}</span>
+    <span v-else-if="error" class="tutor-mic-note tutor-mic-error" role="alert">{{ i18n.t(error) }}</span>
+  </span>
 </template>
+
+<style scoped>
+.tutor-mic { position: relative; display: inline-flex; }
+.tutor-mic-recording { color: rgb(var(--md-error)); }
+/* Status sits above the composer so the field keeps its size. */
+.tutor-mic-note {
+  position: absolute; inset-block-end: calc(100% + .45rem); inset-inline-end: 0; z-index: 1;
+  max-inline-size: min(18rem, 70vw); padding: .3rem .55rem; border-radius: .5rem;
+  background: rgb(var(--md-surface-container-high)); color: rgb(var(--md-on-surface)); font-size: .75rem; white-space: normal;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .15);
+}
+.tutor-mic-error { color: rgb(var(--md-error)); }
+</style>

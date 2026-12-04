@@ -87,7 +87,7 @@ function openTutor(trigger = tutorButton.value ?? null) {
 function askMoment(timeMs: number) {
   if (!props.lesson.media) return
   tutor.value?.show(tutorButton.value ?? null)
-  tutor.value?.startNew('ask', { id: props.lesson.media.id, revision: props.lesson.revision, timeMs })
+  tutor.value?.startNew({ id: props.lesson.media.id, revision: props.lesson.revision, timeMs })
 }
 
 function seekMoment(target: LessonMediaMoment) {
