@@ -147,18 +147,20 @@ export interface PersonalSpace extends PersonalSpaceSummary {
   practice: (CatalogVersion & { title: string })[]
 }
 
-export const learningSessionLimits = { title: 150, goal: 2000, listPage: 24, transcriptPage: 20 } as const
+export const learningSessionLimits = { title: 80, goal: 2000, listPage: 24, transcriptPage: 20 } as const
 
+/** A new session needs no details: it is titled from its first question. A lesson or canvas can anchor it. */
 export interface LearningSessionInput {
-  title: string
   goal: string
-  mode: LearningStudyMode
   lessonId?: string
   canvasId?: string
 }
 
-export interface LearningSessionSummary extends Omit<LearningSessionInput, 'lessonId' | 'canvasId'> {
+export interface LearningSessionSummary {
   id: string
+  /** Empty until the first question is recorded. */
+  title: string
+  goal: string
   lessonId: string | null
   canvasId: string | null
   updatedAt: number

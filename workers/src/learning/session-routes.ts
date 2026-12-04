@@ -34,6 +34,14 @@ const studyInstructions = {
   selfCheck: 'Write up to five self-check questions. Put answers with brief explanations after the questions.',
 } satisfies Record<LearningStudyMode, string>
 
+/** A session title from its first question: the first line, shortened at a word boundary. */
+function sessionTitle(question: string) {
+  const line = question.split('\n')[0]!.replace(/\s+/g, ' ').trim()
+  if (line.length <= learningSessionLimits.title) return line
+  const cut = line.slice(0, learningSessionLimits.title - 1)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > learningSessionLimits.title / 2 ? cut.lastIndexOf(' ') : cut.length)}…`
+}
+
 function text(value: unknown, limit: number, empty = false) {
   if (typeof value !== 'string') return badRequest()
   const trimmed = value.trim()
@@ -108,7 +116,9 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
   if (selected && !boardId) return badRequest()
   const moment = input.media === undefined ? undefined : readMediaMoment(input.media)
   if (moment && !session.lessonId) return badRequest()
-  const requestDigest = await digest(JSON.stringify({ previous, question, locale: language.code, ...selection, selected, moment, image: input.image }))
+  // A study activity applies to the opening request; later turns are questions in that conversation.
+  const studyMode = input.mode === undefined ? 'ask' : learningStudyModes.find(mode => mode === input.mode && !previous) ?? badRequest()
+  const requestDigest = await digest(JSON.stringify({ previous, question, mode: studyMode, locale: language.code, ...selection, selected, moment, image: input.image }))
   const replay = async () => {
     const saved = await repo.submission(id, submissionId)
     if (!saved) return null
@@ -146,7 +156,6 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
   const inherited = uniqueVersions(eligible.flatMap(turn => turn.evidence))
   const history = inherited.length <= 48 ? eligible : []
   const evidenceFromHistory = history.length ? inherited : []
-  const studyMode = previous ? 'ask' : session.mode
   const publication = current.lesson?.publication
   const selectedSnapshot = JSON.stringify(board)
   const target = session.lessonId ? { kind: 'lesson' as const, id: session.lessonId, references: refs }
@@ -196,7 +205,7 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
         const turn = { index: previous + 1, question, reply: savedReply, objects: reply.canvas?.updates.length ? board.items : [],
           evidence: uniqueVersions([...evidenceFromHistory, ...materials]), sources: selection,
           revision: current.revision, guideRevision: current.guideRevision, requestDigest }
-        if (await repo.record(id, previous, submissionId, turn)) {
+        if (await repo.record(id, previous, submissionId, turn, sessionTitle(question))) {
           return { turn: project({ ...turn, reply: { ...reply, omittedInlineImages: undefined } }, current) }
         }
         const saved = await repo.submission(id, submissionId)
@@ -232,16 +241,15 @@ export function learningSessionRoutes(kind: SessionSpaceKind) {
 
   route('PUT', '/spaces/:id/sessions/:sessionId', access.send, size, async c => {
     const input = await payload(c)
-    const mode = learningStudyModes.find(candidate => candidate === input.mode)
-    if (!mode || (kind === 'guided' ? input.canvasId !== undefined : input.lessonId !== undefined)) return badRequest()
+    if (kind === 'guided' ? input.canvasId !== undefined : input.lessonId !== undefined) return badRequest()
     const details: LearningSessionInput = {
-      title: text(input.title, learningSessionLimits.title), goal: text(input.goal, learningSessionLimits.goal, true), mode,
+      goal: text(input.goal, learningSessionLimits.goal, true),
       lessonId: input.lessonId === undefined ? undefined : textField(input.lessonId, uuid),
       canvasId: input.canvasId === undefined ? undefined : textField(input.canvasId, uuid),
     }
     const session = await repo(c).create(textField(c.req.param('sessionId'), uuid), details)
     if (!session) return (await reauthorize(c, access.send)).response ?? notFound(c)
-    if (session.title !== details.title || session.goal !== details.goal || session.mode !== details.mode ||
+    if (session.goal !== details.goal ||
       session.lessonId !== (details.lessonId ?? null) || session.canvasId !== (details.canvasId ?? null)) return changed(c)
     return c.json({ session })
   })

@@ -70,9 +70,9 @@ export async function learningFixture() {
 
 export type LearningFixture = Awaited<ReturnType<typeof learningFixture>>
 
-/** Creates a study session at `url`. */
+/** Creates a study session at `url`; it is titled by its first question. */
 export const newSession = (url: string, cookie: string, details: object = {}) =>
-  call(url, { cookie, method: 'PUT', body: { title: 'Study session', goal: '', mode: 'ask', ...details } })
+  call(url, { cookie, method: 'PUT', body: { goal: '', ...details } })
 
 /** Sends a question to a study session; `previous` is the number of turns the client has seen. */
 export const sendTurn = (url: string, cookie: string, question: string, fields: object = {}) => call(`${url}/turns`, {

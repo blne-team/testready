@@ -3,7 +3,7 @@ import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CheckIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import {
-  formatMediaTime, learningSessionLimits, learningToolLimits, learningStudyModes, type LearningSessionInput, type LearningSessionPage,
+  formatMediaTime, learningSessionLimits, learningToolLimits, learningStudyModes, type LearningSessionPage,
   type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LearningStudyMode, type LessonMediaMoment, type TutorCanvasAction,
 } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
@@ -43,19 +43,19 @@ const router = useRouter()
 const panelId = useId()
 const panel = ref<InstanceType<typeof TutorPanel>>()
 const composer = ref<InstanceType<typeof TutorComposer>>()
-const formTitle = ref<HTMLInputElement>()
 const list = shallowRef<LearningSessionSummary[]>()
 const cursor = ref<string>()
 const listVisible = ref(false)
 const compact = computed(() => !!props.dock)
-const open = computed(() => compact.value ? listVisible.value || !!sessionId.value : !!sessionId.value || !!creating.value)
+const open = computed(() => compact.value ? listVisible.value || !!sessionId.value : !!sessionId.value)
 const sessionId = computed(() => typeof route.query.session === 'string' ? route.query.session : '')
 const page = shallowRef<LearningSessionPage>()
 const turns = ref<LearningSessionTurn[]>([])
 const before = ref<number>()
 const selection = ref<LearningSessionSources>({ curatedSources: [], privateSources: [] })
-const creating = ref<{ id: string; input: LearningSessionInput }>()
-const savedCreation = shallowRef<{ id: string; input: LearningSessionInput }>()
+/** A study activity to start once a newly opened session has loaded. */
+const starter = shallowRef<{ id: string; mode: LearningStudyMode }>()
+const starterModes = learningStudyModes.filter(mode => mode !== 'ask')
 const confirming = ref(false)
 const moment = shallowRef<LessonMediaMoment>()
 const previews = new Map<number, string>()
@@ -148,7 +148,7 @@ function refreshNextView() {
   if (busy.value) return
   if (sessionId.value) {
     if (!unavailable.value && page.value?.session.id !== sessionId.value) read()
-  } else if (listVisible.value && !creating.value && !list.value) readList()
+  } else if (listVisible.value && !list.value) readList()
 }
 
 watch(sessionId, (id, previous) => {
@@ -174,7 +174,7 @@ function focusQuestion() {
 }
 
 async function close(restoreFocus = true) {
-  creating.value = undefined
+  starter.value = undefined
   moment.value = undefined
   if (sessionId.value) await router.replace(scopedRoute())
   listVisible.value = false
@@ -182,38 +182,41 @@ async function close(restoreFocus = true) {
   if (restoreFocus) trigger?.focus({ preventScroll: true })
 }
 
+/**
+ * Opens a new conversation straight away; its first question names it. An untitled session for the same lesson or
+ * canvas is reused rather than adding another empty one. `mode` starts the conversation with a study activity.
+ */
 function startNew(mode: LearningStudyMode = 'ask', media?: LessonMediaMoment) {
   if (busy.value || !props.canAsk) return
   message.value = null
-  moment.value = media
   confirming.value = false
-  creating.value = { id: crypto.randomUUID(), input: {
-    title: mode === 'ask' ? '' : i18n.t(modeLabels[mode]),
-    goal: props.defaultGoal ?? '', mode, lessonId: props.lessonId, canvasId: props.canvasId,
-  } }
-  savedCreation.value = undefined
   listVisible.value = true
-  void nextTick(() => formTitle.value?.focus())
-}
-
-function create() {
-  const entry = creating.value
-  if (!entry) return
-  const input = { ...entry.input, title: entry.input.title.trim(), goal: entry.input.goal.trim() }
-  if (!input.title) return
-  const id = savedCreation.value && JSON.stringify(savedCreation.value.input) !== JSON.stringify(input) ? crypto.randomUUID() : (savedCreation.value?.id ?? entry.id)
-  savedCreation.value = { id, input }
+  const anchor = props.lessonId ?? props.canvasId ?? null
+  const untitled = list.value?.find(entry => !entry.title && (entry.lessonId ?? entry.canvasId) === anchor)
   void run(async signal => {
-    const { session } = await learningSessions.create(props.space, id, input, signal)
-    if (signal.aborted) return
-    if (list.value) list.value = [session, ...list.value.filter(item => item.id !== id)]
-    creating.value = undefined
+    const id = untitled?.id ?? crypto.randomUUID()
+    if (!untitled) {
+      const { session } = await learningSessions.create(props.space, id,
+        { goal: props.defaultGoal ?? '', lessonId: props.lessonId, canvasId: props.canvasId }, signal)
+      if (signal.aborted) return
+      list.value = [session, ...(list.value ?? []).filter(item => item.id !== id)]
+    }
+    moment.value = media
+    starter.value = mode === 'ask' ? undefined : { id, mode }
     await router.push(scopedRoute(id))
   }, undefined, 'learningSessionCreateError')
 }
 
+watch(page, loaded => {
+  if (!loaded || turns.value.length) return
+  const pending = starter.value
+  starter.value = undefined
+  if (pending?.id === loaded.session.id) ask({ text: i18n.t(modeLabels[pending.mode]) }, pending.mode)
+  else void nextTick(focus)
+})
+
 async function backToList() {
-  creating.value = undefined
+  starter.value = undefined
   moment.value = undefined
   message.value = null
   if (sessionId.value) await router.push(scopedRoute())
@@ -236,7 +239,7 @@ function remove() {
   }, undefined, 'learningSessionDeleteError')
 }
 
-function ask(prompt = readDraft()) {
+function ask(prompt = readDraft(), mode: LearningStudyMode = 'ask') {
   const id = sessionId.value
   if (!id || !canSend.value || !prompt.text) return
   const previous = turns.value.at(-1)?.index ?? 0
@@ -250,7 +253,7 @@ function ask(prompt = readDraft()) {
         return
       }
       return { id, submission: {
-        question: prompt.text, locale: i18n.locale, submissionId: crypto.randomUUID(), previous,
+        question: prompt.text, locale: i18n.locale, submissionId: crypto.randomUUID(), previous, ...(mode !== 'ask' && !previous && { mode }),
         ...selection.value, items, image: prompt.attachment?.dataUrl, media: moment.value,
       } }
     },
@@ -294,7 +297,7 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
         <li v-for="entry in list" :key="entry.id">
           <RouterLink :to="scopedRoute(entry.id)" :aria-current="entry.id === sessionId ? 'true' : undefined" dir="auto"
             @click="rememberTrigger">
-            {{ entry.title }}
+            {{ entry.title || i18n.t('learningUntitledSession') }}
           </RouterLink>
         </li>
       </ul>
@@ -305,33 +308,16 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
     </template>
   </section>
   <TutorPanel :id="panelId" ref="panel" :open="open" :dock="dock"
-    :title="creating ? i18n.t('learningNewSession') : page?.session.title ?? i18n.t('learningSessions')" @close="close()">
-    <template v-if="sessionId || creating" #actions>
+    :title="page ? page.session.title || i18n.t('learningUntitledSession') : i18n.t('learningSessions')" @close="close()">
+    <template v-if="sessionId" #actions>
       <button class="btn-text text-sm shrink-0" type="button" :disabled="busy" @click="backToList">{{ i18n.t('learningSessions') }}</button>
-      <button v-if="page && !creating" class="tutor-icon" type="button" :disabled="busy"
+      <button v-if="page" class="tutor-icon" type="button" :disabled="busy"
         :aria-expanded="confirming" :aria-label="i18n.t('learningDeleteSession')" @click="confirming = !confirming">
         <TrashIcon class="size-4" aria-hidden="true" />
       </button>
     </template>
 
-    <form v-if="creating" class="session-form" @submit.prevent="create">
-      <label :for="panelId + '-name'">{{ i18n.t('learningSessionName') }}</label>
-      <input :id="panelId + '-name'" ref="formTitle" v-model="creating.input.title" type="text" class="input-outlined" dir="auto"
-        :maxlength="learningSessionLimits.title" :disabled="busy" required />
-      <label :for="panelId + '-goal'">{{ i18n.t('personalStudyGoal') }}</label>
-      <textarea :id="panelId + '-goal'" v-model="creating.input.goal" class="input-outlined" rows="2" dir="auto"
-        :maxlength="learningSessionLimits.goal" :disabled="busy" />
-      <label :for="panelId + '-mode'">{{ i18n.t('learningStudy') }}</label>
-      <select :id="panelId + '-mode'" v-model="creating.input.mode" class="input-outlined" :disabled="busy">
-        <option v-for="mode in learningStudyModes" :key="mode" :value="mode">{{ i18n.t(modeLabels[mode]) }}</option>
-      </select>
-      <p v-if="moment" class="tutor-meta">{{ i18n.t('lessonMomentAt', { time: formatMediaTime(moment.timeMs) }) }}</p>
-      <div class="flex flex-wrap gap-2">
-        <button class="btn-filled" type="submit" :disabled="busy">{{ i18n.t('learningStartSession') }}</button>
-        <button class="btn-text" type="button" :disabled="busy" @click="backToList">{{ i18n.t('practiceCancel') }}</button>
-      </div>
-    </form>
-    <template v-else-if="!sessionId">
+    <template v-if="!sessionId">
       <div v-if="canAsk">
         <button class="btn-filled" type="button" :disabled="busy" @click="startNew()">
           <PlusIcon class="size-4" aria-hidden="true" />{{ i18n.t('learningNewSession') }}
@@ -341,7 +327,7 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
       <p v-else-if="list?.length === 0" class="tutor-meta">{{ i18n.t('learningSessionsEmpty') }}</p>
       <ul v-else-if="list?.length" class="session-links">
         <li v-for="entry in list" :key="entry.id">
-          <RouterLink :to="scopedRoute(entry.id)" dir="auto">{{ entry.title }}</RouterLink>
+          <RouterLink :to="scopedRoute(entry.id)" dir="auto">{{ entry.title || i18n.t('learningUntitledSession') }}</RouterLink>
         </li>
       </ul>
       <button v-if="cursor" class="btn-text self-start" type="button" :disabled="busy" @click="readList(cursor)">
@@ -362,10 +348,10 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
     <p v-else-if="busy" class="tutor-meta" role="status">{{ i18n.t('personalConversationLoading') }}</p>
     <WorkspaceNotice v-if="unavailable" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
     <WorkspaceNotice v-else-if="message && !pending && !failed" :text="i18n.t(message)" tone="error">
-      <button v-if="!creating && !page" class="btn-text" type="button" @click="sessionId ? read() : readList()">{{ i18n.t('savedRetry') }}</button>
+      <button v-if="!page" class="btn-text" type="button" @click="sessionId ? read() : readList()">{{ i18n.t('savedRetry') }}</button>
     </WorkspaceNotice>
 
-    <template v-if="page && !creating" #footer>
+    <template v-if="page" #footer>
       <div v-if="confirming" class="session-actions">
         <span>{{ i18n.t('learningSessionDeleteConfirm') }}</span>
         <button class="btn-text" type="button" :disabled="busy" @click="remove">{{ i18n.t('learningDeleteSession') }}</button>
@@ -394,10 +380,12 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
         <template #tools>
           <TutorMicrophone v-if="transcribe && canTranscribe && open" :request="transcribe" :disabled="!canSend || busy || !!failed"
             @start="pauseMedia?.()" @text="insertTranscript" @denied="emit('denied', $event)" />
-          <button v-if="!turns.length && page.session.mode !== 'ask'" class="btn-text" type="button" :disabled="!canSend || busy || !!failed"
-            @click="ask({ text: i18n.t(modeLabels[page.session.mode]) })">
-            <CheckIcon class="size-4" aria-hidden="true" />{{ i18n.t(modeLabels[page.session.mode]) }}
-          </button>
+          <template v-if="!turns.length && !pending">
+            <button v-for="mode in starterModes" :key="mode" class="btn-text" type="button" :disabled="!canSend || busy || !!failed"
+              @click="ask({ text: i18n.t(modeLabels[mode]) }, mode)">
+              <CheckIcon class="size-4" aria-hidden="true" />{{ i18n.t(modeLabels[mode]) }}
+            </button>
+          </template>
         </template>
       </TutorComposer>
     </template>
@@ -406,9 +394,6 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
 </template>
 
 <style scoped>
-.session-form { display: grid; gap: .45rem; }
-.session-form label { font-size: .875rem; font-weight: 650; }
-.session-form :is(input, textarea, select) { margin-block-end: .4rem; width: 100%; }
 .session-links { border-block-start: 1px solid rgb(var(--md-outline-variant)); margin-block: .4rem; }
 .session-links a { display: block; padding: .7rem .5rem; border-block-end: 1px solid rgb(var(--md-outline-variant)); overflow-wrap: anywhere; }
 .session-links a:hover, .session-links a[aria-current] { background: rgb(var(--md-surface-container)); color: rgb(var(--md-primary)); }

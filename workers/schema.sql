@@ -412,9 +412,9 @@ CREATE TABLE learning_sessions (
   personal_space_id TEXT REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
   lesson_id TEXT REFERENCES learning_lessons(id) ON DELETE CASCADE,
   canvas_id TEXT REFERENCES personal_learning_canvases(id) ON DELETE SET NULL,
-  title TEXT NOT NULL,
+  -- Empty until the first question is recorded, which titles the session.
+  title TEXT NOT NULL DEFAULT '',
   goal TEXT NOT NULL,
-  mode TEXT NOT NULL CHECK (mode IN ('ask', 'concepts', 'guide', 'selfCheck')),
   updated_at INTEGER NOT NULL,
   CHECK ((guided_space_id IS NULL) <> (personal_space_id IS NULL)),
   CHECK (lesson_id IS NULL OR guided_space_id IS NOT NULL),
