@@ -27,6 +27,7 @@ describe('question generation', () => {
     expect(workersAi.calls).toEqual([])
     const { questions } = await json(await generate(learner.cookie, generation))
     expect(questions.map((item: { stem: string }) => item.stem)).toEqual(['What is constant in a series circuit?'])
+    expect(workersAi.calls.at(-1)!.inputs.response_format).toMatchObject({ type: 'json_schema', json_schema: { schema: { required: ['questions'] } } })
     expect((await json(await generate(learner.cookie, { ...generation, locale: 'zh-TW' }))).questions[0].analysis).toBe('Traditional Chinese')
   })
 })

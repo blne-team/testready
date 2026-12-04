@@ -412,7 +412,7 @@ route('POST', '/collections/:id/tutor-guide/preview', 'content.preview', bodySiz
   const staff = await reauthorize(c, 'content.preview')
   if (staff.response) return staff.response
   if (!await management.canAccessContent(id, 'content.preview')) return c.json({ error: 'not_found' }, 404)
-  const explanation = await complete({
+  const explanation = await complete.text({
     system: `Answer this staff test question in ${locale.name}. Use Markdown. Apply the draft teaching guide.\n${instructions}`,
     prompt: JSON.stringify({ question }), maxTokens: 1000,
   })

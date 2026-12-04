@@ -106,7 +106,7 @@ async function verifyProvider<T>(c: RequestContext, action: () => Promise<T>): P
 }
 
 function probe(complete: TextCompletion) {
-  return complete({ system: 'This is a connection test. Reply with READY.', prompt: 'Check connection.', maxTokens: 2048 })
+  return complete.text({ system: 'This is a connection test. Reply with READY.', prompt: 'Check connection.', maxTokens: 2048 })
 }
 
 route('GET', '/ai', 'ai.config', async c => c.json(await view(c, await HostedAiConfiguration.manage(c.env))))

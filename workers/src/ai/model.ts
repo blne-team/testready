@@ -5,7 +5,8 @@ import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
 import { createAI } from 'agents/models/ai-sdk'
-import { APICallError, generateText, type GeneratedFile, type LanguageModel } from 'ai'
+import { APICallError, generateText, Output, type GeneratedFile, type LanguageModel } from 'ai'
+import type { z } from 'zod'
 import type { ExternalAiProvider } from '@testready/shared'
 import { hostedAiMaxTokens, type HostedAiSettings } from '@testready/shared'
 import { tutorImageSource, type TutorImage } from '@testready/shared'
@@ -129,15 +130,27 @@ export interface TextRequest {
   maxTokens?: number
 }
 
-export type TextCompletion = (input: TextRequest) => Promise<string>
+/** One-shot model calls for generation, grading, staff previews and connection tests. */
+export interface TextCompletion {
+  text(request: TextRequest): Promise<string>
+  /** Structured output validated against `schema`; output that does not match is a provider failure. */
+  object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T>
+}
 
-/** One-shot text for generation, grading and connection tests. */
 export function textCompletion(hosted: HostedModel): TextCompletion {
-  return async ({ system, prompt, maxTokens = 8192 }) => {
-    const result = await generateText({ model: hosted.model, instructions: system, prompt, ...hosted.settings(maxTokens) })
-      .catch(error => { throw new AiProviderError(providerStatus(error)) })
-    if (!result.text.trim()) throw new AiProviderError()
-    return result.text
+  const failed = (error: unknown): never => { throw new AiProviderError(providerStatus(error)) }
+  return {
+    async text({ system, prompt, maxTokens = 8192 }) {
+      const result = await generateText({ model: hosted.model, instructions: system, prompt, ...hosted.settings(maxTokens) }).catch(failed)
+      if (!result.text.trim()) throw new AiProviderError()
+      return result.text
+    },
+    async object({ system, prompt, maxTokens = 8192, schema }) {
+      const result = await generateText({
+        model: hosted.model, instructions: system, prompt, output: Output.object({ schema }), ...hosted.settings(maxTokens),
+      }).catch(failed)
+      return result.output
+    },
   }
 }
 

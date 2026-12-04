@@ -30,14 +30,14 @@ function defaultReply(inputs: ChatRequest): Reply {
   if (system.startsWith('Answer this staff test')) return { content: 'A previewed explanation.' }
   // Question generation: one question of each type, plus an invalid one the application must discard.
   const analysis = messageText(inputs.messages[1]).match(/Language: ([^\n]+)/)?.[1]
-  return { content: JSON.stringify([
+  return { content: JSON.stringify({ questions: [
     { type: 'single_choice', stem: 'What is constant in a series circuit?', options: ['Current', 'Power'], answer: 'A', analysis },
     { type: 'single_choice', stem: 'Broken question', options: ['Only choice'], answer: 'D', analysis: '' },
     { type: 'multi_choice', stem: 'Which statements describe a series circuit?', options: ['One path', 'Two paths', 'Equal current'], answer: 'C,A', analysis: '' },
     { type: 'true_false', stem: 'A series circuit has parallel paths.', options: ['True', 'False'], answer: 'False', analysis: '' },
     { type: 'fill_blank', stem: 'The unit of resistance is the ___.', options: [], answer: 'ohm', analysis: '' },
     { type: 'short_answer', stem: 'Why must a circuit be closed?', options: [], answer: 'A closed path is needed.', analysis: '' },
-  ]) }
+  ] }) }
 }
 
 /** Test-side control of the Workers AI double: the requests it received and scripted replies. */

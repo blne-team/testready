@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { TextCompletion } from '../ai/model'
 import { Difficulty, QuestionType } from '@testready/shared'
 
@@ -25,8 +26,8 @@ const systemPrompt = `You are an expert exam question generator. Generate questi
 - When the question stem or analysis refers to the document, ALWAYS use the specific document name provided — NEVER use vague phrases like "the document", "the text", "the passage", "the article", or "the material".
 
 ## Output Rules
-1. Respond ONLY with a valid JSON array — no explanation, no markdown fences.
-2. Each question object MUST have these required fields:
+1. Reply with a "questions" array.
+2. Each question MUST have these fields:
    - "type": one of [${Object.values(QuestionType).join(', ')}]
    - "stem": the question text
    - "options": array of option strings without letter labels (required for single_choice/multi_choice; empty array for others)
@@ -40,8 +41,19 @@ const systemPrompt = `You are an expert exam question generator. Generate questi
 8. All questions must be based on the document content.
 9. Use the specified language for questions.`
 
+/** The shape the model must return. Content rules (option counts, answer letters, limits) are checked by `readDraftQuestion`. */
+const generated = z.object({
+  questions: z.array(z.object({
+    type: z.enum(QuestionType),
+    stem: z.string(),
+    options: z.array(z.string()),
+    answer: z.string(),
+    analysis: z.string(),
+  })),
+})
+
 /** Asks the model for questions; the caller validates each one with `readDraftQuestion`. */
-export async function generateQuestions(complete: TextCompletion, request: GenerationRequest): Promise<unknown[]> {
+export async function generateQuestions(complete: TextCompletion, request: GenerationRequest) {
   const breakdown = Object.entries(request.typeCounts).map(([type, count]) => `${count} ${type} questions`)
   const total = Object.values(request.typeCounts).reduce((sum, count) => sum + count, 0)
   const prompt = `Generate exactly the following breakdown of ${total} questions:
@@ -53,16 +65,6 @@ When questions need to reference this document, use "${request.sourceName}" — 
 
 DOCUMENT CONTENT:
 ${request.source}`
-  return parseQuestions(await complete({ system: systemPrompt, prompt }))
-}
-
-function parseQuestions(response: string): unknown[] {
-  const cleaned = response.trim().replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '')
-  const start = cleaned.search(/[[{]/)
-  const parsed: unknown = JSON.parse(start > 0 ? cleaned.slice(start) : cleaned)
-  if (Array.isArray(parsed)) return parsed
-  if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown }).questions)) {
-    return (parsed as { questions: unknown[] }).questions
-  }
-  throw new Error('AI response is neither an array nor { questions: [...] }')
+  const { questions } = await complete.object({ system: systemPrompt, prompt, schema: generated })
+  return questions
 }
