@@ -9,6 +9,7 @@ import AiDefaultSummary from './AiDefaultSummary.vue'
 import AiGroupAssignments from './AiGroupAssignments.vue'
 import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
 import { aiSettingsRoute } from '@/app/navigation'
 
 const props = defineProps<{ account: HostedAccount }>()
@@ -30,15 +31,17 @@ function save(groupId: string, input: HostedAiGroupRouteInput) {
 </script>
 
 <template>
-  <section class="hosted-ai-page">
+  <section class="grid min-w-0 gap-6">
     <WorkspaceHeading :title="i18n.t('workspaceAiGroupRoutes')" :description="i18n.t('workspaceAiGroupRouteIntro')">
-      <RouterLink class="btn-outlined" :to="aiSettingsRoute">{{ i18n.t('workspaceAiProfiles') }}</RouterLink>
+      <Button variant="outline" as-child>
+        <RouterLink :to="aiSettingsRoute">{{ i18n.t('workspaceAiProfiles') }}</RouterLink>
+      </Button>
     </WorkspaceHeading>
-    <p v-if="!snapshot && busy" class="workspace-hint" role="status">{{ i18n.t('workspaceAiLoading') }}</p>
+    <p v-if="!snapshot && busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('workspaceAiLoading') }}</p>
     <WorkspaceNotice v-if="!snapshot && message" tone="error" :text="i18n.t(message)">
-      <button class="btn-outlined" type="button" @click="load">{{ i18n.t('savedRetry') }}</button>
+      <Button variant="outline" size="sm" type="button" @click="load">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
-    <div v-if="snapshot" class="ai-page-stack">
+    <div v-if="snapshot" class="grid gap-6">
       <AiDefaultSummary :snapshot="snapshot" />
       <AiGroupAssignments :snapshot="snapshot" :group-id="groupId" :suggested-profile="suggestedProfile" :can-edit="canEdit"
         :busy="busy" :message="message" @save="save" @reload="load"
@@ -47,4 +50,3 @@ function save(groupId: string, input: HostedAiGroupRouteInput) {
   </section>
 </template>
 
-<style src="@/assets/hosted-ai.css"></style>

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { PrimitiveProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { cn } from "cn"
+import { cn } from "@/ui/lib/utils"
 import { Primitive } from "reka-ui"
 
 const props = withDefaults(defineProps<PrimitiveProps & { class?: HTMLAttributes["class"] }>(), {

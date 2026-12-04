@@ -3,6 +3,8 @@
  * and dark themes and the learner's accent colour apply to every component without per-component colours.
  */
 :root {
+  /* Height of the sticky site header; layouts below it (such as the staff sidebar) offset by this. */
+  --site-header-height: 3.5rem;
   --radius: 0.75rem;
   --background: rgb(var(--md-surface));
   --foreground: rgb(var(--md-on-surface));
@@ -31,6 +33,10 @@
   --sidebar-accent-foreground: rgb(var(--md-on-secondary-container));
   --sidebar-border: rgb(var(--md-outline-variant));
   --sidebar-ring: rgb(var(--md-primary));
+}
+
+@media (min-width: 40rem) {
+  :root { --site-header-height: 4rem; }
 }
 
 @theme inline {

@@ -198,7 +198,7 @@ const spaceRoute = (spaceId: string) => ({ name: 'learning-space', params: { spa
 <template>
   <section class="learning" :class="{ 'learning--canvas': lesson || personalCanvas, 'learning--opening-canvas': (id || personalCanvasId) && !(lesson || personalCanvas) }">
     <nav v-if="id || spaceId || personalSpaceId" class="learning-breadcrumbs" :aria-label="i18n.t('learningPath')">
-      <RouterLink :to="{ name: 'learning', params: { id: '' } }" class="learning-home">{{ i18n.t('learningTitle') }}</RouterLink>
+      <RouterLink :to="{ name: 'learning' }" class="learning-home">{{ i18n.t('learningTitle') }}</RouterLink>
       <template v-if="personalCanvas && personalSpace">
         <span aria-hidden="true">/</span>
         <RouterLink :to="personalSpaceRoute(personalSpace.space.id)" class="learning-home" dir="auto">{{ personalSpace.space.title }}</RouterLink>

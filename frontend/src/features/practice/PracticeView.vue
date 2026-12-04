@@ -18,7 +18,7 @@ const signInStatus = route.query['sign-in']
 const signInPath = signInStatus ? hostedSession.takeSignInPath() : null
 const signInTarget = signInPath?.startsWith('/') ? router.resolve(signInPath) : null
 const returnToStaff = signInStatus === 'success' && signInTarget?.matched.some(record => record.path === '/staff')
-const returnToLearner = ['my-practice', 'practice-records', 'learning', 'learning-space', 'learning-personal-space', 'learning-personal-canvas']
+const returnToLearner = ['my-practice', 'practice-records', 'learning', 'learning-lesson', 'learning-space', 'learning-personal-space', 'learning-personal-canvas']
   .some(name => name === signInTarget?.name)
 const attemptId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
 const {

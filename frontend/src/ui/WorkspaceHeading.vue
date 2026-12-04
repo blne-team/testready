@@ -1,13 +1,16 @@
 <script setup lang="ts">
+/** Page title, optional description and page-level actions. Used at the top of every workspace page. */
 defineProps<{ title: string; description?: string }>()
 </script>
 
 <template>
-  <header class="workspace-heading">
-    <div>
-      <h1>{{ title }}</h1>
-      <p v-if="description">{{ description }}</p>
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div class="min-w-0 space-y-1">
+      <h1 class="text-2xl font-semibold tracking-tight text-foreground">{{ title }}</h1>
+      <p v-if="description" class="max-w-prose text-sm text-muted-foreground">{{ description }}</p>
     </div>
-    <slot />
+    <div v-if="$slots.default" class="flex flex-wrap items-center gap-2">
+      <slot />
+    </div>
   </header>
 </template>

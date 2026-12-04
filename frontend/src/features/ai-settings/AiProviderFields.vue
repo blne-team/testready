@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/outline'
+import { Eye, EyeOff } from '@lucide/vue'
 import {
   aiEndpointLabel, allowsAiEndpoint, hostedAiProviderIds, hostedAiProviders, normalizeAiEndpoint, suggestedAiEndpoints,
   type HostedAiSettings, type HostedAiSettingsView,
 } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
+import { Input } from '@/ui/components/input'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/components/input-group'
+import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/components/native-select'
 
 const props = defineProps<{
   snapshot: HostedAiSettingsView
@@ -54,80 +58,85 @@ watch(apiKey, value => {
 </script>
 
 <template>
-  <section class="ai-editor-section" :aria-labelledby="prefix + '-title'">
-    <h2 :id="prefix + '-title'" class="workspace-panel-title">{{ i18n.t('workspaceAiConnection') }}</h2>
-    <div class="workspace-field">
-      <label :for="prefix + '-provider'">{{ i18n.t('workspaceAiProvider') }}</label>
-      <select :id="prefix + '-provider'" class="input-outlined" :value="draft.provider"
-        @change="emit('provider', ($event.target as HTMLSelectElement).value as HostedAiSettings['provider'])">
-        <option v-for="provider in hostedAiProviderIds" :key="provider" :value="provider">
-          {{ provider === 'openai-compatible' ? i18n.t('workspaceAiOpenAiCompatible') : hostedAiProviders[provider].name }}
-        </option>
-      </select>
-    </div>
-    <p v-if="draft.provider === 'workers-ai' && !snapshot.workersAiAvailable" class="workspace-hint">{{ i18n.t('workspaceAiWorkersSetup') }}</p>
+  <FieldSet>
+    <FieldLegend :id="prefix + '-title'">{{ i18n.t('workspaceAiConnection') }}</FieldLegend>
+    <FieldGroup>
+      <Field>
+        <FieldLabel :for="prefix + '-provider'">{{ i18n.t('workspaceAiProvider') }}</FieldLabel>
+        <NativeSelect :id="prefix + '-provider'" :model-value="draft.provider"
+          @update:model-value="value => emit('provider', value as HostedAiSettings['provider'])">
+          <NativeSelectOption v-for="provider in hostedAiProviderIds" :key="provider" :value="provider">
+            {{ provider === 'openai-compatible' ? i18n.t('workspaceAiOpenAiCompatible') : hostedAiProviders[provider].name }}
+          </NativeSelectOption>
+        </NativeSelect>
+        <FieldDescription v-if="draft.provider === 'workers-ai' && !snapshot.workersAiAvailable">{{ i18n.t('workspaceAiWorkersSetup') }}</FieldDescription>
+      </Field>
 
-    <div v-if="draft.provider !== 'workers-ai'" class="ai-editor-fields">
-      <p v-if="!policy.any && !policy.endpoints.length" class="workspace-hint">{{ i18n.t('workspaceAiEndpointSetup') }}</p>
-      <div v-if="policy.any" class="workspace-field">
-        <label :for="prefix + '-endpoint'">{{ i18n.t('configSectionEndpoint') }}</label>
-        <input :id="prefix + '-endpoint'" v-model.trim="endpointText" class="input-outlined" type="url" inputmode="url" required
-          :list="prefix + '-endpoints'" placeholder="https://" :aria-invalid="endpointInvalid" :aria-describedby="prefix + '-endpoint-hint'"
-          @change="enterEndpoint" @keydown.enter.prevent="enterEndpoint" />
-        <datalist :id="prefix + '-endpoints'">
-          <option v-for="endpoint in suggestions" :key="endpoint" :value="endpoint">{{ endpointLabel(endpoint) }}</option>
-        </datalist>
-        <span :id="prefix + '-endpoint-hint'" class="workspace-hint font-normal" :role="endpointInvalid ? 'alert' : undefined">
-          {{ i18n.t(endpointInvalid ? 'workspaceAiEndpointInvalid' : 'workspaceAiEndpointHint') }}
-        </span>
-      </div>
-      <div v-else-if="policy.endpoints.length || draft.endpoint" class="workspace-field">
-        <label :for="prefix + '-endpoint'">{{ i18n.t('configSectionEndpoint') }}</label>
-        <select :id="prefix + '-endpoint'" :value="draft.endpoint ?? ''" class="input-outlined" required
-          @change="emit('endpoint', ($event.target as HTMLSelectElement).value)">
-          <option value="" disabled>{{ i18n.t('workspaceAiChooseEndpoint') }}</option>
-          <option v-if="draft.endpoint && !approved" :value="draft.endpoint" disabled>{{ draft.endpoint }}</option>
-          <option v-for="endpoint in policy.endpoints" :key="endpoint" :value="endpoint">{{ endpointLabel(endpoint) }}</option>
-        </select>
-        <span v-if="draft.endpoint && endpointLabel(draft.endpoint) !== draft.endpoint" class="workspace-hint font-normal">{{ draft.endpoint }}</span>
-        <span v-if="draft.endpoint && !approved" class="workspace-hint font-normal">{{ i18n.t('workspaceAiEndpointUnavailable') }}</span>
-      </div>
+      <template v-if="draft.provider !== 'workers-ai'">
+        <FieldDescription v-if="!policy.any && !policy.endpoints.length">{{ i18n.t('workspaceAiEndpointSetup') }}</FieldDescription>
+        <Field v-if="policy.any" :data-invalid="endpointInvalid || undefined">
+          <FieldLabel :for="prefix + '-endpoint'">{{ i18n.t('configSectionEndpoint') }}</FieldLabel>
+          <Input :id="prefix + '-endpoint'" v-model="endpointText" type="url" inputmode="url" required :list="prefix + '-endpoints'"
+            placeholder="https://" :aria-invalid="endpointInvalid" :aria-describedby="prefix + '-endpoint-hint'"
+            @change="enterEndpoint" @keydown.enter.prevent="enterEndpoint" />
+          <datalist :id="prefix + '-endpoints'">
+            <option v-for="endpoint in suggestions" :key="endpoint" :value="endpoint">{{ endpointLabel(endpoint) }}</option>
+          </datalist>
+          <FieldError v-if="endpointInvalid" :id="prefix + '-endpoint-hint'">{{ i18n.t('workspaceAiEndpointInvalid') }}</FieldError>
+          <FieldDescription v-else :id="prefix + '-endpoint-hint'">{{ i18n.t('workspaceAiEndpointHint') }}</FieldDescription>
+        </Field>
+        <Field v-else-if="policy.endpoints.length || draft.endpoint">
+          <FieldLabel :for="prefix + '-endpoint'">{{ i18n.t('configSectionEndpoint') }}</FieldLabel>
+          <NativeSelect :id="prefix + '-endpoint'" :model-value="draft.endpoint ?? ''" required
+            @update:model-value="value => emit('endpoint', String(value))">
+            <NativeSelectOption value="" disabled>{{ i18n.t('workspaceAiChooseEndpoint') }}</NativeSelectOption>
+            <NativeSelectOption v-if="draft.endpoint && !approved" :value="draft.endpoint" disabled>{{ draft.endpoint }}</NativeSelectOption>
+            <NativeSelectOption v-for="endpoint in policy.endpoints" :key="endpoint" :value="endpoint">{{ endpointLabel(endpoint) }}</NativeSelectOption>
+          </NativeSelect>
+          <FieldDescription v-if="draft.endpoint && endpointLabel(draft.endpoint) !== draft.endpoint">{{ draft.endpoint }}</FieldDescription>
+          <FieldError v-if="draft.endpoint && !approved">{{ i18n.t('workspaceAiEndpointUnavailable') }}</FieldError>
+        </Field>
 
-      <div v-if="approved" class="ai-editor-fields">
-        <div class="workspace-field">
-          <label :for="prefix + '-credential'">{{ i18n.t('workspaceAiKeyLabel') }}</label>
-          <select :id="prefix + '-credential'" :value="addingKey ? 'new' : (draft.credentialId ?? '')" class="input-outlined" required
-            @change="emit('credential', ($event.target as HTMLSelectElement).value)">
-            <option value="" disabled>{{ i18n.t('workspaceAiChooseKey') }}</option>
-            <option v-if="draft.credentialId && !selectedKey" :value="draft.credentialId" disabled>{{ i18n.t('workspaceAiKeyUnavailable') }}</option>
-            <optgroup v-if="deploymentKeys.length" :label="i18n.t('workspaceAiDeploymentKeys')">
-              <option v-for="key in deploymentKeys" :key="key.id" :value="key.id">{{ key.name ?? i18n.t('workspaceAiDefaultKey') }}</option>
-            </optgroup>
-            <optgroup v-if="savedKeys.length" :label="i18n.t('workspaceAiSavedKeys')">
-              <option v-for="key in savedKeys" :key="key.id" :value="key.id">{{ key.name ?? i18n.t('workspaceAiPreviousKey') }}</option>
-            </optgroup>
-            <option v-if="canEdit" value="new">{{ i18n.t('workspaceAiAddKey') }}</option>
-          </select>
-        </div>
-        <div v-if="addingKey && canEdit" class="ai-editor-fields ai-key-fields">
-          <label class="workspace-field">
-            {{ i18n.t('workspaceAiKeyName') }}
-            <input v-model.trim="keyName" class="input-outlined" type="text" required maxlength="80" />
-          </label>
-          <div class="workspace-field">
-            <label :for="prefix + '-key'">{{ i18n.t('workspaceAiNewKeyValue') }}</label>
-            <div class="ai-key">
-              <input :id="prefix + '-key'" v-model.trim="apiKey" class="input-outlined" :type="showKey ? 'text' : 'password'"
-                required autocomplete="new-password" spellcheck="false" autocapitalize="off" maxlength="2048" />
-              <button :aria-label="i18n.t(showKey ? 'workspaceAiHideKey' : 'workspaceAiShowKey')"
-                :aria-pressed="showKey" :disabled="!apiKey" class="btn-icon" type="button" @click="showKey = !showKey">
-                <EyeSlashIcon v-if="showKey" class="size-5" aria-hidden="true" />
-                <EyeIcon v-else class="size-5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
+        <template v-if="approved">
+          <Field>
+            <FieldLabel :for="prefix + '-credential'">{{ i18n.t('workspaceAiKeyLabel') }}</FieldLabel>
+            <NativeSelect :id="prefix + '-credential'" :model-value="addingKey ? 'new' : (draft.credentialId ?? '')" required
+              @update:model-value="value => emit('credential', String(value))">
+              <NativeSelectOption value="" disabled>{{ i18n.t('workspaceAiChooseKey') }}</NativeSelectOption>
+              <NativeSelectOption v-if="draft.credentialId && !selectedKey" :value="draft.credentialId" disabled>{{ i18n.t('workspaceAiKeyUnavailable') }}</NativeSelectOption>
+              <NativeSelectOptGroup v-if="deploymentKeys.length" :label="i18n.t('workspaceAiDeploymentKeys')">
+                <NativeSelectOption v-for="key in deploymentKeys" :key="key.id" :value="key.id">{{ key.name ?? i18n.t('workspaceAiDefaultKey') }}</NativeSelectOption>
+              </NativeSelectOptGroup>
+              <NativeSelectOptGroup v-if="savedKeys.length" :label="i18n.t('workspaceAiSavedKeys')">
+                <NativeSelectOption v-for="key in savedKeys" :key="key.id" :value="key.id">{{ key.name ?? i18n.t('workspaceAiPreviousKey') }}</NativeSelectOption>
+              </NativeSelectOptGroup>
+              <NativeSelectOption v-if="canEdit" value="new">{{ i18n.t('workspaceAiAddKey') }}</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <template v-if="addingKey && canEdit">
+            <Field>
+              <FieldLabel :for="prefix + '-key-name'">{{ i18n.t('workspaceAiKeyName') }}</FieldLabel>
+              <Input :id="prefix + '-key-name'" :model-value="keyName" type="text" required maxlength="80"
+                @update:model-value="keyName = String($event).trim()" />
+            </Field>
+            <Field>
+              <FieldLabel :for="prefix + '-key'">{{ i18n.t('workspaceAiNewKeyValue') }}</FieldLabel>
+              <InputGroup>
+                <InputGroupInput :id="prefix + '-key'" :model-value="apiKey" :type="showKey ? 'text' : 'password'" required
+                  autocomplete="new-password" spellcheck="false" autocapitalize="off" maxlength="2048"
+                  @update:model-value="apiKey = String($event).trim()" />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton size="icon-xs" :aria-label="i18n.t(showKey ? 'workspaceAiHideKey' : 'workspaceAiShowKey')"
+                    :aria-pressed="showKey" :disabled="!apiKey" @click="showKey = !showKey">
+                    <EyeOff v-if="showKey" aria-hidden="true" />
+                    <Eye v-else aria-hidden="true" />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+            </Field>
+          </template>
+        </template>
+      </template>
+    </FieldGroup>
+  </FieldSet>
 </template>

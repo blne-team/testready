@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue'
-import { ChevronRightIcon, MagnifyingGlassIcon, UserCircleIcon } from '@heroicons/vue/24/outline'
+import { ChevronRight, Search, UserRound } from '@lucide/vue'
+import { Button } from '@/ui/components/button'
+import { CardHeader, CardTitle } from '@/ui/components/card'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/components/input-group'
+import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import type { HostedAccount, LearnerGroup, ManagedAccount, ManagedCollection } from '@testready/shared'
 import { manager } from './api'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -57,53 +62,48 @@ onMounted(searchAccounts)
   <AccessDirectory :selection="selected?.id" :label="i18n.t('managerUsers')" :back-label="i18n.t('managerBackToUsers')"
     :busy="busy || updating" @back="selectedId = ''">
     <template #directory>
-      <div class="access-directory-header">
-        <h2 tabindex="-1">{{ i18n.t('managerUsers') }}</h2>
-        <form role="search" class="access-search" @submit.prevent="searchAccounts">
-          <label :for="searchId">{{ i18n.t('managerSearchAccounts') }}</label>
-          <div>
-            <MagnifyingGlassIcon class="size-4" aria-hidden="true" />
-            <input :id="searchId" v-model="search" class="input-outlined" type="search" maxlength="150" />
-          </div>
-          <button class="btn-outlined" type="submit" :disabled="busy || updating" :aria-label="i18n.t('managerSearch')">
-            {{ i18n.t('managerSearchButton') }}
-          </button>
+      <CardHeader class="gap-3 border-b py-4">
+        <CardTitle tabindex="-1">{{ i18n.t('managerUsers') }}</CardTitle>
+        <form role="search" @submit.prevent="searchAccounts">
+          <InputGroup>
+            <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
+            <InputGroupInput :id="searchId" v-model="search" type="search" maxlength="150" :aria-label="i18n.t('managerSearchAccounts')"
+              :placeholder="i18n.t('managerSearchAccounts')" />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton type="submit" :disabled="busy || updating" :aria-label="i18n.t('managerSearch')">{{ i18n.t('managerSearchButton') }}</InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
         </form>
-      </div>
-      <div :aria-busy="busy">
-        <p v-if="busy" class="access-directory-note workspace-hint" role="status">{{ i18n.t('managerLoadingAccounts') }}</p>
-        <div v-if="message" class="access-directory-note">
-          <WorkspaceNotice tone="error" :text="i18n.t(message === 'savedLoadError' ? 'managerLoadAccountsError' : message)">
-            <button v-if="!ready" type="button" class="btn-outlined" @click="searchAccounts">{{ i18n.t('savedRetry') }}</button>
-          </WorkspaceNotice>
-        </div>
-        <p v-else-if="ready && !accounts.length" class="access-directory-note workspace-hint">
-          {{ i18n.t(query ? 'managerNoAccounts' : 'managerNoUsersYet') }}
-        </p>
-        <ul v-if="accounts.length" class="access-directory-list">
-          <li v-for="row in accounts" :key="row.id">
-            <button type="button" class="access-directory-row" :disabled="busy || updating" :aria-current="selectedId === row.id ? 'true' : undefined"
-              @click="selectedId = row.id">
-              <UserCircleIcon class="access-row-icon" aria-hidden="true" />
-              <span class="access-row-text">
-                <bdi class="access-row-name">{{ row.email ?? row.id }}</bdi>
+      </CardHeader>
+      <div class="grid gap-2 p-2" :aria-busy="busy">
+        <p v-if="busy" class="px-2 py-3 text-sm text-muted-foreground" role="status">{{ i18n.t('managerLoadingAccounts') }}</p>
+        <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'managerLoadAccountsError' : message)">
+          <Button v-if="!ready" variant="outline" size="sm" type="button" @click="searchAccounts">{{ i18n.t('savedRetry') }}</Button>
+        </WorkspaceNotice>
+        <p v-else-if="ready && !accounts.length" class="px-2 py-3 text-sm text-muted-foreground">{{ i18n.t(query ? 'managerNoAccounts' : 'managerNoUsersYet') }}</p>
+        <ItemGroup v-if="accounts.length">
+          <Item v-for="row in accounts" :key="row.id" as-child size="sm" :variant="selectedId === row.id ? 'muted' : 'default'">
+            <button type="button" :disabled="busy || updating" :aria-current="selectedId === row.id ? 'true' : undefined" @click="selectedId = row.id">
+              <ItemMedia variant="icon"><UserRound aria-hidden="true" /></ItemMedia>
+              <ItemContent class="min-w-0">
+                <ItemTitle class="w-full truncate"><bdi>{{ row.email ?? row.id }}</bdi></ItemTitle>
                 <AccountBadges :role="row.role" :disabled="row.disabled" :current="row.id === actor.id" compact />
-              </span>
-              <ChevronRightIcon class="access-chevron" aria-hidden="true" />
+              </ItemContent>
+              <ItemActions><ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" /></ItemActions>
             </button>
-          </li>
-        </ul>
-        <div v-if="next" class="access-directory-note">
-          <button type="button" class="btn-outlined w-full" :disabled="busy || updating" @click="more">{{ i18n.t('savedMore') }}</button>
-        </div>
+          </Item>
+        </ItemGroup>
+        <Button v-if="next" variant="outline" type="button" class="w-full" :disabled="busy || updating" @click="more">{{ i18n.t('savedMore') }}</Button>
       </div>
     </template>
     <AccountAccessPanel v-if="selected" :key="selected.id" :row="selected" :actor="actor" :groups="groups" :collections="collections" :loading="busy"
       @change="updateAccount" @busy-change="updating = $event" @denied="emit('denied')" />
-    <div v-else class="access-empty-detail">
-      <UserCircleIcon aria-hidden="true" />
-      <h2>{{ i18n.t('managerPickUser') }}</h2>
-      <p class="workspace-hint">{{ i18n.t('managerPickUserHint') }}</p>
-    </div>
+    <Empty v-else class="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon"><UserRound aria-hidden="true" /></EmptyMedia>
+        <EmptyTitle>{{ i18n.t('managerPickUser') }}</EmptyTitle>
+        <EmptyDescription>{{ i18n.t('managerPickUserHint') }}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   </AccessDirectory>
 </template>

@@ -1,86 +1,95 @@
 <script setup lang="ts">
-import { ChevronDownIcon } from '@heroicons/vue/24/outline'
-import { computed, useId } from 'vue'
+import { ChevronDown } from '@lucide/vue'
+import { computed, ref, useId } from 'vue'
 import { hostedAiMaxTokens, hostedAiReasoningEfforts, workersAiReasoningEfforts, type HostedAiProfileInput } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
+import { Button } from '@/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
+import { Input } from '@/ui/components/input'
+import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 
 defineProps<{ models: string[]; canDiscover: boolean; discoverDisabled: boolean; discoveryEmpty: boolean }>()
 const emit = defineEmits<{ discover: [] }>()
 const draft = defineModel<HostedAiProfileInput>({ required: true })
 const i18n = useI18nStore()
 const titleId = useId()
+/** Advanced fields stay mounted while closed and open when one of them fails validation. */
+const advancedOpen = ref(false)
 const external = computed(() => draft.value.provider !== 'workers-ai')
 const reasoningEfforts = computed(() => external.value ? hostedAiReasoningEfforts : workersAiReasoningEfforts)
 
-function optionalNumber(event: Event) {
-  const input = event.target as HTMLInputElement
-  return input.value === '' ? null : input.valueAsNumber
-}
-
-function chooseModel(event: Event) {
-  const id = (event.target as HTMLSelectElement).value
-  if (id) draft.value.model = id
-}
+/** Optional numeric settings are null when left empty, which keeps the provider's default. */
+const optionalNumber = (value: string | number) => value === '' ? null : Number(value)
 </script>
 
 <template>
-  <section class="ai-editor-section" :aria-labelledby="titleId">
-    <h2 :id="titleId" class="workspace-panel-title">{{ i18n.t('workspaceAiModelSettings') }}</h2>
-    <label class="workspace-field">
-      {{ i18n.t('configSectionModel') }}
-      <input v-model.trim="draft.model" class="input-outlined" :placeholder="i18n.t('configEnterModel')"
-        autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="200" />
-    </label>
-    <div v-if="canDiscover" class="ai-editor-fields">
-      <button class="btn-outlined ai-start" type="button" :disabled="discoverDisabled" @click="emit('discover')">
-        {{ i18n.t('configFetchModels') }}
-      </button>
-      <div v-if="models.length" class="workspace-field">
-        <label :for="titleId + '-discovered'">{{ i18n.t('workspaceAiDiscoveredModels') }}</label>
-        <select :id="titleId + '-discovered'" class="input-outlined" :value="models.includes(draft.model) ? draft.model : ''" @change="chooseModel">
-          <option value="" disabled>{{ i18n.t('workspaceAiChooseModel') }}</option>
-          <option v-for="model in models" :key="model" :value="model">{{ model }}</option>
-        </select>
-      </div>
-      <p v-if="discoveryEmpty" class="workspace-hint" role="status">{{ i18n.t('workspaceAiModelsEmpty') }}</p>
-    </div>
-    <details class="ai-advanced">
-      <summary>{{ i18n.t('configAdvancedAI') }} <ChevronDownIcon class="size-4" aria-hidden="true" /></summary>
-      <div class="ai-advanced-fields">
-        <label class="workspace-field">
-          {{ i18n.t('configReasoningEffort') }}
-          <select v-model="draft.reasoningEffort" class="input-outlined">
-            <option :value="null">{{ i18n.t('configReasoningDefault') }}</option>
-            <option v-for="level in reasoningEfforts" :key="level" :value="level">{{ level }}</option>
-          </select>
-        </label>
-        <label class="workspace-field">
-          {{ i18n.t('configMaxTokens') }}
-          <input :value="draft.maxTokens ?? ''" class="input-outlined" type="number" min="1" :max="hostedAiMaxTokens"
-            :placeholder="i18n.t('workspaceAiAutomatic')" @input="draft.maxTokens = optionalNumber($event)" />
-        </label>
-        <label class="workspace-field">
-          {{ i18n.t('configTemperature') }}
-          <input :value="draft.temperature ?? ''" class="input-outlined" type="number" min="0" max="2" step="any"
-            :placeholder="i18n.t('configReasoningDefault')" @input="draft.temperature = optionalNumber($event)" />
-        </label>
-        <label class="workspace-field">
-          {{ i18n.t('workspaceAiTopP') }}
-          <input :value="draft.topP ?? ''" class="input-outlined" type="number" min="0.001" max="1" step="any"
-            :placeholder="i18n.t('configReasoningDefault')" @input="draft.topP = optionalNumber($event)" />
-        </label>
-        <template v-if="external">
-          <label class="workspace-field">
-            {{ i18n.t('configTimeout') }}
-            <input v-model.number="draft.timeoutSeconds" class="input-outlined" type="number" min="5" max="60" required />
-          </label>
-          <label class="workspace-field">
-            {{ i18n.t('configRetries') }}
-            <input v-model.number="draft.retries" class="input-outlined" type="number" min="0" max="2" required />
-          </label>
-        </template>
-        <p class="workspace-hint ai-field-wide">{{ i18n.t('workspaceAiModelOptions') }}</p>
-      </div>
-    </details>
-  </section>
+  <FieldSet>
+    <FieldLegend :id="titleId">{{ i18n.t('workspaceAiModelSettings') }}</FieldLegend>
+    <FieldGroup>
+      <Field>
+        <FieldLabel :for="titleId + '-model'">{{ i18n.t('configSectionModel') }}</FieldLabel>
+        <Input :id="titleId + '-model'" :model-value="draft.model" :placeholder="i18n.t('configEnterModel')"
+          autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="200"
+          @update:model-value="draft.model = String($event).trim()" />
+      </Field>
+      <template v-if="canDiscover">
+        <div>
+          <Button variant="outline" type="button" :disabled="discoverDisabled" @click="emit('discover')">{{ i18n.t('configFetchModels') }}</Button>
+        </div>
+        <Field v-if="models.length">
+          <FieldLabel :for="titleId + '-discovered'">{{ i18n.t('workspaceAiDiscoveredModels') }}</FieldLabel>
+          <NativeSelect :id="titleId + '-discovered'" :model-value="models.includes(draft.model) ? draft.model : ''"
+            @update:model-value="value => { if (value) draft.model = String(value) }">
+            <NativeSelectOption value="" disabled>{{ i18n.t('workspaceAiChooseModel') }}</NativeSelectOption>
+            <NativeSelectOption v-for="model in models" :key="model" :value="model">{{ model }}</NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <FieldDescription v-if="discoveryEmpty" role="status">{{ i18n.t('workspaceAiModelsEmpty') }}</FieldDescription>
+      </template>
+      <Collapsible v-model:open="advancedOpen" :unmount-on-hide="false" class="grid gap-4">
+        <CollapsibleTrigger as-child>
+          <Button variant="ghost" type="button" class="group justify-self-start">
+            {{ i18n.t('configAdvancedAI') }}
+            <ChevronDown class="transition-transform group-data-[state=open]:rotate-180" aria-hidden="true" />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent class="grid gap-4 sm:grid-cols-2 data-[state=closed]:hidden" @invalid.capture="advancedOpen = true">
+          <Field>
+            <FieldLabel :for="titleId + '-reasoning'">{{ i18n.t('configReasoningEffort') }}</FieldLabel>
+            <NativeSelect :id="titleId + '-reasoning'" v-model="draft.reasoningEffort">
+              <NativeSelectOption :value="null">{{ i18n.t('configReasoningDefault') }}</NativeSelectOption>
+              <NativeSelectOption v-for="level in reasoningEfforts" :key="level" :value="level">{{ level }}</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <Field>
+            <FieldLabel :for="titleId + '-tokens'">{{ i18n.t('configMaxTokens') }}</FieldLabel>
+            <Input :id="titleId + '-tokens'" :model-value="draft.maxTokens ?? ''" type="number" min="1" :max="hostedAiMaxTokens"
+              :placeholder="i18n.t('workspaceAiAutomatic')" @update:model-value="draft.maxTokens = optionalNumber($event)" />
+          </Field>
+          <Field>
+            <FieldLabel :for="titleId + '-temperature'">{{ i18n.t('configTemperature') }}</FieldLabel>
+            <Input :id="titleId + '-temperature'" :model-value="draft.temperature ?? ''" type="number" min="0" max="2" step="any"
+              :placeholder="i18n.t('configReasoningDefault')" @update:model-value="draft.temperature = optionalNumber($event)" />
+          </Field>
+          <Field>
+            <FieldLabel :for="titleId + '-top-p'">{{ i18n.t('workspaceAiTopP') }}</FieldLabel>
+            <Input :id="titleId + '-top-p'" :model-value="draft.topP ?? ''" type="number" min="0.001" max="1" step="any"
+              :placeholder="i18n.t('configReasoningDefault')" @update:model-value="draft.topP = optionalNumber($event)" />
+          </Field>
+          <template v-if="external">
+            <Field>
+              <FieldLabel :for="titleId + '-timeout'">{{ i18n.t('configTimeout') }}</FieldLabel>
+              <Input :id="titleId + '-timeout'" v-model="draft.timeoutSeconds" type="number" min="5" max="60" required />
+            </Field>
+            <Field>
+              <FieldLabel :for="titleId + '-retries'">{{ i18n.t('configRetries') }}</FieldLabel>
+              <Input :id="titleId + '-retries'" v-model="draft.retries" type="number" min="0" max="2" required />
+            </Field>
+          </template>
+          <FieldDescription class="sm:col-span-2">{{ i18n.t('workspaceAiModelOptions') }}</FieldDescription>
+        </CollapsibleContent>
+      </Collapsible>
+    </FieldGroup>
+  </FieldSet>
 </template>

@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { ArrowLeftIcon } from '@heroicons/vue/24/outline'
+import { ArrowLeft } from '@lucide/vue'
+import { Button } from '@/ui/components/button'
+import { Card } from '@/ui/components/card'
 
+/** A directory of records beside the selected record. On narrow screens one pane shows at a time. */
 const props = defineProps<{ selection?: string; label: string; backLabel: string; busy?: boolean }>()
 const emit = defineEmits<{ back: [] }>()
 const directory = ref<HTMLElement>()
@@ -25,20 +28,22 @@ async function back() {
   const previous = directory.value?.querySelector<HTMLElement>('[aria-current="true"]')
   emit('back')
   await nextTick()
-  const target = previous?.isConnected ? previous : directory.value?.querySelector<HTMLElement>('h2')
+  const target = previous?.isConnected ? previous : directory.value?.querySelector<HTMLElement>('[data-slot=card-title]')
   target?.focus()
 }
 </script>
 
 <template>
-  <div class="access-split" :class="{ 'access-split--selected': selection }">
-    <section ref="directory" class="access-directory" :aria-label="label">
-      <slot name="directory" />
+  <div class="grid items-start gap-6 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+    <section ref="directory" :class="{ 'max-lg:hidden': selection }" :aria-label="label">
+      <Card class="gap-0 overflow-hidden py-0">
+        <slot name="directory" />
+      </Card>
     </section>
-    <div ref="detail" class="access-detail">
-      <button v-if="selection" type="button" class="btn-text access-back" :disabled="busy" @click="back">
-        <ArrowLeftIcon class="size-4 rtl:rotate-180" aria-hidden="true" />{{ backLabel }}
-      </button>
+    <div ref="detail" class="grid min-w-0 gap-3" :class="{ 'max-lg:hidden': !selection }">
+      <Button v-if="selection" variant="ghost" size="sm" type="button" class="justify-self-start lg:hidden" :disabled="busy" @click="back">
+        <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ backLabel }}
+      </Button>
       <slot :back="back" />
     </div>
   </div>

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import { ChevronRightIcon, PlusIcon, UserGroupIcon } from '@heroicons/vue/24/outline'
+import { ChevronRight, Plus, UsersRound } from '@lucide/vue'
+import { UserGroupIcon } from '@heroicons/vue/24/outline'
+import { Button } from '@/ui/components/button'
+import { CardHeader, CardTitle } from '@/ui/components/card'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
+import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { hasGroupPermission, hasPermission, learnerPermissions } from '@testready/shared'
 import type { AccountPermission, HostedAccount, LearnerGroup } from '@testready/shared'
 import { manager } from './api'
@@ -89,25 +94,27 @@ function save(group: LearnerGroup, grants: AccountPermission[]) {
   <AccessDirectory :selection="creating ? selection : selected?.id" :label="i18n.t('managerGroups')"
     :back-label="i18n.t('managerBackToGroups')" :busy="busy" @back="select()">
     <template #directory>
-      <div class="access-directory-header access-directory-header--actions">
-        <h2 tabindex="-1">{{ i18n.t('managerGroups') }}</h2>
-        <button v-if="hasPermission(actor, 'groups.create')" type="button" class="btn-outlined" :disabled="busy" :aria-current="creating ? 'true' : undefined" @click="select('new')">
-          <PlusIcon class="size-4" aria-hidden="true" />{{ i18n.t('managerNewGroup') }}
-        </button>
+      <CardHeader class="flex flex-row items-center justify-between gap-3 border-b py-4">
+        <CardTitle tabindex="-1">{{ i18n.t('managerGroups') }}</CardTitle>
+        <Button v-if="hasPermission(actor, 'groups.create')" variant="outline" size="sm" type="button" :disabled="busy"
+          :aria-current="creating ? 'true' : undefined" @click="select('new')">
+          <Plus aria-hidden="true" />{{ i18n.t('managerNewGroup') }}
+        </Button>
+      </CardHeader>
+      <div class="grid gap-2 p-2">
+        <p v-if="!groups.length" class="px-2 py-3 text-sm text-muted-foreground">
+          {{ i18n.t(hasPermission(actor, 'groups.create') ? 'managerNoGroupsYet' : 'managerNoVisibleGroups') }}
+        </p>
+        <ItemGroup v-else>
+          <Item v-for="group in groups" :key="group.id" as-child size="sm" :variant="selection === group.id ? 'muted' : 'default'">
+            <button type="button" :disabled="busy" :aria-current="selection === group.id ? 'true' : undefined" @click="select(group.id)">
+              <ItemMedia variant="icon"><UsersRound aria-hidden="true" /></ItemMedia>
+              <ItemContent class="min-w-0"><ItemTitle class="w-full truncate"><bdi>{{ group.name }}</bdi></ItemTitle></ItemContent>
+              <ItemActions><ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" /></ItemActions>
+            </button>
+          </Item>
+        </ItemGroup>
       </div>
-      <p v-if="!groups.length" class="access-directory-note workspace-hint">
-        {{ i18n.t(hasPermission(actor, 'groups.create') ? 'managerNoGroupsYet' : 'managerNoVisibleGroups') }}
-      </p>
-      <ul v-else class="access-directory-list">
-        <li v-for="group in groups" :key="group.id">
-          <button type="button" class="access-directory-row" :disabled="busy"
-            :aria-current="selection === group.id ? 'true' : undefined" @click="select(group.id)">
-            <UserGroupIcon class="access-row-icon" aria-hidden="true" />
-            <bdi class="access-row-name">{{ group.name }}</bdi>
-            <ChevronRightIcon class="access-chevron" aria-hidden="true" />
-          </button>
-        </li>
-      </ul>
     </template>
     <template #default="{ back }">
       <article v-if="creating" class="access-card">
@@ -163,11 +170,13 @@ function save(group: LearnerGroup, grants: AccountPermission[]) {
         <PermissionEditor v-if="selected.permissions !== null" :permissions="selected.permissions" :busy="busy" :read-only="actor.role !== 'owner'"
           :message="notice === 'managerGroupCreated' || renaming ? null : notice" @save="grants => selected && save(selected, grants)" />
       </article>
-      <div v-else class="access-empty-detail">
-        <UserGroupIcon aria-hidden="true" />
-        <h2>{{ i18n.t('managerPickGroup') }}</h2>
-        <p class="workspace-hint">{{ i18n.t('managerPickGroupHint') }}</p>
-      </div>
+      <Empty v-else class="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><UsersRound aria-hidden="true" /></EmptyMedia>
+          <EmptyTitle>{{ i18n.t('managerPickGroup') }}</EmptyTitle>
+          <EmptyDescription>{{ i18n.t('managerPickGroupHint') }}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     </template>
   </AccessDirectory>
 </template>

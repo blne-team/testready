@@ -79,7 +79,7 @@ function scopedRoute(id?: string) {
 function anchorRoute(id: string, entry: LearningSessionSummary) {
   const query = { session: id }
   if (entry?.lessonId && entry.lessonId !== props.lessonId) {
-    return { name: 'learning', params: { id: entry.lessonId }, query }
+    return { name: 'learning-lesson', params: { id: entry.lessonId }, query }
   }
   if (entry?.canvasId && entry.canvasId !== props.canvasId) {
     return { ...personalCanvasRoute(props.space.id, entry.canvasId), query }

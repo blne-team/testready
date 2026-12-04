@@ -46,8 +46,14 @@ const navItems = computed(() => {
   }
   return items
 })
-const lessonCanvasRoute = computed(() => route.name === 'learning-personal-canvas' || (route.name === 'learning' && !!route.params.id))
-const learningRoute = computed(() => route.path === '/generate' || route.path === '/search' || route.path.startsWith('/search/'))
+const layout = computed(() => route.meta.layout ?? 'page')
+/** The main region's frame for each layout declared in the router. */
+const mainLayout = {
+  page: 'max-w-6xl px-4 py-6 sm:px-6 sm:py-9',
+  tool: 'max-w-5xl px-3 py-4 sm:px-6 sm:py-7 xl:max-w-6xl',
+  canvas: 'site-main--canvas',
+  dashboard: 'max-w-none',
+} as const
 const navActive = (path: string) => route.path === path || route.path.startsWith(path + '/')
 
 void session.read().catch(() => {})
@@ -88,16 +94,16 @@ onUnmounted(() => {
 watch(() => route.path, (path, previous) => {
   showAccountMenu.value = false
   const enteringManager = navActive('/manager') && previous !== '/manager' && !previous?.startsWith('/manager/')
-  if (previous && session.account && (navActive('/mine') || navActive('/my-practice') || (navActive('/learning') && !previous.startsWith('/learning')) || enteringManager || learningRoute.value)) {
+  if (previous && session.account && (navActive('/mine') || navActive('/my-practice') || (navActive('/learning') && !previous.startsWith('/learning')) || enteringManager || layout.value === 'tool')) {
     void session.refresh().catch(() => {})
   }
 }, { flush: 'sync' })
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col bg-[rgb(var(--md-surface))]" :class="{ 'lesson-page': lessonCanvasRoute }">
+  <div class="min-h-screen flex flex-col bg-[rgb(var(--md-surface))]" :class="{ 'lesson-page': layout === 'canvas' }">
     <header class="safe-top sticky top-0 z-30 select-none border-b border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface)/0.86)] backdrop-blur-lg">
-      <div class="mx-auto flex h-14 w-full max-w-360 items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
+      <div class="mx-auto flex h-(--site-header-height) w-full max-w-360 items-center gap-2 px-3 sm:gap-3 sm:px-6">
         <RouterLink to="/exams" :aria-label="i18n.t('appName')" class="flex shrink-0 items-center gap-3 text-[rgb(var(--md-on-surface))] no-underline">
           <img :src="product.logo" alt="" class="size-[38px] rounded-xl" width="38" height="38" />
           <div class="hidden lg:block">
@@ -141,11 +147,11 @@ watch(() => route.path, (path, previous) => {
       </div>
     </header>
 
-    <main class="site-main mx-auto w-full flex-1 sm:px-6" :class="lessonCanvasRoute ? 'site-main--canvas' : learningRoute ? 'max-w-5xl px-3 py-4 sm:py-7 xl:max-w-6xl' : 'max-w-6xl px-4 py-6 sm:py-9'">
+    <main class="site-main mx-auto w-full flex-1" :class="mainLayout[layout]">
       <RouterView />
     </main>
 
-    <footer v-if="!lessonCanvasRoute" class="mx-auto flex w-full max-w-6xl flex-wrap gap-5 px-4 py-4 text-sm text-[rgb(var(--md-on-surface-variant))] sm:px-6">
+    <footer v-if="layout === 'page' || layout === 'tool'" class="mx-auto flex w-full max-w-6xl flex-wrap gap-5 px-4 py-4 text-sm text-[rgb(var(--md-on-surface-variant))] sm:px-6">
       <RouterLink to="/privacy">{{ i18n.t('privacyTitle') }}</RouterLink>
       <RouterLink to="/terms">{{ i18n.t('termsTitle') }}</RouterLink>
     </footer>

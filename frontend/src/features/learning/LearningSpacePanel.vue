@@ -57,7 +57,7 @@ watch(() => route.query.session, id => { if (id) tab.value = 'study' })
         <h2>{{ i18n.t('lessonOutline') }}</h2>
         <ol>
           <li v-for="item in lessons" :key="item.id">
-            <RouterLink :to="{ name: 'learning', params: { id: item.id } }">
+            <RouterLink :to="{ name: 'learning-lesson', params: { id: item.id } }">
               <BookOpenIcon class="size-5 shrink-0" aria-hidden="true" />
               <span :lang="item.locale" dir="auto">{{ item.title }}</span>
               <CheckCircleIcon v-if="item.completed" class="ms-auto size-5 shrink-0" :aria-label="i18n.t('lessonCompleted')" />

@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import type { HostedAiSettingsView } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 
 const props = defineProps<{ snapshot: HostedAiSettingsView }>()
 const i18n = useI18nStore()
@@ -9,15 +11,15 @@ const profile = computed(() => props.snapshot.profiles.find(item => item.id === 
 </script>
 
 <template>
-  <div class="ai-default-summary">
-    <div>
-      <h2>{{ i18n.t('workspaceAiSiteDefault') }}</h2>
-      <p class="workspace-hint">{{ i18n.t('workspaceAiMakeDefaultHint') }}</p>
-    </div>
-    <div class="ai-default-model">
-      <strong>{{ profile?.name ?? i18n.t(snapshot.available ? 'workspaceAiDeploymentDefault' : 'workspaceAiNoDefault') }}</strong>
-      <span v-if="profile || snapshot.available" class="workspace-hint">{{ snapshot.settings.model }}</span>
-      <span v-if="profile && !snapshot.available" class="ai-unavailable">{{ i18n.t('workspaceAiDefaultUnavailable') }}</span>
-    </div>
-  </div>
+  <Card>
+    <CardHeader>
+      <CardTitle>{{ i18n.t('workspaceAiSiteDefault') }}</CardTitle>
+      <CardDescription>{{ i18n.t('workspaceAiMakeDefaultHint') }}</CardDescription>
+    </CardHeader>
+    <CardContent class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span class="font-medium">{{ profile?.name ?? i18n.t(snapshot.available ? 'workspaceAiDeploymentDefault' : 'workspaceAiNoDefault') }}</span>
+      <span v-if="profile || snapshot.available" class="text-sm text-muted-foreground">{{ snapshot.settings.model }}</span>
+      <Badge v-if="profile && !snapshot.available" variant="destructive">{{ i18n.t('workspaceAiDefaultUnavailable') }}</Badge>
+    </CardContent>
+  </Card>
 </template>

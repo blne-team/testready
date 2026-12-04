@@ -10,7 +10,8 @@
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
-    "type-check": "vue-tsc --build"
+    "type-check": "vue-tsc --build",
+    "ui:add": "node scripts/add-ui-component.mjs"
   },
   "dependencies": {
     "@heroicons/vue": "^2.2.0",

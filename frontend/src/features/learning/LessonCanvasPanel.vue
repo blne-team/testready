@@ -153,7 +153,7 @@ async function prepareTutor() {
           <button type="button" class="btn-outlined" :disabled="progressPending" :aria-pressed="lesson.completed" @click="markRead">
             {{ i18n.t(lesson.completed ? 'lessonCompleted' : 'lessonMarkComplete') }}
           </button>
-          <RouterLink v-if="nextLesson" :to="{ name: 'learning', params: { id: nextLesson.id } }" class="btn-text">{{ i18n.t('lessonNext') }}</RouterLink>
+          <RouterLink v-if="nextLesson" :to="{ name: 'learning-lesson', params: { id: nextLesson.id } }" class="btn-text">{{ i18n.t('lessonNext') }}</RouterLink>
         </div>
       </article>
       <section v-if="lesson.materials.length" class="world-card world-sources">

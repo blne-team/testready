@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
 import { PanelLeft } from "@lucide/vue"
-import { cn } from "cn"
+import { cn } from "@/ui/lib/utils"
 import { Button } from '@/ui/components/button'
 import { useSidebar } from "./utils"
 

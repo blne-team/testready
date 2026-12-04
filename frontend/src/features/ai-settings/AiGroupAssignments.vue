@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import type { HostedAiGroupRouteInput, HostedAiSettingsView } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/ui/components/field'
+import { Input } from '@/ui/components/input'
+import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
 
 const props = defineProps<{
   snapshot: HostedAiSettingsView
@@ -22,7 +28,7 @@ const emit = defineEmits<{
 }>()
 const i18n = useI18nStore()
 const prefix = useId()
-const editorTitle = ref<HTMLElement | null>(null)
+const editorTitle = ref<ComponentPublicInstance | null>(null)
 const profileId = ref('')
 const priority = ref<number | ''>('')
 const suggested = computed(() => props.snapshot.profiles.find(item => item.id === props.suggestedProfile))
@@ -50,7 +56,7 @@ watch([group, suggested, editable], ([selected, suggestion, canAssign]) => {
 watch(() => props.groupId, async () => {
   emit('clearMessage')
   await nextTick()
-  editorTitle.value?.focus()
+  ;(editorTitle.value?.$el as HTMLElement | undefined)?.focus()
 })
 
 function mayDiscard() {
@@ -72,86 +78,85 @@ function save() {
 </script>
 
 <template>
-  <div class="ai-page-stack">
+  <div class="grid gap-6">
     <WorkspaceNotice v-if="!snapshot.profiles.length" :text="i18n.t('workspaceAiAssignmentNeedsProfile')">
-      <RouterLink v-if="canEdit" class="btn-outlined" :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">
-        {{ i18n.t('workspaceAiNewProfile') }}
-      </RouterLink>
+      <Button v-if="canEdit" variant="outline" size="sm" as-child>
+        <RouterLink :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">{{ i18n.t('workspaceAiNewProfile') }}</RouterLink>
+      </Button>
     </WorkspaceNotice>
     <WorkspaceNotice v-if="!groups.length" :text="i18n.t('workspaceAiNoGroups')">
-      <RouterLink class="btn-outlined" :to="{ name: 'manager', query: { section: 'groups' } }">
-        {{ i18n.t('managerGroups') }}
-      </RouterLink>
+      <Button variant="outline" size="sm" as-child>
+        <RouterLink :to="{ name: 'manager', query: { section: 'groups' } }">{{ i18n.t('managerGroups') }}</RouterLink>
+      </Button>
     </WorkspaceNotice>
 
-    <div v-if="groups.length" class="ai-group-grid">
-      <section :aria-labelledby="prefix + '-groups'">
-        <div class="ai-section-heading">
-          <h2 :id="prefix + '-groups'" class="workspace-panel-title">{{ i18n.t('managerGroups') }}</h2>
-        </div>
-        <p v-if="suggested && !group" class="workspace-hint ai-group-suggestion">{{ i18n.t('workspaceAiSelectGroupForProfile', { profile: suggested.name }) }}</p>
-        <div class="ai-table-frame">
-          <table class="ai-table ai-group-table" :aria-labelledby="prefix + '-groups'">
-            <thead>
-              <tr>
-                <th scope="col">{{ i18n.t('workspaceAiGroup') }}</th>
-                <th scope="col">{{ i18n.t('workspaceAiProfile') }}</th>
-                <th scope="col">{{ i18n.t('workspaceAiPriority') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in groups" :key="item.id" :class="{ 'ai-row-selected': item.id === groupId }">
-                <th scope="row">
-                  <RouterLink class="ai-record-link" :aria-current="item.id === groupId ? 'true' : undefined"
-                    :to="{ ...aiAssignmentsRoute, query: { group: item.id, profile: suggested?.id } }">
-                    {{ item.name }}
-                  </RouterLink>
-                </th>
-                <td>{{ profileNames.get(item.profileId ?? '') ?? i18n.t('workspaceAiUsesDefault') }}</td>
-                <td class="tabular-nums"><span v-if="item.priority !== null">{{ item.priority }}</span><span v-else aria-hidden="true">—</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p :id="prefix + '-priority-help'" class="workspace-hint ai-table-note">{{ i18n.t('workspaceAiPriorityHint') }}</p>
-      </section>
+    <div v-if="groups.length" class="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
+      <Card>
+        <CardHeader>
+          <CardTitle :id="prefix + '-groups'">{{ i18n.t('managerGroups') }}</CardTitle>
+          <CardDescription v-if="suggested && !group">{{ i18n.t('workspaceAiSelectGroupForProfile', { profile: suggested.name }) }}</CardDescription>
+        </CardHeader>
+        <CardContent class="grid gap-3">
+          <Table :aria-labelledby="prefix + '-groups'">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{{ i18n.t('workspaceAiGroup') }}</TableHead>
+                <TableHead>{{ i18n.t('workspaceAiProfile') }}</TableHead>
+                <TableHead class="text-end">{{ i18n.t('workspaceAiPriority') }}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow v-for="item in groups" :key="item.id" :data-state="item.id === groupId ? 'selected' : undefined">
+                <TableCell class="font-medium">
+                  <RouterLink class="underline-offset-4 hover:underline" :aria-current="item.id === groupId ? 'true' : undefined"
+                    :to="{ ...aiAssignmentsRoute, query: { group: item.id, profile: suggested?.id } }">{{ item.name }}</RouterLink>
+                </TableCell>
+                <TableCell>{{ profileNames.get(item.profileId ?? '') ?? i18n.t('workspaceAiUsesDefault') }}</TableCell>
+                <TableCell class="text-end tabular-nums"><span v-if="item.priority !== null">{{ item.priority }}</span><span v-else aria-hidden="true">—</span></TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <p :id="prefix + '-priority-help'" class="text-sm text-muted-foreground">{{ i18n.t('workspaceAiPriorityHint') }}</p>
+        </CardContent>
+      </Card>
 
-      <section class="ai-group-editor" :aria-labelledby="prefix + '-editor'">
-        <h2 :id="prefix + '-editor'" ref="editorTitle" class="workspace-panel-title" tabindex="-1">
-          {{ group?.name ?? i18n.t('workspaceAiChooseGroup') }}
-        </h2>
-        <p v-if="!group" class="workspace-hint">{{ i18n.t(groupId ? 'workspaceAiGroupMissing' : 'workspaceAiGroupSelectHint') }}</p>
-        <form v-if="group" class="ai-editor-fields" :aria-busy="busy" @submit.prevent="save">
-          <p v-if="!editable" class="workspace-hint">{{ i18n.t('workspaceAiRouteReadOnly') }}</p>
-          <fieldset class="ai-editor-fields" :disabled="busy || !editable">
-            <div class="workspace-field">
-              <label :for="prefix + '-profile'">{{ i18n.t('workspaceAiProfile') }}</label>
-              <select :id="prefix + '-profile'" v-model="profileId" class="input-outlined" @change="emit('clearMessage')"
-                :aria-describedby="profile ? prefix + '-model' : undefined">
-                <option value="">{{ i18n.t('workspaceAiUsesDefault') }}</option>
-                <option v-for="item in snapshot.profiles" :key="item.id" :value="item.id">{{ item.name }}</option>
-              </select>
-              <span v-if="profile" :id="prefix + '-model'" class="workspace-hint font-normal">{{ profile.model }}</span>
-            </div>
-            <label v-if="profileId" class="workspace-field">
-              {{ i18n.t('workspaceAiPriority') }}
-              <input v-model.number="priority" type="number" class="input-outlined" required min="1" max="1000000"
-                :aria-describedby="prefix + '-priority-help'"
-                @input="emit('clearMessage')" />
-            </label>
-          </fieldset>
-          <WorkspaceNotice v-if="message" :tone="message === 'workspaceAiRouteSaved' ? 'info' : 'error'" :text="i18n.t(message)">
-            <button v-if="conflicted || message === 'workspaceAiSaveError'" class="btn-outlined" type="button"
-              :disabled="busy" @click="emit('reload')">{{ i18n.t('workspaceAiReload') }}</button>
-          </WorkspaceNotice>
-          <div v-if="editable" class="workspace-actions">
-            <button class="btn-filled" type="submit" :disabled="busy || conflicted || !changed || (!!profileId && !validPriority)">
-              {{ i18n.t('workspaceAiSaveRoute') }}
-            </button>
-            <span v-if="busy" class="workspace-hint" role="status">{{ i18n.t('savedSaving') }}</span>
-          </div>
+      <Card>
+        <form class="contents" :aria-busy="busy" :aria-labelledby="prefix + '-editor'" @submit.prevent="save">
+          <CardHeader>
+            <CardTitle :id="prefix + '-editor'" ref="editorTitle" tabindex="-1" class="outline-none">{{ group?.name ?? i18n.t('workspaceAiChooseGroup') }}</CardTitle>
+            <CardDescription v-if="!group">{{ i18n.t(groupId ? 'workspaceAiGroupMissing' : 'workspaceAiGroupSelectHint') }}</CardDescription>
+            <CardDescription v-else-if="!editable">{{ i18n.t('workspaceAiRouteReadOnly') }}</CardDescription>
+          </CardHeader>
+          <CardContent v-if="group" class="grid gap-4">
+            <fieldset class="min-w-0" :disabled="busy || !editable">
+              <FieldGroup>
+                <Field>
+                  <FieldLabel :for="prefix + '-profile'">{{ i18n.t('workspaceAiProfile') }}</FieldLabel>
+                  <NativeSelect :id="prefix + '-profile'" v-model="profileId" :aria-describedby="profile ? prefix + '-model' : undefined"
+                    @change="emit('clearMessage')">
+                    <NativeSelectOption value="">{{ i18n.t('workspaceAiUsesDefault') }}</NativeSelectOption>
+                    <NativeSelectOption v-for="item in snapshot.profiles" :key="item.id" :value="item.id">{{ item.name }}</NativeSelectOption>
+                  </NativeSelect>
+                  <FieldDescription v-if="profile" :id="prefix + '-model'">{{ profile.model }}</FieldDescription>
+                </Field>
+                <Field v-if="profileId">
+                  <FieldLabel :for="prefix + '-priority'">{{ i18n.t('workspaceAiPriority') }}</FieldLabel>
+                  <Input :id="prefix + '-priority'" v-model="priority" type="number" required min="1" max="1000000"
+                    :aria-describedby="prefix + '-priority-help'" @input="emit('clearMessage')" />
+                </Field>
+              </FieldGroup>
+            </fieldset>
+            <WorkspaceNotice v-if="message" :tone="message === 'workspaceAiRouteSaved' ? 'info' : 'error'" :text="i18n.t(message)">
+              <Button v-if="conflicted || message === 'workspaceAiSaveError'" variant="outline" size="sm" type="button"
+                :disabled="busy" @click="emit('reload')">{{ i18n.t('workspaceAiReload') }}</Button>
+            </WorkspaceNotice>
+          </CardContent>
+          <CardFooter v-if="group && editable" class="flex flex-wrap items-center gap-2 border-t">
+            <Button type="submit" :disabled="busy || conflicted || !changed || (!!profileId && !validPriority)">{{ i18n.t('workspaceAiSaveRoute') }}</Button>
+            <span v-if="busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('savedSaving') }}</span>
+          </CardFooter>
         </form>
-      </section>
+      </Card>
     </div>
   </div>
 </template>

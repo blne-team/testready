@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { ArrowLongLeftIcon } from '@heroicons/vue/24/outline'
+import type { ComponentPublicInstance } from 'vue'
+import { ArrowLeft } from '@lucide/vue'
 import {
   aiProviderForEndpoint, allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, type HostedAccount,
   type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings,
@@ -15,6 +16,12 @@ import AiProviderFields from './AiProviderFields.vue'
 import AiModelFields from './AiModelFields.vue'
 import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Badge } from '@/ui/components/badge'
+import { Button } from '@/ui/components/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
+import { Checkbox } from '@/ui/components/checkbox'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/ui/components/field'
+import { Input } from '@/ui/components/input'
 
 const props = defineProps<{ account: HostedAccount }>()
 const emit = defineEmits<{ denied: [] }>()
@@ -36,8 +43,8 @@ const keyName = ref('')
 const addingNewKey = ref(false)
 const rotating = ref(false)
 const rotationKey = ref('')
-const rotationInput = ref<HTMLInputElement | null>(null)
-const rotationButton = ref<HTMLButtonElement | null>(null)
+const rotationInput = ref<ComponentPublicInstance | null>(null)
+const rotationButton = ref<ComponentPublicInstance | null>(null)
 const models = ref<string[]>([])
 const drafts = new Map<string, HostedAiSettings>()
 const external = computed(() => !!form.value && form.value.provider !== 'workers-ai')
@@ -178,7 +185,7 @@ async function openRotation() {
   message.value = null
   rotating.value = true
   await nextTick()
-  rotationInput.value?.focus()
+  ;(rotationInput.value?.$el as HTMLInputElement | undefined)?.focus()
 }
 
 async function cancelRotation() {
@@ -186,7 +193,7 @@ async function cancelRotation() {
   rotationKey.value = ''
   if (!conflicted.value) message.value = null
   await nextTick()
-  const trigger = rotationButton.value
+  const trigger = rotationButton.value?.$el as HTMLButtonElement | undefined
   if (trigger && !trigger.disabled) trigger.focus()
   else editorStart.value?.focus()
 }
@@ -202,7 +209,7 @@ async function rotateKey() {
   }, 'workspaceAiKeyRotated', 'workspaceAiSaveError')
   if (message.value === 'workspaceAiKeyRotated') {
     await nextTick()
-    rotationButton.value?.focus()
+    ;(rotationButton.value?.$el as HTMLButtonElement | undefined)?.focus()
   }
 }
 
@@ -234,108 +241,110 @@ function testConnection(event: MouseEvent) {
   }, 'workspaceAiTestOk', 'workspaceAiProviderError')
 }
 
-function revealInvalidField(event: Event) {
-  const panel = (event.target as HTMLElement).closest('details')
-  if (panel) panel.open = true
-}
 </script>
 
 <template>
-  <section class="hosted-ai-page">
-    <div ref="editorStart" tabindex="-1" class="ai-page-start">
-      <RouterLink v-if="profileSelection" :to="aiSettingsRoute" class="btn-text ai-back">
-        <ArrowLongLeftIcon class="size-4 rtl:rotate-180" aria-hidden="true" />{{ i18n.t('workspaceAiBackToProfiles') }}
-      </RouterLink>
+  <section class="grid min-w-0 gap-6">
+    <div ref="editorStart" tabindex="-1" class="grid gap-3 outline-none">
+      <Button v-if="profileSelection" variant="ghost" size="sm" as-child class="justify-self-start">
+        <RouterLink :to="aiSettingsRoute">
+          <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('workspaceAiBackToProfiles') }}
+        </RouterLink>
+      </Button>
       <WorkspaceHeading
-        :title="isNew ? i18n.t('workspaceAiNewProfile') : currentProfile?.name ?? i18n.t('mineAIConfig')"
+        :title="isNew ? i18n.t('workspaceAiNewProfile') : currentProfile?.name ?? i18n.t('managerAiModels')"
         :description="profileSelection ? undefined : i18n.t('workspaceAiConfigIntro')"
       >
-        <RouterLink v-if="currentProfile && canAssignGroups"
-          :to="{ ...aiAssignmentsRoute, query: { profile: currentProfile.id } }" class="btn-outlined">
-          {{ i18n.t('workspaceAiAssignGroups') }}
-        </RouterLink>
+        <Button v-if="currentProfile && canAssignGroups" variant="outline" as-child>
+          <RouterLink :to="{ ...aiAssignmentsRoute, query: { profile: currentProfile.id } }">{{ i18n.t('workspaceAiAssignGroups') }}</RouterLink>
+        </Button>
       </WorkspaceHeading>
     </div>
 
-    <p v-if="!snapshot && busy" class="workspace-hint" role="status">{{ i18n.t('workspaceAiLoading') }}</p>
+    <p v-if="!snapshot && busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('workspaceAiLoading') }}</p>
     <WorkspaceNotice v-if="!snapshot && message" tone="error" :text="i18n.t(message)">
-      <button class="btn-outlined" type="button" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</button>
+      <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
 
     <AiProfileList v-if="snapshot && !profileSelection" :snapshot="snapshot" :can-edit="canEdit" />
-    <WorkspaceNotice v-if="snapshot && profileSelection && !isNew && !currentProfile"
-      :text="i18n.t('workspaceAiProfileMissing')" />
+    <WorkspaceNotice v-if="snapshot && profileSelection && !isNew && !currentProfile" :text="i18n.t('workspaceAiProfileMissing')" />
 
-    <form v-if="rotationCredential && rotating" class="workspace-panel workspace-stack" :aria-busy="busy" @submit.prevent="rotateKey">
-      <h2 class="workspace-panel-title">{{ i18n.t('workspaceAiRotateKey') }}</h2>
-      <p class="workspace-hint">{{ i18n.t('workspaceAiRotateKeyHint', { name: rotationCredential.name ?? i18n.t('workspaceAiPreviousKey') }) }}</p>
-      <label class="workspace-field">
-        {{ i18n.t('workspaceAiNewKeyValue') }}
-        <input ref="rotationInput" v-model.trim="rotationKey" class="input-outlined" type="password" required maxlength="2048"
-          autocomplete="new-password" spellcheck="false" autocapitalize="off" :disabled="busy || conflicted" />
-      </label>
-      <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-        <button v-if="conflicted || message === 'workspaceAiSaveError'" class="btn-outlined" type="button"
-          :disabled="busy" @click="load">{{ i18n.t('workspaceAiReload') }}</button>
-      </WorkspaceNotice>
-      <div class="workspace-actions">
-        <button class="btn-filled" type="submit" :disabled="busy || conflicted || !rotationKey">{{ i18n.t('workspaceAiVerifyAndRotate') }}</button>
-        <button class="btn-outlined" type="button" :disabled="busy" @click="cancelRotation">{{ i18n.t('practiceCancel') }}</button>
-        <span v-if="busy" class="workspace-hint" role="status">{{ i18n.t('workspaceAiWorking') }}</span>
-      </div>
-    </form>
+    <Card v-if="rotationCredential && rotating">
+      <form class="contents" :aria-busy="busy" @submit.prevent="rotateKey">
+        <CardHeader>
+          <CardTitle>{{ i18n.t('workspaceAiRotateKey') }}</CardTitle>
+          <CardDescription>{{ i18n.t('workspaceAiRotateKeyHint', { name: rotationCredential.name ?? i18n.t('workspaceAiPreviousKey') }) }}</CardDescription>
+        </CardHeader>
+        <CardContent class="grid gap-4">
+          <Field>
+            <FieldLabel for="ai-rotation-key">{{ i18n.t('workspaceAiNewKeyValue') }}</FieldLabel>
+            <Input id="ai-rotation-key" ref="rotationInput" :model-value="rotationKey" type="password" required maxlength="2048"
+              autocomplete="new-password" spellcheck="false" autocapitalize="off" :disabled="busy || conflicted"
+              @update:model-value="rotationKey = String($event).trim()" />
+          </Field>
+          <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
+            <Button v-if="conflicted || message === 'workspaceAiSaveError'" variant="outline" size="sm" type="button"
+              :disabled="busy" @click="load">{{ i18n.t('workspaceAiReload') }}</Button>
+          </WorkspaceNotice>
+        </CardContent>
+        <CardFooter class="flex flex-wrap items-center gap-2">
+          <Button type="submit" :disabled="busy || conflicted || !rotationKey">{{ i18n.t('workspaceAiVerifyAndRotate') }}</Button>
+          <Button variant="outline" type="button" :disabled="busy" @click="cancelRotation">{{ i18n.t('practiceCancel') }}</Button>
+          <span v-if="busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('workspaceAiWorking') }}</span>
+        </CardFooter>
+      </form>
+    </Card>
 
-    <form v-else-if="snapshot && form && (currentProfile || isNew)" class="ai-editor" :aria-busy="busy"
-      @submit.prevent="save" @invalid.capture="revealInvalidField">
-      <p v-if="!canEdit" class="ai-editor-identity workspace-hint">{{ i18n.t('workspaceAiReadOnly') }}</p>
-
-      <fieldset class="ai-editor-identity" :disabled="busy || !canEdit">
-        <label class="workspace-field">
-          {{ i18n.t('workspaceAiProfileName') }}
-          <input v-model.trim="form.name" class="input-outlined" name="profile-name" type="text" required maxlength="80" />
-        </label>
-        <p v-if="currentProfile && currentProfile.id === snapshot.defaultProfileId" class="ai-status ai-status--default">
-          {{ i18n.t('workspaceAiSiteDefault') }}
-        </p>
-        <div v-else-if="canEdit" class="ai-default-choice">
-          <label class="ai-checkbox">
-            <input v-model="form.makeDefault" type="checkbox" aria-describedby="ai-default-choice-help" />
-            {{ i18n.t('workspaceAiMakeDefault') }}
-          </label>
-          <p id="ai-default-choice-help" class="workspace-hint">{{ i18n.t('workspaceAiMakeDefaultHint') }}</p>
-        </div>
-      </fieldset>
-
-      <fieldset class="ai-editor-grid" :disabled="busy || !canEdit">
-        <AiProviderFields :snapshot="snapshot" :draft="form" :can-edit="canEdit" :adding-key="Boolean(addingKey)"
-          v-model:key-name="keyName" v-model:api-key="apiKey"
-          @provider="selectProvider" @endpoint="selectConnection(form.provider, $event)" @credential="selectKey" />
-        <AiModelFields v-model="form" :models="models" :can-discover="external && canEdit"
-          :discovery-empty="message === 'workspaceAiModelsEmpty'"
-          :discover-disabled="!canConnect || conflicted" @discover="fetchModels" />
-      </fieldset>
-
-      <div v-if="canEdit" class="ai-editor-footer">
-        <WorkspaceNotice v-if="message && message !== 'workspaceAiModelsEmpty'" :tone="successMessages.includes(message) ? 'info' : 'error'" :text="i18n.t(message)">
-          <button v-if="conflicted || message === 'workspaceAiSaveError'" class="btn-outlined" type="button"
-            :disabled="busy" @click="load">{{ i18n.t('workspaceAiReload') }}</button>
-        </WorkspaceNotice>
-        <div class="workspace-actions">
-          <button class="btn-filled" type="submit" :disabled="busy || conflicted || !canConnect || !form.name || !hasModel || (!isNew && !dirty)">
+    <Card v-else-if="snapshot && form && (currentProfile || isNew)">
+      <form class="contents" :aria-busy="busy" @submit.prevent="save">
+        <CardContent class="grid gap-6">
+          <p v-if="!canEdit" class="text-sm text-muted-foreground">{{ i18n.t('workspaceAiReadOnly') }}</p>
+          <fieldset :disabled="busy || !canEdit" class="grid min-w-0 gap-6">
+            <FieldGroup>
+              <Field>
+                <FieldLabel for="ai-profile-name">{{ i18n.t('workspaceAiProfileName') }}</FieldLabel>
+                <Input id="ai-profile-name" :model-value="form.name" name="profile-name" type="text" required maxlength="80"
+                  @update:model-value="form.name = String($event).trim()" />
+              </Field>
+              <Badge v-if="currentProfile && currentProfile.id === snapshot.defaultProfileId" class="justify-self-start">{{ i18n.t('workspaceAiSiteDefault') }}</Badge>
+              <Field v-else-if="canEdit" orientation="horizontal">
+                <Checkbox id="ai-make-default" v-model="form.makeDefault" />
+                <FieldContent>
+                  <FieldLabel for="ai-make-default">{{ i18n.t('workspaceAiMakeDefault') }}</FieldLabel>
+                  <FieldDescription>{{ i18n.t('workspaceAiMakeDefaultHint') }}</FieldDescription>
+                </FieldContent>
+              </Field>
+            </FieldGroup>
+            <FieldSeparator />
+            <div class="grid min-w-0 gap-8 lg:grid-cols-2">
+              <AiProviderFields :snapshot="snapshot" :draft="form" :can-edit="canEdit" :adding-key="Boolean(addingKey)"
+                v-model:key-name="keyName" v-model:api-key="apiKey"
+                @provider="selectProvider" @endpoint="selectConnection(form.provider, $event)" @credential="selectKey" />
+              <AiModelFields v-model="form" :models="models" :can-discover="external && canEdit"
+                :discovery-empty="message === 'workspaceAiModelsEmpty'"
+                :discover-disabled="!canConnect || conflicted" @discover="fetchModels" />
+            </div>
+          </fieldset>
+          <WorkspaceNotice v-if="canEdit && message && message !== 'workspaceAiModelsEmpty'"
+            :tone="successMessages.includes(message) ? 'info' : 'error'" :text="i18n.t(message)">
+            <Button v-if="conflicted || message === 'workspaceAiSaveError'" variant="outline" size="sm" type="button"
+              :disabled="busy" @click="load">{{ i18n.t('workspaceAiReload') }}</Button>
+          </WorkspaceNotice>
+        </CardContent>
+        <CardFooter v-if="canEdit" class="flex flex-wrap items-center gap-2 border-t">
+          <Button type="submit" :disabled="busy || conflicted || !canConnect || !form.name || !hasModel || (!isNew && !dirty)">
             {{ i18n.t('workspaceAiSaveProfile') }}
-          </button>
-          <button class="btn-outlined" type="button" :disabled="busy || conflicted || !canConnect || !hasModel" @click="testConnection">
+          </Button>
+          <Button variant="outline" type="button" :disabled="busy || conflicted || !canConnect || !hasModel" @click="testConnection">
             {{ i18n.t('workspaceAiTest') }}
-          </button>
-          <button v-if="rotationCredential" ref="rotationButton" class="btn-outlined" type="button"
-            :disabled="busy || conflicted || dirty" @click="openRotation">{{ i18n.t('workspaceAiRotateKey') }}</button>
-          <span v-if="busy" class="workspace-hint" role="status">{{ i18n.t('workspaceAiWorking') }}</span>
-          <p v-else class="workspace-hint">{{ i18n.t('workspaceAiSaveVerifies') }}</p>
-        </div>
-        <p v-if="currentProfile && !canViewGroups" class="workspace-hint">{{ i18n.t('workspaceAiGroupsAccessHint') }}</p>
-      </div>
-    </form>
+          </Button>
+          <Button v-if="rotationCredential" ref="rotationButton" variant="outline" type="button"
+            :disabled="busy || conflicted || dirty" @click="openRotation">{{ i18n.t('workspaceAiRotateKey') }}</Button>
+          <span v-if="busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('workspaceAiWorking') }}</span>
+          <span v-else class="text-sm text-muted-foreground">{{ i18n.t('workspaceAiSaveVerifies') }}</span>
+          <p v-if="currentProfile && !canViewGroups" class="basis-full text-sm text-muted-foreground">{{ i18n.t('workspaceAiGroupsAccessHint') }}</p>
+        </CardFooter>
+      </form>
+    </Card>
   </section>
 </template>
-
-<style src="@/assets/hosted-ai.css"></style>

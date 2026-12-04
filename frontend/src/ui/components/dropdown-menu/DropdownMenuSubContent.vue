@@ -2,7 +2,7 @@
 import type { DropdownMenuSubContentEmits, DropdownMenuSubContentProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
-import { cn } from "cn"
+import { cn } from "@/ui/lib/utils"
 import {
   DropdownMenuSubContent,
   useForwardPropsEmits,

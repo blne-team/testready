@@ -1,56 +1,67 @@
 <script setup lang="ts">
-import { PlusIcon } from '@heroicons/vue/24/outline'
-import type { HostedAiSettingsView } from '@testready/shared'
+import { Plus } from '@lucide/vue'
+import { aiEndpointLabel, hostedAiProviders, type HostedAiSettingsView } from '@testready/shared'
 import { aiSettingsRoute } from '@/app/navigation'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
+import { Button } from '@/ui/components/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/ui/components/card'
+import { Empty, EmptyDescription, EmptyHeader } from '@/ui/components/empty'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
 import AiDefaultSummary from './AiDefaultSummary.vue'
 
 defineProps<{ snapshot: HostedAiSettingsView; canEdit: boolean }>()
 const i18n = useI18nStore()
-
-function providerLabel(endpoint: string | null) {
-  return endpoint ? endpoint.replace(/^https:\/\//, '').split('/')[0] : 'Cloudflare Workers AI'
-}
+const connection = (profile: HostedAiSettingsView['profiles'][number]) =>
+  profile.endpoint ? aiEndpointLabel(profile.endpoint) : hostedAiProviders[profile.provider].name
 </script>
 
 <template>
-  <section class="ai-page-stack">
+  <div class="grid gap-6">
     <AiDefaultSummary :snapshot="snapshot" />
-    <section aria-labelledby="ai-profile-list-title">
-      <div class="ai-section-heading">
-        <h2 id="ai-profile-list-title" class="workspace-panel-title">{{ i18n.t('workspaceAiProfiles') }}</h2>
-        <RouterLink v-if="canEdit" class="btn-filled" :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">
-          <PlusIcon class="size-4" aria-hidden="true" />{{ i18n.t('workspaceAiNewProfile') }}
-        </RouterLink>
-      </div>
-      <div v-if="snapshot.profiles.length" class="ai-table-frame">
-        <table class="ai-table ai-profile-table" aria-labelledby="ai-profile-list-title">
-          <thead>
-            <tr>
-              <th scope="col">{{ i18n.t('workspaceAiProfileName') }}</th>
-              <th scope="col">{{ i18n.t('configSectionModel') }}</th>
-              <th scope="col">{{ i18n.t('workspaceAiUsage') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="profile in snapshot.profiles" :key="profile.id">
-              <th scope="row">
-                <RouterLink class="ai-record-link" :to="{ ...aiSettingsRoute, query: { profile: profile.id } }">{{ profile.name }}</RouterLink>
-              </th>
-              <td>
-                <span>{{ profile.model }}</span>
-                <span class="workspace-hint block">{{ providerLabel(profile.endpoint) }}</span>
-              </td>
-              <td>
-                <span v-if="profile.id === snapshot.defaultProfileId" class="ai-status ai-status--default">{{ i18n.t('workspaceAiSiteDefault') }}</span>
-                <span v-if="profile.assigned" class="ai-status">{{ i18n.t('workspaceAiUsedByGroups') }}</span>
-                <span v-if="profile.id !== snapshot.defaultProfileId && !profile.assigned" class="workspace-hint">{{ i18n.t('workspaceAiUnassigned') }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="ai-empty">{{ i18n.t(canEdit ? 'workspaceAiProfilesEmpty' : 'workspaceAiNoProfiles') }}</p>
-    </section>
-  </section>
+    <Card>
+      <CardHeader>
+        <CardTitle id="ai-profile-list-title">{{ i18n.t('workspaceAiProfiles') }}</CardTitle>
+        <CardAction v-if="canEdit">
+          <Button as-child>
+            <RouterLink :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">
+              <Plus aria-hidden="true" />{{ i18n.t('workspaceAiNewProfile') }}
+            </RouterLink>
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <Table v-if="snapshot.profiles.length" aria-labelledby="ai-profile-list-title">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{{ i18n.t('workspaceAiProfileName') }}</TableHead>
+              <TableHead>{{ i18n.t('configSectionModel') }}</TableHead>
+              <TableHead>{{ i18n.t('workspaceAiUsage') }}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-for="profile in snapshot.profiles" :key="profile.id">
+              <TableCell class="font-medium">
+                <RouterLink class="underline-offset-4 hover:underline" :to="{ ...aiSettingsRoute, query: { profile: profile.id } }">{{ profile.name }}</RouterLink>
+              </TableCell>
+              <TableCell>
+                <div>{{ profile.model }}</div>
+                <div class="text-xs text-muted-foreground">{{ connection(profile) }}</div>
+              </TableCell>
+              <TableCell class="space-x-1">
+                <Badge v-if="profile.id === snapshot.defaultProfileId">{{ i18n.t('workspaceAiSiteDefault') }}</Badge>
+                <Badge v-if="profile.assigned" variant="secondary">{{ i18n.t('workspaceAiUsedByGroups') }}</Badge>
+                <span v-if="profile.id !== snapshot.defaultProfileId && !profile.assigned" class="text-muted-foreground">{{ i18n.t('workspaceAiUnassigned') }}</span>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+        <Empty v-else>
+          <EmptyHeader>
+            <EmptyDescription>{{ i18n.t(canEdit ? 'workspaceAiProfilesEmpty' : 'workspaceAiNoProfiles') }}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </CardContent>
+    </Card>
+  </div>
 </template>

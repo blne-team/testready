@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ArrowsRightLeftIcon, ClipboardDocumentListIcon, ClockIcon, CpuChipIcon, FlagIcon, RectangleStackIcon, UserGroupIcon, UsersIcon } from '@heroicons/vue/24/outline'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { hasPermission } from '@testready/shared'
@@ -9,16 +8,13 @@ import { learningPages, managerSectionForRoute, managerSections, visibleManagerG
 import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import DashboardLayout from './DashboardLayout.vue'
 
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
 const session = useHostedSession()
 const account = computed(() => session.account)
-const managerIcons = {
-  collections: RectangleStackIcon, users: UsersIcon, groups: UserGroupIcon, audit: ClipboardDocumentListIcon, ai: CpuChipIcon,
-  'ai-groups': ArrowsRightLeftIcon, retention: ClockIcon, 'tutor-reports': FlagIcon,
-}
 const visibleGroups = computed(() => account.value ? visibleManagerGroups(account.value) : [])
 const visibleSections = computed(() => visibleGroups.value.flatMap(group => group.sections))
 const inManager = computed(() => managerSections.some(section => section.to.name === route.name))
@@ -69,24 +65,18 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="staff-workspace" :class="{ 'staff-workspace--manager': inManager && visibleSections.length }">
-    <template v-if="account && (canOpen || (inManager && visibleSections.length))">
-      <aside v-if="inManager && visibleSections.length" class="workspace-rail">
-        <nav class="workspace-nav" :class="{ 'workspace-nav--full': visibleSections.length > 4 }" :aria-label="i18n.t('managerTitle')">
-          <div v-for="group in visibleGroups" :key="group.id" class="workspace-nav-group">
-            <h2 :id="'workspace-nav-' + group.id" class="workspace-nav-heading">{{ i18n.t(group.label) }}</h2>
-            <ul :aria-labelledby="'workspace-nav-' + group.id">
-              <li v-for="section in group.sections" :key="section.id">
-                <RouterLink v-slot="{ href, navigate }" :to="section.to" custom>
-                  <a class="workspace-nav-link" :aria-current="currentSection === section.id ? 'page' : undefined" :href="href" @click="navigate">
-                    <component :is="managerIcons[section.id]" aria-hidden="true" />{{ i18n.t(section.label) }}
-                  </a>
-                </RouterLink>
-              </li>
-            </ul>
-          </div>
-        </nav>
-      </aside>
+  <DashboardLayout v-if="account && inManager && visibleSections.length" title="managerTitle" :groups="visibleGroups" :current="currentSection"
+    class="staff-workspace">
+    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
+      <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
+    </WorkspaceNotice>
+    <RouterView v-if="canOpen" v-slot="{ Component }">
+      <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
+    </RouterView>
+    <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
+  </DashboardLayout>
+  <div v-else class="staff-workspace">
+    <template v-if="account && canOpen">
       <div class="workspace-content">
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
           <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
