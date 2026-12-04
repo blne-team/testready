@@ -38,3 +38,17 @@ export function aiProviderForEndpoint(endpoint: string): ExternalAiProvider {
     .find(([id, provider]) => id !== 'workers-ai' && provider.baseURL === endpoint)
   return (match?.[0] as ExternalAiProvider | undefined) ?? 'openai-compatible'
 }
+
+/** Media capabilities beyond text. Each is configured per deployment with its own provider and model. */
+export const aiCapabilities = ['speech', 'transcription', 'image'] as const
+export type AiCapability = typeof aiCapabilities[number]
+
+export const speechLimits = { textChars: 4000 } as const
+
+/** How long tutor run records and saved conversations are kept; managers choose within these bounds. */
+export const aiTraceRetentionLimits = { defaultDays: 30, minDays: 1, maxDays: 365 } as const
+
+export interface AiTraceRetention {
+  days: number
+  revision: number
+}

@@ -1,7 +1,7 @@
 import { getCookie } from 'hono/cookie'
 import { isStepCount, streamText, tool, type ModelMessage, type ToolSet } from 'ai'
 import { z } from 'zod'
-import { canLearn, learningToolLimits } from '../../../packages/shared/src/saas'
+import { canLearn, learningToolLimits, tutorLimits } from '../../../packages/shared/src/saas'
 import type { TutorReply, TutorTextEvent } from '../../../packages/shared/src/tutor-media'
 export type { TutorTextEvent }
 import { AiProviderError, providerStatus, replyImages, type HostedModel } from '../ai/model'
@@ -100,6 +100,16 @@ export interface TutorExecutionTrace {
   toolVersion?: string
   modelRounds: { tools: boolean; attempts: TutorProviderAttempt[] }[]
   toolCalls: { name: string; ok: boolean; elapsedMs: number; resultCount?: number }[]
+  /** The conversation itself. Stored only for learners who allow it; see `recordedContent`. */
+  content?: TutorRunContent
+}
+
+export interface TutorRunContent {
+  instructions: string
+  prompt: string
+  image: boolean
+  steps: { text: string; toolCalls: { name: string; input: unknown }[]; toolResults: { name: string; output: unknown }[] }[]
+  reply: string
 }
 
 type TutorTools = {
@@ -107,7 +117,13 @@ type TutorTools = {
   catalog?: ReturnType<typeof tutorCatalog>
   materials?: ReturnType<typeof tutorMaterials>
   practice?: ReturnType<typeof tutorPracticeRecord>
+  images?: TutorImageTool
   trace?: TutorExecutionTrace
+}
+
+/** Creates images for the current reply; they are attached to the reply rather than returned to the model. */
+export interface TutorImageTool {
+  generate(prompt: string): Promise<{ attached: number } | { error: string }>
 }
 
 export interface TutorPrompt {
@@ -119,7 +135,7 @@ export interface TutorPrompt {
   onText?: (event: TutorTextEvent) => void
 }
 
-function tutorTools({ catalog, materials, practice, trace }: TutorTools): ToolSet {
+function tutorTools({ catalog, materials, practice, images, trace }: TutorTools): ToolSet {
   // Each tool records its outcome; results are reference data that the reply must still cite or verify.
   function traced<T extends object>(name: string, run: () => Promise<T>, count: (result: T) => number | undefined) {
     return async () => {
@@ -160,6 +176,11 @@ function tutorTools({ catalog, materials, practice, trace }: TutorTools): ToolSe
     description: 'Read the learner’s most recent incorrect practice answers with the correct answer and analysis. Use it to connect the explanation to the learner’s own mistakes or to suggest what to review next.',
     inputSchema: z.object({}),
     execute: () => traced('review_my_practice', async () => ({ mistakes: await practice.lookup() }), result => result.mistakes.length)(),
+  })
+  if (images) tools.generate_image = tool({
+    description: `Create an illustration or diagram when a picture would make the explanation clearer, at most ${tutorLimits.imagesPerReply} per reply. Describe exactly what to draw, including labels. The image is shown with your reply, so refer to it in your answer.`,
+    inputSchema: z.object({ prompt: z.string().trim().min(1).max(tutorLimits.imagePromptChars) }),
+    execute: ({ prompt }) => traced('generate_image', () => images.generate(prompt), result => 'attached' in result ? 1 : 0)(),
   })
   return tools
 }
@@ -214,8 +235,18 @@ export async function explainWithTutor(hosted: HostedModel, input: TutorPrompt, 
       throw new AiProviderError(providerStatus(failure))
     }
     const steps = await result.steps
-    const last = steps.at(-1)
-    return { explanation: (await result.text).trim(), images: replyImages(last?.files) }
+    const explanation = (await result.text).trim()
+    if (trace) {
+      trace.content = {
+        instructions, prompt: input.userPrompt, image: !!input.image, reply: explanation,
+        steps: steps.map(step => ({
+          text: step.text,
+          toolCalls: step.toolCalls.map(call => ({ name: call.toolName, input: call.input })),
+          toolResults: step.toolResults.map(result => ({ name: result.toolName, output: result.output })),
+        })),
+      }
+    }
+    return { explanation, images: replyImages(steps.at(-1)?.files) }
   }
 
   let reply: { explanation: string; images?: TutorReply['images'] }

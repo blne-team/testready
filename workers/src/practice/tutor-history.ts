@@ -6,11 +6,27 @@ import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 import { practiceTutorAccess } from './repository'
-import { tutorRunRetention } from '../tutor/run'
+import type { TutorExecutionTrace } from '../tutor/agent'
+import { consentedContent, storedContent, traceRetentionMs } from '../tutor/run'
 import { emptyTutorContext, nextTutorContext, tutorPrompt, type CatalogEvidence, type TutorContext } from '../tutor/history'
 import type { MaterialVersion } from '../tutor/materials'
 
+/** A Practice Tutor conversation can be resumed for this long after it starts. */
+const conversationWindow = 30 * 24 * 60 * 60 * 1000
 const access = practiceTutorAccess('?1', '?2', '?3', '?7')
+
+/**
+ * Removes expired Practice Tutor conversations and runs. Saved content follows the site's retention; a run whose
+ * conversation is still open is kept until the conversation expires, because its turn depends on it.
+ */
+export function removeExpiredPracticeTutorRecords(db: D1Database, now = Date.now()) {
+  return db.batch([
+    db.prepare('DELETE FROM practice_tutor_turns WHERE expires_at <= ?1').bind(now),
+    db.prepare(`UPDATE practice_tutor_runs SET content = NULL WHERE content IS NOT NULL AND started_at <= ?1 - ${traceRetentionMs}`).bind(now),
+    db.prepare(`DELETE FROM practice_tutor_runs AS run WHERE started_at <= ?1 - ${traceRetentionMs}
+      AND NOT EXISTS (SELECT 1 FROM practice_tutor_turns turn WHERE turn.id = run.id)`).bind(now),
+  ])
+}
 const scopeFilter = `t.user_id = ?1 AND t.attempt_id = ?2 AND t.question_id = ?3 AND t.locale = ?4
   AND t.scope = ?5 AND t.expires_at > ?6 AND ${access}`
 
@@ -87,7 +103,7 @@ export class PracticeTutorHistory {
           WHERE ?11 > ?6 AND ${access}
           ON CONFLICT(conversation_id, position) DO NOTHING`)
           .bind(...await this.args(), this.runId, parent?.conversationId ?? this.runId, (parent?.position ?? -1) + 1,
-            parent?.expiresAt ?? this.startedAt + tutorRunRetention, message, JSON.stringify(reply), JSON.stringify(context))
+            parent?.expiresAt ?? this.startedAt + conversationWindow, message, JSON.stringify(reply), JSON.stringify(context))
         const [result] = await this.db.batch([turn, this.finalize(200, true)])
         this.committed = result.meta.changes === 1
         return this.committed ? this.runId : null
@@ -104,16 +120,18 @@ export class PracticeTutorHistory {
   }
 
   async start(capture: () => object) {
-    await this.db.prepare(`INSERT INTO practice_tutor_runs (id, user_id, attempt_id, question_id, locale, started_at, expires_at, trace)
-      SELECT ?8, ?1, ?2, ?3, ?4, ?9, ?10, ?11 WHERE ${access}`)
-      .bind(...await this.args(), this.runId, this.startedAt, this.startedAt + tutorRunRetention, JSON.stringify(capture())).run()
+    await this.db.prepare(`INSERT INTO practice_tutor_runs (id, user_id, attempt_id, question_id, locale, started_at, trace)
+      SELECT ?8, ?1, ?2, ?3, ?4, ?9, ?10 WHERE ${access}`)
+      .bind(...await this.args(), this.runId, this.startedAt, JSON.stringify(capture())).run()
     this.capture = capture
   }
 
   private finalize(status: number, committed: boolean) {
-    const trace = { ...this.capture?.(), committed, elapsedMs: Date.now() - this.startedAt }
-    return this.db.prepare(`UPDATE practice_tutor_runs SET status = ?, trace = ? WHERE id = ?${committed ? ' AND changes() = 1' : ''}`)
-      .bind(status, JSON.stringify(trace), this.runId)
+    const { content, ...captured } = (this.capture?.() ?? {}) as Partial<TutorExecutionTrace>
+    const trace = { ...captured, committed, elapsedMs: Date.now() - this.startedAt }
+    return this.db.prepare(`UPDATE practice_tutor_runs SET status = ?1, trace = ?2, content = ${consentedContent('user_id', '?3')}
+      WHERE id = ?4${committed ? ' AND changes() = 1' : ''}`)
+      .bind(status, JSON.stringify(trace), storedContent(content), this.runId)
   }
 
   async finish(status: number) {

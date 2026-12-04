@@ -33,6 +33,8 @@ const learningLabels = {
   'learning.explain': 'permissionLearningExplain',
   'personal.use': 'permissionPersonalUse',
   'personal.explain': 'permissionPersonalExplain',
+  'speech.use': 'permissionSpeechUse',
+  'images.generate': 'permissionImagesGenerate',
 } as const satisfies Record<LearnerPermission, MessageKey>
 
 const presets = [

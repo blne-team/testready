@@ -14,7 +14,10 @@
     "AI_MODEL": "@cf/testready/integration-model",
     "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1",
     "AI_PROVIDER_KEYS": "{\"https://model-provider.example/v1\":{\"Primary\":\"test-deployment-primary-secret\",\"Evaluation\":\"test-deployment-secondary-secret\"}}",
-    "AI_CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio="
+    "AI_CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
+    "AI_CAPABILITIES": "{\"speech\":{\"provider\":\"fish-audio\",\"model\":\"s2.1-pro\",\"voice\":\"test-voice\",\"apiKeySecret\":\"FISH_API_KEY\"},\"transcription\":{\"provider\":\"fish-audio\",\"model\":\"transcribe-2-pro\",\"apiKeySecret\":\"FISH_API_KEY\"},\"image\":{\"provider\":\"openai\",\"model\":\"gpt-image-1\",\"apiKeySecret\":\"OPENAI_IMAGE_KEY\"}}",
+    "FISH_API_KEY": "test-fish-key",
+    "OPENAI_IMAGE_KEY": "test-openai-image-key"
   },
   "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }],
   "r2_buckets": [{ "binding": "LESSON_MEDIA", "bucket_name": "testready-test-lesson-media" }],

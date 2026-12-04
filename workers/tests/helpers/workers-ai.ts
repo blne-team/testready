@@ -1,8 +1,6 @@
 import { env, WorkerEntrypoint } from 'cloudflare:workers'
 import { type ChatRequest, completion, messageText, type Reply, systemPrompt } from './completion'
 
-export const speechModel = '@cf/openai/whisper-large-v3-turbo'
-export const transcript = 'How does the turns ratio change voltage?'
 /** The free-text answer the Workers AI grader accepts for the generated short-answer question. */
 export const acceptedShortAnswer = 'A complete path is needed.'
 
@@ -64,14 +62,9 @@ class WorkersAi {
     this.pendingChanges.push(change)
   }
 
-  async answer(model: string, inputs: any): Promise<Reply | { text: string }> {
+  async answer(model: string, inputs: any): Promise<Reply> {
     this.calls.push({ model, inputs })
     await this.pendingChanges.shift()?.()
-    if (model === speechModel) {
-      const audio = atob(inputs.audio)
-      if (!audio.startsWith('RIFF')) throw new Error('The recording is not a WAV file')
-      return { text: transcript }
-    }
     if (model !== env.AI_MODEL) throw new Error(`Unexpected model ${model}`)
     for (const script of this.scripts) {
       const reply = await script(model, inputs)
@@ -87,7 +80,6 @@ export const workersAi = new WorkersAi()
 export class WorkersAiDouble extends WorkerEntrypoint<Cloudflare.Env> {
   async run(model: string, inputs: ChatRequest, options?: { returnRawResponse?: boolean }) {
     const reply = await workersAi.answer(model, inputs)
-    if ('text' in reply) return reply
     if (options?.returnRawResponse) return completion(inputs, reply)
     return {
       response: reply.content ?? '',

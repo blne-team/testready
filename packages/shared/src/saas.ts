@@ -1,4 +1,4 @@
-import type { HostedAiProvider } from './hosted-ai'
+import type { AiCapability, AiTraceRetention, HostedAiProvider } from './hosted-ai'
 import { QuestionType, type Question, type ReasoningEffort } from './types'
 import type { Locale } from './locales'
 
@@ -52,7 +52,7 @@ export interface CollectionDelegation {
 }
 export const learnerPermissions = [
   'practice.view', 'practice.submit', 'practice.explain', 'generate.run', 'search.view', 'search.explain',
-  'learning.view', 'learning.explain', 'personal.use', 'personal.explain',
+  'learning.view', 'learning.explain', 'personal.use', 'personal.explain', 'speech.use', 'images.generate',
 ] as const
 export type LearnerPermission = typeof learnerPermissions[number]
 export const learningOperations = {
@@ -66,10 +66,17 @@ export const learningOperations = {
   'catalog.search': ['search.view'],
   'ai.explain': ['search.view', 'search.explain'],
   'ai.generate': ['generate.run'],
+  'ai.speech': ['speech.use'],
+  'ai.image': ['images.generate'],
 } as const satisfies Record<string, readonly LearnerPermission[]>
 export type LearningOperation = keyof typeof learningOperations
 export const accountPermissions = [...managerPermissions, ...learnerPermissions] as const
 export type AccountPermission = typeof accountPermissions[number]
+
+export interface AccountPreferences {
+  /** Save full tutor conversations, including prompts, tool activity and replies, to help improve the tutor. */
+  saveAiConversations: boolean
+}
 
 export interface HostedAccount {
   id: string
@@ -77,6 +84,11 @@ export interface HostedAccount {
   role: AccountRole
   expiresAt: number
   permissions: AccountPermission[]
+  preferences: AccountPreferences
+  /** AI capabilities this site has configured, independent of the account's grants. */
+  aiCapabilities: AiCapability[]
+  /** Days this site keeps tutor run records and saved conversations. */
+  aiTraceRetentionDays: number
   groupDelegations?: GroupDelegation[]
   collectionDelegations?: CollectionDelegation[]
 }
@@ -160,6 +172,7 @@ export interface HostedAiSettingsView {
   credentials: HostedAiCredential[]
   profiles: HostedAiProfile[]
   groups: HostedAiGroupRoute[]
+  traceRetention: AiTraceRetention
 }
 
 export interface HostedAiProfile extends HostedAiSettings {
@@ -234,6 +247,7 @@ export const practiceAnswerLimit = 2000
 export const learningToolLimits = { sourceChars: 16000, questions: 8, queryChars: 500 } as const
 export const tutorLimits = {
   messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, replyTokens: 1500, drawingReplyTokens: 3600,
+  imagesPerReply: 2, imagePromptChars: 1000,
 } as const
 
 export interface TutorTurn {

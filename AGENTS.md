@@ -56,7 +56,9 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
 - Deployments approve exact endpoint base URLs in `AI_ALLOWED_ENDPOINTS`. Provider requests refuse redirects.
 - The tutor (`workers/src/tutor/agent.ts`) runs `streamText` with typed tools (calculator, catalog search, study-material search, the learner's recent practice mistakes) for up to two tool rounds. Retrieval and tool results are rechecked against live access before a reply is released or recorded.
 - Tutor requests stream when the client sends `Accept: text/event-stream`: `text` and `reset` events carry the reply as it is generated, then one `reply` event carries the authorized, recorded turn (or one `error` event). Failures before inference keep their HTTP status. The event types live in `packages/shared/src/tutor-media.ts`.
-- Every tutor run records a trace (`practice_tutor_runs` or `tutor_runs`) for 30 days.
+- Every tutor run records a trace (`practice_tutor_runs` or `tutor_runs`). Retention comes from `ai_trace_settings` (managers set the days in AI Config) and the scheduled cleanup applies it. Conversation content (prompt, tool calls and results, reply) is stored in the `content` column only while the learner's `save_ai_conversations` preference is on; the check runs inside the write.
+- Media capabilities live in `workers/src/ai/capabilities.ts`: `synthesizeSpeech`, `transcribeAudio` and `createImages` call the AI SDK's `generateSpeech`, `transcribe` and `generateImage` with the provider configured in `AI_CAPABILITIES`. Fish Audio is implemented as AI SDK speech and transcription models in `ai/fish-audio.ts`. The tutor's `generate_image` tool is offered only when an image provider is configured and the learner holds `images.generate`.
+- Voice is optional for learners. Read aloud (`speech.use`) and the microphone appear only when the site configures speech or transcription; typing always works.
 
 ## Commands
 

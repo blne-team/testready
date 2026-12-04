@@ -12,6 +12,14 @@ AI_MODEL = "<workers-ai-text-generation-model>"
 # Exact HTTPS base URLs managers can select. Enable only providers approved for this environment.
 # AI_ALLOWED_ENDPOINTS = "https://api.openai.com/v1,https://integrate.api.nvidia.com/v1"
 # Set AI_CONFIG_ENCRYPTION_KEY and optional AI_PROVIDER_KEYS through Wrangler secrets.
+# Media capabilities: provider and model per capability. `apiKeySecret` names the Wrangler secret holding that provider's key.
+# Providers: speech and transcription use fish-audio, openai, google or workers-ai; image uses openai, google or workers-ai.
+# Omit a capability to leave it unavailable. Learners still need the speech.use or images.generate grant.
+AI_CAPABILITIES = '''{
+  "speech": { "provider": "fish-audio", "model": "s2.1-pro", "apiKeySecret": "FISH_API_KEY" },
+  "transcription": { "provider": "fish-audio", "model": "transcribe-2-pro", "apiKeySecret": "FISH_API_KEY" }
+}'''
+# wrangler secret put FISH_API_KEY
 
 [ai]
 binding = "AI"

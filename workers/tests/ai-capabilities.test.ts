@@ -1,0 +1,164 @@
+import { env } from 'cloudflare:workers'
+import { describe, expect, it } from 'vitest'
+import { removeExpiredPracticeTutorRecords } from '../src/practice/tutor-history'
+import { removeExpiredTutorRuns } from '../src/tutor/run'
+import { aiConfiguration, useModelProvider } from './helpers/ai'
+import { account, api, call, json, manage } from './helpers/api'
+import { fishAudioDouble, spokenAudio } from './helpers/fish-audio'
+import { command, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
+import { generatedImage, imageProvider } from './helpers/image-provider'
+import { modelProvider } from './helpers/model-provider'
+import { askSearchTutor, explainPractice, scriptTool, searchQuestion } from './helpers/tutor'
+import { acceptedShortAnswer } from './helpers/workers-ai'
+
+const searching = ['search.view', 'search.explain']
+const day = 24 * 60 * 60 * 1000
+const setPreference = (cookie: string, body: object) => call(`${api}/account/preferences`, { cookie, method: 'PUT', body })
+const savedContent = async (userId: string) =>
+  (await env.DB.prepare('SELECT content FROM tutor_runs WHERE user_id = ? ORDER BY started_at').bind(userId).all<{ content: string | null }>()).results
+    .map(row => row.content && JSON.parse(row.content))
+
+describe('account AI settings', () => {
+  it('reports configured capabilities, the retention period and the conversation preference', async () => {
+    const learner = await signedIn('alice')
+    expect(await account(learner.cookie)).toMatchObject({
+      aiCapabilities: ['speech', 'transcription', 'image'], aiTraceRetentionDays: 30, preferences: { saveAiConversations: true },
+    })
+  })
+
+  it('saves tutor conversations until the learner turns saving off, then deletes them', async () => {
+    const learner = await signedIn('alice', { permissions: searching })
+    await askSearchTutor(learner.cookie)
+    const [saved] = await savedContent(learner.id)
+    expect(saved.prompt).toContain(searchQuestion.query)
+    expect(saved.instructions).toMatch(/^Explain/)
+    expect(saved.reply).toBe(saved.steps.at(-1).text.trim())
+
+    expect((await setPreference(learner.cookie, { saveAiConversations: 'no' })).status).toBe(400)
+    expect((await setPreference(learner.cookie, { saveAiConversations: false, extra: true })).status).toBe(400)
+    expect((await setPreference(learner.cookie, { saveAiConversations: false })).status).toBe(204)
+    expect((await account(learner.cookie)).preferences.saveAiConversations).toBe(false)
+    await askSearchTutor(learner.cookie)
+    expect(await savedContent(learner.id)).toEqual([null, null])
+
+    // Run metadata is kept regardless of the preference.
+    const traces = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ?').bind(learner.id).all<{ trace: string }>()
+    expect(traces.results.map(row => JSON.parse(row.trace).modelRounds.length)).toEqual([1, 1])
+
+    expect((await setPreference(learner.cookie, { saveAiConversations: true })).status).toBe(204)
+    await askSearchTutor(learner.cookie)
+    expect((await savedContent(learner.id)).at(-1).prompt).toContain(searchQuestion.query)
+  })
+
+  it('requires a session to change the preference', async () => {
+    expect((await setPreference('', { saveAiConversations: false })).status).toBe(401)
+  })
+})
+
+describe('read aloud', () => {
+  const speak = (cookie: string, body: object) => call(`${api}/tools/speech`, { cookie, method: 'POST', body })
+  const text = { text: 'A **series** circuit has one path [1].', locale: 'en' }
+
+  it('needs speech.use and sends the text to the configured speech provider', async () => {
+    expect((await speak((await signedIn('bob', { permissions: searching })).cookie, text)).status).toBe(403)
+    const listener = await signedIn('alice', { permissions: ['speech.use'] })
+    expect((await speak(listener.cookie, { ...text, locale: 'xx' })).status).toBe(400)
+    expect((await speak(listener.cookie, { ...text, text: 'x'.repeat(4001) })).status).toBe(400)
+    expect(fishAudioDouble.calls).toEqual([])
+
+    const response = await speak(listener.cookie, text)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('audio/mpeg')
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(spokenAudio)
+    expect(fishAudioDouble.calls).toEqual([{
+      path: 'tts', model: 's2.1-pro', key: `Bearer ${env.FISH_API_KEY}`,
+      body: { text: text.text, format: 'mp3', reference_id: 'test-voice', language: 'en' },
+    }])
+  })
+
+  it('reports a provider failure without returning audio', async () => {
+    const listener = await signedIn('alice', { permissions: ['speech.use'] })
+    fishAudioDouble.available = false
+    const response = await speak(listener.cookie, text)
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: 'ai_completion_failed' })
+  })
+})
+
+describe('tutor images', () => {
+  const drawRequest = { query: 'Draw a series circuit', locale: 'en' }
+  const asksToDraw = (request: { messages: { content: unknown }[] }) => JSON.stringify(request.messages[1]?.content).includes(drawRequest.query)
+
+  it('lets the tutor attach generated images only for learners with images.generate', async () => {
+    await useModelProvider((await owner()).cookie)
+    scriptTool(asksToDraw, 'generate_image', { prompt: 'A labeled series circuit with one battery and two lamps' },
+      result => ({ content: result.attached ? 'The diagram shows the single current path.' : 'No image.' }))
+
+    const reader = await signedIn('bob', { permissions: searching })
+    const plain = await askSearchTutor(reader.cookie, drawRequest)
+    expect(plain.images).toBeUndefined()
+    expect(modelProvider.calls.at(-1)!.body!.tools!.map(tool => tool.function.name)).not.toContain('generate_image')
+
+    const illustrator = await signedIn('alice', { permissions: [...searching, 'images.generate'] })
+    const reply = await askSearchTutor(illustrator.cookie, drawRequest)
+    expect(reply.explanation).toBe('The diagram shows the single current path.')
+    expect(reply.images).toEqual([{ kind: 'inline', src: generatedImage, alt: 'A labeled series circuit with one battery and two lamps' }])
+    expect(imageProvider.prompts).toEqual(['A labeled series circuit with one battery and two lamps'])
+  })
+})
+
+describe('trace retention', () => {
+  const setRetention = (cookie: string, body: object) => manage(cookie, '/ai/trace-retention', 'PUT', body)
+
+  it('lets AI configuration editors set the retention, guarded by revision and audited', async () => {
+    const staff = await owner()
+    expect((await aiConfiguration(staff.cookie)).traceRetention).toEqual({ days: 30, revision: 0 })
+    const reader = await signedIn('reader', { role: 'manager', management: ['ai.config.read'] })
+    expect((await setRetention(reader.cookie, { days: 7, revision: 0 })).status).toBe(403)
+    expect((await setRetention(staff.cookie, { days: 0, revision: 0 })).status).toBe(400)
+    expect((await setRetention(staff.cookie, { days: 366, revision: 0 })).status).toBe(400)
+
+    expect(await json(await setRetention(staff.cookie, { days: 7, revision: 0 }))).toEqual({ days: 7, revision: 1 })
+    expect((await setRetention(staff.cookie, { days: 14, revision: 0 })).status).toBe(409)
+    expect((await aiConfiguration(staff.cookie)).traceRetention).toEqual({ days: 7, revision: 1 })
+    expect((await account((await signedIn('alice')).cookie)).aiTraceRetentionDays).toBe(7)
+    const audit = await env.DB.prepare("SELECT detail FROM manager_audit WHERE action = 'ai.trace_retention_updated'").all<{ detail: string }>()
+    expect(audit.results.map(row => JSON.parse(row.detail))).toEqual([{ days: 7 }])
+  })
+
+  it('removes runs past the current retention when the cleanup runs', async () => {
+    const staff = await owner()
+    const learner = await signedIn('alice', { permissions: searching })
+    await askSearchTutor(learner.cookie)
+    await askSearchTutor(learner.cookie)
+    const [older] = (await env.DB.prepare('SELECT id FROM tutor_runs ORDER BY started_at').all<{ id: string }>()).results
+    await sql('UPDATE tutor_runs SET started_at = started_at - ? WHERE id = ?', 10 * day, older!.id)
+
+    await removeExpiredTutorRuns(env.DB)
+    expect((await env.DB.prepare('SELECT COUNT(*) AS runs FROM tutor_runs').first<{ runs: number }>())!.runs).toBe(2)
+    await json(await setRetention(staff.cookie, { days: 7, revision: 0 }))
+    await removeExpiredTutorRuns(env.DB)
+    expect((await env.DB.prepare('SELECT id FROM tutor_runs').all()).results).toHaveLength(1)
+  })
+
+  it('keeps a Practice Tutor run while its conversation can resume, but removes its saved content', async () => {
+    const staff = await owner()
+    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+    await useModelProvider(staff.cookie)
+    const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
+    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
+    const question = practice.questions[4]!.id
+    await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: question, option: acceptedShortAnswer }))
+    expect((await explainPractice(learner.cookie, path, question)).status).toBe(200)
+    await json(await setRetention(staff.cookie, { days: 1, revision: 0 }))
+    await sql('UPDATE practice_tutor_runs SET started_at = started_at - ?', 2 * day)
+
+    await removeExpiredPracticeTutorRecords(env.DB)
+    const run = await env.DB.prepare('SELECT content FROM practice_tutor_runs').first<{ content: string | null }>()
+    expect(run).toEqual({ content: null })
+
+    await removeExpiredPracticeTutorRecords(env.DB, Date.now() + 31 * day)
+    expect(await env.DB.prepare('SELECT id FROM practice_tutor_runs').first()).toBeNull()
+  })
+})

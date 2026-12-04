@@ -1,63 +1,76 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { SpeakerWaveIcon, StopIcon } from '@heroicons/vue/24/outline'
+import { hasPermission, speechLimits } from '@testready/shared'
+import { HostedRequestError, hostedBinary } from '@/app/http'
+import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 
 const props = defineProps<{ text: string }>()
 const emit = defineEmits<{ start: [] }>()
 const i18n = useI18nStore()
-const engine = window.speechSynthesis
-const speaking = ref(false)
-const failed = ref(false)
-let active: SpeechSynthesisUtterance | undefined
-engine?.getVoices()
+const session = useHostedSession()
+const available = computed(() => {
+  const account = session.account
+  return !!account && account.aiCapabilities.includes('speech') && hasPermission(account, 'speech.use')
+})
+const state = ref<'idle' | 'loading' | 'playing'>('idle')
+const failed = ref<'unavailable' | 'error'>()
+let request: AbortController | undefined
+let player: HTMLAudioElement | undefined
+let source: string | undefined
 
-function stop() {
-  if (!active) return
-  active = undefined
-  speaking.value = false
-  engine.cancel()
+/** Markdown and citation markers are for reading, not listening. */
+function spokenText(markdown: string) {
+  return markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[\d+\]|[`*_#>|~]+/g, '').replace(/\s+/g, ' ').trim().slice(0, speechLimits.textChars)
 }
 
-function toggle() {
-  if (speaking.value) { stop(); return }
-  engine.cancel()
-  failed.value = false
-  const text = props.text.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/\[\d+\]|[`*_#]+/g, '').trim()
+function stop() {
+  request?.abort()
+  request = undefined
+  player?.pause()
+  player = undefined
+  if (source) URL.revokeObjectURL(source)
+  source = undefined
+  state.value = 'idle'
+}
+
+async function toggle() {
+  if (state.value !== 'idle') { stop(); return }
+  const text = spokenText(props.text)
   if (!text) return
-  const locale = i18n.locale.toLowerCase()
-  const language = locale.split('-')[0]
-  const voices = engine.getVoices().filter(voice => voice.localService && voice.lang.toLowerCase().split('-')[0] === language)
-  const voice = voices.find(voice => voice.lang.toLowerCase() === locale) ?? voices[0]
-  if (!voice) { failed.value = true; return }
-  const speech = new SpeechSynthesisUtterance(text)
-  speech.lang = i18n.locale
-  speech.voice = voice
-  emit('start')
-  active = speech
-  speaking.value = true
-  const done = (error = false) => {
-    if (active !== speech) return
-    active = undefined
-    speaking.value = false
-    failed.value = error
+  failed.value = undefined
+  state.value = 'loading'
+  const controller = request = new AbortController()
+  try {
+    const audio = await hostedBinary('/tools/speech', controller.signal, { text, locale: i18n.locale })
+    if (controller.signal.aborted) return
+    source = URL.createObjectURL(audio)
+    player = new Audio(source)
+    player.onended = stop
+    emit('start')
+    state.value = 'playing'
+    await player.play()
+  } catch (error) {
+    if (controller.signal.aborted) return
+    stop()
+    failed.value = error instanceof HostedRequestError && error.status === 503 ? 'unavailable' : 'error'
   }
-  speech.onend = () => done()
-  speech.onerror = event => done(event.error !== 'interrupted' && event.error !== 'canceled')
-  engine.speak(speech)
 }
 
 onUnmounted(stop)
 </script>
 
 <template>
-  <div v-if="engine && text">
-    <button type="button" class="btn-text inline-flex items-center gap-1.5" :aria-pressed="speaking" @click="toggle">
-      <StopIcon v-if="speaking" class="size-4" aria-hidden="true" />
+  <div v-if="available && text">
+    <button type="button" class="btn-text inline-flex items-center gap-1.5" :aria-pressed="state !== 'idle'" :aria-busy="state === 'loading'" @click="toggle">
+      <StopIcon v-if="state !== 'idle'" class="size-4" aria-hidden="true" />
       <SpeakerWaveIcon v-else class="size-4" aria-hidden="true" />
-      {{ i18n.t(speaking ? 'tutorVoiceStopReading' : 'tutorVoiceRead') }}
+      {{ i18n.t(state === 'idle' ? 'tutorVoiceRead' : 'tutorVoiceStopReading') }}
     </button>
-    <p v-if="failed" class="text-xs text-[rgb(var(--md-error))]" role="alert">{{ i18n.t('tutorVoiceReadError') }}</p>
+    <p v-if="failed" class="text-xs text-[rgb(var(--md-error))]" role="alert">
+      {{ i18n.t(failed === 'unavailable' ? 'tutorReadAloudUnavailable' : 'tutorVoiceReadError') }}
+    </p>
   </div>
 </template>

@@ -8,7 +8,7 @@ import {
 } from './helpers/learning'
 import { modelProvider } from './helpers/model-provider'
 import { contentParts, explainPractice, tutorImage } from './helpers/tutor'
-import { transcript, workersAi } from './helpers/workers-ai'
+import { fishAudioDouble, transcript } from './helpers/fish-audio'
 
 const grant = (id: string, ...permissions: string[]) =>
   sql('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)', id, JSON.stringify(permissions))
@@ -302,7 +302,7 @@ describe('lesson media', () => {
     expect((await upload(speech, peer.cookie, 'audio/wav', recordedQuestion)).status).toBe(404)
     expect((await upload(speech, reader.cookie, 'audio/wav', new Uint8Array(100))).status).toBe(400)
     expect(await json(await upload(speech, reader.cookie, 'audio/wav', recordedQuestion))).toEqual({ text: transcript })
-    expect(workersAi.calls.at(-1)!.inputs).toMatchObject({ language: 'en', task: 'transcribe' })
+    expect(fishAudioDouble.calls.at(-1)).toMatchObject({ path: 'asr', model: 'transcribe-2-pro', body: { language: 'en', ignoreTimestamps: 'false' } })
 
     const moment = { id: media.id, revision: 2, timeMs: 22_000 }
     const session = `${api}/learning/spaces/${mediaSpace}/sessions/${crypto.randomUUID()}`
@@ -317,7 +317,7 @@ describe('lesson media', () => {
     expect(input.playbackTimeMs).toBe(22_000)
     expect(input.studyMaterials).toEqual([expect.objectContaining({ kind: 'lesson_media', text: cues[1]!.text })])
 
-    workersAi.duringNextInference(() => sql('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', readers, reader.id))
+    fishAudioDouble.duringNextRequest(() => sql('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', readers, reader.id))
     expect((await upload(speech, reader.cookie, 'audio/wav', recordedQuestion)).status).toBe(404)
     await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, reader.id)
 

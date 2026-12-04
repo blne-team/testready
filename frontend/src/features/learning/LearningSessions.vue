@@ -15,6 +15,7 @@ import TutorSubmissionNotice from '@/tutor/TutorSubmissionNotice.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { useTutorConversation, type TutorPrompt, type TutorRequest, type TutorSendResult } from '@/tutor/useTutorConversation'
 import type { MessageKey } from '@/i18n/messages'
+import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import TutorMicrophone from '@/tutor/TutorMicrophone.vue'
 
@@ -34,6 +35,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
+const session = useHostedSession()
+/** Voice questions are optional and offered only when the site has a transcription provider. */
+const canTranscribe = computed(() => !!session.account?.aiCapabilities.includes('transcription'))
 const route = useRoute()
 const router = useRouter()
 const panelId = useId()
@@ -388,7 +392,7 @@ defineExpose({ show, close, startNew, focusQuestion, open, busy, panelId })
           <span v-if="moment" class="tutor-meta">{{ i18n.t('lessonMomentAt', { time: formatMediaTime(moment.timeMs) }) }}</span>
         </template>
         <template #tools>
-          <TutorMicrophone v-if="transcribe && open" :request="transcribe" :disabled="!canSend || busy || !!failed"
+          <TutorMicrophone v-if="transcribe && canTranscribe && open" :request="transcribe" :disabled="!canSend || busy || !!failed"
             @start="pauseMedia?.()" @text="insertTranscript" @denied="emit('denied', $event)" />
           <button v-if="!turns.length && page.session.mode !== 'ask'" class="btn-text" type="button" :disabled="!canSend || busy || !!failed"
             @click="ask({ text: i18n.t(modeLabels[page.session.mode]) })">

@@ -10,11 +10,16 @@ import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
 import { readDraftQuestion } from '../catalog/draft-question'
 import { learnerModel } from '../ai/access'
+import { speakText } from '../tutor/speech'
+import { speechLimits } from '../../../packages/shared/src/hosted-ai'
 import { HostedAiConfiguration } from '../ai/settings'
 import { tutorFollowUpInstructions } from '../tutor/agent'
 import { conversationReply, hostedTutor, tutorRequestLimit } from '../tutor/run'
 import { readTutorFollowUp, tutorHistory } from '../tutor/history'
 import { citedMaterial } from './citations'
+
+/** UTF-8 text of the longest speech request, plus JSON framing. */
+const speechRequestLimit = bodyLimit({ maxSize: speechLimits.textChars * 4 + 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
 
 export const learningToolRoutes = new Hono<App>()
 const route = hostedRoute(learningToolRoutes)
@@ -47,6 +52,8 @@ route('GET', '/materials/:id/:revision/:position', 'session', async c => {
   if (!source) return c.json({ error: 'not_found' }, 404)
   return c.html(studyPassagePage(source))
 })
+
+route('POST', '/speech', 'ai.speech', speechRequestLimit, c => speakText(c))
 
 route('POST', '/generate', 'ai.generate', requestLimit, async c => {
   const body = await payload(c)

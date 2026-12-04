@@ -5,7 +5,7 @@ import { useI18nStore } from '@/i18n/store'
 import { useTheme, type Theme, type AccentColor } from '@/app/useTheme'
 import BaseSelect from '@/ui/BaseSelect.vue'
 import type { LearningExportPage, LearningExportRecord } from '@testready/shared'
-import { hostedRequest } from '@/app/http'
+import { auth, hostedRequest } from '@/app/http'
 import { useHostedSession } from '@/app/session'
 import {
   ArrowLeftIcon,
@@ -22,6 +22,24 @@ const session = useHostedSession()
 const learningExportController = new AbortController()
 const exportingLearning = ref(false)
 const learningExportFailed = ref(false)
+const savingPreference = ref(false)
+const preferenceFailed = ref(false)
+
+async function setSaveAiConversations(event: Event) {
+  const input = event.target as HTMLInputElement
+  savingPreference.value = true
+  preferenceFailed.value = false
+  try {
+    await auth.updatePreferences({ saveAiConversations: input.checked }, AbortSignal.timeout(15_000))
+  } catch {
+    preferenceFailed.value = true
+  } finally {
+    // The checkbox always reflects the preference the server holds.
+    await session.refresh().catch(() => {})
+    input.checked = !!session.account?.preferences.saveAiConversations
+    savingPreference.value = false
+  }
+}
 onUnmounted(() => learningExportController.abort())
 
 async function downloadLearning() {
@@ -90,6 +108,16 @@ const accentOptions: {
         {{ i18n.t(exportingLearning ? 'savedLoading' : 'learningExport') }}
       </button>
       <p v-if="learningExportFailed" class="text-sm" role="alert">{{ i18n.t('learningExportError') }}</p>
+    </section>
+
+    <section v-if="session.account" class="card-filled mb-4 grid gap-2 p-5">
+      <label class="flex items-start gap-3">
+        <input type="checkbox" class="mt-1" :checked="session.account.preferences.saveAiConversations" :disabled="savingPreference"
+          aria-describedby="save-ai-conversations-hint" @change="setSaveAiConversations" />
+        <span class="font-medium">{{ i18n.t('settingsSaveAiConversations') }}</span>
+      </label>
+      <p id="save-ai-conversations-hint" class="text-sm" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('settingsSaveAiConversationsHint', { days: session.account.aiTraceRetentionDays }) }}</p>
+      <p v-if="preferenceFailed" class="text-sm" role="alert">{{ i18n.t('workspaceSessionError') }}</p>
     </section>
 
     <!-- Language -->

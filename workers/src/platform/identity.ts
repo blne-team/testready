@@ -1,3 +1,4 @@
+import { aiTraceRetentionLimits } from '../../../packages/shared/src/hosted-ai'
 import { digest } from './digest'
 import { accountPermissions, learnerPermissions, type AccountPermission, type HostedAccount } from '../../../packages/shared/src/saas'
 import { collectionDelegations, globalManagementGrants, groupDelegations } from './staff-grants'
@@ -13,7 +14,9 @@ interface Challenge {
   verifier: string
 }
 
-type SessionRow = Omit<HostedAccount, 'permissions'> & {
+type SessionRow = Pick<HostedAccount, 'id' | 'email' | 'role' | 'expiresAt'> & {
+  saveAiConversations: number
+  aiTraceRetentionDays: number | null
   learningGrants: string
   globalGrants: string
   scopedGrants: string
@@ -67,7 +70,8 @@ export class IdentityRepository {
 
   async actor(token: string) {
     const row = await this.db.prepare(`
-      SELECT u.id, u.email, u.role, s.expires_at AS expiresAt,
+      SELECT u.id, u.email, u.role, s.expires_at AS expiresAt, u.save_ai_conversations AS saveAiConversations,
+        (SELECT retention_days FROM ai_trace_settings WHERE id = 1) AS aiTraceRetentionDays,
         (SELECT json_group_array(permission) FROM management_grants WHERE user_id = u.id AND group_id IS NULL) AS globalGrants,
         (SELECT json_group_array(json_object('groupId', group_id, 'permission', permission))
           FROM management_grants WHERE user_id = u.id AND group_id IS NOT NULL) AS scopedGrants,
@@ -79,13 +83,15 @@ export class IdentityRepository {
     `).bind(await digest(token)).first<SessionRow>()
     if (!row) return null
     const { id, email, role, expiresAt } = row
-    if (role === 'owner') return { id, email, role, expiresAt, permissions: [...accountPermissions] }
+    const preferences = { saveAiConversations: row.saveAiConversations === 1 }
+    const aiTraceRetentionDays = row.aiTraceRetentionDays ?? aiTraceRetentionLimits.defaultDays
+    if (role === 'owner') return { id, email, role, expiresAt, preferences, aiTraceRetentionDays, permissions: [...accountPermissions] }
     const learning: readonly AccountPermission[] = JSON.parse(row.learningGrants)
     const permissions: AccountPermission[] = learnerPermissions.filter(permission => learning.includes(permission))
     const scoped = role === 'manager' ? groupDelegations(JSON.parse(row.scopedGrants)) : []
     const collections = role === 'manager' ? collectionDelegations(JSON.parse(row.collectionGrants)) : []
     if (role === 'manager') permissions.push(...globalManagementGrants(JSON.parse(row.globalGrants)))
-    return { id, email, role, expiresAt, permissions, ...(scoped.length ? { groupDelegations: scoped } : {}),
+    return { id, email, role, expiresAt, preferences, aiTraceRetentionDays, permissions, ...(scoped.length ? { groupDelegations: scoped } : {}),
       ...(collections.length ? { collectionDelegations: collections } : {}) }
   }
 

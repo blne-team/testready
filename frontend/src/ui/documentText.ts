@@ -1,3 +1,5 @@
+import { unzipSync } from 'fflate'
+
 export async function parseBrowserFile(file: File): Promise<string> {
   const ext = file.name.split('.').pop()?.toLowerCase() || 'txt'
 
@@ -78,146 +80,53 @@ async function parseExcel(arrayBuffer: ArrayBuffer): Promise<string> {
 }
 
 async function parsePptx(arrayBuffer: ArrayBuffer): Promise<string> {
-  const zip = await readZipFromBuffer(arrayBuffer)
-  const slideFiles = Object.keys(zip)
-    .filter(k => k.startsWith('ppt/slides/slide') && k.endsWith('.xml'))
-    .sort()
-
-  if (!slideFiles.length) return '[PPTX: no slides found]'
-
-  const texts: string[] = []
-  for (let i = 0; i < slideFiles.length; i++) {
-    const key = slideFiles[i]!
-    const xml = new TextDecoder('utf-8').decode(zip[key]!)
-    const slideText = extractXmlText(xml, 'a:t').join('\n')
-    if (slideText.trim()) texts.push(`[Slide ${i + 1}]\n${slideText}`)
-  }
-  return texts.join('\n\n')
+  const slide = /^ppt\/slides\/slide(\d+)\.xml$/
+  const zip = unzipEntries(arrayBuffer, name => slide.test(name))
+  const slides = Object.keys(zip).sort((a, b) => Number(slide.exec(a)![1]) - Number(slide.exec(b)![1]))
+  if (!slides.length) return '[PPTX: no slides found]'
+  return slides
+    .map((name, index) => ({ index, text: elementText(xmlDocument(zip[name]!), ['a:t']).join('\n') }))
+    .filter(({ text }) => text.trim())
+    .map(({ index, text }) => `[Slide ${index + 1}]\n${text}`)
+    .join('\n\n')
 }
 
 async function parseOdt(arrayBuffer: ArrayBuffer): Promise<string> {
-  const zip = await readZipFromBuffer(arrayBuffer)
-  const contentXml = zip['content.xml']
-  if (!contentXml) return '[ODT: no content.xml found]'
-
-  const xml = new TextDecoder('utf-8').decode(contentXml)
-  return xml
-    .replace(/<[^>]+>/g, '\n')
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  const content = unzipEntries(arrayBuffer, name => name === 'content.xml')['content.xml']
+  if (!content) return '[ODT: no content.xml found]'
+  return elementText(xmlDocument(content), ['text:h', 'text:p']).join('\n')
 }
 
 async function parseEpub(arrayBuffer: ArrayBuffer): Promise<string> {
-  const zip = await readZipFromBuffer(arrayBuffer)
-  const htmlFiles = Object.keys(zip).filter(
-    k => (k.endsWith('.html') || k.endsWith('.xhtml') || k.endsWith('.htm')) &&
-         !k.includes('nav') && !k.includes('toc')
-  )
-
-  if (htmlFiles.length === 0) return '[EPUB: no content files found]'
-
-  const texts: string[] = []
-  for (const file of htmlFiles) {
-    const html = new TextDecoder('utf-8').decode(zip[file])
-    const text = extractXmlText(html, 'p,h1,h2,h3,h4,h5,h6,li,td,th,div,span,a,blockquote,pre').join('\n')
-    if (text.trim()) texts.push(text)
-  }
-  return texts.join('\n\n')
-}
-
-function extractXmlText(xml: string, tagNames: string): string[] {
-  const results: string[] = []
-  const tags = tagNames.split(',')
-  for (const tag of tags) {
-    const regex = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'gi')
-    let match
-    while ((match = regex.exec(xml)) !== null) {
-      const text = match[1]!.replace(/<[^>]+>/g, '').trim()
-      if (text) results.push(text)
-    }
-  }
-  return results
-}
-
-// ZIP reader (browser-safe, no decompression needed for Office XML)
-async function readZipFromBuffer(data: ArrayBuffer): Promise<Record<string, Uint8Array>> {
-  const view = new DataView(data)
-  const files: Record<string, Uint8Array> = {}
-
-  let eocdOffset = data.byteLength - 22
-  while (eocdOffset >= 0) {
-    if (view.getUint32(eocdOffset, true) === 0x06054b50) break
-    eocdOffset--
-  }
-  if (eocdOffset < 0) return files
-
-  const centralDirOffset = view.getUint32(eocdOffset + 16, true)
-  let offset = centralDirOffset
-
-  while (offset < eocdOffset) {
-    if (view.getUint32(offset, true) !== 0x02014b50) break
-
-    const compMethod = view.getUint16(offset + 10, true)
-    const compSize = view.getUint32(offset + 20, true)
-    const nameLen = view.getUint16(offset + 28, true)
-    const extraLen = view.getUint16(offset + 30, true)
-    const commentLen = view.getUint16(offset + 32, true)
-    const localOffset = view.getUint32(offset + 42, true)
-
-    const nameBytes = new Uint8Array(data.slice(offset + 46, offset + 46 + nameLen))
-    const fileName = new TextDecoder('utf-8').decode(nameBytes)
-
-    const localNameLen = view.getUint16(localOffset + 26, true)
-    const localExtraLen = view.getUint16(localOffset + 28, true)
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen
-
-    if (compSize > 0 && dataStart + compSize <= data.byteLength) {
-      const rawData = new Uint8Array(data.slice(dataStart, dataStart + compSize))
-
-      if (compMethod === 0) {
-        files[fileName] = rawData
-      } else if (compMethod === 8) {
-        try {
-          files[fileName] = await inflateDeflate(rawData)
-        } catch {
-          files[fileName] = rawData
-        }
-      } else {
-        files[fileName] = rawData
-      }
-    }
-
-    offset += 46 + nameLen + extraLen + commentLen
-  }
-
+  const zip = unzipEntries(arrayBuffer, name => /\.(x?html?)$/i.test(name) && !/(^|\/)(nav|toc)[^/]*$/i.test(name))
+  const files = Object.keys(zip).sort()
+  if (!files.length) return '[EPUB: no content files found]'
   return files
+    .map(name => new DOMParser().parseFromString(decode(zip[name]!), 'text/html').body.innerText ?? '')
+    .map(text => text.trim())
+    .filter(Boolean)
+    .join('\n\n')
 }
 
-async function inflateDeflate(compressed: Uint8Array): Promise<Uint8Array> {
-  const ds = new DecompressionStream('deflate-raw')
-  const writer = ds.writable.getWriter()
-  const reader = ds.readable.getReader()
-  writer.write(compressed as unknown as BufferSource)
-  writer.close()
+/** Extracts only the archive entries a format needs. */
+function unzipEntries(data: ArrayBuffer, wanted: (name: string) => boolean) {
+  return unzipSync(new Uint8Array(data), { filter: file => wanted(file.name) })
+}
 
-  const chunks: Uint8Array[] = []
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) chunks.push(value)
-  }
+const decode = (bytes: Uint8Array) => new TextDecoder('utf-8').decode(bytes)
+const xmlDocument = (bytes: Uint8Array) => new DOMParser().parseFromString(decode(bytes), 'application/xml')
 
-  const totalLen = chunks.reduce((s, c) => s + c.length, 0)
-  const result = new Uint8Array(totalLen)
-  let pos = 0
-  for (const chunk of chunks) {
-    result.set(chunk, pos)
-    pos += chunk.length
+/** Text of every element with one of the given qualified names, in document order. */
+function elementText(document: Document, names: string[]) {
+  const wanted = new Set(names)
+  const texts: string[] = []
+  const walker = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const element = node as Element
+    if (wanted.has(element.tagName)) {
+      const text = element.textContent?.trim()
+      if (text) texts.push(text)
+    }
   }
-  return result
+  return texts
 }

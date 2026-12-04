@@ -1,5 +1,5 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import type { HostedAccount, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
+import type { AccountPreferences, HostedAccount, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
 export type { HostedAccount } from '@testready/shared'
 
 export class HostedRequestError extends Error {
@@ -18,6 +18,16 @@ export async function hostedRequest<T>(path: string, signal: AbortSignal, method
   if (response.status === 204) return undefined as T
   if (!response.ok) throw await requestError(response)
   return response.json()
+}
+
+/** Posts JSON and returns a binary response body, such as synthesized audio. */
+export async function hostedBinary(path: string, signal: AbortSignal, payload: unknown): Promise<Blob> {
+  const response = await fetch(`/api/v1${path}`, {
+    signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw await requestError(response)
+  return response.blob()
 }
 
 async function requestError(response: Response) {
@@ -57,4 +67,6 @@ export const auth = {
   session: (signal: AbortSignal) => hostedRequest<{ account: HostedAccount | null }>('/auth/session', signal),
   signIn: (signal: AbortSignal) => hostedRequest<{ url: string }>('/auth/start', signal, 'POST'),
   signOut: (signal: AbortSignal) => hostedRequest<void>('/auth/logout', signal, 'POST'),
+  updatePreferences: (preferences: AccountPreferences, signal: AbortSignal) =>
+    hostedRequest<void>('/account/preferences', signal, 'PUT', preferences),
 }

@@ -3,3 +3,10 @@ packages:
   - 'frontend'
 allowBuilds:
   protobufjs: false
+overrides:
+  # Patched releases for advisories in transitive dependencies (mammoth, vue-router build helpers, mermaid).
+  "@xmldom/xmldom": ">=0.8.15"
+  "postcss": ">=8.5.23"
+  "nanoid@3": "^3.3.18"
+  "source-map-js": ">=1.2.2"
+  "katex": "^0.18.2"

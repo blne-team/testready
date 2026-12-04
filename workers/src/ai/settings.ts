@@ -5,6 +5,7 @@ import { hostedModel, listModels, textCompletion, type HostedModel, type TextCom
 import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'
 import { HostedAiCredentials } from './credentials'
+import { readTraceRetention } from './trace-retention'
 
 function defaultSettings(env: Bindings): HostedAiSettings {
   return {
@@ -110,8 +111,9 @@ export class HostedAiConfiguration {
   }
 
   async view(actorId: string, session: string): Promise<HostedAiSettingsView> {
-    const [connection, { results: groups }] = await Promise.all([
+    const [connection, traceRetention, { results: groups }] = await Promise.all([
       this.connect(),
+      readTraceRetention(this.env.DB),
       this.env.DB.prepare(`
       SELECT g.id, g.name, route.profile_id AS profileId, route.priority,
         ${this.groupWriteAccess('g.id')} AS canAssign
@@ -130,6 +132,7 @@ export class HostedAiConfiguration {
       profiles: this.profiles.map(profile => ({ ...this.withCredential(profile), assigned: assigned.has(profile.id) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       groups: groups.map(group => ({ ...group, canAssign: group.canAssign === 1 })),
+      traceRetention,
     }
   }
 

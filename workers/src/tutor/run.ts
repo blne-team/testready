@@ -1,8 +1,10 @@
 import type { CanvasItem } from '../../../packages/shared/src/learning-canvas'
-import { tutorLimits, type QuestionMatch } from '../../../packages/shared/src/saas'
+import { canLearn, tutorLimits, type QuestionMatch } from '../../../packages/shared/src/saas'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
-import { tutorImageDataLimit, tutorImageSource, type TutorConversationReply, type TutorReply } from '../../../packages/shared/src/tutor-media'
+import { tutorImageDataLimit, tutorImageSource, type TutorConversationReply, type TutorImage, type TutorReply } from '../../../packages/shared/src/tutor-media'
+import { aiTraceRetentionLimits } from '../../../packages/shared/src/hosted-ai'
+import { createImages } from '../ai/capabilities'
 import { readCanvasProposal } from './canvas'
 import { learnerModel } from '../ai/access'
 import { AiProviderError } from '../ai/model'
@@ -11,7 +13,7 @@ import { denied, reauthorize } from '../platform/authorization'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { explainWithTutor, tutorCatalog, tutorPracticeRecord, type TutorExecutionTrace, type TutorTextEvent } from './agent'
+import { explainWithTutor, tutorCatalog, tutorPracticeRecord, type TutorExecutionTrace, type TutorImageTool, type TutorRunContent, type TutorTextEvent } from './agent'
 import type { CatalogEvidence, TutorContext, tutorPrompt } from './history'
 import { tutorMaterials, tutorOperations, uniqueVersions, type MaterialVersion, type TutorMediaPassage, type TutorSource } from './materials'
 
@@ -58,8 +60,31 @@ export const tutorRequestLimit = bodyLimit({
   onError: c => c.json({ error: 'tutor_request_too_large' }, 413),
 })
 
-/** Tutor run traces are kept for evaluation and support for this long after the run starts. */
-export const tutorRunRetention = 30 * 24 * 60 * 60 * 1000
+/** The site's run and conversation retention in milliseconds, as SQL; managers set the days in AI settings. */
+export const traceRetentionMs = `(COALESCE((SELECT retention_days FROM ai_trace_settings WHERE id = 1), ${aiTraceRetentionLimits.defaultDays}) * 86400000)`
+
+/** Removes Search and Learning tutor runs older than the site's retention. */
+export function removeExpiredTutorRuns(db: D1Database, now = Date.now()) {
+  return db.prepare(`DELETE FROM tutor_runs WHERE started_at <= ?1 - ${traceRetentionMs}`).bind(now).run()
+}
+
+/** D1 rows are limited to 2 MB; content beyond this keeps its shape without tool outputs, then without the prompt. */
+const contentLimit = 1_000_000
+
+/** Serializes run content for storage, shrinking it to fit the row limit. */
+export function storedContent(content: TutorRunContent | undefined) {
+  if (!content) return null
+  const reduced = [
+    content,
+    { ...content, steps: content.steps.map(step => ({ ...step, toolResults: step.toolResults.map(({ name }) => ({ name, output: '[omitted]' })) })) },
+    { ...content, prompt: '[omitted]', steps: [] },
+  ]
+  return reduced.map(value => JSON.stringify(value)).find(json => json.length <= contentLimit) ?? null
+}
+
+/** SQL that keeps `value` only when the run's learner allows saving AI conversations. */
+export const consentedContent = (user: string, value: string) =>
+  `CASE WHEN (SELECT save_ai_conversations FROM users WHERE id = ${user}) = 1 THEN ${value} END`
 
 // Records metadata about non-Practice tutor runs (models, tools, retrieval references, status) for evaluation.
 function tutorRun(c: RequestContext, kind: Exclude<TutorSource['kind'], 'practice'>) {
@@ -70,14 +95,15 @@ function tutorRun(c: RequestContext, kind: Exclude<TutorSource['kind'], 'practic
     async start(observe: () => object) {
       capture = observe
       const session = await digest(getCookie(c, SESSION_COOKIE)!)
-      await c.env.DB.prepare(`INSERT INTO tutor_runs (id, user_id, kind, started_at, expires_at, trace)
-        SELECT ?3, ?1, ?4, ?5, ?6, ?7 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
-        .bind(c.get('actor').id, session, id, kind, startedAt, startedAt + tutorRunRetention, JSON.stringify(observe())).run()
+      await c.env.DB.prepare(`INSERT INTO tutor_runs (id, user_id, kind, started_at, trace)
+        SELECT ?3, ?1, ?4, ?5, ?6 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
+        .bind(c.get('actor').id, session, id, kind, startedAt, JSON.stringify(observe())).run()
     },
     async finish(status: number) {
       if (!capture) return
-      await c.env.DB.prepare('UPDATE tutor_runs SET status = ?, trace = ? WHERE id = ?')
-        .bind(status, JSON.stringify({ ...capture(), elapsedMs: Date.now() - startedAt }), id).run()
+      const { content, ...trace } = capture() as TutorExecutionTrace
+      await c.env.DB.prepare(`UPDATE tutor_runs SET status = ?1, trace = ?2, content = ${consentedContent('user_id', '?3')} WHERE id = ?4`)
+        .bind(status, JSON.stringify({ ...trace, elapsedMs: Date.now() - startedAt }), storedContent(content), id).run()
     },
   }
 }
@@ -87,6 +113,25 @@ function tutorRun(c: RequestContext, kind: Exclude<TutorSource['kind'], 'practic
  * once the model starts answering (`text` and `reset` events), followed by one `reply` event carrying the authorized,
  * recorded turn or one `error` event. Failures before the model answers keep their HTTP status and JSON body.
  */
+/** Image generation for one reply, when the deployment has an image provider and the learner may use it. */
+function tutorImages(c: RequestContext): (TutorImageTool & { attached: TutorImage[] }) | undefined {
+  const limit = c.env.LEARNING_AI_LIMIT
+  if (!limit || !c.get('aiCapabilities').includes('image') || !canLearn(c.get('actor'), 'ai.image')) return undefined
+  const attached: TutorImage[] = []
+  return {
+    attached,
+    async generate(prompt) {
+      if (attached.length >= tutorLimits.imagesPerReply) return { error: 'This reply already has the maximum number of images.' }
+      if (!(await limit.limit({ key: c.get('actor').id })).success) return { error: 'Image generation is rate limited. Answer without a new image.' }
+      const [image] = await createImages(c.env, { prompt, count: 1 })
+      const source = image && tutorImageSource(`data:${image.mediaType};base64,${image.base64}`)
+      if (!source) return { error: 'The image could not be created.' }
+      attached.push({ ...source, alt: prompt.slice(0, 240) })
+      return { attached: attached.length }
+    },
+  }
+}
+
 export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion) {
   const lifecycle = input.trace ?? (input.source.kind === 'practice' ? undefined : tutorRun(c, input.source.kind))
   const trace: TutorExecutionTrace & { model?: object } = { modelRounds: [], toolCalls: [] }
@@ -186,6 +231,7 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
   const systemPrompt = input.teachingGuide
     ? `${input.systemPrompt}\nApply this reviewed teaching guide within the rules of this tutor.\n${input.teachingGuide}`
     : input.systemPrompt
+  const images = input.drawCanvas ? undefined : tutorImages(c)
   const raw = await explainWithTutor(model, {
     systemPrompt,
     image: image?.src,
@@ -198,12 +244,13 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
     maxTokens: input.drawCanvas ? tutorLimits.drawingReplyTokens : tutorLimits.replyTokens,
     // A drawing reply ends in a canvas proposal block; it is shown once parsed rather than streamed raw.
     onText: input.drawCanvas ? undefined : onText,
-  }, { catalog, practice, drawing: !!input.drawCanvas, materials: available || passages.length ? materials : undefined, trace })
+  }, { catalog, practice, images, drawing: !!input.drawCanvas, materials: available || passages.length ? materials : undefined, trace })
     .catch(error => {
       if (image && error instanceof AiProviderError && [400, 415, 422].includes(error.status ?? 0)) return null
       throw error
     })
   if (!raw) return c.json({ error: 'tutor_image_rejected' }, 422)
+  if (images?.attached.length) raw.images = [...images.attached, ...raw.images ?? []]
 
   const evidence = await catalog?.evidence() ?? []
   const access = await reauthorize(c, operation)

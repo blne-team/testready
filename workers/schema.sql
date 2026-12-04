@@ -5,7 +5,9 @@ CREATE TABLE users (
   role TEXT NOT NULL DEFAULT 'learner' CHECK (role IN ('learner', 'manager', 'owner')),
   disabled_at INTEGER,
   access_revision INTEGER NOT NULL DEFAULT 0 CHECK (access_revision >= 0),
-  access_write_token TEXT
+  access_write_token TEXT,
+  -- Learners can turn off saving full tutor conversations; run metadata is always kept for its retention period.
+  save_ai_conversations INTEGER NOT NULL DEFAULT 1 CHECK (save_ai_conversations IN (0, 1))
 );
 CREATE INDEX users_email ON users(email COLLATE NOCASE);
 
@@ -14,7 +16,8 @@ CREATE TABLE account_permissions (
   permission TEXT NOT NULL CHECK (permission IN (
     'practice.view', 'practice.submit',
     'practice.explain', 'generate.run', 'search.view', 'search.explain',
-    'learning.view', 'learning.explain', 'personal.use', 'personal.explain'
+    'learning.view', 'learning.explain', 'personal.use', 'personal.explain',
+    'speech.use', 'images.generate'
   )),
   PRIMARY KEY (user_id, permission)
 );
@@ -258,12 +261,13 @@ CREATE TABLE practice_tutor_runs (
   question_id TEXT NOT NULL,
   locale TEXT NOT NULL,
   started_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
   status INTEGER,
   trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace)),
+  -- Prompts, tool activity and reply; kept only while the learner allows saving AI conversations.
+  content TEXT CHECK (content IS NULL OR json_valid(content)),
   FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES practice_answers(user_id, attempt_id, question_id) ON DELETE CASCADE
 );
-CREATE INDEX practice_tutor_runs_expiry ON practice_tutor_runs(expires_at);
+CREATE INDEX practice_tutor_runs_started ON practice_tutor_runs(started_at);
 
 -- Execution traces for Search, Guided and Personal Learning tutor runs. Practice runs use practice_tutor_runs.
 CREATE TABLE tutor_runs (
@@ -271,11 +275,18 @@ CREATE TABLE tutor_runs (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('search', 'lesson', 'space', 'personal')),
   started_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
   status INTEGER,
-  trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace))
+  trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace)),
+  content TEXT CHECK (content IS NULL OR json_valid(content))
 );
-CREATE INDEX tutor_runs_expiry ON tutor_runs(expires_at);
+CREATE INDEX tutor_runs_started ON tutor_runs(started_at);
+
+-- Site-wide retention for tutor run records and saved conversations, set by AI configuration managers.
+CREATE TABLE ai_trace_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365),
+  revision INTEGER NOT NULL CHECK (revision > 0)
+) STRICT;
 
 CREATE TABLE practice_tutor_turns (
   id TEXT PRIMARY KEY REFERENCES practice_tutor_runs(id) ON DELETE CASCADE,

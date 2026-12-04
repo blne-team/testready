@@ -27,6 +27,13 @@ const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? Object.values(hostedAiProvide
 const cfAccountId = env('CLOUDFLARE_ACCOUNT_ID')
 const cfApiToken = env('CLOUDFLARE_API_TOKEN')
 const workersAi = /^[0-9a-f]{32}$/i.test(cfAccountId ?? '') && !!cfApiToken
+const fishApiKey = env('FISH_API_KEY')
+// Media capabilities: AI_CAPABILITIES from the environment, otherwise Fish Audio voice when FISH_API_KEY is set.
+const fishVoice = { apiKeySecret: 'FISH_API_KEY' }
+const aiCapabilities = env('AI_CAPABILITIES') ?? (fishApiKey ? JSON.stringify({
+  speech: { provider: 'fish-audio', model: 's2.1-pro', ...fishVoice },
+  transcription: { provider: 'fish-audio', model: 'transcribe-2-pro', ...fishVoice },
+}) : undefined)
 
 async function outbound(request) {
   const url = new URL(request.url)
@@ -136,6 +143,8 @@ const preview = new Miniflare(convertV4MiniflareOptions({
         AI_CONFIG_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
         AI_PROVIDER_KEYS: env('AI_PROVIDER_KEYS') ?? '{}',
         AI_MODEL: env('AI_MODEL') ?? (workersAi ? '@cf/openai/gpt-oss-20b' : ''),
+        ...(aiCapabilities && { AI_CAPABILITIES: aiCapabilities }),
+        ...(fishApiKey && { FISH_API_KEY: fishApiKey }),
       },
       serviceBindings: workersAi ? { AI: 'preview-ai' } : undefined,
       ratelimits: { ATTEMPT_START_LIMIT: rateLimit('1002'), SEARCH_LIMIT: rateLimit('1004'), LEARNING_AI_LIMIT: rateLimit('1003') },

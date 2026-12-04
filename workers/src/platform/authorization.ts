@@ -1,12 +1,14 @@
 import type { Handler, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
+import type { HostedAccount } from '../../../packages/shared/src/saas'
 import { IdentityRepository, SESSION_COOKIE } from './identity'
 import { textField, uuid, type App, type RequestContext } from './http'
 import { allows, groupOperations, hasOperation, type Operation } from './policy'
 
-export function sessionAccount(c: RequestContext) {
+export async function sessionAccount(c: RequestContext): Promise<HostedAccount | null> {
   const token = getCookie(c, SESSION_COOKIE)
-  return token ? new IdentityRepository(c.env.DB).actor(token) : Promise.resolve(null)
+  const account = token ? await new IdentityRepository(c.env.DB).actor(token) : null
+  return account && { ...account, aiCapabilities: c.get('aiCapabilities') }
 }
 
 export function denied(c: RequestContext) {
