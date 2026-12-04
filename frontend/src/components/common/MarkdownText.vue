@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18nStore } from '@/stores/i18n'
-import { isTauri } from '@/utils/platform'
 import { renderInlineMarkdown, renderMarkdown } from '@/utils/markdown'
 import { decodeDiagramSource, renderMermaid } from '@/utils/mermaid'
 
@@ -115,15 +114,6 @@ async function handleClick(event: MouseEvent) {
   if (!/^https?:\/\//i.test(href)) return
   // A link inside an option button must not also pick that option.
   event.stopPropagation()
-  if (isTauri()) {
-    event.preventDefault()
-    try {
-      const { openUrl } = await import('@tauri-apps/plugin-opener')
-      await openUrl(href)
-    } catch {
-      /* ignore */
-    }
-  }
 }
 
 watch(html, scheduleRenderDiagrams, { flush: 'post' })

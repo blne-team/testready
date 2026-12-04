@@ -1,5 +1,4 @@
 import { ref, watch } from 'vue'
-import { isTauri } from '@/utils/platform'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type AccentColor = 'blue' | 'green' | 'coral' | 'purple' | 'amber'
@@ -32,11 +31,6 @@ function applyTheme() {
   document.documentElement.setAttribute('data-accent', accent.value)
   localStorage.setItem(THEME_KEY, theme.value)
   localStorage.setItem(ACCENT_KEY, accent.value)
-  if (isTauri()) {
-    import('@tauri-apps/api/event')
-      .then(({ emit }) => emit('theme-changed', { mode: theme.value, accent: accent.value }))
-      .catch(() => {})
-  }
 }
 
 let initialized = false

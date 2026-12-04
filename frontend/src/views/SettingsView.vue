@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18nStore } from '@/stores/i18n'
-import { product } from '@/config/product'
 import { useTheme, type Theme, type AccentColor } from '@/composables/useTheme'
-import { useDesktopUpdater } from '@/composables/useDesktopUpdater'
-import { isTauri, isMobileDevice, isDesktopTauri } from '@/utils/platform'
 import BaseSelect from '@/components/common/BaseSelect.vue'
 import type { LearningExportPage, LearningExportRecord } from '@exameow/shared'
 import { hostedRequest } from '@/api/hosted'
@@ -14,7 +11,6 @@ import {
   ArrowLeftIcon,
   LanguageIcon,
   SunIcon,
-  ArrowPathIcon,
   CheckIcon,
   SwatchIcon,
   SparklesIcon,
@@ -58,7 +54,6 @@ async function downloadLearning() {
   }
 }
 const { theme, accent, setTheme, setAccent } = useTheme()
-const version = import.meta.env.VITE_APP_VERSION
 
 const themeOptions: { value: Theme; key: 'themeSystem' | 'themeLight' | 'themeDark' }[] = [
   { value: 'system', key: 'themeSystem' },
@@ -79,47 +74,6 @@ const accentOptions: {
   { value: 'amber', key: 'accentAmber', primary: '#BD8900', container: '#FFDF96' },
 ]
 
-// Mobile OTA
-const showOta = product.nativeUpdates && isTauri() && isMobileDevice()
-const otaBundle = ref('')
-const otaMessage = ref('')
-const otaBusy = ref(false)
-
-// Desktop updater
-const showDesktopUpdate = product.nativeUpdates && isDesktopTauri()
-const updater = useDesktopUpdater()
-
-onMounted(async () => {
-  if (!showOta) return
-  try {
-    const { tauriApi } = await import('@/api/bridge')
-    const cur = await tauriApi.otaCurrent()
-    otaBundle.value = cur.status === 'ota' && cur.version ? `v${cur.version}` : i18n.t('otaBuiltin')
-  } catch {}
-})
-
-async function handleOtaCheck() {
-  if (otaBusy.value) return
-  otaBusy.value = true
-  otaMessage.value = i18n.t('otaChecking')
-  try {
-    const { tauriApi } = await import('@/api/bridge')
-    const r = await tauriApi.otaDownload()
-    if (r.status === 'staged' || r.status === 'alreadyStaged') {
-      otaMessage.value = i18n.t('otaStaged', { version: r.version ?? '' })
-    } else if (r.status === 'shellTooOld') {
-      otaMessage.value = i18n.t('otaShellTooOld', { version: r.version ?? '' })
-    } else if (r.status === 'upToDate' || r.status === 'downloading') {
-      otaMessage.value = i18n.t('otaUpToDate')
-    } else {
-      otaMessage.value = i18n.t('otaFailed') + (r.error ? `: ${r.error}` : '')
-    }
-  } catch (e: any) {
-    otaMessage.value = i18n.t('otaFailed') + ': ' + (e?.message ?? String(e))
-  } finally {
-    otaBusy.value = false
-  }
-}
 </script>
 
 <template>
@@ -239,66 +193,5 @@ async function handleOtaCheck() {
       </div>
     </div>
 
-    <!-- Version update -->
-    <div v-if="showDesktopUpdate || showOta" class="card-filled p-5 mb-4 text-center">
-      <label class="text-label-md flex items-center justify-center gap-1.5 mb-1" style="color: rgb(var(--md-on-surface-variant))">
-        <ArrowPathIcon class="w-4 h-4" />
-        {{ i18n.t('settingsUpdate') }}
-      </label>
-      <p class="text-body-sm mb-4" style="color: rgb(var(--md-on-surface-variant))">
-        {{ i18n.t('settingsCurrentVersion') }}: v{{ version }}<template v-if="showOta && otaBundle"> · {{ i18n.t('otaCurrentBundle') }}: {{ otaBundle }}</template>
-      </p>
-
-      <!-- Desktop -->
-      <div v-if="showDesktopUpdate" class="flex flex-col items-center gap-3">
-        <div class="flex items-center justify-center gap-3">
-          <button
-            class="btn-outlined text-sm !px-5"
-            :disabled="updater.stage.value === 'downloading'"
-            @click="updater.checkForUpdate(true)"
-          >
-            <ArrowPathIcon class="w-4 h-4" />
-            {{ i18n.t('updateCheckBtn') }}
-          </button>
-          <button
-            v-if="updater.stage.value === 'available'"
-            class="btn-filled text-sm !px-5"
-            @click="updater.startUpdate"
-          >
-            {{ i18n.t('updateNow') }}
-          </button>
-          <button
-            v-else-if="updater.stage.value === 'ready'"
-            class="btn-filled text-sm !px-5"
-            @click="updater.restart"
-          >
-            {{ i18n.t('updateRestart') }}
-          </button>
-        </div>
-        <div class="text-body-sm" style="color: rgb(var(--md-on-surface-variant))">
-          <template v-if="updater.stage.value === 'available'">
-            {{ i18n.t('updateAvailableTitle', { version: updater.version.value }) }}
-          </template>
-          <template v-else-if="updater.stage.value === 'downloading'">
-            {{ i18n.t('updateDownloading') }} {{ updater.progress.value }}%
-          </template>
-          <template v-else-if="updater.stage.value === 'ready'">{{ i18n.t('updateReady') }}</template>
-          <template v-else-if="updater.stage.value === 'upToDate'">{{ i18n.t('updateUpToDate') }}</template>
-          <template v-else-if="updater.stage.value === 'failed'">
-            <span style="color: rgb(var(--md-error))">{{ i18n.t('updateFailed') }}</span>
-            <span v-if="updater.error.value" class="block text-xs mt-1 break-all">{{ updater.error.value }}</span>
-          </template>
-        </div>
-      </div>
-
-      <!-- Mobile OTA -->
-      <div v-else-if="showOta" class="flex flex-col items-center gap-3">
-        <button class="btn-outlined text-sm !px-5" :disabled="otaBusy" @click="handleOtaCheck">
-          <ArrowPathIcon class="w-4 h-4" />
-          {{ i18n.t('otaCheckUpdate') }}
-        </button>
-        <p v-if="otaMessage" class="text-body-sm" style="color: rgb(var(--md-on-surface-variant))">{{ otaMessage }}</p>
-      </div>
-    </div>
   </div>
 </template>

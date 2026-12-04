@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { matchesFillBlank, normalizeFillBlank } from '../src/utils/fillBlankAnswer.ts'
+import { matchesFillBlank, normalizeFillBlank } from '../src/fillBlankAnswer.ts'
 
 // A blank is typed, so the same correct answer arrives with presentation noise.
 // These cases must match `workers/src/relay.ts` and `packages/server/src/relay.rs`.

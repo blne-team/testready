@@ -1,18 +1,11 @@
 {
-  "name": "exameow",
-  "version": "1.7.8",
+  "name": "testready",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "cd frontend && pnpm dev",
     "dev:local": "node workers/scripts/preview-local.mjs --watch",
     "build": "cd frontend && pnpm build",
-    "preview:local": "pnpm build && node workers/scripts/preview-local.mjs",
-    "build:cli": "bash scripts/build-exameow-cli.sh",
-    "android:patch": "bash scripts/patch-android-cleartext.sh",
-    "tauri": "tauri"
-  },
-  "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4"
+    "preview:local": "pnpm build && node workers/scripts/preview-local.mjs"
   }
 }

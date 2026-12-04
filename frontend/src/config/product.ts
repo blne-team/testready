@@ -5,13 +5,9 @@ export const product: {
   logo: string
   repositoryUrl: string
   defaultLocale: Locale
-  nativeRelayUrl: string
-  nativeUpdates: boolean
 } = {
   name: 'TestReady',
   logo: '/logo.png',
   repositoryUrl: 'https://github.com/blne-team/testready',
   defaultLocale: 'en',
-  nativeRelayUrl: '',
-  nativeUpdates: false,
 }

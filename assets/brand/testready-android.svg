@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
-  <!-- Keep the monogram inside the launcher mask's safe zone. -->
-  <g transform="translate(34.56 34.56) scale(.73)">
-    <path fill="#BFCEFF" d="M121 69h35c27 0 45 16 45 39 0 18-9 30-23 37l25 35q4 6-3 6h-24q-4 0-7-4l-29-41h-19v-24h33c10 0 17-4 17-12s-7-12-17-12h-33z"/>
-    <path fill="#F7F9FF" d="M52 69h89q5 0 2 5l-13 15q-3 4-8 4h-9v88q0 5-5 5H89q-5 0-5-5V93H52q-5 0-5-5V74q0-5 5-5z"/>
-  </g>
-</svg>
