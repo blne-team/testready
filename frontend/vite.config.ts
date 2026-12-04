@@ -1,9 +1,8 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
-import { product } from './src/config/product'
-import { getMessage } from './src/i18n/messages'
-import { localeDirection } from './src/i18n/locales'
+import { product } from './src/app/product'
+import { getMessage, localeDirection } from './src/i18n/messages'
 
 function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')

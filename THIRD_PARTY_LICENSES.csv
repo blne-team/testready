@@ -1,5 +1,5 @@
 Category,Name,Version,License,License URL,Usage,Notes
-npm,@exameow/shared,workspace:*,Proprietary,,runtime,Self-developed workspace package
+npm,@testready/shared,workspace:*,Proprietary,,runtime,Self-developed workspace package
 npm,@heroicons/vue,^2.2.0,MIT,https://github.com/tailwindlabs/heroicons/blob/master/LICENSE,runtime,SVG icon components (MIT)
 npm,mammoth,^1.12.0,BSD-2-Clause,https://github.com/mwilliamson/mammoth.js/blob/master/LICENSE,runtime,DOCX to HTML conversion
 npm,onnxruntime-web,^1.27.0,MIT,https://github.com/microsoft/onnxruntime/blob/main/LICENSE,runtime,ONNX inference engine

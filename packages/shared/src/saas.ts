@@ -1,4 +1,5 @@
-import { QuestionType, type Question, type ReasoningEffort, type TokenParameter } from './types'
+import type { HostedAiProvider } from './hosted-ai'
+import { QuestionType, type Question, type ReasoningEffort } from './types'
 import type { Locale } from './locales'
 
 export interface CatalogVersion {
@@ -136,14 +137,13 @@ export const workersAiReasoningEfforts = ['low', 'medium', 'high'] as const
 export const hostedAiMaxTokens = 65536
 
 export interface HostedAiSettings {
-  provider: 'workers-ai' | 'openai-compatible'
+  provider: HostedAiProvider
   endpoint: string | null
   credentialId: string | null
   model: string
   maxTokens: number | null
   temperature: number | null
   topP: number | null
-  tokenParameter: TokenParameter
   reasoningEffort: ReasoningEffort | null
   timeoutSeconds: number
   retries: number
@@ -192,7 +192,7 @@ export type HostedAiSettingsInput = HostedAiSettings & { revision: number; newCr
 export type HostedAiProfileInput = HostedAiSettingsInput & { profileId: string; name: string; makeDefault: boolean }
 export type HostedAiGroupRouteInput = Pick<HostedAiGroupRoute, 'profileId' | 'priority'> & { revision: number }
 export type HostedAiCredentialRotationInput = { revision: number; apiKey: string }
-export type HostedAiConnectionInput = Pick<HostedAiSettingsInput, 'endpoint' | 'revision' | 'credentialId' | 'newCredential'>
+export type HostedAiConnectionInput = Pick<HostedAiSettingsInput, 'provider' | 'endpoint' | 'revision' | 'credentialId' | 'newCredential'>
 
 export interface ManagedAccount {
   id: string
@@ -232,7 +232,9 @@ export const draftQuestionLimits = { stem: 1200, option: 300, answer: 1600, anal
 export const practiceAnswerLimit = 2000
 
 export const learningToolLimits = { sourceChars: 16000, questions: 8, queryChars: 500 } as const
-export const tutorLimits = { messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6 } as const
+export const tutorLimits = {
+  messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, replyTokens: 1500, drawingReplyTokens: 3600,
+} as const
 
 export interface TutorTurn {
   message: string

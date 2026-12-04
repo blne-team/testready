@@ -1,4 +1,4 @@
-import site from '../src/saas/site.ts'
+import site from '../src/site.ts'
 
 export default {
   async fetch(request, env, ctx) {

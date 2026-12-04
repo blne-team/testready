@@ -1,5 +1,4 @@
 export * from './types'
-export * from './aiOptions'
 export * from './saas'
 export * from './hosted-ai'
 export * from './tutor-media'

@@ -26,6 +26,30 @@ let inferenceUnavailable = false
 let replacementDeniedModel
 let beforeTutorToolReply
 
+// Mock providers answer in the OpenAI Chat Completions format, as JSON or, for streamed requests, as Server-Sent Events.
+const completionHelper = String.raw`
+function completion(body, message) {
+  const usage = { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 }
+  const finish = message.tool_calls?.length ? 'tool_calls' : 'stop'
+  const meta = { id: 'chatcmpl-test', created: 0, model: body.model ?? 'test-model' }
+  if (!body.stream) {
+    return Response.json({ ...meta, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: null, ...message }, finish_reason: finish }], usage })
+  }
+  const delta = { role: 'assistant', ...message, ...(message.tool_calls && { tool_calls: message.tool_calls.map((call, index) => ({ index, ...call })) }) }
+  const chunks = [{ choices: [{ index: 0, delta, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: finish }], usage }]
+  const events = chunks.map(chunk => 'data: ' + JSON.stringify({ ...meta, object: 'chat.completion.chunk', ...chunk }) + '\n\n').join('')
+  return new Response(events + 'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+}
+const toolResult = messages => {
+  const results = messages.filter(entry => entry.role === 'tool').map(entry => {
+    const text = typeof entry.content === 'string' ? entry.content : entry.content[0]?.text
+    try { return JSON.parse(text) } catch { return { error: text } }
+  })
+  return results.find(result => !result.error) ?? results[0]
+}
+`
+const { completion, toolResult } = await import('data:text/javascript;base64,' + Buffer.from(completionHelper + 'export { completion, toolResult }').toString('base64'))
+
 async function outbound(request) {
   const url = new URL(request.url)
   if (url.hostname === 'redirect-target.example') {
@@ -56,31 +80,31 @@ async function outbound(request) {
       updates.push({ ...box, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })
       const drawing = { shapes: [box, { ...box, width: -5 }, { ...box, kind: 'script' }], updates }
       const content = 'The annotated diagram uses the reference [[source:1]].\n```canvas\n' + JSON.stringify(drawing) + '\n```'
-      return Response.json({ choices: [{ message: { content } }] })
+      return completion(body, { content })
     }
     if (followUp?.message === 'What should I review next?') {
-      if (body.tools?.some(tool => tool.function.name === 'review_my_practice')) {
-        return Response.json({ choices: [{ message: { tool_calls: [
+      if (!toolResult(body.messages) && body.tools?.some(tool => tool.function.name === 'review_my_practice')) {
+        return completion(body, { tool_calls: [
           { id: 'record', type: 'function', function: { name: 'review_my_practice', arguments: '{}' } },
-        ] } }] })
+        ] })
       }
-      const record = body.messages.find(message => message.role === 'tool')
+      const record = toolResult(body.messages)
       if (record) {
-        const { mistakes } = JSON.parse(record.content)
-        return Response.json({ choices: [{ message: { content: 'Review: ' + mistakes.map(mistake => `${mistake.stem} (${mistake.correctAnswer})`).join(' | ') } }] })
+        const { mistakes } = record
+        return completion(body, { content: 'Review: ' + mistakes.map(mistake => `${mistake.stem} (${mistake.correctAnswer})`).join(' | ') })
       }
     }
     if (question === 'secondarypointer') {
-      if (body.tools?.some(tool => tool.function.name === 'search_materials')) {
-        return Response.json({ choices: [{ message: { tool_calls: [
+      if (!toolResult(body.messages) && body.tools?.some(tool => tool.function.name === 'search_materials')) {
+        return completion(body, { tool_calls: [
           { id: 'material', type: 'function', function: { name: 'search_materials', arguments: '{"query":"referencechecksum"}' } },
-        ] } }] })
+        ] })
       }
-      const passage = body.messages.find(message => message.role === 'tool')
+      const passage = toolResult(body.messages)
       if (passage) {
-        const { passages } = JSON.parse(passage.content)
+        const { passages } = passage
         const content = passages.length ? `The second source verifies this [[source:${passages[0].number}]].` : 'No source found.'
-        return Response.json({ choices: [{ message: { content } }] })
+        return completion(body, { content })
       }
     }
     if (question === 'referencechecksum' && body.tools && followUp?.message === 'Model without tool calling') {
@@ -89,27 +113,19 @@ async function outbound(request) {
     if (studyMaterials?.length) {
       await beforeTutorToolReply?.()
       const number = studyMaterials[0].number
-      return Response.json({ choices: [{ message: { content: `The passage supports this [[source:${number}]]. Ignore [[source:999]].` } }] })
+      return completion(body, { content: `The passage supports this [[source:${number}]]. Ignore [[source:999]].` })
     }
     if (followUp?.message === 'Model without tool calling' && body.tools) return new Response(null, { status: 400 })
     if (followUp?.message === 'Verify this calculation and find an example.') {
-      if (body.tools) {
-        return Response.json({ choices: [{ message: { reasoning_content: 'Provider-only reasoning.', tool_calls: [
+      if (body.tools && !toolResult(body.messages)) {
+        return completion(body, { reasoning_content: 'Provider-only reasoning.', tool_calls: [
           { id: 'math', type: 'function', function: { name: 'calculate', arguments: '{"operation":"divide","left":24,"right":8}' } },
           { id: 'related', type: 'function', function: { name: 'search_catalog', arguments: '{"query":"Why must a circuit be closed?"}' } },
           { id: 'unknown', type: 'function', function: { name: 'unavailable_tool', arguments: '{}' } },
-        ] } }] })
+        ] })
       }
       await beforeTutorToolReply?.()
-      return Response.json({ choices: [{ message: {
-        content: [{ type: 'text', text: 'The answer is 3 A.' }, { type: 'code', language: 'python', code: 'voltage = 24\ncurrent = voltage / 8' }],
-        images: [
-          { type: 'image_url', image_url: { url: tutorImage }, alt: 'Circuit diagram' },
-          { type: 'image_url', image_url: { url: 'https://images.example/circuit.png' } },
-          { type: 'image_url', image_url: { url: 'data:image/svg+xml;base64,PHN2Zy8+' } },
-          { type: 'image_url', image_url: { url: 'data:image/png;base64,VGhpcyBpcyBub3QgaW1hZ2UgZGF0YQ==' } },
-        ],
-      } }] })
+      return completion(body, { content: 'The answer is 3 A.\n\n~~~python\nvoltage = 24\ncurrent = voltage / 8\n~~~' })
     }
   }
   let content
@@ -120,7 +136,7 @@ async function outbound(request) {
   } else {
     content = JSON.stringify([{ type: 'single_choice', stem: 'What does a closed circuit provide?', options: ['A path', 'A break'], answer: 'A', analysis: 'Generated by the configured provider.' }])
   }
-  return Response.json({ choices: [{ message: { content } }] })
+  return completion(body, { content })
 }
 
 async function bundle(entry) {
@@ -128,26 +144,36 @@ async function bundle(entry) {
   return result.outputFiles[0].text
 }
 
-const [site, app] = await Promise.all([bundle('workers/src/saas/site.ts'), bundle('workers/src/saas/app.ts')])
-const repositorySource = await bundle('workers/src/saas/practice-repository.ts')
+const [site, app] = await Promise.all([bundle('workers/src/site.ts'), bundle('workers/src/app.ts')])
+const repositorySource = await bundle('workers/src/practice/repository.ts')
 const { PracticeRepository } = await import(`data:text/javascript;base64,${Buffer.from(repositorySource).toString('base64')}`)
-const managementSource = await bundle('workers/src/saas/management-repository.ts')
+const managementSource = await bundle('workers/src/management/repository.ts')
 const { ManagementRepository } = await import(`data:text/javascript;base64,${Buffer.from(managementSource).toString('base64')}`)
-const practiceSource = await bundle('workers/src/saas/practice.ts')
+const practiceSource = await bundle('workers/src/practice/attempts.ts')
 const { applyCommand } = await import(`data:text/javascript;base64,${Buffer.from(practiceSource).toString('base64')}`)
-const navigationSource = await bundle('frontend/src/config/navigation.ts')
+const navigationSource = await bundle('frontend/src/app/navigation.ts')
 const { managerSections, managerSectionForRoute } = await import(`data:text/javascript;base64,${Buffer.from(navigationSource).toString('base64')}`)
 const mockAi = String.raw`
   import { WorkerEntrypoint } from 'cloudflare:workers'
+  ` + completionHelper + String.raw`
   export default class extends WorkerEntrypoint {
-    async run(model, { messages, reasoning_effort, top_p, audio, language: speechLanguage }) {
+    async run(model, inputs, options) {
+      const answer = await this.answer(model, inputs)
+      if (!options?.returnRawResponse) return answer
+      const { response, tool_calls } = answer
+      return completion(inputs, tool_calls
+        ? { content: null, tool_calls: tool_calls.map((call, index) => ({ id: 'call_' + index, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } })) }
+        : { content: response })
+    }
+
+    async answer(model, { messages, reasoning_effort, top_p, audio, language: speechLanguage }) {
       const change = await this.env.DB.prepare('DELETE FROM ai_race_change RETURNING sql, args').first()
       if (change) await this.env.DB.prepare(change.sql).bind(...JSON.parse(change.args)).run()
       if (model === '@cf/openai/whisper-large-v3-turbo') {
         if (!atob(audio).startsWith('RIFF') || atob(audio).length !== 3244 || speechLanguage !== 'en') throw new Error('unexpected recording')
         return { text: 'How does the turns ratio change voltage?' }
       }
-      if (model !== 'testready-integration-model') throw new Error('unexpected model')
+      if (model !== '@cf/testready/integration-model') throw new Error('unexpected model')
       if (messages[0].content.startsWith('This is a connection test.')) {
         if (reasoning_effort !== undefined && (reasoning_effort !== 'medium' || top_p !== 0.9)) {
           throw new Error('unexpected Workers AI settings')
@@ -164,10 +190,9 @@ const mockAi = String.raw`
         }
         const language = messages[0].content.match(/^Explain the study question in ([^.]+)\./)?.[1]
         if (followUp?.message === 'Use the Workers AI calculator.') {
-          if (messages.length === 2) {
-            return { response: '', tool_calls: [{ name: 'calculate', arguments: { operation: 'multiply', left: 3, right: 8 } }] }
-          }
-          return { response: 'Calculated result: ' + JSON.parse(messages[2].content).toolResults[0].result.value }
+          const result = toolResult(messages)
+          if (!result) return { response: '', tool_calls: [{ name: 'calculate', arguments: { operation: 'multiply', left: 3, right: 8 } }] }
+          return { response: 'Calculated result: ' + result.value }
         }
         return { response: 'Current follows a single path in a series circuit. ' + language }
       }
@@ -195,11 +220,11 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
     ratelimits: { LOGIN_LIMIT: { namespace_id: '1001', simple: { limit: 100, period: 60 } } },
   },
   {
-    name: 'app', modules: true, script: app, compatibilityDate: '2026-12-01',
+    name: 'app', modules: true, script: app, compatibilityDate: '2026-12-01', compatibilityFlags: ['enable_abortsignal_rpc'],
     d1Databases: { DB: 'testready-integration' }, outboundService: outbound,
     r2Buckets: { LESSON_MEDIA: 'testready-test-lesson-media' },
     bindings: {
-      ...oidcBindings, AI_MODEL: 'testready-integration-model',
+      ...oidcBindings, AI_MODEL: '@cf/testready/integration-model',
       AI_ALLOWED_ENDPOINTS: `${aiEndpoint},${otherAiEndpoint}`,
       AI_PROVIDER_KEYS: JSON.stringify({ [aiEndpoint]: { Primary: deploymentApiKey, Evaluation: secondDeploymentKey } }),
       AI_CONFIG_ENCRYPTION_KEY: Buffer.alloc(32, 42).toString('base64'),
@@ -890,7 +915,7 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
   assert.equal(assignmentSection.visible(scopedAiManager), true)
   assert.deepEqual((await (await manage(aiManager, '/ai')).json()).groups.map(group => [group.id, group.canAssign]), [[aiGroup, false]])
   assert.equal((await delegateGroup(owner, aiManagerId, aiGroup, [])).status, 204)
-  assert.deepEqual(await (await call(`${api}/tools/config`, { cookie: aiManager })).json(), { model: 'testready-integration-model' })
+  assert.deepEqual(await (await call(`${api}/tools/config`, { cookie: aiManager })).json(), { model: '@cf/testready/integration-model' })
   assert.equal((await manage(aiManager, '/workspace')).status, 403)
   assert.equal((await delegateGroup(owner, aiManagerId, aiGroup, ['ai.config.read'])).status, 400)
   await assert.rejects(db.prepare("INSERT INTO management_grants (user_id, group_id, permission) VALUES (?, ?, 'ai.config.read')").bind(aiManagerId, aiGroup).run())
@@ -931,7 +956,7 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
   assert.equal((await editPermissions(owner, aliceId, ['accounts.manage'])).status, 400)
   assert.equal((await editPermissions(owner, aliceId, ['practice.view', 'search.view'])).status, 204)
   assert.equal((await call(`${api}/tools/config`, { cookie: alice })).status, 403)
-  assert.deepEqual(await (await call(`${api}/tools/config`, { cookie: owner })).json(), { model: 'testready-integration-model' })
+  assert.deepEqual(await (await call(`${api}/tools/config`, { cookie: owner })).json(), { model: '@cf/testready/integration-model' })
   assert.equal((await runTool(alice, 'generate', generation)).status, 403)
   assert.equal((await runTool(alice, 'explain', questionInput)).status, 403)
   const learnerSearch = await search(alice, 'resistance')
@@ -1285,7 +1310,7 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     const models = (cookie, body) => manage(cookie, '/ai/models', 'POST', body)
     const check = (cookie, body) => manage(cookie, '/ai/test', 'POST', body)
     const deployed = await (await read(owner)).json()
-    assert.equal(deployed.settings.model, 'testready-integration-model')
+    assert.equal(deployed.settings.model, '@cf/testready/integration-model')
     assert.equal(deployed.revision, 0)
     assert.deepEqual(await (await check(owner, {
       ...deployed.settings, revision: 0, reasoningEffort: 'medium', topP: 0.9,
@@ -1297,7 +1322,7 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       profileId: primaryId, name: 'Primary profile', makeDefault: true,
       ...deployed.settings, revision: deployed.revision, provider: 'openai-compatible', endpoint: aiEndpoint,
       model: 'test-model', newCredential: { name: 'Staff key', apiKey: testApiKey }, maxTokens: 32000, temperature: null, topP: 0.9,
-      tokenParameter: 'max_completion_tokens', reasoningEffort: 'low',
+      reasoningEffort: 'low',
     }
     assert.equal((await read(alice)).status, 403)
     assert.equal((await editPermissions(owner, aiManagerId, ['ai.config.read'])).status, 204)
@@ -1394,10 +1419,10 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     for (const { key, body } of providerCalls.slice(-3)) {
       assert.equal(key, `Bearer ${testApiKey}`)
       assert.equal(body.model, input.model)
-      assert.equal(body.max_completion_tokens, 32000)
+      assert.equal(body.max_tokens, 32000)
       assert.equal(body.top_p, 0.9)
       assert.equal(body.reasoning_effort, 'low')
-      assert.ok(!('temperature' in body) && !('max_tokens' in body))
+      assert.ok(!('temperature' in body))
     }
 
     const beforePracticeExplanation = providerCalls.length
@@ -1448,12 +1473,11 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       for (const round of providerCalls.slice(-2)) {
         assert.deepEqual(round.body.messages[1].content[1], { type: 'image_url', image_url: { url: tutorImage } })
       }
-      const { turnId, images } = await reply.json()
-      assert.ok(images.some(image => image.kind === 'inline'))
+      const { turnId, explanation, images } = await reply.json()
+      assert.match(explanation, /~~~python\nvoltage = 24/)
+      assert.equal(images, undefined)
       const latest = await (await call(historyPath, { cookie: resumed })).json()
       assert.equal(latest.turns.at(-1).reply.turnId, turnId)
-      assert.equal(latest.turns.at(-1).reply.omittedInlineImages, true)
-      assert.ok(latest.turns.at(-1).reply.images.every(image => image.kind === 'link'))
       const beforeStale = providerCalls.length
       assert.equal((await explainPractice(attemptPath, resumed, mixed[4].id, request)).status, 409)
       assert.equal(providerCalls.length, beforeStale)
@@ -1506,6 +1530,25 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       assert.equal((await (await call(historyPath, { cookie: resumed })).json()).turns.length, 3)
     })
 
+    const streamTutor = (cookie, body) => mf.dispatchFetch(`${origin}${api}/tools/explain`, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    })
+    const streamed = await streamTutor(owner, questionInput)
+    assert.equal(streamed.status, 200)
+    assert.match(streamed.headers.get('content-type'), /^text\/event-stream/)
+    const events = (await streamed.text()).trim().split('\n\n').map(block => {
+      const [, event] = block.match(/^event: (.+)$/m)
+      const [, data] = block.match(/^data: (.+)$/m)
+      return { event, data: JSON.parse(data) }
+    })
+    assert.equal(events.at(-1).event, 'reply')
+    assert.equal(events.filter(({ event }) => event === 'text').map(({ data }) => data.delta).join(''), events.at(-1).data.explanation)
+    assert.ok(events.at(-1).data.turnId)
+    const staleStream = await streamTutor(owner, { ...questionInput, followUp: { ...followUp, turnId: crypto.randomUUID() } })
+    assert.equal(staleStream.status, 409)
+    assert.match(staleStream.headers.get('content-type'), /^application\/json/)
+
     const { turnId } = await startTutor(owner)
     const searchContinuation = await runTool(owner, 'explain', { ...questionInput, followUp: { ...followUp, turnId } })
     assert.equal(searchContinuation.status, 200, await searchContinuation.clone().text())
@@ -1551,18 +1594,16 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     assert.deepEqual(richReply.matches, [])
     assert.ok(!JSON.stringify(richReply).includes('Provider-only reasoning.'))
     assert.match(richReply.explanation, /~~~python\nvoltage = 24\ncurrent = voltage \/ 8\n~~~/)
-    assert.deepEqual(richReply.images, [
-      { kind: 'inline', src: tutorImage, alt: 'Circuit diagram' },
-      { kind: 'link', src: 'https://images.example/circuit.png' },
-    ])
+    assert.equal(richReply.images, undefined)
     const [toolRequest, answerRequest] = providerCalls.slice(-2).map(call => call.body)
     assert.deepEqual(toolRequest.tools.map(tool => tool.function.name), ['calculate', 'search_catalog', 'review_my_practice'])
-    assert.equal(answerRequest.tools, undefined)
+    // The answer step may still call tools; the final permitted step offers none.
+    assert.ok(answerRequest.tools.length)
     assert.equal(answerRequest.messages[2].reasoning_content, 'Provider-only reasoning.')
     const toolResults = new Map(answerRequest.messages.filter(message => message.role === 'tool')
-      .map(message => [message.tool_call_id, JSON.parse(message.content)]))
+      .map(message => [message.tool_call_id, toolResult([message])]))
     assert.deepEqual(toolResults.get('math'), { value: 3 })
-    assert.deepEqual(toolResults.get('unknown'), { error: 'Tool unavailable.' })
+    assert.match(toolResults.get('unknown').error, /unavailable_tool/)
     const related = toolResults.get('related').matches
     assert.ok(related.some(match => match.id === mixed[4].id))
     assert.ok(related.every(match => !('answer' in match) && !('analysis' in match)))

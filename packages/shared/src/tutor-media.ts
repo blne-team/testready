@@ -75,3 +75,10 @@ export function tutorImageSource(value: unknown): Pick<TutorImage, 'kind' | 'src
     // A model may return a relative URL or an invalid image reference.
   }
 }
+
+/**
+ * Streamed tutor replies use Server-Sent Events: `text` events carry reply deltas, `reset` discards text that turned out
+ * to precede a tool call, and the stream ends with one `reply` event (the authorized, recorded turn) or one `error` event.
+ */
+export type TutorTextEvent = { delta: string } | { reset: true }
+export type TutorStreamError = { status: number; error: string }

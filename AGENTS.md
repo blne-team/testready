@@ -1,199 +1,82 @@
 # AGENTS.md
 
-Architecture reference for **TestReady**, a production multi-user exam-preparation SaaS built on Exameow.
+Architecture reference for **TestReady**, a multi-user exam-preparation SaaS that runs on Cloudflare.
 
-## TestReady release target
+## Release target
 
-TestReady ships as a responsive website on Cloudflare. Use the [hosted deployment instructions](README.md#deploy-testready-on-cloudflare) for releases and the [browser release checks](SAAS_DESIGN.md#implementation-sequence-and-release-gates) for validation. The inherited Exameow packaging workflows are archived in [.github/legacy-workflows](.github/legacy-workflows).
+TestReady ships only as a responsive website: a Vue app served by a public Cloudflare Worker, and a private application Worker backed by D1 and R2. Follow the [deployment instructions](README.md#deploy-testready-on-cloudflare) and the [release checks](SAAS_DESIGN.md#implementation-sequence-and-release-gates).
 
-## Hosted SaaS features
+## Working on hosted features
 
-- Identify the learners, staff roles, and groups affected before designing a feature. Account for their actual differences in workflow, exam catalog, locale, permissions, and configuration. Give participants a usable default and add settings where requirements differ.
-- Reuse the existing account, group, and collection policies. Define the scope of each setting and how defaults and overlapping group assignments resolve. Enforce access and shared configuration in the hosted Worker and keep learner data and provider credentials within their authorized scope.
-- Verify relevant workflows with distinct user accounts or groups, including the default and restricted cases. Cover overlapping memberships when a feature resolves group settings. Use the seeded local preview for development and exercise production behavior through the same hosted routes.
-- For hosted data ownership, provider routing, and deployment, read [SAAS_DESIGN.md](SAAS_DESIGN.md) and [README.md](README.md). For identity, roles, group permissions, or collection access, read [AUTHORIZATION_DESIGN.md](AUTHORIZATION_DESIGN.md).
+- Identify the learners, staff roles and groups a feature affects before designing it. Account for their workflows, exam catalog, locale, permissions and configuration. Give participants a usable default and add settings where requirements differ.
+- Reuse the existing account, group and collection policies. Define the scope of each setting and how defaults and overlapping group assignments resolve. Enforce access and shared configuration in the application Worker, and keep learner data and provider credentials within their authorized scope.
+- Verify workflows with distinct accounts or groups, including the default and restricted cases, and overlapping memberships when a feature resolves group settings. Use the seeded local preview for development.
+- Build for production: no special cases keyed on hostnames or vendors, no magic numbers inside handlers, no compatibility shims. Put varying behaviour in typed settings or configuration and named limits in shared contracts. Prefer a maintained library over hand-written infrastructure.
+- Read [SAAS_DESIGN.md](SAAS_DESIGN.md) for data ownership, provider routing and deployment, and [AUTHORIZATION_DESIGN.md](AUTHORIZATION_DESIGN.md) for identity, roles, group permissions and collection access. [GLOSSARY.md](GLOSSARY.md) defines the domain terms.
 
-The hosted app uses Vue, a public Cloudflare Worker, and a private application Worker backed by D1. Its application routes are in `workers/src/saas`, with shared types in `packages/shared/src/saas.ts` and schema in `workers/schema.sql`. The sections below also cover the inherited Exameow runtimes.
+## Tech stack
 
-## Exameow foundation
+- **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), Tailwind CSS with the Material You tonal palette, TypeScript.
+- **Workers:** Hono on Cloudflare Workers, D1 (SQLite), R2 for lesson media, rate-limit bindings, Cloudflare Access as the OIDC provider through `openid-client`.
+- **AI:** Vercel AI SDK (`ai`) with official provider adapters for OpenAI, Anthropic, Google, DeepSeek and OpenRouter, `@ai-sdk/openai-compatible` for other endpoints, and Cloudflare Workers AI through the Agents SDK (`agents/models/ai-sdk`). Tool inputs use Zod schemas.
+- **Shared contracts:** `packages/shared` (`@testready/shared`) holds browser-visible types, limits and capability predicates.
+- **Package management:** pnpm workspace for `frontend` and `packages/shared`; `workers` installs with npm (`npm --prefix workers ci`).
 
-AI-powered exam question generator. Users upload study materials (PDF, DOCX, XLSX, PPTX, EPUB, ODT, TXT, CSV, HTML) and get exam questions generated via any OpenAI-compatible API. Includes a built-in practice/quiz mode with wrong-question tracking. Exports to XLSX/CSV.
+## Source layout
 
-## Tech Stack
-
-- **Frontend**: Vue 3 + Vite + Pinia + Vue Router + TypeScript, Tailwind CSS 3.4 (custom Material You tonal palette)
-- **Desktop/Mobile**: Tauri v2 (Rust shell)
-- **Self-hosted backend**: Rust / Axum 0.8
-- **Serverless backend**: Cloudflare Workers (Hono 4.7)
-- **Shared core logic**: Rust crate `exameow-core` (parsing, AI client, exam gen, export, encrypted config)
-- **Package mgmt**: pnpm workspace + Cargo workspace (monorepo)
-
-## Inherited Exameow backends
-
-The current TestReady Vue entry point uses the hosted `/api/v1` interface. The inherited Exameow dispatcher in `frontend/src/api/index.ts` selects among these backends for its callers.
-
-| Platform | Detector | API module | Backend |
-|----------|----------|-----------|---------|
-| Tauri desktop/mobile | `isTauri()` | `api/bridge.ts` → `invoke()` | `src-tauri/src/lib.rs` (Tauri commands) |
-| Cloudflare | `isCloudflare()` | `api/cf.ts` → `fetch()` | `workers/src/index.ts` (Hono) |
-| Web / Docker | fallback | `api/http.ts` → `fetch()` | `packages/server` (Axum) |
-
-Platform detection lives in `frontend/src/utils/platform.ts`.
-
-**Important consequence**: Core logic (file parsing, prompt building, export) is **duplicated** in Rust (`packages/core`) and TypeScript (`workers/src/*`, `frontend/src/utils/*`). When changing generation prompts, parsing, or export format, update BOTH the Rust and TS implementations to keep parity.
-
-## MCP Server (external AI harness control)
-
-A built-in MCP server lets other AI agents drive the app. One implementation, three mounts:
-
-- **Crate**: `packages/mcp` (`exameow-mcp`) — hand-rolled JSON-RPC 2.0 subset (`initialize` / `ping` / `tools/list` / `tools/call`), Streamable HTTP returning JSON, plus a WebSocket session bridge at `/api/mcp/session`.
-- **Tool catalog**: `packages/mcp/src/catalog.rs` is the single source of truth for names, descriptions and JSON Schemas (28 tools). The frontend only registers handlers by name in `frontend/src/mcp/handlers/*` — never duplicate schemas in TS.
-- **Stateless tools** run in Rust against `exameow-core` (`core_tools.rs`).
-- **Stateful tools** (banks, practice, wrong questions, publish, navigate) are forwarded over the WS bridge to the frontend registry; with no connected window/tab they return `app_not_connected`.
-- **Mounts**: `src-tauri/src/mcp_host.rs` (in-process listener: `127.0.0.1:5274`, LAN opt-in, mobile LAN on by default) and `packages/server/src/mcp.rs` (`/mcp`, `MCP_ENABLED`/`MCP_TOKEN`/`MCP_TOKEN_FILE`).
-- **Auth**: loopback peers (`127.0.0.1` / `::1`) are keyless for `/mcp` and the WS handshake; LAN/remote calls still require the auto-generated bearer token (constant-time compare, `Origin`/`Host` checks). `get_config` never returns `api_key`.
-- **Not supported**: Cloudflare Worker build (per-request billing, no persistent bridge), MCP resources/prompts/sampling, OAuth.
-- MCP and CLI settings live on their own desktop-only pages (`frontend/src/views/McpView.vue`, `CliView.vue`, routes `/mine/mcp` + `/mine/cli`, guarded by `isDesktopTauri()`), not inside System Settings. The MCP page copies a harness-agnostic install prompt instead of a client-specific command. Native commands invoked by the frontend (`mcp_info`, `mcp_set_enabled`, `mcp_regenerate_token`, `cli_status`, `install_cli`, `uninstall_cli`) mean `ota.json.minShell` must be ≥ the released version.
-- Docs: `MCP.md`.
-
-## CLI + AI Skills (desktop)
-
-- **`packages/cli`** (`exameow-cli`, user-facing command `exameow`) is a thin MCP client
-  (`status` / `start` / `tools` / `call`). It discovers the endpoint from
-  `EXAMEOW_MCP_URL` → `<config>/mcp-url` → `mcp.json` port. Source lives in
-  `packages/cli/src/{main,client,discovery}.rs`.
-- **Local keyless access**: `packages/mcp/src/http.rs` trusts requests whose TCP peer is
-  loopback; LAN/remote still require the bearer token. The server must be served with
-  `into_make_service_with_connect_info::<SocketAddr>()` (both Tauri host and Axum server).
-- **Mount**: `src-tauri/src/cli.rs` writes `<config>/cli-path` on every launch (for harness
-  discovery) and installs `/usr/local/bin/exameow` (macOS), a `%LOCALAPPDATA%\Exameow\bin\
-  exameow.cmd` shim (Windows), or prints a manual command (Linux/AppImage). The sidecar is
-  named `exameow-cli` because the main app binary is already `exameow`.
-- **Skills**: `skills/exameow/` (SKILL.md + references) is bundled via
-  `src-tauri/tauri.desktop.conf.json` → `bundle.resources`. `src-tauri/src/skills.rs`
-  still exposes `skill_status` / `skill_install` / `skill_uninstall` (copies to
-  `~/.claude/skills/exameow` and `~/.agents/skills/exameow`), but **there is no
-  settings UI** — users install from the README / repo with `npx skills add` or by
-  asking their agent.
-- **Desktop packaging** uses `src-tauri/tauri.desktop.conf.json` (`externalBin` +
-  `resources`); mobile deliberately does not. `pnpm build:cli` /
-  `scripts/build-exameow-cli.sh` builds the sidecar with the target triple.
-- **Continuous tutoring** relies on the `next_question` bridge tool (added to
-  `catalog.rs` + `frontend/src/mcp/handlers/practice.ts`); `submit_answer` does not
-  auto-advance.
-- **DeepSeek Harness companion** lives in a separate Apache-2.0 repo,
-  `heshengtao/exameow-dsh-habit`: a Host+Client bundle with a native sidebar
-  **Daily Study** page (goal/streak/XP/week view) and durable DSH `schedule`
-  reminders, plus a `study_habit` tool.
-  The skill detects that tool when present; without it, the skill points users to
-  the plugin and to the app's GitHub Releases.
-
-## Directory Map
-
+```text
+frontend/src/
+  main.ts, App.vue
+  app/          router, shell (AppShell, StaffWorkspace), session store, HTTP client (hostedRequest, hostedStream), theme, navigation
+  features/     catalog, practice, learning, search, generate, manage, ai-settings, account
+                Each feature owns its views, composables and api.ts. Features never import other features.
+  tutor/        tutor panel, composer, exchange rendering, TutorChat, useTutorConversation (drafts, retries, streamed text)
+  ui/           shared presentation: MarkdownText, question rendering, lesson text and media, document text extraction
+  i18n/         one module per locale; en.ts defines MessageKey
+packages/shared/src/   API contracts: saas.ts, learning.ts, tutor-media.ts, hosted-ai.ts (provider catalogue), study-material.ts, ...
+workers/
+  src/site.ts   public Worker: assets, login rate limit, HSTS, forwards /api/v1/* to the application Worker
+  src/app.ts    application Worker: middleware, error mapping, route mounting, scheduled cleanup
+  src/platform/ http helpers, identity and sessions, OIDC, auth routes, route authorization, policy, SQL access predicates
+  src/ai/       provider registry and model handles (model.ts), profiles and group routing (settings.ts), credentials, AI routes
+  src/catalog/  catalog repository, question search, study-material text, draft questions, question generation
+  src/tutor/    agent loop and tools (agent.ts), streamed runs and traces (run.ts), history, retrieval and citations, speech, canvas proposals
+  src/learning/ guided and personal spaces, sessions, canvases, lesson media, export
+  src/practice/ practice routes, attempts, repository, short-answer grader, Practice Tutor routes and history
+  src/tools/    search, citation pages and generation routes
+  src/management/ staff routes and repository
+  schema.sql    D1 schema; scripts/ seed generator and local preview; tests/ Worker/D1 integration suite
 ```
-frontend/              Vue 3 SPA (hash routing)
-  src/
-    api/               Platform-routed API layer (index.ts dispatches to bridge/http/cf)
-    stores/            Pinia: exam.ts, practice.ts, config.ts, wrongQuestions.ts, fileInput.ts, i18n.ts
-    views/             GenerateView, PracticeView, ConfigView, PreviewView
-    utils/             Browser-side: fileParser, pdfParser, importParser, aiClient, platform
-    components/        config/ generate/ layout/ practice/ preview/
-  dist/                Build output (served by Axum or copied to workers/public)
 
-packages/
-  core/                Rust crate `exameow-core` (shared server logic)
-    src/parser/        parse_file() dispatch → pdf/docx/pptx/excel/csv/epub/odt/html/txt
-    src/ai/            OpenAI-compatible HTTP client (client.rs)
-    src/exam/          types.rs (Question/ExamParams), prompt.rs (generate_exam + prompts)
-    src/export/        writer.rs (CSV), xlsx.rs (manual ZIP+XML, no lib)
-    src/config/        store.rs (AES-256-GCM encrypted config persistence)
-  server/              Axum HTTP server; routes.rs (AI 端点) + relay.rs (在线考试,SQLite via rusqlite) + mcp.rs (MCP 挂载)
-  mcp/                 Rust crate `exameow-mcp`; catalog.rs (28 工具 schema)、core_tools.rs、bridge.rs、http.rs
-  cli/                 Rust crate `exameow-cli`（用户命令 `exameow`）：MCP 薄客户端
-  shared/              TS shared types (@exameow/shared) src/types.ts
+Worker modules depend only downward: `platform → ai → catalog → tutor → learning → practice / tools → management → app`. Practice reads Learning's published teaching guides; nothing in Learning imports Practice.
 
-src-tauri/             Tauri app; src/lib.rs = all Tauri commands; tauri.conf.json; tauri.desktop.conf.json (sidecar + skills); capabilities/
-skills/exameow/        Bundled Agent Skill (SKILL.md + references); install from README/repo, no in-app UI
-workers/               Cloudflare Worker; src/{index,ai,exam,parser,export,types,relay}.ts; wrangler.toml; migrations/ (D1)
-                       relay.ts = exam publish/take relay (D1 EXAM_DB, cron cleanup; /api/exam/* routes)
-scripts/               deploy-cf.sh, docker-build.sh, start-android-emulator.sh, check-ota-minshell.sh, build-exameow-cli.sh
-```
+## AI providers and the tutor
+
+- A model profile selects a provider (`hostedAiProviders` in `packages/shared/src/hosted-ai.ts`), an approved endpoint, a credential and a model. `workers/src/ai/model.ts` maps each provider to its official AI SDK adapter; add a provider there and in the shared catalogue, not with endpoint checks.
+- Deployments approve exact endpoint base URLs in `AI_ALLOWED_ENDPOINTS`. Provider requests refuse redirects.
+- The tutor (`workers/src/tutor/agent.ts`) runs `streamText` with typed tools (calculator, catalog search, study-material search, the learner's recent practice mistakes) for up to two tool rounds. Retrieval and tool results are rechecked against live access before a reply is released or recorded.
+- Tutor requests stream when the client sends `Accept: text/event-stream`: `text` and `reset` events carry the reply as it is generated, then one `reply` event carries the authorized, recorded turn (or one `error` event). Failures before inference keep their HTTP status. The event types live in `packages/shared/src/tutor-media.ts`.
+- Every tutor run records a trace (`practice_tutor_runs` or `tutor_runs`) for 30 days.
 
 ## Commands
 
 | Task | Command |
 |------|---------|
-| Install deps | `pnpm install` |
-| Frontend dev | `cd frontend && pnpm dev` (port 5273) |
-| Hosted SaaS dev | `pnpm dev:local` (port 8790) |
-| Frontend build | `cd frontend && pnpm build` |
-| Frontend typecheck | `cd frontend && pnpm run type-check` |
-| Axum server | `cargo run -p exameow-server` (port 3000) |
-| Tauri dev | `pnpm tauri dev` |
-| Tauri build | `pnpm tauri build --config src-tauri/tauri.desktop.conf.json` |
-| Build CLI sidecar | `pnpm build:cli` |
-| CF Worker dev | `cd workers && pnpm dev` |
-| CF Worker typecheck | `cd workers && pnpm typecheck` |
-| Hosted Worker integration tests | `pnpm --dir workers test` |
-| CF deploy | `bash scripts/deploy-cf.sh` |
-| Docker | `docker compose up -d --build` |
-| Quick launcher | `./start.sh` (macOS/Linux) / `start.bat` |
+| Install | `pnpm install` and `npm --prefix workers ci` |
+| Local preview with sign-in and seeded data | `pnpm dev:local` (port 8790, live frontend reload) or `pnpm preview:local` |
+| Frontend type check | `pnpm --dir frontend run type-check` |
+| Frontend build | `pnpm --dir frontend run build` |
+| Worker type check | `pnpm --dir workers typecheck` |
+| Worker/D1 integration tests | `pnpm --dir workers test` |
+| Shared contract tests | `node --test packages/shared/tests/*.test.ts` |
+| Deploy | `bash scripts/deploy-cf.sh <app-config> <site-config>` |
 
-For hosted changes, run the relevant Worker integration tests and TypeScript checks. For inherited Rust changes, use the relevant Cargo build and tests.
+For hosted changes, run the Worker integration tests and both type checks.
 
-## Data Models
+## Conventions
 
-Defined in `packages/shared/src/types.ts` (TS) and `packages/core/src/exam/types.rs` (Rust) — keep in sync.
-
-- **Question**: `{ id, type, stem, options[], answer, analysis }`
-- **QuestionType**: `SingleChoice | MultiChoice | TrueFalse | FillBlank | ShortAnswer`
-- **Difficulty**: `Easy | Medium | Hard`
-- **ExamParams**: `{ question_types, count, type_counts?, difficulty, language, topic_filter?, text?, batch_index?, batch_total?, source_name? }`
-- **QuestionBank**: `{ id, name, questions[], createdAt, source }`
-- **PracticeSession**: `{ bankId, mode, questions[], currentIndex, startedAt, finishedAt?, mockConfig? }`
-- **WrongQuestionEntry**: `{ questionId, wrongCount, consecutiveCorrect, lastWrongAt, addedAt }`
-- **AIConfig**: `{ endpoint, api_key, model }`
-
-## Inherited Exameow storage
-
-- **Browser `localStorage`**: question banks, practice sessions, wrong questions, config. Keys: `exameow-banks`, `exameow-practice-session`, `exameow-wrong`, `exameow-questions`, `exameow-sourcefile`.
-- **Native (Tauri/Axum)**: AI credentials encrypted with AES-256-GCM via `ConfigStore` in OS config dir (macOS `~/Library/Application Support/Exameow/`, Linux `~/.config/Exameow/`, Windows `%APPDATA%/Exameow/`).
-- **Mobile 配置目录**：Android/iOS 应用进程**没有** `HOME`/`TMPDIR` 环境变量，`ConfigStore` 无法从环境推导目录（v1.7.3 及更早会把配置写进 Android 的 `cache/` 临时目录，或直接报 `cannot determine config directory`，见 issue #12）。壳在 `setup()` 里调用 `app.path().app_config_dir()` 并通过 `exameow_core::config::set_config_root()` 注入（Android 实际为 `/data/user/0/<pkg>/Exameow`）。**不要**再用环境变量推导移动端配置路径。
-- **Server is stateless for AI** — 但自 v1.3 起内置在线考试 relay(SQLite),Docker 版完全自包含,不依赖演示站。反滥用:每 IP 每日发布限 20 场;≥3 个独立 IP 举报自动暂停;管理员页 `#/admin`(CF 密钥存 `wrangler secret`,本地备份于 gitignored 的 `.secrets/`)。
-
-## Environment Variables
-
-| Var | Default | Used by | Notes |
-|-----|---------|---------|-------|
-| `AI_ENDPOINT` | `https://api.openai.com/v1` | Server | OpenAI-compatible endpoint |
-| `AI_API_KEY` | (required) | Server | Provider API key |
-| `AI_MODEL` | `gpt-4o` | Server | Default model |
-| `PORT` | `3000` | Server | Axum port |
-| `STATIC_DIR` | `../frontend/dist` (local) | Server | Built frontend path |
-| `ADMIN_TOKEN` | `pass` | Server | Docker 管理员密钥；`pass` 时管理员页强制修改,改后写入 `ADMIN_TOKEN_FILE` |
-| `EXAM_DB_PATH` | `./exameow.db` | Server | 在线考试 SQLite 路径(docker-compose 挂卷 `/app/data`) |
-| `ADMIN_TOKEN_FILE` | `./admin_token.txt` | Server | 修改后的密钥持久化文件 |
-| `VITE_EXAM_RELAY` | — | Frontend | 覆盖考试中转地址;默认 Tauri 用 CF 域名,网页/Docker 走同源 |
-| `VITE_CLOUDFLARE` | — | Frontend | Set in deploy-cf.sh to trigger CF routing |
-| `CF_ACCOUNT_ID` / `CF_API_TOKEN` | wrangler.toml | Workers | CF model listing |
-
-## Data Flow (Generate)
-
-1. Upload in `GenerateView` → `stores/exam.ts` calls `api.generateExam()`
-2. `api/index.ts` routes by platform (Tauri invoke / Axum fetch / CF fetch)
-3. Backend parses file → text (`parser`), builds prompt (`exam/prompt`), calls AI client
-4. Returns JSON question array → parsed → back to frontend
-5. `stores/exam.ts` persists to localStorage; `stores/practice.ts` creates a `QuestionBank`
-
-**Batch/chunking**: Large text split into ~32K-char chunks (preserving markdown/table/section structure); ≤15 questions per batch, distributed proportionally. Multiple sequential AI calls per generation.
-
-## Conventions / Gotchas
-
-- **Rust ⇄ TS parity**: prompts, parsers, and XLSX export exist in both languages — change both.
-- **CF Worker 调用最小化**: Cloudflare Workers 按请求计费且有免费额度限制。新功能优先用纯前端实现（localStorage/sessionStorage/路由状态），不得新增非必要的 `/api/*` 请求、轮询或重复拉取；确需后端时合并请求、利用缓存，避免每次交互都触发 Worker 调用。
-- **XLSX has no library**: built manually as ZIP+XML in both `packages/core/src/export/xlsx.rs` and `workers/src/export.ts`.
-- **AI-authored Markdown**: render every AI text surface (chat replies, stems, options, answers, analyses, search results) with `components/common/MarkdownText.vue` → `utils/markdown.ts` (`markdown-it` + KaTeX/mhchem + highlight.js + mark/sub/sup plugins, sanitized by DOMPurify). Math is replaced by placeholders before sanitizing and injected afterwards: DOMPurify's MathML hardening would strip KaTeX's `<semantics>/<annotation>`. `streaming` mode intentionally skips math and diagrams so partial TeX/Mermaid never flashes errors. Mermaid (`utils/mermaid.ts`) is lazy-loaded per diagram type and rendered after sanitizing; it must stay on `securityLevel: 'strict'`.
-- **Hash-based SPA routing** (`createWebHashHistory`); CF Worker + Axum both serve SPA fallback.
-- **Material You theme** in `frontend/tailwind.config.js` (full tonal palette + custom animations).
-- **Scratchpad**: `components/common/ScratchPad.vue` is a canvas overlay used by `PracticeView` (floating FAB) and `LearnView` (composer chip); drawings are keyed per question in module memory (not persisted).
-- Docs: `README.md` (EN), `README_zh.md` (ZH). `frontend/README.md` is boilerplate.
+- **Authorization lives in the Worker and in SQL.** Routes declare a named operation through `hostedRoute`. Repositories filter reads and condition writes with the predicates in `platform/access-sql.ts`; guarded writes use D1 `batch()` with revision checks.
+- **Minimize Worker calls.** Workers bill per request. Prefer front-end state for UI-only behaviour, avoid polling and repeated fetches, and combine requests where the data is needed together.
+- **Uploaded documents are read in the browser** (`ui/documentText.ts`, `ui/pdfText.ts`); only extracted text reaches the Worker.
+- **AI-authored Markdown** renders through `ui/MarkdownText.vue` (markdown-it, KaTeX, highlight.js, Mermaid in strict mode, DOMPurify). Streaming mode skips math and diagrams until the reply is complete.
+- **Private learner data stays in memory** in the browser and is cleared on sign-out, account change and session expiry. Local storage holds only locale, theme and cookie consent.

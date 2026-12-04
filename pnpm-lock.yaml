@@ -10,18 +10,21 @@ importers:
 
   frontend:
     dependencies:
-      '@exameow/shared':
-        specifier: workspace:*
-        version: link:../packages/shared
       '@heroicons/vue':
         specifier: ^2.2.0
         version: 2.2.0(vue@3.5.39(typescript@6.0.3))
+      '@testready/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
       '@vscode/markdown-it-katex':
         specifier: ^1.1.2
         version: 1.1.2
       dompurify:
         specifier: ^3.2.4
         version: 3.4.16
+      eventsource-parser:
+        specifier: ^4.1.3
+        version: 4.1.3
       highlight.js:
         specifier: ^11.12.0
         version: 11.12.0
@@ -1201,6 +1204,10 @@ packages:
 
   estree-walker@2.0.2:
     resolution: {integrity: sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w==}
+
+  eventsource-parser@4.1.3:
+    resolution: {integrity: sha512-jZVIVilXZfAx6H20ZKKEj5dabbpD9ETmMj3uHsjMmgBzBHB6tsHrmdWB4mAiy3amtN6MOoVkfXRQu4wf1n88Rw==}
+    engines: {node: '>=22.12'}
 
   exsolve@1.1.0:
     resolution: {integrity: sha512-D+42+T12DdIlJM3uepa55qGiL3sYdLBOxIl2ifQCzCHz4c7eiolaHsi3BIqEr7JxBzxv2pYZQX9kw16ziMcEmw==}
@@ -3307,6 +3314,8 @@ snapshots:
   escalade@3.2.0: {}
 
   estree-walker@2.0.2: {}
+
+  eventsource-parser@4.1.3: {}
 
   exsolve@1.1.0: {}
 

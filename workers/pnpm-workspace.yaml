@@ -5,3 +5,11 @@ minimumReleaseAgeExclude:
   - '@cloudflare/workers-utils@0.60.0'
   - miniflare@5.20261129.0-beta
   - wrangler@4.170.0
+  - '@ai-sdk/gateway@4.0.162'
+  - '@ai-sdk/openai-compatible@3.0.99'
+  - '@ai-sdk/provider-utils@5.0.88'
+  - ai@7.1.0
+  - '@ai-sdk/anthropic@4.0.114'
+  - '@ai-sdk/deepseek@3.0.94'
+  - '@ai-sdk/google@4.0.132'
+  - '@ai-sdk/openai@4.0.129'

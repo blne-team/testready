@@ -1,6 +1,6 @@
 import { constructionElectrician } from '../../packages/shared/src/catalog/construction-electrician.ts'
 import { electricianQuestions, transformerLessons } from './catalog/construction-electrician.ts'
-import { materialPassages } from '../src/saas/material-text.ts'
+import { materialPassages } from '../src/catalog/material-text.ts'
 
 const quote = (value) => `'${value.replaceAll("'", "''")}'`
 const { slug, version, translations } = constructionElectrician

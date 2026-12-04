@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
-import { hostedAiEndpointPresets, nvidiaAiEndpoint } from '../../packages/shared/src/hosted-ai.ts'
+import { hostedAiProviders } from '../../packages/shared/src/hosted-ai.ts'
 import { mockOidc } from '../tests/fixtures/oidc.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -22,8 +22,8 @@ const localEnv = parseEnv(await readFile(new URL('../../.env', import.meta.url),
   throw error
 }))
 const env = name => process.env[name] ?? localEnv[name]
-const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? Object.keys(hostedAiEndpointPresets).join(',')
-const nvidiaApiKey = env('NVIDIA_API')
+// By default the preview approves every built-in provider's API root; keys come from AI_PROVIDER_KEYS or the AI Config page.
+const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? Object.values(hostedAiProviders).flatMap(provider => provider.baseURL ?? []).join(',')
 const cfAccountId = env('CLOUDFLARE_ACCOUNT_ID')
 const cfApiToken = env('CLOUDFLARE_API_TOKEN')
 const workersAi = /^[0-9a-f]{32}$/i.test(cfAccountId ?? '') && !!cfApiToken
@@ -107,7 +107,7 @@ async function bundle(entry) {
 
 const [site, app, schema] = await Promise.all([
   bundle('workers/scripts/preview-site.mjs'),
-  bundle('workers/src/saas/app.ts'),
+  bundle('workers/src/app.ts'),
   readFile(new URL('../schema.sql', import.meta.url), 'utf8'),
 ])
 const catalog = execFileSync(process.execPath, ['workers/scripts/catalog-sql.mjs', '--preview-lessons'], { cwd: root, encoding: 'utf8' })
@@ -128,13 +128,13 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       ratelimits: { LOGIN_LIMIT: rateLimit('1001') },
     },
     {
-      name: 'app', modules: true, script: app, compatibilityDate,
+      name: 'app', modules: true, script: app, compatibilityDate, compatibilityFlags: ['enable_abortsignal_rpc'],
       d1Databases: { DB: 'testready-local-preview' }, outboundService: outbound,
       r2Buckets: { LESSON_MEDIA: 'testready-local-lesson-media' },
       bindings: {
         ...oidc.bindings, AI_ALLOWED_ENDPOINTS: aiEndpoints,
         AI_CONFIG_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-        AI_PROVIDER_KEYS: env('AI_PROVIDER_KEYS') ?? JSON.stringify(nvidiaApiKey ? { [nvidiaAiEndpoint]: { NVIDIA_API: nvidiaApiKey } } : {}),
+        AI_PROVIDER_KEYS: env('AI_PROVIDER_KEYS') ?? '{}',
         AI_MODEL: env('AI_MODEL') ?? (workersAi ? '@cf/openai/gpt-oss-20b' : ''),
       },
       serviceBindings: workersAi ? { AI: 'preview-ai' } : undefined,

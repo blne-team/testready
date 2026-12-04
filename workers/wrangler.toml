@@ -1,6 +1,6 @@
 # Copy this file to an environment-specific .local.toml file and set its names and domain.
 name = "testready"
-main = "src/saas/site.ts"
+main = "src/site.ts"
 compatibility_date = "2026-12-01"
 workers_dev = false
 preview_urls = false

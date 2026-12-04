@@ -1,0 +1,60 @@
+import { EventSourceParserStream } from 'eventsource-parser/stream'
+import type { HostedAccount, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
+export type { HostedAccount } from '@testready/shared'
+
+export class HostedRequestError extends Error {
+  constructor(readonly status: number, readonly attempt?: SavedAttempt, readonly code?: string) {
+    super(`Request failed (${status})`)
+  }
+}
+
+export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, {
+    signal, method, credentials: 'same-origin', cache: 'no-store',
+    ...(payload instanceof Blob ? { headers: { 'Content-Type': payload.type }, body: payload } : payload === undefined ? {} : {
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    }),
+  })
+  if (response.status === 204) return undefined as T
+  if (!response.ok) throw await requestError(response)
+  return response.json()
+}
+
+async function requestError(response: Response) {
+  const error = response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined
+  return new HostedRequestError(response.status, error?.attempt, error?.error)
+}
+
+/**
+ * Posts a tutor request and follows the reply as it streams. Requests that fail before the model answers come back as
+ * ordinary JSON errors; once streaming, the final `reply` event resolves and an `error` event rejects.
+ */
+export async function hostedStream<T>(path: string, signal: AbortSignal, payload: unknown, onText: (event: TutorTextEvent) => void): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, {
+    signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw await requestError(response)
+  if (!response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) return response.json()
+  const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader()
+  try {
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      const { event, data } = next.value
+      if (event === 'text' || event === 'reset') onText(JSON.parse(data) as TutorTextEvent)
+      if (event === 'reply') return JSON.parse(data) as T
+      if (event === 'error') {
+        const { status, error } = JSON.parse(data) as TutorStreamError
+        throw new HostedRequestError(status, undefined, error)
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  throw new HostedRequestError(503, undefined, 'service_unavailable')
+}
+
+export const auth = {
+  session: (signal: AbortSignal) => hostedRequest<{ account: HostedAccount | null }>('/auth/session', signal),
+  signIn: (signal: AbortSignal) => hostedRequest<{ url: string }>('/auth/start', signal, 'POST'),
+  signOut: (signal: AbortSignal) => hostedRequest<void>('/auth/logout', signal, 'POST'),
+}
