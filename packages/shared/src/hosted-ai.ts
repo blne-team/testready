@@ -1,12 +1,11 @@
 /**
- * AI providers a site owner can configure. Each external provider uses its official AI SDK adapter;
+ * AI providers a site owner can configure. Each provider uses its pi API;
  * `openai-compatible` covers any other endpoint that implements the OpenAI Chat Completions API.
  * `baseURL` is the provider's public API root; deployments still approve every endpoint they allow.
  */
 export const hostedAiProviders = {
-  'workers-ai': { name: 'Cloudflare Workers AI', baseURL: null },
   openai: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1' },
-  anthropic: { name: 'Anthropic', baseURL: 'https://api.anthropic.com/v1' },
+  anthropic: { name: 'Anthropic', baseURL: 'https://api.anthropic.com' },
   google: { name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta' },
   deepseek: { name: 'DeepSeek', baseURL: 'https://api.deepseek.com' },
   openrouter: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1' },
@@ -14,7 +13,6 @@ export const hostedAiProviders = {
 } as const satisfies Record<string, { name: string; baseURL: string | null }>
 
 export type HostedAiProvider = keyof typeof hostedAiProviders
-export type ExternalAiProvider = Exclude<HostedAiProvider, 'workers-ai'>
 
 export const hostedAiProviderIds = Object.keys(hostedAiProviders) as HostedAiProvider[]
 
@@ -57,13 +55,13 @@ export function allowsAiEndpoint(policy: AiEndpointPolicy, endpoint: string) {
 }
 
 /** The provider's own API root when the policy allows it, otherwise the first listed endpoint. */
-export function defaultAiEndpoint(provider: ExternalAiProvider, policy: AiEndpointPolicy) {
+export function defaultAiEndpoint(provider: HostedAiProvider, policy: AiEndpointPolicy) {
   const base = hostedAiProviders[provider].baseURL
   return base && allowsAiEndpoint(policy, base) ? base : policy.endpoints[0] ?? null
 }
 
 /** Endpoint suggestions for a provider: its API root, endpoints that already hold keys, and the deployment's listed ones. */
-export function suggestedAiEndpoints(provider: ExternalAiProvider, policy: AiEndpointPolicy, saved: readonly string[] = []) {
+export function suggestedAiEndpoints(provider: HostedAiProvider, policy: AiEndpointPolicy, saved: readonly string[] = []) {
   const base = hostedAiProviders[provider].baseURL
   const candidates = [...(base ? [base] : []), ...saved, ...policy.endpoints]
   return [...new Set(candidates)].filter(endpoint => allowsAiEndpoint(policy, endpoint))
@@ -74,10 +72,10 @@ export function aiEndpointLabel(endpoint: string) {
 }
 
 /** The provider whose API root this endpoint is, or the generic OpenAI-compatible adapter. */
-export function aiProviderForEndpoint(endpoint: string): ExternalAiProvider {
+export function aiProviderForEndpoint(endpoint: string): HostedAiProvider {
   const match = (Object.entries(hostedAiProviders) as [HostedAiProvider, { baseURL: string | null }][])
-    .find(([id, provider]) => id !== 'workers-ai' && provider.baseURL === endpoint)
-  return (match?.[0] as ExternalAiProvider | undefined) ?? 'openai-compatible'
+    .find(([, provider]) => provider.baseURL === endpoint)
+  return match?.[0] ?? 'openai-compatible'
 }
 
 /** Media capabilities beyond text. Each is configured per deployment with its own provider and model. */
@@ -95,11 +93,14 @@ export const aiTraceRetentionLimits = { defaultDays: 30, minDays: 1, maxDays: 36
  */
 export const aiUsageLimits = { defaultDailyTokens: 200_000, minDailyTokens: 1_000, maxDailyTokens: 10_000_000 } as const
 
+/** Output budgets for a standalone task or connection test, and context for a custom text endpoint. */
+export const aiTaskLimits = { completionTokens: 8192, probeTokens: 2048, customContextTokens: 32_000 } as const
+
 /** Per-call estimates when the model omits usage. Estimated output also respects the request's token cap. */
 export const aiUsageEstimate = { charsPerToken: 4, maxInputTokens: 100_000 } as const
 
 /** Provider timeouts in milliseconds and retries for media capabilities and model listing. */
-export const aiCapabilityLimits = { speechMs: 30_000, transcriptionMs: 30_000, imageMs: 60_000, modelListMs: 15_000, retries: 1 } as const
+export const aiCapabilityLimits = { speechMs: 30_000, transcriptionMs: 30_000, imageMs: 60_000, modelListMs: 15_000, modelListCount: 250 } as const
 
 export interface AiTraceRetention {
   days: number

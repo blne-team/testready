@@ -6,7 +6,7 @@ import { badRequest, integer, payload, textField, uuid, type RequestContext } fr
 import { reauthorize } from '../platform/authorization'
 import { readCanvasItems } from '../tutor/canvas'
 import { SESSION_COOKIE } from '../platform/identity'
-import { lessonSpace, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from './hierarchy'
+import { lessonSpace, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from '../platform/learning-visibility'
 import { ownedLearningSpace, personalTopicReferences } from './personal-scope'
 import type { MaterialVersion } from '../tutor/materials'
 
@@ -83,7 +83,8 @@ export class CanvasTutorRepository {
     if (!reply.canvas) return
     const id = newId()
     const { note = '', shapes, updates } = reply.canvas
-    const draft: Draft = { note, drawing: shapes.length || updates.length ? { shapes, updates } : undefined, original }
+    const draft: Draft = { note, drawing: shapes.length || updates.length ? { shapes, updates } : undefined,
+      original: original.filter(item => updates.some(update => update.id === item.id)) }
     const row = await this.db.prepare(`${this.scope(true)} INSERT INTO tutor_canvas_outputs
       (id, user_id, kind, canvas_id, lesson_revision, guide_revision, expires_at, evidence, draft)
       SELECT ?4, ?1, ?5, id, ?6, ?7, ?8, ?9, ?10 FROM board_scope RETURNING id`)
@@ -114,6 +115,13 @@ export class CanvasTutorRepository {
     return saved.length ? { ...canvas, tutorItems: saved } : canvas
   }
 
+  async workingBoard(canvas: LearningCanvas | null) {
+    const visible = await this.visible()
+    const items = new Map(canvas?.items.map(item => [item.id, item]))
+    for (const [id, { item }] of visible) items.set(id, item)
+    return { items: [...items.values()], evidence: [...visible.values()].flatMap(entry => entry.evidence) }
+  }
+
   async selection(canvas: LearningCanvas | null, ids: string[]) {
     const visible = ids.length ? await this.visible() : new Map<string, TutorCanvasItem & { evidence: MaterialVersion[] }>()
     const authored = new Map(canvas?.items.map(item => [item.id, item]))
@@ -129,18 +137,33 @@ export class CanvasTutorRepository {
   async change(canvas: LearningCanvas, expected: number | null, outputId: string, action: TutorCanvasAction, change: TutorCanvasChange) {
     if (canvas.revision !== expected) return false
     const position = change && 'x' in change ? change : null
+    const keep = !!change && ('keep' in change || 'x' in change)
     const edited = change && 'item' in change ? change.item : null
     const [field, revisionField] = actionFields[action]
-    const canUse = `${this.onBoard} AND o.id = ?4 AND o.kind = ?5 AND ${position
-      ? `(o.expires_at IS NULL OR o.expires_at > ?6 OR o.${field} IS NOT NULL) AND ${this.evidenceAccess()}`
-      : `o.${field} IS NOT NULL AND ?6 IS NOT NULL${edited ? ` AND ${this.evidenceAccess()}` : ''}`}`
     const values = [...await this.args(), outputId, this.kind, Date.now()] as const
-    const scope = this.scope(!!position)
+    const scope = this.scope(keep)
+    if (!change && action === 'drawing') {
+      const [discarded] = await this.db.batch([
+        this.db.prepare(`${scope} UPDATE tutor_canvas_outputs AS o SET draft = json_remove(draft, '$.drawing')
+          WHERE o.id = ?4 AND o.kind = ?5 AND o.drawing_items IS NULL AND json_type(o.draft, '$.drawing') IS NOT NULL
+            AND EXISTS (SELECT 1 FROM board_scope root WHERE ${this.onBoard})`).bind(...values.slice(0, -1)),
+        this.db.prepare(`UPDATE learning_session_turns
+          SET reply = json_set(reply, '$.canvas.shapes', json('[]'), '$.canvas.updates', json('[]')), objects = '[]'
+          WHERE changes() = 1 AND json_extract(reply, '$.canvasOutputId') = ?
+            AND session_id IN (SELECT id FROM learning_sessions WHERE user_id = ?)`).bind(outputId, this.actor),
+      ])
+      if (discarded.meta.changes) return true
+    }
+    const stagedField = action === 'note' ? 'note' : 'drawing'
+    const canUse = `${this.onBoard} AND o.id = ?4 AND o.kind = ?5 AND ${keep
+      ? `(o.expires_at IS NULL OR o.expires_at > ?6 OR o.${field} IS NOT NULL) AND ${this.evidenceAccess()}
+        AND json_type(o.draft, '$.${stagedField}') IS NOT NULL`
+      : `o.${field} IS NOT NULL AND ?6 IS NOT NULL${edited ? ` AND ${this.evidenceAccess()}` : ''}`}`
     const row = await this.db.prepare(`${scope} SELECT o.draft, o.${field} AS stored FROM tutor_canvas_outputs o
       JOIN board_scope root ON root.id = o.canvas_id WHERE ${canUse}`)
       .bind(...values).first<{ draft: string; stored: string | null }>()
     if (!row) return false
-    if (position && row.stored) return true
+    if (keep && row.stored) return true
 
     const draft = JSON.parse(row.draft) as Draft
     let items: CanvasItem[] | null = null
@@ -152,24 +175,19 @@ export class CanvasTutorRepository {
     if (position && action === 'note' && draft.note) {
       items = [{ id: outputId, kind: 'note', ...position, ...canvasSizes.note, color: 'amber', text: draft.note }]
     }
-    if (position && action === 'drawing' && draft.drawing) {
+    if (keep && action === 'drawing' && draft.drawing) {
       const { shapes, updates } = draft.drawing
       const selected = draft.original.filter(item => updates.some(update => update.id === item.id))
       const current = await this.selection(canvas, selected.map(item => item.id))
       if (selected.length !== updates.length || JSON.stringify(selected) !== JSON.stringify(current.items)) return false
-      const x = Math.min(...shapes.map(shape => shape.x))
-      const y = Math.min(...shapes.map(shape => shape.y))
-      const clamp = (coordinate: number) => Math.max(-canvasLimits.coordinate, Math.min(canvasLimits.coordinate, coordinate))
-      items = [...updates, ...shapes.map(shape => ({
-        ...shape, id: newId(), x: clamp(position.x + shape.x - x), y: clamp(position.y + shape.y - y),
-      }))]
+      items = [...updates, ...shapes]
     }
-    if (position && !items?.length) return false
+    if (keep && !items?.length) return false
     const serialized = items ? JSON.stringify(items) : null
     if (serialized && new TextEncoder().encode(serialized).length > canvasLimits.bytes) return false
     const token = newId()
     const authorization = `EXISTS (SELECT 1 FROM tutor_canvas_outputs o JOIN board_scope root ON root.id = o.canvas_id WHERE ${canUse}
-      AND (${position ? `o.${field} IS NULL AND (SELECT COALESCE(SUM(COALESCE(json_array_length(other.note_items), 0)
+      AND (${keep ? `o.${field} IS NULL AND (SELECT COALESCE(SUM(COALESCE(json_array_length(other.note_items), 0)
         + COALESCE(json_array_length(other.drawing_items), 0)), 0) FROM tutor_canvas_outputs other
         WHERE other.user_id = ?1 AND other.kind = ?5 AND other.canvas_id = ?3) + ?10 <= ${canvasLimits.items}` : '?10 = 0'}))`
     const write = this.kind === 'personal'
@@ -183,7 +201,7 @@ export class CanvasTutorRepository {
     const table = this.kind === 'personal' ? 'personal_learning_canvases WHERE id = ?' : 'learning_canvases WHERE lesson_id = ? AND user_id = ?'
     const revisions = this.kind === 'personal' ? [this.id, token] : [this.id, this.actor, token]
     const [updated] = await this.db.batch([
-      write.bind(...values, expected, token, JSON.stringify(canvas.items), position ? items?.length ?? 0 : 0),
+      write.bind(...values, expected, token, JSON.stringify(canvas.items), keep ? items?.length ?? 0 : 0),
       this.db.prepare(`UPDATE tutor_canvas_outputs SET ${field} = ?, ${revisionField} = ${edited ? revisionField : '?'},
         expires_at = CASE WHEN kind = 'lesson' AND expires_at IS NOT NULL THEN ? ELSE expires_at END
         WHERE id = ? AND EXISTS (SELECT 1 FROM ${table} AND write_token = ?)`)
@@ -199,18 +217,20 @@ export async function changeCanvasTutorOutput(c: RequestContext, kind: Kind, id:
   const body = await payload(c)
   const expected = body.revision === null ? null : integer(body.revision, 0)
   const apply = c.req.method === 'PUT'
+  if (apply && action === 'drawing' && (body.x !== undefined || body.y !== undefined)) return badRequest()
   const tutor = kind === 'lesson' ? 'ai.lesson_explain' : 'ai.personal_explain'
   if (apply) {
     const access = await reauthorize(c, tutor)
     if (access.response) return access.response
   }
-  const position = apply ? { x: Number(body.x), y: Number(body.y) } : null
+  const position = apply && action === 'note' ? { x: Number(body.x), y: Number(body.y) } : null
   if (position && (typeof body.x !== 'number' || typeof body.y !== 'number' ||
       ![position.x, position.y].every(value => Number.isFinite(value) && Math.abs(value) <= canvasLimits.coordinate))) return badRequest()
   const canvas = await read()
   if (!canvas) return c.json({ error: 'not_found' }, 404)
   const managed = new CanvasTutorRepository(c, kind, id)
-  const change = c.req.method === 'PATCH' ? { item: readCanvasItems([body.item])[0]! } : position
+  const change: TutorCanvasChange = c.req.method === 'PATCH' ? { item: readCanvasItems([body.item])[0]! }
+    : apply ? position ?? { keep: true } : null
   if (!await managed.change(canvas, expected, output, action, change)) {
     const access = await reauthorize(c, apply ? tutor : kind === 'lesson' ? 'learning.read' : 'personal.use')
     if (access.response) return access.response

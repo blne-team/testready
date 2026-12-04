@@ -1,16 +1,9 @@
-import { aiUsageLimits, normalizeAiEndpoint, type AiEndpointPolicy, type ExternalAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
+import { aiUsageLimits, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
-import { hostedModel, listModels, textCompletion, type HostedModel, type TextCompletion } from './model'
+import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
 import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'
 import { HostedAiCredentials } from './credentials'
-
-function defaultSettings(env: Bindings): HostedAiSettings {
-  return {
-    provider: 'workers-ai', model: env.AI_MODEL ?? '', endpoint: null, credentialId: null, maxTokens: null, temperature: null, topP: null,
-    reasoningEffort: null, timeoutSeconds: 30, retries: 0,
-  }
-}
 
 /** `AI_ALLOWED_ENDPOINTS`: `*` lets managers enter any public HTTPS endpoint; otherwise a comma-separated list of base URLs. */
 function endpointPolicy(env: Bindings): AiEndpointPolicy {
@@ -28,21 +21,19 @@ type StoredProfile = { id: string; settings: string }
 type EndpointKeys = { endpoint: string; encryptedKeys: string }
 type SavedProfile = Omit<HostedAiProfile, 'assigned'>
 
-export type AiConfigurationError = 'ai_endpoint_unavailable' | 'ai_api_key_required' | 'ai_credential_name_taken' | 'ai_unavailable'
+export type AiConfigurationError = 'ai_endpoint_unavailable' | 'ai_api_key_required' | 'ai_credential_name_taken' | 'ai_provider_settings' | 'ai_unavailable'
 
 export class HostedAiConfiguration {
   private readonly endpointPolicy: AiEndpointPolicy
   private readonly credentials: HostedAiCredentials
-  private readonly workersAiAvailable: boolean
 
   private constructor(
     private readonly env: Bindings,
     readonly revision: number,
     readonly defaultProfileId: string | null,
-    private readonly current: HostedAiSettings,
+    private readonly current: HostedAiSettings | null,
     private readonly profiles: SavedProfile[],
     keys: EndpointKeys[],
-    /** The learner's profile, or null for the deployment's Workers AI default. */
     private readonly selectedProfileId: string | null = null,
     /** Tutor tokens each account may use per UTC day. */
     readonly dailyTokens: number = aiUsageLimits.defaultDailyTokens,
@@ -50,7 +41,6 @@ export class HostedAiConfiguration {
     const secret = encryptionSecret(env)
     this.endpointPolicy = secret && env.LEARNING_AI_LIMIT ? endpointPolicy(env) : { any: false, endpoints: [] }
     this.credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, secret, this.endpointPolicy, keys)
-    this.workersAiAvailable = !!(env.AI && env.LEARNING_AI_LIMIT)
   }
 
   static async manage(env: Bindings) {
@@ -66,8 +56,7 @@ export class HostedAiConfiguration {
       return { ...profile, id }
     })
     const active = rows.find(profile => profile.id === activeId)
-    const { id: _id, name: _name, ...current } = active ?? { ...defaultSettings(env), id: '', name: '' }
-    return new HostedAiConfiguration(env, settings?.revision ?? 0, active?.id ?? null, current,
+    return new HostedAiConfiguration(env, settings?.revision ?? 0, active?.id ?? null, active ?? null,
       rows, keys.results, null, settings?.dailyTokens ?? aiUsageLimits.defaultDailyTokens)
   }
 
@@ -82,40 +71,37 @@ export class HostedAiConfiguration {
       LEFT JOIN hosted_ai_endpoint_keys e ON e.endpoint = json_extract(p.settings, '$.endpoint')
       WHERE s.id = 1
     `).bind(userId).first<StoredProfile & { encryptedKeys: string | null }>()
-    const settings = row ? JSON.parse(row.settings) as HostedAiSettings : defaultSettings(env)
-    const keys = settings.endpoint && row?.encryptedKeys ? [{ endpoint: settings.endpoint, encryptedKeys: row.encryptedKeys }] : []
+    const settings = row ? JSON.parse(row.settings) as HostedAiSettings : null
+    const keys = settings && row?.encryptedKeys ? [{ endpoint: settings.endpoint, encryptedKeys: row.encryptedKeys }] : []
     return new HostedAiConfiguration(env, 0, null, settings, [], keys, row?.id ?? null)
   }
 
   get traceConfiguration() {
-    const { model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries } = this.current
+    const { model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries } = this.current!
     return { profileId: this.selectedProfileId, model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries }
   }
 
-  get activeModel() {
-    const { model, provider, endpoint, credentialId } = this.current
-    if (!model) return null
-    if (provider === 'workers-ai') return this.workersAiAvailable ? model : null
-    return endpoint && this.credentials.has(endpoint, credentialId) ? model : null
+  get available() {
+    return !!this.current && this.credentials.has(this.current.endpoint, this.current.credentialId)
+  }
+
+  get acceptsImages() {
+    return this.current !== null && this.available && profileModel(this.current)?.input.includes('image') === true
   }
 
   async view(actorId: string, session: string): Promise<HostedAiSettingsView> {
-    const [connection, { results: groups }] = await Promise.all([
-      this.connect(),
-      this.env.DB.prepare(`
+    const { results: groups } = await this.env.DB.prepare(`
       SELECT g.id, g.name, route.profile_id AS profileId, route.priority,
         ${this.groupWriteAccess('g.id')} AS canAssign
       FROM learner_groups g LEFT JOIN hosted_ai_group_routes route ON route.group_id = g.id
       WHERE ${liveAccount('?1', `${siteStaffAccess('ai.config.read')} AND ${groupStaffAccess('groups.read', 'g.id')}`, '?2')}
       ORDER BY g.name, g.id
     `)
-      .bind(actorId, await digest(session)).all<Omit<HostedAiGroupRoute, 'canAssign'> & { canAssign: number }>(),
-    ])
+      .bind(actorId, await digest(session)).all<Omit<HostedAiGroupRoute, 'canAssign'> & { canAssign: number }>()
     const assigned = new Set(groups.map(group => group.profileId))
     return {
-      settings: this.current, revision: this.revision, available: !!connection.model,
+      revision: this.revision, available: this.available,
       defaultProfileId: this.defaultProfileId,
-      workersAiAvailable: this.workersAiAvailable, workersAiModel: this.env.AI_MODEL || null,
       endpointPolicy: this.endpointPolicy, credentials: this.credentials.options,
       profiles: this.profiles.map(profile => ({ ...profile, assigned: assigned.has(profile.id) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
@@ -132,7 +118,7 @@ export class HostedAiConfiguration {
     return this.profiles.some(profile => profile.id !== id && profile.name.toLowerCase() === name.toLowerCase())
   }
 
-  async listModels(provider: ExternalAiProvider, endpoint: string, credentialId: string | null, newCredential?: NewHostedAiCredential) {
+  async listModels(provider: HostedAiProvider, endpoint: string, credentialId: string | null, newCredential?: NewHostedAiCredential) {
     const credential = await this.credentials.resolve(endpoint, credentialId, newCredential)
     return credential.error ? credential : { models: await listModels(provider, endpoint, credential.apiKey) } as const
   }
@@ -140,23 +126,19 @@ export class HostedAiConfiguration {
   async connect(settings = this.current, newCredential?: NewHostedAiCredential): Promise<
     { model: HostedModel; complete: TextCompletion; error?: never } | { model?: never; complete?: never; error: AiConfigurationError }
   > {
-    if (!settings.model) return { error: 'ai_unavailable' }
-    if (settings.provider === 'workers-ai') {
-      const binding = this.env.AI
-      if (!binding || !this.workersAiAvailable) return { error: 'ai_unavailable' }
-      const model = hostedModel({ provider: 'workers-ai', binding }, settings)
-      return { model, complete: textCompletion(model) }
-    }
-    const credential = await this.credentials.resolve(settings.endpoint!, settings.credentialId, newCredential)
+    if (!settings) return { error: 'ai_unavailable' }
+    const metadata = profileModel(settings)
+    if (!metadata) return { error: 'ai_provider_settings' }
+    const credential = await this.credentials.resolve(settings.endpoint, settings.credentialId, newCredential)
     if (credential.error) return credential
-    const model = hostedModel({ provider: settings.provider, endpoint: settings.endpoint!, apiKey: credential.apiKey }, settings)
+    const model = hostedModel(metadata, settings, credential.apiKey)
     return { model, complete: textCompletion(model) }
   }
 
   async saveProfile(profile: Pick<HostedAiProfileInput, 'profileId' | 'name' | 'makeDefault' | 'newCredential'>,
     settings: HostedAiSettings, actorId: string, session: string) {
     const { profileId, name, makeDefault, newCredential } = profile
-    const credential = settings.endpoint && newCredential ? await this.credentials.add(settings.endpoint, newCredential) : null
+    const credential = newCredential ? await this.credentials.add(settings.endpoint, newCredential) : null
     if (credential) settings = { ...settings, credentialId: credential.id }
     const { DB } = this.env
     const token = await digest(session)
@@ -210,10 +192,9 @@ export class HostedAiConfiguration {
   async prepareCredentialRotation(id: string, apiKey: string) {
     const credential = await this.credentials.replace(id, apiKey)
     if (!credential) return null
-    const profiles = this.profiles.filter(profile => profile.provider !== 'workers-ai' && profile.credentialId === id && profile.endpoint === credential.endpoint)
+    const profiles = this.profiles.filter(profile => profile.credentialId === id && profile.endpoint === credential.endpoint)
     if (!profiles.length) return null
-    return { ...credential, completions: profiles.map(profile => textCompletion(hostedModel(
-      { provider: profile.provider as ExternalAiProvider, endpoint: credential.endpoint, apiKey }, profile))) }
+    return { ...credential, completions: profiles.map(profile => textCompletion(hostedModel(profileModel(profile)!, profile, apiKey))) }
   }
 
   async rotateCredential(id: string, credential: { endpoint: string; encryptedKeys: string }, actorId: string, session: string) {

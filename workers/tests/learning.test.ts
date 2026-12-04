@@ -1,6 +1,7 @@
+import { seedModelProfile } from './helpers/ai'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import app from '../src/app'
 import { api, call, expectStatus, json, manage, settledTutorReply, streamStatus, upload } from './helpers/api'
 import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
@@ -22,6 +23,8 @@ async function readerCanvas(fixture: LearningFixture) {
   const body = { revision: null, items: [note] }
   return (await json(await call(`${fixture.lessonPath}/canvas`, { cookie: fixture.reader.cookie, method: 'PUT', body }))).canvas
 }
+
+beforeEach(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
 describe('learning spaces and lessons', () => {
   it('publish a space only under a published parent in the same collection', async () => {
@@ -256,12 +259,13 @@ describe('learning sessions', () => {
     expect(diagram.canvas.note).toBe(proposedNote)
     expect(diagram.explanation).toBe('The annotated diagram uses the reference [1].')
     const run = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ? ORDER BY started_at DESC').bind(reader.id).first<string>('trace')
-    expect(JSON.parse(run!).toolCalls).toEqual([expect.objectContaining({ name: 'propose_canvas', ok: true, resultCount: 2 })])
+    expect(JSON.parse(run!).toolCalls).toEqual([expect.objectContaining({ name: 'add_items', ok: true }),
+      expect.objectContaining({ name: 'update_items', ok: true }), expect.objectContaining({ name: 'update_items', ok: false })])
     expect(userInput(modelProvider.lastChat().body).selectedCanvasItems.map((item: { text: string }) => item.text)).toEqual(['My private notes'])
     expect((await json(await call(`${lessonPath}/canvas`, { cookie: reader.cookie }))).canvas.items[0].text).toBe('My private notes')
 
     const drawing = `${lessonPath}/canvas/tutor/${diagram.canvasOutputId}/drawing`
-    const saved = (await json(await call(drawing, { cookie: reader.cookie, method: 'PUT', body: { revision: 0, x: 10, y: 20 } }))).canvas
+    const saved = (await json(await call(drawing, { cookie: reader.cookie, method: 'PUT', body: { revision: 0} }))).canvas
     expect(saved.revision).toBe(1)
     expect(saved.items[0].text).toBe('My private notes')
     const winding = saved.tutorItems.find((entry: { item: { text: string } }) => entry.item.text === 'Primary winding').item
@@ -275,7 +279,7 @@ describe('learning sessions', () => {
     expect(unselected.reply.canvas.shapes).toEqual([expect.objectContaining({ text: 'Primary winding' })])
     expect(unselected.reply.canvas.updates).toEqual([])
     expect(unselected.objects).toEqual([])
-    expect(modelProvider.lastChat().body.tools!.map(tool => tool.function.name)).toContain('propose_canvas')
+    expect(modelProvider.lastChat().body.tools!.map(tool => tool.function.name)).toContain('add_items')
     expect((await sendTurn(session, peer.cookie, 'Draw the winding', { previous: 3 })).status).toBe(404)
   })
 
@@ -472,7 +476,7 @@ describe('lesson media', () => {
     expect((await upload(speech, peer.cookie, 'audio/wav', recordedQuestion)).status).toBe(404)
     expect((await upload(speech, reader.cookie, 'audio/wav', new Uint8Array(100))).status).toBe(400)
     expect(await json(await upload(speech, reader.cookie, 'audio/wav', recordedQuestion))).toEqual({ text: transcript })
-    expect(fishAudioDouble.calls.at(-1)).toMatchObject({ path: 'asr', model: 'transcribe-2-pro', body: { language: 'en', ignoreTimestamps: 'false' } })
+    expect(fishAudioDouble.calls.at(-1)).toMatchObject({ path: 'asr', model: 'transcribe-2-pro', body: { language: 'en', ignoreTimestamps: 'true' } })
 
     const moment = { id: media.id, revision: 2, timeMs: 22_000 }
     const session = `${api}/learning/spaces/${mediaSpace}/sessions/${newId()}`
@@ -618,7 +622,7 @@ describe('personal learning', () => {
     const third = (await json(await ask('Draw the winding', 2, { items: [selectedNote.id], privateSources: [sourceId], curatedSources: [curated] }))).turn
     expect(third.reply.canvas.updates[0].id).toBe(selectedNote.id)
     expect(third.objects).toEqual([selectedNote])
-    const applied = await json(await my(`${board}/tutor/${third.reply.canvasOutputId}/drawing`, 'PUT', { revision: 2, x: 10, y: 20 }))
+    const applied = await json(await my(`${board}/tutor/${third.reply.canvasOutputId}/drawing`, 'PUT', { revision: 2}))
     expect(applied.canvas.tutorItems).toContainEqual(expect.objectContaining({ item: expect.objectContaining({ id: selectedNote.id }) }))
     const context = userInput(modelProvider.lastChat().body)
     expect(historyTurns(modelProvider.lastChat().body).filter(turn => turn.role === 'user').at(-1)!.text).toBe('Privateworkbookxyz')
@@ -649,7 +653,7 @@ describe('personal learning', () => {
     const privateTurn = (await json(await ask('Privateworkbookxyz', 1, { privateSources: [sourceId] }))).turn
     scriptCanvasDrawing()
     const drawn = (await json(await ask('Draw the winding', 2, { items: [items[0]!.id], privateSources: [sourceId], curatedSources: [curated] }))).turn
-    await json(await my(`${board}/tutor/${drawn.reply.canvasOutputId}/drawing`, 'PUT', { revision: 1, x: 10, y: 20 }))
+    await json(await my(`${board}/tutor/${drawn.reply.canvasOutputId}/drawing`, 'PUT', { revision: 1}))
 
     await sql('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', readers, reader.id)
     expect((await json(await my(transcript))).sources.filter((source: { private: boolean }) => !source.private)).toEqual([])

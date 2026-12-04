@@ -4,20 +4,18 @@
   "name": "testready-test",
   "main": "./worker.ts",
   "compatibility_date": "2026-12-01",
-  // Lets the app pass its AbortSignal over RPC to the Workers AI double.
-  "compatibility_flags": ["enable_abortsignal_rpc"],
+  "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "APP_ORIGIN": "https://testready.example",
     "OIDC_ISSUER": "https://access.test/cdn-cgi/access/sso/oidc/testready",
     "OIDC_CLIENT_ID": "testready-integration",
     "OIDC_CLIENT_SECRET": "integration-only",
-    "AI_MODEL": "@cf/testready/integration-model",
     "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1",
     "AI_PROVIDER_KEYS": "{\"https://model-provider.example/v1\":{\"Primary\":\"test-deployment-primary-secret\",\"Evaluation\":\"test-deployment-secondary-secret\"}}",
     "AI_CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
-    "AI_CAPABILITIES": "{\"speech\":{\"provider\":\"fish-audio\",\"model\":\"s2.1-pro\",\"voice\":\"test-voice\",\"apiKeySecret\":\"FISH_API_KEY\"},\"transcription\":{\"provider\":\"fish-audio\",\"model\":\"transcribe-2-pro\",\"apiKeySecret\":\"FISH_API_KEY\"},\"image\":{\"provider\":\"openai\",\"model\":\"gpt-image-1\",\"apiKeySecret\":\"OPENAI_IMAGE_KEY\"}}",
+    "AI_CAPABILITIES": "{\"speech\":{\"provider\":\"fish-audio\",\"model\":\"s2.1-pro\",\"voice\":\"test-voice\",\"apiKeySecret\":\"FISH_API_KEY\"},\"transcription\":{\"provider\":\"fish-audio\",\"model\":\"transcribe-2-pro\",\"apiKeySecret\":\"FISH_API_KEY\"},\"image\":{\"provider\":\"pi-image\",\"model\":\"test-image\",\"baseURL\":\"https://pi-image.example/v1\",\"apiKeySecret\":\"PI_IMAGE_KEY\"}}",
     "FISH_API_KEY": "test-fish-key",
-    "OPENAI_IMAGE_KEY": "test-openai-image-key"
+    "PI_IMAGE_KEY": "test-openai-image-key"
   },
   "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }],
   "r2_buckets": [{ "binding": "LESSON_MEDIA", "bucket_name": "testready-test-lesson-media" }],
@@ -30,7 +28,6 @@
   "services": [
     { "binding": "SITE", "service": "testready-test", "entrypoint": "PublicSite" },
     { "binding": "APP", "service": "testready-test" },
-    { "binding": "ASSETS", "service": "testready-test", "entrypoint": "StaticAssets" },
-    { "binding": "AI", "service": "testready-test", "entrypoint": "WorkersAiDouble" }
+    { "binding": "ASSETS", "service": "testready-test", "entrypoint": "StaticAssets" }
   ]
 }

@@ -46,18 +46,16 @@ const rotationInput = ref<ComponentPublicInstance | null>(null)
 const rotationButton = ref<ComponentPublicInstance | null>(null)
 const models = ref<string[]>([])
 const drafts = new Map<string, HostedAiSettings>()
-const external = computed(() => !!form.value && form.value.provider !== 'workers-ai')
 const endpointApproved = computed(() => !!snapshot.value && !!form.value?.endpoint && allowsAiEndpoint(snapshot.value.endpointPolicy, form.value.endpoint))
 const keys = computed(() => snapshot.value?.credentials.filter(key => key.endpoint === form.value?.endpoint) ?? [])
-const rotationCredential = computed(() => canEdit.value && !!currentProfile.value && currentProfile.value.provider !== 'workers-ai'
+const rotationCredential = computed(() => canEdit.value && !!currentProfile.value
   ? snapshot.value?.credentials.find(key => key.source === 'stored' && key.id === currentProfile.value?.credentialId)
   : undefined)
 const addingKey = computed(() => canEdit.value && endpointApproved.value && (
   addingNewKey.value || (!keys.value.length && !form.value?.credentialId)
 ))
-const canConnect = computed(() => external.value
-  ? endpointApproved.value && (addingKey.value ? !!keyName.value && !!apiKey.value : keys.value.some(key => key.id === form.value?.credentialId))
-  : !!snapshot.value?.workersAiAvailable)
+const canConnect = computed(() => endpointApproved.value && (addingKey.value
+  ? !!keyName.value && !!apiKey.value : keys.value.some(key => key.id === form.value?.credentialId)))
 const hasModel = computed(() => !!form.value?.model.trim())
 const dirty = computed(() => !!form.value && (!!apiKey.value || !!keyName.value || Object.entries(form.value)
   .some(([field, value]) => value !== initialForm.value?.[field as keyof HostedAiProfileInput])))
@@ -73,23 +71,21 @@ function profileForm(profile: HostedAiProfile, revision: number): HostedAiProfil
 }
 
 /**
- * The first provider, in catalogue order, this deployment can reach: Workers AI when it is bound, a named provider when
- * its API root is approved, and an OpenAI-compatible endpoint when any endpoint may be used or one is listed.
+ * Prefer an approved catalogue endpoint when opening a new profile.
  */
 function firstAvailableProvider(settings: HostedAiSettingsView): HostedAiSettings['provider'] {
   const { endpointPolicy: policy } = settings
   return hostedAiProviderIds.find(provider => {
-    if (provider === 'workers-ai') return settings.workersAiAvailable
     const base = hostedAiProviders[provider].baseURL
     return base ? allowsAiEndpoint(policy, base) : policy.any || policy.endpoints.length > 0
-  }) ?? 'workers-ai'
+  }) ?? 'openai-compatible'
 }
 
 function connectionDefaults(provider: HostedAiSettings['provider'], endpoint: string | null): HostedAiSettings {
   const matching = snapshot.value?.credentials.filter(credential => credential.endpoint === endpoint) ?? []
   return {
-    provider, endpoint, credentialId: matching.length === 1 ? matching[0]!.id : null,
-    model: provider === 'workers-ai' ? snapshot.value?.workersAiModel ?? '' : '',
+    provider, endpoint: endpoint ?? '', credentialId: matching.length === 1 ? matching[0]!.id : null,
+    model: '',
     maxTokens: null, reasoningEffort: null, temperature: null, topP: null, timeoutSeconds: 30, retries: 0,
   }
 }
@@ -113,7 +109,7 @@ function resetForm() {
   } else if (settings && isNew.value) {
     const provider = firstAvailableProvider(settings)
     draft = {
-      ...connectionDefaults(provider, provider === 'workers-ai' ? null : defaultAiEndpoint(provider, settings.endpointPolicy)),
+      ...connectionDefaults(provider, defaultAiEndpoint(provider, settings.endpointPolicy)),
       name: '', profileId: newId(), revision: settings.revision,
       makeDefault: !settings.available && !settings.profiles.length,
     }
@@ -150,7 +146,7 @@ function selectConnection(provider: HostedAiSettings['provider'], endpoint: stri
 }
 
 function selectProvider(provider: HostedAiSettings['provider']) {
-  selectConnection(provider, provider === 'workers-ai' ? null : defaultAiEndpoint(provider, snapshot.value?.endpointPolicy ?? { any: false, endpoints: [] }))
+  selectConnection(provider, defaultAiEndpoint(provider, snapshot.value?.endpointPolicy ?? { any: false, endpoints: [] }))
 }
 
 function selectKey(id: string) {
@@ -163,7 +159,7 @@ function selectKey(id: string) {
 function input(draft: HostedAiProfileInput): HostedAiProfileInput {
   return {
     ...draft,
-    ...(external.value && addingKey.value ? { newCredential: { name: keyName.value, apiKey: apiKey.value } } : {}),
+    ...(addingKey.value ? { newCredential: { name: keyName.value, apiKey: apiKey.value } } : {}),
   }
 }
 
@@ -217,7 +213,7 @@ async function rotateKey() {
 }
 
 function fetchModels() {
-  if (!form.value || !canEdit.value || !canConnect.value || !external.value || conflicted.value) return
+  if (!form.value || !canEdit.value || !canConnect.value || conflicted.value) return
   const { provider, endpoint, revision, credentialId, newCredential } = input(form.value)
   return run(async signal => {
     const result = await aiApi(signal).models({ provider, endpoint, revision, credentialId, newCredential })
@@ -327,7 +323,7 @@ function testConnection(event: MouseEvent) {
               <AiProviderFields :snapshot="snapshot" :draft="form" :can-edit="canEdit" :adding-key="Boolean(addingKey)"
                 v-model:key-name="keyName" v-model:api-key="apiKey"
                 @provider="selectProvider" @endpoint="selectConnection(form.provider, $event)" @credential="selectKey" />
-              <AiModelFields v-model="form" :models="models" :can-discover="external && canEdit"
+              <AiModelFields v-model="form" :models="models" :can-discover="canEdit"
                 :discovery-empty="message === 'workspaceAiModelsEmpty'"
                 :discover-disabled="!canConnect || conflicted" @discover="fetchModels" />
             </div>

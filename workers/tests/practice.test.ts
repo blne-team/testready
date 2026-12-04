@@ -1,5 +1,8 @@
+import { messageText } from './helpers/completion'
+import { seedModelProfile } from './helpers/ai'
+import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { newId } from '@testready/shared'
 import { applyCommand } from '../src/practice/attempts'
 import { PracticeRepository } from '../src/practice/repository'
@@ -7,7 +10,6 @@ import { api, call, expectStatus, json, manage } from './helpers/api'
 import {
   command, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
 } from './helpers/fixtures'
-import { acceptedShortAnswer, workersAi } from './helpers/workers-ai'
 
 const practising = ['practice.view', 'practice.submit']
 const learner = (subject = 'alice', permissions = practising) => signedIn(subject, { permissions })
@@ -21,6 +23,8 @@ async function sampleSet(cookie: string) {
   }])
   return sets[0]
 }
+
+beforeEach(() => seedModelProfile())
 
 describe('practice attempts', () => {
   it('shows only the current question, without answers, to its owner', async () => {
@@ -108,11 +112,11 @@ describe('practice attempts', () => {
         continue
       }
       expect(attempt.currentQuestion.feedback.aiFeedback).toBe('Both describe a closed circuit.')
-      const gradings = workersAi.calls.length
+      const gradings = modelProvider.calls.length
       expect((await json(await command(alice.cookie, path, revision, action, mutationId))).attempt.revision).toBe(attempt.revision)
-      expect(workersAi.calls).toHaveLength(gradings)
+      expect(modelProvider.calls).toHaveLength(gradings)
     }
-    const grader = JSON.parse(workersAi.calls.at(-1)!.inputs.messages[1].content)
+    const grader = JSON.parse(messageText(modelProvider.lastChat().body.messages[1]))
     expect(grader).toMatchObject({ referenceAnswer: 'A closed path is needed.', studentAnswer: acceptedShortAnswer, language: 'English' })
 
     const finished = await command(alice.cookie, path, attempt.revision, { type: 'finish' })
@@ -290,7 +294,7 @@ describe('short-answer grading rechecks access after inference', () => {
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { groupIds: [members] })
     const { path, id } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(alice.cookie, path, practice.questions)
-    workersAi.duringNextInference(() => change({ learner: alice.id, collection: practice.collection }))
+    modelProvider.duringNextInference(() => change({ learner: alice.id, collection: practice.collection }))
     const response = await command(alice.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer })
     const expected = { 401: 'sign_in_required', 403: 'not_allowed', 404: 'attempt_not_found' }[status]
     expect(await json(response, status)).toEqual({ error: expected })

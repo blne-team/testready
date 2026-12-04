@@ -173,17 +173,17 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
   const managed = boardId && selected ? new CanvasTutorRepository(c, repo.kind === 'guided' ? 'lesson' : 'personal', boardId) : undefined
   const learning = new LearningRepository(c)
   const personal = new PersonalLearningRepository(c)
-  async function selectedItems() {
-    if (!managed || !boardId || !selected?.length) return { items: [], evidence: [] }
+  async function readBoard() {
+    if (!managed || !boardId) return { items: [], evidence: [] }
     const canvas = session.lessonId ? await learning.canvas(boardId) : (await personal.canvas(boardId))?.canvas
-    return managed.selection(canvas ?? null, selected)
+    return managed.workingBoard(canvas ?? null)
   }
-  const [recent, board] = await Promise.all([existing ? repo.history(id, lastTurn, tutorLimits.sessionTurns) : [], selectedItems()])
+  const [recent, board] = await Promise.all([existing ? repo.history(id, lastTurn, tutorLimits.sessionTurns) : [], readBoard()])
   if ((recent[0]?.index ?? 0) !== previous) return await replay() ?? changed(c)
   const refs = current.references.filter(ref => selection.curatedSources.includes(sourceKey(ref)))
   const privateSources = current.sources.filter(source => selection.privateSources.includes(source.id))
   if (refs.length !== selection.curatedSources.length || privateSources.length !== selection.privateSources.length ||
-    board.items.length !== (selected?.length ?? 0)) return sourcesChanged(c)
+    selected?.some(id => !board.items.some(item => item.id === id))) return sourcesChanged(c)
   const recording = current.lesson?.publication.media
   if (moment && (!recording || recording.id !== moment.id || current.revision !== moment.revision || moment.timeMs > recording.durationMs)) {
     return sourcesChanged(c)
@@ -198,7 +198,7 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
     : repo.kind === 'guided' ? { kind: 'space' as const, id: repo.spaceId, references: refs }
     : { kind: 'personal' as const, spaceId: repo.spaceId, privateIds: selection.privateSources, references: refs }
   return hostedTutor(c, {
-    source: target, board: managed ? board.items : undefined, locale: language.code,
+    source: target, sessionId: existing?.id, board: managed ? { items: board.items, selection: selected! } : undefined, locale: language.code,
     opening: question, topic: session.goal || current.title, image: input.image, searchCatalog: false,
     contextChanged: 'learning_sources_changed', recordConflict: 'conversation_changed',
     teachingGuide: current.instructions,
@@ -209,7 +209,7 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
     },
     turnData: {
       ...(moment && { playbackTimeMs: moment.timeMs }),
-      ...(managed && { selectedCanvasItems: board.items }),
+      ...(managed && { selectedCanvasItems: board.items.filter(item => selected!.includes(item.id)) }),
     },
     media: moment && recording && publication ? mediaPassages(session.lessonId!, publication.title, recording, moment) : undefined,
     canvasOutput: managed ? {
@@ -218,7 +218,7 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
         : { revision: current.revision, guideRevision: current.guideRevision }),
     } : undefined,
     stillAvailable: async () => {
-      const [fresh, selectedBoard, active] = await Promise.all([studyContext(c, repo, session), selectedItems(), existing ? repo.find(id) : session])
+      const [fresh, selectedBoard, active] = await Promise.all([studyContext(c, repo, session), readBoard(), existing ? repo.find(id) : session])
       if (!fresh || !active || fresh.revision !== current.revision || fresh.guideRevision !== current.guideRevision) return false
       return JSON.stringify(fresh.references.filter(ref => selection.curatedSources.includes(sourceKey(ref)))) === JSON.stringify(refs) &&
         JSON.stringify(fresh.sources.filter(source => selection.privateSources.includes(source.id))) === JSON.stringify(privateSources) &&
@@ -226,12 +226,12 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
     },
     conversation: async () => ({
       prompt: history.length ? { message: question, initialExplanation: '', recentTurns: history.map(turn => ({
-        message: turn.question, explanation: contextText(turn.reply!),
+        message: turn.question, steers: turn.reply!.steers, explanation: contextText(turn.reply!),
       })) } : undefined,
       previous: { materials: evidenceFromHistory, catalog: [] },
       async record({ reply, materials }) {
         const savedReply = storedTutorReply({ ...reply, explanation: reply.explanation.slice(0, tutorLimits.storedReplyChars) })
-        const turn = { index: previous + 1, question, reply: savedReply, objects: reply.canvas?.updates.length ? board.items : [],
+        const turn = { index: previous + 1, question, reply: savedReply, objects: reply.canvas?.updates.length ? board.items.filter(item => selected!.includes(item.id)) : [],
           evidence: uniqueVersions([...evidenceFromHistory, ...materials]), sources: selection,
           revision: current.revision, guideRevision: current.guideRevision, requestDigest }
         const start = !existing && details ? { details, title: sessionTitle(question) } : undefined

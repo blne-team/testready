@@ -30,6 +30,7 @@ const props = defineProps<{
   selectionCount?: number
   transcribe?: (audio: Blob, signal: AbortSignal) => Promise<{ text: string }>
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
+  discardDrawing?: (output: string) => Promise<boolean>
   seekMedia?: (moment: LessonMediaMoment) => boolean
   pauseMedia?: () => void
 }>()
@@ -82,15 +83,16 @@ function remove() {
         {{ i18n.t('personalEarlierTurns') }}
       </Button>
       <TutorExchange v-for="turn in chat.turns.value" :key="turn.index" :question="turn.question" :image="chat.previews.get(turn.index)" :reply="turn.reply"
-        :speak="!!transcribe" :save-to-canvas="saveToCanvas" :seek-media="seekMedia" :pause-media="pauseMedia" />
+        :speak="!!transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" :seek-media="seekMedia" :pause-media="pauseMedia" />
       <p v-if="chat.openId.value && !chat.page.value && chat.busy.value" class="text-sm text-muted-foreground" role="status">
         {{ i18n.t('personalConversationLoading') }}
       </p>
       <p v-else-if="!chat.turns.value.length && !chat.pending.value && !chat.failed.value" class="text-sm text-muted-foreground">
         {{ i18n.t('learningTutorIntro') }}
       </p>
-      <TutorSubmissionNotice :pending="chat.pending.value" :streaming="chat.streaming.value" :failed="chat.failed.value" :busy="chat.busy.value"
+      <TutorSubmissionNotice :pending="chat.pending.value" :streaming="chat.streaming.value" :steers="chat.steers.value" :failed="chat.failed.value" :busy="chat.busy.value"
         :can-retry="canSend" can-edit @retry="chat.retry()" @edit="chat.editFailed()" />
+      <p v-if="chat.controlError.value" role="status" class="text-sm text-muted-foreground">{{ i18n.t(chat.controlError.value) }}</p>
       <p v-if="!chat.contextAvailable.value" class="text-sm text-muted-foreground">{{ i18n.t('workspaceTutorUnavailable') }}</p>
       <WorkspaceNotice v-if="chat.unavailable.value" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
       <WorkspaceNotice v-else-if="chat.message.value && !chat.pending.value && !chat.failed.value" :text="i18n.t(chat.message.value)" tone="error">
@@ -101,7 +103,8 @@ function remove() {
     <template v-if="canAsk && chat.contextAvailable.value" #footer>
       <TutorComposer :ref="element => { chat.composer.value = (element ?? undefined) as typeof chat.composer.value }"
         v-model="chat.draft.value" v-model:image="chat.attachment.value" :label="i18n.t(chat.turns.value.length ? 'learnPlaceholderAsk' : prompt)"
-        :max-length="learningToolLimits.queryChars" :busy="chat.busy.value" :disabled="!canSend || !!chat.failed.value" @send="chat.ask()">
+        :max-length="learningToolLimits.queryChars" :busy="chat.busy.value" :running="!!chat.runId.value" :steering="chat.steering.value" :stopping="chat.stopping.value"
+        :disabled="!canSend || !!chat.failed.value" @send="chat.ask()" @stop="chat.stop()">
         <template v-if="selectionCount || chat.moment.value" #context>
           <span v-if="selectionCount">{{ i18n.t('canvasItemsSelected', { n: selectionCount }) }}</span>
           <span v-if="chat.moment.value">{{ i18n.t('lessonMomentAt', { time: formatMediaTime(chat.moment.value.timeMs) }) }}</span>

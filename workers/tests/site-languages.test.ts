@@ -1,15 +1,18 @@
+import { seedModelProfile } from './helpers/ai'
+import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { env } from 'cloudflare:workers'
 import { supportedLocales } from '@testready/shared'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { materialQuery } from '../src/catalog/material-text'
 import { api, call, json, manage } from './helpers/api'
 import { messageText, systemPrompt } from './helpers/completion'
 import { command, generation, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
-import { acceptedShortAnswer, workersAi } from './helpers/workers-ai'
 
 const everyLocale = supportedLocales.map(locale => locale.code)
 const setLanguages = (cookie: string, body: object) => manage(cookie, '/site/languages', 'PUT', body)
 const siteLanguages = async (cookie?: string) => (await json(await call(`${api}/auth/session`, { cookie }))).site.languages
+
+beforeEach(() => seedModelProfile())
 
 describe('site languages', () => {
   it('offers every supported locale with English as the default and content language until an owner saves a setting', async () => {
@@ -84,8 +87,8 @@ describe('site languages', () => {
 
 describe('content language', () => {
   const gradingLanguage = () => {
-    const grading = workersAi.calls.findLast(entry => systemPrompt(entry.inputs).startsWith('You are a strict but fair exam grader.'))!
-    return JSON.parse(messageText(grading.inputs.messages[1])).language
+    const grading = modelProvider.calls.findLast(entry => systemPrompt(entry.body!).startsWith('You are a strict but fair exam grader.'))!
+    return JSON.parse(messageText(grading.body!.messages[1])).language
   }
   const generate = async (cookie: string) =>
     (await json(await call(`${api}/tools/generate`, { cookie, method: 'POST', body: generation }))).questions[0].analysis

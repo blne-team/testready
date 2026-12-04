@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { learnerPermissions, managerPermissions, newId } from '@testready/shared'
 import { ManagementRepository } from '../src/management/repository'
-import { useModelProvider } from './helpers/ai'
+import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { account, api, call, expectStatus, json, manage } from './helpers/api'
 import { accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest } from './helpers/fixtures'
 
@@ -18,6 +18,8 @@ const changeRole = async (actor: TestAccount, id: string, action: string, revisi
 const auditActions = async (actor: TestAccount) => (await json(await manage(actor.cookie, '/audit'))).events.map((event: { action: string }) => event.action)
 const workspaceGroup = async (actor: TestAccount, id: string) => (await json(await manage(actor.cookie, '/workspace'))).groups.find((row: { id: string }) => row.id === id)
 const directoryEntry = async (actor: TestAccount, id: string) => (await json(await manage(actor.cookie, `/accounts?q=${id}`))).accounts[0]
+
+beforeEach(() => seedModelProfile())
 
 describe('staff roles', () => {
   it('gives managers no access until the owner grants staff permissions', async () => {

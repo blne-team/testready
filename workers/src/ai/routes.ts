@@ -1,6 +1,7 @@
+import { z } from 'zod'
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { aiUsageLimits, hostedAiMaxTokens, hostedAiReasoningEfforts, isHostedAiProvider, normalizeAiEndpoint, workersAiReasoningEfforts, type ExternalAiProvider, type HostedAiSettings } from '@testready/shared'
+import { aiTaskLimits, aiUsageLimits, hostedAiMaxTokens, hostedAiReasoningEfforts, isHostedAiProvider, normalizeAiEndpoint, type HostedAiProvider, type HostedAiSettings } from '@testready/shared'
 import { AiProviderError, hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialIdPattern, aiCredentialNamePattern, aiKeyPattern } from './credentials'
 import { HostedAiConfiguration, type AiConfigurationError } from './settings'
@@ -37,26 +38,24 @@ function optionalNumber(value: unknown, min: number, max: number) {
   return value
 }
 
-function readExternalProvider(value: unknown): ExternalAiProvider {
-  return isHostedAiProvider(value) && value !== 'workers-ai' ? value : badRequest()
+function readExternalProvider(value: unknown): HostedAiProvider {
+  return isHostedAiProvider(value) ? value : badRequest()
 }
 
 function readSettings(body: Record<string, unknown>, credentialId: string | null): HostedAiSettings {
   const { provider, reasoningEffort } = body
   if (!isHostedAiProvider(provider)) return badRequest()
-  const external = provider !== 'workers-ai'
-  const efforts = external ? hostedAiReasoningEfforts : workersAiReasoningEfforts
-  const effort = efforts.find(level => level === reasoningEffort)
+  const effort = hostedAiReasoningEfforts.find(level => level === reasoningEffort)
   if (reasoningEffort !== null && !effort) return badRequest()
   return {
     provider, model: textField(body.model, hostedAiModelId),
     temperature: optionalNumber(body.temperature, 0, 2), topP: optionalNumber(body.topP, 0.001, 1),
     maxTokens: body.maxTokens === null ? null : boundedInteger(body.maxTokens, 1, hostedAiMaxTokens),
-    endpoint: external ? readEndpoint(body.endpoint) : null,
-    credentialId: external ? credentialId : null,
+    endpoint: readEndpoint(body.endpoint),
+    credentialId: credentialId,
     reasoningEffort: effort ?? null,
-    timeoutSeconds: external ? boundedInteger(body.timeoutSeconds, 5, 60) : 30,
-    retries: external ? boundedInteger(body.retries, 0, 2) : 0,
+    timeoutSeconds: boundedInteger(body.timeoutSeconds, 5, 60),
+    retries: boundedInteger(body.retries, 0, 2),
   }
 }
 
@@ -103,7 +102,8 @@ async function verifyProvider<T>(c: RequestContext, action: () => Promise<T>): P
 }
 
 function probe(complete: TextCompletion) {
-  return complete.text({ system: 'This is a connection test. Reply with READY.', prompt: 'Check connection.', maxTokens: 2048 })
+  return complete.object({ system: 'This is a connection test. Submit READY using the result tool.',
+    prompt: 'Check connection.', maxTokens: aiTaskLimits.probeTokens, schema: z.object({ status: z.literal('READY') }) })
 }
 
 route('GET', '/ai', 'ai.config', async c => c.json(await view(c, await HostedAiConfiguration.manage(c.env))))
@@ -112,7 +112,6 @@ route('PUT', '/ai', 'ai.configure', async c => {
   const body = await payload(c)
   const { credentialId, newCredential } = readCredential(body)
   const settings = readSettings(body, credentialId)
-  if (settings.provider === 'workers-ai' && (credentialId || newCredential)) return badRequest()
   const configuration = await requestedConfiguration(c, body.revision)
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
   const id = profileId(configuration, body.profileId)
@@ -204,7 +203,6 @@ route('POST', '/ai/test', 'ai.configure', async c => {
   const body = await payload(c)
   const { credentialId, newCredential } = readCredential(body)
   const settings = readSettings(body, credentialId)
-  if (settings.provider === 'workers-ai' && (credentialId || newCredential)) return badRequest()
   const configuration = await requestedConfiguration(c, body.revision)
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
   const connection = await configuration.connect(settings, newCredential)

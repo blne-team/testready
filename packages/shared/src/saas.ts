@@ -99,7 +99,7 @@ export interface HostedSite {
 
 /** `GET /auth/session`: the signed-in account, if any, and the site settings the browser applies before sign-in. */
 export interface HostedSession {
-  account: HostedAccount | null
+  account: (HostedAccount & { tutorAcceptsImages: boolean }) | null
   site: HostedSite
 }
 
@@ -150,12 +150,11 @@ export function canWriteHostedAiConfig(account: HostedAccount) {
 }
 
 export const hostedAiReasoningEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'] as const satisfies readonly ReasoningEffort[]
-export const workersAiReasoningEfforts = ['low', 'medium', 'high'] as const
 export const hostedAiMaxTokens = 65536
 
 export interface HostedAiSettings {
   provider: HostedAiProvider
-  endpoint: string | null
+  endpoint: string
   credentialId: string | null
   model: string
   maxTokens: number | null
@@ -167,12 +166,9 @@ export interface HostedAiSettings {
 }
 
 export interface HostedAiSettingsView {
-  settings: HostedAiSettings
   defaultProfileId: string | null
   revision: number
   available: boolean
-  workersAiAvailable: boolean
-  workersAiModel: string | null
   endpointPolicy: AiEndpointPolicy
   credentials: HostedAiCredential[]
   profiles: HostedAiProfile[]
@@ -288,12 +284,13 @@ export const requestBodyLimits = {
  */
 export const tutorLimits = {
   messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, sessionEvidence: 48, replyTokens: 1500,
-  drawingReplyTokens: 3600, storedReplyChars: 30_000, contextCatalog: 15, contextMaterials: 68, contextTtlMs: 30 * 60_000,
-  practiceMistakes: 8, mistakeAnalysisChars: 600, modelImages: 4, imagesPerReply: 2, imagePromptChars: 1000,
+  drawingReplyTokens: 3600, steps: 8, steers: 8, steerChars: 1000, activeMs: 10 * 60_000, stopCheckMs: 1500, storedReplyChars: 30_000, contextCatalog: 15, contextMaterials: 68, contextTtlMs: 30 * 60_000,
+  practiceMistakes: 8, mistakeAnalysisChars: 600, imagesPerReply: 2, imagePromptChars: 1000,
 } as const
 
 export interface TutorTurn {
   message: string
+  steers?: string[]
   explanation: string
 }
 

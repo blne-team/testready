@@ -4,7 +4,7 @@ import { learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { visibleLearningSpace, visibleLearningSpaces } from './hierarchy'
+import { visibleLearningSpace, visibleLearningSpaces } from '../platform/learning-visibility'
 import { lessonPracticeRelease } from './practice-link'
 import { materialPassages } from '../catalog/material-text'
 

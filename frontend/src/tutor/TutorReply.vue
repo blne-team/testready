@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, PenTool, StickyNote } from '@lucide/vue'
+import { Check, PenTool, StickyNote, Undo2 } from '@lucide/vue'
 import type { LessonMediaMoment, TutorCanvasAction, TutorCitation, TutorReply } from '@testready/shared'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import TutorReadAloud from './TutorReadAloud.vue'
@@ -11,6 +11,7 @@ const props = defineProps<{
   reply: TutorReply
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
   speak?: boolean
+  discardDrawing?: (output: string) => Promise<boolean>
   seekMedia?: (moment: LessonMediaMoment) => boolean
   pauseMedia?: () => void
 }>()
@@ -30,6 +31,16 @@ async function save(action: TutorCanvasAction) {
       if (action === 'note') pinned.value = true
       else applied.value = true
     }
+  } finally {
+    saving.value = false
+  }
+}
+
+async function undo() {
+  if (!props.reply.canvasOutputId || !props.discardDrawing || saving.value) return
+  saving.value = true
+  try {
+    await props.discardDrawing(props.reply.canvasOutputId)
   } finally {
     saving.value = false
   }
@@ -55,7 +66,7 @@ function openSource(event: MouseEvent, source: TutorCitation) {
         </figure>
       </li>
     </ul>
-    <section v-if="reply.canvas && canSave" class="my-4 grid gap-3 rounded-lg border bg-muted/40 p-3" :aria-label="i18n.t('canvasProposal')">
+    <section v-if="reply.canvas && canSave && (drawing || reply.canvas.note)" class="my-4 grid gap-3 rounded-lg border bg-muted/40 p-3" :aria-label="i18n.t('canvasProposal')">
       <div v-if="reply.canvas.note" class="grid gap-2">
         <p class="text-sm wrap-break-word whitespace-pre-line" dir="auto">{{ reply.canvas.note }}</p>
         <div>
@@ -67,9 +78,12 @@ function openSource(event: MouseEvent, source: TutorCitation) {
       <div v-if="drawing" class="grid gap-2" :class="{ 'border-t pt-3': reply.canvas.note }">
         <p class="text-sm text-muted-foreground">{{ i18n.t('canvasProposalCount', { added: reply.canvas.shapes.length, edited: reply.canvas.updates.length }) }}</p>
         <p v-if="labels.length" class="text-sm wrap-break-word">{{ labels.join(' · ') }}</p>
-        <div>
+        <div class="flex flex-wrap gap-2">
           <Button size="sm" :disabled="applied || saving" @click="save('drawing')">
-            <Check v-if="applied" aria-hidden="true" /><PenTool v-else aria-hidden="true" />{{ i18n.t(applied ? 'canvasApplied' : 'canvasApply') }}
+            <Check v-if="applied" aria-hidden="true" /><PenTool v-else aria-hidden="true" />{{ i18n.t(applied ? 'canvasApplied' : 'canvasKeep') }}
+          </Button>
+          <Button v-if="!applied && discardDrawing" size="sm" variant="outline" :disabled="saving" @click="undo">
+            <Undo2 aria-hidden="true" />{{ i18n.t('canvasUndoAll') }}
           </Button>
         </div>
       </div>

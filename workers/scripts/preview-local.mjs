@@ -24,16 +24,7 @@ const localEnv = parseEnv(await readFile(new URL('../../.env', import.meta.url),
 const env = name => process.env[name] ?? localEnv[name]
 // By default the preview lets managers enter any public HTTPS endpoint; keys come from AI_PROVIDER_KEYS or the AI Config page.
 const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? '*'
-const cfAccountId = env('CLOUDFLARE_ACCOUNT_ID')
-const cfApiToken = env('CLOUDFLARE_API_TOKEN')
-const workersAi = /^[0-9a-f]{32}$/i.test(cfAccountId ?? '') && !!cfApiToken
-const fishApiKey = env('FISH_API_KEY')
-// Media capabilities: AI_CAPABILITIES from the environment, otherwise Fish Audio voice when FISH_API_KEY is set.
-const fishVoice = { apiKeySecret: 'FISH_API_KEY' }
-const aiCapabilities = env('AI_CAPABILITIES') ?? (fishApiKey ? JSON.stringify({
-  speech: { provider: 'fish-audio', model: 's2.1-pro', ...fishVoice },
-  transcription: { provider: 'fish-audio', model: 'transcribe-2-pro', ...fishVoice },
-}) : undefined)
+const aiCapabilities = env('AI_CAPABILITIES')
 // Each media capability names the secret that holds its provider key; pass every one that the environment sets.
 const capabilitySecrets = Object.fromEntries([...new Set(Object.values(aiCapabilities ? JSON.parse(aiCapabilities) : {})
   .map(capability => capability?.apiKeySecret).filter(name => typeof name === 'string'))]
@@ -42,11 +33,9 @@ const capabilitySecrets = Object.fromEntries([...new Set(Object.values(aiCapabil
 async function outbound(request) {
   const url = new URL(request.url)
   if (url.origin === new URL(oidc.issuer).origin) return oidc.identityProvider(request)
-  const headers = new Headers()
-  for (const name of ['Authorization', 'Content-Type']) {
-    const value = request.headers.get(name)
-    if (value) headers.set(name, value)
-  }
+  const headers = new Headers(request.headers)
+  headers.delete('host')
+  headers.delete('content-length')
   const response = await fetch(url, {
     method: request.method, headers, redirect: 'manual', signal: request.signal,
     ...(request.body && { body: await request.arrayBuffer() }),
@@ -57,29 +46,6 @@ async function outbound(request) {
     status: response.status, headers: contentType ? { 'Content-Type': contentType } : undefined,
   })
 }
-
-const previewAi = `
-  import { WorkerEntrypoint } from 'cloudflare:workers'
-  export default class extends WorkerEntrypoint {
-    async run(model, options) {
-      const { ACCOUNT_ID, API_TOKEN } = this.env
-      const base = 'https://api.cloudflare.com/client/v4/accounts/' + ACCOUNT_ID + '/ai'
-      const speech = model === '@cf/openai/whisper-large-v3-turbo'
-      const response = await fetch(base + (speech ? '/run/' + model : '/v1/chat/completions'), {
-        method: 'POST', redirect: 'manual',
-        headers: { Authorization: 'Bearer ' + API_TOKEN, 'Content-Type': 'application/json' },
-        body: JSON.stringify(speech ? options : { ...options, model }),
-        signal: AbortSignal.timeout(60_000),
-      })
-      if (!response.ok) {
-        await response.body?.cancel()
-        throw new Error('Workers AI request failed')
-      }
-      const result = await response.json()
-      return speech ? result.result : result
-    }
-  }
-`
 
 async function authorize(request) {
   const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' }
@@ -111,7 +77,7 @@ async function authorize(request) {
 
 async function bundle(entry) {
   const result = await build({
-    absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'browser',
+    absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['node:*'],
   })
   return result.outputFiles[0].text
 }
@@ -139,24 +105,18 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       ratelimits: { LOGIN_LIMIT: rateLimit('1001') },
     },
     {
-      name: 'app', modules: true, script: app, compatibilityDate, compatibilityFlags: ['enable_abortsignal_rpc'],
+      name: 'app', modules: true, script: app, compatibilityDate, compatibilityFlags: ['nodejs_compat'],
       d1Databases: { DB: 'testready-local-preview' }, outboundService: outbound,
       r2Buckets: { LESSON_MEDIA: 'testready-local-lesson-media' },
       bindings: {
         ...oidc.bindings, AI_ALLOWED_ENDPOINTS: aiEndpoints,
         AI_CONFIG_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
         AI_PROVIDER_KEYS: env('AI_PROVIDER_KEYS') ?? '{}',
-        AI_MODEL: env('AI_MODEL') ?? (workersAi ? '@cf/openai/gpt-oss-20b' : ''),
         ...(aiCapabilities && { AI_CAPABILITIES: aiCapabilities }),
         ...capabilitySecrets,
       },
-      serviceBindings: workersAi ? { AI: 'preview-ai' } : undefined,
       ratelimits: { ATTEMPT_START_LIMIT: rateLimit('1002'), SEARCH_LIMIT: rateLimit('1004'), LEARNING_AI_LIMIT: rateLimit('1003') },
     },
-    ...(workersAi ? [{
-      name: 'preview-ai', modules: true, script: previewAi, compatibilityDate,
-      bindings: { ACCOUNT_ID: cfAccountId, API_TOKEN: cfApiToken },
-    }] : []),
   ],
 }))
 

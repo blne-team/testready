@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
-import { Pencil, Plus } from '@lucide/vue'
+import { Download, Pencil, Plus } from '@lucide/vue'
 import { canWriteHostedAiConfig, tutorSkillLimits, type HostedAccount, type TutorSkill } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -40,14 +40,23 @@ function load() {
 function toggle(skill: TutorSkill, enabled: boolean) {
   void run(async signal => {
     try {
-      const { id, name, description, instructions, revision } = skill
-      const result = await tutorSkillsApi(signal).save(id, { name, description, instructions, enabled, revision })
+      const { id, markdown, revision } = skill
+      const result = await tutorSkillsApi(signal).save(id, { markdown, enabled, revision })
       if (!signal.aborted) skills.value = result.skills
     } catch (error) {
       if (!signal.aborted) await load()
       throw error
     }
   }, undefined, 'tutorSkillSaveError')
+}
+
+function exportSkill(skill: TutorSkill) {
+  const url = URL.createObjectURL(new Blob([skill.markdown], { type: 'text/markdown;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'SKILL.md'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url))
 }
 
 function saved(list: TutorSkill[]) {
@@ -87,6 +96,10 @@ onMounted(load)
           </ItemFooter>
         </ItemContent>
         <ItemActions>
+          <Button variant="ghost" size="icon-sm" :aria-label="i18n.t('tutorSkillExport')"
+            :title="i18n.t('tutorSkillExport')" @click="exportSkill(skill)">
+            <Download aria-hidden="true" />
+          </Button>
           <Switch :model-value="skill.enabled" :disabled="!canEdit || busy" :aria-label="i18n.t('tutorSkillEnabledFor', { name: skill.name })"
             @update:model-value="value => toggle(skill, value)" />
           <Button v-if="canEdit" variant="ghost" size="icon-sm" :aria-label="i18n.t('tutorSkillEdit', { name: skill.name })"

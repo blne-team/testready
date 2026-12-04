@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import { configuredCapabilities } from './ai/capabilities'
+import { configuredCapabilities, configuredMedia } from './ai/capabilities'
 import { AiProviderError } from './ai/model'
 import { aiManagerRoutes } from './ai/routes'
 import { learningRoutes } from './learning/routes'
@@ -19,6 +19,7 @@ import { practiceRoutes } from './practice/routes'
 import { removeExpiredPracticeTutorRecords } from './practice/tutor-history'
 import { practiceTutorRoutes } from './practice/tutor-routes'
 import { removeExpiredTutorRuns } from './tutor/run'
+import { tutorControlRoutes } from './tutor/control'
 import { tutorSkillRoutes } from './tutor/skill-routes'
 import { learningToolRoutes } from './tools/routes'
 
@@ -54,7 +55,9 @@ app.use('*', async (c, next) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('Origin') !== c.env.APP_ORIGIN) {
     return c.json({ error: 'invalid_origin' }, 403)
   }
-  c.set('aiCapabilities', configuredCapabilities(c.env))
+  const media = configuredMedia(c.env)
+  c.set('aiMedia', media)
+  c.set('aiCapabilities', configuredCapabilities(media))
   await next()
 })
 
@@ -96,6 +99,7 @@ app.route('/learning', learningRoutes)
 app.route('/learning', learningSessionRoutes('guided'))
 app.route('/learning/personal', learningSessionRoutes('personal'))
 app.route('/', practiceTutorRoutes)
+app.route('/', tutorControlRoutes)
 
 export default {
   fetch: app.fetch,

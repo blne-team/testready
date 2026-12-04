@@ -32,8 +32,7 @@ const deploymentKeys = computed(() => keys.value.filter(key => key.source === 'd
 const savedKeys = computed(() => keys.value.filter(key => key.source === 'stored'))
 const policy = computed(() => props.snapshot.endpointPolicy)
 const approved = computed(() => !!props.draft.endpoint && allowsAiEndpoint(policy.value, props.draft.endpoint))
-const suggestions = computed(() => props.draft.provider === 'workers-ai' ? []
-  : suggestedAiEndpoints(props.draft.provider, policy.value, props.snapshot.credentials.map(key => key.endpoint)))
+const suggestions = computed(() => suggestedAiEndpoints(props.draft.provider, policy.value, props.snapshot.credentials.map(key => key.endpoint)))
 const endpointText = ref(props.draft.endpoint ?? '')
 const endpointInvalid = ref(false)
 watch(() => props.draft.endpoint, value => {
@@ -69,10 +68,8 @@ watch(apiKey, value => {
             {{ provider === 'openai-compatible' ? i18n.t('workspaceAiOpenAiCompatible') : hostedAiProviders[provider].name }}
           </NativeSelectOption>
         </NativeSelect>
-        <FieldDescription v-if="draft.provider === 'workers-ai' && !snapshot.workersAiAvailable">{{ i18n.t('workspaceAiWorkersSetup') }}</FieldDescription>
       </Field>
 
-      <template v-if="draft.provider !== 'workers-ai'">
         <FieldDescription v-if="!policy.any && !policy.endpoints.length">{{ i18n.t('workspaceAiEndpointSetup') }}</FieldDescription>
         <Field v-if="policy.any" :data-invalid="endpointInvalid || undefined">
           <FieldLabel :for="prefix + '-endpoint'">{{ i18n.t('configSectionEndpoint') }}</FieldLabel>
@@ -136,7 +133,6 @@ watch(apiKey, value => {
             </Field>
           </template>
         </template>
-      </template>
     </FieldGroup>
   </FieldSet>
 </template>

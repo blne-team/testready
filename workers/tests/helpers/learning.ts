@@ -1,7 +1,7 @@
 import { newId, tutorRecordingHeader } from '@testready/shared'
 import { useModelProvider } from './ai'
 import { api, call, expectStatus, manage } from './api'
-import { systemPrompt, toolCall, userInput } from './completion'
+import { systemPrompt, toolCall, toolResults, userInput } from './completion'
 import { group, mixedQuestions, owner, publishedPractice, signedIn } from './fixtures'
 import { modelProvider } from './model-provider'
 
@@ -23,7 +23,7 @@ export const unlinkedText = 'Unlinked material remains outside lesson scope.'
 export async function learningFixture() {
   const staff = await owner()
   const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
-  const { profile } = await useModelProvider(staff.cookie)
+  const { profile } = await useModelProvider(staff.cookie, { provider: 'openrouter', model: 'openai/gpt-4o' })
   const reader = await signedIn('lesson-reader', { permissions: ['learning.view', 'learning.explain'] })
   const peer = await signedIn('lesson-peer', { permissions: ['learning.view', 'learning.explain'] })
   const readers = await group('Lesson source readers', [], [reader.id])
@@ -100,11 +100,12 @@ export function scriptCanvasDrawing() {
     if (!systemPrompt(request).includes('<board>')) return undefined
     const { question, selectedCanvasItems } = userInput(request)
     if (question !== 'Draw the winding') return undefined
-    const updates: object[] = selectedCanvasItems?.length ? [{ ...selectedCanvasItems[0], text: 'Annotated study note' }] : []
-    updates.push({ ...drawnBox, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })
-    return {
-      content: 'The annotated diagram uses the reference [[source:1]].',
-      tool_calls: [toolCall('board', 'propose_canvas', { note: `${proposedNote} [[source:1]]`, shapes: [drawnBox], updates })],
-    }
+    if (toolResults(request.messages).size) return { content: 'The annotated diagram uses the reference [[source:1]].' }
+    return { tool_calls: [
+      toolCall('board', 'add_items', { pin: `${proposedNote} [[source:1]]`, items: [drawnBox] }),
+      ...(selectedCanvasItems?.length ? [toolCall('update', 'update_items', { items: [{ id: selectedCanvasItems[0].id, text: 'Annotated study note' }] })] : []),
+      toolCall('denied', 'update_items', { items: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', text: 'Must not change' }] }),
+    ] }
+
   })
 }

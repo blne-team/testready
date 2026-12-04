@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Hand, LocateFixed, Maximize, Minus, MousePointer2, Pencil, PenLine, Plus, Shapes, StickyNote, Trash2,
 } from '@lucide/vue'
-import { canvasColors, canvasLimits, canvasSizes, newId, type CanvasItem, type CanvasKind, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
+import { canvasColors, canvasLimits, canvasSizes, newId, type CanvasItem, type CanvasKind, type CanvasProposal, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
@@ -26,6 +26,7 @@ import { canvasPalette, documentLayout, itemSizes, textKinds } from './canvas/ca
  * works. Selected items go to the tutor as context, and the tutor's notes and drawings can be kept on the board.
  */
 const props = defineProps<{
+  preview?: CanvasProposal
   canvasKey: string; connection: CanvasConnection; externalNotice?: MessageKey
   /** Whether the board shows reading cards, and the name of the control that brings them into view. */
   documents?: boolean; documentsLabel?: MessageKey
@@ -46,6 +47,13 @@ const visibleItems = computed(() => [
   ...items.value.filter(item => !tutorItems.value.has(item.id)),
   ...[...tutorItems.value.values()].map(entry => entry.item),
 ])
+const previewItems = computed(() => new Map([...props.preview?.updates ?? [], ...props.preview?.shapes ?? []].map(item => [item.id, item])))
+const stageItems = computed(() => [
+  ...visibleItems.value.filter(item => !previewItems.value.has(item.id)), ...previewItems.value.values(),
+])
+watch(previewItems, (items, previous) => {
+  if (items.size && !previous.size) void nextTick(() => board.value?.revealItems([...items.values()]))
+})
 const selectedTutorItem = computed(() => selected.value.length === 1 ? tutorItems.value.get(selected.value[0]!) : undefined)
 const selectionHasTutorItems = computed(() => selected.value.some(id => tutorItems.value.has(id)))
 const edit = computed(() => selected.value.length === 1 ? visibleItems.value.find(item => item.id === selected.value[0]) : undefined)
@@ -178,8 +186,8 @@ async function removeSelection() {
 }
 
 async function keepTutorOutput(output: string, action: TutorCanvasAction) {
-  const origin = board.value?.freeSpot(action === 'note' ? canvasSizes.note : canvasSizes.figure) ?? { x: documentLayout.margin, y: documentLayout.margin }
-  if (!await changeTutorOutput(output, action, origin)) return false
+  const position = board.value?.freeSpot(canvasSizes.note) ?? { x: documentLayout.margin, y: documentLayout.margin }
+  if (!await changeTutorOutput(output, action, action === 'note' ? position : { keep: true })) return false
   const added = saved.value?.tutorItems?.filter(entry => entry.outputId === output && entry.action === action).map(entry => entry.item)
   if (added?.length) board.value?.revealItems(added)
   return true
@@ -196,12 +204,12 @@ function selectedItems() {
  * the learner changed from the tutor's go by id only: the Worker resolves them against what their sources still allow.
  * Null when the board could not be saved.
  */
-async function tutorSelection(): Promise<{ ids: string[]; image?: string } | null> {
+async function tutorSelection(attachImage: boolean): Promise<{ ids: string[]; image?: string } | null> {
   finishEditing()
   if (!await flush()) return null
   const chosen = selectedItems()
   const drawn = chosen.filter(item => !textKinds.includes(item.kind) && !tutorItems.value.has(item.id))
-  const image = drawn.length ? board.value?.snapshot(drawn.map(item => item.id)) : undefined
+  const image = attachImage && drawn.length ? board.value?.snapshot(drawn.map(item => item.id)) : undefined
   return { ids: chosen.map(item => item.id), ...(image && { image }) }
 }
 
@@ -222,7 +230,9 @@ function focusReading() {
   board.value?.focusReading()
 }
 
-defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, focusReading })
+const discardTutorDrawing = (output: string) => changeTutorOutput(output, 'drawing', null)
+
+defineExpose({ discardTutorDrawing, selectedItems, tutorSelection, finishEditing, keepTutorOutput, focusReading })
 </script>
 
 <template>
@@ -267,7 +277,7 @@ defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, fo
       </div>
 
       <div class="relative isolate min-h-0 flex-1 overflow-hidden">
-        <LearningCanvasStage ref="board" :items="visibleItems" :tool="tool" :selected="selected" :editing="editing" :documents="documents"
+        <LearningCanvasStage ref="board" :items="stageItems" :preview-ids="previewItems" :tool="tool" :selected="selected" :editing="editing" :documents="documents"
           @select="selectItem" @edit="editItem" @clear="clearSelection" @move="move" @stroke="add('stroke', '', $event)">
           <template v-if="documents" #documents><slot name="documents" /></template>
           <template #editor>

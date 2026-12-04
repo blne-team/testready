@@ -16,6 +16,7 @@ export interface TutorImageSource {
 
 export interface TutorReply {
   explanation: string
+  steers?: string[]
   images?: TutorImage[]
   citations?: TutorCitation[]
   turnId?: string
@@ -88,5 +89,5 @@ export function tutorImageSource(value: unknown): TutorImageSource | undefined {
  * Streamed tutor replies use Server-Sent Events: `text` events carry reply deltas, `reset` discards text that turned out
  * to precede a tool call, and the stream ends with one `reply` event (the authorized, recorded turn) or one `error` event.
  */
-export type TutorTextEvent = { delta: string } | { reset: true }
+export type TutorStreamEvent = { delta: string } | { reset: true } | { canvas: CanvasProposal }
 export type TutorStreamError = { status: number; error: HostedErrorCode }

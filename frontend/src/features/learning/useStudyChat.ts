@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from 'vue'
-import { learningToolLimits, newId, type HostedErrorCode, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment } from '@testready/shared'
+import { learningToolLimits, newId, type CanvasProposal, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment } from '@testready/shared'
+import { useHostedSession } from '@/app/session'
 import { HostedRequestError } from '@/app/http'
 import { useI18nStore } from '@/i18n/store'
 import type TutorComposer from '@/tutor/TutorComposer.vue'
@@ -16,20 +17,13 @@ export interface StudyChatOptions {
    * For a chat about a board: saves the board and returns its selection to send with a question (possibly empty, so the
    * tutor can still draw) with a picture of drawn items, or `null` when the board could not be saved.
    */
-  boardSelection?: () => Promise<{ ids: string[]; image?: string } | null>
+  boardSelection?: (attachImage: boolean) => Promise<{ ids: string[]; image?: string } | null>
   /** Called when the open chat changes, so the page can keep it in its address. */
   onOpen?: (id: string | undefined) => void
   onDenied: (error: HostedRequestError) => void
 }
 
-/** `snapshot` marks an image the board attached by itself, rather than a photo the learner chose. */
-type TurnCommand = { id: string; submission: LearningSessionSubmission; snapshot: boolean }
-
-/**
- * How a provider's refusal of a question's image reaches the client. A model that reads only text refuses any image, so a
- * board snapshot that was only extra context is dropped and the question sent again once.
- */
-const imageRefusals: readonly HostedErrorCode[] = ['ai_completion_failed', 'tutor_image_rejected', 'invalid_tutor_image']
+type TurnCommand = { id: string; submission: LearningSessionSubmission }
 
 /**
  * A learner's study chats in one space or about one lesson or board. The state lives with the page, so the view can sit
@@ -37,6 +31,9 @@ const imageRefusals: readonly HostedErrorCode[] = ['ai_completion_failed', 'tuto
  */
 export function useStudyChat(options: StudyChatOptions) {
   const i18n = useI18nStore()
+  const hostedSession = useHostedSession()
+  const canvasPreview = shallowRef<CanvasProposal>()
+  const canvasOutput = ref<string>()
   const composer = shallowRef<InstanceType<typeof TutorComposer>>()
   const panel = shallowRef<InstanceType<typeof TutorPanel>>()
   const chats = shallowRef<LearningSessionSummary[]>()
@@ -58,6 +55,10 @@ export function useStudyChat(options: StudyChatOptions) {
       options.onDenied(error)
     },
     send: requestTurn,
+    onCanvas(proposal) {
+      canvasOutput.value = undefined
+      canvasPreview.value = proposal
+    },
   })
   const { busy, message, run, submit, reset, focus, readDraft } = conversation
   const contextAvailable = computed(() => page.value?.contextAvailable ?? true)
@@ -183,7 +184,8 @@ export function useStudyChat(options: StudyChatOptions) {
     void submit({
       prompt, consumeDraft: true, error: 'workspaceTutorReplyError',
       async prepare(signal) {
-        const selection = await options.boardSelection?.()
+        const acceptsImages = !!hostedSession.account?.tutorAcceptsImages
+        const selection = await options.boardSelection?.(acceptsImages && !prompt.attachment)
         if (signal.aborted) return
         if (selection === null) {
           message.value = 'canvasSaveBeforeAsk'
@@ -191,31 +193,21 @@ export function useStudyChat(options: StudyChatOptions) {
         }
         const id = openId.value ?? (creating ??= newId())
         const session = openId.value ? undefined : { goal: options.defaultGoal?.() ?? '', ...options.anchor }
-        return { id, snapshot: !prompt.attachment && !!selection?.image, submission: {
+        return { id, submission: {
           question: prompt.text, locale: i18n.locale, submissionId: newId(), previous: turns.value.at(-1)?.index ?? 0,
-          ...allSources(), session, items: selection?.ids, image: prompt.attachment?.dataUrl ?? selection?.image, media: moment.value,
+          ...allSources(), session, items: selection?.ids, image: acceptsImages ? prompt.attachment?.dataUrl ?? selection?.image : undefined, media: moment.value,
         } }
       },
     })
-  }
-
-  /** Sends a question; when the provider refuses the board's own snapshot, sends it once more without the picture. */
-  async function send({ id, submission, snapshot }: TurnCommand, signal: AbortSignal, onText: TutorRequest['onText']) {
-    try {
-      return await learningSessions.send(options.space, id, submission, signal, onText)
-    } catch (error) {
-      if (!snapshot || signal.aborted || !(error instanceof HostedRequestError) || !error.code || !imageRefusals.includes(error.code)) throw error
-      return await learningSessions.send(options.space, id, { ...submission, image: undefined }, signal, onText)
-    }
   }
 
   async function requestTurn(command: TurnCommand, prompt: TutorPrompt, signal: AbortSignal, onText: TutorRequest['onText']): Promise<TutorSendResult> {
     const { id, submission } = command
     const opened = () => openId.value === id || (submission.session !== undefined && creating === id)
     try {
-      const { turn, page: created } = await send(command, signal, onText)
+      const { turn, page: created } = await learningSessions.send(options.space, id, submission, signal, onText)
       if (signal.aborted || !opened()) return 'restored'
-      if (prompt.attachment) previews.set(turn.index, prompt.attachment.preview)
+      if (prompt.attachment && submission.image === prompt.attachment.dataUrl) previews.set(turn.index, prompt.attachment.preview)
       if (created) {
         // The first question created the chat.
         creating = undefined
@@ -225,6 +217,8 @@ export function useStudyChat(options: StudyChatOptions) {
         options.onOpen?.(id)
       } else if (!turns.value.some(entry => entry.index === turn.index)) turns.value.push(turn)
       moment.value = undefined
+      canvasOutput.value = turn.reply?.canvasOutputId
+      canvasPreview.value = canvasOutput.value ? turn.reply?.canvas : undefined
       return 'reply'
     } catch (error) {
       if (signal.aborted || !opened()) return 'restored'
@@ -235,8 +229,19 @@ export function useStudyChat(options: StudyChatOptions) {
     }
   }
 
+  function dismissCanvas(output: string, discarded = false) {
+    if (discarded) {
+      const turn = turns.value.find(turn => turn.reply?.canvasOutputId === output)
+      if (turn?.reply?.canvas) turn.reply.canvas = { note: turn.reply.canvas.note, shapes: [], updates: [] }
+    }
+    if (canvasOutput.value === output) {
+      canvasOutput.value = undefined
+      canvasPreview.value = undefined
+    }
+  }
+
   return {
-    ...conversation, composer, panel, chats, cursor, openId, current, page, turns, before, moment, previews, contextAvailable,
+    ...conversation, composer, panel, chats, cursor, openId, current, page, turns, before, moment, previews, contextAvailable, canvasPreview, dismissCanvas,
     loadChats, loadMoreChats, open, readEarlier, startNew, remove, ask,
   }
 }

@@ -1,6 +1,7 @@
+import { seedModelProfile } from './helpers/ai'
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newId } from '@testready/shared'
 import app from '../src/app'
 import { passageFields, passageJoin, passageSearchJoin, personalPassageSearchJoin, publicationFrom } from '../src/catalog/materials'
@@ -22,6 +23,8 @@ async function accountTables() {
 
 const rowsOf = async (id: string) => Object.fromEntries(await Promise.all((await accountTables()).map(async table =>
   [table, await count(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`, id)] as const)))
+
+beforeEach(() => seedModelProfile())
 
 describe('account deletion', () => {
   it('removes everything the account owns and keeps other learners\' records', async () => {

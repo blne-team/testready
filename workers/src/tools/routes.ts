@@ -5,7 +5,6 @@ import { generateQuestions } from '../catalog/generation'
 import { badRequest, fields, integer, payload, textField, trimmedText, uuid, requestBodyLimit, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
-import { readDraftQuestion } from '../catalog/draft-question'
 import { learnerModel } from '../ai/access'
 import { speakText } from '../tutor/speech'
 import { conversationReply, hostedTutor, tutorRequestLimit } from '../tutor/run'
@@ -63,9 +62,8 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
   if (!authorization.account) return authorization.response
   const stems = new Set<string>()
   const questions: Question[] = []
-  for (const raw of generated) {
-    const draft = readDraftQuestion(raw)
-    if (!draft || stems.has(draft.stem.toLowerCase())) continue
+  for (const draft of generated) {
+    if (stems.has(draft.stem.toLowerCase())) continue
     const permitted = remaining.get(draft.type) ?? 0
     if (permitted === 0) continue
     remaining.set(draft.type, permitted - 1)

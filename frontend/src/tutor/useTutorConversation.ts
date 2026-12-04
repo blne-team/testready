@@ -1,6 +1,7 @@
+import type { TutorStreamUpdate } from '@/app/http'
 import { nextTick, ref, shallowRef, type Ref } from 'vue'
-import type { TutorFollowUp, TutorTextEvent } from '@testready/shared'
-import { HostedRequestError } from '@/app/http'
+import type { CanvasProposal, TutorFollowUp } from '@testready/shared'
+import { HostedRequestError, hostedRequest } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import type { TutorAttachment } from './tutorImage'
@@ -12,7 +13,7 @@ export interface TutorRequest {
   followUp?: TutorFollowUp
   prompt?: string
   image?: string
-  onText: (event: TutorTextEvent) => void
+  onText: (event: TutorStreamUpdate) => void
 }
 
 export interface TutorPrompt {
@@ -42,7 +43,8 @@ interface TutorConversationOptions<Command> {
   maxLength: () => number
   clearTranscript: () => void
   onDenied: (error: HostedRequestError) => void
-  send: (command: Command, prompt: TutorPrompt, signal: AbortSignal, onText: (event: TutorTextEvent) => void) => Promise<TutorSendResult>
+  onCanvas?: (canvas: CanvasProposal | undefined) => void
+  send: (command: Command, prompt: TutorPrompt, signal: AbortSignal, onText: (event: TutorStreamUpdate) => void) => Promise<TutorSendResult>
 }
 
 interface Submission<Command> {
@@ -60,6 +62,12 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
   const pending = shallowRef<TutorPrompt>()
   /** Reply text received so far for the pending prompt. */
   const streaming = ref('')
+  const runId = ref<string>()
+  const steers = ref<string[]>([])
+  const steering = ref(false)
+  const stopping = ref(false)
+  const controlError = ref<MessageKey>()
+
   const failed = shallowRef<{ prompt: TutorPrompt; message: MessageKey; retryable: boolean }>()
   const unavailable = ref(false)
   let conversation = new AbortController()
@@ -79,6 +87,12 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     options.composer.value?.discardImage()
     pending.value = undefined
     streaming.value = ''
+    runId.value = undefined
+    steers.value = []
+    steering.value = false
+    stopping.value = false
+    controlError.value = undefined
+    options.onCanvas?.(undefined)
     failed.value = undefined
     retrySubmission = undefined
     unavailable.value = false
@@ -117,8 +131,52 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     focus()
   }
 
+  async function steer(text: string) {
+    const id = runId.value
+    if (!id || !text || steering.value || stopping.value) return
+    const signal = conversation.signal
+    steering.value = true
+    controlError.value = undefined
+    try {
+      await hostedRequest(`/tutor/runs/${id}/steers`, signal, 'POST', { text })
+      if (signal.aborted) return
+      if (draft.value.trim() === text) draft.value = ''
+      if (runId.value === id) {
+        steers.value.push(text)
+        void options.panel.value?.jumpToLatest()
+      }
+    } catch (error) {
+      if (!signal.aborted && runId.value === id) controlError.value = error instanceof HostedRequestError && error.code === 'tutor_steer_limit'
+        ? 'workspaceTutorSteerLimit' : 'workspaceTutorSteerError'
+    } finally {
+      if (!signal.aborted) steering.value = false
+    }
+  }
+
+  async function stop() {
+    const id = runId.value
+    if (!id || stopping.value) return
+    const signal = conversation.signal
+    stopping.value = true
+    controlError.value = undefined
+    try {
+      await hostedRequest(`/tutor/runs/${id}/stop`, signal, 'POST')
+    } catch {
+      if (!signal.aborted && runId.value === id) {
+        controlError.value = 'workspaceTutorStopError'
+        stopping.value = false
+      }
+    }
+  }
+
   async function submit(submission: Submission<Command>) {
-    if (busy.value || unavailable.value) return
+    if (unavailable.value) return
+    if (busy.value) {
+      if (submission.consumeDraft) void steer(submission.prompt.text)
+      return
+    }
+    controlError.value = undefined
+    options.onCanvas?.(undefined)
     if (failed.value) options.panel.value?.transcript?.focus({ preventScroll: true })
     failed.value = undefined
     retrySubmission = undefined
@@ -143,17 +201,27 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
         streaming.value = ''
         if (submission.reveal !== false) scroll = options.panel.value?.jumpToLatest()
         result = await options.send(command, prompt, signal, event => {
-          streaming.value = 'reset' in event ? '' : streaming.value + event.delta
+          if ('runId' in event) runId.value = event.runId
+          else if ('canvas' in event) options.onCanvas?.(event.canvas)
+          else streaming.value = 'reset' in event ? '' : streaming.value + event.delta
         })
       } catch (cause) {
         if (signal.aborted) return
-        if (cause instanceof HostedRequestError && cause.status === 404) loseAccess()
+        if (cause instanceof HostedRequestError && cause.code === 'tutor_stopped') {
+          result = 'restored'
+          if (!draft.value.trim()) restoreDraft(prompt)
+          controlError.value = 'workspaceTutorStopped'
+        } else if (cause instanceof HostedRequestError && cause.status === 404) loseAccess()
         else throw cause
       }
     }, undefined, error)
     if (owner.aborted) return
     pending.value = undefined
     streaming.value = ''
+    runId.value = undefined
+    steers.value = []
+    stopping.value = false
+    if (result !== 'reply') options.onCanvas?.(undefined)
     if (result === 'reply') {
       if (scroll) {
         await scroll
@@ -183,5 +251,5 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     if (retrySubmission) void submit(retrySubmission)
   }
 
-  return { draft, attachment, pending, streaming, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed }
+  return { draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, stop, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed }
 }

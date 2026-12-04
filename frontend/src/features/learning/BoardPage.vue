@@ -63,7 +63,7 @@ const chat = useStudyChat({
   space: { kind: 'personal', id: props.space.id },
   anchor: { canvasId: props.details.id },
   defaultGoal: () => details.value.goal,
-  boardSelection: async () => await editor.value?.tutorSelection() ?? null,
+  boardSelection: async attachImage => await editor.value?.tutorSelection(attachImage) ?? null,
   onOpen: id => void router.replace({ query: { ...route.query, chat: id } }),
   onDenied: error => emit('denied', error),
 })
@@ -122,7 +122,17 @@ function refresh() {
   void run(signal => props.reload(signal), undefined, 'savedLoadError')
 }
 
-const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!await editor.value?.keepTutorOutput(output, action)
+async function saveToCanvas(output: string, action: 'note' | 'drawing') {
+  const kept = !!await editor.value?.keepTutorOutput(output, action)
+  if (kept && action === 'drawing') chat.dismissCanvas(output)
+  return kept
+}
+async function discardDrawing(output: string) {
+  const discarded = !!await editor.value?.discardTutorDrawing(output)
+  if (discarded) chat.dismissCanvas(output, true)
+  return discarded
+}
+
 const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transcribe(details.value.id, i18n.locale, audio, signal)
 </script>
 
@@ -161,7 +171,7 @@ const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transc
       </DropdownMenu>
     </template>
     <template #board>
-      <LearningCanvasEditor ref="editor" :canvas-key="`personal:${details.id}`" :connection="connection" :documents="opened.length > 0"
+      <LearningCanvasEditor ref="editor" :preview="chat.canvasPreview.value" :canvas-key="`personal:${details.id}`" :connection="connection" :documents="opened.length > 0"
         documents-label="canvasShowMaterials" :external-notice="message ?? undefined" @denied="emit('denied', $event)">
         <template #materials>
           <DropdownMenu>
@@ -192,7 +202,7 @@ const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transc
     </template>
     <template #tutor>
       <StudyTutor :chat="chat" :can-ask="canAsk" prompt="learningAskBoard" closable :selection-count="selectionCount"
-        :transcribe="transcribe" :save-to-canvas="saveToCanvas" @close="tutorOpen = false" @denied="emit('denied', $event)" />
+        :transcribe="transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" @close="tutorOpen = false" @denied="emit('denied', $event)" />
     </template>
   </StudyLayout>
   <RenameDialog v-model:open="renaming" title="boardRename" label="personalCanvasTitle" :value="details.title" :busy="busy" :error="message"
