@@ -38,7 +38,7 @@ const errorKey = (): MessageKey | null => {
 /** Errors about the typed lookup belong beside it; other failures show below the roster. */
 const lookupError = () => {
   const key = errorKey()
-  return failure.value === 'add' && (key === 'managerMemberNotFound' || key === 'contentFieldRequired') ? key : null
+  return failure.value === 'add' && (key === 'managerMemberNotFound' || key === 'managerAlreadyMember' || key === 'contentFieldRequired') ? key : null
 }
 const removable = (member: ManagedGroupMember) => props.editable && member.id !== props.actor.id &&
   (member.role === 'learner' || (props.actor.role === 'owner' && member.role === 'manager'))

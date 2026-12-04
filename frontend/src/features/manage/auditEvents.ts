@@ -61,7 +61,7 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
     const { action, targetId } = event
     const detail = parse(event.detail)
     const fields = record(detail)
-    const target = action.startsWith('account.') || accountTargets.has(action) ? names.accounts.get(targetId) ?? null
+    const target = action.startsWith('account.') || accountTargets.has(action) ? names.accounts.get(targetId) ?? event.targetEmail
       : action.startsWith('group.') || action === 'ai.group_assignment_updated' ? group(targetId)
         : action.startsWith('collection.') ? collection(targetId)
           : null

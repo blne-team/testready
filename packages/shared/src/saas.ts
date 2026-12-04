@@ -334,6 +334,8 @@ export interface AuditEvent {
   actorEmail: string | null
   action: string
   targetId: string
+  /** The target account's email when the target is an account. */
+  targetEmail: string | null
   detail: string | null
   createdAt: number
 }

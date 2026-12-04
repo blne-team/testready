@@ -268,6 +268,13 @@ describe('groups', () => {
     await sql('UPDATE users SET email = ? WHERE id IN (?, ?)', 'manual-enrollment@example.test', learner.id, staff.id)
     await expectStatus(manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: 'manual-enrollment@example.test' }), 204)
     expect(await env.DB.prepare('SELECT user_id FROM group_members WHERE group_id = ?').bind(learners).all()).toMatchObject({ results: [{ user_id: learner.id }] })
+    const again = await manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: learner.id })
+    expect(again.status).toBe(409)
+    expect(await again.json()).toEqual({ error: 'already_member' })
+    const missing = await manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: 'nobody@example.test' })
+    expect(await missing.json()).toEqual({ error: 'management_conflict' })
+    const added = (await json(await manage(staff.cookie, '/audit'))).events.find((event: { action: string }) => event.action === 'group.member_added')
+    expect(added).toMatchObject({ targetId: learner.id, targetEmail: 'manual-enrollment@example.test' })
   })
 })
 

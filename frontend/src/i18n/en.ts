@@ -497,6 +497,7 @@ export const en = {
   managerDiscardChangesEffect: 'Your edits on this page have not been saved. If you leave now, they will be lost.',
   managerKeepEditing: 'Keep editing',
   managerMemberNotFound: 'No account with that email or ID.',
+  managerAlreadyMember: 'That account is already a member of this group.',
   managerDeleteGroup: 'Delete group',
   managerDeleteGroupEffect: 'Members lose the permissions and collection access this group gives them, and its AI assignment and manager delegations are removed. Collections limited to groups stay limited. This cannot be undone.',
   managerGroupDeleted: 'Deleted {name}.',

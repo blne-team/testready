@@ -127,8 +127,8 @@ export class ManagementRepository {
     const access = await this.accessFor('audit.read', "a.action != 'practice_tutor.report_read' OR actor.role = 'owner'")
     const { results } = await this.db.prepare(`
       SELECT a.id, a.actor_id AS actorId, u.email AS actorEmail, a.action, a.target_id AS targetId,
-        a.detail, a.created_at AS createdAt
-      FROM manager_audit a LEFT JOIN users u ON u.id = a.actor_id
+        t.email AS targetEmail, a.detail, a.created_at AS createdAt
+      FROM manager_audit a LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN users t ON t.id = a.target_id
       WHERE ${access.sql} ORDER BY a.id DESC LIMIT ?
     `).bind(...access.args, pageLimits.auditEvents).all()
     return results
@@ -207,7 +207,8 @@ export class ManagementRepository {
     return this.write(statement, joined ? 'group.member_added' : 'group.member_removed', userId, groupId)
   }
 
-  async enrollMember(groupId: string, emailOrId: string) {
+  /** Adds the one matching account; `member` when it already belongs to the group, `false` when none matches. */
+  async enrollMember(groupId: string, emailOrId: string): Promise<'added' | 'member' | false> {
     const scope = await this.accessFor({ operation: 'group.enroll', groupId }, manageableAccount)
     const eligible = `SELECT target.id FROM users target
       WHERE (target.id = ? OR target.email = ? COLLATE NOCASE)
@@ -225,7 +226,10 @@ export class ManagementRepository {
         WHERE group_id = ? AND changes() = 1 AND rowid = last_insert_rowid()`)
         .bind(this.actorId, groupId, Date.now(), groupId),
     ])
-    return updated.meta.changes === 1
+    if (updated.meta.changes === 1) return 'added'
+    const member = await this.db.prepare(`${selection}
+      SELECT 1 FROM group_members m JOIN selected ON selected.id = m.user_id WHERE m.group_id = ?`).bind(...args, groupId).first()
+    return member ? 'member' : false
   }
 
   async canControlAccount(id: string, operation: 'account.status' | 'account.revoke') {

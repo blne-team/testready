@@ -111,7 +111,9 @@ route('GET', '/groups/:id/members', 'group.roster', async c => {
 route('POST', '/groups/:id/members', 'group.enroll', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).enrollMember(id, trimmedText(body.account, peopleLimits.accountLookup)))
+  const enrolled = await store(c).enrollMember(id, trimmedText(body.account, peopleLimits.accountLookup))
+  if (enrolled === 'member') return c.json({ error: 'already_member' }, 409)
+  return result(c, enrolled === 'added')
 })
 
 route('PUT', '/groups/:id/permissions', 'owner', bodySize, async c => {

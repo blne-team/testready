@@ -7,7 +7,7 @@ export const hostedErrorCodes = [
   'invalid_request', 'invalid_origin', 'sign_in_required', 'not_allowed', 'not_found', 'rate_limited',
   'service_unavailable', 'internal_error',
   // Staff workspace
-  'management_conflict', 'cannot_delete_account',
+  'management_conflict', 'already_member', 'cannot_delete_account',
   // Practice
   'attempt_not_found', 'attempt_conflict', 'invalid_action',
   // Learning

@@ -5,6 +5,7 @@ import type { MessageKey } from '@/i18n/messages'
 
 /** Messages for error codes that tell the user something more specific than the status does. */
 const codeMessages: Partial<Record<HostedErrorCode, MessageKey>> = {
+  already_member: 'managerAlreadyMember',
   ai_unavailable: 'workspaceAiUnavailable',
   invalid_ai_output: 'workspaceAiInvalid',
   ai_endpoint_unavailable: 'workspaceAiEndpointUnavailable',
