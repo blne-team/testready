@@ -9,7 +9,9 @@ APP_ORIGIN = "<testready-https-origin>"
 OIDC_ISSUER = "<access-oidc-issuer>"
 OIDC_CLIENT_ID = "<access-oidc-client-id>"
 AI_MODEL = "<workers-ai-text-generation-model>"
-# Exact HTTPS base URLs managers can select. Enable only providers approved for this environment.
+# Provider endpoints managers may use: "*" for any public HTTPS base URL they enter, or a comma-separated list of
+# exact base URLs to restrict them. Unset disables external providers. Keys stay bound to the endpoint they were saved for.
+# AI_ALLOWED_ENDPOINTS = "*"
 # AI_ALLOWED_ENDPOINTS = "https://api.openai.com/v1,https://integrate.api.nvidia.com/v1"
 # Set AI_CONFIG_ENCRYPTION_KEY and optional AI_PROVIDER_KEYS through Wrangler secrets.
 # Media capabilities: provider and model per capability. `apiKeySecret` names the Wrangler secret holding that provider's key.

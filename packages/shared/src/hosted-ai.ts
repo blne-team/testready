@@ -22,14 +22,59 @@ export function isHostedAiProvider(value: unknown): value is HostedAiProvider {
   return typeof value === 'string' && Object.hasOwn(hostedAiProviders, value)
 }
 
-/** The provider's own API root when the deployment approves it, otherwise the first approved endpoint. */
-export function defaultAiEndpoint(provider: ExternalAiProvider, approved: readonly string[]) {
+/** Well-known OpenAI-compatible endpoints offered as suggestions alongside each provider's own API root. */
+export const knownAiEndpoints = { 'https://integrate.api.nvidia.com/v1': 'NVIDIA NIM' } as const satisfies Record<string, string>
+
+/**
+ * Which endpoints managers may use. `any` comes from `AI_ALLOWED_ENDPOINTS=*`; otherwise only the listed base URLs.
+ * With neither, external providers are unavailable.
+ */
+export interface AiEndpointPolicy {
+  any: boolean
+  endpoints: string[]
+}
+
+export const aiEndpointLimits = { chars: 500 } as const
+
+/**
+ * Normalizes an API base URL, or returns null when it is not a public HTTPS endpoint: no credentials, query or fragment,
+ * and a DNS hostname rather than an IP address or localhost. Trailing slashes are removed.
+ */
+export function normalizeAiEndpoint(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim() || value.length > aiEndpointLimits.chars) return null
+  let url: URL
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return null
+  }
+  const host = url.hostname.toLowerCase()
+  const ipLiteral = /^[\d.]+$/.test(host) || host.startsWith('[')
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.port ||
+      ipLiteral || !host.includes('.') || host === 'localhost' || host.endsWith('.localhost')) return null
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
+}
+
+export function allowsAiEndpoint(policy: AiEndpointPolicy, endpoint: string) {
+  return policy.any || policy.endpoints.includes(endpoint)
+}
+
+/** The provider's own API root when the policy allows it, otherwise the first listed endpoint. */
+export function defaultAiEndpoint(provider: ExternalAiProvider, policy: AiEndpointPolicy) {
   const base = hostedAiProviders[provider].baseURL
-  return base && approved.includes(base) ? base : approved[0] ?? null
+  return base && allowsAiEndpoint(policy, base) ? base : policy.endpoints[0] ?? null
+}
+
+/** Endpoint suggestions for a provider: its API root, known compatible endpoints, and any extra listed ones. */
+export function suggestedAiEndpoints(provider: ExternalAiProvider, policy: AiEndpointPolicy, saved: readonly string[] = []) {
+  const base = hostedAiProviders[provider].baseURL
+  const candidates = [...(base ? [base] : []), ...(provider === 'openai-compatible' ? Object.keys(knownAiEndpoints) : []), ...saved, ...policy.endpoints]
+  return [...new Set(candidates)].filter(endpoint => allowsAiEndpoint(policy, endpoint))
 }
 
 export function aiEndpointLabel(endpoint: string) {
-  return Object.values(hostedAiProviders).find(provider => provider.baseURL === endpoint)?.name ?? endpoint
+  return Object.values(hostedAiProviders).find(provider => provider.baseURL === endpoint)?.name
+    ?? knownAiEndpoints[endpoint as keyof typeof knownAiEndpoints] ?? endpoint
 }
 
 /** The provider whose API root this endpoint is, or the generic OpenAI-compatible adapter. */

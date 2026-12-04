@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLongLeftIcon } from '@heroicons/vue/24/outline'
 import {
-  aiProviderForEndpoint, type AiTraceRetention, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, type HostedAccount,
+  aiProviderForEndpoint, allowsAiEndpoint, type AiTraceRetention, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, type HostedAccount,
   type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings,
 } from '@testready/shared'
 import { aiApi } from './api'
@@ -46,7 +46,7 @@ const rotationButton = ref<HTMLButtonElement | null>(null)
 const models = ref<string[]>([])
 const drafts = new Map<string, HostedAiSettings>()
 const external = computed(() => !!form.value && form.value.provider !== 'workers-ai')
-const endpointApproved = computed(() => !!form.value?.endpoint && snapshot.value?.endpoints.includes(form.value.endpoint))
+const endpointApproved = computed(() => !!snapshot.value && !!form.value?.endpoint && allowsAiEndpoint(snapshot.value.endpointPolicy, form.value.endpoint))
 const keys = computed(() => snapshot.value?.credentials.filter(key => key.endpoint === form.value?.endpoint) ?? [])
 const rotationCredential = computed(() => canEdit.value && !!currentProfile.value && currentProfile.value.provider !== 'workers-ai'
   ? snapshot.value?.credentials.find(key => key.source === 'stored' && key.id === currentProfile.value?.credentialId)
@@ -73,7 +73,7 @@ function profileForm(profile: HostedAiProfile, revision: number): HostedAiProfil
 
 function preferredEndpoint() {
   const settings = snapshot.value
-  return settings?.credentials[0]?.endpoint ?? settings?.endpoints[0] ?? null
+  return settings?.credentials[0]?.endpoint ?? settings?.endpointPolicy.endpoints[0] ?? null
 }
 
 function connectionDefaults(provider: HostedAiSettings['provider'], endpoint: string | null): HostedAiSettings {
@@ -145,7 +145,7 @@ function selectConnection(provider: HostedAiSettings['provider'], endpoint: stri
 }
 
 function selectProvider(provider: HostedAiSettings['provider']) {
-  selectConnection(provider, provider === 'workers-ai' ? null : defaultAiEndpoint(provider, snapshot.value?.endpoints ?? []))
+  selectConnection(provider, provider === 'workers-ai' ? null : defaultAiEndpoint(provider, snapshot.value?.endpointPolicy ?? { any: false, endpoints: [] }))
 }
 
 function selectKey(id: string) {

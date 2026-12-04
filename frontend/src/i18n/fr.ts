@@ -14,6 +14,8 @@ export const fr: Partial<Messages> = {
   workspaceAiRetentionDays: 'Conserver pendant (jours)',
   workspaceAiRetentionSave: 'Enregistrer la durée',
   workspaceAiRetentionSaved: 'Durée de conservation enregistrée.',
+  workspaceAiEndpointHint: 'L’URL de base de l’API du fournisseur, par exemple https://api.openai.com/v1 ou https://integrate.api.nvidia.com/v1.',
+  workspaceAiEndpointInvalid: 'Saisissez une URL de base HTTPS publique, sans requête, port ni adresse IP.',
   tutorReadAloudUnavailable: 'La lecture à voix haute est indisponible pour le moment.',
   permissionContentTutorPreview: 'Tester les brouillons de guides du tuteur',
   practiceRequiresAiGrading: 'Les réponses courtes sont évaluées par l’IA du site.',

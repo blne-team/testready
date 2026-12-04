@@ -342,6 +342,8 @@ export const zhTW: Partial<Messages> = {
   workspaceAiRetentionDays: '保留天數',
   workspaceAiRetentionSave: '儲存保留期',
   workspaceAiRetentionSaved: '保留期已儲存。',
+  workspaceAiEndpointHint: '服務商 API 的基礎 URL，例如 https://api.openai.com/v1 或 https://integrate.api.nvidia.com/v1。',
+  workspaceAiEndpointInvalid: '請輸入公開的 HTTPS 基礎 URL，不含查詢參數、連接埠或 IP 位址。',
   workspaceAiUsage: '用途',
   workspaceAiUsedByGroups: '已指派給群組',
   workspaceAiUnassigned: '沒有可見的群組指派',

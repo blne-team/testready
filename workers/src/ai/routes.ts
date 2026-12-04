@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
-import { aiTraceRetentionLimits, isHostedAiProvider, type ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
+import { aiTraceRetentionLimits, isHostedAiProvider, normalizeAiEndpoint, type ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
 import { hostedAiMaxTokens, hostedAiReasoningEfforts, workersAiReasoningEfforts, type HostedAiSettings } from '../../../packages/shared/src/saas'
 import { AiProviderError, hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialIdPattern, aiCredentialNamePattern, aiKeyPattern } from './credentials'
@@ -27,8 +27,7 @@ function readCredential(body: Record<string, unknown>) {
 }
 
 function readEndpoint(value: unknown) {
-  if (typeof value !== 'string' || !value || value.length > 500) return badRequest()
-  return value
+  return normalizeAiEndpoint(value) ?? badRequest()
 }
 
 function boundedInteger(value: unknown, min: number, max: number) {

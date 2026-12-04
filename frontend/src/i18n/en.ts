@@ -406,6 +406,8 @@ export const en = {
   workspaceAiRetentionDays: 'Keep for (days)',
   workspaceAiRetentionSave: 'Save retention',
   workspaceAiRetentionSaved: 'Retention saved.',
+  workspaceAiEndpointHint: 'The provider’s API base URL, such as https://api.openai.com/v1 or https://integrate.api.nvidia.com/v1.',
+  workspaceAiEndpointInvalid: 'Enter a public HTTPS base URL without a query, port, or IP address.',
   workspaceAiUsage: 'Usage',
   workspaceAiUsedByGroups: 'Assigned to groups',
   workspaceAiUnassigned: 'No visible group assignments',

@@ -1,4 +1,4 @@
-import type { AiCapability, AiTraceRetention, HostedAiProvider } from './hosted-ai'
+import type { AiCapability, AiEndpointPolicy, AiTraceRetention, HostedAiProvider } from './hosted-ai'
 import { QuestionType, type Question, type ReasoningEffort } from './types'
 import type { Locale } from './locales'
 
@@ -168,7 +168,7 @@ export interface HostedAiSettingsView {
   available: boolean
   workersAiAvailable: boolean
   workersAiModel: string | null
-  endpoints: string[]
+  endpointPolicy: AiEndpointPolicy
   credentials: HostedAiCredential[]
   profiles: HostedAiProfile[]
   groups: HostedAiGroupRoute[]

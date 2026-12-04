@@ -75,10 +75,14 @@ describe('provider checks', () => {
   it('reject unapproved endpoints and credential mix-ups without contacting a provider', async () => {
     const staff = await owner()
     const configuration = await aiConfiguration(staff.cookie)
+    expect(configuration.endpointPolicy).toEqual({ any: false, endpoints: [providerEndpoint, otherProviderEndpoint] })
     const profile = providerProfile(configuration)
     const evaluation = configuration.credentials.find((credential: { name: string }) => credential.name === 'Evaluation').id
     for (const body of [
       { ...profile, endpoint: 'https://unapproved.example/v1' },
+      { ...profile, endpoint: providerEndpoint.replace('https:', 'http:') },
+      { ...profile, endpoint: 'https://127.0.0.1/v1' },
+      { ...profile, endpoint: `${providerEndpoint}?key=1` },
       { ...profile, newCredential: undefined, credentialId: evaluation, endpoint: otherProviderEndpoint },
       { ...profile, newCredential: undefined },
       { ...profile, credentialId: evaluation },

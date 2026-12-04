@@ -1,3 +1,4 @@
+import { allowsAiEndpoint, normalizeAiEndpoint, type AiEndpointPolicy } from '../../../packages/shared/src/hosted-ai'
 import type { HostedAiCredential, NewHostedAiCredential } from '../../../packages/shared/src/saas'
 
 export const aiKeyPattern = /^[!-~]{1,2048}$/
@@ -56,13 +57,14 @@ export class HostedAiCredentials {
   private readonly stored = new Map<string, StoredKey[]>()
   private readonly deployed = new Map<string, { endpoint: string; name: string | null; apiKey: string }>()
 
-  constructor(raw: string | undefined, private readonly secret: string | null, private readonly endpoints: string[], profiles: CredentialProfile[]) {
-    const keys = endpoints.length ? parseDeploymentCredentials(raw) : {}
-    for (const endpoint of endpoints) {
-      const value = profiles.find(profile => profile.id === endpoint)?.encryptedKey
-      if (value) this.stored.set(endpoint, readStoredKeys(endpoint, value))
-
-      const supplied = Object.hasOwn(keys, endpoint) ? keys[endpoint] : undefined
+  constructor(raw: string | undefined, private readonly secret: string | null, private readonly policy: AiEndpointPolicy, profiles: CredentialProfile[]) {
+    const allowed = (endpoint: string) => normalizeAiEndpoint(endpoint) === endpoint && allowsAiEndpoint(policy, endpoint)
+    const keys = policy.any || policy.endpoints.length ? parseDeploymentCredentials(raw) : {}
+    // Stored keys are rows keyed by their endpoint; profile rows share the list and are skipped by the URL check.
+    for (const { id: endpoint, encryptedKey } of profiles) {
+      if (encryptedKey && allowed(endpoint)) this.stored.set(endpoint, readStoredKeys(endpoint, encryptedKey))
+    }
+    for (const [endpoint, supplied] of Object.entries(keys).filter(([endpoint]) => allowed(endpoint))) {
       if (typeof supplied === 'string' && aiKeyPattern.test(supplied)) {
         this.deployed.set(deploymentId(endpoint, ''), { endpoint, name: null, apiKey: supplied })
       } else if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
@@ -94,7 +96,7 @@ export class HostedAiCredentials {
   }
 
   async resolve(endpoint: string, id: string | null, newCredential?: NewHostedAiCredential) {
-    if (!this.secret || !this.endpoints.includes(endpoint)) return { error: 'ai_endpoint_unavailable' } as const
+    if (!this.secret || normalizeAiEndpoint(endpoint) !== endpoint || !allowsAiEndpoint(this.policy, endpoint)) return { error: 'ai_endpoint_unavailable' } as const
     const stored = this.stored.get(endpoint) ?? []
     if (newCredential) {
       if (stored.some(key => key.name === newCredential.name)) return { error: 'ai_credential_name_taken' } as const

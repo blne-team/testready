@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
-import { hostedAiProviders } from '../../packages/shared/src/hosted-ai.ts'
 import { mockOidc } from '../tests/fixtures/oidc.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -22,8 +21,8 @@ const localEnv = parseEnv(await readFile(new URL('../../.env', import.meta.url),
   throw error
 }))
 const env = name => process.env[name] ?? localEnv[name]
-// By default the preview approves every built-in provider's API root; keys come from AI_PROVIDER_KEYS or the AI Config page.
-const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? Object.values(hostedAiProviders).flatMap(provider => provider.baseURL ?? []).join(',')
+// By default the preview lets managers enter any public HTTPS endpoint; keys come from AI_PROVIDER_KEYS or the AI Config page.
+const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? '*'
 const cfAccountId = env('CLOUDFLARE_ACCOUNT_ID')
 const cfApiToken = env('CLOUDFLARE_API_TOKEN')
 const workersAi = /^[0-9a-f]{32}$/i.test(cfAccountId ?? '') && !!cfApiToken

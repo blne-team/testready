@@ -1,6 +1,6 @@
 import type { HostedAiGroupRoute, HostedAiGroupRouteInput, HostedAiProfile, HostedAiProfileInput, HostedAiSettings, HostedAiSettingsView, NewHostedAiCredential } from '../../../packages/shared/src/saas'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
-import type { ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
+import { normalizeAiEndpoint, type AiEndpointPolicy, type ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
 import { hostedModel, listModels, textCompletion, type HostedModel, type TextCompletion } from './model'
 import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'
@@ -14,13 +14,11 @@ function defaultSettings(env: Bindings): HostedAiSettings {
   }
 }
 
-function approvedEndpoints(env: Bindings) {
-  const endpoints = (env.AI_ALLOWED_ENDPOINTS ?? '').split(',').map(value => value.trim().replace(/\/+$/, ''))
-  return [...new Set(endpoints.filter(value => {
-    if (!/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[a-z0-9._~-]+)*$/i.test(value)) return false
-    const url = new URL(value)
-    return `${url.origin}${url.pathname.replace(/\/$/, '')}` === value
-  }))]
+/** `AI_ALLOWED_ENDPOINTS`: `*` lets managers enter any public HTTPS endpoint; otherwise a comma-separated list of base URLs. */
+function endpointPolicy(env: Bindings): AiEndpointPolicy {
+  const entries = (env.AI_ALLOWED_ENDPOINTS ?? '').split(',').map(value => value.trim()).filter(Boolean)
+  const endpoints = entries.flatMap(value => normalizeAiEndpoint(value) ?? [])
+  return { any: entries.includes('*'), endpoints: [...new Set(endpoints)] }
 }
 
 function encryptionSecret(env: Bindings) {
@@ -35,7 +33,7 @@ type SavedProfile = Omit<HostedAiProfile, 'assigned'>
 export type AiConfigurationError = 'ai_endpoint_unavailable' | 'ai_api_key_required' | 'ai_credential_name_taken' | 'ai_unavailable'
 
 export class HostedAiConfiguration {
-  private readonly endpoints: string[]
+  private readonly endpointPolicy: AiEndpointPolicy
   private readonly credentials: HostedAiCredentials
   private readonly workersAiAvailable: boolean
 
@@ -49,8 +47,8 @@ export class HostedAiConfiguration {
     private readonly selectedProfileId = deploymentDefault,
   ) {
     const secret = encryptionSecret(env)
-    this.endpoints = secret && env.LEARNING_AI_LIMIT ? approvedEndpoints(env) : []
-    this.credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, secret, this.endpoints, keys)
+    this.endpointPolicy = secret && env.LEARNING_AI_LIMIT ? endpointPolicy(env) : { any: false, endpoints: [] }
+    this.credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, secret, this.endpointPolicy, keys)
     this.workersAiAvailable = !!(env.AI && env.LEARNING_AI_LIMIT)
   }
 
@@ -128,7 +126,7 @@ export class HostedAiConfiguration {
       settings: this.withCredential(this.current), revision: this.revision, available: !!connection.model,
       defaultProfileId: this.defaultProfileId,
       workersAiAvailable: this.workersAiAvailable, workersAiModel: this.env.AI_MODEL || null,
-      endpoints: this.endpoints, credentials: this.credentials.options,
+      endpointPolicy: this.endpointPolicy, credentials: this.credentials.options,
       profiles: this.profiles.map(profile => ({ ...this.withCredential(profile), assigned: assigned.has(profile.id) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       groups: groups.map(group => ({ ...group, canAssign: group.canAssign === 1 })),
