@@ -33,3 +33,15 @@ The language of the site's own labels and of tutor replies for one visitor, chos
 
 **Practice attempt**
 An account-owned run of one published practice-set edition, with saved position, submissions, and outcomes.
+
+**Tutor run**
+Inference for one Search, Practice or Learning question. The run can make several model requests to use tools and produces at most one recorded reply.
+
+**Steer**
+An extra learner message sent while the tutor is running. It appears in the exchange and reaches the Agent before its next model request.
+
+**Tutor skill**
+A teaching routine stored as `SKILL.md`, with a name and description in YAML front matter and instructions in the Markdown body. The tutor uses the description to decide when to load the instructions.
+
+**Staged drawing**
+A tutor's live board changes awaiting the learner's choice. **Keep** applies the changes to the board. **Undo all** discards them. A plain-text note can be pinned separately.
