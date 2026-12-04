@@ -1,12 +1,11 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
-import { aiTraceRetentionLimits, isHostedAiProvider, normalizeAiEndpoint, type ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
+import { isHostedAiProvider, normalizeAiEndpoint, type ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
 import { hostedAiMaxTokens, hostedAiReasoningEfforts, workersAiReasoningEfforts, type HostedAiSettings } from '../../../packages/shared/src/saas'
 import { AiProviderError, hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialIdPattern, aiCredentialNamePattern, aiKeyPattern } from './credentials'
 import { HostedAiConfiguration, type AiConfigurationError } from './settings'
-import { readTraceRetention, updateTraceRetention } from './trace-retention'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, fields, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
@@ -177,15 +176,6 @@ route('PUT', '/ai/groups/:groupId', 'ai.configure', requestLimit, async c => {
     if (id !== null) return c.json({ error: 'ai_priority_taken' }, 400)
   }
   return c.json(await view(c, latest))
-})
-
-route('PUT', '/ai/trace-retention', 'ai.configure', requestLimit, async c => {
-  const body = fields(await payload(c))
-  const days = integer(body.days, aiTraceRetentionLimits.minDays)
-  if (days > aiTraceRetentionLimits.maxDays) return badRequest()
-  const saved = await updateTraceRetention(c.env.DB, { days, revision: integer(body.revision, 0) }, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
-  if (!saved) return (await reauthorize(c, 'ai.configure')).response ?? c.json({ error: 'management_conflict' }, 409)
-  return c.json(await readTraceRetention(c.env.DB))
 })
 
 route('POST', '/ai/models', 'ai.configure', requestLimit, async c => {

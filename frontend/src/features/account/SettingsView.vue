@@ -102,8 +102,10 @@ const accentOptions: {
       </button>
       <h1 class="text-display-sm">{{ i18n.t('settingsTitle') }}</h1>
     </div>
+    <!-- Settings are grouped by what they affect: the account's data, then how the site looks on this device. -->
+    <h2 v-if="session.account" class="settings-group-heading">{{ i18n.t('settingsPrivacyHeading') }}</h2>
     <section v-if="session.account" class="card-filled mb-4 grid justify-items-start gap-3 p-5">
-      <h2 class="font-medium">{{ i18n.t('learningExportHeading') }}</h2>
+      <h3 class="font-medium">{{ i18n.t('learningExportHeading') }}</h3>
       <button class="btn-outlined" type="button" :disabled="exportingLearning" @click="downloadLearning">
         {{ i18n.t(exportingLearning ? 'savedLoading' : 'learningExport') }}
       </button>
@@ -120,6 +122,7 @@ const accentOptions: {
       <p v-if="preferenceFailed" class="text-sm" role="alert">{{ i18n.t('workspaceSessionError') }}</p>
     </section>
 
+    <h2 class="settings-group-heading">{{ i18n.t('settingsAppearanceHeading') }}</h2>
     <!-- Language -->
     <div class="card-filled p-5 mb-4">
       <label class="text-label-md flex items-center justify-center gap-1.5 mb-4" style="color: rgb(var(--md-on-surface-variant))">
@@ -223,3 +226,7 @@ const accentOptions: {
 
   </div>
 </template>
+
+<style scoped>
+.settings-group-heading { margin: 1.5rem 0 .75rem; font-size: 1.05rem; font-weight: 700; }
+</style>

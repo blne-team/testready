@@ -320,7 +320,7 @@ describe('practice tutor', () => {
     const { turnId } = await json(await explainPractice(learner.cookie, path, shortAnswer, { turnId: first.turnId, message: toolRequest }, tutorImage))
     for (const round of modelProvider.calls.slice(-2)) expect(contentParts(round.body!)).toContainEqual({ type: 'image_url', image_url: { url: tutorImage } })
     const report = (cookie: string, share: boolean, id = turnId) => call(`${path}/explain/report`, { cookie, method: 'POST', body: { questionId: shortAnswer, locale: 'en', turnId: id, share } })
-    const reports = '/ai/practice-tutor-reports'
+    const reports = '/data/tutor-reports'
     expect((await manage(staff.cookie, `${reports}/${turnId}`)).status).toBe(404)
     expect((await report(staff.cookie, true)).status).toBe(404)
     expect((await report(learner.cookie, false)).status).toBe(400)
@@ -487,9 +487,9 @@ describe('study materials', () => {
     expect(grounded.citations?.[0].locator).toBe('Page 12')
 
     await expectStatus(call(`${path}/explain/report`, { cookie: learner.cookie, method: 'POST', body: { questionId: shortAnswer, locale: 'en', turnId: grounded.turnId, share: true } }), 204)
-    expect((await manage(staff.cookie, `/ai/practice-tutor-reports/${grounded.turnId}`)).status).toBe(200)
+    expect((await manage(staff.cookie, `/data/tutor-reports/${grounded.turnId}`)).status).toBe(200)
     await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }, linked), 204)
-    expect((await manage(staff.cookie, `/ai/practice-tutor-reports/${grounded.turnId}`)).status).toBe(404)
+    expect((await manage(staff.cookie, `/data/tutor-reports/${grounded.turnId}`)).status).toBe(404)
     expect(await json(await call(`${path}/explain?questionId=${shortAnswer}&locale=en`, { cookie: learner.cookie }))).toEqual({ turns: [] })
   })
 })

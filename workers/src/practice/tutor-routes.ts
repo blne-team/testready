@@ -98,14 +98,14 @@ route('POST', `${path}/report`, operation, tutorPayloadLimit, async c => {
   return (await reauthorize(c, operation)).response ?? c.json({ error: 'not_found' }, 404)
 })
 
-route('GET', '/manager/ai/practice-tutor-reports', 'owner', async c => {
+route('GET', '/manager/data/tutor-reports', 'owner', async c => {
   const after = c.req.query('after')
   const cursor = after && /^(\d+):([0-9a-f-]+)$/.exec(after)
   if (after && (!cursor || !uuid.test(cursor[2]) || !Number.isSafeInteger(Number(cursor[1])))) return badRequest()
   return c.json(await practiceTutorReports(c, cursor ? { time: Number(cursor[1]), id: cursor[2] } : null))
 })
 
-route('GET', '/manager/ai/practice-tutor-reports/:id', 'owner', async c => {
+route('GET', '/manager/data/tutor-reports/:id', 'owner', async c => {
   const report = await reviewPracticeTutorReport(c, textField(c.req.param('id'), uuid))
   if (report) return c.json(report)
   return (await reauthorize(c, 'owner')).response ?? c.json({ error: 'not_found' }, 404)

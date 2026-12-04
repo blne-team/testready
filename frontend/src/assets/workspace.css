@@ -12,7 +12,11 @@
 
 .workspace-content, .workspace-rail { min-width: 0; }
 .workspace-rail { border-bottom: 1px solid var(--workspace-line); padding-bottom: .85rem; }
-.workspace-nav ul { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; padding: 0; margin: 0; }
+/* Phones show one wrapping row of links; group headings appear in the desktop rail. */
+.workspace-nav { display: flex; flex-wrap: wrap; gap: .3rem; }
+.workspace-nav-group, .workspace-nav ul { display: contents; }
+.workspace-nav ul { list-style: none; padding: 0; margin: 0; }
+.workspace-nav-heading { display: none; }
 .workspace-nav-link {
   display: flex; align-items: center; gap: .6rem; min-height: 2.55rem; padding: .4rem .625rem;
   border-radius: .5rem; font-size: .875rem; font-weight: 520; text-decoration: none; color: var(--workspace-muted);
@@ -44,7 +48,7 @@
 .workspace-meta { color: var(--workspace-muted); font-size: .75rem; }
 
 @media (max-width: 374px) {
-  .workspace-nav--full ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workspace-nav--full { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .workspace-nav--full .workspace-nav-link {
     height: 100%;
     gap: .35rem;
@@ -58,6 +62,12 @@
 @media (min-width: 860px) {
   .staff-workspace--manager { grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; }
   .workspace-rail { position: sticky; top: 5.25rem; align-self: start; border-bottom: 0; border-inline-end: 1px solid var(--workspace-line); padding: 0 1rem 1.5rem 0; }
-  .workspace-nav ul { display: grid; }
+  .workspace-nav { display: grid; gap: 1.1rem; }
+  .workspace-nav-group, .workspace-nav ul { display: grid; }
+  .workspace-nav-group { gap: .3rem; }
+  .workspace-nav-heading {
+    display: block; padding-inline: .625rem; color: var(--workspace-muted);
+    font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  }
   .workspace-panel { padding: 1.15rem; }
 }

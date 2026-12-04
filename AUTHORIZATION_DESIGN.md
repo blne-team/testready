@@ -118,6 +118,9 @@ Paths are relative to `/api/v1` except for site assets. Operations sharing a rou
 | `GET /manager/collections/:id/materials`, `/manager/materials/*` | Staff reads and edits use the existing content grants. Publishing or withdrawing requires content publish. Link a material to published bank identities to make it eligible for Practice retrieval. Links leave the source collection's audience in force. |
 | `/manager/collections/:id/learning*`, `/manager/learning-spaces/*`, `/manager/lessons/*`, `/manager/collections/:id/tutor-guide*` | Use content read, edit and publish at the collection or site scope. Draft guide preview uses a dedicated staff grant with content read and edit prerequisites. Linked materials keep their own collection audience. |
 | `PUT /manager/lessons/:id/media`, `GET /manager/lessons/:id/media/:media` | Upload requires scoped content editing and the expected draft revision. Playback through the manager route requires scoped content reading and the asset currently attached to that draft. Upload or removal in a draft takes effect for learners on publication. |
+| `GET`, `PUT /manager/data/retention` | Owner-only. Retention is site data policy: it sets how long tutor run records and saved conversations are kept. Writes check the revision and live owner session and record an audit entry in the same batch. |
+| `GET /manager/data/tutor-reports`, `GET /manager/data/tutor-reports/:id` | Owner-only. Lists and opens Practice Tutor exchanges that learners explicitly shared; each detailed read creates an owner-only audit entry. |
+| `PUT /account/preferences` | The signed-in account's own preferences, such as saving AI conversations. Turning saving off deletes that account's saved conversation content in the same batch. |
 | `GET /manager/audit` | Dedicated site-wide audit access or owner. Record actor, operation, target, and minimal change data. Exclude tokens, prompts, and answers. |
 
 ## Enforcement in the Worker

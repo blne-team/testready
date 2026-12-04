@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import type { PracticeTutorReport, PracticeTutorReportSummary } from '@testready/shared'
-import { aiApi } from './api'
+import { dataApi } from './api'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -18,7 +18,7 @@ const { busy, message, run } = useManagerTask(() => emit('denied'))
 
 function load(after?: string) {
   return run(async signal => {
-    const page = await aiApi(signal).practiceTutorReports(after)
+    const page = await dataApi(signal).tutorReports(after)
     reports.value = after ? [...(reports.value ?? []), ...page.reports] : page.reports
     cursor.value = page.nextCursor
   })
@@ -26,7 +26,7 @@ function load(after?: string) {
 
 function openReport(id: string) {
   return run(async signal => {
-    selected.value = await aiApi(signal).practiceTutorReport(id)
+    selected.value = await dataApi(signal).tutorReport(id)
     await nextTick()
     detailHeading.value?.focus()
   }, undefined, 'workspaceTutorReportLoadError')

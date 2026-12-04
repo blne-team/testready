@@ -1,11 +1,25 @@
 import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount } from '@testready/shared'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
+/**
+ * The staff workspace is organized by what each area governs: content learners study, the people and groups who use
+ * the site, the AI that tutors them, and the site's data policy and records. Each section is shown only to staff
+ * whose grants allow it; account preferences such as language or saving conversations live in the user's Settings.
+ */
+export const managerGroups = [
+  { id: 'content', label: 'managerGroupContent' },
+  { id: 'people', label: 'managerGroupPeople' },
+  { id: 'ai', label: 'managerGroupAi' },
+  { id: 'data', label: 'managerGroupData' },
+] as const
+
+const isOwner = (actor: HostedAccount) => actor.role === 'owner'
+
 const workspaceSections = [
-  { id: 'collections', label: 'managerCollections', visible: (actor: HostedAccount) => canManageContent(actor, 'content.read'), to: { name: 'manager', query: { section: 'collections' } } },
-  { id: 'users', label: 'managerUsers', visible: (actor: HostedAccount) => hasPermission(actor, 'accounts.read'), to: { name: 'manager', query: { section: 'users' } } },
-  { id: 'groups', label: 'managerGroups', visible: (actor: HostedAccount) => canBrowseGroups(actor), to: { name: 'manager', query: { section: 'groups' } } },
-  { id: 'audit', label: 'managerAudit', visible: (actor: HostedAccount) => hasPermission(actor, 'audit.view'), to: { name: 'manager', query: { section: 'audit' } } },
+  { id: 'collections', group: 'content', label: 'managerCollections', visible: (actor: HostedAccount) => canManageContent(actor, 'content.read'), to: { name: 'manager', query: { section: 'collections' } } },
+  { id: 'users', group: 'people', label: 'managerUsers', visible: (actor: HostedAccount) => hasPermission(actor, 'accounts.read'), to: { name: 'manager', query: { section: 'users' } } },
+  { id: 'groups', group: 'people', label: 'managerGroups', visible: (actor: HostedAccount) => canBrowseGroups(actor), to: { name: 'manager', query: { section: 'groups' } } },
+  { id: 'audit', group: 'data', label: 'managerAudit', visible: (actor: HostedAccount) => hasPermission(actor, 'audit.view'), to: { name: 'manager', query: { section: 'audit' } } },
 ] as const
 
 export const aiSettingsRoute = { name: 'manager-ai' } as const
@@ -13,10 +27,18 @@ export const aiAssignmentsRoute = { name: 'manager-ai-groups' } as const
 
 export const managerSections = [
   ...workspaceSections,
-  { id: 'ai', label: 'mineAIConfig', visible: canReadHostedAiConfig, to: aiSettingsRoute },
-  { id: 'ai-groups', label: 'workspaceAiGroupRoutes', visible: (actor: HostedAccount) => canReadHostedAiConfig(actor) && canBrowseGroups(actor), to: aiAssignmentsRoute },
-  { id: 'ai-reports', label: 'workspaceTutorReports', visible: (actor: HostedAccount) => actor.role === 'owner', to: { name: 'manager-ai-reports' } },
+  { id: 'ai', group: 'ai', label: 'managerAiModels', visible: canReadHostedAiConfig, to: aiSettingsRoute },
+  { id: 'ai-groups', group: 'ai', label: 'workspaceAiGroupRoutes', visible: (actor: HostedAccount) => canReadHostedAiConfig(actor) && canBrowseGroups(actor), to: aiAssignmentsRoute },
+  { id: 'retention', group: 'data', label: 'dataRetentionTitle', visible: isOwner, to: { name: 'manager-retention' } },
+  { id: 'tutor-reports', group: 'data', label: 'workspaceTutorReports', visible: isOwner, to: { name: 'manager-tutor-reports' } },
 ] as const
+
+/** Visible sections, grouped in navigation order. */
+export function visibleManagerGroups(actor: HostedAccount) {
+  return managerGroups
+    .map(group => ({ ...group, sections: managerSections.filter(section => section.group === group.id && section.visible(actor)) }))
+    .filter(group => group.sections.length)
+}
 
 export const learningPages = [
   { label: 'navGenerate', permission: 'generate.run', to: { name: 'generate' } },

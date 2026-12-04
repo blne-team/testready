@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ClipboardDocumentListIcon, CpuChipIcon, FlagIcon, RectangleStackIcon, ArrowsRightLeftIcon, UserGroupIcon, UsersIcon } from '@heroicons/vue/24/outline'
+import { ArrowsRightLeftIcon, ClipboardDocumentListIcon, ClockIcon, CpuChipIcon, FlagIcon, RectangleStackIcon, UserGroupIcon, UsersIcon } from '@heroicons/vue/24/outline'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { hasPermission } from '@testready/shared'
 import { auth } from './http'
 import { useManagerTask } from './useManagerTask'
-import { learningPages, managerSectionForRoute, managerSections } from './navigation'
+import { learningPages, managerSectionForRoute, managerSections, visibleManagerGroups } from './navigation'
 import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -15,11 +15,12 @@ const router = useRouter()
 const i18n = useI18nStore()
 const session = useHostedSession()
 const account = computed(() => session.account)
-const managerIcons = { collections: RectangleStackIcon, users: UsersIcon, groups: UserGroupIcon, audit: ClipboardDocumentListIcon, ai: CpuChipIcon, 'ai-groups': ArrowsRightLeftIcon, 'ai-reports': FlagIcon }
-const visibleSections = computed(() => {
-  const actor = account.value
-  return actor ? managerSections.filter(section => section.visible(actor)) : []
-})
+const managerIcons = {
+  collections: RectangleStackIcon, users: UsersIcon, groups: UserGroupIcon, audit: ClipboardDocumentListIcon, ai: CpuChipIcon,
+  'ai-groups': ArrowsRightLeftIcon, retention: ClockIcon, 'tutor-reports': FlagIcon,
+}
+const visibleGroups = computed(() => account.value ? visibleManagerGroups(account.value) : [])
+const visibleSections = computed(() => visibleGroups.value.flatMap(group => group.sections))
 const inManager = computed(() => managerSections.some(section => section.to.name === route.name))
 const currentSection = computed(() => account.value ? managerSectionForRoute(route, account.value) : undefined)
 const viewKey = computed(() => {
@@ -72,15 +73,18 @@ onMounted(() => {
     <template v-if="account && (canOpen || (inManager && visibleSections.length))">
       <aside v-if="inManager && visibleSections.length" class="workspace-rail">
         <nav class="workspace-nav" :class="{ 'workspace-nav--full': visibleSections.length > 4 }" :aria-label="i18n.t('managerTitle')">
-          <ul>
-            <li v-for="section in visibleSections" :key="section.id">
-              <RouterLink v-slot="{ href, navigate }" :to="section.to" custom>
-                <a class="workspace-nav-link" :aria-current="currentSection === section.id ? 'page' : undefined" :href="href" @click="navigate">
-                  <component :is="managerIcons[section.id]" aria-hidden="true" />{{ i18n.t(section.label) }}
-                </a>
-              </RouterLink>
-            </li>
-          </ul>
+          <div v-for="group in visibleGroups" :key="group.id" class="workspace-nav-group">
+            <h2 :id="'workspace-nav-' + group.id" class="workspace-nav-heading">{{ i18n.t(group.label) }}</h2>
+            <ul :aria-labelledby="'workspace-nav-' + group.id">
+              <li v-for="section in group.sections" :key="section.id">
+                <RouterLink v-slot="{ href, navigate }" :to="section.to" custom>
+                  <a class="workspace-nav-link" :aria-current="currentSection === section.id ? 'page' : undefined" :href="href" @click="navigate">
+                    <component :is="managerIcons[section.id]" aria-hidden="true" />{{ i18n.t(section.label) }}
+                  </a>
+                </RouterLink>
+              </li>
+            </ul>
+          </div>
         </nav>
       </aside>
       <div class="workspace-content">

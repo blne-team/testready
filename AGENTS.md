@@ -61,6 +61,19 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
 - Media capabilities live in `workers/src/ai/capabilities.ts`: `synthesizeSpeech`, `transcribeAudio` and `createImages` call the AI SDK's `generateSpeech`, `transcribe` and `generateImage` with the provider configured in `AI_CAPABILITIES`. Fish Audio is implemented as AI SDK speech and transcription models in `ai/fish-audio.ts`. The tutor's `generate_image` tool is offered only when an image provider is configured and the learner holds `images.generate`.
 - Voice is optional for learners. Read aloud (`speech.use`) and the microphone appear only when the site configures speech or transcription; typing always works.
 
+## Where features and settings belong
+
+- **Learner pages** (top navigation): Exams, Learning, My practice, Records, and Generate or Search when granted. AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
+- **Settings** (account menu): preferences of the signed-in account only, grouped as *Privacy & data* (save AI conversations, export my learning data) and *Appearance* (language, theme, accent).
+- **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
+  - *Content*: collections and their learning spaces, lessons, materials and practice sets.
+  - *People*: accounts and learner groups.
+  - *AI*: model profiles, site default, keys and group routing.
+  - *Data & privacy*: conversation retention, tutor reports and the audit log.
+- **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints, media capability providers (`AI_CAPABILITIES`) and keys.
+
+Add a new entry where its scope and owner fit; don't attach site-wide policy to a feature page, or account preferences to the manager workspace.
+
 ## Commands
 
 | Task | Command |

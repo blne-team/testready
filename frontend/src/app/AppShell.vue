@@ -42,7 +42,7 @@ const navItems = computed(() => {
   }
   const manager = managerSections.find(section => section.visible(account))
   if (manager) {
-    items.push({ path: '/manager', label: manager.id === 'ai' ? 'mineAIConfig' : 'managerTitle', icon: RectangleStackIcon, to: manager.to })
+    items.push({ path: '/manager', label: 'managerTitle', icon: RectangleStackIcon, to: manager.to })
   }
   return items
 })

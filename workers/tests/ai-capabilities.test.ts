@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { removeExpiredPracticeTutorRecords } from '../src/practice/tutor-history'
 import { removeExpiredTutorRuns } from '../src/tutor/run'
-import { aiConfiguration, useModelProvider } from './helpers/ai'
+import { useModelProvider } from './helpers/ai'
 import { account, api, call, json, manage } from './helpers/api'
 import { fishAudioDouble, spokenAudio } from './helpers/fish-audio'
 import { command, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
@@ -108,19 +108,22 @@ describe('tutor images', () => {
 })
 
 describe('trace retention', () => {
-  const setRetention = (cookie: string, body: object) => manage(cookie, '/ai/trace-retention', 'PUT', body)
+  const setRetention = (cookie: string, body: object) => manage(cookie, '/data/retention', 'PUT', body)
+  const retention = async (cookie: string) => json(await manage(cookie, '/data/retention'))
 
-  it('lets AI configuration editors set the retention, guarded by revision and audited', async () => {
+  it('lets owners set the retention, guarded by revision and audited', async () => {
     const staff = await owner()
-    expect((await aiConfiguration(staff.cookie)).traceRetention).toEqual({ days: 30, revision: 0 })
-    const reader = await signedIn('reader', { role: 'manager', management: ['ai.config.read'] })
-    expect((await setRetention(reader.cookie, { days: 7, revision: 0 })).status).toBe(403)
+    expect(await retention(staff.cookie)).toEqual({ days: 30, revision: 0 })
+    // Retention is site data policy, not AI configuration: AI editors and auditors cannot read or change it.
+    const manager = await signedIn('manager', { role: 'manager', management: ['ai.config.read', 'ai.config.write', 'audit.view'] })
+    expect((await manage(manager.cookie, '/data/retention')).status).toBe(403)
+    expect((await setRetention(manager.cookie, { days: 7, revision: 0 })).status).toBe(403)
     expect((await setRetention(staff.cookie, { days: 0, revision: 0 })).status).toBe(400)
     expect((await setRetention(staff.cookie, { days: 366, revision: 0 })).status).toBe(400)
 
     expect(await json(await setRetention(staff.cookie, { days: 7, revision: 0 }))).toEqual({ days: 7, revision: 1 })
     expect((await setRetention(staff.cookie, { days: 14, revision: 0 })).status).toBe(409)
-    expect((await aiConfiguration(staff.cookie)).traceRetention).toEqual({ days: 7, revision: 1 })
+    expect(await retention(staff.cookie)).toEqual({ days: 7, revision: 1 })
     expect((await account((await signedIn('alice')).cookie)).aiTraceRetentionDays).toBe(7)
     const audit = await env.DB.prepare("SELECT detail FROM manager_audit WHERE action = 'ai.trace_retention_updated'").all<{ detail: string }>()
     expect(audit.results.map(row => JSON.parse(row.detail))).toEqual([{ days: 7 }])

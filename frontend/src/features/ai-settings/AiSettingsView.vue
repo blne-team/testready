@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLongLeftIcon } from '@heroicons/vue/24/outline'
 import {
-  aiProviderForEndpoint, allowsAiEndpoint, type AiTraceRetention, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, type HostedAccount,
+  aiProviderForEndpoint, allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, type HostedAccount,
   type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings,
 } from '@testready/shared'
 import { aiApi } from './api'
@@ -11,7 +11,6 @@ import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useAiSettings } from './useAiSettings'
 import { useI18nStore } from '@/i18n/store'
 import AiProfileList from './AiProfileList.vue'
-import AiTraceRetentionPanel from './AiTraceRetentionPanel.vue'
 import AiProviderFields from './AiProviderFields.vue'
 import AiModelFields from './AiModelFields.vue'
 import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
@@ -23,10 +22,6 @@ const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
 const { snapshot, busy, message, load, run } = useAiSettings(() => emit('denied'))
-
-function retentionSaved(traceRetention: AiTraceRetention) {
-  if (snapshot.value) snapshot.value = { ...snapshot.value, traceRetention }
-}
 const canEdit = computed(() => canWriteHostedAiConfig(props.account))
 const canViewGroups = computed(() => canBrowseGroups(props.account))
 const canAssignGroups = computed(() => canEdit.value && canViewGroups.value && snapshot.value?.groups.some(group => group.canAssign))
@@ -268,8 +263,6 @@ function revealInvalidField(event: Event) {
     </WorkspaceNotice>
 
     <AiProfileList v-if="snapshot && !profileSelection" :snapshot="snapshot" :can-edit="canEdit" />
-    <AiTraceRetentionPanel v-if="snapshot && !profileSelection" :retention="snapshot.traceRetention" :can-edit="canEdit"
-      @saved="retentionSaved" @denied="emit('denied')" />
     <WorkspaceNotice v-if="snapshot && profileSelection && !isNew && !currentProfile"
       :text="i18n.t('workspaceAiProfileMissing')" />
 
