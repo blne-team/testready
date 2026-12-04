@@ -373,12 +373,49 @@ function segment(item: CanvasItem) {
   }
 }
 
+/** Item text starts at its normal size and shrinks to fit its box, down to a still readable size. */
+const itemText = { font: 'system-ui', note: 16, label: 15, min: 10, lineHeight: 1.25 } as const
+const measure = document.createElement('canvas').getContext('2d')!
+const fittedSizes = new Map<string, number>()
+
+/** The largest size at which the text, wrapped at words, fits the box without breaking a word. */
+function fittedSize(text: string, width: number, height: number, size: number) {
+  const key = `${size}|${width}|${height}|${text}`
+  const known = fittedSizes.get(key)
+  if (known) return known
+  const words = text.split(/\s+/).filter(Boolean)
+  let fitted: number = itemText.min
+  for (let candidate = size; candidate > itemText.min; candidate--) {
+    measure.font = `${candidate}px ${itemText.font}`
+    const space = measure.measureText(' ').width
+    let lines = 1
+    let line = 0
+    const fits = words.every(word => {
+      const wordWidth = measure.measureText(word).width
+      if (wordWidth > width) return false
+      if (line && line + space + wordWidth > width) {
+        lines++
+        line = wordWidth
+      } else line += (line ? space : 0) + wordWidth
+      return true
+    })
+    if (fits && lines * candidate * itemText.lineHeight <= height) {
+      fitted = candidate
+      break
+    }
+  }
+  fittedSizes.set(key, fitted)
+  return fitted
+}
+
 function textStyle(item: CanvasItem) {
   const note = item.kind === 'note'
   const spacing = note ? 12 : 6
+  const width = item.width - spacing * 2
+  const height = item.height - spacing * 2
   return {
-    x: spacing, y: spacing, width: item.width - spacing * 2, height: item.height - spacing * 2, text: props.editing === item.id ? '' : item.text,
-    fontFamily: 'system-ui', fontSize: note ? 16 : 15, lineHeight: 1.25,
+    x: spacing, y: spacing, width, height, text: props.editing === item.id ? '' : item.text,
+    fontFamily: itemText.font, fontSize: fittedSize(item.text, width, height, note ? itemText.note : itemText.label), lineHeight: itemText.lineHeight,
     fill: canvasPalette[item.color].stroke, align: note || item.kind === 'text' ? 'left' : 'center',
     verticalAlign: note || item.kind === 'text' ? 'top' : 'middle', ellipsis: true, listening: false,
   }

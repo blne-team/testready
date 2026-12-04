@@ -66,7 +66,7 @@ const chat = useStudyChat({
   onOpen: id => void router.replace({ query: { ...route.query, chat: id } }),
   onDenied: error => emit('denied', error),
 })
-chat.loadChats()
+void chat.loadChats()
 watch(() => route.query.chat, id => {
   if (typeof id !== 'string') return
   tutorOpen.value = true

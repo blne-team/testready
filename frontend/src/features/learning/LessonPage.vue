@@ -77,7 +77,7 @@ watch(() => route.query.chat, id => {
   tutorOpen.value = true
   chat.open(id)
 }, { immediate: true })
-watch(tutorOpen, open => { if (open) chat.loadChats(!chat.openId.value) }, { immediate: true })
+watch(tutorOpen, open => { if (open) void chat.loadChats(!chat.openId.value) }, { immediate: true })
 
 function toggleMaterial(key: string, open: boolean) {
   opened.value = open ? [...opened.value, key] : opened.value.filter(entry => entry !== key)

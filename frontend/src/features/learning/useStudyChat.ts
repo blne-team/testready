@@ -88,22 +88,22 @@ export function useStudyChat(options: StudyChatOptions) {
     }
   }
 
-  /** Loads the first page of chats; with `resume`, opens the newest titled one unless a chat is already open. */
-  function loadChats(resume = false) {
-    if (chats.value) {
-      const latest = chats.value.find(chat => chat.title)
-      if (resume && !openId.value && !page.value && latest) open(latest.id)
-      return
+  /**
+   * Loads the first page of chats; with `resume`, then opens the newest titled one unless a chat is already open or a
+   * question is being drafted. Opening runs after the list task, because one task runs at a time.
+   */
+  async function loadChats(resume = false) {
+    if (!chats.value) {
+      await run(async signal => {
+        const result = await learningSessions.list(options.space, signal, anchorId)
+        if (signal.aborted) return
+        chats.value = result.sessions
+        cursor.value = result.next
+      }, undefined, 'savedLoadError')
     }
-    void run(async signal => {
-      const result = await learningSessions.list(options.space, signal, anchorId)
-      if (signal.aborted) return
-      chats.value = result.sessions
-      cursor.value = result.next
-      // A chat whose first question never got a reply has no title and nothing to resume.
-      const latest = result.sessions.find(chat => chat.title)
-      if (resume && latest && !openId.value && !conversation.draft.value) open(latest.id)
-    }, undefined, 'savedLoadError')
+    // A chat whose first question never got a reply has no title and nothing to resume.
+    const latest = chats.value?.find(chat => chat.title)
+    if (resume && latest && !openId.value && !page.value && !conversation.draft.value) open(latest.id)
   }
 
   function loadMoreChats() {

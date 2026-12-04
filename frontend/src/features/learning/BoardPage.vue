@@ -73,7 +73,7 @@ watch(() => route.query.chat, id => {
   tutorOpen.value = true
   chat.open(id)
 }, { immediate: true })
-watch(tutorOpen, open => { if (open) chat.loadChats(!chat.openId.value) }, { immediate: true })
+watch(tutorOpen, open => { if (open) void chat.loadChats(!chat.openId.value) }, { immediate: true })
 watch(goalOpen, open => { if (open) goal.value = details.value.goal })
 
 function saveDetails(changes: { title?: string; goal?: string }, done: () => void) {
