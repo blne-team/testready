@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import type { RouteLocationNormalized } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { ArrowLeft } from '@lucide/vue'
 import { canManageContent, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
@@ -10,13 +10,14 @@ import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
 import { Spinner } from '@/ui/components/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import { audienceSummary, collectionForm, collectionFormChanged, collectionFormValid } from './collectionAudience'
 import CollectionSettingsForm from './CollectionSettingsForm.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
 import ConfirmAction from './ConfirmAction.vue'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import LearningTab from './LearningTab.vue'
 import MaterialsTab from './MaterialsTab.vue'
 import PracticeSetsTab from './PracticeSetsTab.vue'
@@ -54,6 +55,7 @@ const canTest = computed(() => canManageContent(props.actor, 'content.tutor.prev
 const audience = computed(() => audienceSummary(props.collection, props.workspace.groups, i18n.t))
 
 const form = ref(collectionForm(props.collection))
+const showErrors = ref(false)
 const settingsDirty = computed(() => collectionFormChanged(form.value, props.collection))
 /** A refreshed collection replaces the draft unless the draft holds edits that are not yet saved. */
 watch(() => props.collection, (next, previous) => {
@@ -67,9 +69,9 @@ watch(tab, value => {
   if (value === 'learning' || value === 'guide') void lessons.ensure()
 }, { immediate: true })
 
-const mayDiscard = () => !settingsDirty.value || window.confirm(i18n.t('managerDiscardChanges'))
-onBeforeRouteLeave(mayDiscard)
-onBeforeRouteUpdate((to, from) => (to.query.collection === from.query.collection && to.query.section === from.query.section) || mayDiscard())
+/** Switching tabs or records keeps this collection open, so its settings draft survives. */
+const sameCollection = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
+  to.query.collection === from.query.collection && to.query.section === from.query.section
 
 function selectTab(value: string | number) {
   void open({ tab: value === 'practice' ? undefined : String(value), ...selectionKeys })
@@ -81,6 +83,7 @@ function back() {
 
 function saveSettings() {
   const draft = form.value
+  showErrors.value = true
   if (!canWrite.value || !settingsDirty.value || !collectionFormValid(draft)) return
   return run(async signal => {
     await manager(signal).collection({ ...draft, title: draft.title.trim(), groupIds: draft.audience === 'groups' ? draft.groupIds : [] })
@@ -113,10 +116,11 @@ function contentChanged() {
 
 <template>
   <div class="grid min-w-0 gap-6">
+    <DiscardChangesGuard :dirty="settingsDirty" :same-view="sameCollection" />
     <Button variant="ghost" size="sm" type="button" class="-ms-2 justify-self-start" @click="back">
       <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('managerCollections') }}
     </Button>
-    <WorkspaceHeading :title="collection.title" :description="i18n.t('collectionAudienceSummary', { audience })">
+    <PageHeader :title="collection.title" :description="i18n.t('collectionAudienceSummary', { audience })">
       <CollectionStatusBadge :status="collection.status" />
       <template v-if="canPublish">
         <ConfirmAction v-if="collection.status === 'published'" :title="i18n.t('managerArchiveCollection')" :target="collection.title"
@@ -129,7 +133,7 @@ function contentChanged() {
           <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t(collection.status === 'archived' ? 'collectionRepublish' : 'managerPublishCollection') }}
         </Button>
       </template>
-    </WorkspaceHeading>
+    </PageHeader>
     <p v-if="canPublish && collection.status !== 'published' && publishBlocker" id="collection-publish-blocker" class="-mt-3 text-sm text-muted-foreground">
       {{ i18n.t(publishBlocker) }}
     </p>
@@ -157,20 +161,21 @@ function contentChanged() {
       </TabsContent>
       <TabsContent value="settings" class="min-w-0">
         <Card class="max-w-3xl">
-          <form class="contents" @submit.prevent="saveSettings">
+          <form class="contents" novalidate @submit.prevent="saveSettings">
             <CardHeader>
               <CardTitle>{{ i18n.t('collectionSettings') }}</CardTitle>
               <CardDescription>{{ i18n.t('collectionSettingsHint') }}</CardDescription>
             </CardHeader>
             <CardContent class="grid gap-4">
               <fieldset class="min-w-0" :disabled="busy">
-                <CollectionSettingsForm v-model="form" :groups="workspace.groups" :can-edit-title="canWrite" :can-edit-audience="canEditAudience" />
+                <CollectionSettingsForm v-model="form" :groups="workspace.groups" :can-edit-title="canWrite" :can-edit-audience="canEditAudience"
+                  :show-errors="showErrors" />
               </fieldset>
               <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
             </CardContent>
             <CardFooter v-if="canWrite" class="flex flex-wrap gap-2 border-t">
-              <Button type="submit" :disabled="busy || !settingsDirty || !collectionFormValid(form)">{{ i18n.t('managerSaveCollection') }}</Button>
-              <Button v-if="settingsDirty" variant="ghost" type="button" :disabled="busy" @click="form = collectionForm(collection)">
+              <Button type="submit" :disabled="busy || !settingsDirty">{{ i18n.t('managerSaveCollection') }}</Button>
+              <Button v-if="settingsDirty" variant="ghost" type="button" :disabled="busy" @click="form = collectionForm(collection); showErrors = false">
                 {{ i18n.t('contentDiscard') }}
               </Button>
             </CardFooter>

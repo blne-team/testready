@@ -4,6 +4,7 @@ import { fallbackLocale } from '@testready/shared'
 import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 
 /** The privacy policy or terms, in the interface language when translated, else the site default, else English. */
 const props = defineProps<{ kind: 'privacy' | 'terms' }>()
@@ -25,7 +26,7 @@ const policy = computed(() => {
 
 <template>
   <article class="mx-auto max-w-3xl space-y-6">
-    <h1 class="text-3xl font-bold tracking-tight">{{ i18n.t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle') }}</h1>
+    <PageHeader :title="i18n.t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle')" />
     <MarkdownText v-if="policy" :text="policy.markdown" :lang="policy.locale" :dir="localeDirection(policy.locale)" />
   </article>
 </template>

@@ -9,7 +9,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/ui/compo
 import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Skeleton } from '@/ui/components/skeleton'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { dataApi } from './api'
 
@@ -47,7 +47,7 @@ onMounted(load)
 
 <template>
   <section class="grid min-w-0 gap-6">
-    <WorkspaceHeading :title="i18n.t('dataRetentionTitle')" :description="i18n.t('dataRetentionDescription')" />
+    <PageHeader :title="i18n.t('dataRetentionTitle')" :description="i18n.t('dataRetentionDescription')" />
     <WorkspaceNotice v-if="!retention && message" tone="error" :text="i18n.t(message)">
       <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>

@@ -1,5 +1,5 @@
 import type {
-  AttemptCommand, AttemptPage, CatalogSet, CatalogVersion, Locale, PracticeExportPage, SavedAttempt, SavedPracticeTutorTurn, TutorConversationReply,
+  AttemptCommand, AttemptPage, CatalogSet, CatalogVersion, Locale, SavedAttempt, SavedPracticeTutorTurn, TutorConversationReply,
 } from '@testready/shared'
 import { hostedRequest, hostedStream } from '@/app/http'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
@@ -11,9 +11,6 @@ export const practiceApi = {
   sets: (signal: AbortSignal) => hostedRequest<{ sets: CatalogSet[] }>('/catalog/sets', signal),
   history: (signal: AbortSignal, cursor?: string) => hostedRequest<AttemptPage>(
     cursor ? `/practice/attempts?cursor=${encodeURIComponent(cursor)}` : '/practice/attempts', signal,
-  ),
-  export: (signal: AbortSignal, cursor: string | null) => hostedRequest<PracticeExportPage>(
-    cursor ? `/practice/export?cursor=${encodeURIComponent(cursor)}` : '/practice/export', signal,
   ),
   attempt: (id: string, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal),
   start: (id: string, set: CatalogVersion, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch, watchEffect } from 'vue'
 import { defaultSiteLanguages, isLocale, supportedLocales, type SiteLanguages } from '@testready/shared/locales'
-import { getMessage, localeDirection, type Locale, type MessageKey } from './messages'
+import { getMessage, loadMessages, localeDirection, type Locale, type MessageKey } from './messages'
 
 export type { Locale }
 
@@ -37,7 +37,8 @@ function browserLocale(offered: readonly Locale[]) {
 /**
  * The interface language. The site's language setting (delivered with the session response) decides which locales are
  * offered and the default; the visitor's saved choice applies while it is offered, then the browser's languages, then
- * the site default. Until the setting arrives every supported locale is offered.
+ * the site default. Until the setting arrives every supported locale is offered. A locale's bundle loads when the locale is
+ * first used; `ready` settles once the start-up locale's bundle has loaded, so the app can mount without an English flash.
  */
 export const useI18nStore = defineStore('i18n', () => {
   const site = shallowRef<SiteLanguages>(defaultSiteLanguages)
@@ -54,12 +55,17 @@ export const useI18nStore = defineStore('i18n', () => {
   /** `lang` and `dir` for an element that shows site content, so it reads correctly whatever the interface language. */
   const content = computed(() => ({ lang: contentLocale.value, dir: localeDirection(contentLocale.value) }))
 
+  const ready = loadMessages(locale.value)
   watch(locale, (newLocale) => {
+    void loadMessages(newLocale)
     document.documentElement.dir = localeDirection(newLocale)
     document.documentElement.lang = newLocale
+  }, { immediate: true })
+  // Reruns when the locale's bundle arrives as well as when the locale changes.
+  watchEffect(() => {
     document.title = `${t('appName')} · ${t('appSubtitle')}`
     document.querySelector('meta[name="description"]')?.setAttribute('content', t('appDescription'))
-  }, { immediate: true })
+  })
 
   /** Saves the visitor's choice on this device. Only offered locales can be chosen. */
   function setLocale(newLocale: Locale) {
@@ -80,5 +86,5 @@ export const useI18nStore = defineStore('i18n', () => {
     })
   }
 
-  return { locale, defaultLocale, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, supportedLocales }
+  return { ready, locale, defaultLocale, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, supportedLocales }
 })

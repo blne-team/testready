@@ -10,7 +10,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/components/input-group'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { Skeleton } from '@/ui/components/skeleton'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import AccessDirectory from './AccessDirectory.vue'
@@ -77,7 +77,7 @@ function removeAccount(id: string) {
 </script>
 
 <template>
-  <WorkspaceHeading :title="i18n.t('managerUsers')" :description="i18n.t('workspaceAccountsIntro')" />
+  <PageHeader :title="i18n.t('managerUsers')" :description="i18n.t('workspaceAccountsIntro')" />
   <AccessDirectory :selection="selected?.id" :label="i18n.t('managerUsers')" :back-label="i18n.t('managerBackToUsers')"
     :busy="busy || updating" @back="open({ account: undefined })">
     <template #directory>

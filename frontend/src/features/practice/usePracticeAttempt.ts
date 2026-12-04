@@ -1,6 +1,6 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { canLearn, hasPermission, newId, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type PracticeExportPage, type SavedAttempt } from '@testready/shared'
+import { canLearn, hasPermission, newId, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type SavedAttempt } from '@testready/shared'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
 import { auth, HostedRequestError, type HostedAccount } from '@/app/http'
 import { useHostedSession } from '@/app/session'
@@ -39,15 +39,22 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     : attempt.value?.reviewQuestions?.find(question => question.position === reviewPosition.value))
 
   let page = new AbortController()
+  /** The account the sets and history were loaded for; an open attempt keeps them for the practice sidebar. */
+  let listsOwner: string | undefined
 
-  function clearPrivateState() {
-    account.value = null
+  function clearAttempt() {
     attempt.value = null
-    history.value = { attempts: [], nextCursor: null }
-    sets.value = []
     pending.value = null
     retryStart.value = null
     reviewPosition.value = null
+  }
+
+  function clearPrivateState() {
+    account.value = null
+    history.value = { attempts: [], nextCursor: null }
+    sets.value = []
+    listsOwner = undefined
+    clearAttempt()
   }
 
   function sameAccount(expected: string, actual: string) {
@@ -109,33 +116,40 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     error.value = defaultMessage
   }
 
+  /**
+   * Loads what the page shows: the open attempt, or the sets and history. The sets and the first page of history also
+   * fill the practice sidebar, so an attempt opened directly loads them once as well.
+   */
   async function load(refresh = false) {
     page.abort()
     page = new AbortController()
     const { signal } = page
     const id = options.attemptId.value
-    clearPrivateState()
+    clearAttempt()
     busy.value = false
     loading.value = true
     loadFailed.value = false
     try {
       const actor = await (refresh ? hostedSession.refresh() : hostedSession.read())
-      if (!signal.aborted) account.value = actor
-      if (!actor || signal.aborted) return
+      if (signal.aborted) return
+      if (!actor || actor.id !== listsOwner) clearPrivateState()
+      account.value = actor
+      if (!actor) return
       const canRead = hasPermission(actor, 'practice.view')
-      if (id) {
-        if (!canRead) return
-        const result = await practiceApi.attempt(id, signal)
-        if (!signal.aborted) attempt.value = result.attempt
-      } else {
-        const [catalog, attempts] = await Promise.all([
-          canRead && !options.historyOnly.value ? practiceApi.sets(signal) : null,
-          practiceApi.history(signal),
-        ])
-        if (signal.aborted || !sameAccount(actor.id, attempts.accountId)) return
+      const lists = !id || listsOwner !== actor.id
+      const [opened, catalog, attempts] = await Promise.all([
+        id && canRead ? practiceApi.attempt(id, signal) : null,
+        lists && canRead ? practiceApi.sets(signal) : null,
+        lists ? practiceApi.history(signal) : null,
+      ])
+      if (signal.aborted) return
+      if (attempts) {
+        if (!sameAccount(actor.id, attempts.accountId)) return
         sets.value = catalog?.sets ?? []
         history.value = attempts
+        listsOwner = actor.id
       }
+      if (opened) attempt.value = opened.attempt
     } catch (cause) {
       if (signal.aborted) return
       loadFailed.value = true
@@ -244,28 +258,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     }, 'savedLoadError')
   }
 
-  function exportPractice() {
-    return perform(async signal => {
-      const userId = account.value?.id
-      if (!userId) return
-      const attempts = new Map<string, PracticeExportPage['attempts'][number]>()
-      let cursor: string | null = null
-      do {
-        const result = await practiceApi.export(signal, cursor)
-        if (signal.aborted || !sameAccount(userId, result.accountId)) return
-        for (const row of result.attempts) attempts.set(row.id, row)
-        cursor = result.nextCursor
-      } while (cursor)
-      const data = JSON.stringify({ userId, attempts: [...attempts.values()] }, null, 2)
-      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'testready-practice.json'
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 0)
-    }, 'savedLoadError')
-  }
-
   function retryLoad() {
     error.value = null
     void load(true)
@@ -286,6 +278,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
 
   return {
     account, canViewPractice, canSubmitPractice, canExplain, sets, history, attempt, current, busy, loading, loadFailed, error, pending, retryStart, reviewPosition,
-    load, handleError, signIn, start, change, answer, review, more, exportPractice, retryLoad, tutor,
+    load, handleError, signIn, start, change, answer, review, more, retryLoad, tutor,
   }
 }

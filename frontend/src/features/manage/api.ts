@@ -26,6 +26,7 @@ export function manager(signal: AbortSignal) {
     ),
     createGroup: (id: string, name: string) => request<void>(`/groups/${id}`, 'PUT', { name }),
     renameGroup: (id: string, expectedName: string, name: string) => request<void>(`/groups/${id}`, 'PATCH', { expectedName, name }),
+    deleteGroup: (id: string) => request<void>(`/groups/${id}`, 'DELETE'),
     members: (id: string, after?: string) => request<{ members: ManagedGroupMember[]; next: string | null }>(
       `/groups/${id}/members${after ? '?' + new URLSearchParams({ after }) : ''}`,
     ),

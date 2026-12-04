@@ -12,7 +12,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Skeleton } from '@/ui/components/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
 import MarkdownText from '@/ui/MarkdownText.vue'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { dataApi } from './api'
 
@@ -142,7 +142,7 @@ watch(reportId, id => {
       </article>
     </template>
     <template v-else>
-      <WorkspaceHeading :title="i18n.t('workspaceTutorReports')" :description="i18n.t('workspaceTutorReportsIntro')" />
+      <PageHeader :title="i18n.t('workspaceTutorReports')" :description="i18n.t('workspaceTutorReportsIntro')" />
       <WorkspaceNotice v-if="listTask.message.value" tone="error" :text="i18n.t(listTask.message.value)">
         <Button variant="outline" size="sm" type="button" :disabled="listTask.busy.value" @click="load(reports ? cursor ?? undefined : undefined)">{{ i18n.t('savedRetry') }}</Button>
       </WorkspaceNotice>

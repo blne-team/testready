@@ -1,23 +1,27 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ScrollText } from '@lucide/vue'
-import type { AuditEvent } from '@testready/shared'
+import type { AuditEvent, ManagerWorkspace } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { Card } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
+import { auditEntries } from './auditEvents'
 
-/** The most recent staff changes the actor may read, newest first. */
+/** The most recent staff changes the actor may read, newest first, named with the workspace's groups and collections. */
+const props = defineProps<{ workspace: ManagerWorkspace }>()
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask(() => emit('denied'))
 const events = ref<AuditEvent[]>()
+const entries = computed(() => events.value && auditEntries(events.value, props.workspace, i18n.t))
 
 function load() {
   return run(async signal => {
@@ -32,14 +36,14 @@ const time = (value: number) => new Date(value).toLocaleString(i18n.locale, { da
 </script>
 
 <template>
-  <WorkspaceHeading :title="i18n.t('managerAudit')" :description="i18n.t('workspaceAuditIntro')" />
+  <PageHeader :title="i18n.t('managerAudit')" :description="i18n.t('workspaceAuditIntro')" />
   <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
     <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>
   </WorkspaceNotice>
-  <div v-else-if="!events" class="grid gap-2" role="status" :aria-label="i18n.t('managerLoading')">
+  <div v-else-if="!entries" class="grid gap-2" role="status" :aria-label="i18n.t('managerLoading')">
     <Skeleton v-for="index in 5" :key="index" class="h-12 w-full" />
   </div>
-  <Empty v-else-if="!events.length" class="border">
+  <Empty v-else-if="!entries.length" class="border">
     <EmptyHeader>
       <EmptyMedia variant="icon"><ScrollText aria-hidden="true" /></EmptyMedia>
       <EmptyTitle>{{ i18n.t('managerNoEventsTitle') }}</EmptyTitle>
@@ -56,14 +60,24 @@ const time = (value: number) => new Date(value).toLocaleString(i18n.locale, { da
         </TableRow>
       </TableHeader>
       <TableBody>
-        <TableRow v-for="event in events" :key="event.id" class="align-top">
+        <TableRow v-for="{ event, target, details } in entries" :key="event.id" class="align-top">
           <TableCell class="ps-4 text-muted-foreground tabular-nums">
             <time :datetime="new Date(event.createdAt).toISOString()">{{ time(event.createdAt) }}</time>
           </TableCell>
           <TableCell class="min-w-64 whitespace-normal">
             <div class="font-medium first-letter:uppercase">{{ actionLabel(event.action) }}</div>
-            <div class="font-mono text-xs break-all text-muted-foreground">{{ event.targetId }}</div>
-            <div v-if="event.detail" class="text-xs break-all text-muted-foreground">{{ event.detail }}</div>
+            <bdi v-if="target" class="block wrap-break-word">{{ target }}</bdi>
+            <div v-else class="font-mono text-xs break-all text-muted-foreground">{{ event.targetId }}</div>
+            <dl v-if="details.length" class="mt-2 grid gap-1 text-xs">
+              <div v-for="(detail, index) in details" :key="index" class="flex flex-wrap items-baseline gap-1">
+                <dt v-if="detail.label" class="text-muted-foreground">{{ detail.label }}:</dt>
+                <dd class="flex min-w-0 flex-wrap gap-1">
+                  <Badge v-for="(value, position) in detail.values" :key="position" variant="outline" class="max-w-full font-normal whitespace-normal wrap-break-word">
+                    <bdi>{{ value }}</bdi>
+                  </Badge>
+                </dd>
+              </div>
+            </dl>
           </TableCell>
           <TableCell class="pe-4 whitespace-normal break-all"><bdi>{{ event.actorEmail ?? event.actorId }}</bdi></TableCell>
         </TableRow>

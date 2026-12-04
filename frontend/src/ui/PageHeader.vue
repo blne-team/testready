@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Page title, optional description and page-level actions. Used at the top of every workspace page. */
+/** A page's title, optional description and page-level actions (default slot). Every page except the exam catalog opens with it. */
 defineProps<{ title: string; description?: string }>()
 </script>
 

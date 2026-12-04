@@ -3,13 +3,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Hand, LocateFixed, Maximize, Minus, MousePointer2, Pencil, PenLine, Plus, Shapes, StickyNote, Trash2,
 } from '@lucide/vue'
-import { canvasColors, canvasLimits, newId, type CanvasItem, type CanvasKind, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
+import { canvasColors, canvasLimits, canvasSizes, newId, type CanvasItem, type CanvasKind, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
-import { Input } from '@/ui/components/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Separator } from '@/ui/components/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
@@ -140,11 +139,13 @@ function move(id: string, x: number, y: number) {
   update(id, { x: position(x), y: position(y) })
 }
 
+/** Adds an item where the learner is looking, in free space; the board does not move. */
 function add(kind: CanvasKind, text = '', stroke?: CanvasShape) {
-  const origin = board.value?.drawingOrigin() ?? { x: documentLayout.margin, y: documentLayout.margin }
+  const size = kind === 'note' ? itemSizes.note : itemSizes.shape
+  const origin = board.value?.freeSpot(size) ?? { x: documentLayout.margin, y: documentLayout.margin }
   const points = kind === 'line' || kind === 'arrow' ? [0, 0, itemSizes.segment, 0] : undefined
   const item: CanvasItem = {
-    ...origin, kind, ...(kind === 'note' ? itemSizes.note : itemSizes.shape),
+    ...origin, kind, ...size,
     color: kind === 'note' ? 'amber' : 'blue', text,
     ...(points && { points }), ...stroke, id: newId(),
   }
@@ -152,19 +153,9 @@ function add(kind: CanvasKind, text = '', stroke?: CanvasShape) {
   if (!stroke) {
     mode.value = 'select'
     selectItem(item.id, false)
-    board.value?.center(item)
     if (!text && (kind === 'note' || kind === 'text')) void editItem(item.id)
   }
   return true
-}
-
-function resize(item: CanvasItem, axis: 'width' | 'height', event: Event) {
-  const value = (event.target as HTMLInputElement).valueAsNumber
-  if (!Number.isFinite(value) || value < itemSizes.minimum || value > canvasLimits.dimension) return
-  const scale = value / item[axis]
-  const dimension = axis === 'width' ? 0 : 1
-  update(item.id, { [axis]: value, points: item.points?.map((point, index) =>
-    index % 2 === dimension ? Math.max(-canvasLimits.dimension, Math.min(point * scale, canvasLimits.dimension)) : point) })
 }
 
 function nudge(item: CanvasItem, event: KeyboardEvent) {
@@ -187,7 +178,7 @@ async function removeSelection() {
 }
 
 async function keepTutorOutput(output: string, action: TutorCanvasAction) {
-  const origin = board.value?.drawingOrigin() ?? { x: documentLayout.margin, y: documentLayout.margin }
+  const origin = board.value?.freeSpot(action === 'note' ? canvasSizes.note : canvasSizes.figure) ?? { x: documentLayout.margin, y: documentLayout.margin }
   if (!await changeTutorOutput(output, action, origin)) return false
   const added = saved.value?.tutorItems?.filter(entry => entry.outputId === output && entry.action === action).map(entry => entry.item)
   if (added?.length) board.value?.revealItems(added)
@@ -201,15 +192,16 @@ function selectedItems() {
 
 /**
  * Saves the board and returns what goes to the tutor with a question: the selected items' ids (possibly none), and a
- * picture of them when they include drawn shapes, which item text alone does not convey. Null when the board could not
- * be saved.
+ * picture of the learner's own drawn shapes among them, which item text alone does not convey. Items the tutor drew or
+ * the learner changed from the tutor's go by id only: the Worker resolves them against what their sources still allow.
+ * Null when the board could not be saved.
  */
 async function tutorSelection(): Promise<{ ids: string[]; image?: string } | null> {
   finishEditing()
   if (!await flush()) return null
   const chosen = selectedItems()
-  const drawn = chosen.some(item => !textKinds.includes(item.kind))
-  const image = drawn ? board.value?.snapshot(chosen.map(item => item.id)) : undefined
+  const drawn = chosen.filter(item => !textKinds.includes(item.kind) && !tutorItems.value.has(item.id))
+  const image = drawn.length ? board.value?.snapshot(drawn.map(item => item.id)) : undefined
   return { ids: chosen.map(item => item.id), ...(image && { image }) }
 }
 
@@ -240,7 +232,8 @@ defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, fo
         <ToggleGroup type="single" size="sm" :model-value="mode" @update:model-value="value => { if (value) mode = value as Tool }">
           <Tooltip v-for="entry in tools" :key="entry.key">
             <TooltipTrigger as-child>
-              <ToggleGroupItem :value="entry.key" :aria-label="i18n.t(entry.label)" :disabled="entry.key === 'pen' && !ready">
+              <ToggleGroupItem :value="entry.key" :aria-label="i18n.t(entry.label)" :disabled="entry.key === 'pen' && !ready"
+                class="pointer-coarse:h-11 pointer-coarse:min-w-11">
                 <component :is="entry.icon" aria-hidden="true" />
               </ToggleGroupItem>
             </TooltipTrigger>
@@ -253,7 +246,7 @@ defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, fo
           <Tooltip>
             <TooltipTrigger as-child>
               <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon-sm" :aria-label="i18n.t('canvasAddShape')" :disabled="!ready"><Shapes aria-hidden="true" /></Button>
+                <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-11" :aria-label="i18n.t('canvasAddShape')" :disabled="!ready"><Shapes aria-hidden="true" /></Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
             <TooltipContent>{{ i18n.t('canvasAddShape') }}</TooltipContent>
@@ -264,6 +257,7 @@ defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, fo
         </DropdownMenu>
         <slot name="materials" />
         <div class="ms-auto flex items-center gap-1">
+          <span class="px-1 text-xs text-muted-foreground sm:hidden" aria-live="polite">{{ i18n.t(status) }}</span>
           <BoardButton v-if="documents" :label="i18n.t(documentsLabel ?? 'canvasOpenLesson')" @click="focusReading"><LocateFixed aria-hidden="true" /></BoardButton>
           <BoardButton :label="i18n.t('canvasZoomOut')" class="max-sm:hidden" @click="board?.zoomBy(.85)"><Minus aria-hidden="true" /></BoardButton>
           <BoardButton :label="i18n.t('canvasZoomIn')" class="max-sm:hidden" @click="board?.zoomBy(1.18)"><Plus aria-hidden="true" /></BoardButton>
@@ -288,15 +282,7 @@ defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, fo
           role="group" :aria-label="i18n.t('canvasItemsSelected', { n: selected.length })">
           <BoardButton v-if="edit && !edit.points" :label="i18n.t('canvasLabel')" @click="editItem(edit.id, true)"><Pencil aria-hidden="true" /></BoardButton>
           <template v-if="edit">
-            <label class="flex items-center gap-1 text-xs text-muted-foreground">
-              <span class="sr-only">{{ i18n.t('canvasWidth') }}</span>
-              <Input type="number" class="h-8 w-18" :model-value="edit.width" :min="itemSizes.minimum" :max="canvasLimits.dimension" @change="resize(edit, 'width', $event)" />
-            </label>
-            <label class="flex items-center gap-1 text-xs text-muted-foreground">
-              <span class="sr-only">{{ i18n.t('canvasHeight') }}</span>
-              <Input type="number" class="h-8 w-18" :model-value="edit.height" :min="itemSizes.minimum" :max="canvasLimits.dimension" @change="resize(edit, 'height', $event)" />
-            </label>
-            <NativeSelect class="h-8 py-1" :aria-label="i18n.t('canvasColor')" :model-value="edit.color"
+            <NativeSelect class="h-8 py-1 pointer-coarse:h-11" :aria-label="i18n.t('canvasColor')" :model-value="edit.color"
               @update:model-value="color => update(edit!.id, { color: color as CanvasItem['color'] })">
               <NativeSelectOption v-for="color in canvasColors" :key="color" :value="color">{{ i18n.t(`canvasColor_${color}`) }}</NativeSelectOption>
             </NativeSelect>
@@ -307,7 +293,7 @@ defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, fo
           <slot name="selection" />
         </div>
 
-        <Badge variant="outline" class="pointer-events-none absolute end-2 z-10 bg-background/90 text-muted-foreground"
+        <Badge variant="outline" class="pointer-events-none absolute end-2 z-10 bg-background/90 text-muted-foreground max-sm:hidden"
           :class="selected.length ? 'top-2' : 'bottom-2'" aria-live="polite">{{ i18n.t(status) }}</Badge>
 
         <div v-if="conflict || error || externalNotice" class="absolute start-2 top-2 z-20 w-[min(32rem,calc(100%-1rem))]">

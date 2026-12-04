@@ -1,4 +1,4 @@
-import type { LearningCollection, LearningSpaceSummary, LessonSummary } from '@testready/shared'
+import type { LearningCollection, LearningHome, LearningSpaceSummary, LessonSummary } from '@testready/shared'
 
 export type OutlineLesson = LessonSummary & { completed: boolean }
 
@@ -40,4 +40,33 @@ export function spacePath(collection: LearningCollection, spaceId: string) {
 /** The first lesson the learner hasn't completed, in reading order. */
 export function nextIncomplete(topic: OutlineTopic) {
   return outlineLessons(topic).find(lesson => !lesson.completed)
+}
+
+/** A course: a top-level space of an exam, with its outline. */
+export interface Course { outline: OutlineTopic; collectionId: string; collectionTitle: string }
+
+/** Every course of the learner's exams, in catalog order. */
+export function coursesOf(collections: LearningCollection[]): Course[] {
+  return collections.flatMap(collection => collection.spaces.filter(space => space.parentId === null).flatMap(space => {
+    const outline = buildOutline(collection, space.id)
+    return outline ? [{ outline, collectionId: collection.id, collectionTitle: collection.title }] : []
+  }))
+}
+
+/** The course a space belongs to. */
+export function courseOf(collections: LearningCollection[], spaceId: string) {
+  return collections.map(collection => spacePath(collection, spaceId)[0]?.id).find(Boolean)
+}
+
+/** Where to pick up: in the course of the latest guided chat, then a course in progress, then the first with lessons left. */
+export function resumeLesson(home: LearningHome, courses = coursesOf(home.collections)) {
+  const recent = home.recentSessions.find(session => session.kind === 'guided')
+  const recentCourse = recent && courseOf(home.collections, recent.spaceId)
+  const candidates = [
+    courses.find(course => course.outline.space.id === recentCourse),
+    courses.find(course => course.outline.completed > 0 && course.outline.completed < course.outline.total),
+    courses.find(course => course.outline.completed < course.outline.total),
+  ]
+  const course = candidates.find(candidate => candidate && nextIncomplete(candidate.outline))
+  return course && { course, lesson: nextIncomplete(course.outline)! }
 }

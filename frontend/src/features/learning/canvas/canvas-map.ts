@@ -1,4 +1,4 @@
-import { canvasLimits, canvasSizes, type CanvasColor, type CanvasKind } from '@testready/shared'
+import { canvasSizes, type CanvasColor, type CanvasKind } from '@testready/shared'
 
 /** Colours of drawn items. They are painted on the board's canvas, so they are values rather than theme classes. */
 export const canvasPalette: Record<CanvasColor, { stroke: string; fill: string }> = {
@@ -12,16 +12,16 @@ export const canvasPalette: Record<CanvasColor, { stroke: string; fill: string }
 export const boardColors = { selection: '#157cdd', textCard: 'rgba(255,255,255,.92)', snapshotBackground: '#ffffff' } as const
 
 /**
- * Board geometry in world units: the gap around cards and items, the zoom range, how strongly the wheel zooms, the width
- * range of reading cards and the room an item needs beside them.
+ * Board geometry in world units: the gap around cards and items, the zoom range, how strongly the wheel zooms and the width
+ * range of reading cards.
  */
 export const documentLayout = {
-  margin: 24, minZoom: .2, maxZoom: 3, wheelZoom: .0015, maxDocumentWidth: 760, minDocumentWidth: 200, sideColumn: 300,
+  margin: 24, minZoom: .2, maxZoom: 3, wheelZoom: .0015, maxDocumentWidth: 760, minDocumentWidth: 200,
 } as const
 
 /** Default sizes of new items. */
 export const itemSizes = {
-  note: canvasSizes.note, shape: { width: 132, height: 70 }, segment: 124, minimum: canvasLimits.minSize,
+  note: canvasSizes.note, shape: { width: 132, height: 70 }, segment: 124,
 } as const
 
 /** Kinds the tutor reads as text; a selection with any other kind also goes to the tutor as a picture. */

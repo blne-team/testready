@@ -9,8 +9,13 @@ import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Skeleton } from '@/ui/components/skeleton'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import DashboardLayout from './DashboardLayout.vue'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/ui/components/breadcrumb'
+import {
+  SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
+} from '@/ui/components/sidebar'
+import AreaLayout from './AreaLayout.vue'
 
 /**
  * Frames the staff workspace and the permission-gated learner tools (Generate, Search). It resolves the session, keeps
@@ -40,6 +45,13 @@ const canOpen = computed(() => {
   if (inManager.value) return visibleSections.value.some(section => section.id === currentSection.value)
   const page = learningPage.value
   return page ? hasPermission(actor, page.permission) : false
+})
+const location = computed(() => {
+  for (const group of visibleGroups.value) {
+    const section = group.sections.find(entry => entry.id === currentSection.value)
+    if (section) return { group, section }
+  }
+  return undefined
 })
 const pageTitle = computed(() => i18n.t(inManager.value ? 'managerTitle' : learningPage.value?.to.name === 'generate' ? 'genTitle' : 'searchTitle'))
 
@@ -75,7 +87,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <DashboardLayout v-if="account && inManager && visibleSections.length" title="managerTitle" :groups="visibleGroups" :current="currentSection">
+  <AreaLayout v-if="account && inManager && visibleSections.length" :label="i18n.t('managerTitle')">
+    <template #sidebar>
+      <SidebarGroup v-for="group in visibleGroups" :key="group.id">
+        <SidebarGroupLabel>{{ i18n.t(group.label) }}</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuItem v-for="section in group.sections" :key="section.id">
+              <SidebarMenuButton as-child :is-active="section.id === currentSection" :tooltip="i18n.t(section.label)">
+                <RouterLink :to="section.to" :aria-current="section.id === currentSection ? 'page' : undefined">
+                  <component :is="section.icon" aria-hidden="true" />
+                  <span>{{ i18n.t(section.label) }}</span>
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </template>
+    <template #toolbar>
+      <Breadcrumb v-if="location">
+        <BreadcrumbList>
+          <BreadcrumbItem>{{ i18n.t(location.group.label) }}</BreadcrumbItem>
+          <BreadcrumbSeparator class="rtl:rotate-180" />
+          <BreadcrumbItem><BreadcrumbPage>{{ i18n.t(location.section.label) }}</BreadcrumbPage></BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+    </template>
+
     <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
       <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
@@ -83,7 +122,7 @@ onMounted(() => {
       <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
     </RouterView>
     <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
-  </DashboardLayout>
+  </AreaLayout>
   <div v-else-if="account && canOpen" class="grid min-w-0 gap-6">
     <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
       <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
@@ -93,7 +132,7 @@ onMounted(() => {
     </RouterView>
   </div>
   <section v-else class="mx-auto grid w-full max-w-xl gap-4">
-    <h1 class="text-2xl font-semibold tracking-tight">{{ pageTitle }}</h1>
+    <PageHeader :title="pageTitle" />
     <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
       <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>

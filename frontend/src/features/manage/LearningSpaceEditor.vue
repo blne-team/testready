@@ -19,7 +19,8 @@ import { manager, type LearningSpaceForm } from './api'
 import ConfirmAction from './ConfirmAction.vue'
 import LearningSourcePicker from './LearningSourcePicker.vue'
 import PublicationBadge from './PublicationBadge.vue'
-import { useDiscardGuard } from './useDiscardGuard'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import { draftStatus } from './draftStatus'
 import { useManagerRoute } from './useManagerRoute'
 
 /** Edits a learning space (a course or a topic within one): its title, place in the outline, overview and linked sources. */
@@ -46,7 +47,6 @@ const valid = computed(() => !!draft.value?.title.trim() && Number.isInteger(dra
   draft.value.position >= 1 && draft.value.position <= lessonLimits.position)
 const parents = computed(() => props.workspace.spaces.filter(space => space.id !== draft.value?.id))
 
-useDiscardGuard(() => props.canWrite && dirty.value)
 
 async function load(signal: AbortSignal, spaceId = props.spaceId) {
   const { space } = await manager(signal).learningSpace(spaceId)
@@ -102,6 +102,7 @@ const link = (patch: Record<string, string | undefined>) => ({ query: { ...route
     <Skeleton class="h-72 w-full" />
   </div>
   <form v-else class="grid min-w-0 gap-4" @submit.prevent="save">
+    <DiscardChangesGuard :dirty="canWrite && dirty" />
     <Card>
       <CardHeader>
         <CardTitle class="text-lg wrap-break-word">{{ draft.title.trim() || i18n.t('learningNewSpace') }}</CardTitle>
@@ -156,7 +157,7 @@ const link = (patch: Record<string, string | undefined>) => ({ query: { ...route
         :error="message && i18n.t(message)" @confirm="done => setStatus('withdraw', done)">
         <Button variant="ghost" type="button" :disabled="busy || dirty">{{ i18n.t('learningSpaceWithdraw') }}</Button>
       </ConfirmAction>
-      <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(dirty ? 'contentUnsavedChanges' : 'contentAllSaved') }}</span>
+      <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(draftStatus(draft.revision, dirty)) }}</span>
     </div>
   </form>
 </template>

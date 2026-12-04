@@ -11,10 +11,15 @@ export function audienceSummary(collection: Pick<ManagedCollection, 'audience' |
   return names.length ? names.join(', ') : t('collectionAudienceNone')
 }
 
-/** A form draft is savable with a name and, for a group audience, at least one group (or the unchanged hidden list). */
-export function collectionFormValid(form: CollectionForm) {
-  return !!form.title.trim() && (form.audience === 'signed_in' || form.groupIds === null || form.groupIds.length > 0)
+/** What a form draft is missing: a name and, for a group audience, at least one group (unless the list is hidden and kept). */
+export function collectionFormErrors(form: CollectionForm): { title?: MessageKey; groups?: MessageKey } {
+  return {
+    ...(!form.title.trim() ? { title: 'collectionNameRequired' } : {}),
+    ...(form.audience === 'groups' && form.groupIds !== null && !form.groupIds.length ? { groups: 'collectionGroupsRequired' } : {}),
+  }
 }
+
+export const collectionFormValid = (form: CollectionForm) => !Object.keys(collectionFormErrors(form)).length
 
 export function collectionFormChanged(form: CollectionForm, saved: ManagedCollection) {
   if (saved.title !== form.title.trim() || saved.audience !== form.audience) return true

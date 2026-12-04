@@ -15,8 +15,8 @@ import ManagerGroupDirectory from './ManagerGroupDirectory.vue'
 import AuditHistory from './AuditHistory.vue'
 
 /**
- * The query-addressed manager sections. Collections, users and groups share one workspace snapshot (visible groups and
- * collections), loaded once and refreshed after changes that affect it; audit history loads its own events.
+ * The query-addressed manager sections. Every section shares one workspace snapshot (visible groups and collections),
+ * loaded once and refreshed after changes that affect it; audit history loads its own events and names them from it.
  */
 const props = defineProps<{ account: HostedAccount }>()
 const emit = defineEmits<{ denied: [] }>()
@@ -41,14 +41,13 @@ function updateGroup(group: LearnerGroup) {
   workspace.value.groups = [...groups, group].sort((a, b) => a.name.localeCompare(b.name, i18n.locale))
 }
 
-watch(section, value => {
-  if (value !== 'audit' && !workspace.value) void load()
+watch(section, () => {
+  if (!workspace.value) void load()
 }, { immediate: true })
 </script>
 
 <template>
-  <AuditHistory v-if="section === 'audit'" @denied="emit('denied')" />
-  <WorkspaceNotice v-else-if="!workspace && message" tone="error" :text="i18n.t(message)">
+  <WorkspaceNotice v-if="!workspace && message" tone="error" :text="i18n.t(message)">
     <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>
   </WorkspaceNotice>
   <div v-else-if="!workspace" class="grid gap-4" role="status" :aria-label="i18n.t('managerLoading')">
@@ -56,6 +55,7 @@ watch(section, value => {
     <Skeleton class="h-4 w-80 max-w-full" />
     <Skeleton class="h-64 w-full" />
   </div>
+  <AuditHistory v-else-if="section === 'audit'" :workspace="workspace" @denied="emit('denied')" />
   <ManagerCollections v-else-if="section === 'collections'" :actor="account" :workspace="workspace" :refresh="refresh" @denied="emit('denied')" />
   <ManagerAccountDirectory v-else-if="section === 'users'" :actor="account" :groups="workspace.groups" :collections="workspace.collections"
     @denied="emit('denied')" />

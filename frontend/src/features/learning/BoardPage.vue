@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, Ellipsis, MessageCircleQuestion, Pencil, Plus, Target, Trash2 } from '@lucide/vue'
 import { personalLearningLimits, type LearningCanvas, type LearningCollection, type PersonalSource, type PersonalSpace } from '@testready/shared'
@@ -32,7 +32,7 @@ const props = defineProps<{
   details: PersonalCanvasDetails; initialCanvas: LearningCanvas; space: PersonalSpace; catalog: LearningCollection[]
   canAsk: boolean; reload: (signal: AbortSignal) => Promise<void>
 }>()
-const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
+const emit = defineEmits<{ denied: [error: HostedRequestError]; renamed: [id: string, title: string] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const router = useRouter()
@@ -82,6 +82,7 @@ function saveDetails(changes: { title?: string; goal?: string }, done: () => voi
       const { details: saved } = await personalLearning.saveDetails(details.value.id, { ...details.value, ...changes }, signal)
       if (signal.aborted) return
       details.value = { ...details.value, ...saved }
+      if (changes.title) emit('renamed', saved.id, saved.title)
       done()
     } catch (error) {
       if (!(error instanceof HostedRequestError && error.code === 'details_changed')) throw error
@@ -108,8 +109,6 @@ function toggleMaterial(id: string, open: boolean) {
     const { source } = await personalLearning.source(props.space.id, id, signal)
     if (signal.aborted) return
     opened.value = [...opened.value.filter(entry => entry.id !== id), source]
-    await nextTick()
-    editor.value?.focusReading()
   }, undefined, 'personalSourceError').finally(() => { loadingMaterial.value = undefined })
 }
 
@@ -128,7 +127,7 @@ const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transc
 </script>
 
 <template>
-  <StudyLayout v-model:tutor="tutorOpen">
+  <StudyLayout v-model:tutor="tutorOpen" :can-ask="canAsk" navigation="notebook">
     <template #breadcrumb>
       <LearningBreadcrumb :trail="trail" :current="details.title" />
     </template>
@@ -167,7 +166,7 @@ const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transc
         <template #materials>
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="sm" :aria-label="i18n.t('canvasMaterials')">
+              <Button variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="i18n.t('canvasMaterials')">
                 <BookOpen aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('canvasMaterials') }}</span>
               </Button>
             </DropdownMenuTrigger>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import type { ComponentPublicInstance } from 'vue'
 import { ArrowLeft } from '@lucide/vue'
-import { aiProviderForEndpoint, allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, newId, type HostedAccount, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings } from '@testready/shared'
+import { allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, hostedAiProviderIds, hostedAiProviders, newId, type HostedAccount, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView } from '@testready/shared'
 import { aiApi } from './api'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useAiSettings } from './useAiSettings'
@@ -12,7 +12,8 @@ import AiDailyAllowance from './AiDailyAllowance.vue'
 import AiProfileList from './AiProfileList.vue'
 import AiProviderFields from './AiProviderFields.vue'
 import AiModelFields from './AiModelFields.vue'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
@@ -71,9 +72,17 @@ function profileForm(profile: HostedAiProfile, revision: number): HostedAiProfil
   return { ...settings, profileId: id, revision, makeDefault: false }
 }
 
-function preferredEndpoint() {
-  const settings = snapshot.value
-  return settings?.credentials[0]?.endpoint ?? settings?.endpointPolicy.endpoints[0] ?? null
+/**
+ * The first provider, in catalogue order, this deployment can reach: Workers AI when it is bound, a named provider when
+ * its API root is approved, and an OpenAI-compatible endpoint when any endpoint may be used or one is listed.
+ */
+function firstAvailableProvider(settings: HostedAiSettingsView): HostedAiSettings['provider'] {
+  const { endpointPolicy: policy } = settings
+  return hostedAiProviderIds.find(provider => {
+    if (provider === 'workers-ai') return settings.workersAiAvailable
+    const base = hostedAiProviders[provider].baseURL
+    return base ? allowsAiEndpoint(policy, base) : policy.any || policy.endpoints.length > 0
+  }) ?? 'workers-ai'
 }
 
 function connectionDefaults(provider: HostedAiSettings['provider'], endpoint: string | null): HostedAiSettings {
@@ -102,9 +111,9 @@ function resetForm() {
   if (settings && currentProfile.value) {
     draft = profileForm(currentProfile.value, settings.revision)
   } else if (settings && isNew.value) {
-    const endpoint = settings.workersAiAvailable ? null : preferredEndpoint()
+    const provider = firstAvailableProvider(settings)
     draft = {
-      ...connectionDefaults(endpoint ? aiProviderForEndpoint(endpoint) : 'workers-ai', endpoint),
+      ...connectionDefaults(provider, provider === 'workers-ai' ? null : defaultAiEndpoint(provider, settings.endpointPolicy)),
       name: '', profileId: newId(), revision: settings.revision,
       makeDefault: !settings.available && !settings.profiles.length,
     }
@@ -125,12 +134,8 @@ watch([form, apiKey, keyName], () => {
 }, { deep: true, flush: 'sync' })
 watch(apiKey, () => { models.value = [] }, { flush: 'sync' })
 
-function mayDiscard() {
-  return (!dirty.value && !rotationKey.value) || window.confirm(i18n.t('workspaceAiDiscardProfile'))
-}
 
-onBeforeRouteLeave(mayDiscard)
-onBeforeRouteUpdate(to => to.query.profile === route.query.profile || mayDiscard())
+const sameProfile = (to: RouteLocationNormalized, from: RouteLocationNormalized) => to.query.profile === from.query.profile
 
 const connectionKey = (provider: HostedAiSettings['provider'], endpoint: string | null) => `${provider}:${endpoint ?? ''}`
 
@@ -243,20 +248,21 @@ function testConnection(event: MouseEvent) {
 
 <template>
   <section class="grid min-w-0 gap-6">
+    <DiscardChangesGuard :dirty="dirty || !!rotationKey" :same-view="sameProfile" />
     <div ref="editorStart" tabindex="-1" class="grid gap-3 outline-none">
       <Button v-if="profileSelection" variant="ghost" size="sm" as-child class="-ms-2 justify-self-start">
         <RouterLink :to="aiSettingsRoute">
           <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('workspaceAiBackToProfiles') }}
         </RouterLink>
       </Button>
-      <WorkspaceHeading
+      <PageHeader
         :title="isNew ? i18n.t('workspaceAiNewProfile') : currentProfile?.name ?? i18n.t('managerAiModels')"
         :description="profileSelection ? undefined : i18n.t('workspaceAiConfigIntro')"
       >
         <Button v-if="currentProfile && canAssignGroups" variant="outline" as-child>
           <RouterLink :to="{ ...aiAssignmentsRoute, query: { profile: currentProfile.id } }">{{ i18n.t('workspaceAiAssignGroups') }}</RouterLink>
         </Button>
-      </WorkspaceHeading>
+      </PageHeader>
     </div>
 
     <p v-if="!snapshot && busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('workspaceAiLoading') }}</p>

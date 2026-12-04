@@ -18,10 +18,10 @@ import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Separator } from '@/ui/components/separator'
 import { Switch } from '@/ui/components/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { accountApi } from './api'
-import { useLearningExport } from './useLearningExport'
+import { useDataExport } from './useDataExport'
 
 /**
  * Preferences of the signed-in account, grouped by what they affect: the account's data, then how the site looks on
@@ -31,12 +31,31 @@ const i18n = useI18nStore()
 const session = useHostedSession()
 const id = useId()
 const { theme, accent, setTheme, setAccent } = useTheme()
-const learningExport = useLearningExport()
+const learningExport = useDataExport({
+  page: async (cursor, signal) => {
+    const page = await accountApi.learningExport(cursor, signal)
+    return { accountId: page.accountId, rows: page.records, nextCursor: page.nextCursor }
+  },
+  file: 'testready-learning.json',
+  document: (_accountId, records) => ({ records }),
+})
+const practiceExport = useDataExport({
+  page: async (cursor, signal) => {
+    const page = await accountApi.practiceExport(cursor, signal)
+    return { accountId: page.accountId, rows: page.attempts, nextCursor: page.nextCursor }
+  },
+  file: 'testready-practice.json',
+  // A page boundary can repeat an attempt that changed during the export; keep its latest copy.
+  document: (userId, attempts) => ({ userId, attempts: [...new Map(attempts.map(attempt => [attempt.id, attempt])).values()] }),
+})
 /** How long to wait for the preference to save before the switch shows the server's value again. */
 const preferenceTimeout = 15_000
 const savingPreference = ref(false)
 const preferenceFailed = ref(false)
-/** Turning saving off deletes saved conversations, so it waits for confirmation; turning it on applies at once. */
+/**
+ * Turning saving off deletes the evaluation copies already kept for review, so it waits for confirmation; turning it on
+ * applies at once. Learning chats and Practice Tutor history are not affected.
+ */
 const confirmingStop = ref(false)
 
 function requestSaveAiConversations(saveAiConversations: boolean) {
@@ -77,10 +96,10 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
 
 <template>
   <div class="mx-auto max-w-3xl space-y-8">
-    <WorkspaceHeading :title="i18n.t('settingsTitle')" />
+    <PageHeader :title="i18n.t('settingsTitle')" />
     <WorkspaceNotice v-if="!session.account && session.account !== undefined" :text="i18n.t('settingsSignedOut')" />
 
-    <section v-if="session.account" class="space-y-3" :aria-labelledby="`${id}-privacy`">
+    <section v-if="session.account" id="privacy-data" class="scroll-mt-20 space-y-3" :aria-labelledby="`${id}-privacy`">
       <h2 :id="`${id}-privacy`" class="text-lg font-semibold">{{ i18n.t('settingsPrivacyHeading') }}</h2>
       <Card class="gap-0 py-0">
         <CardContent class="flex items-start justify-between gap-4 py-5">
@@ -91,18 +110,25 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
             </p>
             <p v-if="preferenceFailed" class="text-sm text-destructive" role="alert">{{ i18n.t('workspaceSessionError') }}</p>
           </div>
-          <Switch :id="`${id}-save-ai`" :model-value="session.account.preferences.saveAiConversations" :disabled="savingPreference"
+          <Switch :id="`${id}-save-ai`" class="pointer-coarse:h-7 pointer-coarse:w-12 pointer-coarse:[&>span]:size-6" :model-value="session.account.preferences.saveAiConversations" :disabled="savingPreference"
             :aria-describedby="`${id}-save-ai-hint`" @update:model-value="requestSaveAiConversations" />
         </CardContent>
         <Separator />
         <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
           <div class="space-y-1">
-            <h3 class="text-sm font-medium">{{ i18n.t('learningExportHeading') }}</h3>
+            <h3 class="text-sm font-medium">{{ i18n.t('settingsDownloadHeading') }}</h3>
+            <p class="text-sm text-muted-foreground">{{ i18n.t('settingsDownloadHint') }}</p>
             <p v-if="learningExport.failed.value" class="text-sm text-destructive" role="alert">{{ i18n.t('learningExportError') }}</p>
+            <p v-if="practiceExport.failed.value" class="text-sm text-destructive" role="alert">{{ i18n.t('practiceExportError') }}</p>
           </div>
-          <Button variant="outline" :disabled="learningExport.exporting.value" @click="learningExport.download">
-            <Download aria-hidden="true" />{{ i18n.t(learningExport.exporting.value ? 'savedLoading' : 'learningExport') }}
-          </Button>
+          <div class="flex flex-wrap gap-2">
+            <Button variant="outline" :disabled="learningExport.exporting.value" @click="learningExport.download">
+              <Download aria-hidden="true" />{{ i18n.t(learningExport.exporting.value ? 'settingsDownloading' : 'learningExport') }}
+            </Button>
+            <Button variant="outline" :disabled="practiceExport.exporting.value" @click="practiceExport.download">
+              <Download aria-hidden="true" />{{ i18n.t(practiceExport.exporting.value ? 'settingsDownloading' : 'practiceExport') }}
+            </Button>
+          </div>
         </CardContent>
       </Card>
       <AlertDialog v-model:open="confirmingStop">

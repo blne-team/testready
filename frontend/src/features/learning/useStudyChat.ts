@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
-import { learningToolLimits, newId, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment } from '@testready/shared'
+import { learningToolLimits, newId, type HostedErrorCode, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useI18nStore } from '@/i18n/store'
 import type TutorComposer from '@/tutor/TutorComposer.vue'
@@ -22,7 +22,14 @@ export interface StudyChatOptions {
   onDenied: (error: HostedRequestError) => void
 }
 
-type TurnCommand = { id: string; submission: LearningSessionSubmission }
+/** `snapshot` marks an image the board attached by itself, rather than a photo the learner chose. */
+type TurnCommand = { id: string; submission: LearningSessionSubmission; snapshot: boolean }
+
+/**
+ * How a provider's refusal of a question's image reaches the client. A model that reads only text refuses any image, so a
+ * board snapshot that was only extra context is dropped and the question sent again once.
+ */
+const imageRefusals: readonly HostedErrorCode[] = ['ai_completion_failed', 'tutor_image_rejected', 'invalid_tutor_image']
 
 /**
  * A learner's study chats in one space or about one lesson or board. The state lives with the page, so the view can sit
@@ -184,7 +191,7 @@ export function useStudyChat(options: StudyChatOptions) {
         }
         const id = openId.value ?? (creating ??= newId())
         const session = openId.value ? undefined : { goal: options.defaultGoal?.() ?? '', ...options.anchor }
-        return { id, submission: {
+        return { id, snapshot: !prompt.attachment && !!selection?.image, submission: {
           question: prompt.text, locale: i18n.locale, submissionId: newId(), previous: turns.value.at(-1)?.index ?? 0,
           ...allSources(), session, items: selection?.ids, image: prompt.attachment?.dataUrl ?? selection?.image, media: moment.value,
         } }
@@ -192,10 +199,21 @@ export function useStudyChat(options: StudyChatOptions) {
     })
   }
 
-  async function requestTurn({ id, submission }: TurnCommand, prompt: TutorPrompt, signal: AbortSignal, onText: TutorRequest['onText']): Promise<TutorSendResult> {
+  /** Sends a question; when the provider refuses the board's own snapshot, sends it once more without the picture. */
+  async function send({ id, submission, snapshot }: TurnCommand, signal: AbortSignal, onText: TutorRequest['onText']) {
+    try {
+      return await learningSessions.send(options.space, id, submission, signal, onText)
+    } catch (error) {
+      if (!snapshot || signal.aborted || !(error instanceof HostedRequestError) || !error.code || !imageRefusals.includes(error.code)) throw error
+      return await learningSessions.send(options.space, id, { ...submission, image: undefined }, signal, onText)
+    }
+  }
+
+  async function requestTurn(command: TurnCommand, prompt: TutorPrompt, signal: AbortSignal, onText: TutorRequest['onText']): Promise<TutorSendResult> {
+    const { id, submission } = command
     const opened = () => openId.value === id || (submission.session !== undefined && creating === id)
     try {
-      const { turn, page: created } = await learningSessions.send(options.space, id, submission, signal, onText)
+      const { turn, page: created } = await send(command, signal, onText)
       if (signal.aborted || !opened()) return 'restored'
       if (prompt.attachment) previews.set(turn.index, prompt.attachment.preview)
       if (created) {

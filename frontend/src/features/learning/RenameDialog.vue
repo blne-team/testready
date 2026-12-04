@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { personalLearningLimits } from '@testready/shared'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
 import { Field, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import type { MessageKey } from '@/i18n/messages'
@@ -22,7 +22,10 @@ watch(open, visible => { if (visible) name.value = props.value })
   <Dialog v-model:open="open">
     <DialogContent class="sm:max-w-md">
       <form class="grid gap-4" @submit.prevent="name.trim() && emit('save', name.trim())">
-        <DialogHeader><DialogTitle>{{ i18n.t(title) }}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{{ i18n.t(title) }}</DialogTitle>
+          <DialogDescription>{{ i18n.t('learningRenameDescription') }}</DialogDescription>
+        </DialogHeader>
         <Field>
           <FieldLabel for="learning-rename">{{ i18n.t(label) }}</FieldLabel>
           <Input id="learning-rename" v-model="name" dir="auto" required :maxlength="personalLearningLimits.title" :disabled="busy" />

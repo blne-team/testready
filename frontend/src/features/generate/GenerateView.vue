@@ -17,7 +17,7 @@ import { NativeSelect } from '@/ui/components/native-select'
 import { Separator } from '@/ui/components/separator'
 import { Spinner } from '@/ui/components/spinner'
 import QuestionCard from '@/ui/question/QuestionCard.vue'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 
 /**
@@ -103,7 +103,7 @@ function saveDraft() {
 
 <template>
   <div class="space-y-6">
-    <WorkspaceHeading :title="i18n.t('genTitle')" :description="i18n.t('genSubtitle')" />
+    <PageHeader :title="i18n.t('genTitle')" :description="i18n.t('genSubtitle')" />
     <WorkspaceNotice v-if="!canGenerate" :text="i18n.t('workspaceActionDenied')" />
     <form v-else class="space-y-6" :aria-busy="busy" @submit.prevent="generate">
       <div class="grid gap-4 lg:grid-cols-2">

@@ -17,7 +17,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import ConfirmAction from './ConfirmAction.vue'
 import PublicationBadge from './PublicationBadge.vue'
-import { useDiscardGuard } from './useDiscardGuard'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import type { useLessonWorkspace } from './useLessonWorkspace'
 
 /** The collection's tutor guide: teaching instructions the tutor follows once published, and a draft test run. */
@@ -35,7 +35,6 @@ const explanation = ref('')
 const dirty = computed(() => instructions.value.trim() !== (guide.value?.instructions ?? ''))
 
 watch(() => guide.value?.revision, () => { instructions.value = guide.value?.instructions ?? '' }, { immediate: true })
-useDiscardGuard(() => props.canWrite && dirty.value)
 
 function reload(signal: AbortSignal) {
   return props.lessons.refresh(signal)
@@ -91,6 +90,7 @@ function testGuide() {
   </WorkspaceNotice>
   <Skeleton v-else-if="!workspace" class="h-80 w-full max-w-3xl" />
   <div v-else class="grid max-w-3xl min-w-0 gap-6">
+    <DiscardChangesGuard :dirty="canWrite && dirty" />
     <Card>
       <form class="contents" @submit.prevent="save">
         <CardHeader>

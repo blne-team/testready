@@ -8,6 +8,7 @@ import { newId } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
@@ -19,7 +20,6 @@ import { personalLearning } from './api'
 import AddMaterialDialog from './AddMaterialDialog.vue'
 import ChatList from './ChatList.vue'
 import ConfirmDelete from './ConfirmDelete.vue'
-import LearningBreadcrumb from './LearningBreadcrumb.vue'
 import MaterialSheet from './MaterialSheet.vue'
 import RenameDialog from './RenameDialog.vue'
 import StudyTutor from './StudyTutor.vue'
@@ -234,12 +234,7 @@ function unlink(id: string) {
   </DefineMaterials>
 
   <article class="grid gap-6">
-    <LearningBreadcrumb :trail="[{ label: i18n.t('learningTitle'), to: { name: 'learning' } }]" :current="title" />
-    <header class="flex flex-wrap items-start gap-3">
-      <div class="min-w-0 flex-1">
-        <p class="text-sm text-muted-foreground">{{ i18n.t('notebook') }}</p>
-        <h1 class="text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl" dir="auto">{{ title }}</h1>
-      </div>
+    <PageHeader :title="title" dir="auto">
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button variant="outline" size="icon" :aria-label="i18n.t('notebookActions')"><Ellipsis aria-hidden="true" /></Button>
@@ -249,7 +244,7 @@ function unlink(id: string) {
           <DropdownMenuItem variant="destructive" @select="deleting = true"><Trash2 aria-hidden="true" />{{ i18n.t('notebookDelete') }}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </header>
+    </PageHeader>
     <WorkspaceNotice v-if="message && !renaming" :text="i18n.t(message)" tone="error" />
 
     <div v-if="wide" class="grid grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)] items-start gap-10">
@@ -260,10 +255,10 @@ function unlink(id: string) {
       </div>
     </div>
     <Tabs v-else v-model="tab" class="gap-4">
-      <TabsList class="w-full">
-        <TabsTrigger value="boards">{{ i18n.t('notebookBoards') }}</TabsTrigger>
-        <TabsTrigger value="chats">{{ i18n.t('learningChats') }}</TabsTrigger>
-        <TabsTrigger value="materials">{{ i18n.t('canvasMaterials') }}</TabsTrigger>
+      <TabsList class="w-full pointer-coarse:h-12">
+        <TabsTrigger value="boards" class="pointer-coarse:h-11">{{ i18n.t('notebookBoards') }}</TabsTrigger>
+        <TabsTrigger value="chats" class="pointer-coarse:h-11">{{ i18n.t('learningChats') }}</TabsTrigger>
+        <TabsTrigger value="materials" class="pointer-coarse:h-11">{{ i18n.t('canvasMaterials') }}</TabsTrigger>
       </TabsList>
       <TabsContent value="boards"><Boards /></TabsContent>
       <TabsContent value="chats"><Chats /></TabsContent>
@@ -271,7 +266,7 @@ function unlink(id: string) {
     </Tabs>
   </article>
 
-  <TutorSheet v-model:open="tutorOpen">
+  <TutorSheet v-if="canAsk" v-model:open="tutorOpen">
     <StudyTutor :chat="chat" :can-ask="canAsk" prompt="learningAskNotebook" closable
       @close="tutorOpen = false" @denied="emit('denied', $event)" />
   </TutorSheet>

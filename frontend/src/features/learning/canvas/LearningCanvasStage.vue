@@ -81,13 +81,30 @@ watch(size, (next, previous) => {
   if (getComputedStyle(surface.value!).direction === 'rtl') view.value = { ...view.value, x: view.value.x + next.width - previous.width }
   // Cards narrower than the board keep their width; otherwise they follow it and settle when measured again.
   if (cardWidthFor(previous.width) === cardWidthFor(next.width)) void nextTick(settleCards)
+  else cardsResized = !!hasDocuments.value
 })
 
-// Cards appearing start in view; a card opening or closing, or changing width, leaves the others where they are.
+/** Whether the board opened with reading cards (a lesson): it then starts on them. */
+const startsOnCards = props.documents
+let cardsShown = false
+/** Set when the board's size changes the cards' width, so their new size is not mistaken for a card opening. */
+let cardsResized = false
+
+// The lesson's cards start in view. A card opening is revealed where it appears, nearest the learner's work, without
+// moving what is already in view; a card closing leaves the view as it is.
 watch(() => readingSize.value.width, (width, previous) => {
   if (!width) return
-  if (!previous) focusReading()
-  else view.value = { ...view.value, x: view.value.x + (width - previous) * view.value.zoom }
+  if (!previous && startsOnCards && !cardsShown) focusReading()
+  else if (cardsResized) {
+    // Cards grow and shrink from their start edge; the view follows so they stay where they were.
+    cardsResized = false
+    view.value = { ...view.value, x: view.value.x + (width - previous) * view.value.zoom }
+  }
+  else if (width > previous && reading.value?.lastElementChild instanceof HTMLElement) {
+    const card = reading.value.lastElementChild
+    reveal({ x: readingBounds.value.x + card.offsetLeft, y: margin + card.offsetTop, width: card.offsetWidth, height: card.offsetHeight })
+  }
+  cardsShown = true
   settleCards()
 })
 
@@ -215,12 +232,14 @@ function endMiddleDrag(event: PointerEvent) {
   if (middleDrag?.id === event.pointerId) middleDrag = undefined
 }
 
-function center(item: Pick<CanvasShape, 'x' | 'y' | 'width' | 'height'>) {
+type Box = Pick<CanvasShape, 'x' | 'y' | 'width' | 'height'>
+
+function center(item: Box) {
   const zoom = Math.min(1, size.value.width / (item.width + 60), size.value.height / (item.height + 60))
   view.value = { zoom, x: size.value.width / 2 - (item.x + item.width / 2) * zoom, y: size.value.height / 2 - (item.y + item.height / 2) * zoom }
 }
 
-function bounds(content: Pick<CanvasShape, 'x' | 'y' | 'width' | 'height'>[]) {
+function bounds(content: Box[]) {
   const x = Math.min(...content.map(item => item.x))
   const y = Math.min(...content.map(item => item.y))
   const right = Math.max(...content.map(item => item.x + item.width))
@@ -228,15 +247,59 @@ function bounds(content: Pick<CanvasShape, 'x' | 'y' | 'width' | 'height'>[]) {
   return { x, y, width: right - x, height: bottom - y }
 }
 
-function revealItems(content: CanvasItem[]) {
-  if (!content.length) return
-  if (!hasDocuments.value) {
-    center(bounds(content))
+/** The part of the world in view, inside the board's margin. */
+function visibleWorld(): Box {
+  const { zoom } = view.value
+  return {
+    x: (margin - view.value.x) / zoom, y: (margin - view.value.y) / zoom,
+    width: Math.max(0, size.value.width - margin * 2) / zoom, height: Math.max(0, size.value.height - margin * 2) / zoom,
+  }
+}
+
+/** Brings a box into full view with the smallest move, zooming out only when it is larger than the board. */
+function reveal(box: Box) {
+  const room = { width: size.value.width - margin * 2, height: size.value.height - margin * 2 }
+  const zoom = Math.max(minZoom, Math.min(view.value.zoom, room.width / box.width, room.height / box.height))
+  if (zoom < view.value.zoom) {
+    center(box)
     return
   }
-  const together = bounds([readingBounds.value, ...content])
-  const comfortablyFits = together.width + 60 <= size.value.width / .75 && together.height + 60 <= size.value.height / .75
-  center(comfortablyFits ? together : bounds(content))
+  // Only a box that crosses the board's edge moves into view, and then to the margin when there is room for it.
+  const shift = (start: number, length: number, offset: number, extent: number) => {
+    const from = offset + start * zoom
+    const to = from + length * zoom
+    const pad = Math.max(0, Math.min(margin, (extent - length * zoom) / 2))
+    return from < 0 ? pad - from : to > extent ? extent - pad - to : 0
+  }
+  view.value = {
+    zoom,
+    x: view.value.x + shift(box.x, box.width, view.value.x, size.value.width),
+    y: view.value.y + shift(box.y, box.height, view.value.y, size.value.height),
+  }
+}
+
+function revealItems(content: CanvasItem[]) {
+  if (content.length) reveal(bounds(content))
+}
+
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width + margin && b.x < a.x + a.width + margin && a.y < b.y + b.height + margin && b.y < a.y + a.height + margin
+
+/**
+ * Where a new item of the given size goes: the first free place in view, in reading order, clear of items and cards.
+ * When the view has no free place, the middle of the view. The view itself does not move.
+ */
+function freeSpot(item: { width: number; height: number }) {
+  const area = visibleWorld()
+  const taken: Box[] = [...props.items, ...(hasDocuments.value ? [readingBounds.value] : [])]
+  const step = margin * 2
+  const clamp = (value: number) => Math.round(Math.max(-canvasLimits.coordinate, Math.min(value, canvasLimits.coordinate - canvasLimits.dimension)))
+  for (let y = area.y; y + item.height <= area.y + area.height; y += step) {
+    for (let x = area.x; x + item.width <= area.x + area.width; x += step) {
+      if (!taken.some(box => overlaps(box, { x, y, ...item }))) return { x: clamp(x), y: clamp(y) }
+    }
+  }
+  return { x: clamp(area.x + (area.width - item.width) / 2), y: clamp(area.y + (area.height - item.height) / 2) }
 }
 
 /** Brings the reading cards back to the board's start at the default zoom. */
@@ -248,21 +311,6 @@ function fit() {
   const content = [...(hasDocuments.value ? [readingBounds.value] : []), ...props.items]
   if (content.length) center(bounds(content))
   else view.value = { x: margin, y: margin, zoom: 1 }
-}
-
-/** Where a new item goes: beside the cards when the board has room, otherwise below everything. */
-function drawingOrigin() {
-  if (!hasDocuments.value) {
-    const y = Math.max(0, ...props.items.map(item => item.y + item.height)) + margin
-    return { x: margin, y: Math.min(canvasLimits.coordinate - canvasLimits.dimension, y) }
-  }
-  const visibleRight = (size.value.width - view.value.x) / view.value.zoom
-  const side = visibleRight - margin >= documentLayout.sideColumn
-  const x = side ? margin : readingBounds.value.x
-  const row = side ? margin : readingBounds.value.y + readingBounds.value.height
-  const items = side ? props.items.filter(item => item.x + item.width >= x) : props.items
-  const y = Math.max(row, ...items.map(item => item.y + item.height)) + margin
-  return { x, y: Math.min(canvasLimits.coordinate - canvasLimits.dimension, y) }
 }
 
 function startStroke() {
@@ -359,7 +407,7 @@ function snapshot(ids: string[]) {
   }
 }
 
-defineExpose({ zoomBy, fit, revealItems, center, focusReading, drawingOrigin, snapshot })
+defineExpose({ zoomBy, fit, revealItems, center, focusReading, freeSpot, snapshot })
 </script>
 
 <template>

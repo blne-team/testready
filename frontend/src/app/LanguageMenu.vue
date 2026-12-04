@@ -11,7 +11,7 @@ const i18n = useI18nStore()
 <template>
   <DropdownMenu v-if="i18n.availableLocales.length > 1">
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="sm" class="gap-1.5 px-2" :aria-label="i18n.t('settingsLanguage')">
+      <Button variant="ghost" size="sm" class="gap-1.5 px-2 pointer-coarse:h-11 pointer-coarse:min-w-11" :aria-label="i18n.t('settingsLanguage')">
         <Languages aria-hidden="true" />
         <span class="hidden uppercase lg:inline">{{ i18n.locale }}</span>
       </Button>

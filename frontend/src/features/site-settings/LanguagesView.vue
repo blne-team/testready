@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId } from 'vue'
+import { computed, onMounted, ref, shallowRef, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { fallbackLocale, supportedLocales, type Locale, type SiteLanguageSettings } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -13,7 +13,7 @@ import { NativeSelect } from '@/ui/components/native-select'
 import { Progress } from '@/ui/components/progress'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Switch } from '@/ui/components/switch'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { siteSettingsApi } from './api'
 
@@ -31,12 +31,9 @@ const enabled = ref<Locale[]>([])
 const defaultLocale = ref<Locale>(fallbackLocale)
 const contentLocale = ref<Locale>(fallbackLocale)
 
-const rows = supportedLocales.map(locale => {
-  const { translated, total } = translationCoverage(locale.code)
-  return { ...locale, translated, total, percent: Math.floor((translated / total) * 100) }
-})
-const fallbackName = rows.find(row => row.code === fallbackLocale)!.nativeName
-const offered = computed(() => rows.filter(row => enabled.value.includes(row.code)))
+const rows = shallowRef<Awaited<ReturnType<typeof translationCoverage>>>([])
+const fallbackName = supportedLocales.find(locale => locale.code === fallbackLocale)!.nativeName
+const offered = computed(() => rows.value.filter(row => enabled.value.includes(row.code)))
 const changed = computed(() => !!saved.value && (saved.value.defaultLocale !== defaultLocale.value || saved.value.contentLocale !== contentLocale.value ||
   saved.value.enabled.length !== enabled.value.length || saved.value.enabled.some(code => !enabled.value.includes(code))))
 
@@ -53,8 +50,10 @@ function setOffered(code: Locale, offer: boolean) {
 
 function load() {
   return run(async signal => {
-    const settings = await siteSettingsApi(signal).languages()
-    if (!signal.aborted) apply(settings)
+    const [settings, coverage] = await Promise.all([siteSettingsApi(signal).languages(), translationCoverage()])
+    if (signal.aborted) return
+    rows.value = coverage
+    apply(settings)
   })
 }
 
@@ -75,7 +74,7 @@ onMounted(load)
 
 <template>
   <section class="mx-auto w-full max-w-3xl space-y-6">
-    <WorkspaceHeading :title="i18n.t('siteLanguagesTitle')" :description="i18n.t('siteLanguagesIntro')" />
+    <PageHeader :title="i18n.t('siteLanguagesTitle')" :description="i18n.t('siteLanguagesIntro')" />
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
       <Button v-if="!saved || message === 'managerConflict'" variant="outline" size="sm" :disabled="busy" @click="load">
         {{ i18n.t(saved ? 'workspaceAiReload' : 'savedRetry') }}

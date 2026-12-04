@@ -5,7 +5,7 @@ import { Pencil, Plus } from '@lucide/vue'
 import { canWriteHostedAiConfig, tutorSkillLimits, type HostedAccount, type TutorSkill } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
@@ -61,9 +61,9 @@ onMounted(load)
 
 <template>
   <section class="grid min-w-0 gap-6">
-    <WorkspaceHeading :title="i18n.t('tutorSkillsTitle')" :description="i18n.t('tutorSkillsDescription')">
+    <PageHeader :title="i18n.t('tutorSkillsTitle')" :description="i18n.t('tutorSkillsDescription')">
       <Button v-if="canEdit && skills" @click="editing = null"><Plus aria-hidden="true" />{{ i18n.t('tutorSkillNew') }}</Button>
-    </WorkspaceHeading>
+    </PageHeader>
 
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
       <Button v-if="!skills" variant="outline" size="sm" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>

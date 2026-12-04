@@ -1,52 +1,54 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ChevronRight, CircleCheck, Circle } from '@lucide/vue'
+import { ChevronRight, Circle, CircleCheck } from '@lucide/vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
+import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from '@/ui/components/sidebar'
 import { useI18nStore } from '@/i18n/store'
 import { outlineLessons, type OutlineTopic } from './outline'
 import { lessonRoute, spaceRoute } from './routes'
 
 /**
- * A course's lessons and topics in reading order. Topics fold open; the one holding the current lesson starts open.
+ * A course's lessons and topics in reading order, in the Learning sidebar. Each lesson shows whether the learner has
+ * completed it. Topics fold open; those on the way to the current lesson or topic start open.
  */
-const props = defineProps<{ topic: OutlineTopic; currentLesson?: string; depth?: number }>()
-const emit = defineEmits<{ navigate: [] }>()
+const props = defineProps<{ topic: OutlineTopic; currentLesson?: string; currentSpace?: string }>()
 const i18n = useI18nStore()
-const contains = (topic: OutlineTopic) => !!props.currentLesson && outlineLessons(topic).some(lesson => lesson.id === props.currentLesson)
-const open = ref(Object.fromEntries(props.topic.topics.map((topic, index) =>
-  [topic.space.id, contains(topic) || (!props.currentLesson && index === 0 && !props.depth)])))
+const holdsCurrent = (topic: OutlineTopic): boolean => topic.space.id === props.currentSpace ||
+  outlineLessons(topic).some(lesson => lesson.id === props.currentLesson) || topic.topics.some(holdsCurrent)
+const open = ref(Object.fromEntries(props.topic.topics.map(topic => [topic.space.id, holdsCurrent(topic)])))
 </script>
 
 <template>
-  <ul class="grid gap-0.5">
-    <li v-for="lesson in topic.lessons" :key="lesson.id">
-      <RouterLink :to="lessonRoute(lesson.id)" :aria-current="lesson.id === currentLesson ? 'page' : undefined"
-        class="flex min-h-9 items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-secondary aria-[current=page]:font-medium aria-[current=page]:text-secondary-foreground"
-        @click="emit('navigate')">
-        <CircleCheck v-if="lesson.completed" class="mt-0.5 size-4 shrink-0 text-primary" :aria-label="i18n.t('lessonCompleted')" />
-        <Circle v-else class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span class="min-w-0 flex-1 wrap-anywhere" v-bind="i18n.content">{{ lesson.title }}</span>
-      </RouterLink>
-    </li>
-    <li v-for="child in topic.topics" :key="child.space.id">
+  <SidebarMenuSub>
+    <SidebarMenuSubItem v-for="lesson in topic.lessons" :key="lesson.id">
+      <SidebarMenuSubButton as-child :is-active="lesson.id === currentLesson" class="h-auto min-h-7 py-1 pointer-coarse:min-h-11">
+        <RouterLink :to="lessonRoute(lesson.id)" :aria-current="lesson.id === currentLesson ? 'page' : undefined">
+          <CircleCheck v-if="lesson.completed" :aria-label="i18n.t('lessonCompleted')" />
+          <Circle v-else aria-hidden="true" />
+          <div class="line-clamp-2 min-w-0 flex-1 wrap-anywhere" v-bind="i18n.content">{{ lesson.title }}</div>
+        </RouterLink>
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+    <SidebarMenuSubItem v-for="child in topic.topics" :key="child.space.id">
       <Collapsible v-model:open="open[child.space.id]">
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-0.5">
           <CollapsibleTrigger as-child>
-            <button type="button" class="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent"
+            <button type="button" class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent pointer-coarse:size-11"
               :aria-label="child.space.title">
               <ChevronRight class="size-4 transition-transform rtl:rotate-180" :class="{ 'rotate-90! rtl:rotate-90!': open[child.space.id] }" aria-hidden="true" />
             </button>
           </CollapsibleTrigger>
-          <RouterLink :to="spaceRoute(child.space.id)" class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1.5 text-sm font-medium hover:underline"
-            @click="emit('navigate')">
-            <span class="min-w-0 flex-1 wrap-anywhere" v-bind="i18n.content">{{ child.space.title }}</span>
-            <span class="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{{ child.completed }}/{{ child.total }}</span>
-          </RouterLink>
+          <SidebarMenuSubButton as-child :is-active="child.space.id === currentSpace" class="h-auto min-h-7 flex-1 py-1 font-medium pointer-coarse:min-h-11">
+            <RouterLink :to="spaceRoute(child.space.id)" :aria-current="child.space.id === currentSpace ? 'page' : undefined">
+              <div class="line-clamp-2 min-w-0 flex-1 wrap-anywhere" v-bind="i18n.content">{{ child.space.title }}</div>
+              <div class="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{{ child.completed }}/{{ child.total }}</div>
+            </RouterLink>
+          </SidebarMenuSubButton>
         </div>
-        <CollapsibleContent class="ps-5">
-          <OutlineTree :topic="child" :current-lesson="currentLesson" :depth="(depth ?? 0) + 1" @navigate="emit('navigate')" />
+        <CollapsibleContent>
+          <OutlineTree :topic="child" :current-lesson="currentLesson" :current-space="currentSpace" />
         </CollapsibleContent>
       </Collapsible>
-    </li>
-  </ul>
+    </SidebarMenuSubItem>
+  </SidebarMenuSub>
 </template>

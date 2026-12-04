@@ -7,7 +7,7 @@ import { useAiSettings } from './useAiSettings'
 import { useI18nStore } from '@/i18n/store'
 import AiDefaultSummary from './AiDefaultSummary.vue'
 import AiGroupAssignments from './AiGroupAssignments.vue'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { aiSettingsRoute } from '@/app/navigation'
@@ -32,11 +32,11 @@ function save(groupId: string, input: HostedAiGroupRouteInput) {
 
 <template>
   <section class="grid min-w-0 gap-6">
-    <WorkspaceHeading :title="i18n.t('workspaceAiGroupRoutes')" :description="i18n.t('workspaceAiGroupRouteIntro')">
+    <PageHeader :title="i18n.t('workspaceAiGroupRoutes')" :description="i18n.t('workspaceAiGroupRouteIntro')">
       <Button variant="outline" as-child>
         <RouterLink :to="aiSettingsRoute">{{ i18n.t('workspaceAiProfiles') }}</RouterLink>
       </Button>
-    </WorkspaceHeading>
+    </PageHeader>
     <p v-if="!snapshot && busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('workspaceAiLoading') }}</p>
     <WorkspaceNotice v-if="!snapshot && message" tone="error" :text="i18n.t(message)">
       <Button variant="outline" size="sm" type="button" @click="load">{{ i18n.t('savedRetry') }}</Button>

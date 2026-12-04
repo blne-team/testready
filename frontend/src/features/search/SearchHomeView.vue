@@ -3,7 +3,7 @@ import { Camera, ChevronRight, TextCursorInput } from '@lucide/vue'
 import { hasPermission, type HostedAccount } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/components/item'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 
 const props = defineProps<{ account: HostedAccount }>()
 const i18n = useI18nStore()
@@ -15,7 +15,7 @@ const modes = [
 
 <template>
   <div class="space-y-6">
-    <WorkspaceHeading :title="i18n.t('searchTitle')" :description="i18n.t('searchSubtitle')" />
+    <PageHeader :title="i18n.t('searchTitle')" :description="i18n.t('searchSubtitle')" />
     <ul class="grid gap-3 sm:grid-cols-2">
       <li v-for="mode in modes" :key="mode.name" class="flex">
         <Item variant="outline" class="flex-1 flex-nowrap bg-card" as-child>

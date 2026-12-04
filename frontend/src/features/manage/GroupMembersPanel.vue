@@ -8,7 +8,7 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
-import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { Skeleton } from '@/ui/components/skeleton'
@@ -27,9 +27,19 @@ const account = ref('')
 const members = ref<ManagedGroupMember[]>([])
 const cursor = ref<string | null>(null)
 const loaded = ref(false)
-const failure = ref<'load' | 'change'>('load')
-const errorKey = (): MessageKey | null => !message.value ? null
-  : message.value !== 'savedLoadError' ? message.value : failure.value === 'load' ? 'managerLoadMembersError' : 'managerUpdateError'
+const failure = ref<'load' | 'add' | 'remove'>('load')
+/** Enrollment finds no single eligible account for the lookup as a conflict; say so in the lookup's terms. */
+const errorKey = (): MessageKey | null => {
+  if (!message.value) return null
+  if (failure.value === 'add' && message.value === 'managerConflict') return 'managerMemberNotFound'
+  if (message.value !== 'savedLoadError') return message.value
+  return failure.value === 'load' ? 'managerLoadMembersError' : 'managerUpdateError'
+}
+/** Errors about the typed lookup belong beside it; other failures show below the roster. */
+const lookupError = () => {
+  const key = errorKey()
+  return failure.value === 'add' && (key === 'managerMemberNotFound' || key === 'contentFieldRequired') ? key : null
+}
 const removable = (member: ManagedGroupMember) => props.editable && member.id !== props.actor.id &&
   (member.role === 'learner' || (props.actor.role === 'owner' && member.role === 'manager'))
 
@@ -44,8 +54,12 @@ async function load(signal: AbortSignal, append = false) {
 
 function addMember() {
   const value = account.value.trim()
-  if (!value || !props.editable) return
-  failure.value = 'change'
+  if (!props.editable) return
+  failure.value = 'add'
+  if (!value) {
+    message.value = 'contentFieldRequired'
+    return
+  }
   return run(async signal => {
     await manager(signal).enroll(props.group.id, value)
     account.value = ''
@@ -55,7 +69,7 @@ function addMember() {
 }
 
 function removeMember(member: ManagedGroupMember, done: () => void) {
-  failure.value = 'change'
+  failure.value = 'remove'
   return run(async signal => {
     await manager(signal).membership(props.group.id, member.id, false)
     members.value = members.value.filter(row => row.id !== member.id)
@@ -109,18 +123,19 @@ watch(() => props.canReadRoster, allowed => {
           {{ i18n.t('savedMore') }}
         </Button>
       </template>
-      <form v-if="editable" class="border-t pt-4" @submit.prevent="addMember">
-        <Field class="max-w-lg">
+      <form v-if="editable" class="border-t pt-4" novalidate @submit.prevent="addMember">
+        <Field class="max-w-lg" :data-invalid="!!lookupError() || undefined">
           <FieldLabel :for="id + '-member'">{{ i18n.t('managerAddMember') }}</FieldLabel>
           <div class="flex gap-2">
             <Input :id="id + '-member'" v-model="account" :maxlength="peopleLimits.accountLookup" autocomplete="off" spellcheck="false"
-              :aria-describedby="id + '-member-hint'" :disabled="busy" />
-            <Button variant="outline" type="submit" :disabled="busy || !account.trim()"><Plus aria-hidden="true" />{{ i18n.t('managerAddMembership') }}</Button>
+              :aria-invalid="!!lookupError()" :aria-describedby="lookupError() ? `${id}-member-error ${id}-member-hint` : id + '-member-hint'" :disabled="busy" />
+            <Button variant="outline" type="submit" :disabled="busy"><Plus aria-hidden="true" />{{ i18n.t('managerAddMembership') }}</Button>
           </div>
+          <FieldError v-if="lookupError()" :id="id + '-member-error'">{{ i18n.t(lookupError()!) }}</FieldError>
           <FieldDescription :id="id + '-member-hint'">{{ i18n.t('managerMemberLookup') }}</FieldDescription>
         </Field>
       </form>
-      <WorkspaceNotice v-if="errorKey()" tone="error" :text="i18n.t(errorKey()!)">
+      <WorkspaceNotice v-if="errorKey() && !lookupError()" tone="error" :text="i18n.t(errorKey()!)">
         <Button v-if="canReadRoster && !loaded" variant="outline" size="sm" type="button" :disabled="busy" @click="run(signal => load(signal))">{{ i18n.t('savedRetry') }}</Button>
       </WorkspaceNotice>
     </CardContent>

@@ -1,22 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ArrowRight, BookOpen, MessagesSquare, NotebookPen, Plus } from '@lucide/vue'
-import { newId, personalLearningLimits, type LearningHome } from '@testready/shared'
+import type { LearningHome, PersonalSpaceSummary } from '@testready/shared'
 import type { HostedRequestError } from '@/app/http'
-import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
-import { Field, FieldLabel } from '@/ui/components/field'
-import { Input } from '@/ui/components/input'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { Progress } from '@/ui/components/progress'
-import { personalLearning } from './api'
-import { buildOutline, nextIncomplete, spacePath, type OutlineTopic } from './outline'
+import NewNotebookDialog from './NewNotebookDialog.vue'
+import { coursesOf, resumeLesson, type OutlineTopic } from './outline'
 import { chatRoute, lessonRoute, notebookRoute, spaceRoute } from './routes'
 import { relativeTime } from './time'
 
@@ -25,54 +20,21 @@ import { relativeTime } from './time'
  * learner's progress, and the learner's own notebooks.
  */
 const props = defineProps<{ home: LearningHome; canReadGuided: boolean; canUsePersonal: boolean }>()
-const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
+const emit = defineEmits<{ created: [notebook: PersonalSpaceSummary]; denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
-const router = useRouter()
-const { busy, message, run } = useRequestTask(error => emit('denied', error))
 const creating = ref(false)
-const notebookName = ref('')
-let pendingNotebook: string | undefined
 
-type Course = { outline: OutlineTopic; collectionId: string; collectionTitle: string }
-const exams = computed(() => props.home.collections.map(collection => ({
-  id: collection.id, title: collection.title,
-  courses: collection.spaces.filter(space => space.parentId === null).flatMap(space => {
-    const outline = buildOutline(collection, space.id)
-    return outline ? [{ outline, collectionId: collection.id, collectionTitle: collection.title }] : []
-  }),
-})).filter(exam => exam.courses.length))
-const courses = computed<Course[]>(() => exams.value.flatMap(exam => exam.courses))
-
-/** The course of the latest guided chat, then a course in progress, then the first with lessons left. */
-const resume = computed(() => {
-  const recent = props.home.recentSessions.find(session => session.kind === 'guided')
-  const recentCourse = recent && props.home.collections.map(collection => spacePath(collection, recent.spaceId)[0]?.id).find(Boolean)
-  const candidates = [
-    courses.value.find(course => course.outline.space.id === recentCourse),
-    courses.value.find(course => course.outline.completed > 0 && course.outline.completed < course.outline.total),
-    courses.value.find(course => course.outline.completed < course.outline.total),
-  ]
-  const course = candidates.find(candidate => candidate && nextIncomplete(candidate.outline))
-  return course && { course, lesson: nextIncomplete(course.outline)! }
-})
+const exams = computed(() => props.home.collections
+  .map(collection => ({ id: collection.id, title: collection.title, courses: coursesOf([collection]) }))
+  .filter(exam => exam.courses.length))
+const resume = computed(() => resumeLesson(props.home, exams.value.flatMap(exam => exam.courses)))
 
 const percent = (outline: OutlineTopic) => outline.total ? outline.completed / outline.total * 100 : 0
-
-function createNotebook() {
-  const name = notebookName.value.trim()
-  if (!name) return
-  pendingNotebook ??= newId()
-  const id = pendingNotebook
-  void run(async signal => {
-    const { space } = await personalLearning.createSpace(id, name, signal)
-    if (!signal.aborted) await router.push(notebookRoute(space.id))
-  }, undefined, 'personalSpaceCreateError')
-}
 </script>
 
 <template>
   <div class="grid gap-10">
-    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">{{ i18n.t('learningTitle') }}</h1>
+    <PageHeader :title="i18n.t('learningTitle')" />
 
     <section v-if="resume || home.recentSessions.length" aria-labelledby="learning-continue" class="grid gap-4"
       :class="{ 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]': resume && home.recentSessions.length }">
@@ -141,27 +103,7 @@ function createNotebook() {
     <section v-if="canUsePersonal" aria-labelledby="learning-notebooks" class="grid gap-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="learning-notebooks" class="text-xl font-semibold">{{ i18n.t('learningNotebooks') }}</h2>
-        <Dialog v-model:open="creating">
-          <DialogTrigger as-child>
-            <Button size="sm"><Plus aria-hidden="true" />{{ i18n.t('learningNewNotebook') }}</Button>
-          </DialogTrigger>
-          <DialogContent class="sm:max-w-md">
-            <form class="grid gap-4" @submit.prevent="createNotebook">
-              <DialogHeader>
-                <DialogTitle>{{ i18n.t('learningNewNotebook') }}</DialogTitle>
-                <DialogDescription>{{ i18n.t('personalSpacesEmpty') }}</DialogDescription>
-              </DialogHeader>
-              <Field>
-                <FieldLabel for="notebook-name">{{ i18n.t('notebookName') }}</FieldLabel>
-                <Input id="notebook-name" v-model="notebookName" dir="auto" required :maxlength="personalLearningLimits.title" :disabled="busy" />
-              </Field>
-              <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error" />
-              <DialogFooter>
-                <Button type="submit" :disabled="busy || !notebookName.trim()">{{ i18n.t('personalCreateSpace') }}</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <Button size="sm" @click="creating = true"><Plus aria-hidden="true" />{{ i18n.t('learningNewNotebook') }}</Button>
       </div>
       <div v-if="home.personalSpaces.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Item v-for="notebook in home.personalSpaces" :key="notebook.id" as-child variant="outline">
@@ -180,4 +122,5 @@ function createNotebook() {
       </Empty>
     </section>
   </div>
+  <NewNotebookDialog v-model:open="creating" @created="emit('created', $event)" @denied="emit('denied', $event)" />
 </template>

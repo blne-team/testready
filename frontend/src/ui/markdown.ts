@@ -1,15 +1,15 @@
 import DOMPurify from 'dompurify'
+import { shallowRef } from 'vue'
+import type { HLJSApi } from 'highlight.js'
+import type Katex from 'katex'
+import type KatexPlugin from '@vscode/markdown-it-katex'
 import { tutorImageSource } from '@testready/shared'
 import MarkdownIt from 'markdown-it'
-import katexPlugin from '@vscode/markdown-it-katex'
 import footnote from 'markdown-it-footnote'
 import taskLists from 'markdown-it-task-lists'
 import mark from 'markdown-it-mark'
 import sub from 'markdown-it-sub'
 import sup from 'markdown-it-sup'
-import katex from 'katex'
-import 'katex/contrib/mhchem'
-import hljs from 'highlight.js/lib/common'
 import { encodeDiagramSource } from './mermaid'
 
 /**
@@ -26,6 +26,10 @@ import { encodeDiagramSource } from './mermaid'
  * DOMPurify's MathML hardening strips `<semantics>`/`<annotation>` and would
  * leak raw TeX into the accessible tree. KaTeX output is generated locally
  * with `trust: false`, so it is safe to inject afterwards.
+ *
+ * KaTeX (with mhchem and the math parser) and highlight.js load on first use, as their own chunks: most text has neither
+ * math delimiters nor a fenced code block with a language. Until a library arrives, math shows as written and code
+ * unhighlighted; the loaded libraries live in shallow refs, so a component that rendered without them renders again.
  */
 
 export interface MarkdownRenderOptions {
@@ -48,6 +52,37 @@ const DEFAULT_COPIED_LABEL = 'Copied'
 /** Languages whose fence content is a display-math formula rather than code. */
 const MATH_FENCE_LANGS = new Set(['math', 'latex', 'tex', 'katex'])
 
+/** `$…$`, `$$…$$`, `\(…\)`, `\[…\]` or a math fence: text that needs KaTeX. */
+const MATH_DELIMITERS = /\$|\\[([]|^ {0,3}(?:`{3,}|~{3,})\s*(?:math|latex|tex|katex)\b/m
+
+interface MathSupport {
+  katex: typeof Katex
+  plugin: typeof KatexPlugin
+}
+
+const highlighter = shallowRef<HLJSApi>()
+const mathEngines = shallowRef<{ settled: MarkdownEngine; inline: MarkdownEngine }>()
+let highlighterLoading: Promise<void> | undefined
+let mathLoading: Promise<void> | undefined
+
+// A failed fetch leaves the text unhighlighted or the math as written, and the next render tries again.
+function loadHighlighter() {
+  highlighterLoading ??= import('highlight.js/lib/common')
+    .then(module => { highlighter.value = module.default })
+    .catch(() => { highlighterLoading = undefined })
+}
+
+function loadMath() {
+  mathLoading ??= Promise.all([
+    import('katex'), import('@vscode/markdown-it-katex'), import('katex/contrib/mhchem'), import('katex/dist/katex.min.css'),
+  ])
+    .then(([katex, plugin]) => {
+      const math = { katex: katex.default, plugin: pluginOf(plugin.default) }
+      mathEngines.value = { settled: createEngine(math, true), inline: createEngine(math, false) }
+    })
+    .catch(() => { mathLoading = undefined })
+}
+
 const PURIFY_OPTIONS = {
   USE_PROFILES: { html: true },
   ADD_ATTR: ['target', 'rel', 'loading', 'decoding', 'aria-label'],
@@ -68,7 +103,7 @@ interface MarkdownEngine {
  * and `$$…$$`, so {@link normalizeMathDelimiters} rewrites the
  * `\(…\)` / `\[…\]` forms many models prefer before parsing.
  */
-function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine {
+function createEngine(math: MathSupport | undefined, withDiagrams: boolean): MarkdownEngine {
   const md = new MarkdownIt({
     html: false,
     linkify: true,
@@ -85,13 +120,12 @@ function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine 
   const pending: PendingMath[] = []
 
   const mathPlaceholder = (tex: string, display: boolean): string => {
-    if (!withMath) return `<code>${md.utils.escapeHtml(tex)}</code>`
     const index = pending.push({ tex, display }) - 1
     return `<span data-md-math="${index}"${display ? ' data-md-display="1"' : ''}></span>`
   }
 
-  if (withMath) {
-    md.use(pluginOf(katexPlugin), {
+  if (math) {
+    md.use(math.plugin, {
       throwOnError: false,
       enableBareBlocks: true,
     })
@@ -150,16 +184,19 @@ function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine 
     const lang = /^[\w+#.-]+/.exec(info)?.[0]?.toLowerCase() ?? ''
     const source = token.content
 
-    if (withMath && MATH_FENCE_LANGS.has(lang)) return `${mathPlaceholder(source.trim(), true)}\n`
+    if (math && MATH_FENCE_LANGS.has(lang)) return `${mathPlaceholder(source.trim(), true)}\n`
     if (withDiagrams && lang === 'mermaid') {
       return `<div class="md-mermaid" data-mermaid="${encodeDiagramSource(source.trim())}"></div>\n`
     }
 
     const escapedLang = lang.replace(/[^\w-]/g, '')
-    const grammar = escapedLang && hljs.getLanguage(escapedLang) ? escapedLang : ''
+    const highlights = escapedLang && !MATH_FENCE_LANGS.has(escapedLang)
+    const hljs = highlights ? highlighter.value : undefined
+    if (highlights && !hljs) loadHighlighter()
+    const grammar = hljs?.getLanguage(escapedLang) ? escapedLang : ''
     let body: string
     try {
-      body = grammar
+      body = hljs && grammar
         ? hljs.highlight(source, { language: grammar, ignoreIllegals: true }).value
         : md.utils.escapeHtml(source)
     } catch {
@@ -186,8 +223,8 @@ function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine 
       /<span data-md-math="(\d+)"(?: data-md-display="1")?><\/span>/g,
       (_match, rawIndex: string) => {
         const item = pending[Number(rawIndex)]
-        if (!item) return ''
-        const formula = renderTex(item.tex, item.display)
+        if (!item || !math) return ''
+        const formula = renderTex(math.katex, item.tex, item.display)
         return item.display ? `<span class="md-math-block">${formula}</span>` : formula
       },
     )
@@ -205,7 +242,7 @@ function createEngine(withMath: boolean, withDiagrams: boolean): MarkdownEngine 
   }
 }
 
-function renderTex(source: string, displayMode: boolean): string {
+function renderTex(katex: typeof Katex, source: string, displayMode: boolean): string {
   if (!source.trim()) return ''
   try {
     return katex.renderToString(source, {
@@ -227,20 +264,26 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-const settled = createEngine(true, true)
-const streaming = createEngine(false, false)
-const inlineSettled = createEngine(true, false)
+const plain = { settled: createEngine(undefined, true), inline: createEngine(undefined, false) }
+
+/** The engines for settled text: with math once KaTeX has loaded, which text with math delimiters starts. */
+function settledEngines(text: string) {
+  if (!MATH_DELIMITERS.test(text)) return plain
+  if (!mathEngines.value) loadMath()
+  return mathEngines.value ?? plain
+}
 
 /** Render model-authored Markdown to sanitized HTML for `v-html`. */
 export function renderMarkdown(text: string, options: MarkdownRenderOptions = {}): string {
   if (!text) return ''
-  return options.streaming ? streaming.render(text, options) : settled.render(text, options)
+  // Streaming text skips math and diagrams so half-finished TeX or diagram source never flashes errors.
+  return options.streaming ? plain.inline.render(text, options) : settledEngines(text).settled.render(text, options)
 }
 
 /** Render a single line (option text, short answer) without block wrappers. */
 export function renderInlineMarkdown(text: string, options: MarkdownRenderOptions = {}): string {
   if (!text) return ''
-  return inlineSettled.renderInline(text, options)
+  return settledEngines(text).inline.renderInline(text, options)
 }
 
 function localizeCopyButtons(html: string, options: MarkdownRenderOptions): string {

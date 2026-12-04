@@ -4,6 +4,7 @@ import { toast } from 'vue-sonner'
 import { Eye } from '@lucide/vue'
 import { lessonCaptions, lessonLimits, newId, parseLessonCaptions, type LessonWorkspace } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
+import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
@@ -24,7 +25,8 @@ import LessonMediaFields from './LessonMediaFields.vue'
 import LessonPracticeFields from './LessonPracticeFields.vue'
 import { practiceEditionStale } from './lessonPractice'
 import PublicationBadge from './PublicationBadge.vue'
-import { useDiscardGuard } from './useDiscardGuard'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import { draftStatus } from './draftStatus'
 import { useManagerRoute } from './useManagerRoute'
 
 /** Edits a lesson draft (text, recording, sources, links and practice) and publishes or withdraws it. */
@@ -47,13 +49,16 @@ const valid = computed(() => {
     Number.isInteger(lesson.position) && lesson.position >= 1 && lesson.position <= lessonLimits.position &&
     lesson.links.every(link => link.title.trim() && link.url.startsWith('https://'))
 })
-const publishBlocked = computed(() => {
+/** Why the saved draft cannot be published yet, as the first unmet requirement, or null when it can. */
+const publishBlocker = computed((): MessageKey | null => {
   const lesson = draft.value
-  return !lesson || dirty.value || practiceEditionStale(lesson.practice, props.workspace.banks) || (!!lesson.media && !lesson.media.cues.length) ||
-    lesson.references.some(ref => !props.workspace.materials.some(item => item.id === ref.materialId && item.revision === ref.revision))
+  if (!lesson || dirty.value) return 'lessonPublishSaveFirst'
+  if (practiceEditionStale(lesson.practice, props.workspace.banks)) return 'lessonPracticeChanged'
+  if (lesson.media && !lesson.media.cues.length) return 'lessonPublishNeedsTranscript'
+  const staleReference = lesson.references.some(ref => !props.workspace.materials.some(item => item.id === ref.materialId && item.revision === ref.revision))
+  return staleReference ? 'lessonReferenceChanged' : null
 })
 
-useDiscardGuard(() => props.canWrite && dirty.value)
 
 async function load(signal: AbortSignal, lessonId = props.lessonId) {
   const { lesson } = await manager(signal).lesson(lessonId)
@@ -127,6 +132,7 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
     <Skeleton class="h-40 w-full" />
   </div>
   <form v-else class="grid min-w-0 gap-4" @submit.prevent="save">
+    <DiscardChangesGuard :dirty="canWrite && dirty" />
     <fieldset class="grid min-w-0 gap-4" :disabled="busy">
       <Card>
         <CardHeader>
@@ -161,7 +167,7 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
           <CardTitle class="text-base">{{ i18n.t('lessonMedia') }}</CardTitle>
         </CardHeader>
         <CardContent>
-          <LessonMediaFields v-model:captions="captions" :lesson-id="draft.id" :revision="draft.revision" :media="draft.media" :locked="dirty"
+          <LessonMediaFields v-model:captions="captions" :lesson-id="draft.id" :title="draft.title" :revision="draft.revision" :media="draft.media" :locked="dirty"
             :captions-invalid="captionCues === null" :readonly="!canWrite" @uploaded="reloadAfterUpload" @remove="draft.media = null; captions = ''"
             @denied="emit('denied')" />
         </CardContent>
@@ -194,7 +200,9 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
     <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 md:sticky md:bottom-4 md:z-10 md:shadow-sm">
       <Button v-if="canWrite" type="submit" :disabled="busy || !valid || !dirty"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('lessonSave') }}</Button>
       <Button v-if="canPublish && draft.revision !== null && draft.publishedRevision !== draft.revision" variant="outline" type="button"
-        :disabled="busy || publishBlocked" @click="setStatus('publish')">{{ i18n.t('lessonPublish') }}</Button>
+        :disabled="busy || !!publishBlocker" :aria-describedby="publishBlocker ? id + '-publish-blocker' : undefined" @click="setStatus('publish')">
+        {{ i18n.t('lessonPublish') }}
+      </Button>
       <ConfirmAction v-if="canPublish && draft.publishedRevision !== null" :title="i18n.t('lessonWithdraw')" :target="draft.title"
         :description="i18n.t('lessonWithdrawEffect')" :confirm-label="i18n.t('lessonWithdraw')" destructive :busy="busy"
         :error="message && i18n.t(message)" @confirm="done => setStatus('withdraw', done)">
@@ -217,7 +225,11 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
           </article>
         </SheetContent>
       </Sheet>
-      <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(dirty ? 'contentUnsavedChanges' : 'contentAllSaved') }}</span>
+      <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(draftStatus(draft.revision, dirty)) }}</span>
+      <p v-if="canPublish && draft.revision !== null && draft.publishedRevision !== draft.revision && publishBlocker" :id="id + '-publish-blocker'"
+        class="basis-full text-sm text-muted-foreground">
+        {{ i18n.t(publishBlocker) }}
+      </p>
     </div>
   </form>
 </template>

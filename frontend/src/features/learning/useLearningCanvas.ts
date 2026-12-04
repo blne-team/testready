@@ -29,6 +29,9 @@ function merge(base: CanvasItem[], local: CanvasItem[], remote: CanvasItem[], ke
   return { items, conflicts }
 }
 
+/** How long the board waits after the learner's last change before saving it. Leaving the page or tab saves at once. */
+const autosaveDelayMs = 2000
+
 export interface CanvasConnection {
   initial?: LearningCanvas
   load: (signal: AbortSignal) => Promise<{ canvas: LearningCanvas }>
@@ -176,8 +179,16 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
 
   watch(items, () => {
     window.clearTimeout(saveTimer)
-    if (dirty.value && !error.value) saveTimer = window.setTimeout(() => void flush(), 300)
+    if (dirty.value && !error.value) saveTimer = window.setTimeout(() => void flush(), autosaveDelayMs)
   })
+  /** Saves pending changes now, when the learner switches away from the window or tab or the page goes away. */
+  function saveNow() {
+    window.clearTimeout(saveTimer)
+    if (dirty.value && !error.value) void flush()
+  }
+  function saveWhenHidden() {
+    if (document.visibilityState === 'hidden') saveNow()
+  }
   async function leave() {
     return await flush() || window.confirm(i18n.t('canvasLeaveUnsaved'))
   }
@@ -186,6 +197,9 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
   onBeforeRouteUpdate((to, from) => to.path === from.path || leave())
   onMounted(() => {
     window.addEventListener('focus', refresh)
+    window.addEventListener('blur', saveNow)
+    window.addEventListener('pagehide', saveNow)
+    document.addEventListener('visibilitychange', saveWhenHidden)
     channel.addEventListener('message', refresh)
     if (!saved.value) void refresh()
   })
@@ -194,6 +208,9 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     aborter.abort()
     channel.close()
     window.removeEventListener('focus', refresh)
+    window.removeEventListener('blur', saveNow)
+    window.removeEventListener('pagehide', saveNow)
+    document.removeEventListener('visibilitychange', saveWhenHidden)
   })
 
   return { saved, items, saving, loading, dirty, error, conflict, refresh, flush, replace, resolveConflict, changeTutorOutput }

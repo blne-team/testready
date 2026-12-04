@@ -19,7 +19,8 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager, type StudyMaterialForm } from './api'
 import ConfirmAction from './ConfirmAction.vue'
 import PublicationBadge from './PublicationBadge.vue'
-import { useDiscardGuard } from './useDiscardGuard'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import { draftStatus } from './draftStatus'
 import { useManagerRoute } from './useManagerRoute'
 
 /**
@@ -43,7 +44,6 @@ const valid = computed(() => !!draft.value && !!draft.value.title.trim() && draf
   textLength.value <= studyMaterialLimits.text && draft.value.bankSlugs.length <= studyMaterialLimits.banks)
 const publishable = computed(() => !!draft.value && draft.value.revision !== null && draft.value.revision !== draft.value.publishedRevision && !dirty.value)
 
-useDiscardGuard(() => props.canWrite && dirty.value)
 
 async function load(signal: AbortSignal, materialId = props.materialId) {
   const { material } = await manager(signal).material(materialId)
@@ -158,6 +158,7 @@ function importFile(event: Event) {
       <Skeleton class="h-72 w-full" />
     </div>
     <form v-else class="grid min-w-0 gap-4" @submit.prevent="save">
+      <DiscardChangesGuard :dirty="canWrite && dirty" />
       <fieldset class="grid min-w-0 gap-4" :disabled="busy">
         <Card>
           <CardHeader>
@@ -271,7 +272,7 @@ function importFile(event: Event) {
           :error="message && i18n.t(message)" @update:open="value => confirming = value ? 'withdraw' : null" @confirm="done => setStatus('withdraw', done)">
           <Button variant="ghost" type="button" :disabled="busy">{{ i18n.t('materialWithdraw') }}</Button>
         </ConfirmAction>
-        <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(dirty ? 'contentUnsavedChanges' : 'contentAllSaved') }}</span>
+        <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(draftStatus(draft.revision, dirty)) }}</span>
       </div>
     </form>
   </div>

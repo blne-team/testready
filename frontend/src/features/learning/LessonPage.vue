@@ -8,7 +8,6 @@ import { HostedRequestError } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import { Progress } from '@/ui/components/progress'
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu'
@@ -17,7 +16,6 @@ import { learning } from './api'
 import LearningBreadcrumb from './LearningBreadcrumb.vue'
 import LearningCanvasEditor from './LearningCanvasEditor.vue'
 import LessonCard from './LessonCard.vue'
-import OutlineTree from './OutlineTree.vue'
 import MaterialCard from './MaterialCard.vue'
 import StudyLayout from './StudyLayout.vue'
 import StudyTutor from './StudyTutor.vue'
@@ -28,7 +26,7 @@ import { useStudyChat } from './useStudyChat'
 
 /**
  * A lesson is a board: the lesson card and any opened materials sit beside the learner's notes and the tutor's drawings.
- * The course outline and the tutor frame the board without covering it.
+ * Learning's sidebar (the course outline) and the tutor frame the board without covering it.
  */
 const props = defineProps<{ lesson: LearningLesson; collection?: LearningCollection; canAsk: boolean }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError]; completed: [completed: boolean]; changed: [] }>()
@@ -57,9 +55,9 @@ const trail = computed(() => [
 ])
 
 const tutorOpen = ref(typeof route.query.chat === 'string')
-const outlineSheet = ref(false)
 const opened = ref<string[]>([])
-const openedMaterials = computed(() => props.lesson.materials.filter(source => opened.value.includes(source.materialId + ':' + source.id)))
+/** Opened materials in the order they were opened, so the newest card sits nearest the learner's work. */
+const openedMaterials = computed(() => opened.value.flatMap(key => props.lesson.materials.filter(source => source.materialId + ':' + source.id === key)))
 const notice = ref<MessageKey>()
 const practising = ref(false)
 const saving = ref(false)
@@ -163,19 +161,9 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
 </script>
 
 <template>
-  <StudyLayout ref="layout" v-model:tutor="tutorOpen" v-model:outline-sheet="outlineSheet" :outline-title="outline?.space.title" :outline-progress="progress">
+  <StudyLayout ref="layout" v-model:tutor="tutorOpen" :can-ask="canAsk" navigation="learningOutline" :progress="progress">
     <template #breadcrumb>
       <LearningBreadcrumb :trail="trail" :current="lesson.title" :current-lang="i18n.contentLocale" />
-    </template>
-    <template v-if="outline" #outline>
-      <div class="grid gap-2 border-b px-4 py-3 max-lg:pe-12">
-        <p class="text-sm font-semibold wrap-anywhere" v-bind="i18n.content">{{ outline.space.title }}</p>
-        <Progress :model-value="outline.total ? outline.completed / outline.total * 100 : 0" :aria-label="i18n.t('learningProgress')" />
-        <p class="text-xs text-muted-foreground">{{ i18n.t('learningLessonsCount', { done: outline.completed, total: outline.total }) }}</p>
-      </div>
-      <nav class="min-h-0 flex-1 overflow-y-auto p-2" :aria-label="i18n.t('learningOutline')">
-        <OutlineTree :topic="outline" :current-lesson="lesson.id" @navigate="outlineSheet = false" />
-      </nav>
     </template>
     <template #board>
       <LearningCanvasEditor ref="editor" :canvas-key="`lesson:${lesson.id}`" :connection="connection" :external-notice="notice" documents
@@ -185,7 +173,7 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
             <Tooltip>
               <TooltipTrigger as-child>
                 <DropdownMenuTrigger as-child>
-                  <Button variant="ghost" size="sm" :aria-label="i18n.t('canvasMaterials')">
+                  <Button variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="i18n.t('canvasMaterials')">
                     <BookOpen aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('canvasMaterials') }}</span>
                   </Button>
                 </DropdownMenuTrigger>

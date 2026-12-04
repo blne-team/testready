@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import type { RouteLocationNormalized } from 'vue-router'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import type { HostedAiGroupRouteInput, HostedAiSettingsView } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
@@ -59,13 +60,8 @@ watch(() => props.groupId, async () => {
   ;(editorTitle.value?.$el as HTMLElement | undefined)?.focus()
 })
 
-function mayDiscard() {
-  return !editable.value || !dirty.value || window.confirm(i18n.t('workspaceAiDiscardAssignment'))
-}
-
-onBeforeRouteLeave(mayDiscard)
-onBeforeRouteUpdate((to, from) => (to.query.group === from.query.group && to.query.profile === from.query.profile) ||
-  (!props.busy && mayDiscard()))
+const sameAssignment = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
+  to.query.group === from.query.group && to.query.profile === from.query.profile
 
 function save() {
   if (!group.value || !editable.value || props.busy || conflicted.value || !changed.value || (profileId.value && !validPriority.value)) return
@@ -79,6 +75,7 @@ function save() {
 
 <template>
   <div class="grid gap-6">
+    <DiscardChangesGuard :dirty="editable && (dirty || busy)" :same-view="sameAssignment" />
     <WorkspaceNotice v-if="!snapshot.profiles.length" :text="i18n.t('workspaceAiAssignmentNeedsProfile')">
       <Button v-if="canEdit" variant="outline" size="sm" as-child>
         <RouterLink :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">{{ i18n.t('workspaceAiNewProfile') }}</RouterLink>

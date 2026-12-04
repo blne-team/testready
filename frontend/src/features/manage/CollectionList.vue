@@ -6,7 +6,7 @@ import { useI18nStore } from '@/i18n/store'
 import { Card } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import { audienceSummary } from './collectionAudience'
 import CollectionCreateDialog from './CollectionCreateDialog.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
@@ -21,10 +21,10 @@ const link = (id: string) => ({ query: { section: 'collections', collection: id 
 </script>
 
 <template>
-  <WorkspaceHeading :title="i18n.t('managerCollections')" :description="i18n.t('workspaceCollectionsIntro')">
+  <PageHeader :title="i18n.t('managerCollections')" :description="i18n.t('workspaceCollectionsIntro')">
     <CollectionCreateDialog v-if="canCreate" :actor="actor" :groups="workspace.groups" :refresh="refresh"
       @created="id => open({ collection: id, tab: undefined })" @denied="emit('denied')" />
-  </WorkspaceHeading>
+  </PageHeader>
   <Card v-if="workspace.collections.length" class="py-0">
     <Table :aria-label="i18n.t('managerCollections')">
       <TableHeader>

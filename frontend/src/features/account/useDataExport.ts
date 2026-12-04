@@ -1,16 +1,21 @@
 import { onUnmounted, ref } from 'vue'
-import type { LearningExportRecord } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
-import { accountApi } from './api'
 
 /** How long the download link stays valid; browsers start the download asynchronously after the click. */
 const downloadLinkLifetime = 1000
 
+/** One page of an account's own records, as the Worker's export routes return them. */
+interface ExportPage<Row> { accountId: string; rows: Row[]; nextCursor: string | null }
+
 /**
- * Downloads the account's own Learning records as JSON, page by page. It stops if the signed-in account changes
+ * Downloads the account's own records as a JSON file, page by page. It stops if the signed-in account changes
  * mid-export so one account's records never reach another's download.
  */
-export function useLearningExport() {
+export function useDataExport<Row>(options: {
+  page: (cursor: string | null, signal: AbortSignal) => Promise<ExportPage<Row>>
+  file: string
+  document: (accountId: string, rows: Row[]) => unknown
+}) {
   const session = useHostedSession()
   const controller = new AbortController()
   const exporting = ref(false)
@@ -24,19 +29,20 @@ export function useLearningExport() {
     failed.value = false
     const { signal } = controller
     try {
-      const records: LearningExportRecord[] = []
+      const rows: Row[] = []
       let cursor: string | null = null
       do {
-        const page = await accountApi.learningExport(cursor, signal)
+        const page: ExportPage<Row> = await options.page(cursor, signal)
         if (signal.aborted) return
         if (page.accountId !== owner || session.account?.id !== owner) throw new Error('Account changed')
-        records.push(...page.records)
+        rows.push(...page.rows)
         cursor = page.nextCursor
       } while (cursor)
-      const url = URL.createObjectURL(new Blob([JSON.stringify({ records }, null, 2)], { type: 'application/json' }))
+      const data = JSON.stringify(options.document(owner, rows), null, 2)
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
       const link = document.createElement('a')
       link.href = url
-      link.download = 'testready-learning.json'
+      link.download = options.file
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), downloadLinkLifetime)
     } catch {

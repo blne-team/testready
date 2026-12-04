@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Bot, ChevronRight, Pencil, Plus, UsersRound } from '@lucide/vue'
+import { Bot, ChevronRight, Pencil, Plus, Trash2, UsersRound } from '@lucide/vue'
 import { hasGroupPermission, hasPermission, learnerPermissions, newId } from '@testready/shared'
 import type { HostedAccount, LearnerGroup, LearnerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
@@ -13,9 +13,10 @@ import { Button } from '@/ui/components/button'
 import { Card, CardHeader, CardTitle } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
-import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import PageHeader from '@/ui/PageHeader.vue'
 import { manager } from './api'
 import AccessDirectory from './AccessDirectory.vue'
+import ConfirmAction from './ConfirmAction.vue'
 import GroupMembersPanel from './GroupMembersPanel.vue'
 import GroupNameDialog from './GroupNameDialog.vue'
 import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
@@ -27,7 +28,7 @@ const emit = defineEmits<{ change: [group: LearnerGroup]; denied: [] }>()
 const i18n = useI18nStore()
 const { param, open } = useManagerRoute()
 const { busy, message, run } = useRequestTask(() => emit('denied'))
-const action = ref<'create' | 'rename' | 'policy'>('policy')
+const action = ref<'create' | 'rename' | 'delete' | 'policy'>('policy')
 const selection = param('group')
 const selected = computed(() => props.groups.find(group => group.id === selection.value))
 const canCreate = computed(() => hasPermission(props.actor, 'groups.create'))
@@ -77,6 +78,29 @@ function rename(group: LearnerGroup, name: string, done: () => void) {
   })
 }
 
+/**
+ * Deletes the group; its memberships, permissions and collection audience links go with it, so the workspace snapshot
+ * is reloaded. The Worker answers 404 when the group is gone or the actor may no longer delete it.
+ */
+function deleteGroup(group: LearnerGroup, done: () => void) {
+  action.value = 'delete'
+  return run(async signal => {
+    const deleted = await manager(signal).deleteGroup(group.id).then(() => true, (error: unknown) => {
+      if (error instanceof HostedRequestError && error.status === 404) return false
+      throw error
+    })
+    if (deleted) await open({ group: undefined })
+    await props.refresh(signal)
+    if (signal.aborted) return
+    if (!deleted) {
+      message.value = 'managerGroupDeleteUnavailable'
+      return
+    }
+    done()
+    toast.success(i18n.t('managerGroupDeleted', { name: group.name }))
+  })
+}
+
 function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
   const revision = group.permissionRevision
   if (revision === null) return
@@ -91,12 +115,12 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
 </script>
 
 <template>
-  <WorkspaceHeading :title="i18n.t('managerGroups')" :description="i18n.t('managerGroupsIntro')">
+  <PageHeader :title="i18n.t('managerGroups')" :description="i18n.t('managerGroupsIntro')">
     <GroupNameDialog v-if="canCreate" :title="i18n.t('managerNewGroup')" :description="i18n.t('managerNewGroupHint')" :submit-label="i18n.t('managerCreateGroup')"
       :busy="busy" :error="error('create') && i18n.t(error('create')!)" @open="start('create')" @submit="create">
       <Button type="button"><Plus aria-hidden="true" />{{ i18n.t('managerNewGroup') }}</Button>
     </GroupNameDialog>
-  </WorkspaceHeading>
+  </PageHeader>
   <AccessDirectory :selection="selected?.id" :label="i18n.t('managerGroups')" :back-label="i18n.t('managerBackToGroups')" :busy="busy"
     @back="open({ group: undefined })">
     <template #directory>
@@ -127,6 +151,11 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
             @open="start('rename')" @submit="(name, done) => selected && rename(selected, name, done)">
             <Button variant="outline" size="sm" type="button" :disabled="busy"><Pencil aria-hidden="true" />{{ i18n.t('managerRenameGroup') }}</Button>
           </GroupNameDialog>
+          <ConfirmAction v-if="can('groups.write')" :title="i18n.t('managerDeleteGroup')" :target="selected.name" :description="i18n.t('managerDeleteGroupEffect')"
+            :confirm-label="i18n.t('managerDeleteGroup')" destructive :busy="busy" :error="error('delete') && i18n.t(error('delete')!)"
+            @update:open="value => value && start('delete')" @confirm="done => selected && deleteGroup(selected, done)">
+            <Button variant="destructive" size="sm" type="button" :disabled="busy"><Trash2 aria-hidden="true" />{{ i18n.t('managerDeleteGroup') }}</Button>
+          </ConfirmAction>
         </CardHeader>
       </Card>
       <Alert v-if="selected.hasAiAssignment">
