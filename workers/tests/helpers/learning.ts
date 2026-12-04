@@ -1,0 +1,97 @@
+import { tutorRecordingHeader } from '../../../packages/shared/src/lesson-media'
+import { useModelProvider } from './ai'
+import { api, call, expectStatus, manage } from './api'
+import { systemPrompt, userInput } from './completion'
+import { group, mixedQuestions, owner, publishedPractice, signedIn } from './fixtures'
+import { modelProvider } from './model-provider'
+
+/** A one-second spoken question, recorded the way the browser encodes it. */
+export const recordedQuestion = (() => {
+  const header = tutorRecordingHeader(1600)
+  const recording = new Uint8Array(header.length + 3200)
+  recording.set(header)
+  return recording
+})()
+
+export const sourceText = 'guidedsourcexyz explains the approved winding method in this exact passage.'
+export const unlinkedText = 'Unlinked material remains outside lesson scope.'
+
+/**
+ * A published learning tree: a practice collection with a root space and a topic, a lesson that cites the first
+ * section of a material in a group-restricted source collection, and a reader who belongs to that group.
+ */
+export async function learningFixture() {
+  const staff = await owner()
+  const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+  const { profile } = await useModelProvider(staff.cookie)
+  const reader = await signedIn('lesson-reader', { permissions: ['learning.view', 'learning.explain'] })
+  const peer = await signedIn('lesson-peer', { permissions: ['learning.view', 'learning.explain'] })
+  const readers = await group('Lesson source readers', [], [reader.id])
+
+  const sourceCollection = crypto.randomUUID()
+  const materialId = crypto.randomUUID()
+  const sectionId = crypto.randomUUID()
+  const unlinkedSection = crypto.randomUUID()
+  await expectStatus(manage(staff.cookie, `/collections/${sourceCollection}`, 'PUT', { title: 'Restricted lesson materials', audience: 'groups', groupIds: [readers], revision: null }), 204)
+  await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PUT', {
+    collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', locale: 'en', sourceUrl: '', bankSlugs: [], revision: null,
+    sections: [{ id: sectionId, locator: 'Page 2', text: sourceText }, { id: unlinkedSection, locator: 'Page 3', text: unlinkedText }],
+  }), 204)
+  await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+  await expectStatus(manage(staff.cookie, `/collections/${sourceCollection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+
+  const rootId = crypto.randomUUID()
+  const spaceId = crypto.randomUUID()
+  const lessonId = crypto.randomUUID()
+  const reference = { materialId, sectionId, revision: 0 }
+  const rootInput = { collectionId: practice.collection, parentId: null, title: 'Foundations', locale: 'en', position: 1, description: '', references: [], revision: null }
+  const space = (id: string, method: string, body?: object) => manage(staff.cookie, `/learning-spaces/${id}`, method, body)
+  await expectStatus(space(rootId, 'PUT', rootInput), 204)
+  await expectStatus(space(spaceId, 'PUT', { ...rootInput, title: 'Topic', parentId: rootId, references: [reference, { ...reference, sectionId: unlinkedSection }] }), 204)
+  const lessonInput = {
+    spaceId, collectionId: practice.collection, title: 'Study and practise', objectives: 'Explain the method.', body: 'Read the method in this lesson.',
+    locale: 'en', position: 1, revision: null, links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], references: [reference],
+    practice: { slug: practice.resource, locale: 'en', version: 1, questionIds: [practice.questions[0]!.id] },
+  }
+  await expectStatus(manage(staff.cookie, `/lessons/${lessonId}`, 'PUT', lessonInput), 204)
+  return {
+    staff, practice, profile, reader, peer, readers, sourceCollection, materialId, sectionId, unlinkedSection, rootId, spaceId, lessonId,
+    rootInput, lessonInput, space,
+    curated: `${materialId}:${sectionId}`,
+    lessonPath: `${api}/learning/lessons/${lessonId}`,
+    spacePath: `${api}/learning/spaces/${spaceId}`,
+    async publishAll() {
+      await expectStatus(space(rootId, 'PATCH', { action: 'publish', revision: 0 }), 204)
+      await expectStatus(space(spaceId, 'PATCH', { action: 'publish', revision: 0 }), 204)
+      await expectStatus(manage(staff.cookie, `/lessons/${lessonId}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    },
+  }
+}
+
+export type LearningFixture = Awaited<ReturnType<typeof learningFixture>>
+
+/** Creates a study session at `url`. */
+export const newSession = (url: string, cookie: string, details: object = {}) =>
+  call(url, { cookie, method: 'PUT', body: { title: 'Study session', goal: '', mode: 'ask', ...details } })
+
+/** Sends a question to a study session; `previous` is the number of turns the client has seen. */
+export const sendTurn = (url: string, cookie: string, question: string, fields: object = {}) => call(`${url}/turns`, {
+  cookie, method: 'POST',
+  body: { question, locale: 'en', previous: 0, submissionId: crypto.randomUUID(), curatedSources: [], privateSources: [], ...fields },
+})
+
+/** A box the canvas drawing script adds; the script also sends invalid shapes the application must drop. */
+export const drawnBox = { kind: 'rectangle', x: 20, y: 10, width: 130, height: 85, text: 'Primary winding', color: 'blue' }
+
+/** Scripts the model to draw on the canvas when asked to "Draw the winding", annotating the first selected item. */
+export function scriptCanvasDrawing() {
+  modelProvider.script(request => {
+    if (!systemPrompt(request).includes('fenced code block marked canvas')) return undefined
+    const { question, selectedCanvasItems } = userInput(request)
+    if (question !== 'Draw the winding') return undefined
+    const updates: object[] = selectedCanvasItems?.length ? [{ ...selectedCanvasItems[0], text: 'Annotated study note' }] : []
+    updates.push({ ...drawnBox, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })
+    const drawing = { shapes: [drawnBox, { ...drawnBox, width: -5 }, { ...drawnBox, kind: 'script' }], updates }
+    return { content: `The annotated diagram uses the reference [[source:1]].\n\`\`\`canvas\n${JSON.stringify(drawing)}\n\`\`\`` }
+  })
+}

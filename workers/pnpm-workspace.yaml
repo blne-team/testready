@@ -3,7 +3,7 @@ allowBuilds:
   workerd: set this to true or false
 minimumReleaseAgeExclude:
   - '@cloudflare/workers-utils@0.60.0'
-  - miniflare@5.20261129.0-beta
+  - miniflare@5.20261129.0-beta || 5.20261201.0-beta
   - wrangler@4.170.0
   - '@ai-sdk/gateway@4.0.162'
   - '@ai-sdk/openai-compatible@3.0.99'
@@ -13,3 +13,4 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/deepseek@3.0.94'
   - '@ai-sdk/google@4.0.132'
   - '@ai-sdk/openai@4.0.129'
+  - '@cloudflare/vitest-plugin@1.10.3'

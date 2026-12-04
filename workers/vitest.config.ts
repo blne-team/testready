@@ -1,0 +1,25 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
+import { defineConfig } from 'vitest/config'
+
+const workers = fileURLToPath(new URL('.', import.meta.url))
+
+export default defineConfig(async () => {
+  // Every test starts from the deployed schema plus the catalog seed that `catalog-sql.mjs` generates for D1.
+  const schema = await readD1Migrations({ projectPath: workers, migrationsDir: '.', migrationsPattern: 'schema.sql' })
+  const seed = execFileSync(process.execPath, ['scripts/catalog-sql.mjs'], { cwd: workers, encoding: 'utf8' })
+  const migrations = [...schema, { name: 'catalog-seed.sql', queries: seed.trim().split('\n') }]
+
+  return {
+    plugins: [cloudflareTest({
+      remoteBindings: false,
+      wrangler: { configPath: './tests/wrangler.jsonc' },
+      miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+    })],
+    test: {
+      include: ['tests/**/*.test.ts'],
+      setupFiles: ['tests/helpers/setup.ts'],
+    },
+  }
+})
