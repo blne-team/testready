@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { learningExportLimits, learningSessionLimits, newId, personalLearningLimits } from '@testready/shared'
+import { exportLearning } from '../src/learning/export'
 import { LearningSessionRepository } from '../src/learning/session-repository'
 import type { RequestContext } from '../src/platform/http'
 import { api, call, expectStatus, json } from './helpers/api'
@@ -12,9 +13,9 @@ const grant = (id: string, ...permissions: string[]) =>
 const count = async (query: string, ...args: unknown[]) => (await env.DB.prepare(query).bind(...args).first<number>('count'))!
 
 /** A request context for a repository, as the account's own signed-in request would build it. */
-function requestOf(account: TestAccount) {
+function requestOf(account: TestAccount, DB = env.DB) {
   const raw = new Request('https://testready.example/', { headers: { Cookie: account.cookie } })
-  return { env, req: { raw }, get: (key: string) => key === 'actor' ? { id: account.id } : undefined } as unknown as RequestContext
+  return { env: { ...env, DB }, req: { raw }, get: (key: string) => key === 'actor' ? { id: account.id } : undefined } as unknown as RequestContext
 }
 
 /** A published learning tree whose reader may also keep personal notebooks. */
@@ -47,6 +48,25 @@ describe('learning sessions after access changes', () => {
 })
 
 describe('learning data export', () => {
+  it('does not query later kinds when the current kind fills the page', async () => {
+    const { reader, spaceId } = await fixture()
+    await env.DB.batch(Array.from({ length: learningExportLimits.page }, () =>
+      env.DB.prepare("INSERT INTO learning_sessions (id, user_id, guided_space_id, title, goal, updated_at) VALUES (?, ?, ?, 'Saved chat', '', 0)")
+        .bind(newId(), reader.id, spaceId)))
+    const queries: string[] = []
+    const context = requestOf(reader, {
+      prepare(query: string) {
+        queries.push(query)
+        return env.DB.prepare(query)
+      },
+    } as D1Database)
+    const page = await exportLearning(context, { kind: 'session', after: [''] })
+    expect(page.records).toHaveLength(learningExportLimits.page)
+    expect(page.records.every(record => record.kind === 'session')).toBe(true)
+    expect(page.nextCursor).toMatch(/^session:/)
+    expect(queries).toHaveLength(1)
+  })
+
   it('pages through every kind of record by key, including topic links and kept tutor canvas items', async () => {
     const { reader, peer, spaceId: topicId, notebook, as, lessonId } = await fixture()
     const mine = as(reader)
@@ -109,14 +129,20 @@ describe('learner record caps', () => {
   it('limit study sessions per account across spaces', async () => {
     const { reader, peer, spaceId, rootId } = await fixture()
     await env.DB.batch(Array.from({ length: learningSessionLimits.sessions }, (_, index) =>
-      env.DB.prepare("INSERT INTO learning_sessions (id, user_id, guided_space_id, goal, updated_at) VALUES (?, ?, ?, '', ?)")
+      env.DB.prepare("INSERT INTO learning_sessions (id, user_id, guided_space_id, title, goal, updated_at) VALUES (?, ?, ?, 'Saved chat', '', ?)")
         .bind(newId(), reader.id, index % 2 ? spaceId : rootId, index)))
     const full = new LearningSessionRepository(requestOf(reader), 'guided', spaceId)
-    expect(await full.create(newId(), { goal: '' })).toBeNull()
+    const record = (repo: LearningSessionRepository, id: string) => repo.record(id, 0, newId(), {
+      index: 1, question: 'First question', reply: { explanation: 'First answer' }, objects: [], evidence: [],
+      sources: { curatedSources: [], privateSources: [] }, revision: 0, guideRevision: null, requestDigest: 'digest',
+    }, { details: { goal: '' }, title: 'First question' })
+    expect(await record(full, newId())).toBe(false)
     expect(await full.atSessionLimit()).toBe(true)
     expect(await count('SELECT COUNT(*) AS count FROM learning_sessions WHERE user_id = ?', reader.id)).toBe(learningSessionLimits.sessions)
     const other = new LearningSessionRepository(requestOf(peer), 'guided', spaceId)
-    expect(await other.create(newId(), { goal: '' })).toMatchObject({ spaceId })
+    const id = newId()
+    expect(await record(other, id)).toBe(true)
+    expect(await other.find(id)).toMatchObject({ spaceId, title: 'First question' })
   })
 })
 

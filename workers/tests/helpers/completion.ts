@@ -26,14 +26,15 @@ export interface Reply {
   tool_calls?: ToolCall[]
   reasoning_content?: string
   finish_reason?: 'stop' | 'length' | 'tool_calls'
+  omitUsage?: boolean
 }
 
 export const toolCall = (id: string, name: string, args: unknown = {}): ToolCall =>
   ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
 
 /** Answers a chat completion request as JSON, or as Server-Sent Events when the request streams. */
-export function completion(request: ChatRequest, { finish_reason, ...reply }: Reply) {
-  const usage = { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 }
+export function completion(request: ChatRequest, { finish_reason, omitUsage, ...reply }: Reply) {
+  const usage = omitUsage ? undefined : { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 }
   const finish = finish_reason ?? (reply.tool_calls?.length ? 'tool_calls' : 'stop')
   const meta = { id: 'chatcmpl-test', created: 0, model: request.model ?? 'test-model' }
   if (!request.stream) {

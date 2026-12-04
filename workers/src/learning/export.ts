@@ -78,8 +78,7 @@ export function readExportCursor(value: string | undefined): { kind: KindName; a
 }
 
 /**
- * One page of the signed-in learner's learning data. Each kind is read in key order after the cursor, so every page costs
- * the same however far the export has got; one batch reads the rest of the cursor's kind and the start of each later kind.
+ * One page of the signed-in learner's learning data. Read each kind in key order only while the page has room.
  */
 export async function exportLearning(c: RequestContext, cursor: ReturnType<typeof readExportCursor>): Promise<LearningExportPage> {
   const { DB } = c.env
@@ -87,16 +86,19 @@ export async function exportLearning(c: RequestContext, cursor: ReturnType<typeo
   const session = await digest(getCookie(c, SESSION_COOKIE)!)
   const size = learningExportLimits.page
   const kinds = kindNames.slice(kindNames.indexOf(cursor.kind))
-  const pages = await DB.batch<{ data: string } & Record<`key${number}`, string | number>>(kinds.map(name => {
-    const { keys, from, data } = exportKinds[name]
-    const after = name === cursor.kind ? cursor.after : start(name)
+  type ExportRow = { data: string } & Record<`key${number}`, string | number>
+  const rows: { kind: KindName; row: ExportRow }[] = []
+  for (const kind of kinds) {
+    const { keys, from, data } = exportKinds[kind]
+    const after = kind === cursor.kind ? cursor.after : start(kind)
     const marks = keys.map((_, index) => `?${index + 3}`)
-    return DB.prepare(`WITH owned AS (SELECT ?1 AS id WHERE ${liveAccount('?1', '1', '?2')})
+    const { results } = await DB.prepare(`WITH owned AS (SELECT ?1 AS id WHERE ${liveAccount('?1', '1', '?2')})
       SELECT ${keys.map((key, index) => `${key} AS key${index}`).join(', ')}, ${data} AS data
       FROM owned JOIN ${from} WHERE (${keys.join(', ')}) > (${marks.join(', ')})
-      ORDER BY ${keys.join(', ')} LIMIT ?${keys.length + 3}`).bind(accountId, session, ...after, size)
-  }))
-  const rows = kinds.flatMap((kind, index) => pages[index]!.results.map(row => ({ kind, row }))).slice(0, size)
+      ORDER BY ${keys.join(', ')} LIMIT ?${keys.length + 3}`).bind(accountId, session, ...after, size - rows.length).all<ExportRow>()
+    for (const row of results) rows.push({ kind, row })
+    if (rows.length === size) break
+  }
   const last = rows.at(-1)
   return {
     accountId,

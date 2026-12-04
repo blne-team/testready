@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { newId, tutorSkillLimits } from '@testready/shared'
+import { aiUsageLimits, newId, tutorSkillLimits } from '@testready/shared'
 import { useModelProvider } from './helpers/ai'
 import { call, expectStatus, json, manage } from './helpers/api'
+import { usageDay } from '../src/ai/access'
 import { systemPrompt, userInput } from './helpers/completion'
 import { command, mixedQuestions, owner, publishedPractice, signedIn, sql, startAttempt } from './helpers/fixtures'
 import { modelProvider } from './helpers/model-provider'
@@ -78,7 +79,7 @@ describe('tutor skills', () => {
     expect(await json(await save(editor.cookie, disabled, { ...other, enabled: true, revision: 0 }), 409)).toEqual({ error: 'tutor_skill_limit' })
   })
 
-  it('offer only enabled skills to the tutor, count their use and reported replies, and can be tried', async () => {
+  it('offers enabled skills and keeps use and report counts with the skill through a rename', async () => {
     const { staff, reader, editor, learner } = await staffAccounts()
     await useModelProvider(staff.cookie)
     const seeded = (await json(await skills(reader.cookie))).skills
@@ -105,11 +106,28 @@ describe('tutor skills', () => {
     await expectStatus(call(`${path}/explain/report`, { cookie: student.cookie, method: 'POST', body: { questionId, turnId: reply.turnId, share: true } }), 204)
 
     const counted = (await json(await skills(reader.cookie))).skills
-    expect(named(counted, 'self-check')).toMatchObject({ uses: 2, reports: 1 })
+    const selfCheck = named(counted, 'self-check')
+    expect(selfCheck).toMatchObject({ uses: 2, reports: 1 })
     expect(named(counted, 'key-concepts')).toMatchObject({ uses: 0, reports: 0 })
+    const trace = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ?').bind(learner.id).first<string>('trace')
+    expect(JSON.parse(trace!).toolCalls).toContainEqual(expect.objectContaining({ name: 'use_skill', skill: 'self-check', skillId: selfCheck.id }))
+    const renamed = 'practice-quiz'
+    const afterRename = await json(await save(editor.cookie, selfCheck.id, { ...selfCheck, name: renamed }))
+    expect(named(afterRename.skills, renamed)).toMatchObject({ id: selfCheck.id, uses: 2, reports: 1 })
+    const replacement = newId()
+    const afterReuse = await json(await save(editor.cookie, replacement, { ...draft, name: 'self-check' }))
+    expect(named(afterReuse.skills, 'self-check')).toMatchObject({ id: replacement, uses: 0, reports: 0 })
     await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE user_id = ?", (tutorSkillLimits.usageDays + 1) * 86_400_000, learner.id)
-    expect(named((await json(await skills(reader.cookie))).skills, 'self-check')).toMatchObject({ uses: 1 })
+    expect(named((await json(await skills(reader.cookie))).skills, renamed)).toMatchObject({ uses: 1, reports: 1 })
+  })
 
+  it('runs draft trials against the editor’s daily allowance without storing their contents', async () => {
+    const { staff, reader, editor } = await staffAccounts()
+    const { configuration } = await useModelProvider(staff.cookie)
+    const dailyTokens = aiUsageLimits.minDailyTokens
+    await json(await manage(staff.cookie, '/ai/usage', 'PUT', { dailyTokens, revision: configuration.revision }))
+    // The provider double reports 20 tokens, leaving exactly one trial before the account reaches its budget.
+    await sql('INSERT INTO ai_daily_usage (user_id, day, tokens) VALUES (?, ?, ?)', editor.id, usageDay(), dailyTokens - 20)
     const trial = { ...draft, question: 'Show me how to find the total resistance.', locale: 'en' }
     expect((await manage(reader.cookie, '/ai/skills/trial', 'POST', trial)).status).toBe(403)
     const calls = modelProvider.calls.length
@@ -117,6 +135,11 @@ describe('tutor skills', () => {
     const tried = modelProvider.lastChat().body
     expect(systemPrompt(tried)).toMatch(/<skill name="worked-example">[^]*Solve a similar problem/)
     expect(modelProvider.calls).toHaveLength(calls + 1)
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM tutor_runs WHERE user_id = ?").bind(editor.id).first<number>('count')).toBe(0)
+    expect(await env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(editor.id).first('tokens')).toBe(dailyTokens)
+    expect(await json(await manage(editor.cookie, '/ai/skills/trial', 'POST', trial), 429)).toEqual({ error: 'ai_daily_limit' })
+    expect(modelProvider.calls).toHaveLength(calls + 1)
+    for (const table of ['tutor_runs', 'practice_tutor_runs']) {
+      expect(await env.DB.prepare(`SELECT 1 FROM ${table} WHERE user_id = ?`).bind(editor.id).first()).toBeNull()
+    }
   })
 })

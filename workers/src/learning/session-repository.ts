@@ -17,8 +17,8 @@ export const sessionOperations = {
   personal: { read: 'personal.use', send: 'ai.personal_explain' },
 } as const
 
-const summaryFields = (column: string, table = 's.') => `${table}id AS id, ${table}${column} AS spaceId, ${table}title AS title, ${table}goal AS goal,
-  ${table}lesson_id AS lessonId, ${table}canvas_id AS canvasId, ${table}updated_at AS updatedAt`
+const summaryFields = (column: string) => `s.id AS id, s.${column} AS spaceId, s.title, s.goal,
+  s.lesson_id AS lessonId, s.canvas_id AS canvasId, s.updated_at AS updatedAt`
 const guidedSpace = 'FROM visible_learning_spaces v JOIN collections c ON c.id = v.collection_id'
 const guidedAccess = `${guidedSpace} WHERE v.id = ?3 AND c.archived_at IS NULL AND ${collectionAccess('?1')}`
 const teachAccess = "LEFT JOIN learning_lessons l ON l.id = s.lesson_id AND l.space_id = v.id"
@@ -34,13 +34,13 @@ export async function recentLearningSessions(c: RequestContext): Promise<RecentL
       json_extract(l.publication, '$.title') AS anchorTitle
     FROM learning_sessions s JOIN visible_learning_spaces v ON v.id = s.guided_space_id JOIN collections c ON c.id = v.collection_id
     LEFT JOIN learning_lessons l ON l.id = s.lesson_id AND l.space_id = v.id AND l.published_revision IS NOT NULL
-    WHERE s.user_id = ?1 AND s.title <> '' AND (s.lesson_id IS NULL OR l.id IS NOT NULL) AND c.archived_at IS NULL
+    WHERE s.user_id = ?1 AND (s.lesson_id IS NULL OR l.id IS NOT NULL) AND c.archived_at IS NULL
       AND ${collectionAccess('?1')} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}
     UNION ALL
     SELECT ${summaryFields('personal_space_id')}, 'personal', p.title, b.title
     FROM learning_sessions s JOIN personal_learning_spaces p ON p.id = s.personal_space_id
     LEFT JOIN personal_learning_canvases b ON b.id = s.canvas_id
-    WHERE s.user_id = ?1 AND s.title <> '' AND ${ownedLearningSpace()}
+    WHERE s.user_id = ?1 AND ${ownedLearningSpace()}
     ORDER BY updatedAt DESC, id DESC LIMIT ?3`)
     .bind(c.get('actor').id, await digest(getCookie(c, SESSION_COOKIE)!), learningSessionLimits.recent)
     .all<RecentLearningSession>()
@@ -101,8 +101,7 @@ export class LearningSessionRepository {
   }
 
   /**
-   * Titled sessions in the space, newest first; a guided space includes its topics' sessions. `anchor` narrows to one lesson
-   * or board. A session is titled by its first recorded question, so one whose question never got a reply is not listed.
+   * Sessions in the space, newest first; a guided space includes its topics' sessions. `anchor` narrows to one lesson or board.
    */
   async list(anchor: string | null, cursor: { updatedAt: number; id: string } | undefined) {
     const field = this.kind === 'guided' ? 'lesson_id' : 'canvas_id'
@@ -111,7 +110,7 @@ export class LearningSessionRepository {
       ? `s.user_id = ?1 AND s.guided_space_id IN (SELECT id FROM visible_learning_spaces) AND ${this.spaceAccess()}`
       : this.scope()
     const { results } = await this.db.prepare(`${this.kind === 'guided' ? visibleLearningBranch('?3') : this.visible} SELECT ${this.summary}
-      FROM learning_sessions s WHERE ${inSpace} AND s.title <> '' AND (?4 IS NULL OR s.${field} = ?4)
+      FROM learning_sessions s WHERE ${inSpace} AND (?4 IS NULL OR s.${field} = ?4)
       AND (?5 IS NULL OR (s.updated_at, s.id) < (?5, ?6))
       ORDER BY s.updated_at DESC, s.id DESC LIMIT ?7`)
       .bind(...await this.args(), anchor, cursor?.updatedAt ?? null, cursor?.id ?? null, learningSessionLimits.listPage + 1)
@@ -129,20 +128,20 @@ export class LearningSessionRepository {
       .bind(...await this.args(), id).first<LearningSessionSummary>()
   }
 
-  async create(id: string, input: LearningSessionInput) {
+  private async firstSession(id: string, input: LearningSessionInput, title: string, turn: StoredSessionTurn) {
     const anchor = this.kind === 'guided'
-      ? 'EXISTS (SELECT 1 FROM learning_lessons WHERE id = ?6 AND space_id = ?3 AND published_revision IS NOT NULL)'
-      : 'EXISTS (SELECT 1 FROM personal_learning_canvases WHERE id = ?7 AND space_id = ?3)'
-    const result = await this.db.prepare(`${this.visible} INSERT INTO learning_sessions
-      (user_id, ${this.column}, id, goal, lesson_id, canvas_id, updated_at)
-      SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${this.spaceAccess()}
+      ? 's.canvas_id IS NULL'
+      : 's.lesson_id IS NULL AND (s.canvas_id IS NULL OR EXISTS (SELECT 1 FROM personal_learning_canvases WHERE id = s.canvas_id AND space_id = ?3))'
+    return this.db.prepare(`${this.visible} INSERT INTO learning_sessions
+      (user_id, ${this.column}, id, goal, lesson_id, canvas_id, title, updated_at)
+      SELECT ?1, ?3, ?4, ?5, s.lesson_id, s.canvas_id, ?8, ?9
+      FROM (SELECT ?6 AS lesson_id, ?7 AS canvas_id) s WHERE ${this.spaceAccess()}
       AND ${liveAccount('?1', learningAccess(this.operations.send), '?2')}
-      AND ((?6 IS NULL AND ?7 IS NULL) OR ${anchor})
-      AND (SELECT COUNT(*) FROM learning_sessions WHERE user_id = ?1) < ?9
-      ON CONFLICT DO NOTHING RETURNING ${summaryFields(this.column, '')}`)
-      .bind(...await this.args(), id, input.goal, input.lessonId ?? null, input.canvasId ?? null, Date.now(), learningSessionLimits.sessions)
-      .first<LearningSessionSummary>()
-    return result ?? await this.find(id)
+      AND ${anchor} AND ${this.turnAccess('?10', '?11', '?12')}
+      AND (SELECT COUNT(*) FROM learning_sessions WHERE user_id = ?1) < ?13
+      ON CONFLICT(id) DO NOTHING`)
+      .bind(...await this.args(), id, input.goal, input.lessonId ?? null, input.canvasId ?? null, title, Date.now(),
+        turn.revision, turn.guideRevision, JSON.stringify(turn.evidence), learningSessionLimits.sessions)
   }
 
   /** Whether the account already keeps as many sessions as it may, across all its spaces. */
@@ -167,7 +166,13 @@ export class LearningSessionRepository {
     return row ? decodeTurn(row) : null
   }
 
-  private evidenceAccess() {
+  private turnAccess(revision: string, guideRevision: string, evidence: string) {
+    const currentTeaching = this.kind === 'guided'
+      ? `EXISTS (SELECT 1 FROM visible_learning_spaces v ${teachAccess}
+          LEFT JOIN learning_guides g ON g.collection_id = v.collection_id
+          WHERE v.id = ?3 AND ${revision} = (CASE WHEN s.lesson_id IS NULL THEN v.published_revision ELSE l.published_revision END)
+          AND g.published_revision IS ${guideRevision})`
+      : `(${revision} IS NULL AND ${guideRevision} IS NULL)`
     const curated = this.kind === 'guided'
       ? `SELECT 1 FROM visible_learning_spaces v ${teachAccess} ${referenceJoins(teachingPublication)}
           WHERE v.id = ?3 AND ${sourceRead} AND m.id = json_extract(e.value, '$.id')
@@ -180,32 +185,32 @@ export class LearningSessionRepository {
       ? `EXISTS (SELECT 1 FROM personal_learning_sources m WHERE m.space_id = ?3
           AND m.id = json_extract(e.value, '$.id') AND m.version = json_extract(e.value, '$.personal'))`
       : '0'
-    return `NOT EXISTS (SELECT 1 FROM json_each(?10) e WHERE NOT
+    return `${currentTeaching} AND NOT EXISTS (SELECT 1 FROM json_each(${evidence}) e WHERE NOT
       (CASE WHEN json_extract(e.value, '$.personal') IS NOT NULL THEN ${privateSource} ELSE EXISTS (${curated}) END))`
   }
 
-  async record(id: string, previous: number, submissionId: string, turn: StoredSessionTurn, title: string) {
-    const currentTeaching = this.kind === 'guided'
-      ? `EXISTS (SELECT 1 FROM visible_learning_spaces v ${teachAccess}
-          LEFT JOIN learning_guides g ON g.collection_id = v.collection_id
-          WHERE v.id = ?3 AND ?13 = (CASE WHEN s.lesson_id IS NULL THEN v.published_revision ELSE l.published_revision END)
-          AND g.published_revision IS ?14)`
-      : '(?13 IS NULL AND ?14 IS NULL)'
-    const args = [...await this.args(), id] as const
-    const insert = this.db.prepare(`${this.visible} INSERT INTO learning_session_turns
-      (session_id, turn_index, submission_id, request_digest, question, reply, evidence, objects, sources, teaching_revision, guide_revision)
-      SELECT s.id, ?5 + 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 FROM learning_sessions s
+  async record(id: string, previous: number, submissionId: string, turn: StoredSessionTurn,
+    start?: { details: LearningSessionInput; title: string }) {
+    const existing = `FROM learning_sessions s
       WHERE s.id = ?4 AND ${this.scope()} AND ${liveAccount('?1', learningAccess(this.operations.send), '?2')}
-      AND ?5 = COALESCE((SELECT MAX(turn_index) FROM learning_session_turns WHERE session_id = s.id), 0)
-      AND ${currentTeaching} AND ${this.evidenceAccess()}
-      ON CONFLICT DO NOTHING`)
-      .bind(...args, previous, submissionId, turn.requestDigest, turn.question, JSON.stringify(turn.reply), JSON.stringify(turn.evidence),
+      AND ?5 = (SELECT MAX(turn_index) FROM learning_session_turns WHERE session_id = s.id)
+      AND ${this.turnAccess('?13', '?14', '?10')}
+      ON CONFLICT DO NOTHING`
+    const insert = this.db.prepare(`${start ? '' : this.visible} INSERT INTO learning_session_turns
+      (session_id, turn_index, submission_id, request_digest, question, reply, evidence, objects, sources, teaching_revision, guide_revision)
+      SELECT ?4, ?5 + 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+      ${start ? 'WHERE changes() = 1' : existing}`)
+      .bind(...await this.args(), id, previous, submissionId, turn.requestDigest, turn.question, JSON.stringify(turn.reply), JSON.stringify(turn.evidence),
         JSON.stringify(turn.objects), JSON.stringify(turn.sources), turn.revision, turn.guideRevision)
-    // The first recorded question names a session that has no title yet.
-    const update = this.db.prepare(`UPDATE learning_sessions SET updated_at = MAX(updated_at, ?1), title = CASE WHEN title = '' THEN ?2 ELSE title END
-      WHERE id = ?3 AND changes() = 1`).bind(Date.now(), title, id)
     const keepOutput = this.db.prepare('UPDATE tutor_canvas_outputs SET expires_at = NULL WHERE id = ? AND user_id = ? AND changes() = 1')
       .bind(turn.reply?.canvasOutputId ?? null, this.actor)
+    if (start) {
+      // The session insert checks the live state. A rejected insert skips the turn; a failed turn rolls back the batch.
+      const [, result] = await this.db.batch([await this.firstSession(id, start.details, start.title, turn), insert, keepOutput])
+      return result.meta.changes === 1
+    }
+    const update = this.db.prepare('UPDATE learning_sessions SET updated_at = MAX(updated_at, ?) WHERE id = ? AND changes() = 1')
+      .bind(Date.now(), id)
     const [result] = await this.db.batch([insert, update, keepOutput])
     return result.meta.changes === 1
   }

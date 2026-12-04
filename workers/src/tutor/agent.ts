@@ -5,7 +5,7 @@ import {
   canLearn, learningToolLimits, tutorLimits, type QuestionMatch, type TutorReply, type TutorTextEvent, type TutorTurn,
 } from '@testready/shared'
 export type { TutorTextEvent }
-import { AiProviderError, providerStatus, replyImages, type HostedModel } from '../ai/model'
+import { AiProviderError, modelTokenUsage, providerStatus, replyImages, type HostedModel } from '../ai/model'
 import { latestRelease } from '../catalog/repository'
 import { findQuestions, type CatalogReference } from '../catalog/search'
 import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
@@ -133,7 +133,7 @@ export interface TutorExecutionTrace {
   promptVersion?: string
   toolVersion?: string
   modelRounds: { tools: boolean; attempts: TutorProviderAttempt[] }[]
-  toolCalls: { name: string; ok: boolean; elapsedMs: number; resultCount?: number; skill?: string }[]
+  toolCalls: { name: string; ok: boolean; elapsedMs: number; resultCount?: number; skill?: string; skillId?: string }[]
   /** The conversation itself. Stored only for learners who allow it; see `recordedContent`. */
   content?: TutorRunContent
 }
@@ -247,10 +247,11 @@ ${sources} Put [[source:N]] right after the claim it supports, using only passag
 
 function tutorTools({ skills, canvas, catalog, materials, practice, images, trace }: TutorTools): ToolSet {
   // Each tool records its outcome; results are reference data that the reply must still cite or verify.
-  function traced<T extends object>(name: string, run: () => Promise<T>, count: (result: T) => number | undefined, skill?: string) {
+  function traced<T extends object>(name: string, run: () => Promise<T>, count: (result: T) => number | undefined, skill?: TutorSkillEntry) {
     return async () => {
       const started = Date.now()
-      const record = { name, ok: false, elapsedMs: 0, resultCount: undefined as number | undefined, ...(skill && { skill }) }
+      const record = { name, ok: false, elapsedMs: 0, resultCount: undefined as number | undefined,
+        ...(skill && { skill: skill.name, skillId: skill.id }) }
       trace?.toolCalls.push(record)
       try {
         const result = await run()
@@ -276,7 +277,10 @@ function tutorTools({ skills, canvas, catalog, materials, practice, images, trac
   if (firstSkill) tools.use_skill = tool({
     description: 'Load the instructions for a tutor skill listed in your instructions, then follow them in your answer.',
     inputSchema: z.object({ name: z.enum([firstSkill, ...otherSkills]) }),
-    execute: ({ name }) => traced('use_skill', async () => ({ instructions: skills.find(skill => skill.name === name)!.instructions }), () => undefined, name)(),
+    execute: ({ name }) => {
+      const skill = skills.find(skill => skill.name === name)!
+      return traced('use_skill', async () => ({ instructions: skill.instructions }), () => undefined, skill)()
+    },
   })
   if (catalog) tools.search_catalog = tool({
     description: 'Find related practice questions in the learner’s published catalog. Use the stems and options as reference material. When you use a result, name its practice set.',
@@ -350,16 +354,26 @@ export async function explainWithTutor(hosted: HostedModel, input: TutorPrompt, 
     let calledTool = false
     let finishedSteps = 0
     let stepTools: string[] = []
+    let inputChars = () => 0
+    const settings = hosted.settings(input.maxTokens)
     const result = streamText({
-      model: hosted.model, instructions, messages, ...hosted.settings(input.maxTokens),
+      model: hosted.model, instructions, messages, ...settings,
       ...(withTools && {
         tools, stopWhen: [isStepCount(3), proposedAfterReply],
         prepareStep: ({ stepNumber }: { stepNumber: number }) => stepNumber === 2 ? { activeTools: [] } : undefined,
       }),
-      onLanguageModelCallStart: () => { trace?.modelRounds.push({ tools: withTools, attempts: [] }) },
-      onLanguageModelCallEnd: ({ usage, performance }) => {
+      onLanguageModelCallStart: ({ instructions, messages, tools }) => {
+        trace?.modelRounds.push({ tools: withTools, attempts: [] })
+        inputChars = () => JSON.stringify({ instructions, messages, tools }).length
+      },
+      onLanguageModelCallEnd: ({ usage, performance, content }) => {
         trace?.modelRounds.at(-1)?.attempts.push({
-          elapsedMs: Math.round(performance.responseTimeMs), outcome: 'ok', inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+          elapsedMs: Math.round(performance.responseTimeMs), outcome: 'ok',
+          ...modelTokenUsage(usage, inputChars, () => content.reduce((chars, part) => {
+            if (part.type === 'text' || part.type === 'reasoning') return chars + part.text.length
+            if (part.type === 'tool-call') return chars + part.toolName.length + (JSON.stringify(part.input)?.length ?? 0)
+            return chars
+          }, 0), settings.maxOutputTokens),
         })
       },
       onError: ({ error }) => { failure ??= error },

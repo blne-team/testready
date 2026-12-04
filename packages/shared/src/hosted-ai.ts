@@ -95,6 +95,9 @@ export const aiTraceRetentionLimits = { defaultDays: 30, minDays: 1, maxDays: 36
  */
 export const aiUsageLimits = { defaultDailyTokens: 200_000, minDailyTokens: 1_000, maxDailyTokens: 10_000_000 } as const
 
+/** Per-call estimates when the model omits usage. Estimated output also respects the request's token cap. */
+export const aiUsageEstimate = { charsPerToken: 4, maxInputTokens: 100_000 } as const
+
 /** Provider timeouts in milliseconds and retries for media capabilities and model listing. */
 export const aiCapabilityLimits = { speechMs: 30_000, transcriptionMs: 30_000, imageMs: 60_000, modelListMs: 15_000, retries: 1 } as const
 

@@ -137,14 +137,15 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
   if (selected && !boardId) return badRequest()
   const moment = input.media === undefined ? undefined : readMediaMoment(input.media)
   if (moment && !session.lessonId) return badRequest()
-  const requestDigest = await digest(JSON.stringify({ previous, question, locale: language.code, ...requested, selected, moment, image: input.image }))
-  const respond = async (saved: StoredSessionTurn, turn: LearningSessionTurn) => {
+  const requestDigest = await digest(JSON.stringify({ previous, question, locale: language.code, details, ...requested, selected, moment, image: input.image }))
+  const turnResult = async (turn: LearningSessionTurn, sources: LearningSessionSources, active?: LearningSessionSummary) => {
     const result: LearningSessionTurnResult = { turn }
     if (details && turn.index === 1) {
-      const created = await repo.find(id)
-      if (created) result.page = await sessionPage(c, repo, created, turn, saved.sources)
+      const created = active ?? await repo.find(id)
+      if (!created) return null
+      result.page = await sessionPage(c, repo, created, turn, sources)
     }
-    return c.json(result)
+    return result
   }
   const replay = async () => {
     const saved = await repo.submission(id, submissionId)
@@ -155,7 +156,9 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
     const context = await studyContext(c, repo, active)
     const access = await reauthorize(c, repo.operations.send)
     if (access.response) return access.response
-    return await repo.find(id) ? respond(saved, project(saved, context)) : notFound(c)
+    const current = await repo.find(id)
+    if (!current) return notFound(c)
+    return c.json(await turnResult(project(saved, context), saved.sources, current))
   }
 
   const alreadySaved = existing && await replay()
@@ -231,24 +234,17 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
         const turn = { index: previous + 1, question, reply: savedReply, objects: reply.canvas?.updates.length ? board.items : [],
           evidence: uniqueVersions([...evidenceFromHistory, ...materials]), sources: selection,
           revision: current.revision, guideRevision: current.guideRevision, requestDigest }
-        if (!existing) {
-          const created = await repo.create(id, details!)
-          if (!created || created.goal !== details!.goal || created.lessonId !== (details!.lessonId ?? null) ||
-            created.canvasId !== (details!.canvasId ?? null)) return null
-        }
-        if (await repo.record(id, previous, submissionId, turn, sessionTitle(question))) {
+        const start = !existing && details ? { details, title: sessionTitle(question) } : undefined
+        if (await repo.record(id, previous, submissionId, turn, start)) {
           const recorded = project({ ...turn, reply: { ...reply, explanation: savedReply.explanation, omittedInlineImages: undefined } }, current)
-          const result: LearningSessionTurnResult = { turn: recorded }
-          if (details) {
-            const created = await repo.find(id)
-            if (created) result.page = await sessionPage(c, repo, created, recorded, selection)
-          }
-          return result
+          return turnResult(recorded, selection)
         }
         const saved = await repo.submission(id, submissionId)
         if (saved?.requestDigest !== requestDigest) return null
-        const refreshed = await studyContext(c, repo, session)
-        return await repo.find(id) ? { turn: project(saved, refreshed) } : null
+        const active = await repo.find(id)
+        if (!active) return null
+        const refreshed = await studyContext(c, repo, active)
+        return turnResult(project(saved, refreshed), saved.sources, active)
       },
     }),
   })
