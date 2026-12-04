@@ -65,8 +65,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <DashboardLayout v-if="account && inManager && visibleSections.length" title="managerTitle" :groups="visibleGroups" :current="currentSection"
-    class="staff-workspace">
+  <DashboardLayout v-if="account && inManager && visibleSections.length" title="managerTitle" :groups="visibleGroups" :current="currentSection">
+    <div class="staff-workspace">
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
       <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
     </WorkspaceNotice>
@@ -74,6 +74,7 @@ onMounted(() => {
       <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
     </RouterView>
     <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
+    </div>
   </DashboardLayout>
   <div v-else class="staff-workspace">
     <template v-if="account && canOpen">
