@@ -1,18 +1,24 @@
-import type { StudyMaterialInput } from '@testready/shared'
+import type { Locale, StudyMaterialInput } from '@testready/shared'
 // A subpath without dependencies, so the seed script can run this module under Node.
 import { searchLimits } from '@testready/shared/search'
+import { ara, deu, eng, fra, jpn, kor, rus, spa, zho } from 'stopword'
 
 const segmenter = new Intl.Segmenter('und', { granularity: 'word' })
-const commonWords = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from',
-  'how', 'in', 'is', 'it', 'of', 'on', 'or', 'that', 'the', 'to', 'was', 'what', 'when', 'which', 'with'])
+/** Common words a material search ignores, from the stopword list of each supported content language. */
+const commonWords: Record<Locale, ReadonlySet<string>> = {
+  ar: new Set(ara), de: new Set(deu), en: new Set(eng), es: new Set(spa), fr: new Set(fra),
+  ja: new Set(jpn), ko: new Set(kor), ru: new Set(rus), zh: new Set(zho), 'zh-TW': new Set(zho),
+}
 
 function words(text: string) {
   return Array.from(segmenter.segment(text.normalize('NFKC')), token => token.isWordLike ? token.segment.toLowerCase() : '')
     .filter(Boolean)
 }
 
-export function materialQuery(text: string) {
-  const terms = [...new Set(words(text).filter(term => !commonWords.has(term)))].slice(0, searchLimits.materialTerms)
+/** An FTS query for the words of `text`, leaving out the common words of the site's content language. */
+export function materialQuery(text: string, contentLocale: Locale) {
+  const ignored = commonWords[contentLocale]
+  const terms = [...new Set(words(text).filter(term => !ignored.has(term)))].slice(0, searchLimits.materialTerms)
   return terms.map(term => '"' + term.replaceAll('"', '""') + '"').join(' OR ')
 }
 

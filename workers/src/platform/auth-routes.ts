@@ -48,10 +48,10 @@ route('GET', '/callback', 'public', async c => {
   return redirectToPractice(c, 'success')
 })
 
-/** The caller's account, if signed in, and the site settings every visitor needs, such as the offered languages. */
+/** The caller's account, if signed in, and the site settings every visitor needs, such as the languages. */
 route('GET', '/session', 'public', async c => {
-  const [account, { enabled, defaultLocale }] = await Promise.all([sessionAccount(c), readSiteLanguages(c.env.DB)])
-  return c.json({ account, site: { languages: { enabled, defaultLocale } } } satisfies HostedSession)
+  const [account, { enabled, defaultLocale, contentLocale }] = await Promise.all([sessionAccount(c), readSiteLanguages(c.env.DB)])
+  return c.json({ account, site: { languages: { enabled, defaultLocale, contentLocale } } } satisfies HostedSession)
 })
 
 route('POST', '/logout', 'public', async c => {

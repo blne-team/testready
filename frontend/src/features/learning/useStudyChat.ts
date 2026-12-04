@@ -1,8 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
-import {
-  learningToolLimits, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn,
-  type LessonMediaMoment,
-} from '@testready/shared'
+import { learningToolLimits, newId, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useI18nStore } from '@/i18n/store'
 import type TutorComposer from '@/tutor/TutorComposer.vue'
@@ -185,10 +182,10 @@ export function useStudyChat(options: StudyChatOptions) {
           message.value = 'canvasSaveBeforeAsk'
           return
         }
-        const id = openId.value ?? (creating ??= crypto.randomUUID())
+        const id = openId.value ?? (creating ??= newId())
         const session = openId.value ? undefined : { goal: options.defaultGoal?.() ?? '', ...options.anchor }
         return { id, submission: {
-          question: prompt.text, locale: i18n.locale, submissionId: crypto.randomUUID(), previous: turns.value.at(-1)?.index ?? 0,
+          question: prompt.text, locale: i18n.locale, submissionId: newId(), previous: turns.value.at(-1)?.index ?? 0,
           ...allSources(), session, items: selection?.ids, image: prompt.attachment?.dataUrl ?? selection?.image, media: moment.value,
         } }
       },

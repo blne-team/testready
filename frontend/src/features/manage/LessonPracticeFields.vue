@@ -36,7 +36,7 @@ onMounted(() => {
 
 function selectEdition(value: unknown) {
   const edition = props.editions.find(item => practiceEditionKey(item) === value)
-  practice.value = edition ? { slug: edition.slug, version: edition.version, locale: edition.locale, questionIds: [] } : null
+  practice.value = edition ? { slug: edition.slug, version: edition.version, questionIds: [] } : null
   questions.value = []
   if (edition) void loadQuestions(edition)
 }

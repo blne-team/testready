@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { newId } from '@testready/shared'
 import { applyCommand } from '../src/practice/attempts'
 import { PracticeRepository } from '../src/practice/repository'
 import { api, call, expectStatus, json, manage } from './helpers/api'
@@ -13,17 +14,22 @@ const learner = (subject = 'alice', permissions = practising) => signedIn(subjec
 
 async function sampleSet(cookie: string) {
   const { sets } = await json(await call(`${api}/catalog/sets`, { cookie }))
-  expect(sets).toHaveLength(3)
-  return sets.find((set: { locale: string }) => set.locale === 'en')
+  // The sample catalog has one practice set in the site's single content language.
+  expect(sets).toEqual([{
+    slug: 'red-seal-construction-electrician', version: 1, title: 'Construction Electrician', collectionTitle: 'Construction Electrician',
+    questionCount: 4, requiresAiGrading: false,
+  }])
+  return sets[0]
 }
 
 describe('practice attempts', () => {
   it('shows only the current question, without answers, to its owner', async () => {
     const [alice, bob] = [await learner('alice'), await learner('bob')]
-    const response = await call(`${api}/practice/attempts/${crypto.randomUUID()}`, { cookie: alice.cookie, method: 'PUT', body: await sampleSet(alice.cookie) })
+    const response = await call(`${api}/practice/attempts/${newId()}`, { cookie: alice.cookie, method: 'PUT', body: await sampleSet(alice.cookie) })
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     const { attempt } = await json(response)
     expect(attempt).toMatchObject({ revision: 0, currentQuestion: { position: 0, feedback: null } })
+    expect(attempt.set).toEqual({ slug: 'red-seal-construction-electrician', version: 1, title: 'Construction Electrician', questionCount: 4 })
     expect(attempt).not.toHaveProperty('questions')
     expect(attempt).not.toHaveProperty('reviewQuestions')
     expect(attempt.currentQuestion.question).not.toHaveProperty('answer')
@@ -43,9 +49,9 @@ describe('practice attempts', () => {
     const bob = await learner('bob')
     const { path, attempt: started } = await startAttempt(alice.cookie, await sampleSet(alice.cookie))
     const questionId = started.currentQuestion.question.id
-    const answer = { expectedRevision: 0, mutationId: crypto.randomUUID(), action: { type: 'answer', questionId, option: 'A' } }
+    const answer = { expectedRevision: 0, mutationId: newId(), action: { type: 'answer', questionId, option: 'A' } }
     const send = (cookie: string, body: unknown) => call(path, { cookie, method: 'PATCH', body })
-    const move = (position: number, expectedRevision: number) => ({ expectedRevision, mutationId: crypto.randomUUID(), action: { type: 'move', position } })
+    const move = (position: number, expectedRevision: number) => ({ expectedRevision, mutationId: newId(), action: { type: 'move', position } })
 
     expect((await send(bob.cookie, answer)).status).toBe(404)
     expect((await send(alice.cookie, move(1, 0))).status).toBe(422)
@@ -72,7 +78,7 @@ describe('practice attempts', () => {
     const { path, attempt } = await startAttempt(alice.cookie, await sampleSet(alice.cookie))
     const answer = { type: 'answer', questionId: attempt.currentQuestion.question.id, option: 'A' }
     await sql("CREATE TRIGGER simulate_write_failure BEFORE INSERT ON practice_answers BEGIN SELECT RAISE(ABORT, 'test write failure'); END")
-    const mutationId = crypto.randomUUID()
+    const mutationId = newId()
     expect(await json(await command(alice.cookie, path, 0, answer, mutationId), 500)).toEqual({ error: 'internal_error' })
     expect((await json(await call(path, { cookie: alice.cookie }))).attempt).toMatchObject({ revision: 0, answered: 0 })
     await sql('DROP TRIGGER simulate_write_failure')
@@ -87,13 +93,13 @@ describe('practice attempts', () => {
     expect(questions[1]!.answer).toBe('AC')
     expect(questions[2]!.options).toEqual([])
     const alice = await learner()
-    let { path, attempt } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    let { path, attempt } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1 })
     expect(Object.keys(attempt.currentQuestion.question)).toEqual(['id', 'type', 'stem', 'options'])
 
     const selections = ['B', 'CA', 'B', 'ＯＨＭ。', acceptedShortAnswer]
     for (const [position, option] of selections.entries()) {
       const action = { type: 'answer', questionId: questions[position]!.id, option }
-      const mutationId = crypto.randomUUID()
+      const mutationId = newId()
       const revision = attempt.revision
       attempt = (await json(await command(alice.cookie, path, revision, action, mutationId))).attempt
       expect(attempt.currentQuestion.feedback.correct).toBe(position !== 0)
@@ -141,7 +147,7 @@ describe('practice attempts', () => {
     const staff = await owner()
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
     const alice = await learner()
-    const { path, id } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path, id } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(alice.cookie, path, practice.questions)
     await json(await command(alice.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer }))
     const before = (await json(await call(`${api}/practice/export`, { cookie: alice.cookie }))).attempts.find((row: { id: string }) => row.id === id)
@@ -172,10 +178,10 @@ describe('group collections', () => {
     const offered = async (cookie: string) => (await json(await call(`${api}/catalog/sets`, { cookie }))).sets
       .filter((set: { slug: string }) => set.slug === practice.resource)
     expect(await offered(bob.cookie)).toEqual([])
-    expect((await call(`${api}/practice/attempts/${crypto.randomUUID()}`, { cookie: bob.cookie, method: 'PUT', body: { slug: practice.resource, version: 1, locale: 'en' } })).status).toBe(404)
-    const { path, attempt } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    expect((await call(`${api}/practice/attempts/${newId()}`, { cookie: bob.cookie, method: 'PUT', body: { slug: practice.resource, version: 1 } })).status).toBe(404)
+    const { path, attempt } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1 })
 
-    const draft = { collectionId: practice.collection, title: 'Practice set', locale: 'en', revision: 0, questions: [{ ...original, stem: 'Corrected question' }] }
+    const draft = { collectionId: practice.collection, title: 'Practice set', revision: 0, questions: [{ ...original, stem: 'Corrected question' }] }
     await expectStatus(manage(staff.cookie, `/resources/${practice.resource}`, 'PUT', draft), 204)
     await expectStatus(manage(staff.cookie, `/resources/${practice.resource}/publish`, 'POST', { revision: 1 }), 204)
     expect((await offered(alice.cookie)).map((set: { version: number }) => set.version)).toEqual([2])
@@ -190,7 +196,7 @@ describe('group collections', () => {
     await expectStatus(manage(staff.cookie, `/collections/${practice.collection}`, 'PATCH', { action: 'archive', revision: 1 }), 204)
     expect(await offered(alice.cookie)).toEqual([])
     expect((await call(path, { cookie: alice.cookie })).status).toBe(200)
-    expect((await call(`${api}/practice/attempts/${crypto.randomUUID()}`, { cookie: alice.cookie, method: 'PUT', body: { slug: practice.resource, version: 2, locale: 'en' } })).status).toBe(404)
+    expect((await call(`${api}/practice/attempts/${newId()}`, { cookie: alice.cookie, method: 'PUT', body: { slug: practice.resource, version: 2 } })).status).toBe(404)
   })
 })
 
@@ -223,7 +229,7 @@ describe('practice writes recheck access when they commit', () => {
   ])('an answer does not commit after losing the $name', async ({ direct, group: groupPolicy, readable, revoke }) => {
     const race = await racingLearner()
     await grant(race, direct, groupPolicy)
-    const id = crypto.randomUUID()
+    const id = newId()
     await race.repository.start(id, race.set)
     const attempt = (await race.repository.load(id))!
     const store = {
@@ -236,12 +242,12 @@ describe('practice writes recheck access when they commit', () => {
       },
     }
     const action = { type: 'answer' as const, questionId: attempt.currentQuestion!.question.id, option: 'A' }
-    const result = await applyCommand(store, id, { expectedRevision: 0, mutationId: crypto.randomUUID(), action }, () => {
+    const result = await applyCommand(store, id, { expectedRevision: 0, mutationId: newId(), action }, () => {
       throw new Error('unexpected AI grading')
     })
     expect(result.status).toBe(readable ? 409 : 404)
     if (!readable) expect(result).not.toHaveProperty('attempt')
-    const started = crypto.randomUUID()
+    const started = newId()
     await race.repository.start(started, race.set)
     expect(await env.DB.prepare('SELECT id FROM practice_attempts WHERE id = ?').bind(started).first()).toBeNull()
     expect(await env.DB.prepare(`SELECT revision,
@@ -253,18 +259,18 @@ describe('practice writes recheck access when they commit', () => {
   it('accepts permissions inherited from a group or the owner role, and stops when the role is removed', async () => {
     const race = await racingLearner()
     await grant(race, [], practising)
-    const groupOnly = crypto.randomUUID()
+    const groupOnly = newId()
     await race.repository.start(groupOnly, race.set)
     expect(await race.repository.load(groupOnly)).not.toBeNull()
-    expect(await race.repository.commit(groupOnly, 0, crypto.randomUUID(), 'digest', { position: 1, status: 'in_progress' })).toBe(true)
+    expect(await race.repository.commit(groupOnly, 0, newId(), 'digest', { position: 1, status: 'in_progress' })).toBe(true)
 
     await sql("UPDATE learner_groups SET permissions = '[]' WHERE id = ?", race.raceGroup)
     await sql("UPDATE users SET role = 'owner' WHERE id = ?", race.id)
-    const owned = crypto.randomUUID()
+    const owned = newId()
     await race.repository.start(owned, race.set)
-    expect(await race.repository.commit(owned, 0, crypto.randomUUID(), 'digest', { position: 1, status: 'in_progress' })).toBe(true)
+    expect(await race.repository.commit(owned, 0, newId(), 'digest', { position: 1, status: 'in_progress' })).toBe(true)
     await sql("UPDATE users SET role = 'learner' WHERE id = ?", race.id)
-    expect(await race.repository.commit(owned, 1, crypto.randomUUID(), 'digest', { position: 0, status: 'in_progress' })).toBe(false)
+    expect(await race.repository.commit(owned, 1, newId(), 'digest', { position: 0, status: 'in_progress' })).toBe(false)
   })
 })
 
@@ -282,7 +288,7 @@ describe('short-answer grading rechecks access after inference', () => {
     const alice = await learner()
     const members = await group('Graded learners', [], [alice.id])
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { groupIds: [members] })
-    const { path, id } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path, id } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(alice.cookie, path, practice.questions)
     workersAi.duringNextInference(() => change({ learner: alice.id, collection: practice.collection }))
     const response = await command(alice.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer })

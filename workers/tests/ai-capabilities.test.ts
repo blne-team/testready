@@ -152,7 +152,7 @@ describe('trace retention', () => {
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
     await useModelProvider(staff.cookie)
     const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
-    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
     const question = practice.questions[4]!.id
     await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: question, option: acceptedShortAnswer }))

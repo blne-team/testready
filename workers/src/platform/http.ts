@@ -22,7 +22,8 @@ export interface Bindings extends OidcSettings {
 export type App = { Bindings: Bindings; Variables: { actor: HostedAccount; operation: Operation; aiCapabilities: AiCapability[] } }
 export type RequestContext = Context<App>
 
-export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+/** A lowercase RFC 9562 UUID of any version. New ids are UUIDv7 (`newId`), but ids are opaque to validation. */
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const identifier = /^[a-z0-9-]{1,100}$/i
 
 const bodyLimitMarker = Symbol('request body limit')

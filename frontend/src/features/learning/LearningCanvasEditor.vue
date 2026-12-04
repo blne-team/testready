@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Hand, LocateFixed, Maximize, Minus, MousePointer2, Pencil, PenLine, Plus, Shapes, StickyNote, Trash2,
 } from '@lucide/vue'
-import { canvasColors, canvasLimits, type CanvasItem, type CanvasKind, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
+import { canvasColors, canvasLimits, newId, type CanvasItem, type CanvasKind, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
@@ -146,7 +146,7 @@ function add(kind: CanvasKind, text = '', stroke?: CanvasShape) {
   const item: CanvasItem = {
     ...origin, kind, ...(kind === 'note' ? itemSizes.note : itemSizes.shape),
     color: kind === 'note' ? 'amber' : 'blue', text,
-    ...(points && { points }), ...stroke, id: crypto.randomUUID(),
+    ...(points && { points }), ...stroke, id: newId(),
   }
   if (!replace([...items.value, item])) return false
   if (!stroke) {

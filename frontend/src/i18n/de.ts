@@ -40,7 +40,6 @@ export const de: Partial<Messages> = {
   genQuestionTypes: 'Fragetypen',
   genQuestions: 'Fragen',
   genDifficulty: 'Schwierigkeit',
-  genLanguage: 'Sprache der Fragen',
   configMaxTokens: 'Antwort-Max-Tokens',
   genGenerateBtn: 'Prüfung Generieren',
   genGenerating: 'Wird generiert...',

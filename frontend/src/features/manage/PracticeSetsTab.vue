@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ListChecks, Plus } from '@lucide/vue'
-import { findLocale, type ResourceSummary } from '@testready/shared'
+import type { ResourceSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -60,7 +60,6 @@ const link = (id: string) => ({ query: { ...route.query, resource: id } })
         <TableHeader>
           <TableRow>
             <TableHead>{{ i18n.t('managerResourceTitle') }}</TableHead>
-            <TableHead class="max-sm:hidden">{{ i18n.t('settingsLanguage') }}</TableHead>
             <TableHead class="text-end">{{ i18n.t('collectionStatusColumn') }}</TableHead>
           </TableRow>
         </TableHeader>
@@ -69,7 +68,6 @@ const link = (id: string) => ({ query: { ...route.query, resource: id } })
             <TableCell class="font-medium whitespace-normal">
               <RouterLink :to="link(row.id)" class="underline-offset-4 hover:underline"><bdi>{{ row.title }}</bdi></RouterLink>
             </TableCell>
-            <TableCell class="text-muted-foreground max-sm:hidden">{{ findLocale(row.locale)?.nativeName ?? row.locale }}</TableCell>
             <TableCell class="text-end"><PublicationBadge :revision="row.revision" :published-revision="row.publishedRevision" /></TableCell>
           </TableRow>
         </TableBody>

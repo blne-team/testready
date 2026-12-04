@@ -37,6 +37,7 @@ export interface SavedPracticeTutorTurn {
 
 export interface PracticeTutorReportSummary {
   id: string
+  /** The interface language the learner asked in, which the reply is written in. */
   locale: string
   reportedAt: number
   bankSlug: string

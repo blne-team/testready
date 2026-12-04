@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import { pageLimits, practiceTutorTurnLimit, type PracticeTutorReport, type PracticeTutorReportSummary, type SavedPracticeTutorTurn, type TutorFollowUp, type TutorReply } from '@testready/shared'
+import { newId, pageLimits, practiceTutorTurnLimit, type PracticeTutorReport, type PracticeTutorReportSummary, type SavedPracticeTutorTurn, type TutorFollowUp, type TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import { pageOf, type RequestContext } from '../platform/http'
@@ -13,7 +13,7 @@ import type { MaterialVersion } from '../tutor/materials'
 
 /** A Practice Tutor conversation can be resumed for this long after it starts. */
 const conversationWindow = 30 * 24 * 60 * 60 * 1000
-const access = practiceTutorAccess('?1', '?2', '?3', '?7')
+const access = practiceTutorAccess('?1', '?2', '?3', '?6')
 
 /**
  * Removes expired Practice Tutor conversations and runs. Saved content follows the site's retention; a run whose
@@ -27,8 +27,8 @@ export function removeExpiredPracticeTutorRecords(db: D1Database, now = Date.now
       AND NOT EXISTS (SELECT 1 FROM practice_tutor_turns turn WHERE turn.id = run.id)`).bind(now),
   ])
 }
-const scopeFilter = `t.user_id = ?1 AND t.attempt_id = ?2 AND t.question_id = ?3 AND t.locale = ?4
-  AND t.scope = ?5 AND t.expires_at > ?6 AND ${access}`
+const scopeFilter = `t.user_id = ?1 AND t.attempt_id = ?2 AND t.question_id = ?3
+  AND t.scope = ?4 AND t.expires_at > ?5 AND ${access}`
 
 interface StoredTurn {
   id: string
@@ -43,13 +43,12 @@ export class PracticeTutorHistory {
   private readonly actor: string
   private readonly session: Promise<string>
   private readonly scope: Promise<string>
-  readonly runId = crypto.randomUUID()
+  readonly runId = newId()
   private readonly startedAt = Date.now()
   private capture?: () => object
   private committed = false
 
-  constructor(c: RequestContext, private readonly attemptId: string, private readonly questionId: string,
-    private readonly locale: string, scope: unknown[]) {
+  constructor(c: RequestContext, private readonly attemptId: string, private readonly questionId: string, scope: unknown[]) {
     this.db = c.env.DB
     this.actor = c.get('actor').id
     this.session = digest(getCookie(c, SESSION_COOKIE)!)
@@ -57,15 +56,15 @@ export class PracticeTutorHistory {
   }
 
   private async args() {
-    return [this.actor, this.attemptId, this.questionId, this.locale, await this.scope, Date.now(), await this.session] as const
+    return [this.actor, this.attemptId, this.questionId, await this.scope, Date.now(), await this.session] as const
   }
 
   private async find(id?: string) {
     const latestConversation = `t.conversation_id = (SELECT root.id FROM practice_tutor_turns root
-      WHERE (root.user_id, root.attempt_id, root.question_id, root.locale, root.scope) = (?1, ?2, ?3, ?4, ?5)
-        AND root.position = 0 AND root.expires_at > ?6 ORDER BY root.created_at DESC, root.id DESC LIMIT 1)`
+      WHERE (root.user_id, root.attempt_id, root.question_id, root.scope) = (?1, ?2, ?3, ?4)
+        AND root.position = 0 AND root.expires_at > ?5 ORDER BY root.id DESC LIMIT 1)`
     return this.db.prepare(`SELECT t.id, t.conversation_id AS conversationId, t.position, t.expires_at AS expiresAt, t.context
-      FROM practice_tutor_turns t WHERE ${scopeFilter} AND ${id ? 't.id = ?8' : latestConversation}
+      FROM practice_tutor_turns t WHERE ${scopeFilter} AND ${id ? 't.id = ?7' : latestConversation}
       ORDER BY t.position DESC LIMIT 1`).bind(...await this.args(), ...(id ? [id] : [])).first<StoredTurn>()
   }
 
@@ -73,7 +72,7 @@ export class PracticeTutorHistory {
     const latest = await this.find()
     if (!latest || !await accessible(JSON.parse(latest.context))) return { turns: [] }
     const { results } = await this.db.prepare(`SELECT t.id, t.message, t.reply, t.reported_at AS reportedAt
-      FROM practice_tutor_turns t WHERE ${scopeFilter} AND t.conversation_id = ?8 AND t.position <= ?9
+      FROM practice_tutor_turns t WHERE ${scopeFilter} AND t.conversation_id = ?7 AND t.position <= ?8
       ORDER BY t.position`).bind(...await this.args(), latest.conversationId, latest.position)
       .all<{ id: string; message: string | null; reply: string; reportedAt: number | null }>()
     const turns: SavedPracticeTutorTurn[] = results.map(({ id, message, reply, reportedAt }) => ({
@@ -98,9 +97,9 @@ export class PracticeTutorHistory {
         const message = followUp?.message ?? null
         const context = nextTutorContext(previous, message, reply, materials, catalog)
         const turn = this.db.prepare(`INSERT INTO practice_tutor_turns
-          (id, user_id, attempt_id, question_id, locale, scope, conversation_id, position, created_at, expires_at, message, reply, context)
-          SELECT ?8, ?1, ?2, ?3, ?4, ?5, ?9, ?10, ?6, ?11, ?12, ?13, ?14
-          WHERE ?11 > ?6 AND ${access}
+          (id, user_id, attempt_id, question_id, scope, conversation_id, position, expires_at, message, reply, context)
+          SELECT ?7, ?1, ?2, ?3, ?4, ?8, ?9, ?10, ?11, ?12, ?13
+          WHERE ?10 > ?5 AND ${access}
           ON CONFLICT(conversation_id, position) DO NOTHING`)
           .bind(...await this.args(), this.runId, parent?.conversationId ?? this.runId, (parent?.position ?? -1) + 1,
             parent?.expiresAt ?? this.startedAt + conversationWindow, message, JSON.stringify(reply), JSON.stringify(context))
@@ -114,15 +113,16 @@ export class PracticeTutorHistory {
   async report(turnId: string, accessible: (context: TutorContext) => Promise<boolean>) {
     const turn = await this.find(turnId)
     if (!turn || !await accessible(JSON.parse(turn.context))) return false
-    const result = await this.db.prepare(`UPDATE practice_tutor_turns AS t SET reported_at = COALESCE(reported_at, ?6)
-      WHERE ${scopeFilter} AND t.id = ?8`).bind(...await this.args(), turnId).run()
+    const result = await this.db.prepare(`UPDATE practice_tutor_turns AS t SET reported_at = COALESCE(reported_at, ?5)
+      WHERE ${scopeFilter} AND t.id = ?7`).bind(...await this.args(), turnId).run()
     return result.meta.changes === 1
   }
 
-  async start(capture: () => object) {
+  /** Records the run of a learner asking in `locale`, the interface language the reply is written in. */
+  async start(locale: string, capture: () => object) {
     await this.db.prepare(`INSERT INTO practice_tutor_runs (id, user_id, attempt_id, question_id, locale, started_at, trace)
-      SELECT ?8, ?1, ?2, ?3, ?4, ?9, ?10 WHERE ${access}`)
-      .bind(...await this.args(), this.runId, this.startedAt, JSON.stringify(capture())).run()
+      SELECT ?7, ?1, ?2, ?3, ?8, ?9, ?10 WHERE ${access}`)
+      .bind(...await this.args(), this.runId, locale, this.startedAt, JSON.stringify(capture())).run()
     this.capture = capture
   }
 
@@ -162,7 +162,7 @@ async function reviewer(c: RequestContext) {
 }
 
 export async function practiceTutorReports(c: RequestContext, cursor: { time: number; id: string } | null) {
-  const { results } = await c.env.DB.prepare(`SELECT t.id, t.locale, t.reported_at AS reportedAt, r.slug AS bankSlug ${reportedTurns}
+  const { results } = await c.env.DB.prepare(`SELECT t.id, run.locale, t.reported_at AS reportedAt, r.slug AS bankSlug ${reportedTurns}
     ${cursor ? 'AND (t.reported_at, t.id) < (?4, ?5)' : ''}
     ORDER BY t.reported_at DESC, t.id DESC LIMIT ${pageLimits.tutorReports + 1}`)
     .bind(...await reviewer(c), ...(cursor ? [cursor.time, cursor.id] : []))
@@ -176,7 +176,7 @@ export async function reviewPracticeTutorReport(c: RequestContext, id: string): 
   const scope = `${reportedTurns} AND t.id = ?4`
   const db = c.env.DB
   const [selection] = await db.batch([
-    db.prepare(`SELECT t.id, t.locale, t.message, t.reply, t.reported_at AS reportedAt, q.stem, q.options,
+    db.prepare(`SELECT t.id, run.locale, t.message, t.reply, t.reported_at AS reportedAt, q.stem, q.options,
       k.answer AS expectedAnswer, k.analysis AS referenceAnalysis, p.selected AS learnerAnswer, run.trace, run.status
       ${scope}`).bind(...args),
     db.prepare(`INSERT INTO manager_audit (actor_id, action, target_id, created_at)

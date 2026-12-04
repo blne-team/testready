@@ -26,7 +26,7 @@ export const learning = {
     hostedRequest<{ text: string }>(`${lessonPath(id)}/transcribe?locale=${encodeURIComponent(locale)}`, signal, 'POST', audio),
   /** Starts the practice set linked to a lesson. */
   startPractice: (id: string, set: CatalogVersion, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
-    `/practice/attempts/${encodeURIComponent(id)}`, signal, 'PUT', { slug: set.slug, version: set.version, locale: set.locale },
+    `/practice/attempts/${encodeURIComponent(id)}`, signal, 'PUT', { slug: set.slug, version: set.version },
   ),
 }
 

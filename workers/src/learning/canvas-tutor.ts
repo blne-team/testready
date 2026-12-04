@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import { canvasLimits, canvasSizes, type CanvasItem, type CanvasProposal, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange, type TutorCanvasItem, type TutorReply } from '@testready/shared'
+import { canvasLimits, canvasSizes, newId, type CanvasItem, type CanvasProposal, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange, type TutorCanvasItem, type TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import { badRequest, integer, payload, textField, uuid, type RequestContext } from '../platform/http'
@@ -81,7 +81,7 @@ export class CanvasTutorRepository {
 
   async stage(reply: TutorReply, original: CanvasItem[], evidence: MaterialVersion[], lesson?: { revision: number; guideRevision: number | null }) {
     if (!reply.canvas) return
-    const id = crypto.randomUUID()
+    const id = newId()
     const { note = '', shapes, updates } = reply.canvas
     const draft: Draft = { note, drawing: shapes.length || updates.length ? { shapes, updates } : undefined, original }
     const row = await this.db.prepare(`${this.scope(true)} INSERT INTO tutor_canvas_outputs
@@ -161,13 +161,13 @@ export class CanvasTutorRepository {
       const y = Math.min(...shapes.map(shape => shape.y))
       const clamp = (coordinate: number) => Math.max(-canvasLimits.coordinate, Math.min(canvasLimits.coordinate, coordinate))
       items = [...updates, ...shapes.map(shape => ({
-        ...shape, id: crypto.randomUUID(), x: clamp(position.x + shape.x - x), y: clamp(position.y + shape.y - y),
+        ...shape, id: newId(), x: clamp(position.x + shape.x - x), y: clamp(position.y + shape.y - y),
       }))]
     }
     if (position && !items?.length) return false
     const serialized = items ? JSON.stringify(items) : null
     if (serialized && new TextEncoder().encode(serialized).length > canvasLimits.bytes) return false
-    const token = crypto.randomUUID()
+    const token = newId()
     const authorization = `EXISTS (SELECT 1 FROM tutor_canvas_outputs o JOIN board_scope root ON root.id = o.canvas_id WHERE ${canUse}
       AND (${position ? `o.${field} IS NULL AND (SELECT COALESCE(SUM(COALESCE(json_array_length(other.note_items), 0)
         + COALESCE(json_array_length(other.drawing_items), 0)), 0) FROM tutor_canvas_outputs other

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
-import { learnerPermissions, managerPermissions } from '@testready/shared'
+import { learnerPermissions, managerPermissions, newId } from '@testready/shared'
 import { ManagementRepository } from '../src/management/repository'
 import { account, api, call, expectStatus, json, manage } from './helpers/api'
 import { accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest } from './helpers/fixtures'
@@ -53,7 +53,7 @@ describe('staff roles', () => {
   it('hides owners and unknown accounts from account controls', async () => {
     const staff = await owner()
     const editor = await manager('editor', ['accounts.read', 'accounts.status.write'])
-    for (const target of [staff.id, crypto.randomUUID()]) {
+    for (const target of [staff.id, newId()]) {
       expect(await json(await manage(editor.cookie, `/accounts/${target}`, 'PATCH', { action: 'suspend' }), 404)).toEqual({ error: 'not_found' })
     }
   })
@@ -153,7 +153,7 @@ describe('staff read scopes', () => {
     const staff = await owner()
     const learner = await signedIn('alice')
     const practice = await publishedPractice(staff.cookie, [question()])
-    const draft = { collectionId: practice.collection, title: 'Practice set', locale: 'en', questions: practice.questions, revision: 0 }
+    const draft = { collectionId: practice.collection, title: 'Practice set', questions: practice.questions, revision: 0 }
     const editor = await manager('editor', ['accounts.read', 'content.read'])
     expect((await manage(editor.cookie, '/accounts')).status).toBe(200)
     expect((await manage(editor.cookie, '/audit')).status).toBe(403)
@@ -177,7 +177,7 @@ describe('groups', () => {
     const staff = await owner()
     const editor = await manager('editor', ['accounts.read', 'groups.create', 'groups.read', 'groups.write', 'groups.members.write'])
     const learner = await signedIn('alice')
-    const id = crypto.randomUUID()
+    const id = newId()
     await expectStatus(manage(editor.cookie, `/groups/${id}`, 'PUT', { name: 'Trade learners' }), 204)
     await expectStatus(manage(editor.cookie, `/groups/${id}/members/${learner.id}`, 'PUT'), 204)
     expect((await manage(editor.cookie, `/groups/${id}/members/${editor.id}`, 'PUT')).status).toBe(409)
@@ -202,7 +202,7 @@ describe('groups', () => {
     const lab = await group('AI lab', ['generate.run'], [learner.id])
     const searchers = await group('Searchers', ['search.view'], [learner.id])
     expect((await account(learner.cookie)).permissions).toEqual(['practice.view', 'practice.submit', 'generate.run', 'search.view'])
-    const generate = () => call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: { source: 'A series circuit provides one current path.', sourceName: '', locale: 'en', typeCounts: { single_choice: 1 }, difficulty: 'medium' } })
+    const generate = () => call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: { source: 'A series circuit provides one current path.', sourceName: '', typeCounts: { single_choice: 1 }, difficulty: 'medium' } })
     expect((await generate()).status).toBe(200)
     await expectStatus(editPermissions(staff, learner.id, ['generate.run']), 204)
     await expectStatus(manage(staff.cookie, `/groups/${lab}/members/${learner.id}`, 'DELETE'), 204)
@@ -271,9 +271,9 @@ describe('content publishing', () => {
     const staff = await owner()
     const editor = await manager('editor', ['groups.create', 'groups.read', 'groups.members.write', ...contentGrants])
     const learner = await signedIn('alice', { permissions: ['practice.view'] })
-    const learners = crypto.randomUUID()
-    const collection = crypto.randomUUID()
-    const resource = crypto.randomUUID()
+    const learners = newId()
+    const collection = newId()
+    const resource = newId()
     await expectStatus(manage(editor.cookie, `/groups/${learners}`, 'PUT', { name: 'Trade learners' }), 204)
     await expectStatus(manage(editor.cookie, `/groups/${learners}/members/${learner.id}`, 'PUT'), 204)
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PUT', { title: 'Trade cohort', audience: 'groups', groupIds: [learners], revision: null }), 204)
@@ -283,8 +283,7 @@ describe('content publishing', () => {
     expect(await publishable()).toBe(false)
     expect((await publishCollection()).status).toBe(409)
 
-    const draft = { collectionId: collection, title: 'Private trade practice', locale: 'en', questions: [question()], revision: null }
-    expect((await manage(editor.cookie, `/resources/${resource}`, 'PUT', { ...draft, locale: 'xx' })).status).toBe(400)
+    const draft = { collectionId: collection, title: 'Private trade practice', questions: [question()], revision: null }
     await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', draft), 204)
     const publishResource = (revision: number) => manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision })
     expect(await publishable()).toBe(false)
@@ -305,10 +304,10 @@ describe('content publishing', () => {
 
   it('publishes nothing when the publication fails', async () => {
     const editor = await manager('editor', contentGrants)
-    const collection = crypto.randomUUID()
-    const resource = crypto.randomUUID()
+    const collection = newId()
+    const resource = newId()
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PUT', { title: 'Collection', audience: 'signed_in', groupIds: [], revision: null }), 204)
-    await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Set', locale: 'en', questions: [question()], revision: null }), 204)
+    await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Set', questions: [question()], revision: null }), 204)
     await sql("CREATE TRIGGER fail_publication BEFORE INSERT ON catalog_questions BEGIN SELECT RAISE(ABORT, 'publication failure'); END")
     const failures = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(await json(await manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }), 500)).toEqual({ error: 'internal_error' })
@@ -330,7 +329,7 @@ describe('collection audiences', () => {
     const staff = await owner()
     const editor = await manager('collection-editor')
     const [first, second] = [await group('Trade learners'), await group('AI lab')]
-    const target = crypto.randomUUID()
+    const target = newId()
     const input = { title: 'Two groups', audience: 'groups', groupIds: [first, second], revision: null as number | null }
     await expectStatus(manage(staff.cookie, `/collections/${target}`, 'PUT', input), 204)
     const row = async (actor: TestAccount) => (await json(await manage(actor.cookie, '/workspace'))).collections.find((item: { id: string }) => item.id === target)
@@ -353,7 +352,7 @@ describe('collection audiences', () => {
     await expectStatus(save({ revision: 0, groupIds: null, title: 'Safe rename' }), 204)
     expect(new Set((await row(staff)).groupIds)).toEqual(new Set(input.groupIds))
     expect((await save({ revision: 1, audience: 'signed_in', groupIds: null })).status).toBe(400)
-    expect((await manage(editor.cookie, `/collections/${crypto.randomUUID()}`, 'PUT', { ...input, groupIds: null })).status).toBe(400)
+    expect((await manage(editor.cookie, `/collections/${newId()}`, 'PUT', { ...input, groupIds: null })).status).toBe(400)
 
     await expectStatus(delegateGroup(staff, editor.id, second, ['groups.read']), 204)
     expect(new Set((await row(editor)).groupIds)).toEqual(new Set(input.groupIds))
@@ -366,7 +365,7 @@ describe('collection audiences', () => {
     await expectStatus(editPermissions(staff, editor.id, ['content.read', 'content.write', 'groups.read']), 204)
     await expectStatus(save({ revision: 0, title: 'Visible rename' }), 204)
     expect((await save({ revision: 1, groupIds: [first] })).status).toBe(409)
-    expect((await manage(editor.cookie, `/collections/${crypto.randomUUID()}`, 'PUT', { title: 'New', audience: 'groups', groupIds: [second], revision: null })).status).toBe(409)
+    expect((await manage(editor.cookie, `/collections/${newId()}`, 'PUT', { title: 'New', audience: 'groups', groupIds: [second], revision: null })).status).toBe(409)
     await expectStatus(editPermissions(staff, editor.id, ['content.read', 'content.write', 'content.audience.write', 'groups.read']), 204)
     await expectStatus(save({ revision: 1, groupIds: [first] }), 204)
     expect((await row(staff)).groupIds).toEqual([first])
@@ -374,8 +373,8 @@ describe('collection audiences', () => {
 
   it('are read with the access the manager has at the time of reading', async () => {
     const { staff, editor, second, target } = await audienceFixture()
-    const draft = crypto.randomUUID()
-    await expectStatus(manage(staff.cookie, `/resources/${draft}`, 'PUT', { collectionId: target, title: 'Draft', locale: 'en', questions: [question()], revision: null }), 204)
+    const draft = newId()
+    await expectStatus(manage(staff.cookie, `/resources/${draft}`, 'PUT', { collectionId: target, title: 'Draft', questions: [question()], revision: null }), 204)
     await sql('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)', editor.id,
       JSON.stringify(['content.read', 'content.write', 'groups.read']))
     const repository = new ManagementRepository(env.DB, editor.id, editor.token)
@@ -415,7 +414,7 @@ describe('collection audiences', () => {
     await sql(scenario.sql, editor.id)
     expect(await repository.saveCollection(target, input, 0)).toBe(false)
     expect(await snapshot()).toEqual(before)
-    expect(await repository.saveCollection(crypto.randomUUID(), { title: 'New', audience: 'groups', groupIds: [first] }, null)).toBe(false)
+    expect(await repository.saveCollection(newId(), { title: 'New', audience: 'groups', groupIds: [first] }, null)).toBe(false)
   })
 })
 
@@ -425,10 +424,10 @@ describe('collection delegations', () => {
     const examiner = await manager('collection-examiner')
     const assigned = await publishedPractice(staff.cookie, [question()])
     const other = await publishedPractice(staff.cookie, [question()], { title: 'Other collection' })
-    const material = crypto.randomUUID()
+    const material = newId()
     await expectStatus(manage(staff.cookie, `/materials/${material}`, 'PUT', {
-      collectionId: other.collection, title: 'Restricted source', edition: '', locale: 'en', sourceUrl: '', bankSlugs: [], revision: null,
-      sections: [{ id: crypto.randomUUID(), locator: 'Page 1', text: 'Outside the assignment.' }],
+      collectionId: other.collection, title: 'Restricted source', edition: '', sourceUrl: '', bankSlugs: [], revision: null,
+      sections: [{ id: newId(), locator: 'Page 1', text: 'Outside the assignment.' }],
     }), 204)
     const assignment = `/accounts/${examiner.id}/collection-delegations/${assigned.collection}`
     const grants = ['content.read', 'content.write', 'content.publish', 'content.tutor.preview']
@@ -461,14 +460,14 @@ describe('management writes recheck access atomically', () => {
     const subject = await signedIn('management-subject-race')
     const scoped = await group('Race group')
     const otherGroup = await group('Race other group')
-    const collection = crypto.randomUUID()
-    const draft = crypto.randomUUID()
+    const collection = newId()
+    const draft = newId()
     const raceQuestion = question()
     await env.DB.batch([
       env.DB.prepare('INSERT INTO collections (id, title, audience, published_at) VALUES (?, ?, ?, ?)').bind(collection, 'Race collection', 'signed_in', Date.now()),
-      env.DB.prepare('INSERT INTO resource_drafts (id, collection_id, title, locale, questions) VALUES (?, ?, ?, ?, ?)')
-        .bind(draft, collection, 'Race draft', 'en', JSON.stringify([raceQuestion])),
-      env.DB.prepare('INSERT INTO catalog_releases (collection_id, slug, version, locale, title) VALUES (?, ?, 1, ?, ?)').bind(collection, crypto.randomUUID(), 'en', 'Race release'),
+      env.DB.prepare('INSERT INTO resource_drafts (id, collection_id, title, questions) VALUES (?, ?, ?, ?)')
+        .bind(draft, collection, 'Race draft', JSON.stringify([raceQuestion])),
+      env.DB.prepare('INSERT INTO catalog_releases (collection_id, slug, version, title) VALUES (?, ?, 1, ?)').bind(collection, newId(), 'Race release'),
       env.DB.prepare('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)').bind(editor.id, JSON.stringify([
         'accounts.read', 'accounts.status.write', 'accounts.sessions.revoke', 'groups.read', 'groups.create', ...contentGrants,
       ])),
@@ -483,7 +482,7 @@ describe('management writes recheck access atomically', () => {
       editorStore: new ManagementRepository(env.DB, editor.id, editor.token),
       ownerStore: new ManagementRepository(env.DB, staff.id, staff.token),
       collectionInput: { title: 'Updated race collection', audience: 'signed_in' as const, groupIds: [] },
-      draftInput: { collectionId: collection, title: 'Updated race draft', locale: 'en', questions: [raceQuestion] },
+      draftInput: { collectionId: collection, title: 'Updated race draft', questions: [raceQuestion] },
       editorDigest: await tokenDigest(editor.token),
       ownerDigest: await tokenDigest(staff.token),
     }
@@ -501,10 +500,10 @@ describe('management writes recheck access atomically', () => {
   }
 
   const operations = [
-    { name: 'create a group', grant: 'groups.create', run: (race: Race) => race.editorStore.createGroup(crypto.randomUUID(), 'Denied group') },
+    { name: 'create a group', grant: 'groups.create', run: (race: Race) => race.editorStore.createGroup(newId(), 'Denied group') },
     { name: 'revoke sessions', grant: 'accounts.sessions.revoke', run: (race: Race) => race.editorStore.revokeSessions(race.subject.id) },
     { name: 'suspend an account', grant: 'accounts.status.write', run: (race: Race) => race.editorStore.accountStatus(race.subject.id, true) },
-    { name: 'create a collection', grant: 'content.write', run: (race: Race) => race.editorStore.saveCollection(crypto.randomUUID(), race.collectionInput, null) },
+    { name: 'create a collection', grant: 'content.write', run: (race: Race) => race.editorStore.saveCollection(newId(), race.collectionInput, null) },
     { name: 'update a collection', grant: 'content.read', run: (race: Race) => race.editorStore.saveCollection(race.collection, race.collectionInput, 0) },
     { name: 'archive a collection', grant: 'content.publish', run: (race: Race) => race.editorStore.collectionStatus(race.collection, 0, false) },
     { name: 'save a draft', grant: 'content.write', run: (race: Race) => race.editorStore.saveDraft(race.draft, race.draftInput, 0) },
@@ -610,7 +609,7 @@ describe('learner policies', () => {
     const staff = await owner()
     const learner = await signedIn('learner')
     const everything = [...learnerPermissions]
-    const id = crypto.randomUUID()
+    const id = newId()
     await expectStatus(manage(staff.cookie, `/groups/${id}`, 'PUT', { name: 'Full access' }), 204)
     await expectStatus(manage(staff.cookie, `/groups/${id}/permissions`, 'PUT', { permissions: everything, revision: 0 }), 204)
     await expectStatus(manage(staff.cookie, `/groups/${id}/members/${learner.id}`, 'PUT'), 204)

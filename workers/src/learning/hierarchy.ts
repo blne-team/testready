@@ -40,5 +40,4 @@ export const lessonSpace = (lesson: string) => `(SELECT space_id FROM learning_l
 export const visibleLessonSpace = 'EXISTS (SELECT 1 FROM visible_learning_spaces v WHERE v.id = l.space_id)'
 
 export const publishedSpaceFields = `v.id, v.collection_id AS collectionId, v.parent_id AS parentId,
-  json_extract(v.publication, '$.title') AS title, json_extract(v.publication, '$.locale') AS locale,
-  json_extract(v.publication, '$.position') AS position, v.published_revision AS revision`
+  json_extract(v.publication, '$.title') AS title, json_extract(v.publication, '$.position') AS position, v.published_revision AS revision`

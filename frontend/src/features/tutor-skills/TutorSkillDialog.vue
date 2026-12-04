@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId } from 'vue'
 import { Sparkles } from '@lucide/vue'
-import { tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkill } from '@testready/shared'
+import { newId, tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkill } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
@@ -33,7 +33,7 @@ const draft = () => ({ name: name.value.trim(), description: description.value.t
 
 function save() {
   void saving.run(async signal => {
-    const result = await tutorSkillsApi(signal).save(props.skill?.id ?? crypto.randomUUID(),
+    const result = await tutorSkillsApi(signal).save(props.skill?.id ?? newId(),
       { ...draft(), enabled: enabled.value, revision: props.skill?.revision ?? null })
     if (!signal.aborted) emit('saved', result.skills)
   }, undefined, 'tutorSkillSaveError')

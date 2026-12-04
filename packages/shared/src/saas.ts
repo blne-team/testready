@@ -1,11 +1,10 @@
 import type { AiCapability, AiEndpointPolicy, HostedAiProvider } from './hosted-ai'
 import { QuestionType, type Question, type ReasoningEffort } from './types'
-import type { Locale, SiteLanguages } from './locales'
+import type { SiteLanguages } from './locales'
 
 export interface CatalogVersion {
   slug: string
   version: number
-  locale: string
 }
 
 export interface CatalogSet extends CatalogVersion {
@@ -307,7 +306,6 @@ export interface DraftGenerationInput {
   source: string
   sourceName: string
   typeCounts: Partial<Record<QuestionType, number>>
-  locale: Locale
   difficulty: 'easy' | 'medium' | 'hard'
 }
 
@@ -321,7 +319,6 @@ export interface ResourceDraft {
   id: string
   collectionId: string
   title: string
-  locale: string
   questions: Question[]
   revision: number
   publishedRevision: number | null

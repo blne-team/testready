@@ -10,8 +10,7 @@ import { lessonSpace, publishedSpaceFields, visibleLearningSpace, visibleLearnin
 const lessonFrom = 'FROM learning_lessons l JOIN collections c ON c.id = l.collection_id'
 const publishedLesson = `l.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${visibleLessonSpace}`
 const summaries = `l.id, l.space_id AS spaceId, l.collection_id AS collectionId, c.title AS collectionTitle, l.published_revision AS revision,
-  json_extract(l.publication, '$.title') AS title, json_extract(l.publication, '$.locale') AS locale,
-  json_extract(l.publication, '$.position') AS position,
+  json_extract(l.publication, '$.title') AS title, json_extract(l.publication, '$.position') AS position,
   EXISTS (SELECT 1 FROM learning_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = ?1
     AND lp.revision = l.published_revision AND lp.completed = 1) AS completed`
 const readAccess = `${publishedLesson} AND ${collectionAccess('?1')} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}`
@@ -20,8 +19,7 @@ const spaceFrom = 'FROM visible_learning_spaces v JOIN collections c ON c.id = v
 const spaceAccess = `c.archived_at IS NULL AND ${collectionAccess('?1')}`
 const spaceRead = `${spaceAccess} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}`
 const materialFields = `json_extract(section.value, '$.id') AS id, m.id AS materialId, m.published_revision AS revision,
-  json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.locale') AS locale,
-  json_extract(m.publication, '$.edition') AS edition, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
+  json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
   json_extract(section.value, '$.locator') AS locator, json_extract(section.value, '$.text') AS text`
 export const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JOIN') => `${start} json_each(${publication}, '$.references') ref
   JOIN study_materials m ON m.id = json_extract(ref.value, '$.materialId')
@@ -135,7 +133,7 @@ export class LearningRepository {
         json_extract(l.publication, '$.body') AS body,
         json_extract(l.publication, '$.links') AS links,
         json_extract(l.publication, '$.media') AS media,
-        (SELECT json_object('slug', r.slug, 'version', r.version, 'locale', r.locale, 'title', r.title)
+        (SELECT json_object('slug', r.slug, 'version', r.version, 'title', r.title)
           FROM catalog_releases r WHERE ${lessonPracticeRelease}
           AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}) AS practice
         ${lessonFrom} WHERE l.id = ?3 AND ${readAccess}`).bind(...parameters),
@@ -185,12 +183,11 @@ export class LearningRepository {
       l.id, l.published_revision AS lessonRevision, json_extract(l.publication, '$.references') AS referencesJson
       FROM collections c LEFT JOIN learning_guides g ON g.collection_id = c.id
       LEFT JOIN learning_lessons l ON l.collection_id = c.id AND l.published_revision IS NOT NULL AND ${visibleLessonSpace}
-        AND (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version'),
-          json_extract(l.publication, '$.practice.locale')) = (?4, ?5, ?6)
-        AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.practice.questionIds') q WHERE q.value = ?7)
+        AND (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version')) = (?4, ?5)
+        AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.practice.questionIds') q WHERE q.value = ?6)
       WHERE c.id = ?3 AND c.archived_at IS NULL AND ${collectionAccess('?1')}
         AND ${liveAccount('?1', learningAccess('ai.practice_explain'), '?2')}`)
-      .bind(this.actor, await this.session, collectionId, practice.slug, practice.version, practice.locale, questionId)
+      .bind(this.actor, await this.session, collectionId, practice.slug, practice.version, questionId)
       .first<{ instructions: string | null; guideRevision: number | null; id: string | null;
         lessonRevision: number | null; referencesJson: string | null }>()
     return {

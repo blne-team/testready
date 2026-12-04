@@ -1,9 +1,11 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { requestBodyLimits } from '@testready/shared'
+import { newId, requestBodyLimits } from '@testready/shared'
 import staticHeaders from '../../frontend/public/_headers?raw'
+import { uuid } from '../src/platform/http'
 import { api, call, expectStatus, json, session } from './helpers/api'
-import { signedIn } from './helpers/fixtures'
+import { generation, signedIn } from './helpers/fixtures'
+import { askSearchTutor } from './helpers/tutor'
 
 describe('site and app request boundary', () => {
   it('secures API responses with HSTS, CSP and no caching', async () => {
@@ -55,5 +57,26 @@ describe('site and app request boundary', () => {
   it('requires a session for account routes', async () => {
     expect(await json(await call(`${api}/practice/attempts`), 401)).toEqual({ error: 'sign_in_required' })
     expect((await json(await call(`${api}/auth/session`))).account).toBeNull()
+  })
+})
+
+describe('ids', () => {
+  const v7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+  it('validate RFC 9562 UUIDs of any version and nothing else', () => {
+    for (const id of [newId(), '6ba7b810-9dad-11d1-80b4-00c04fd430c8', '0b5ab5b0-6a5c-4b7a-9a0e-2ef5d0e9b0c1']) expect(uuid.test(id)).toBe(true)
+    for (const id of [newId().toUpperCase(), newId().slice(1), '01a23f7f-1d4d-760e-cd11-61c86396eec4', `${newId()}0`]) expect(uuid.test(id)).toBe(false)
+  })
+
+  it('are time-ordered UUIDv7s when the Worker creates them', async () => {
+    const learner = await signedIn('alice', { permissions: ['generate.run', 'search.view', 'search.explain'] })
+    const { questions } = await json(await call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: generation }))
+    const { turnId } = await askSearchTutor(learner.cookie)
+    const runs = await env.DB.prepare('SELECT id FROM tutor_runs').all<{ id: string }>()
+    const ids = [...questions.map((item: { id: string }) => item.id), turnId, ...runs.results.map(run => run.id)]
+    expect(ids.length).toBeGreaterThan(2)
+    for (const id of ids) expect(id).toMatch(v7)
+    expect(await json(await call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: generation })))
+      .toSatisfy(({ questions: later }: { questions: { id: string }[] }) => later.every(item => item.id > questions[0].id))
   })
 })

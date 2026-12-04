@@ -1,4 +1,4 @@
-import type { LearningCollection, LearningSpaceSummary, LessonSummary, Locale } from '@testready/shared'
+import type { LearningCollection, LearningSpaceSummary, LessonSummary } from '@testready/shared'
 
 export type OutlineLesson = LessonSummary & { completed: boolean }
 
@@ -16,17 +16,14 @@ export function outlineLessons(topic: OutlineTopic): OutlineLesson[] {
   return [...topic.lessons, ...topic.topics.flatMap(outlineLessons)]
 }
 
-/**
- * The outline under `spaceId`. With a locale, it keeps the lessons in that language and the topics that contain them, so
- * translations of a course don't appear as siblings; without one it keeps everything.
- */
-export function buildOutline(collection: LearningCollection, spaceId: string, locale: Locale | null): OutlineTopic | undefined {
+/** The outline under `spaceId`. */
+export function buildOutline(collection: LearningCollection, spaceId: string): OutlineTopic | undefined {
   const space = collection.spaces.find(item => item.id === spaceId)
   if (!space) return
-  const lessons = collection.lessons.filter(lesson => lesson.spaceId === spaceId && (!locale || lesson.locale === locale))
+  const lessons = collection.lessons.filter(lesson => lesson.spaceId === spaceId)
   const topics = collection.spaces.filter(item => item.parentId === spaceId)
-    .map(child => buildOutline(collection, child.id, locale))
-    .filter((topic): topic is OutlineTopic => !!topic && (!locale || topic.total > 0 || topic.space.locale === locale))
+    .map(child => buildOutline(collection, child.id))
+    .filter((topic): topic is OutlineTopic => !!topic)
   const total = lessons.length + topics.reduce((sum, topic) => sum + topic.total, 0)
   const completed = lessons.filter(lesson => lesson.completed).length + topics.reduce((sum, topic) => sum + topic.completed, 0)
   return { space, lessons, topics, total, completed }
@@ -38,17 +35,6 @@ export function spacePath(collection: LearningCollection, spaceId: string) {
   const path: LearningSpaceSummary[] = []
   for (let item = byId.get(spaceId); item; item = item.parentId ? byId.get(item.parentId) : undefined) path.unshift(item)
   return path
-}
-
-/** Whether a course has lessons in a language, or is itself written in it. */
-export function offersLocale(collection: LearningCollection, spaceId: string, locale: Locale) {
-  const outline = buildOutline(collection, spaceId, locale)
-  return !!outline && (outline.total > 0 || outline.space.locale === locale)
-}
-
-/** The locale an outline shows by default: the reader's language when the course offers it, otherwise every language. */
-export function outlineLocale(collection: LearningCollection, spaceId: string, locale: Locale) {
-  return offersLocale(collection, spaceId, locale) ? locale : null
 }
 
 /** The first lesson the learner hasn't completed, in reading order. */

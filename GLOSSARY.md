@@ -25,5 +25,11 @@ An account-owned workspace for canvases, study goals, and private sources. It ca
 **Learning session**
 A learner's saved study thread within one guided or personal learning space. Each session has its own goal, conversation, and source choices. A session can use a lesson or canvas as its study context.
 
+**Content language**
+The single language a site's exams, lessons, practice sets and study materials are written in, chosen by the owner on the Languages page. Content is not translated; only the interface is offered in several languages.
+
+**Interface language**
+The language of the site's own labels and of tutor replies for one visitor, chosen from the languages the owner offers.
+
 **Practice attempt**
 An account-owned run of one published practice-set edition, with saved position, submissions, and outcomes.

@@ -1,4 +1,4 @@
-import { allowsAiEndpoint, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiCredential, type NewHostedAiCredential } from '@testready/shared'
+import { allowsAiEndpoint, newId, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiCredential, type NewHostedAiCredential } from '@testready/shared'
 
 export const aiKeyPattern = /^[!-~]{1,2048}$/
 export const aiCredentialNamePattern = /^[^\p{C}]{1,80}$/u
@@ -102,7 +102,7 @@ export class HostedAiCredentials {
 
   async add(endpoint: string, credential: NewHostedAiCredential) {
     if (!this.secret) throw new Error('AI credential encryption is unavailable')
-    const id = `stored:${crypto.randomUUID()}`
+    const id = `stored:${newId()}`
     const ciphertext = await seal(await importEncryptionKey(this.secret), encryptionContext(endpoint, id), credential.apiKey)
     const encryptedKeys = JSON.stringify([...(this.stored.get(endpoint) ?? []), { id, name: credential.name, ciphertext }])
     return { id, encryptedKeys }

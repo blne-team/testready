@@ -1,4 +1,4 @@
-import { formatMediaTime, lessonMediaLimits, lessonMediaTypes, validMediaCues, type LessonMedia, type LessonMediaMoment } from '@testready/shared'
+import { formatMediaTime, lessonMediaLimits, lessonMediaTypes, newId, validMediaCues, type LessonMedia, type LessonMediaMoment } from '@testready/shared'
 import { badRequest, fields, integer, textField, uuid, type Bindings, requestBodyLimit, type RequestContext } from '../platform/http'
 
 export const mediaUploadLimit = requestBodyLimit(lessonMediaLimits.bytes)
@@ -40,7 +40,7 @@ export async function storeLessonMedia(c: RequestContext, lesson: string, commit
   const hasMp3Header = prefix.length === 12 && (String.fromCharCode(...prefix.subarray(0, 3)) === 'ID3' ||
     (prefix[0] === 0xff && (prefix[1]! & 0xe0) === 0xe0))
   if (body.byteLength > lessonMediaLimits.bytes || !(contentType === 'video/mp4' ? hasMp4Header : hasMp3Header)) return badRequest()
-  const media = { id: crypto.randomUUID(), contentType, durationMs, cues: [] }
+  const media = { id: newId(), contentType, durationMs, cues: [] }
   const key = `${lesson}/${media.id}`
   await bucket.put(key, body, { httpMetadata: { contentType } })
   // A rejected revision can be removed. An ambiguous D1 failure leaves the object intact.

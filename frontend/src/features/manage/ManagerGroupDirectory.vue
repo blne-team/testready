@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Bot, ChevronRight, Pencil, Plus, UsersRound } from '@lucide/vue'
-import { hasGroupPermission, hasPermission, learnerPermissions } from '@testready/shared'
+import { hasGroupPermission, hasPermission, learnerPermissions, newId } from '@testready/shared'
 import type { HostedAccount, LearnerGroup, LearnerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { HostedRequestError } from '@/app/http'
@@ -57,7 +57,7 @@ async function refreshOnConflict<T>(signal: AbortSignal, write: () => Promise<T>
 function create(name: string, done: () => void) {
   action.value = 'create'
   return run(async signal => {
-    const id = crypto.randomUUID()
+    const id = newId()
     await manager(signal).createGroup(id, name)
     const canReadPolicy = hasGroupPermission(props.actor, id, 'groups.policy.read')
     emit('change', { id, name, permissions: canReadPolicy ? [] : null, permissionRevision: canReadPolicy ? 0 : null, hasAiAssignment: false })

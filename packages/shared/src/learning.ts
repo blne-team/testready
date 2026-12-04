@@ -1,4 +1,3 @@
-import type { Locale } from './locales'
 import type { CanvasItem } from './learning-canvas'
 import type { TutorReply } from './tutor-media'
 import type { CatalogVersion } from './saas'
@@ -24,7 +23,6 @@ export interface LessonLink {
 
 export interface LearningSpaceInput {
   title: string
-  locale: Locale
   position: number
   description: string
   references: LessonReference[]
@@ -35,7 +33,6 @@ export interface LearningSpaceSummary {
   collectionId: string
   parentId: string | null
   title: string
-  locale: Locale
   position: number
   revision: number
 }
@@ -53,7 +50,6 @@ export interface LearningSpace extends LearningSpaceSummary {
 
 export interface LessonInput {
   title: string
-  locale: Locale
   position: number
   objectives: string
   body: string
@@ -68,7 +64,6 @@ export interface LessonSummary {
   spaceId: string
   collectionId: string
   title: string
-  locale: Locale
   position: number
   revision: number
 }
@@ -81,7 +76,6 @@ export interface LessonMaterial extends StudyMaterialSection {
   materialId: string
   revision: number
   title: string
-  locale: Locale
   edition: string
   sourceUrl: string
 }
@@ -109,7 +103,7 @@ export interface TutorGuideDraft {
 export interface LessonWorkspace {
   spaces: (LearningSpaceSummary & { publishedRevision: number | null })[]
   lessons: (LessonSummary & { publishedRevision: number | null })[]
-  materials: { id: string; revision: number; title: string; locale: Locale; edition: string; sections: Omit<StudyMaterialSection, 'text'>[] }[]
+  materials: { id: string; revision: number; title: string; edition: string; sections: Omit<StudyMaterialSection, 'text'>[] }[]
   banks: (CatalogVersion & { title: string })[]
   guide: TutorGuideDraft | null
 }

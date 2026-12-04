@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { studyPassagePage } from '../tutor/passage-page'
-import { Difficulty, draftQuestionTypes, findLocale, learningToolLimits, requestBodyLimits, searchLimits, speechLimits, type Question } from '@testready/shared'
+import { Difficulty, draftQuestionTypes, findLocale, learningToolLimits, newId, requestBodyLimits, searchLimits, speechLimits, type Question } from '@testready/shared'
 import { generateQuestions } from '../catalog/generation'
 import { badRequest, fields, integer, payload, textField, trimmedText, uuid, requestBodyLimit, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
@@ -10,6 +10,7 @@ import { learnerModel } from '../ai/access'
 import { speakText } from '../tutor/speech'
 import { conversationReply, hostedTutor, tutorRequestLimit } from '../tutor/run'
 import { readTutorFollowUp, tutorHistory } from '../tutor/history'
+import { contentLanguage } from '../platform/site-languages'
 import { citedMaterial } from './citations'
 
 /** UTF-8 text of the longest speech request, plus JSON framing. */
@@ -33,7 +34,7 @@ route('GET', '/materials/:id/:revision/:position', 'session', async c => {
   const position = integer(Number(textField(c.req.param('position'), /^\d+$/)), 0)
   const source = await citedMaterial(c, id, revision, position)
   if (!source) return c.json({ error: 'not_found' }, 404)
-  return c.html(studyPassagePage(source))
+  return c.html(studyPassagePage(source, (await contentLanguage(c.env.DB)).code))
 })
 
 route('POST', '/speech', 'ai.speech', speechRequestLimit, c => speakText(c))
@@ -42,8 +43,6 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
   const body = await payload(c)
   const source = trimmedText(body.source, learningToolLimits.sourceChars)
   const sourceName = trimmedText(body.sourceName, learningToolLimits.sourceNameChars, true)
-  const language = findLocale(body.locale)
-  if (!language) return badRequest()
   const requested = fields(body.typeCounts)
   const types = draftQuestionTypes.filter(type => Object.hasOwn(requested, type))
   if (types.length === 0 || types.length !== Object.keys(requested).length) return badRequest()
@@ -58,7 +57,7 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
   if (!before.account) return before.response
 
   const generated = await generateQuestions(complete, {
-    source, sourceName, typeCounts: Object.fromEntries(remaining), difficulty, language: language.name,
+    source, sourceName, typeCounts: Object.fromEntries(remaining), difficulty, language: (await contentLanguage(c.env.DB)).name,
   })
   const authorization = await reauthorize(c, 'ai.generate')
   if (!authorization.account) return authorization.response
@@ -71,7 +70,7 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
     if (permitted === 0) continue
     remaining.set(draft.type, permitted - 1)
     stems.add(draft.stem.toLowerCase())
-    questions.push({ id: crypto.randomUUID(), ...draft })
+    questions.push({ id: newId(), ...draft })
     if (questions.length === count) break
   }
   return questions.length ? c.json({ questions }) : c.json({ error: 'invalid_ai_output' }, 502)
@@ -86,7 +85,7 @@ route('POST', '/explain', 'ai.explain', tutorRequestLimit, async c => {
   return hostedTutor(c, {
     source: { kind: 'search' }, locale: language.code, opening: query, topic: query, image: body.image, searchCatalog: true,
     async conversation() {
-      const history = await tutorHistory(c, ['ai.explain', language.code, query], followUp, 'ai.explain')
+      const history = await tutorHistory(c, ['ai.explain', query], followUp, 'ai.explain')
       if (!history) return null
       return {
         ...history,

@@ -1,4 +1,4 @@
-import { learnerPermissions, managerPermissions, pageLimits, type AccountPermission, type AccountRole, type CatalogVersion, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type LearningSpaceDraft, type LearningSpaceInput, type LessonDraft, type LessonInput, type LessonMedia, type LessonWorkspace, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type TutorGuideDraft } from '@testready/shared'
+import { learnerPermissions, managerPermissions, newId, pageLimits, type AccountPermission, type AccountRole, type CatalogVersion, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type LearningSpaceDraft, type LearningSpaceInput, type LessonDraft, type LessonInput, type LessonMedia, type LessonWorkspace, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type TutorGuideDraft } from '@testready/shared'
 import { collectionDelegations, globalManagementGrants, groupDelegations } from '../platform/staff-grants'
 import { digest } from '../platform/digest'
 import { pageOf } from '../platform/http'
@@ -9,7 +9,7 @@ import { replaceMaterialPassages } from '../catalog/materials'
 import { latestRelease } from '../catalog/repository'
 
 type CollectionInput = Pick<ManagedCollection, 'title' | 'audience' | 'groupIds'>
-type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'locale' | 'questions'>
+type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'questions'>
 type DraftRow = Omit<ResourceDraft, 'questions'> & { questions: string }
 type CollectionRow = Omit<ManagedCollection, 'groupIds' | 'hasPublishedContent'> & { groupIds: string | null; hasPublishedContent: number }
 type AccountRow = Omit<ManagedAccount, 'groupIds' | 'disabled' | 'permissions' | 'groupDelegations' | 'collectionDelegations'> & {
@@ -18,12 +18,12 @@ type AccountRow = Omit<ManagedAccount, 'groupIds' | 'disabled' | 'permissions' |
 type GroupRow = Omit<LearnerGroup, 'permissions' | 'hasAiAssignment'> & { permissions: string | null; hasAiAssignment: number }
 type AccessScope = StaffOperation | 'owner' | { operation: GroupOperation; groupId: string }
 
-const resourceFields = 'id, collection_id AS collectionId, title, locale, revision, published_revision AS publishedRevision'
+const resourceFields = 'id, collection_id AS collectionId, title, revision, published_revision AS publishedRevision'
 const materialFields = "id, collection_id AS collectionId, json_extract(draft, '$.title') AS title, revision, published_revision AS publishedRevision"
 const lessonDraftFields = `id, collection_id AS collectionId, space_id AS spaceId, revision, published_revision AS publishedRevision,
-  json_extract(draft, '$.title') AS title, json_extract(draft, '$.locale') AS locale, json_extract(draft, '$.position') AS position`
+  json_extract(draft, '$.title') AS title, json_extract(draft, '$.position') AS position`
 const spaceDraftFields = `id, collection_id AS collectionId, parent_id AS parentId, revision, published_revision AS publishedRevision,
-  json_extract(draft, '$.title') AS title, json_extract(draft, '$.locale') AS locale, json_extract(draft, '$.position') AS position`
+  json_extract(draft, '$.title') AS title, json_extract(draft, '$.position') AS position`
 const publishedReferencesExist = (draft: string) => `NOT EXISTS (
   SELECT 1 FROM json_each(${draft}, '$.references') ref WHERE NOT EXISTS (
     SELECT 1 FROM study_materials m JOIN collections c ON c.id = m.collection_id, json_each(m.publication, '$.sections') section
@@ -259,7 +259,7 @@ export class ManagementRepository {
 
   async accountRole(id: string, role: Exclude<AccountRole, 'owner'>, revision: number) {
     const access = await this.accessFor('owner')
-    const token = crypto.randomUUID()
+    const token = newId()
     const demoted = `EXISTS (SELECT 1 FROM users WHERE id = ? AND access_write_token = ? AND role = 'learner')`
     const [updated] = await this.db.batch([
       this.db.prepare(`UPDATE users SET role = ?, access_revision = access_revision + 1, access_write_token = ?
@@ -276,7 +276,7 @@ export class ManagementRepository {
     id: string, revision: number, action: string, detail: string, condition: string, args: (string | number)[],
     statements: (applied: string, args: [string, string]) => D1PreparedStatement[],
   ) {
-    const token = crypto.randomUUID()
+    const token = newId()
     const applied = 'EXISTS (SELECT 1 FROM users WHERE id = ? AND access_write_token = ?)'
     const appliedArgs: [string, string] = [id, token]
     // Authorize and advance the revision once. Only this batch can match its write token.
@@ -335,7 +335,7 @@ export class ManagementRepository {
   }
 
   async saveCollection(id: string, input: CollectionInput, revision: number | null) {
-    const token = crypto.randomUUID()
+    const token = newId()
     const groups = JSON.stringify(input.groupIds)
     const canEditAudience = revision === null ? siteStaffAccess('content.audience.write') : collectionStaffAccess('content.audience.write', 'collections.id')
     const visible = (groupId: string) => groupStaffAccess('groups.read', groupId)
@@ -415,23 +415,23 @@ export class ManagementRepository {
     const questions = JSON.stringify(input.questions)
     const access = await this.accessFor('content.edit', '1', revision === null ? 'collections.id' : 'resource_drafts.collection_id')
     const statement = revision === null
-      ? this.db.prepare(`INSERT INTO resource_drafts (id, collection_id, title, locale, questions)
-          SELECT ?, id, ?, ?, ? FROM collections WHERE id = ? AND ${access.sql} ON CONFLICT DO NOTHING`)
-        .bind(id, input.title, input.locale, questions, input.collectionId, ...access.args)
-      : this.db.prepare(`UPDATE resource_drafts SET title = ?, locale = ?, questions = ?, revision = revision + 1
-          WHERE id = ? AND collection_id = ? AND revision = ? AND (published_revision IS NULL OR locale = ?) AND ${access.sql}`)
-        .bind(input.title, input.locale, questions, id, input.collectionId, revision, input.locale, ...access.args)
+      ? this.db.prepare(`INSERT INTO resource_drafts (id, collection_id, title, questions)
+          SELECT ?, id, ?, ? FROM collections WHERE id = ? AND ${access.sql} ON CONFLICT DO NOTHING`)
+        .bind(id, input.title, questions, input.collectionId, ...access.args)
+      : this.db.prepare(`UPDATE resource_drafts SET title = ?, questions = ?, revision = revision + 1
+          WHERE id = ? AND collection_id = ? AND revision = ? AND ${access.sql}`)
+        .bind(input.title, questions, id, input.collectionId, revision, ...access.args)
     return this.write(statement, revision === null ? 'resource.created' : 'resource.updated', id)
   }
 
   async publishDraft(id: string, revision: number) {
-    const token = crypto.randomUUID()
+    const token = newId()
     const access = await this.accessFor('content.publish', '1', 'd.collection_id')
     const [published] = await this.db.batch([
-      this.db.prepare(`INSERT INTO catalog_releases (collection_id, slug, version, locale, title, publication_id)
+      this.db.prepare(`INSERT INTO catalog_releases (collection_id, slug, version, title, publication_id)
         SELECT d.collection_id, d.id,
           COALESCE((SELECT MAX(r.version) FROM catalog_releases r WHERE r.slug = d.id), 0) + 1,
-          d.locale, d.title, ? FROM resource_drafts d WHERE d.id = ? AND d.revision = ? AND d.published_revision IS NOT d.revision AND ${access.sql}`)
+          d.title, ? FROM resource_drafts d WHERE d.id = ? AND d.revision = ? AND d.published_revision IS NOT d.revision AND ${access.sql}`)
         .bind(token, id, revision, ...access.args),
       this.audit('resource.published', id, String(revision)),
       this.db.prepare(`INSERT INTO catalog_questions (release_id, id, position, question_type, stem, options)
@@ -460,18 +460,17 @@ export class ManagementRepository {
       this.db.prepare(`SELECT ${spaceDraftFields} FROM learning_spaces item WHERE collection_id = ? AND ${access.sql}
         ORDER BY position, title COLLATE NOCASE, id`).bind(collectionId, ...access.args),
       this.db.prepare(`SELECT ${lessonDraftFields} FROM learning_lessons item WHERE collection_id = ? AND ${access.sql}
-        ORDER BY locale, position, title, id`).bind(collectionId, ...access.args),
+        ORDER BY position, title, id`).bind(collectionId, ...access.args),
       this.db.prepare(`SELECT m.id, m.published_revision AS revision,
-        json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.locale') AS locale,
-        json_extract(m.publication, '$.edition') AS edition,
+        json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition,
         (SELECT json_group_array(json_object('id', json_extract(section.value, '$.id'), 'locator', json_extract(section.value, '$.locator')))
           FROM json_each(m.publication, '$.sections') section) AS sections
         FROM study_materials m JOIN collections c ON c.id = m.collection_id
         WHERE m.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${sources.sql}
         ORDER BY title COLLATE NOCASE, m.id`).bind(...sources.args),
-      this.db.prepare(`SELECT slug, version, locale, title FROM catalog_releases item
+      this.db.prepare(`SELECT slug, version, title FROM catalog_releases item
         WHERE collection_id = ? AND ${access.sql} AND ${latestRelease('item')}
-        ORDER BY title COLLATE NOCASE, locale, slug`).bind(collectionId, ...access.args),
+        ORDER BY title COLLATE NOCASE, slug`).bind(collectionId, ...access.args),
       this.db.prepare(`SELECT instructions, revision, published_revision AS publishedRevision FROM learning_guides item
         WHERE collection_id = ? AND ${access.sql}`).bind(collectionId, ...access.args),
     ])
@@ -519,12 +518,12 @@ export class ManagementRepository {
       publish ? 'learning_space.published' : 'learning_space.withdrawn', id, String(revision))
   }
 
-  async lessonQuestions(collectionId: string, { slug, version, locale }: CatalogVersion) {
+  async lessonQuestions(collectionId: string, { slug, version }: CatalogVersion) {
     const access = await this.accessFor('content.read', '1', 'r.collection_id')
     const { results } = await this.db.prepare(`SELECT q.id, q.stem FROM catalog_questions q
       JOIN catalog_releases r ON r.id = q.release_id
-      WHERE r.collection_id = ? AND (r.slug, r.version, r.locale) = (?, ?, ?) AND ${access.sql}
-      ORDER BY q.position`).bind(collectionId, slug, version, locale, ...access.args).all<{ id: string; stem: string }>()
+      WHERE r.collection_id = ? AND (r.slug, r.version) = (?, ?) AND ${access.sql}
+      ORDER BY q.position`).bind(collectionId, slug, version, ...access.args).all<{ id: string; stem: string }>()
     return results
   }
 
@@ -569,16 +568,15 @@ export class ManagementRepository {
         AND (json_extract(l.draft, '$.media.id') IS NULL OR json_array_length(l.draft, '$.media.cues') > 0)
         AND (json_type(l.draft, '$.practice') = 'null' OR EXISTS (
           SELECT 1 FROM catalog_releases r WHERE r.collection_id = l.collection_id
-            AND (r.slug, r.version, r.locale) = (json_extract(l.draft, '$.practice.slug'),
-              json_extract(l.draft, '$.practice.version'), json_extract(l.draft, '$.practice.locale'))
+            AND (r.slug, r.version) = (json_extract(l.draft, '$.practice.slug'), json_extract(l.draft, '$.practice.version'))
             AND ${latestRelease('r')}
             AND NOT EXISTS (SELECT 1 FROM json_each(l.draft, '$.practice.questionIds') choice WHERE NOT EXISTS (
               SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND q.id = choice.value))
             AND NOT EXISTS (
               SELECT 1 FROM learning_lessons other, json_each(other.publication, '$.practice.questionIds') question
               WHERE other.collection_id = l.collection_id AND other.id <> l.id
-                AND (r.slug, r.version, r.locale) = (json_extract(other.publication, '$.practice.slug'),
-                  json_extract(other.publication, '$.practice.version'), json_extract(other.publication, '$.practice.locale'))
+                AND (r.slug, r.version) = (json_extract(other.publication, '$.practice.slug'),
+                  json_extract(other.publication, '$.practice.version'))
                 AND question.value IN (SELECT value FROM json_each(l.draft, '$.practice.questionIds')))))`)
       : this.db.prepare(`UPDATE learning_lessons AS l SET publication = NULL, published_revision = NULL
         WHERE id = ? AND revision = ? AND published_revision IS NOT NULL AND ${access.sql}`)
@@ -613,9 +611,7 @@ export class ManagementRepository {
         ORDER BY title COLLATE NOCASE, id`).bind(collectionId, ...access.args),
       this.db.prepare(`SELECT r.slug, r.title, c.title AS collectionTitle FROM catalog_releases r
         JOIN collections c ON c.id = r.collection_id
-        WHERE r.id = (SELECT candidate.id FROM catalog_releases candidate WHERE candidate.slug = r.slug
-          ORDER BY candidate.version DESC, candidate.locale = 'en' DESC, candidate.id LIMIT 1)
-          AND ${banksAccess.sql}
+        WHERE ${latestRelease('r')} AND ${banksAccess.sql}
         ORDER BY collectionTitle COLLATE NOCASE, r.title COLLATE NOCASE, r.slug`).bind(...banksAccess.args),
     ])
     return { materials: materials.results as StudyMaterialSummary[], banks: banks.results as StudyMaterialBank[] }
@@ -649,7 +645,7 @@ export class ManagementRepository {
     const banksVisible = `NOT EXISTS (SELECT 1 FROM json_each(study_materials.draft, '$.bankSlugs') bank
       WHERE NOT EXISTS (SELECT 1 FROM catalog_releases r WHERE r.slug = bank.value AND ${collectionStaffAccess('content.read', 'r.collection_id')}))`
     const access = await this.accessFor('content.publish', withdraw ? '1' : banksVisible, 'study_materials.collection_id')
-    const token = crypto.randomUUID()
+    const token = newId()
     const material = withdraw ? null : await this.material(id)
     if (!withdraw && (!material || material.revision !== revision)) return false
     const update = withdraw

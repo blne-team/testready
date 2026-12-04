@@ -1,3 +1,4 @@
+import { newId } from '@testready/shared'
 import { json, manage } from './api'
 import { providerEndpoint, staffApiKey } from './model-provider'
 
@@ -10,7 +11,7 @@ export const saveProfile = (cookie: string, body: object) => manage(cookie, '/ai
 export function providerProfile(configuration: { settings: object; revision: number }, overrides: object = {}) {
   return {
     ...configuration.settings, revision: configuration.revision,
-    profileId: crypto.randomUUID(), name: 'Primary profile', makeDefault: true,
+    profileId: newId(), name: 'Primary profile', makeDefault: true,
     provider: 'openai-compatible', endpoint: providerEndpoint, model: 'test-model',
     newCredential: { name: 'Staff key', apiKey: staffApiKey },
     maxTokens: 32000, temperature: null, topP: 0.9, reasoningEffort: 'low',

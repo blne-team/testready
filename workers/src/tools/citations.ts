@@ -34,9 +34,7 @@ export async function citedMaterial(c: RequestContext, id: string, revision: num
     if (!identifier.test(questionId)) return null
     const reviewed = await new PracticeRepository(c.env.DB, actor, cookie).reviewedQuestion(scopeId, questionId)
     if (!reviewed) return null
-    const { references } = await learning.practiceTeaching(reviewed.collectionId, {
-      slug: reviewed.bankSlug, locale: reviewed.bankLocale, version: reviewed.bankVersion,
-    }, questionId)
+    const { references } = await learning.practiceTeaching(reviewed.collectionId, { slug: reviewed.bankSlug, version: reviewed.bankVersion }, questionId)
     return references.length ? { references } : { bank: reviewed.bankSlug }
   }
   const authorization = await resolve()

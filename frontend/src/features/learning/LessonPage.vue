@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, MessageCircleQuestion } from '@lucide/vue'
 import type { LearningCollection, LearningLesson, LessonMediaMoment } from '@testready/shared'
+import { newId } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
@@ -46,13 +47,13 @@ const connection: CanvasConnection = {
 }
 
 const path = computed(() => props.collection ? spacePath(props.collection, props.lesson.spaceId) : [])
-const outline = computed(() => props.collection && path.value[0] ? buildOutline(props.collection, path.value[0].id, props.lesson.locale) : undefined)
+const outline = computed(() => props.collection && path.value[0] ? buildOutline(props.collection, path.value[0].id) : undefined)
 const ordered = computed(() => outline.value ? outlineLessons(outline.value) : [])
 const next = computed(() => ordered.value[ordered.value.findIndex(item => item.id === props.lesson.id) + 1])
 const progress = computed(() => outline.value && `${outline.value.completed}/${outline.value.total}`)
 const trail = computed(() => [
   { label: i18n.t('learningTitle'), to: { name: 'learning' } },
-  ...path.value.map(space => ({ label: space.title, to: spaceRoute(space.id), lang: space.locale })),
+  ...path.value.map(space => ({ label: space.title, to: spaceRoute(space.id), lang: i18n.contentLocale })),
 ])
 
 const tutorOpen = ref(typeof route.query.chat === 'string')
@@ -101,7 +102,7 @@ async function practise() {
   if (!props.lesson.practice || practising.value) return
   practising.value = true
   notice.value = undefined
-  pendingAttempt ??= crypto.randomUUID()
+  pendingAttempt ??= newId()
   try {
     const { attempt } = await learning.startPractice(pendingAttempt, props.lesson.practice, controller.signal)
     if (!controller.signal.aborted) await router.push({ name: 'my-practice', params: { id: attempt.id } })
@@ -164,11 +165,11 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
 <template>
   <StudyLayout ref="layout" v-model:tutor="tutorOpen" v-model:outline-sheet="outlineSheet" :outline-title="outline?.space.title" :outline-progress="progress">
     <template #breadcrumb>
-      <LearningBreadcrumb :trail="trail" :current="lesson.title" :current-lang="lesson.locale" />
+      <LearningBreadcrumb :trail="trail" :current="lesson.title" :current-lang="i18n.contentLocale" />
     </template>
     <template v-if="outline" #outline>
       <div class="grid gap-2 border-b px-4 py-3 max-lg:pe-12">
-        <p class="text-sm font-semibold wrap-anywhere" :lang="outline.space.locale" dir="auto">{{ outline.space.title }}</p>
+        <p class="text-sm font-semibold wrap-anywhere" v-bind="i18n.content">{{ outline.space.title }}</p>
         <Progress :model-value="outline.total ? outline.completed / outline.total * 100 : 0" :aria-label="i18n.t('learningProgress')" />
         <p class="text-xs text-muted-foreground">{{ i18n.t('learningLessonsCount', { done: outline.completed, total: outline.total }) }}</p>
       </div>
@@ -196,7 +197,7 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
               <DropdownMenuCheckboxItem v-for="source in lesson.materials" :key="source.materialId + ':' + source.id"
                 :model-value="opened.includes(source.materialId + ':' + source.id)"
                 @update:model-value="open => toggleMaterial(source.materialId + ':' + source.id, open === true)" @select.prevent>
-                <span class="grid min-w-0" :lang="source.locale" dir="auto">
+                <span class="grid min-w-0" v-bind="i18n.content">
                   <span class="wrap-anywhere">{{ source.title }}</span>
                   <span v-if="source.edition || source.locator" class="text-xs text-muted-foreground">{{ [source.edition, source.locator].filter(Boolean).join(' · ') }}</span>
                 </span>
@@ -207,7 +208,7 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
         <template #documents>
           <LessonCard ref="card" :lesson="lesson" :next="next" :can-ask="canAsk" :asking="chat.busy.value" :practising="practising" :saving="saving"
             @ask="askMoment" @play="stopSpeech" @practise="practise" @complete="complete" />
-          <MaterialCard v-for="source in openedMaterials" :key="source.materialId + ':' + source.id" :title="source.title" :lang="source.locale"
+          <MaterialCard v-for="source in openedMaterials" :key="source.materialId + ':' + source.id" :title="source.title" :lang="i18n.contentLocale"
             :details="[source.edition, source.locator].filter(Boolean).join(' · ')" :sections="[{ locator: '', text: source.text }]"
             :source-url="source.sourceUrl" @close="toggleMaterial(source.materialId + ':' + source.id, false)" />
         </template>

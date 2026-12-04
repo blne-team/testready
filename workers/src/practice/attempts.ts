@@ -5,10 +5,10 @@ import type { AttemptChange, PracticeRepository } from './repository'
 
 type ShortAnswerError = 'ai_unavailable' | 'rate_limited' | 'sign_in_required' | 'not_allowed'
 type ShortAnswerGrade = { correct: boolean; aiFeedback: string } | ShortAnswerError
-type ShortAnswerGrader = (input: { stem: string; referenceAnswer: string; analysis: string; userAnswer: string; locale: string }) => Promise<ShortAnswerGrade>
+type ShortAnswerGrader = (input: { stem: string; referenceAnswer: string; analysis: string; userAnswer: string }) => Promise<ShortAnswerGrade>
 type AnswerKey = { answer: string; analysis: string }
 
-async function gradeAnswer(question: SavedQuestion['question'], locale: string, action: Extract<AttemptAction, { type: 'answer' }>, key: AnswerKey, judge: ShortAnswerGrader) {
+async function gradeAnswer(question: SavedQuestion['question'], action: Extract<AttemptAction, { type: 'answer' }>, key: AnswerKey, judge: ShortAnswerGrader) {
   const selected = action.option
   const result = { questionId: action.questionId, selected }
   switch (question.type) {
@@ -24,7 +24,7 @@ async function gradeAnswer(question: SavedQuestion['question'], locale: string, 
       return { ...result, correct: matchesFillBlank(selected, key.answer) }
     case QuestionType.ShortAnswer: {
       const assessment = await judge({
-        stem: question.stem, referenceAnswer: key.answer, analysis: key.analysis, userAnswer: selected, locale,
+        stem: question.stem, referenceAnswer: key.answer, analysis: key.analysis, userAnswer: selected,
       })
       return typeof assessment === 'string' ? assessment : { ...result, ...assessment }
     }
@@ -44,7 +44,7 @@ async function transition(attempt: SavedAttempt, action: AttemptAction, key: Ans
       return attempt.answered === set.questionCount ? { position, status: 'completed' } : null
     case 'answer': {
       if (!key || currentQuestion.question.id !== action.questionId || currentQuestion.feedback) return null
-      const answer = await gradeAnswer(currentQuestion.question, set.locale, action, key, judge)
+      const answer = await gradeAnswer(currentQuestion.question, action, key, judge)
       return !answer || typeof answer === 'string' ? answer : { position, status, answer }
     }
   }

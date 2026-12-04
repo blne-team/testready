@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
-import { formatMediaTime, lessonCaptions, type LessonMedia, type Locale } from '@testready/shared'
+import { formatMediaTime, lessonCaptions, type LessonMedia } from '@testready/shared'
 import { ChevronRight, MessageCircleQuestion } from '@lucide/vue'
 import { Button } from '@/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
 import { useI18nStore } from '@/i18n/store'
 
-const props = defineProps<{ media: LessonMedia; src: string; title: string; locale: Locale; canAsk?: boolean; canPractise?: boolean; practising?: boolean }>()
+const props = defineProps<{ media: LessonMedia; src: string; title: string; canAsk?: boolean; canPractise?: boolean; practising?: boolean }>()
 const emit = defineEmits<{ ask: [timeMs: number]; play: []; practise: [] }>()
 const i18n = useI18nStore()
 const player = ref<HTMLMediaElement>()
@@ -54,11 +54,11 @@ defineExpose({ seek, pause })
 </script>
 
 <template>
-  <section class="my-4 grid gap-3" :lang="locale" dir="auto">
+  <section class="my-4 grid gap-3" v-bind="i18n.content">
     <component :is="video ? 'video' : 'audio'" ref="player" :src="src" controls playsinline preload="metadata"
       :aria-label="title" class="block w-full max-w-full" :class="{ 'aspect-video rounded-lg bg-black': video }"
       @loadedmetadata="metadata" @play="emit('play')" @timeupdate="updateTime" @error="failed = true; ready = false">
-      <track v-if="captions" kind="captions" :src="captions" :srclang="locale" :label="i18n.t('lessonTranscript')" />
+      <track v-if="captions" kind="captions" :src="captions" :srclang="i18n.contentLocale" :label="i18n.t('lessonTranscript')" />
     </component>
     <p v-if="failed" role="alert" class="text-sm text-destructive">{{ i18n.t('lessonMediaPlaybackError') }}</p>
     <div v-if="canAsk || chapters.length || media.cues.length" class="grid justify-items-start gap-2 text-sm">

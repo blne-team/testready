@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import { tutorLimits, type TutorFollowUp, type TutorReply, type TutorTurn } from '@testready/shared'
+import { newId, tutorLimits, type TutorFollowUp, type TutorReply, type TutorTurn } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import type { CatalogReference } from '../catalog/search'
 import { digest } from '../platform/digest'
@@ -65,7 +65,7 @@ export async function tutorHistory(c: RequestContext, scope: string[], followUp:
 
   async function record(reply: TutorReply, materials: MaterialVersion[], catalog: CatalogEvidence[]) {
     const context = nextTutorContext(previous, followUp?.message ?? null, reply, materials, catalog)
-    const id = crypto.randomUUID()
+    const id = newId()
     const result = await db.prepare(`INSERT INTO tutor_turns (id, session_digest, scope, expires_at, context)
       SELECT ?3, ?2, ?4, ?5, ?6 WHERE ?5 > ?7 AND ${access}`)
       .bind(actor, session, id, scopeId, saved ? saved.expiresAt : Date.now() + tutorLimits.contextTtlMs, JSON.stringify(context), Date.now()).run()

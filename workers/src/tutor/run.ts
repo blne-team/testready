@@ -1,4 +1,4 @@
-import { aiTraceRetentionLimits, canLearn, findLocale, requestBodyLimits, tutorImageDataLimit, tutorImageSource, tutorLimits, type CanvasItem, type QuestionMatch, type TutorConversationReply, type TutorImage, type TutorReply } from '@testready/shared'
+import { aiTraceRetentionLimits, canLearn, findLocale, newId, requestBodyLimits, tutorImageDataLimit, tutorImageSource, tutorLimits, type CanvasItem, type QuestionMatch, type TutorConversationReply, type TutorImage, type TutorReply } from '@testready/shared'
 import { requestBodyLimit } from '../platform/http'
 import { getCookie } from 'hono/cookie'
 import { createImages } from '../ai/capabilities'
@@ -94,7 +94,7 @@ export const consentedContent = (user: string, value: string) =>
 
 // Records metadata about non-Practice tutor runs (models, tools, retrieval references, status) for evaluation.
 function tutorRun(c: RequestContext, kind: Exclude<TutorSource['kind'], 'practice'>) {
-  const id = crypto.randomUUID()
+  const id = newId()
   const startedAt = Date.now()
   let capture: (() => object) | undefined
   return {
@@ -231,7 +231,7 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
   if (!before.account) return before.response
 
   const catalog = input.searchCatalog ? tutorCatalog(c) : undefined
-  const materials = tutorMaterials(c, input.locale, input.source)
+  const materials = tutorMaterials(c, input.source)
   const practice = tutorPracticeRecord(c)
   const [history, skills] = await Promise.all([input.conversation(), enabledTutorSkills(c.env.DB)])
   const expired = () => c.json({ error: input.contextChanged ?? 'tutor_context_changed' }, 409)

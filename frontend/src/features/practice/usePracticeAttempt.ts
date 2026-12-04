@@ -1,8 +1,6 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  canLearn, hasPermission, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type PracticeExportPage, type SavedAttempt,
-} from '@testready/shared'
+import { canLearn, hasPermission, newId, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type PracticeExportPage, type SavedAttempt } from '@testready/shared'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
 import { auth, HostedRequestError, type HostedAccount } from '@/app/http'
 import { useHostedSession } from '@/app/session'
@@ -190,7 +188,7 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     if (!canSubmitPractice.value) return
     return perform(async signal => {
       const previous = retryStart.value
-      const id = previous?.set === set ? previous.id : crypto.randomUUID()
+      const id = previous?.set === set ? previous.id : newId()
       retryStart.value = { id, set }
       const result = await practiceApi.start(id, set, signal)
       if (signal.aborted) return
@@ -204,7 +202,7 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
   function change(action?: AttemptAction) {
     const saved = attempt.value
     if (!saved || busy.value || !canSubmitPractice.value) return
-    if (action) pending.value = { action, expectedRevision: saved.revision, mutationId: crypto.randomUUID() }
+    if (action) pending.value = { action, expectedRevision: saved.revision, mutationId: newId() }
     const command = pending.value
     if (!command) return
     return perform(async signal => {
@@ -277,11 +275,11 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     const saved = attempt.value
     const answered = current.value
     if (!saved || !answered?.feedback) throw new Error('No submitted question')
-    return [saved.id, answered.question.id, i18n.locale] as const
+    return [saved.id, answered.question.id] as const
   }
 
   const tutor = {
-    request: (input: TutorRequest) => practiceApi.explain(...tutorQuestion(), input),
+    request: (input: TutorRequest) => practiceApi.explain(...tutorQuestion(), i18n.locale, input),
     loadHistory: (signal: AbortSignal) => practiceApi.tutorHistory(...tutorQuestion(), signal),
     report: (turnId: string, signal: AbortSignal) => practiceApi.reportTutor(...tutorQuestion(), turnId, signal),
   }

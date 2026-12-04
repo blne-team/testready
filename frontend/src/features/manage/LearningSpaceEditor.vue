@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useId } from 'vue'
 import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { FilePlus, FolderPlus } from '@lucide/vue'
-import { lessonLimits, supportedLocales, type LessonWorkspace } from '@testready/shared'
+import { lessonLimits, newId, type LessonWorkspace } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -59,9 +59,8 @@ onMounted(() => {
   if (props.spaceId !== 'new') return void run(load, undefined, 'learningSpaceUnavailable')
   const parentId = props.workspace.spaces.some(space => space.id === props.parentId) ? props.parentId : null
   const siblings = props.workspace.spaces.filter(space => space.parentId === parentId)
-  const parent = props.workspace.spaces.find(space => space.id === parentId)
   draft.value = {
-    id: crypto.randomUUID(), collectionId: props.collectionId, parentId, title: '', locale: parent?.locale ?? i18n.locale,
+    id: newId(), collectionId: props.collectionId, parentId, title: '',
     position: Math.max(0, ...siblings.map(space => space.position)) + 1, description: '', references: [], revision: null, publishedRevision: null,
   }
   saved.value = JSON.stringify(draft.value)
@@ -124,18 +123,12 @@ const link = (patch: Record<string, string | undefined>) => ({ query: { ...route
               <FieldLabel :for="id + '-title'">{{ i18n.t('learningSpaceName') }}</FieldLabel>
               <Input :id="id + '-title'" v-model="draft.title" required :maxlength="lessonLimits.title" />
             </Field>
-            <div class="grid gap-4 sm:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel :for="id + '-parent'">{{ i18n.t('learningSpaceParent') }}</FieldLabel>
                 <NativeSelect :id="id + '-parent'" v-model="draft.parentId" :disabled="draft.revision !== null">
                   <NativeSelectOption :value="null">{{ i18n.t('learningSpaceRoot') }}</NativeSelectOption>
                   <NativeSelectOption v-for="space in parents" :key="space.id" :value="space.id">{{ space.title }}</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel :for="id + '-locale'">{{ i18n.t('materialLanguage') }}</FieldLabel>
-                <NativeSelect :id="id + '-locale'" v-model="draft.locale">
-                  <NativeSelectOption v-for="locale in supportedLocales" :key="locale.code" :value="locale.code">{{ locale.nativeName }}</NativeSelectOption>
                 </NativeSelect>
               </Field>
               <Field>

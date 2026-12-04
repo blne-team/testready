@@ -164,7 +164,11 @@ importers:
         specifier: ^3.3.5
         version: 3.3.7(typescript@6.0.3)
 
-  packages/shared: {}
+  packages/shared:
+    dependencies:
+      uuid:
+        specifier: ^14.0.3
+        version: 14.0.3
 
   workers:
     dependencies:
@@ -207,6 +211,9 @@ importers:
       openid-client:
         specifier: ^6.9.1
         version: 6.9.1
+      stopword:
+        specifier: ^3.1.5
+        version: 3.1.5
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -220,6 +227,9 @@ importers:
       '@msw/cloudflare':
         specifier: ^0.2.0
         version: 0.2.0(msw@3.0.8(@types/node@24.13.3)(supports-color@10.2.2)(typescript@5.9.3)(vite@8.1.4(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0)))(supports-color@10.2.2)
+      '@types/stopword':
+        specifier: ^2.0.3
+        version: 2.0.3
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -1908,6 +1918,9 @@ packages:
 
   '@types/set-cookie-parser@2.4.10':
     resolution: {integrity: sha512-GGmQVGpQWUe5qglJozEjZV/5dyxbOOZ0LHe/lqyWssB88Y4svNfst0uqBVscdDeIKl5Jy5+aPSvy7mI9tYRguw==}
+
+  '@types/stopword@2.0.3':
+    resolution: {integrity: sha512-hioMj0lOvISM+EDevf7ijG8EMbU+J3pj4SstCyfQC1t39uPYpAe7beSfBdU6c1d9jeECTQQtR3UJWtVoUO8Weg==}
 
   '@types/trusted-types@2.0.7':
     resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
@@ -3718,6 +3731,9 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
+  stopword@3.1.5:
+    resolution: {integrity: sha512-OgLYGVFCNa430WOrj9tYZhQge5yg6vd6JsKredveAqEhdLVQkfrpnQIGjx0L9lLqzL4Kq4J8yNTcfQR/MpBwhg==}
+
   strictdom@1.0.1:
     resolution: {integrity: sha512-cEmp9QeXXRmjj/rVp9oyiqcvyocWab/HaoN4+bwFeZ7QzykJD6L3yD4v12K1x0tHpqRqVpJevN3gW7kyM39Bqg==}
 
@@ -5519,6 +5535,8 @@ snapshots:
   '@types/set-cookie-parser@2.4.10':
     dependencies:
       '@types/node': 24.13.3
+
+  '@types/stopword@2.0.3': {}
 
   '@types/trusted-types@2.0.7':
     optional: true
@@ -7370,6 +7388,8 @@ snapshots:
   sprintf-js@1.0.3: {}
 
   std-env@4.3.0: {}
+
+  stopword@3.1.5: {}
 
   strictdom@1.0.1: {}
 

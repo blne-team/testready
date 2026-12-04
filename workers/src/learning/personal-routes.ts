@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { personalLearningLimits, requestBodyLimits, studyMaterialLimits } from '@testready/shared'
+import { newId, personalLearningLimits, requestBodyLimits, studyMaterialLimits } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { readCanvasItems } from '../tutor/canvas'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'
@@ -65,7 +65,7 @@ route('PUT', '/spaces/:id/sources/:sourceId', 'personal.use', requestBodyLimit(r
   if (!Array.isArray(input.sections) || !input.sections.length || input.sections.length > studyMaterialLimits.sections) return badRequest()
   const sections = input.sections.map(value => {
     const section = fields(value)
-    return { id: crypto.randomUUID(), locator: trimmedText(section.locator, studyMaterialLimits.locator, true), text: trimmedText(section.text, studyMaterialLimits.text) }
+    return { id: newId(), locator: trimmedText(section.locator, studyMaterialLimits.locator, true), text: trimmedText(section.text, studyMaterialLimits.text) }
   })
   if (sections.reduce((sum, section) => sum + section.text.length, 0) > studyMaterialLimits.text) return badRequest()
   const personal = new PersonalLearningRepository(c)

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { tutorSkillLimits } from '@testready/shared'
+import { newId, tutorSkillLimits } from '@testready/shared'
 import { useModelProvider } from './helpers/ai'
 import { call, expectStatus, json, manage } from './helpers/api'
 import { systemPrompt, userInput } from './helpers/completion'
@@ -38,7 +38,7 @@ describe('tutor skills', () => {
       .toEqual([['key-concepts', true, 0], ['self-check', true, 0], ['study-guide', true, 0]])
     expect(named(seeded, 'self-check').instructions).toMatch(/one round at a time[^]*without the answers[^]*mark each answer/)
 
-    const id = crypto.randomUUID()
+    const id = newId()
     expect((await save(reader.cookie, id, draft)).status).toBe(403)
     expect((await save(learner.cookie, id, draft)).status).toBe(403)
     const created = named((await json(await save(editor.cookie, id, draft))).skills, 'worked-example')
@@ -50,7 +50,7 @@ describe('tutor skills', () => {
       save(staff.cookie, id, { ...draft, revision: 0, description: 'Second change.' }),
     ])
     expect(changes.map(response => response.status).sort()).toEqual([200, 409])
-    expect(await json(await save(editor.cookie, crypto.randomUUID(), draft), 409)).toEqual({ error: 'tutor_skill_name_taken' })
+    expect(await json(await save(editor.cookie, newId(), draft), 409)).toEqual({ error: 'tutor_skill_name_taken' })
 
     const audit = (await json(await manage(staff.cookie, '/audit'))).events
       .filter((event: { action: string; targetId: string }) => event.action === 'ai.tutor_skill_saved' && event.targetId === id)
@@ -65,15 +65,15 @@ describe('tutor skills', () => {
       { name: 'Worked Example' }, { name: '-starts-with-hyphen' }, { name: 'x'.repeat(41) }, { description: ' ' },
       { description: 'x'.repeat(tutorSkillLimits.description + 1) }, { instructions: 'x'.repeat(tutorSkillLimits.instructions + 1) },
       { enabled: 'yes' }, { revision: -1 },
-    ]) expect((await save(editor.cookie, crypto.randomUUID(), { ...other, ...invalid })).status, JSON.stringify(invalid).slice(0, 60)).toBe(400)
+    ]) expect((await save(editor.cookie, newId(), { ...other, ...invalid })).status, JSON.stringify(invalid).slice(0, 60)).toBe(400)
 
     const enabled = await env.DB.prepare('SELECT COUNT(*) AS count FROM tutor_skills WHERE enabled = 1').first<number>('count')
     for (let index = enabled!; index < tutorSkillLimits.enabled; index++) {
       await sql(`INSERT INTO tutor_skills (id, name, description, instructions, enabled, revision, updated_at)
-        VALUES (?, ?, 'When to use it.', 'What to do.', 1, 0, 0)`, crypto.randomUUID(), `extra-skill-${index}`)
+        VALUES (?, ?, 'When to use it.', 'What to do.', 1, 0, 0)`, newId(), `extra-skill-${index}`)
     }
-    expect(await json(await save(editor.cookie, crypto.randomUUID(), other), 409)).toEqual({ error: 'tutor_skill_limit' })
-    const disabled = crypto.randomUUID()
+    expect(await json(await save(editor.cookie, newId(), other), 409)).toEqual({ error: 'tutor_skill_limit' })
+    const disabled = newId()
     await json(await save(editor.cookie, disabled, { ...other, enabled: false }))
     expect(await json(await save(editor.cookie, disabled, { ...other, enabled: true, revision: 0 }), 409)).toEqual({ error: 'tutor_skill_limit' })
   })
@@ -96,13 +96,13 @@ describe('tutor skills', () => {
     // A Practice Tutor reply that used the skill and that the learner reported counts against it.
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
     const student = await signedIn('student', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
-    const { path } = await startAttempt(student.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path } = await startAttempt(student.cookie, { slug: practice.resource, version: 1 })
     const questionId = practice.questions[0]!.id
     await json(await command(student.cookie, path, 0, { type: 'answer', questionId, option: 'B' }))
     scriptTool(request => systemPrompt(request).includes('practice question') && !!userInput(request).stem, 'use_skill', { name: 'self-check' },
       () => ({ content: 'Try these questions.' }))
     const reply = await json(await explainPractice(student.cookie, path, questionId))
-    await expectStatus(call(`${path}/explain/report`, { cookie: student.cookie, method: 'POST', body: { questionId, locale: 'en', turnId: reply.turnId, share: true } }), 204)
+    await expectStatus(call(`${path}/explain/report`, { cookie: student.cookie, method: 'POST', body: { questionId, turnId: reply.turnId, share: true } }), 204)
 
     const counted = (await json(await skills(reader.cookie))).skills
     expect(named(counted, 'self-check')).toMatchObject({ uses: 2, reports: 1 })

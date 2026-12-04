@@ -1,27 +1,13 @@
 import { constructionElectrician } from '@testready/shared/catalog'
-import { fallbackLocale, type Locale } from '@testready/shared/locales'
 
-interface ExamTranslation {
+export interface CatalogExam {
+  slug: string
+  version: number
   name: string
   credential: string
   category: string
   description: string
 }
 
-export interface CatalogExam {
-  slug: string
-  version: number
-  translations: Partial<Record<Locale, ExamTranslation>> & { en: ExamTranslation }
-}
-
+/** Exams shown on the Exams page, written in the site's content language. */
 export const exams: CatalogExam[] = [constructionElectrician]
-
-export function localizeExam(exam: CatalogExam, requestedLocale: Locale) {
-  const locale = exam.translations[requestedLocale] ? requestedLocale : fallbackLocale
-  return {
-    ...(exam.translations[locale] ?? exam.translations.en),
-    slug: exam.slug,
-    version: exam.version,
-    locale,
-  }
-}

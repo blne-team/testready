@@ -17,15 +17,16 @@ export const practiceApi = {
   ),
   attempt: (id: string, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal),
   start: (id: string, set: CatalogVersion, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
-    attemptPath(id), signal, 'PUT', { slug: set.slug, version: set.version, locale: set.locale },
+    attemptPath(id), signal, 'PUT', { slug: set.slug, version: set.version },
   ),
   change: (id: string, command: AttemptCommand, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
     attemptPath(id), signal, 'PATCH', command,
   ),
+  /** Asks the Practice Tutor; `locale` is the learner's interface language, which the reply is written in. */
   explain: (attemptId: string, questionId: string, locale: Locale, { signal, followUp, image, onText }: TutorRequest) =>
     hostedStream<TutorConversationReply>(tutorPath(attemptId), signal, { questionId, locale, followUp, image }, onText),
-  tutorHistory: (attemptId: string, questionId: string, locale: Locale, signal: AbortSignal) =>
-    hostedRequest<{ turns: SavedPracticeTutorTurn[] }>(`${tutorPath(attemptId)}?${new URLSearchParams({ questionId, locale })}`, signal),
-  reportTutor: (attemptId: string, questionId: string, locale: Locale, turnId: string, signal: AbortSignal) =>
-    hostedRequest<void>(`${tutorPath(attemptId)}/report`, signal, 'POST', { questionId, locale, turnId, share: true }),
+  tutorHistory: (attemptId: string, questionId: string, signal: AbortSignal) =>
+    hostedRequest<{ turns: SavedPracticeTutorTurn[] }>(`${tutorPath(attemptId)}?${new URLSearchParams({ questionId })}`, signal),
+  reportTutor: (attemptId: string, questionId: string, turnId: string, signal: AbortSignal) =>
+    hostedRequest<void>(`${tutorPath(attemptId)}/report`, signal, 'POST', { questionId, turnId, share: true }),
 }

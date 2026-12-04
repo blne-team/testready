@@ -77,7 +77,7 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
   - *People*: accounts (including owner-only account deletion) and learner groups.
   - *AI*: model profiles, site default, keys and group routing.
   - *Data & privacy*: conversation retention (owner-only), tutor reports and the audit log.
-  - *Site*: the interface languages offered to visitors and the default language (owner-only, stored in D1 and delivered with `GET /auth/session` so it applies before sign-in).
+  - *Site*: the interface languages offered to visitors, the default language and the content language (owner-only, stored in D1 and delivered with `GET /auth/session` so it applies before sign-in).
 - **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints, media capability providers (`AI_CAPABILITIES`) and keys.
 
 Add a new entry where its scope and owner fit; don't attach site-wide policy to a feature page, or account preferences to the manager workspace.
@@ -104,6 +104,8 @@ For hosted changes, run the Worker integration tests and both type checks; for f
 
 - **Authorization lives in the Worker and in SQL.** Routes declare a named operation through `hostedRoute`. Repositories filter reads and condition writes with the predicates in `platform/access-sql.ts`; guarded writes use D1 `batch()` with revision checks.
 - **Bounded requests and pages.** `hostedRoute` applies `requestBodyLimits.default` to every route that can carry a body; a route that accepts more names its own `requestBodyLimit`. Page sizes and search counts come from the shared limits (`pageLimits`, `searchLimits`, `learningExportLimits`); read `size + 1` rows and split them with `pageOf`. Error responses use a code from `hostedErrorCodes` (`packages/shared/src/errors.ts`).
+- **Ids are UUIDv7.** Create record and request ids with `newId()` from `@testready/shared` (the `uuid` package's `v7()`), in the browser, the Worker, seeds and tests. Ids sort by creation time, so lists in creation order page by id alone; lists ordered by `updated_at` keep `(updated_at, id)`. The Worker's `uuid` validator accepts any RFC 9562 version.
+- **One content language.** Study content is never translated. Exams, lessons, practice sets and materials are written in the site's content language (`SiteLanguages.contentLocale`, set on the Languages page); content elements bind `i18n.content` for `lang` and direction. Only the interface chrome is translated, and tutor replies, speech and transcription follow the learner's interface language.
 - **Minimize Worker calls.** Workers bill per request. Prefer front-end state for UI-only behaviour, avoid polling and repeated fetches, and combine requests where the data is needed together.
 - **Uploaded documents are read in the browser** (`ui/documentText.ts`, `ui/pdfText.ts`); only extracted text reaches the Worker.
 - **Build pages from the design system.** Compose shadcn-vue components from `ui/components` and lucide icons, styled with theme tokens (`bg-primary`, `text-muted-foreground`). Customize through `ui/theme.css` or a wrapper component, not by editing generated files. `pnpm lint` rejects heroicons, the legacy `btn-*`, `card-*`, `input-outlined` and `workspace-*` classes, inline styles and raw `--md-*` values outside the pages listed as not yet migrated.

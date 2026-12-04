@@ -2,15 +2,13 @@
 import { computed } from 'vue'
 import { ArrowRightIcon, SparklesIcon } from '@heroicons/vue/24/outline'
 import { canUseHostedTutor } from '@testready/shared'
-import { exams, localizeExam } from './catalog'
-import { localeDirection } from '@/i18n/messages'
+import { exams } from './catalog'
 import { useI18nStore } from '@/i18n/store'
 import { useHostedSession } from '@/app/session'
 
 const i18n = useI18nStore()
 const session = useHostedSession()
 const canAskAi = computed(() => session.account && canUseHostedTutor(session.account))
-const entries = computed(() => exams.map(exam => localizeExam(exam, i18n.locale)))
 </script>
 
 <template>
@@ -23,10 +21,10 @@ const entries = computed(() => exams.map(exam => localizeExam(exam, i18n.locale)
       </RouterLink>
     </header>
 
-    <p v-if="entries.length === 0">{{ i18n.t('catalogEmpty') }}</p>
+    <p v-if="exams.length === 0">{{ i18n.t('catalogEmpty') }}</p>
     <ul v-else class="catalog-list">
-      <li v-for="entry in entries" :key="entry.slug" class="catalog-entry">
-        <div :lang="entry.locale" :dir="localeDirection(entry.locale)">
+      <li v-for="entry in exams" :key="entry.slug" class="catalog-entry">
+        <div v-bind="i18n.content">
           <p class="catalog-category">
             <span>{{ entry.credential }}</span>
             <span>{{ entry.category }}</span>
@@ -35,10 +33,7 @@ const entries = computed(() => exams.map(exam => localizeExam(exam, i18n.locale)
           <p class="catalog-description">{{ entry.description }}</p>
         </div>
         <div class="catalog-actions">
-          <p class="catalog-details">
-            <span :lang="entry.locale">{{ i18n.supportedLocales.find(item => item.code === entry.locale)?.nativeName }}</span>
-          </p>
-          <RouterLink class="btn-filled" :to="{ name: 'my-practice', query: { set: entry.slug, locale: entry.locale } }">
+          <RouterLink class="btn-filled" :to="{ name: 'my-practice', query: { set: entry.slug } }">
             {{ i18n.t('tryPracticeSample') }}
             <ArrowRightIcon aria-hidden="true" class="w-4 h-4 rtl:rotate-180" />
           </RouterLink>
@@ -68,8 +63,7 @@ const entries = computed(() => exams.map(exam => localizeExam(exam, i18n.locale)
 }
 
 .catalog-header p,
-.catalog-description,
-.catalog-details {
+.catalog-description {
   color: rgb(var(--md-on-surface-variant));
 }
 
@@ -117,10 +111,6 @@ const entries = computed(() => exams.map(exam => localizeExam(exam, i18n.locale)
   flex-direction: column;
   gap: 0.5rem;
   align-items: start;
-}
-
-.catalog-details {
-  font-size: 0.875rem;
 }
 
 @media (min-width: 44rem) {

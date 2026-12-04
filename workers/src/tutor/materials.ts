@@ -4,6 +4,7 @@ import { learningAccess, liveAccount, collectionAccess } from '../platform/acces
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
+import { contentLanguage } from '../platform/site-languages'
 import { materialQuery } from '../catalog/material-text'
 import {
   passageFields, passageJoin, passageSearchJoin, personalPassageSearchJoin, publicationFrom, published, referenceMatch, sectionMatch,
@@ -56,7 +57,7 @@ export function uniqueVersions(versions: MaterialVersion[]) {
   return [...new Map(versions.map(version => [JSON.stringify(version), version])).values()]
 }
 
-export function tutorMaterials(c: RequestContext, locale: string, source: TutorSource) {
+export function tutorMaterials(c: RequestContext, source: TutorSource) {
   const operation = tutorOperations[source.kind]
   const references = source.kind === 'search' ? [] : source.references
   const personal = source.kind === 'personal' ? source : undefined
@@ -69,6 +70,7 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
   const bankSlug = !scoped && source.kind === 'practice' ? source.bankSlug : null
   const passages = new Map<string, (Passage | TutorMediaPassage) & { number: number }>()
   const argumentsForSource = async () => [actor, await session, bankSlug, JSON.stringify(references)] as const
+  let language: ReturnType<typeof contentLanguage> | undefined
 
   const privateFrom = `FROM personal_learning_sources m JOIN personal_learning_spaces p ON p.id = m.space_id`
   const privateJoin = 'JOIN personal_learning_passages s ON s.source_id = m.id'
@@ -100,13 +102,13 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
   }
 
   async function lookup(query: string, limit: number) {
-    const terms = materialQuery(query)
+    const terms = materialQuery(query, (await (language ??= contentLanguage(c.env.DB))).code)
     if (!terms || passages.size >= maxPassages) return []
     const [publishedResults, privateResults] = await Promise.all([
       personal && !references.length ? [] : c.env.DB.prepare(`SELECT ${passageFields} ${publicationFrom} ${passageJoin} ${passageSearchJoin}
         WHERE ${access} ${matchesSection} AND study_material_search MATCH ?5
-        ORDER BY bm25(study_material_search), json_extract(m.publication, '$.locale') = ?6 DESC, m.id, s.position
-        LIMIT ?7`).bind(...await argumentsForSource(), terms, locale, limit * 3).all<Passage>().then(result => result.results),
+        ORDER BY bm25(study_material_search), m.id, s.position
+        LIMIT ?6`).bind(...await argumentsForSource(), terms, limit * 3).all<Passage>().then(result => result.results),
       personal?.privateIds.length ? c.env.DB.prepare(`SELECT ${privateFields} ${privateFrom} ${privateJoin} ${personalPassageSearchJoin}
         WHERE ${privateAccess} AND personal_learning_search MATCH ?5
         ORDER BY bm25(personal_learning_search), m.id, s.position LIMIT ?6`)

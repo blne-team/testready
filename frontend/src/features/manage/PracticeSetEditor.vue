@@ -2,14 +2,13 @@
 import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, Plus } from '@lucide/vue'
-import { draftQuestionChoices, practiceSetLimits, QuestionType, supportedLocales, type Question } from '@testready/shared'
+import { draftQuestionChoices, newId, practiceSetLimits, QuestionType, type Question } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
-import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
+import { Field, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Spinner } from '@/ui/components/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/ui/components/tabs'
@@ -39,7 +38,7 @@ const publishable = computed(() => !!draft.value && draft.value.revision !== nul
 useDiscardGuard(() => props.canWrite && dirty.value)
 
 function blankQuestion(): Question {
-  return { id: crypto.randomUUID(), type: QuestionType.SingleChoice, stem: '', options: Array.from({ length: draftQuestionChoices.min }, () => ''), answer: 'A', analysis: '' }
+  return { id: newId(), type: QuestionType.SingleChoice, stem: '', options: Array.from({ length: draftQuestionChoices.min }, () => ''), answer: 'A', analysis: '' }
 }
 
 async function load(signal: AbortSignal, id = props.resourceId) {
@@ -51,7 +50,7 @@ async function load(signal: AbortSignal, id = props.resourceId) {
 
 onMounted(() => {
   if (props.resourceId !== 'new') return void run(load, undefined, 'practiceSetUnavailable')
-  draft.value = { id: crypto.randomUUID(), collectionId: props.collectionId, title: '', locale: i18n.locale, questions: [blankQuestion()], revision: null, publishedRevision: null }
+  draft.value = { id: newId(), collectionId: props.collectionId, title: '', questions: [blankQuestion()], revision: null, publishedRevision: null }
   saved.value = JSON.stringify(draft.value)
 })
 
@@ -104,17 +103,10 @@ function back() {
           <CardAction><PublicationBadge :revision="draft.revision" :published-revision="draft.publishedRevision" /></CardAction>
         </CardHeader>
         <CardContent>
-          <fieldset class="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]" :disabled="busy || !canWrite">
+          <fieldset class="grid min-w-0 gap-4" :disabled="busy || !canWrite">
             <Field>
               <FieldLabel :for="id + '-title'">{{ i18n.t('managerResourceTitle') }}</FieldLabel>
               <Input :id="id + '-title'" v-model="draft.title" :maxlength="practiceSetLimits.title" required />
-            </Field>
-            <Field>
-              <FieldLabel :for="id + '-locale'">{{ i18n.t('settingsLanguage') }}</FieldLabel>
-              <NativeSelect :id="id + '-locale'" v-model="draft.locale" :disabled="draft.publishedRevision !== null" :aria-describedby="id + '-locale-hint'">
-                <NativeSelectOption v-for="locale in supportedLocales" :key="locale.code" :value="locale.code">{{ locale.nativeName }}</NativeSelectOption>
-              </NativeSelect>
-              <FieldDescription v-if="draft.publishedRevision !== null" :id="id + '-locale-hint'">{{ i18n.t('practiceSetLocaleFixed') }}</FieldDescription>
             </Field>
           </fieldset>
         </CardContent>

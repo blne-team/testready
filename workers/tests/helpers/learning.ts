@@ -1,4 +1,4 @@
-import { tutorRecordingHeader } from '@testready/shared'
+import { newId, tutorRecordingHeader } from '@testready/shared'
 import { useModelProvider } from './ai'
 import { api, call, expectStatus, manage } from './api'
 import { systemPrompt, toolCall, userInput } from './completion'
@@ -28,30 +28,30 @@ export async function learningFixture() {
   const peer = await signedIn('lesson-peer', { permissions: ['learning.view', 'learning.explain'] })
   const readers = await group('Lesson source readers', [], [reader.id])
 
-  const sourceCollection = crypto.randomUUID()
-  const materialId = crypto.randomUUID()
-  const sectionId = crypto.randomUUID()
-  const unlinkedSection = crypto.randomUUID()
+  const sourceCollection = newId()
+  const materialId = newId()
+  const sectionId = newId()
+  const unlinkedSection = newId()
   await expectStatus(manage(staff.cookie, `/collections/${sourceCollection}`, 'PUT', { title: 'Restricted lesson materials', audience: 'groups', groupIds: [readers], revision: null }), 204)
   await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PUT', {
-    collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', locale: 'en', sourceUrl: '', bankSlugs: [], revision: null,
+    collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', sourceUrl: '', bankSlugs: [], revision: null,
     sections: [{ id: sectionId, locator: 'Page 2', text: sourceText }, { id: unlinkedSection, locator: 'Page 3', text: unlinkedText }],
   }), 204)
   await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
   await expectStatus(manage(staff.cookie, `/collections/${sourceCollection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
 
-  const rootId = crypto.randomUUID()
-  const spaceId = crypto.randomUUID()
-  const lessonId = crypto.randomUUID()
+  const rootId = newId()
+  const spaceId = newId()
+  const lessonId = newId()
   const reference = { materialId, sectionId, revision: 0 }
-  const rootInput = { collectionId: practice.collection, parentId: null, title: 'Foundations', locale: 'en', position: 1, description: '', references: [], revision: null }
+  const rootInput = { collectionId: practice.collection, parentId: null, title: 'Foundations', position: 1, description: '', references: [], revision: null }
   const space = (id: string, method: string, body?: object) => manage(staff.cookie, `/learning-spaces/${id}`, method, body)
   await expectStatus(space(rootId, 'PUT', rootInput), 204)
   await expectStatus(space(spaceId, 'PUT', { ...rootInput, title: 'Topic', parentId: rootId, references: [reference, { ...reference, sectionId: unlinkedSection }] }), 204)
   const lessonInput = {
     spaceId, collectionId: practice.collection, title: 'Study and practise', objectives: 'Explain the method.', body: 'Read the method in this lesson.',
-    locale: 'en', position: 1, revision: null, links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], references: [reference],
-    practice: { slug: practice.resource, locale: 'en', version: 1, questionIds: [practice.questions[0]!.id] },
+    position: 1, revision: null, links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], references: [reference],
+    practice: { slug: practice.resource, version: 1, questionIds: [practice.questions[0]!.id] },
   }
   await expectStatus(manage(staff.cookie, `/lessons/${lessonId}`, 'PUT', lessonInput), 204)
   return {
@@ -80,7 +80,7 @@ export function sendTurn(url: string, cookie: string, question: string, fields: 
   return call(`${url}/turns`, {
     cookie, method: 'POST',
     body: {
-      question, locale: 'en', previous: 0, submissionId: crypto.randomUUID(), curatedSources: [], privateSources: [],
+      question, locale: 'en', previous: 0, submissionId: newId(), curatedSources: [], privateSources: [],
       ...(first && { session: { goal: '', ...session } }), ...rest,
     },
   })

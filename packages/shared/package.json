@@ -9,6 +9,10 @@
     "./fill-blank-answer": "./src/fillBlankAnswer.ts",
     "./locales": "./src/locales.ts",
     "./catalog": "./src/catalog/construction-electrician.ts",
-    "./search": "./src/search.ts"
+    "./search": "./src/search.ts",
+    "./ids": "./src/ids.ts"
+  },
+  "dependencies": {
+    "uuid": "^14.0.3"
   }
 }

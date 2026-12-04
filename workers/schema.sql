@@ -83,7 +83,6 @@ CREATE TABLE resource_drafts (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id),
   title TEXT NOT NULL,
-  locale TEXT NOT NULL,
   questions TEXT NOT NULL CHECK (json_valid(questions) AND json_array_length(questions) BETWEEN 1 AND 50),
   revision INTEGER NOT NULL DEFAULT 0,
   published_revision INTEGER
@@ -95,10 +94,9 @@ CREATE TABLE catalog_releases (
   collection_id TEXT NOT NULL REFERENCES collections(id),
   slug TEXT NOT NULL,
   version INTEGER NOT NULL CHECK (version > 0),
-  locale TEXT NOT NULL,
   title TEXT NOT NULL,
   publication_id TEXT UNIQUE,
-  UNIQUE (slug, version, locale)
+  UNIQUE (slug, version)
 );
 CREATE INDEX catalog_releases_collection ON catalog_releases(collection_id);
 
@@ -268,6 +266,7 @@ CREATE TABLE practice_tutor_runs (
   user_id TEXT NOT NULL,
   attempt_id TEXT NOT NULL,
   question_id TEXT NOT NULL,
+  -- The interface language the learner asked in; the reply is written in it.
   locale TEXT NOT NULL,
   started_at INTEGER NOT NULL,
   status INTEGER,
@@ -304,11 +303,9 @@ CREATE TABLE practice_tutor_turns (
   user_id TEXT NOT NULL,
   attempt_id TEXT NOT NULL,
   question_id TEXT NOT NULL,
-  locale TEXT NOT NULL,
   scope TEXT NOT NULL,
   conversation_id TEXT NOT NULL,
   position INTEGER NOT NULL CHECK (position >= 0),
-  created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   message TEXT,
   reply TEXT NOT NULL CHECK (json_valid(reply)),
@@ -317,15 +314,17 @@ CREATE TABLE practice_tutor_turns (
   FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES practice_answers(user_id, attempt_id, question_id) ON DELETE CASCADE,
   UNIQUE (conversation_id, position)
 );
-CREATE INDEX practice_tutor_turns_latest ON practice_tutor_turns(user_id, attempt_id, question_id, locale, scope, created_at DESC, id DESC);
+CREATE INDEX practice_tutor_turns_latest ON practice_tutor_turns(user_id, attempt_id, question_id, scope, id DESC);
 CREATE INDEX practice_tutor_reports ON practice_tutor_turns(reported_at DESC, id DESC) WHERE reported_at IS NOT NULL;
 CREATE INDEX practice_tutor_turns_expiry ON practice_tutor_turns(expires_at);
 
--- Interface languages offered to visitors. No row means every supported locale is offered with English as the default.
+-- Interface languages offered to visitors and the single language of the site's content. No row means every supported
+-- locale is offered with English as the default and as the content language.
 CREATE TABLE site_language_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   enabled_locales TEXT NOT NULL CHECK (json_valid(enabled_locales) AND json_type(enabled_locales) = 'array'),
   default_locale TEXT NOT NULL,
+  content_locale TEXT NOT NULL,
   revision INTEGER NOT NULL CHECK (revision > 0)
 ) STRICT;
 
@@ -423,10 +422,9 @@ CREATE TABLE hosted_ai_group_routes (
 CREATE TABLE personal_learning_spaces (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  title TEXT NOT NULL
 );
-CREATE INDEX personal_learning_spaces_owner ON personal_learning_spaces(user_id, created_at);
+CREATE INDEX personal_learning_spaces_owner ON personal_learning_spaces(user_id, id);
 
 CREATE TABLE personal_learning_topics (
   space_id TEXT NOT NULL REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
@@ -467,10 +465,9 @@ CREATE TABLE personal_learning_canvases (
   details_revision INTEGER NOT NULL DEFAULT 0,
   revision INTEGER NOT NULL DEFAULT 0,
   write_token TEXT,
-  items TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(items) AND json_type(items) = 'array'),
-  created_at INTEGER NOT NULL
+  items TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(items) AND json_type(items) = 'array')
 );
-CREATE INDEX personal_learning_canvases_space ON personal_learning_canvases(space_id, created_at);
+CREATE INDEX personal_learning_canvases_space ON personal_learning_canvases(space_id, id);
 
 CREATE TABLE learning_sessions (
   id TEXT PRIMARY KEY,

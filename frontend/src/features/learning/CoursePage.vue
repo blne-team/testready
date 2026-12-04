@@ -18,7 +18,7 @@ import MaterialSheet from './MaterialSheet.vue'
 import OutlineTree from './OutlineTree.vue'
 import StudyTutor from './StudyTutor.vue'
 import TutorSheet from './TutorSheet.vue'
-import { buildOutline, nextIncomplete, outlineLessons, outlineLocale, spacePath } from './outline'
+import { buildOutline, nextIncomplete, outlineLessons, spacePath } from './outline'
 import { lessonRoute, spaceRoute } from './routes'
 import { useStudyChat } from './useStudyChat'
 
@@ -45,16 +45,14 @@ const reading = shallowRef<LessonMaterial>()
 const readingOpen = computed({ get: () => !!reading.value, set: open => { if (!open) reading.value = undefined } })
 
 const path = computed(() => props.collection ? spacePath(props.collection, props.space.id) : [])
-const preferred = computed(() => props.collection ? outlineLocale(props.collection, props.space.id, i18n.locale) : null)
-// The reader's language when the course offers it, otherwise every language with its badge.
-const outline = computed(() => props.collection ? buildOutline(props.collection, props.space.id, preferred.value) : undefined)
+const outline = computed(() => props.collection ? buildOutline(props.collection, props.space.id) : undefined)
 const lessons = computed(() => outline.value ? outlineLessons(outline.value) : [])
 const resume = computed(() => outline.value && (nextIncomplete(outline.value) ?? lessons.value[0]))
 const started = computed(() => lessons.value.some(lesson => lesson.completed))
 const done = computed(() => !!outline.value?.total && outline.value.completed === outline.value.total)
 const trail = computed(() => [
   { label: i18n.t('learningTitle'), to: { name: 'learning' } },
-  ...path.value.slice(0, -1).map(space => ({ label: space.title, to: spaceRoute(space.id), lang: space.locale })),
+  ...path.value.slice(0, -1).map(space => ({ label: space.title, to: spaceRoute(space.id), lang: i18n.contentLocale })),
 ])
 
 const chat = useStudyChat({
@@ -89,10 +87,10 @@ function askTutor() {
       <h2 id="course-materials" class="text-lg font-semibold">{{ i18n.t('canvasMaterials') }}</h2>
       <ItemGroup v-if="space.materials.length" class="gap-1">
         <Item v-for="source in space.materials" :key="source.materialId + ':' + source.id" as="button" type="button" size="sm"
-          class="px-2 text-start hover:bg-accent" :lang="source.locale" @click="reading = source">
+          class="px-2 text-start hover:bg-accent" v-bind="i18n.content" @click="reading = source">
           <ItemMedia variant="icon"><FileText aria-hidden="true" /></ItemMedia>
           <ItemContent class="min-w-0">
-            <ItemTitle class="wrap-anywhere" dir="auto">{{ source.title }}</ItemTitle>
+            <ItemTitle class="wrap-anywhere">{{ source.title }}</ItemTitle>
             <ItemDescription v-if="source.edition || source.locator">{{ [source.edition, source.locator].filter(Boolean).join(' · ') }}</ItemDescription>
           </ItemContent>
         </Item>
@@ -113,13 +111,13 @@ function askTutor() {
   </DefineChats>
 
   <article class="grid gap-6">
-    <LearningBreadcrumb :trail="trail" :current="space.title" :current-lang="space.locale" />
+    <LearningBreadcrumb :trail="trail" :current="space.title" :current-lang="i18n.contentLocale" />
     <header class="grid gap-4">
       <div>
-        <p class="text-sm text-muted-foreground">{{ space.collectionTitle }}</p>
-        <h1 class="mt-1 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl" :lang="space.locale" dir="auto">{{ space.title }}</h1>
+        <p class="text-sm text-muted-foreground" v-bind="i18n.content">{{ space.collectionTitle }}</p>
+        <h1 class="mt-1 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl" v-bind="i18n.content">{{ space.title }}</h1>
       </div>
-      <MarkdownText v-if="space.description" class="max-w-prose text-muted-foreground" :text="space.description" :lang="space.locale" dir="auto" />
+      <MarkdownText v-if="space.description" class="max-w-prose text-muted-foreground" :text="space.description" v-bind="i18n.content" />
       <div v-if="outline?.total" class="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div class="grid w-full max-w-xs gap-1.5">
           <Progress :model-value="outline.completed / outline.total * 100" :aria-label="i18n.t('learningProgress')" />
@@ -167,7 +165,7 @@ function askTutor() {
     <StudyTutor :chat="chat" :can-ask="canAsk" prompt="learningAskCourse" closable
       @close="tutorOpen = false" @denied="emit('denied', $event)" />
   </TutorSheet>
-  <MaterialSheet v-model:open="readingOpen" :title="reading?.title" :lang="reading?.locale"
+  <MaterialSheet v-model:open="readingOpen" :title="reading?.title" :lang="i18n.contentLocale"
     :details="reading && [reading.edition, reading.locator].filter(Boolean).join(' · ')"
     :sections="reading && [{ locator: '', text: reading.text }]" :source-url="reading?.sourceUrl || undefined" />
 </template>

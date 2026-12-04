@@ -2,14 +2,13 @@
 import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { Eye } from '@lucide/vue'
-import { findLocale, lessonCaptions, lessonLimits, parseLessonCaptions, supportedLocales, type LessonWorkspace } from '@testready/shared'
+import { lessonCaptions, lessonLimits, newId, parseLessonCaptions, type LessonWorkspace } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 import { Field, FieldGroup, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/ui/components/sheet'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Spinner } from '@/ui/components/spinner'
@@ -38,7 +37,6 @@ const { busy, message, run } = useRequestTask(() => emit('denied'))
 const draft = ref<LessonForm>()
 const saved = ref('')
 const captions = ref('')
-const editions = computed(() => props.workspace.banks.filter(bank => bank.locale === draft.value?.locale))
 const captionCues = computed(() => draft.value?.media ? parseLessonCaptions(captions.value, draft.value.media.durationMs) : [])
 const dirty = computed(() => !!draft.value && (JSON.stringify(draft.value) !== saved.value ||
   (!!draft.value.media && JSON.stringify(captionCues.value) !== JSON.stringify(draft.value.media.cues))))
@@ -51,7 +49,7 @@ const valid = computed(() => {
 })
 const publishBlocked = computed(() => {
   const lesson = draft.value
-  return !lesson || dirty.value || practiceEditionStale(lesson.practice, editions.value) || (!!lesson.media && !lesson.media.cues.length) ||
+  return !lesson || dirty.value || practiceEditionStale(lesson.practice, props.workspace.banks) || (!!lesson.media && !lesson.media.cues.length) ||
     lesson.references.some(ref => !props.workspace.materials.some(item => item.id === ref.materialId && item.revision === ref.revision))
 })
 
@@ -67,23 +65,14 @@ async function load(signal: AbortSignal, lessonId = props.lessonId) {
 
 onMounted(() => {
   if (props.lessonId !== 'new') return void run(load, undefined, 'lessonUnavailable')
-  const space = props.workspace.spaces.find(item => item.id === props.spaceId)
-  const locale = space?.locale ?? i18n.locale
-  const siblings = props.workspace.lessons.filter(item => item.spaceId === props.spaceId && item.locale === locale)
+  const siblings = props.workspace.lessons.filter(item => item.spaceId === props.spaceId)
   draft.value = {
-    id: crypto.randomUUID(), collectionId: props.collectionId, spaceId: props.spaceId, revision: null, publishedRevision: null,
-    title: '', locale, position: Math.max(0, ...siblings.map(item => item.position)) + 1, objectives: '', body: '',
+    id: newId(), collectionId: props.collectionId, spaceId: props.spaceId, revision: null, publishedRevision: null,
+    title: '', position: Math.max(0, ...siblings.map(item => item.position)) + 1, objectives: '', body: '',
     references: [], links: [], media: null, practice: null,
   }
   saved.value = JSON.stringify(draft.value)
 })
-
-function selectLocale(value: unknown) {
-  const locale = findLocale(String(value))?.code
-  if (!draft.value || !locale) return
-  draft.value.locale = locale
-  draft.value.practice = null
-}
 
 function save() {
   const lesson = draft.value
@@ -151,18 +140,10 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
               <FieldLabel :for="id + '-title'">{{ i18n.t('lessonTitleField') }}</FieldLabel>
               <Input :id="id + '-title'" v-model="draft.title" required :maxlength="lessonLimits.title" :readonly="!canWrite" />
             </Field>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel :for="id + '-locale'">{{ i18n.t('materialLanguage') }}</FieldLabel>
-                <NativeSelect :id="id + '-locale'" :model-value="draft.locale" :disabled="!canWrite" @update:model-value="selectLocale">
-                  <NativeSelectOption v-for="locale in supportedLocales" :key="locale.code" :value="locale.code">{{ locale.nativeName }}</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel :for="id + '-position'">{{ i18n.t('lessonOrder') }}</FieldLabel>
-                <Input :id="id + '-position'" v-model.number="draft.position" type="number" required min="1" :max="lessonLimits.position" :readonly="!canWrite" />
-              </Field>
-            </div>
+            <Field class="sm:max-w-xs">
+              <FieldLabel :for="id + '-position'">{{ i18n.t('lessonOrder') }}</FieldLabel>
+              <Input :id="id + '-position'" v-model.number="draft.position" type="number" required min="1" :max="lessonLimits.position" :readonly="!canWrite" />
+            </Field>
             <Field>
               <FieldLabel :for="id + '-objectives'">{{ i18n.t('lessonObjectives') }}</FieldLabel>
               <Textarea :id="id + '-objectives'" v-model="draft.objectives" rows="3" :maxlength="lessonLimits.objectives" :readonly="!canWrite" />
@@ -203,7 +184,7 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
           <CardTitle class="text-base">{{ i18n.t('lessonPracticeSets') }}</CardTitle>
         </CardHeader>
         <CardContent>
-          <LessonPracticeFields :key="draft.locale" v-model="draft.practice" :collection-id="collectionId" :editions="editions" :readonly="!canWrite"
+          <LessonPracticeFields v-model="draft.practice" :collection-id="collectionId" :editions="workspace.banks" :readonly="!canWrite"
             @denied="emit('denied')" />
         </CardContent>
       </Card>
@@ -228,10 +209,10 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
             <SheetTitle>{{ i18n.t('lessonPreview') }}</SheetTitle>
             <SheetDescription>{{ i18n.t('lessonPreviewHint') }}</SheetDescription>
           </SheetHeader>
-          <article class="grid gap-4 px-4 pb-6" :lang="draft.locale" dir="auto">
+          <article class="grid gap-4 px-4 pb-6" v-bind="i18n.content">
             <h2 class="text-xl font-semibold wrap-break-word">{{ draft.title }}</h2>
             <LessonMediaPlayer v-if="draft.media" :key="draft.media.id" :media="{ ...draft.media, cues: captionCues ?? draft.media.cues }"
-              :src="draftLessonMedia(draft.id, draft.media.id)" :title="draft.title" :locale="draft.locale" />
+              :src="draftLessonMedia(draft.id, draft.media.id)" :title="draft.title" />
             <LessonText :objectives="draft.objectives" :body="draft.body" />
           </article>
         </SheetContent>

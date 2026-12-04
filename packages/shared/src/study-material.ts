@@ -20,7 +20,6 @@ export interface StudyMaterialSection {
 
 export interface StudyMaterialInput {
   title: string
-  locale: string
   edition: string
   sourceUrl: string
   bankSlugs: string[]

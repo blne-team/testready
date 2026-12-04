@@ -2,8 +2,7 @@
 import { computed } from 'vue'
 import { CircleCheck, CircleX } from '@lucide/vue'
 import { cn } from 'cn'
-import { QuestionType, trueFalseOption, type Locale, type Question } from '@testready/shared'
-import { localeDirection } from '@/i18n/messages'
+import { QuestionType, trueFalseOption, type Question } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import { Badge } from '@/ui/components/badge'
@@ -25,8 +24,6 @@ const props = defineProps<{
   locked?: boolean
   answerMaxLength?: number
   aiFeedback?: string
-  /** The language the question is written in, when it can differ from the interface. */
-  locale?: Locale
 }>()
 
 const emit = defineEmits<{ select: [answer: string | null]; submit: [answer: string] }>()
@@ -55,7 +52,8 @@ const key = computed(() => new Set(props.question.type === QuestionType.TrueFals
   ? props.question.answer ? [trueFalseOption(props.question.answer)] : []
   : props.question.answer.split('')))
 const selected = computed(() => new Set(isChoice.value ? props.userAnswer?.split('') : []))
-const content = computed(() => props.locale ? { lang: props.locale, dir: localeDirection(props.locale) } : {})
+// Questions, answer keys and grading feedback are site content, written in the content language.
+const content = computed(() => i18n.content)
 const interactive = computed(() => !props.submitted && !props.locked)
 const answerText = computed(() => isChoice.value
   ? choices.value.filter(choice => key.value.has(choice.letter)).map(choice => props.question.type === QuestionType.TrueFalse ? choice.text : choice.letter).join(', ')
@@ -147,7 +145,7 @@ function submitText() {
         </div>
         <div v-if="aiFeedback">
           <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceAiFeedback') }}</dt>
-          <dd><MarkdownText :text="aiFeedback" /></dd>
+          <dd><MarkdownText :text="aiFeedback" v-bind="content" /></dd>
         </div>
       </dl>
     </CardContent>

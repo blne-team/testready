@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, Plus, Trash2 } from '@lucide/vue'
-import { studyMaterialLimits, supportedLocales, type StudyMaterialBank, type StudyMaterialSection } from '@testready/shared'
+import { newId, studyMaterialLimits, type StudyMaterialBank, type StudyMaterialSection } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -56,8 +56,8 @@ async function load(signal: AbortSignal, materialId = props.materialId) {
 onMounted(() => {
   if (props.materialId !== 'new') return void run(load, undefined, 'materialUnavailable')
   draft.value = {
-    id: crypto.randomUUID(), collectionId: props.collectionId, title: '', edition: '', locale: i18n.locale,
-    sourceUrl: '', bankSlugs: [], sections: [{ id: crypto.randomUUID(), locator: '', text: '' }], revision: null, publishedRevision: null,
+    id: newId(), collectionId: props.collectionId, title: '', edition: '',
+    sourceUrl: '', bankSlugs: [], sections: [{ id: newId(), locator: '', text: '' }], revision: null, publishedRevision: null,
   }
   saved.value = JSON.stringify(draft.value)
 })
@@ -102,7 +102,7 @@ function toggleBank(slug: string, checked: boolean | 'indeterminate') {
 
 function addSection() {
   if (!draft.value || draft.value.sections.length >= studyMaterialLimits.sections) return
-  draft.value.sections.push({ id: crypto.randomUUID(), locator: '', text: '' })
+  draft.value.sections.push({ id: newId(), locator: '', text: '' })
   sectionIndex.value = draft.value.sections.length - 1
 }
 
@@ -127,10 +127,10 @@ function importFile(event: Event) {
     let imported: StudyMaterialSection[]
     if (/\.pdf$/i.test(file.name)) {
       const { extractPdfPages } = await import('@/ui/pdfText')
-      imported = (await extractPdfPages(file, signal)).map(page => ({ id: crypto.randomUUID(), locator: i18n.t('materialPage', { n: page.number }), text: page.text }))
+      imported = (await extractPdfPages(file, signal)).map(page => ({ id: newId(), locator: i18n.t('materialPage', { n: page.number }), text: page.text }))
     } else {
       const { parseBrowserFile } = await import('@/ui/documentText')
-      imported = [{ id: crypto.randomUUID(), locator: '', text: (await parseBrowserFile(file)).trim() }]
+      imported = [{ id: newId(), locator: '', text: (await parseBrowserFile(file)).trim() }]
     }
     if (signal.aborted) return
     imported = imported.filter(item => item.text)
@@ -177,16 +177,10 @@ function importFile(event: Event) {
                   <Input :id="id + '-edition'" v-model="draft.edition" :readonly="!canWrite" :maxlength="studyMaterialLimits.edition" />
                 </Field>
                 <Field>
-                  <FieldLabel :for="id + '-locale'">{{ i18n.t('materialLanguage') }}</FieldLabel>
-                  <NativeSelect :id="id + '-locale'" v-model="draft.locale" :disabled="!canWrite">
-                    <NativeSelectOption v-for="locale in supportedLocales" :key="locale.code" :value="locale.code">{{ locale.nativeName }}</NativeSelectOption>
-                  </NativeSelect>
+                  <FieldLabel :for="id + '-url'">{{ i18n.t('materialUrl') }}</FieldLabel>
+                  <Input :id="id + '-url'" v-model="draft.sourceUrl" :readonly="!canWrite" type="url" pattern="https://.+" placeholder="https://" :maxlength="studyMaterialLimits.url" />
                 </Field>
               </div>
-              <Field>
-                <FieldLabel :for="id + '-url'">{{ i18n.t('materialUrl') }}</FieldLabel>
-                <Input :id="id + '-url'" v-model="draft.sourceUrl" :readonly="!canWrite" type="url" pattern="https://.+" placeholder="https://" :maxlength="studyMaterialLimits.url" />
-              </Field>
             </FieldGroup>
           </CardContent>
         </Card>

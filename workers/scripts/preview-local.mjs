@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
+import { newId } from '@testready/shared/ids'
 import { mockOidc } from '../tests/fixtures/oidc.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -169,7 +170,7 @@ try {
   await db.batch(schema.split(/;[ \t]*(?:\n|$)/).map(query => query.trim()).filter(Boolean).map(query => db.prepare(query)))
   await db.batch(catalog.trim().split('\n').map(query => db.prepare(query)))
 
-  const roles = Object.entries(accounts).map(([role, email]) => ({ role, email, id: crypto.randomUUID() }))
+  const roles = Object.entries(accounts).map(([role, email]) => ({ role, email, id: newId() }))
   await db.batch(roles.flatMap(({ role, email, id }) => [
     db.prepare('INSERT INTO users (id, created_at, email, role) VALUES (?, ?, ?, ?)').bind(id, Date.now(), email, role),
     db.prepare('INSERT INTO auth_identities (issuer, subject, user_id) VALUES (?, ?, ?)').bind(oidc.issuer, role, id),

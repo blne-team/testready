@@ -1,4 +1,4 @@
-import { accountPermissions, aiTraceRetentionLimits, learnerPermissions, type AccountPermission, type HostedAccount } from '@testready/shared'
+import { accountPermissions, aiTraceRetentionLimits, learnerPermissions, newId, type AccountPermission, type HostedAccount } from '@testready/shared'
 import { digest } from './digest'
 import { collectionDelegations, globalManagementGrants, groupDelegations } from './staff-grants'
 import { activeAccount, activeSession, learningGrantRows } from './access-sql'
@@ -45,7 +45,7 @@ export class IdentityRepository {
   }
 
   async signIn(issuer: string, subject: string, email: string | null, sessionToken: string) {
-    const userId = crypto.randomUUID()
+    const userId = newId()
     const tokenDigest = await digest(sessionToken)
     const now = Date.now()
     const [, , , issued] = await this.db.batch([

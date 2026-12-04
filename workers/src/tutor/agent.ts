@@ -6,6 +6,7 @@ import {
 } from '@testready/shared'
 export type { TutorTextEvent }
 import { AiProviderError, providerStatus, replyImages, type HostedModel } from '../ai/model'
+import { latestRelease } from '../catalog/repository'
 import { findQuestions, type CatalogReference } from '../catalog/search'
 import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
@@ -105,7 +106,7 @@ export function tutorCatalog(c: RequestContext) {
           JOIN catalog_questions q ON q.release_id = json_extract(ref.value, '$.releaseId') AND q.id = json_extract(ref.value, '$.questionId')
           JOIN catalog_releases r ON r.id = q.release_id JOIN collections c ON c.id = r.collection_id
           WHERE c.archived_at IS NULL AND ${liveAccount('?1', learningAccess('ai.explain'), '?2')} AND ${collectionAccess('?1')}
-            AND r.version = (SELECT MAX(version) FROM catalog_releases WHERE slug = r.slug AND locale = r.locale)`)
+            AND ${latestRelease('r')}`)
           .bind(c.get('actor').id, await digest(getCookie(c, SESSION_COOKIE)!), JSON.stringify(wanted)).all<MatchRow>()
         for (const { releaseId, ...row } of results) {
           rows.set(referenceKey({ releaseId, questionId: row.id }), { ...row, options: JSON.parse(row.options) as string[] })

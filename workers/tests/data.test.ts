@@ -1,6 +1,7 @@
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { newId } from '@testready/shared'
 import app from '../src/app'
 import { passageFields, passageJoin, passageSearchJoin, personalPassageSearchJoin, publicationFrom } from '../src/catalog/materials'
 import { account, api, call, expectStatus, json, manage, sessionToken } from './helpers/api'
@@ -29,28 +30,28 @@ describe('account deletion', () => {
     const { staff, reader, peer, practice, lessonPath, spacePath, spaceId: topicId, curated } = fixture
     await grant(reader.id, 'practice.view', 'practice.submit', 'practice.explain', 'personal.use', 'personal.explain', 'search.view', 'search.explain')
 
-    const { path, attempt } = await startAttempt(reader.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path, attempt } = await startAttempt(reader.cookie, { slug: practice.resource, version: 1 })
     const questionId = attempt.currentQuestion.question.id
     await json(await command(reader.cookie, path, 0, { type: 'answer', questionId, option: 'A' }))
     await json(await explainPractice(reader.cookie, path, questionId))
     await askSearchTutor(reader.cookie)
 
-    const note = { id: crypto.randomUUID(), kind: 'note', x: 0, y: 0, width: 200, height: 120, text: 'Private note', color: 'amber' }
+    const note = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 120, text: 'Private note', color: 'amber' }
     await json(await call(`${lessonPath}/canvas`, { cookie: reader.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
     await json(await call(`${lessonPath}/canvas`, { cookie: peer.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
     await expectStatus(call(`${lessonPath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision: 0, completed: true } }), 204)
-    const guided = `${spacePath}/sessions/${crypto.randomUUID()}`
+    const guided = `${spacePath}/sessions/${newId()}`
     await json(await sendTurn(guided, reader.cookie, 'Summarise the method', { curatedSources: [curated] }))
 
-    const notebook = `${api}/learning/personal/spaces/${crypto.randomUUID()}`
-    const board = crypto.randomUUID()
-    const source = crypto.randomUUID()
+    const notebook = `${api}/learning/personal/spaces/${newId()}`
+    const board = newId()
+    const source = newId()
     const mine = (url: string, method?: string, body?: unknown) => call(url, { cookie: reader.cookie, method, body })
     await json(await mine(notebook, 'PUT', { title: 'Notebook' }))
     await json(await mine(`${notebook}/canvases/${board}`, 'PUT', { title: 'Board' }))
     await expectStatus(mine(`${notebook}/sources/${source}`, 'PUT', { title: 'Workbook', sections: [{ locator: 'Page 1', text: 'Notebookwinding text.' }] }), 204)
     await expectStatus(mine(`${notebook}/topics/${topicId}`, 'PUT'), 204)
-    const personal = `${notebook}/sessions/${crypto.randomUUID()}`
+    const personal = `${notebook}/sessions/${newId()}`
     scriptCanvasDrawing()
     await json(await sendTurn(personal, reader.cookie, 'Draw the winding', { items: [], session: { canvasId: board } }))
 
@@ -86,7 +87,7 @@ describe('account deletion', () => {
     expect((await manage(manager.cookie, `/accounts/${learner.id}`, 'DELETE')).status).toBe(403)
     expect(await json(await manage(staff.cookie, `/accounts/${staff.id}`, 'DELETE'), 409)).toEqual({ error: 'cannot_delete_account' })
     expect(await json(await manage(staff.cookie, `/accounts/${other.id}`, 'DELETE'), 409)).toEqual({ error: 'cannot_delete_account' })
-    expect(await json(await manage(staff.cookie, `/accounts/${crypto.randomUUID()}`, 'DELETE'), 404)).toEqual({ error: 'not_found' })
+    expect(await json(await manage(staff.cookie, `/accounts/${newId()}`, 'DELETE'), 404)).toEqual({ error: 'not_found' })
     await expectStatus(manage(staff.cookie, `/accounts/${manager.id}`, 'DELETE'), 204)
     expect(await account(manager.cookie)).toBeNull()
     expect(await count("SELECT COUNT(*) AS count FROM management_grants WHERE user_id = ?", manager.id)).toBe(0)
@@ -119,8 +120,8 @@ describe('scheduled cleanup', () => {
       env.DB.prepare(`INSERT INTO tutor_canvas_outputs (id, user_id, kind, canvas_id, expires_at, evidence, draft, note_items)
         VALUES ('unsaved', ?1, 'lesson', 'lesson', ?2, '[]', '{}', NULL), ('saved', ?1, 'lesson', 'lesson', ?2, '[]', '{}', '[]')`).bind(learner.id, now - hour),
     ])
-    const lesson = crypto.randomUUID()
-    const media = crypto.randomUUID()
+    const lesson = newId()
+    const media = newId()
     await env.DB.batch([
       env.DB.prepare("INSERT INTO collections (id, title, audience) VALUES ('media-collection', 'Media', 'signed_in')"),
       env.DB.prepare("INSERT INTO learning_spaces (id, collection_id, draft) VALUES ('media-space', 'media-collection', '{}')"),
@@ -128,7 +129,7 @@ describe('scheduled cleanup', () => {
         .bind(lesson, media),
     ])
     await env.LESSON_MEDIA.put(`${lesson}/${media}`, 'used recording')
-    await env.LESSON_MEDIA.put(`${lesson}/${crypto.randomUUID()}`, 'abandoned upload')
+    await env.LESSON_MEDIA.put(`${lesson}/${newId()}`, 'abandoned upload')
     await sql("CREATE TRIGGER keep_tutor_turns BEFORE DELETE ON tutor_turns BEGIN SELECT RAISE(ABORT, 'cleanup failure'); END")
     const failures = vi.spyOn(console, 'error').mockImplementation(() => {})
 

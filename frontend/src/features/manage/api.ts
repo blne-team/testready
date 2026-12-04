@@ -49,9 +49,9 @@ export function manager(signal: AbortSignal) {
     learningSpaceStatus: (id: string, revision: number, action: 'publish' | 'withdraw') =>
       request<void>(`/learning-spaces/${id}`, 'PATCH', { revision, action }),
     lesson: (id: string) => request<{ lesson: LessonDraft }>(`/lessons/${id}`),
-    lessonQuestions: (collectionId: string, { slug, locale, version }: CatalogVersion) =>
+    lessonQuestions: (collectionId: string, { slug, version }: CatalogVersion) =>
       request<{ questions: { id: string; stem: string }[] }>(
-        `/collections/${collectionId}/learning/questions?${new URLSearchParams({ slug, locale, version: String(version) })}`),
+        `/collections/${collectionId}/learning/questions?${new URLSearchParams({ slug, version: String(version) })}`),
     saveLesson: (lesson: LessonForm) => request<void>(`/lessons/${lesson.id}`, 'PUT', lesson),
     lessonStatus: (id: string, revision: number, action: 'publish' | 'withdraw') =>
       request<void>(`/lessons/${id}`, 'PATCH', { revision, action }),

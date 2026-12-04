@@ -1,9 +1,10 @@
 import { html } from 'hono/html'
-import { localeDirection } from '@testready/shared'
+import { localeDirection, type Locale } from '@testready/shared'
 
-export function studyPassagePage(source: { title: string; body: string; locator: string; edition?: string; sourceUrl?: string; locale?: string }) {
+/** A cited passage as a page. Site materials are in the content language `locale`; a learner's own sources have none. */
+export function studyPassagePage(source: { title: string; body: string; locator: string; edition?: string; sourceUrl?: string }, locale?: Locale) {
   return html`<!doctype html>
-<html lang="${source.locale ?? ''}" dir="${source.locale ? localeDirection(source.locale) : 'auto'}">
+<html lang="${locale ?? ''}" dir="${locale ? localeDirection(locale) : 'auto'}">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${source.title}</title>
 <style>

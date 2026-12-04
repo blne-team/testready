@@ -18,8 +18,9 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { siteSettingsApi } from './api'
 
 /**
- * The interface languages this site offers. Each language shows how much of the interface its bundle translates, so the
- * owner can decide whether to offer it; untranslated text appears in English, which is therefore always offered.
+ * The site's languages. Each interface language shows how much of the interface its bundle translates, so the owner can
+ * decide whether to offer it; untranslated text appears in English, which is therefore always offered. The content
+ * language is the one language the site's exams, lessons and materials are written in, whichever interface a visitor uses.
  */
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
@@ -28,6 +29,7 @@ const { busy, message, run } = useRequestTask(() => emit('denied'))
 const saved = ref<SiteLanguageSettings>()
 const enabled = ref<Locale[]>([])
 const defaultLocale = ref<Locale>(fallbackLocale)
+const contentLocale = ref<Locale>(fallbackLocale)
 
 const rows = supportedLocales.map(locale => {
   const { translated, total } = translationCoverage(locale.code)
@@ -35,13 +37,14 @@ const rows = supportedLocales.map(locale => {
 })
 const fallbackName = rows.find(row => row.code === fallbackLocale)!.nativeName
 const offered = computed(() => rows.filter(row => enabled.value.includes(row.code)))
-const changed = computed(() => !!saved.value && (saved.value.defaultLocale !== defaultLocale.value ||
+const changed = computed(() => !!saved.value && (saved.value.defaultLocale !== defaultLocale.value || saved.value.contentLocale !== contentLocale.value ||
   saved.value.enabled.length !== enabled.value.length || saved.value.enabled.some(code => !enabled.value.includes(code))))
 
 function apply(settings: SiteLanguageSettings) {
   saved.value = settings
   enabled.value = [...settings.enabled]
   defaultLocale.value = settings.defaultLocale
+  contentLocale.value = settings.contentLocale
 }
 
 function setOffered(code: Locale, offer: boolean) {
@@ -59,7 +62,7 @@ function save() {
   const current = saved.value
   if (!current || !changed.value) return
   return run(async signal => {
-    const settings = await siteSettingsApi(signal).saveLanguages({ enabled: enabled.value, defaultLocale: defaultLocale.value }, current.revision)
+    const settings = await siteSettingsApi(signal).saveLanguages({ enabled: enabled.value, defaultLocale: defaultLocale.value, contentLocale: contentLocale.value }, current.revision)
     if (signal.aborted) return
     apply(settings)
     i18n.applySiteLanguages(settings)
@@ -119,6 +122,19 @@ onMounted(load)
         </div>
         <FieldDescription :id="`${id}-default-hint`">{{ i18n.t('siteLanguagesDefaultHint') }}</FieldDescription>
       </Field>
+
+      <section class="space-y-3 border-t pt-6" :aria-labelledby="`${id}-content`">
+        <h2 :id="`${id}-content`" class="text-lg font-semibold">{{ i18n.t('siteContentLanguageTitle') }}</h2>
+        <Field>
+          <FieldLabel :for="`${id}-content-locale`">{{ i18n.t('siteContentLanguage') }}</FieldLabel>
+          <div class="sm:max-w-72">
+            <NativeSelect :id="`${id}-content-locale`" v-model="contentLocale" class="w-full" :disabled="busy" :aria-describedby="`${id}-content-hint`">
+              <option v-for="row in rows" :key="row.code" :value="row.code" :lang="row.code">{{ row.nativeName }}</option>
+            </NativeSelect>
+          </div>
+          <FieldDescription :id="`${id}-content-hint`">{{ i18n.t('siteContentLanguageHint') }}</FieldDescription>
+        </Field>
+      </section>
 
       <div class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="busy || !changed">{{ i18n.t('siteLanguagesSave') }}</Button>

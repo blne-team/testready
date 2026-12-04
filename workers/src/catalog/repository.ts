@@ -2,12 +2,12 @@ import type { CatalogSet } from '@testready/shared'
 import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 
-/** Whether the release `alias` is the newest version of its practice set in its locale. */
+/** Whether the release `alias` is the newest version of its practice set. */
 export const latestRelease = (alias: string) => `${alias}.version = (SELECT MAX(newest.version) FROM catalog_releases newest
-  WHERE newest.slug = ${alias}.slug AND newest.locale = ${alias}.locale)`
+  WHERE newest.slug = ${alias}.slug)`
 
 export const releaseColumns = `
-  r.slug, r.version, r.locale, r.title,
+  r.slug, r.version, r.title,
   (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id) AS questionCount
 `
 
@@ -22,7 +22,7 @@ export class CatalogRepository {
       WHERE c.archived_at IS NULL AND ${collectionAccess()}
         AND ${liveAccount('?', learningAccess('practice.read'))}
         AND ${latestRelease('r')}
-      ORDER BY c.title, r.title, r.locale
+      ORDER BY c.title, r.title, r.slug
     `).bind(userId, userId, await digest(sessionToken)).all<Omit<CatalogSet, 'requiresAiGrading'> & { requiresAiGrading: number }>()
     return results.map(set => ({ ...set, requiresAiGrading: set.requiresAiGrading === 1 }))
   }

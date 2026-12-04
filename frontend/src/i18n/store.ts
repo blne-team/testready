@@ -49,6 +49,10 @@ export const useI18nStore = defineStore('i18n', () => {
     return browserLocale(offered) ?? site.value.defaultLocale
   })
   const defaultLocale = computed(() => site.value.defaultLocale)
+  /** The language of exams, lessons and study materials: one per site, set on the Languages page. */
+  const contentLocale = computed(() => site.value.contentLocale)
+  /** `lang` and `dir` for an element that shows site content, so it reads correctly whatever the interface language. */
+  const content = computed(() => ({ lang: contentLocale.value, dir: localeDirection(contentLocale.value) }))
 
   watch(locale, (newLocale) => {
     document.documentElement.dir = localeDirection(newLocale)
@@ -64,7 +68,7 @@ export const useI18nStore = defineStore('i18n', () => {
     localStorage.setItem(LOCALE_KEY, newLocale)
   }
 
-  /** Applies the site's language setting; a saved choice that is no longer offered gives way to the site default. */
+  /** Applies the site's language setting; a saved interface choice that is no longer offered gives way to the site default. */
   function applySiteLanguages(languages: SiteLanguages) {
     site.value = languages
   }
@@ -76,5 +80,5 @@ export const useI18nStore = defineStore('i18n', () => {
     })
   }
 
-  return { locale, defaultLocale, availableLocales, setLocale, applySiteLanguages, t, supportedLocales }
+  return { locale, defaultLocale, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, supportedLocales }
 })

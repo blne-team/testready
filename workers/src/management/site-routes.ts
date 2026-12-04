@@ -5,7 +5,10 @@ import { integer, payload, type App } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 import { parseSiteLanguages, readSiteLanguages, updateSiteLanguages } from '../platform/site-languages'
 
-/** Site presentation settings: the interface languages offered to visitors. Owner-only; every visitor reads them in the session response. */
+/**
+ * Site language settings: the interface languages offered to visitors and the language of the site's content. Owner-only;
+ * every visitor reads them in the session response.
+ */
 export const siteRoutes = new Hono<App>()
 const route = hostedRoute(siteRoutes)
 

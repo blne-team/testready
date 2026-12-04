@@ -20,46 +20,45 @@ const tutorPayloadLimit = requestBodyLimit(requestBodyLimits.tools)
 const notFound = (c: RequestContext) => c.json({ error: 'attempt_not_found' }, 404)
 const practiceExplanationRequest = 'Explain my answer to this question.'
 
-async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuestionId: unknown, rawLocale: unknown) {
+async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuestionId: unknown) {
   const id = textField(rawId, uuid)
   const questionId = textField(rawQuestionId, identifier)
-  const language = findLocale(rawLocale)
-  if (!language) return badRequest()
 
   const attempts = new PracticeRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
   const reviewed = await attempts.reviewedQuestion(id, questionId)
   if (!reviewed) return null
-  const { bankSlug, bankLocale, bankVersion, collectionId, ...question } = reviewed
+  const { bankSlug, bankVersion, collectionId, ...question } = reviewed
   const learning = new LearningRepository(c)
-  const teaching = () => learning.practiceTeaching(collectionId, { slug: bankSlug, locale: bankLocale, version: bankVersion }, questionId)
+  const teaching = () => learning.practiceTeaching(collectionId, { slug: bankSlug, version: bankVersion }, questionId)
   const guide = await teaching()
   const scope = [id, questionId, String(guide.guideRevision), guide.id ?? '', String(guide.lessonRevision)]
   const source = { kind: 'practice' as const, attemptId: id, questionId, bankSlug, references: guide.references }
-  const locale = language.code
   const searchCatalog = hasPermission(c.get('actor'), 'search.view')
-  const history = new PracticeTutorHistory(c, id, questionId, locale, scope)
+  const history = new PracticeTutorHistory(c, id, questionId, scope)
   const stillAvailable = async () => JSON.stringify(reviewed) === JSON.stringify(await attempts.reviewedQuestion(id, questionId)) &&
     JSON.stringify(guide) === JSON.stringify(await teaching())
 
   async function accessible(context: TutorContext) {
     if (context.catalog.length > tutorLimits.contextCatalog || context.materials.length > tutorLimits.contextMaterials) return false
-    return await tutorMaterials(c, locale, source).stillAccessible(context.materials) &&
+    return await tutorMaterials(c, source).stillAccessible(context.materials) &&
       (!context.catalog.length || searchCatalog && await tutorCatalog(c).stillAccessible(context.catalog)) && await stillAvailable()
   }
 
-  return { history, accessible, input: {
+  /** The tutor run for a learner asking in `locale`, the interface language the reply is written in. */
+  const input = (locale: string) => ({
     source, teachingGuide: guide.instructions, locale, searchCatalog, stillAvailable,
     // The first explanation answers this request; follow-ups continue from it.
     opening: practiceExplanationRequest, topic: question.stem, context: question,
     trace: {
-      start: (capture: () => object) => history.start(() => ({ ...capture(), questionVersion: { bankSlug, bankLocale, bankVersion, questionId } })),
+      start: (capture: () => object) => history.start(locale, () => ({ ...capture(), questionVersion: { bankSlug, bankVersion, questionId } })),
       finish: (status: number) => history.finish(status),
     },
-  } }
+  })
+  return { history, accessible, input }
 }
 
 route('GET', path, operation, async c => {
-  const question = await practiceTutorQuestion(c, c.req.param('id'), c.req.query('questionId'), c.req.query('locale'))
+  const question = await practiceTutorQuestion(c, c.req.param('id'), c.req.query('questionId'))
   if (!question) return notFound(c)
   const conversation = await question.history.read(question.accessible)
   const auth = await reauthorize(c, operation)
@@ -68,11 +67,13 @@ route('GET', path, operation, async c => {
 
 route('POST', path, operation, tutorRequestLimit, async c => {
   const body = await payload(c)
-  const question = await practiceTutorQuestion(c, c.req.param('id'), body.questionId, body.locale)
+  const language = findLocale(body.locale)
+  if (!language) return badRequest()
+  const question = await practiceTutorQuestion(c, c.req.param('id'), body.questionId)
   if (!question) return notFound(c)
   const followUp = readTutorFollowUp(body.followUp)
   return hostedTutor(c, {
-    ...question.input, image: body.image,
+    ...question.input(language.code), image: body.image,
     async conversation() {
       const history = await question.history.history(followUp)
       if (!history) return null
@@ -92,7 +93,7 @@ route('POST', `${path}/report`, operation, tutorPayloadLimit, async c => {
   const body = await payload(c)
   if (body.share !== true) return badRequest()
   const turnId = textField(body.turnId, uuid)
-  const question = await practiceTutorQuestion(c, c.req.param('id'), body.questionId, body.locale)
+  const question = await practiceTutorQuestion(c, c.req.param('id'), body.questionId)
   if (!question) return notFound(c)
   if (await question.history.report(turnId, question.accessible)) return c.body(null, 204)
   return (await reauthorize(c, operation)).response ?? c.json({ error: 'not_found' }, 404)

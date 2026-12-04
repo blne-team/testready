@@ -2,12 +2,11 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, BookOpen, MessagesSquare, NotebookPen, Plus } from '@lucide/vue'
-import { findLocale, personalLearningLimits, type LearningHome } from '@testready/shared'
+import { newId, personalLearningLimits, type LearningHome } from '@testready/shared'
 import type { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
@@ -17,13 +16,13 @@ import { Input } from '@/ui/components/input'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { Progress } from '@/ui/components/progress'
 import { personalLearning } from './api'
-import { buildOutline, nextIncomplete, offersLocale, outlineLocale, spacePath, type OutlineTopic } from './outline'
+import { buildOutline, nextIncomplete, spacePath, type OutlineTopic } from './outline'
 import { chatRoute, lessonRoute, notebookRoute, spaceRoute } from './routes'
 import { relativeTime } from './time'
 
 /**
  * Learning's start page: where to pick up (the next lesson and the latest chats), the courses of each exam with the
- * learner's progress, in the reader's language when there are courses in it, and the learner's own notebooks.
+ * learner's progress, and the learner's own notebooks.
  */
 const props = defineProps<{ home: LearningHome; canReadGuided: boolean; canUsePersonal: boolean }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
@@ -35,18 +34,13 @@ const notebookName = ref('')
 let pendingNotebook: string | undefined
 
 type Course = { outline: OutlineTopic; collectionId: string; collectionTitle: string }
-const allCourses = computed(() => props.home.collections.map(collection => ({
+const exams = computed(() => props.home.collections.map(collection => ({
   id: collection.id, title: collection.title,
   courses: collection.spaces.filter(space => space.parentId === null).flatMap(space => {
-    const outline = buildOutline(collection, space.id, outlineLocale(collection, space.id, i18n.locale))
-    return outline ? [{ outline, collectionId: collection.id, collectionTitle: collection.title, local: offersLocale(collection, space.id, i18n.locale) }] : []
+    const outline = buildOutline(collection, space.id)
+    return outline ? [{ outline, collectionId: collection.id, collectionTitle: collection.title }] : []
   }),
-})))
-// Courses in the reader's language; when none are, every course with its language badge.
-const anyLocal = computed(() => allCourses.value.some(exam => exam.courses.some(course => course.local)))
-const exams = computed(() => allCourses.value
-  .map(exam => ({ ...exam, courses: exam.courses.filter(course => !anyLocal.value || course.local) }))
-  .filter(exam => exam.courses.length))
+})).filter(exam => exam.courses.length))
 const courses = computed<Course[]>(() => exams.value.flatMap(exam => exam.courses))
 
 /** The course of the latest guided chat, then a course in progress, then the first with lessons left. */
@@ -62,13 +56,12 @@ const resume = computed(() => {
   return course && { course, lesson: nextIncomplete(course.outline)! }
 })
 
-const language = (locale: string) => locale !== i18n.locale ? findLocale(locale)?.nativeName : undefined
 const percent = (outline: OutlineTopic) => outline.total ? outline.completed / outline.total * 100 : 0
 
 function createNotebook() {
   const name = notebookName.value.trim()
   if (!name) return
-  pendingNotebook ??= crypto.randomUUID()
+  pendingNotebook ??= newId()
   const id = pendingNotebook
   void run(async signal => {
     const { space } = await personalLearning.createSpace(id, name, signal)
@@ -86,8 +79,8 @@ function createNotebook() {
       <h2 id="learning-continue" class="sr-only">{{ i18n.t('learningContinue') }}</h2>
       <Card v-if="resume" class="gap-4">
         <CardHeader>
-          <CardDescription>{{ i18n.t('learningContinue') }} · {{ resume.course.outline.space.title }}</CardDescription>
-          <CardTitle class="text-xl wrap-anywhere" :lang="resume.lesson.locale" dir="auto">{{ resume.lesson.title }}</CardTitle>
+          <CardDescription>{{ i18n.t('learningContinue') }} · <span v-bind="i18n.content">{{ resume.course.outline.space.title }}</span></CardDescription>
+          <CardTitle class="text-xl wrap-anywhere" v-bind="i18n.content">{{ resume.lesson.title }}</CardTitle>
         </CardHeader>
         <CardContent class="grid gap-1.5">
           <Progress :model-value="percent(resume.course.outline)" :aria-label="i18n.t('learningProgress')" />
@@ -127,16 +120,13 @@ function createNotebook() {
         </EmptyHeader>
       </Empty>
       <section v-for="exam in exams" :key="exam.id" class="grid gap-3" :aria-labelledby="`exam-${exam.id}`">
-        <h3 :id="`exam-${exam.id}`" class="text-sm font-medium text-muted-foreground">{{ exam.title }}</h3>
+        <h3 :id="`exam-${exam.id}`" class="text-sm font-medium text-muted-foreground" v-bind="i18n.content">{{ exam.title }}</h3>
         <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <RouterLink v-for="course in exam.courses" :key="course.outline.space.id" :to="spaceRoute(course.outline.space.id)"
             class="rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
             <Card class="h-full gap-3 py-4 transition-colors hover:bg-accent">
               <CardHeader class="px-4">
-                <CardTitle class="flex items-start gap-2 text-base">
-                  <span class="min-w-0 flex-1 wrap-anywhere" :lang="course.outline.space.locale" dir="auto">{{ course.outline.space.title }}</span>
-                  <Badge v-if="language(course.outline.space.locale)" variant="outline">{{ language(course.outline.space.locale) }}</Badge>
-                </CardTitle>
+                <CardTitle class="text-base wrap-anywhere" v-bind="i18n.content">{{ course.outline.space.title }}</CardTitle>
               </CardHeader>
               <CardContent class="grid gap-1.5 px-4">
                 <Progress :model-value="percent(course.outline)" :aria-label="i18n.t('learningProgress')" />

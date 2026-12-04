@@ -3,10 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import type { ComponentPublicInstance } from 'vue'
 import { ArrowLeft } from '@lucide/vue'
-import {
-  aiProviderForEndpoint, allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, type HostedAccount,
-  type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings,
-} from '@testready/shared'
+import { aiProviderForEndpoint, allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, newId, type HostedAccount, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings } from '@testready/shared'
 import { aiApi } from './api'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useAiSettings } from './useAiSettings'
@@ -108,7 +105,7 @@ function resetForm() {
     const endpoint = settings.workersAiAvailable ? null : preferredEndpoint()
     draft = {
       ...connectionDefaults(endpoint ? aiProviderForEndpoint(endpoint) : 'workers-ai', endpoint),
-      name: '', profileId: crypto.randomUUID(), revision: settings.revision,
+      name: '', profileId: newId(), revision: settings.revision,
       makeDefault: !settings.available && !settings.profiles.length,
     }
   }

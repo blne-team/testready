@@ -2,10 +2,10 @@
 import { computed, onMounted, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { Sparkles } from '@lucide/vue'
-import { canManageContent, Difficulty, hasPermission, learningToolLimits, QuestionType, type DraftGenerationInput, type HostedAccount, type Locale, type ManagedCollection, type Question } from '@testready/shared'
+import { canManageContent, Difficulty, hasPermission, learningToolLimits, newId, QuestionType, type DraftGenerationInput, type HostedAccount, type ManagedCollection, type Question } from '@testready/shared'
 import { generateApi } from './api'
 import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
-import GenerationSelectors from './GenerationSelectors.vue'
+import GenerationDifficulty from './GenerationDifficulty.vue'
 import GenerationSource from './GenerationSource.vue'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -36,8 +36,7 @@ const editingSource = ref(false)
 const typeCounts = ref<DraftGenerationInput['typeCounts']>({ [QuestionType.SingleChoice]: 4 })
 const totalQuestions = computed(() => Object.values(typeCounts.value).reduce((total, count) => total + count, 0))
 const difficulty = ref(Difficulty.Medium)
-const language = ref<Locale>(i18n.locale)
-const generation = ref<{ locale: Locale; requested: number; questions: Question[] } | null>(null)
+const generation = ref<{ requested: number; questions: Question[] } | null>(null)
 const collections = ref<ManagedCollection[]>([])
 const collectionId = ref('')
 const draftTitle = ref('')
@@ -79,12 +78,12 @@ function importFile(file: File) {
 function generate() {
   if (busy.value || !validInput.value || !canGenerate.value) return
   const requested = totalQuestions.value
-  const request = { source: source.value.trim(), sourceName: sourceName.value, typeCounts: { ...typeCounts.value }, locale: language.value, difficulty: difficulty.value }
+  const request = { source: source.value.trim(), sourceName: sourceName.value, typeCounts: { ...typeCounts.value }, difficulty: difficulty.value }
   phase.value = 'generating'
   void run(async signal => {
     const result = await generateApi.generate(request, signal)
     if (signal.aborted) return
-    generation.value = { locale: request.locale, requested, questions: result.questions }
+    generation.value = { requested, questions: result.questions }
     draftTitle.value = request.sourceName.replace(/\.[^.]+$/, '')
   }).finally(() => { phase.value = null })
 }
@@ -92,8 +91,8 @@ function generate() {
 function saveDraft() {
   const output = generation.value
   if (busy.value || !output || !canSave.value || !collectionId.value || !draftTitle.value.trim()) return
-  const draft = { id: crypto.randomUUID(), collectionId: collectionId.value, title: draftTitle.value.trim(),
-    locale: output.locale, questions: output.questions, revision: null, publishedRevision: null }
+  const draft = { id: newId(), collectionId: collectionId.value, title: draftTitle.value.trim(),
+    questions: output.questions, revision: null, publishedRevision: null }
   phase.value = 'saving'
   void run(async signal => {
     await generateApi.saveDraft(draft, signal)
@@ -119,7 +118,7 @@ function saveDraft() {
           <CardContent class="space-y-5">
             <GenerationQuestionTypes v-model="typeCounts" :max="learningToolLimits.questions" :disabled="busy" />
             <Separator />
-            <GenerationSelectors v-model:difficulty="difficulty" v-model:language="language" :disabled="busy" />
+            <GenerationDifficulty v-model="difficulty" :disabled="busy" />
           </CardContent>
         </Card>
       </div>
@@ -145,7 +144,7 @@ function saveDraft() {
         :text="i18n.t('workspaceGenerationShort', { actual: generation.questions.length, expected: generation.requested })" />
       <ol class="space-y-4">
         <li v-for="(question, index) in generation.questions" :key="question.id || index">
-          <QuestionCard :question="question" :question-number="index + 1" :user-answer="null" :is-correct="null" submitted :locale="generation.locale" />
+          <QuestionCard :question="question" :question-number="index + 1" :user-answer="null" :is-correct="null" submitted />
         </li>
       </ol>
 

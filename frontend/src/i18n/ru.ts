@@ -40,7 +40,6 @@ export const ru: Partial<Messages> = {
   genQuestionTypes: 'Типы Вопросов',
   genQuestions: 'Вопросов',
   genDifficulty: 'Сложность',
-  genLanguage: 'Язык вопросов',
   configMaxTokens: 'Max Tokens ответа',
   genGenerateBtn: 'Сгенерировать Тест',
   genGenerating: 'Генерация...',

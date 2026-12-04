@@ -1,4 +1,4 @@
-import { pageLimits, type AttemptPage, type AttemptSummary, type CatalogVersion, type PracticeExportPage, type QuestionType, type SavedAttempt, type SavedQuestion } from '@testready/shared'
+import { newId, pageLimits, type AttemptPage, type AttemptSummary, type CatalogVersion, type PracticeExportPage, type QuestionType, type SavedAttempt, type SavedQuestion } from '@testready/shared'
 import { latestRelease, releaseColumns } from '../catalog/repository'
 import { digest } from '../platform/digest'
 import { pageOf } from '../platform/http'
@@ -37,9 +37,9 @@ function paged<T extends { id: string; updatedAt: number }>(rows: T[]) {
 }
 
 function summary(row: SummaryRow): AttemptSummary {
-  const { id, status, position, answered, correct, updatedAt, slug, version, locale, title, questionCount } = row
+  const { id, status, position, answered, correct, updatedAt, slug, version, title, questionCount } = row
   return { id, status, position, answered, correct, updatedAt, canOpen: row.canOpen === 1,
-    set: { slug, version, locale, title, questionCount } }
+    set: { slug, version, title, questionCount } }
 }
 
 function savedQuestion(row: QuestionRow): SavedQuestion {
@@ -126,7 +126,7 @@ export class PracticeRepository {
 
   async reviewedQuestion(id: string, questionId: string) {
     const row = await this.db.prepare(`
-      SELECT q.stem, q.options, k.answer, k.analysis, p.selected, p.correct, r.slug AS bankSlug, r.locale AS bankLocale, r.version AS bankVersion, r.collection_id AS collectionId
+      SELECT q.stem, q.options, k.answer, k.analysis, p.selected, p.correct, r.slug AS bankSlug, r.version AS bankVersion, r.collection_id AS collectionId
       FROM practice_attempts a
       JOIN catalog_releases r ON r.id = a.release_id JOIN collections c ON c.id = r.collection_id
       JOIN practice_answers p ON (p.user_id, p.attempt_id, p.release_id) = (a.user_id, a.id, a.release_id)
@@ -135,7 +135,7 @@ export class PracticeRepository {
       WHERE a.user_id = ? AND a.id = ? AND p.question_id = ? AND ${collectionAccess('a.user_id')}
         AND ${liveAccount('a.user_id', learningAccess('ai.practice_explain'))}
     `).bind(this.userId, id, questionId, await this.sessionDigest)
-      .first<Pick<QuestionRow, 'stem' | 'options' | 'answer' | 'analysis' | 'selected' | 'correct'> & { bankSlug: string; bankLocale: string; bankVersion: number; collectionId: string }>()
+      .first<Pick<QuestionRow, 'stem' | 'options' | 'answer' | 'analysis' | 'selected' | 'correct'> & { bankSlug: string; bankVersion: number; collectionId: string }>()
     return row && { ...row, options: JSON.parse(row.options) as string[] }
   }
 
@@ -144,11 +144,11 @@ export class PracticeRepository {
       INSERT INTO practice_attempts (user_id, id, release_id, status, position, revision, updated_at)
       SELECT ?, ?, r.id, 'in_progress', 0, 0, ?
       FROM catalog_releases r JOIN collections c ON c.id = r.collection_id
-      WHERE (r.slug, r.version, r.locale) = (?, ?, ?) AND c.archived_at IS NULL AND ${collectionAccess()}
+      WHERE (r.slug, r.version) = (?, ?) AND c.archived_at IS NULL AND ${collectionAccess()}
         AND ${liveAccount('?', learningAccess('practice.write'))}
         AND ${latestRelease('r')}
       ON CONFLICT(user_id, id) DO NOTHING
-    `).bind(this.userId, id, Date.now(), version.slug, version.version, version.locale, this.userId, this.userId, await this.sessionDigest).run()
+    `).bind(this.userId, id, Date.now(), version.slug, version.version, this.userId, this.userId, await this.sessionDigest).run()
   }
 
   async answerKey(id: string, questionId: string) {
@@ -169,7 +169,7 @@ export class PracticeRepository {
   async commit(id: string, expectedRevision: number, mutationId: string, actionDigest: string, change: AttemptChange) {
     const now = Date.now()
     // A new token for each execution gates all dependent statements on this batch's update.
-    const writeToken = crypto.randomUUID()
+    const writeToken = newId()
     const written = 'FROM practice_attempts WHERE user_id = ? AND id = ? AND revision = ? AND write_token = ?'
     const writtenArgs = [this.userId, id, expectedRevision + 1, writeToken]
     const statements = [this.db.prepare(`

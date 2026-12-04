@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import { personalLearningLimits, type CanvasItem, type LearningCanvas, type LessonReference, type PersonalCanvasSummary, type PersonalSource, type PersonalSpace, type PersonalSpaceSummary, type StudyMaterialInput } from '@testready/shared'
+import { newId, personalLearningLimits, type CanvasItem, type LearningCanvas, type LessonReference, type PersonalCanvasSummary, type PersonalSource, type PersonalSpace, type PersonalSpaceSummary, type StudyMaterialInput } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
@@ -29,15 +29,15 @@ export class PersonalLearningRepository {
 
   async list() {
     const { results } = await this.db.prepare(`SELECT p.id, p.title FROM personal_learning_spaces p
-      WHERE ${ownedLearningSpace()} ORDER BY p.created_at DESC, p.id`).bind(...await this.args()).all<PersonalSpaceSummary>()
+      WHERE ${ownedLearningSpace()} ORDER BY p.id DESC`).bind(...await this.args()).all<PersonalSpaceSummary>()
     return results
   }
 
   async createSpace(id: string, title: string) {
-    return this.db.prepare(`INSERT INTO personal_learning_spaces (id, user_id, title, created_at)
-      SELECT ?3, ?1, ?4, ?5 WHERE ${liveAccount('?1', learningAccess('personal.use'), '?2')}
-        AND (SELECT COUNT(*) FROM personal_learning_spaces WHERE user_id = ?1) < ?6
-      ON CONFLICT DO NOTHING RETURNING id, title`).bind(...await this.args(), id, title, Date.now(), personalLearningLimits.spaces)
+    return this.db.prepare(`INSERT INTO personal_learning_spaces (id, user_id, title)
+      SELECT ?3, ?1, ?4 WHERE ${liveAccount('?1', learningAccess('personal.use'), '?2')}
+        AND (SELECT COUNT(*) FROM personal_learning_spaces WHERE user_id = ?1) < ?5
+      ON CONFLICT DO NOTHING RETURNING id, title`).bind(...await this.args(), id, title, personalLearningLimits.spaces)
       .first<PersonalSpaceSummary>()
   }
 
@@ -69,18 +69,18 @@ export class PersonalLearningRepository {
     const access = `p.id = ?3 AND ${ownedLearningSpace()}`
     const [space, canvases, sources, topics, practice] = await this.db.batch([
       this.db.prepare(`SELECT p.id, p.title FROM personal_learning_spaces p WHERE ${access}`).bind(...args),
-      this.db.prepare(`SELECT ${canvasFields} ${fromCanvas} WHERE ${access} ORDER BY b.created_at DESC, b.id`).bind(...args),
+      this.db.prepare(`SELECT ${canvasFields} ${fromCanvas} WHERE ${access} ORDER BY b.id DESC`).bind(...args),
       this.db.prepare(`SELECT s.id, s.title, (SELECT json_group_array(json_extract(section.value, '$.locator') ORDER BY section.key)
         FROM json_each(s.sections) section) AS locators FROM personal_learning_sources s
         JOIN personal_learning_spaces p ON s.space_id = p.id WHERE ${access} ORDER BY s.title COLLATE NOCASE, s.id`).bind(...args),
       this.db.prepare(`SELECT t.topic_id AS id FROM personal_learning_topics t JOIN personal_learning_spaces p ON t.space_id = p.id
         WHERE ${access} ORDER BY t.topic_id`).bind(...args),
-      this.db.prepare(`${visibleLearningSpaces} SELECT DISTINCT r.slug, r.version, r.locale, r.title FROM personal_learning_topics t
+      this.db.prepare(`${visibleLearningSpaces} SELECT DISTINCT r.slug, r.version, r.title FROM personal_learning_topics t
         JOIN personal_learning_spaces p ON p.id = t.space_id ${topicJoin}
         JOIN learning_lessons l ON l.space_id = v.id AND l.collection_id = v.collection_id AND l.published_revision IS NOT NULL
         JOIN catalog_releases r ON ${lessonPracticeRelease}
         WHERE ${access} AND ${visibleTopic} AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}
-        ORDER BY r.title COLLATE NOCASE, r.slug, r.locale`).bind(...args),
+        ORDER BY r.title COLLATE NOCASE, r.slug`).bind(...args),
     ])
     const row = space.results[0] as PersonalSpaceSummary | undefined
     return row ? { ...row, canvases: canvases.results as PersonalCanvasSummary[],
@@ -123,7 +123,7 @@ export class PersonalLearningRepository {
       this.db.prepare(`INSERT INTO personal_learning_sources (id, version, space_id, title, sections)
         SELECT ?4, ?8, p.id, ?5, ?6 FROM personal_learning_spaces p WHERE p.id = ?3 AND ${ownedLearningSpace()}
           AND (SELECT COUNT(*) FROM personal_learning_sources s WHERE s.space_id = p.id) < ?7
-        ON CONFLICT DO NOTHING`).bind(...args, source.title, JSON.stringify(source.sections), personalLearningLimits.materials, crypto.randomUUID()),
+        ON CONFLICT DO NOTHING`).bind(...args, source.title, JSON.stringify(source.sections), personalLearningLimits.materials, newId()),
       this.db.prepare(`INSERT INTO personal_learning_passages (source_id, position, section_id, locator, body, terms)
         SELECT s.id, passage.key, json_extract(passage.value, '$.sectionId'), json_extract(passage.value, '$.locator'),
           json_extract(passage.value, '$.body'), json_extract(passage.value, '$.terms')
@@ -160,11 +160,11 @@ export class PersonalLearningRepository {
   }
 
   async createCanvas(spaceId: string, id: string, title: string) {
-    return this.db.prepare(`INSERT INTO personal_learning_canvases (id, space_id, title, created_at)
-      SELECT ?4, p.id, ?5, ?6 FROM personal_learning_spaces p WHERE p.id = ?3 AND ${ownedLearningSpace()}
-        AND (SELECT COUNT(*) FROM personal_learning_canvases b WHERE b.space_id = p.id) < ?7
+    return this.db.prepare(`INSERT INTO personal_learning_canvases (id, space_id, title)
+      SELECT ?4, p.id, ?5 FROM personal_learning_spaces p WHERE p.id = ?3 AND ${ownedLearningSpace()}
+        AND (SELECT COUNT(*) FROM personal_learning_canvases b WHERE b.space_id = p.id) < ?6
       ON CONFLICT DO NOTHING RETURNING id, title, goal, details_revision AS detailsRevision`)
-      .bind(...await this.args(), spaceId, id, title, Date.now(), personalLearningLimits.canvases).first<PersonalCanvasSummary>()
+      .bind(...await this.args(), spaceId, id, title, personalLearningLimits.canvases).first<PersonalCanvasSummary>()
   }
 
   async canvas(id: string) {

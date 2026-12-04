@@ -22,20 +22,20 @@ defineExpose({ seek: (timeMs: number) => player.value?.seek(timeMs), pause: () =
 <template>
   <article class="flex max-h-(--board-card-height) w-(--board-card-width) flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm">
     <div class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 py-5 select-text sm:px-8 sm:py-7" data-board-scroll>
-      <header :lang="lesson.locale" dir="auto">
+      <header v-bind="i18n.content">
         <p class="text-sm text-muted-foreground">{{ lesson.collectionTitle }}</p>
         <h1 class="mt-1 text-2xl font-bold tracking-tight wrap-anywhere sm:text-3xl">{{ lesson.title }}</h1>
       </header>
-      <LessonMediaPlayer v-if="lesson.media" ref="player" :media="lesson.media" :title="lesson.title" :locale="lesson.locale"
+      <LessonMediaPlayer v-if="lesson.media" ref="player" :media="lesson.media" :title="lesson.title"
         :can-ask="canAsk && !asking" :can-practise="!!lesson.practice" :practising="practising"
         :src="learning.media(lesson.id, lesson.media.id, lesson.revision)"
         @ask="emit('ask', $event)" @play="emit('play')" @practise="emit('practise')" />
-      <div :lang="lesson.locale" dir="auto"><LessonText :objectives="lesson.objectives" :body="lesson.body" /></div>
+      <div v-bind="i18n.content"><LessonText :objectives="lesson.objectives" :body="lesson.body" /></div>
       <section v-if="lesson.links.length" class="mt-6">
         <h2 class="mb-2 font-semibold">{{ i18n.t('lessonLinks') }}</h2>
         <ul class="grid gap-1.5">
           <li v-for="link in lesson.links" :key="link.url + link.title">
-            <a :href="link.url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-primary underline underline-offset-2">
+            <a :href="link.url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-primary underline underline-offset-2" v-bind="i18n.content">
               {{ link.title }}<ExternalLink class="size-3.5" aria-hidden="true" />
             </a>
           </li>

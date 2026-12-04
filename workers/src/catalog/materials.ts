@@ -26,7 +26,6 @@ export interface CitedPassage {
   locator: string
   body: string
   sourceUrl: string
-  locale: string
 }
 
 export interface CitationScope {
@@ -41,8 +40,7 @@ export interface CitationScope {
 /** One passage of a published material revision, when the learner can still read it within the citing scope. */
 export function citedPassage(db: D1Database, actor: string, sessionDigest: string, scope: CitationScope,
   passage: Pick<CitedPassage, 'id' | 'revision' | 'position'>) {
-  return db.prepare(`SELECT ${passageFields}, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
-    json_extract(m.publication, '$.locale') AS locale ${publicationFrom} ${passageJoin}
+  return db.prepare(`SELECT ${passageFields}, json_extract(m.publication, '$.sourceUrl') AS sourceUrl ${publicationFrom} ${passageJoin}
     WHERE ${published} AND ${collectionAccess('?1')} AND ${liveAccount('?1', learningAccess(scope.operation), '?2')}
       AND m.id = ?3 AND m.published_revision = ?4 AND s.position = ?5
       AND (?6 IS NULL OR EXISTS (SELECT 1 FROM json_each(?6) ref WHERE ${referenceMatch('ref')} AND ${sectionMatch('ref')}))

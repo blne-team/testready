@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { Link2, X } from '@lucide/vue'
-import { findLocale, lessonLimits, type LessonReference, type LessonWorkspace } from '@testready/shared'
+import { lessonLimits, type LessonReference, type LessonWorkspace } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
@@ -61,7 +61,7 @@ function addReference() {
         <NativeSelect :id="id + '-material'" v-model="materialId" @change="sectionId = ''">
           <NativeSelectOption value="">{{ i18n.t('lessonChooseMaterial') }}</NativeSelectOption>
           <NativeSelectOption v-for="item in materials" :key="item.id" :value="item.id">
-            {{ [item.title, item.edition, findLocale(item.locale)?.nativeName].filter(Boolean).join(' · ') }}
+            {{ [item.title, item.edition].filter(Boolean).join(' · ') }}
           </NativeSelectOption>
         </NativeSelect>
       </Field>

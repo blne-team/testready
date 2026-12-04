@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Plus } from '@lucide/vue'
-import { hasPermission, type HostedAccount, type LearnerGroup } from '@testready/shared'
+import { hasPermission, newId, type HostedAccount, type LearnerGroup } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -23,7 +23,7 @@ const canEditAudience = computed(() => hasPermission(props.actor, 'content.audie
 const form = ref<CollectionForm>(blank())
 
 function blank(): CollectionForm {
-  return { id: crypto.randomUUID(), title: '', audience: canEditAudience.value ? 'groups' : 'signed_in', groupIds: [], revision: null }
+  return { id: newId(), title: '', audience: canEditAudience.value ? 'groups' : 'signed_in', groupIds: [], revision: null }
 }
 
 function reset(value: boolean) {

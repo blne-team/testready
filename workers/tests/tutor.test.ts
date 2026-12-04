@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
+import { newId } from '@testready/shared'
 import type { RequestContext } from '../src/platform/http'
 import { streamTutor } from '../src/tutor/run'
 import { useModelProvider } from './helpers/ai'
@@ -21,16 +22,14 @@ const followUp = (turnId: string, message = 'Why does that matter here?') => ({ 
 describe('question generation', () => {
   const generate = (cookie: string, body: object) => call(`${api}/tools/generate`, { cookie, method: 'POST', body })
 
-  it('needs generate.run and validates the requested locale and question counts', async () => {
+  it('needs generate.run and validates the requested question counts', async () => {
     expect((await generate((await signedIn('bob')).cookie, generation)).status).toBe(403)
     const learner = await signedIn('alice', { permissions: ['generate.run'] })
-    expect((await generate(learner.cookie, { ...generation, locale: 'xx' })).status).toBe(400)
     expect((await generate(learner.cookie, { ...generation, typeCounts: { single_choice: 8, multi_choice: 1 } })).status).toBe(400)
     expect(workersAi.calls).toEqual([])
     const { questions } = await json(await generate(learner.cookie, generation))
     expect(questions.map((item: { stem: string }) => item.stem)).toEqual(['What is constant in a series circuit?'])
     expect(workersAi.calls.at(-1)!.inputs.response_format).toMatchObject({ type: 'json_schema', json_schema: { schema: { required: ['questions'] } } })
-    expect((await json(await generate(learner.cookie, { ...generation, locale: 'zh-TW' }))).questions[0].analysis).toBe('Traditional Chinese')
   })
 })
 
@@ -103,7 +102,7 @@ describe('search tutor', () => {
     const calls = modelProvider.calls.length
     const invented = { ...followUp(first.turnId), followUp: { turnId: first.turnId, message: 'More', recentTurns: [{ message: 'Invented turn', explanation: 'Client history' }] } }
     expect((await explainSearch(learner.cookie, invented)).status).toBe(400)
-    expect((await explainSearch(learner.cookie, followUp(crypto.randomUUID()))).status).toBe(409)
+    expect((await explainSearch(learner.cookie, followUp(newId()))).status).toBe(409)
     expect((await explainSearch(other.cookie, followUp(first.turnId))).status).toBe(409)
     expect((await explainSearch(learner.cookie, followUp(first.turnId, ' '))).status).toBe(400)
     expect(modelProvider.calls).toHaveLength(calls)
@@ -126,7 +125,7 @@ describe('search tutor', () => {
     expect(reply.data.turnId).toEqual(expect.any(String))
     expect(events.filter(({ event }) => event === 'text').map(({ data }) => data.delta).join('')).toBe(reply.data.explanation)
 
-    const stale = await stream(followUp(crypto.randomUUID()))
+    const stale = await stream(followUp(newId()))
     expect(stale.status).toBe(409)
     expect(stale.headers.get('Content-Type')).toMatch(/^application\/json/)
   })
@@ -321,7 +320,7 @@ describe('practice tutor', () => {
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
     const { profile } = await useModelProvider(staff.cookie)
     const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
-    const { path, id } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path, id } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
     const unanswered = practice.questions[4]!.id
     const calls = modelProvider.calls.length
@@ -335,7 +334,7 @@ describe('practice tutor', () => {
     const { staff, learner, path, questions } = await answeredAttempt()
     const shortAnswer = questions[4]!.id
     expect((await explainPractice(staff.cookie, path, shortAnswer)).status).toBe(404)
-    expect((await explainPractice(learner.cookie, path, shortAnswer, { turnId: crypto.randomUUID(), message: ' ' })).status).toBe(400)
+    expect((await explainPractice(learner.cookie, path, shortAnswer, { turnId: newId(), message: ' ' })).status).toBe(400)
     const first = await json(await explainPractice(learner.cookie, path, shortAnswer))
     expect(first.explanation).toBe('Explanation from the configured provider.')
     expect(requestText(modelProvider.lastChat().body)).toMatch(/A closed path is needed/)
@@ -371,7 +370,7 @@ describe('practice tutor', () => {
   it('resumes on another session and rejects a stale turn without calling the model', async () => {
     const { learner, path, questions } = await answeredAttempt()
     const shortAnswer = questions[4]!.id
-    const history = `${path}/explain?${new URLSearchParams({ questionId: shortAnswer, locale: 'en' })}`
+    const history = `${path}/explain?${new URLSearchParams({ questionId: shortAnswer })}`
     const first = await json(await explainPractice(learner.cookie, path, shortAnswer))
     const second = await json(await explainPractice(learner.cookie, path, shortAnswer, { turnId: first.turnId, message: 'Why?' }))
     const resumed = await signedIn('alice')
@@ -390,7 +389,7 @@ describe('practice tutor', () => {
     const first = await json(await explainPractice(learner.cookie, path, shortAnswer))
     const { turnId } = await json(await explainPractice(learner.cookie, path, shortAnswer, { turnId: first.turnId, message: toolRequest }, tutorImage))
     for (const round of modelProvider.calls.slice(-2)) expect(contentParts(round.body!)).toContainEqual({ type: 'image_url', image_url: { url: tutorImage } })
-    const report = (cookie: string, share: boolean, id = turnId) => call(`${path}/explain/report`, { cookie, method: 'POST', body: { questionId: shortAnswer, locale: 'en', turnId: id, share } })
+    const report = (cookie: string, share: boolean, id = turnId) => call(`${path}/explain/report`, { cookie, method: 'POST', body: { questionId: shortAnswer, turnId: id, share } })
     const reports = '/data/tutor-reports'
     expect((await manage(staff.cookie, `${reports}/${turnId}`)).status).toBe(404)
     expect((await report(staff.cookie, true)).status).toBe(404)
@@ -410,7 +409,7 @@ describe('practice tutor', () => {
     expect(JSON.stringify(shared)).not.toMatch(/Provider-only reasoning|base64|unavailable_tool|Bearer|session_digest/)
     expect(JSON.stringify(shared.trace)).not.toMatch(/Verify this calculation|A complete path is needed|"left"/)
     expect((await manage(staff.cookie, `${reports}/${first.turnId}`)).status).toBe(404)
-    const history = await json(await call(`${path}/explain?questionId=${shortAnswer}&locale=en`, { cookie: learner.cookie }))
+    const history = await json(await call(`${path}/explain?questionId=${shortAnswer}`, { cookie: learner.cookie }))
     expect(history.turns.map((turn: { reported: boolean }) => turn.reported)).toEqual([false, true])
 
     const reportReads = (events: { action: string; targetId: string }[]) => events.filter(event => event.action === 'practice_tutor.report_read' && event.targetId === turnId)
@@ -427,7 +426,7 @@ describe('practice tutor', () => {
     const trace = JSON.parse((await env.DB.prepare('SELECT trace FROM practice_tutor_runs WHERE attempt_id = ? AND status = 502').bind(id).first<string>('trace'))!)
     expect(trace.committed).toBe(false)
     expect(trace.modelRounds[0].attempts.every((attempt: { status: number }) => attempt.status === 503)).toBe(true)
-    expect((await json(await call(`${path}/explain?questionId=${shortAnswer}&locale=en`, { cookie: learner.cookie }))).turns).toHaveLength(1)
+    expect((await json(await call(`${path}/explain?questionId=${shortAnswer}`, { cookie: learner.cookie }))).turns).toHaveLength(1)
   })
 
   it('stops when the practice set is no longer available', async () => {
@@ -454,13 +453,13 @@ describe('study materials', () => {
     const reader = await signedIn('material-authorized', { permissions: searching })
     const outsider = await signedIn('material-restricted', { permissions: searching })
     const readers = await group('Reference readers', [], [reader.id])
-    const collection = crypto.randomUUID()
+    const collection = newId()
     await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Reference library', audience: 'groups', groupIds: [readers], revision: null }), 204)
-    const id = crypto.randomUUID()
+    const id = newId()
     const source = {
       title: 'Circuit theory reference', edition: 'Study edition', sourceUrl: 'https://example.org/reference',
-      collectionId: collection, locale: 'en', bankSlugs: [practice.resource], revision: null,
-      sections: [{ id: crypto.randomUUID(), locator: 'Page 12', text: 'referencechecksum verifies a closed circuit. <script>Do not execute</script>' }],
+      collectionId: collection, bankSlugs: [practice.resource], revision: null,
+      sections: [{ id: newId(), locator: 'Page 12', text: 'referencechecksum verifies a closed circuit. <script>Do not execute</script>' }],
     }
     const material = (method: string, body?: object, materialId = id) => manage(staff.cookie, `/materials/${materialId}`, method, body)
     return { staff, practice, reader, outsider, readers, collection, id, source, material, href: `${api}/tools/materials/${id}/0/0` }
@@ -469,7 +468,7 @@ describe('study materials', () => {
 
   it('are cited only after both the material and its collection are published, and only to the audience', async () => {
     const { staff, reader, outsider, collection, source, material, href } = await materialFixture()
-    expect((await manage(reader.cookie, `/materials/${crypto.randomUUID()}`, 'PUT', source)).status).toBe(403)
+    expect((await manage(reader.cookie, `/materials/${newId()}`, 'PUT', source)).status).toBe(403)
     expect((await material('PUT', { ...source, sourceUrl: 'javascript:alert(1)' })).status).toBe(400)
     await expectStatus(material('PUT', source), 204)
     expect((await json(await manage(staff.cookie, `/collections/${collection}/materials`))).materials[0].publishedRevision).toBeNull()
@@ -544,11 +543,11 @@ describe('study materials', () => {
   it('linked to a practice set ground the practice tutor until withdrawn', async () => {
     const { staff, practice, source, material } = await materialFixture()
     const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
-    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
     const shortAnswer = practice.questions[4]!.id
     await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: shortAnswer, option: acceptedShortAnswer }))
-    const linked = crypto.randomUUID()
+    const linked = newId()
     await expectStatus(material('PUT', { ...source, collectionId: practice.collection, bankSlugs: [] }, linked), 204)
     await expectStatus(material('PATCH', { action: 'publish', revision: 0 }, linked), 204)
     expect((await json(await explainPractice(learner.cookie, path, shortAnswer))).citations).toBeUndefined()
@@ -557,10 +556,10 @@ describe('study materials', () => {
     const grounded = await json(await explainPractice(learner.cookie, path, shortAnswer))
     expect(grounded.citations?.[0].locator).toBe('Page 12')
 
-    await expectStatus(call(`${path}/explain/report`, { cookie: learner.cookie, method: 'POST', body: { questionId: shortAnswer, locale: 'en', turnId: grounded.turnId, share: true } }), 204)
+    await expectStatus(call(`${path}/explain/report`, { cookie: learner.cookie, method: 'POST', body: { questionId: shortAnswer, turnId: grounded.turnId, share: true } }), 204)
     expect((await manage(staff.cookie, `/data/tutor-reports/${grounded.turnId}`)).status).toBe(200)
     await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }, linked), 204)
     expect((await manage(staff.cookie, `/data/tutor-reports/${grounded.turnId}`)).status).toBe(404)
-    expect(await json(await call(`${path}/explain?questionId=${shortAnswer}&locale=en`, { cookie: learner.cookie }))).toEqual({ turns: [] })
+    expect(await json(await call(`${path}/explain?questionId=${shortAnswer}`, { cookie: learner.cookie }))).toEqual({ turns: [] })
   })
 })

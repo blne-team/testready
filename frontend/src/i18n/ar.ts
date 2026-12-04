@@ -40,7 +40,6 @@ export const ar: Partial<Messages> = {
   genQuestionTypes: 'أنواع الأسئلة',
   genQuestions: 'عدد الأسئلة',
   genDifficulty: 'مستوى الصعوبة',
-  genLanguage: 'لغة الإخراج',
   configMaxTokens: 'الحد الأقصى لرموز الاستجابة',
   genGenerateBtn: 'توليد الامتحان',
   genGenerating: 'جاري التوليد...',

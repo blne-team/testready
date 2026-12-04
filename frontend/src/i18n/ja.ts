@@ -40,7 +40,6 @@ export const ja: Partial<Messages> = {
   genQuestionTypes: '問題形式を選択',
   genQuestions: '問題数',
   genDifficulty: '難易度',
-  genLanguage: '出力言語',
   configMaxTokens: 'レスポンスの Max Tokens',
   genGenerateBtn: '問題を生成する',
   genGenerating: '問題生成中...',

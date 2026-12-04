@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { draftQuestionLimits, findLocale, practiceAnswerLimit, requestBodyLimits, type AttemptCommand, type CatalogVersion } from '@testready/shared'
+import { draftQuestionLimits, practiceAnswerLimit, requestBodyLimits, type AttemptCommand, type CatalogVersion } from '@testready/shared'
 import { learnerModel } from '../ai/access'
 import { CatalogRepository } from '../catalog/repository'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, identifier, integer, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
+import { contentLanguage } from '../platform/site-languages'
 import { applyCommand } from './attempts'
 import { gradeAnswer } from './grader'
 import { PracticeRepository } from './repository'
@@ -34,7 +35,7 @@ route('PUT', '/practice/attempts/:id', 'practice.write', payloadLimit, async c =
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
   const version: CatalogVersion = {
-    slug: textField(body.slug, identifier), version: integer(body.version, 1), locale: textField(body.locale, identifier),
+    slug: textField(body.slug, identifier), version: integer(body.version, 1),
   }
   const attempts = store(c)
   let attempt = await attempts.load(id)
@@ -45,7 +46,7 @@ route('PUT', '/practice/attempts/:id', 'practice.write', payloadLimit, async c =
     attempt = await attempts.load(id)
   }
   if (!attempt) return c.json({ error: 'attempt_not_found' }, 404)
-  if (attempt.set.slug !== version.slug || attempt.set.version !== version.version || attempt.set.locale !== version.locale) {
+  if (attempt.set.slug !== version.slug || attempt.set.version !== version.version) {
     return c.json({ error: 'attempt_conflict' }, 409)
   }
   return c.json({ attempt })
@@ -80,13 +81,11 @@ route('PATCH', '/practice/attempts/:id', 'practice.write', payloadLimit, async c
       badRequest()
   }
   const attempts = store(c)
-  const { status, ...result } = await applyCommand(attempts, id, { expectedRevision, mutationId, action }, async ({ locale, ...input }) => {
+  const { status, ...result } = await applyCommand(attempts, id, { expectedRevision, mutationId, action }, async input => {
     const { complete, error } = await learnerModel(c.env, c.get('actor').id)
     if (error) return error
     if (action.type !== 'answer' || !(await attempts.answerKey(id, action.questionId))) return 'not_allowed'
-    const verdict = await gradeAnswer(complete, {
-      ...input, language: findLocale(locale)?.name ?? locale,
-    })
+    const verdict = await gradeAnswer(complete, { ...input, language: (await contentLanguage(c.env.DB)).name })
     return { correct: verdict.correct, aiFeedback: verdict.feedback.slice(0, draftQuestionLimits.analysis) }
   })
   const authorization = await reauthorize(c, 'practice.write')

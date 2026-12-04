@@ -40,7 +40,6 @@ export const ko: Partial<Messages> = {
   genQuestionTypes: '문제 유형',
   genQuestions: '문항',
   genDifficulty: '난이도',
-  genLanguage: '출력 언어',
   configMaxTokens: '응답 Max Tokens',
   genGenerateBtn: '문제 생성하기',
   genGenerating: '생성 중...',

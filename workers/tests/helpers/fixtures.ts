@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { QuestionType, type Question } from '@testready/shared'
+import { newId, QuestionType, type Question } from '@testready/shared'
 import { account, api, call, json, manage, session, sessionToken } from './api'
 
 /** Account roles and grants set up directly in D1, so a test can start from the access it is about. */
@@ -49,7 +49,7 @@ export const sql = (query: string, ...args: unknown[]) => env.DB.prepare(query).
  * group administration. Members must be learners or managers.
  */
 export async function group(name: string, permissions: string[] = [], members: string[] = []) {
-  const id = crypto.randomUUID()
+  const id = newId()
   const { cookie } = await signedIn('group-administrator', { role: 'owner' })
   await expectNoContent(manage(cookie, `/groups/${id}`, 'PUT', { name }))
   if (permissions.length) await expectNoContent(manage(cookie, `/groups/${id}/permissions`, 'PUT', { permissions, revision: 0 }))
@@ -57,7 +57,7 @@ export async function group(name: string, permissions: string[] = [], members: s
   return id
 }
 
-export const generation = { source: 'A series circuit provides one current path.', sourceName: '', locale: 'en', typeCounts: { single_choice: 2 }, difficulty: 'medium' }
+export const generation = { source: 'A series circuit provides one current path.', sourceName: '', typeCounts: { single_choice: 2 }, difficulty: 'medium' }
 
 
 /** One generated question of each type, normalized by the application. */
@@ -74,13 +74,13 @@ export interface Practice {
 
 /** Publishes `questions` as a practice resource in a new published collection, through the staff API. */
 export async function publishedPractice(cookie: string, questions: Question[], audience: { groupIds?: string[]; title?: string } = {}): Promise<Practice> {
-  const collection = crypto.randomUUID()
-  const resource = crypto.randomUUID()
+  const collection = newId()
+  const resource = newId()
   const groupIds = audience.groupIds ?? []
   await expectNoContent(manage(cookie, `/collections/${collection}`, 'PUT', {
     title: audience.title ?? 'Practice collection', audience: groupIds.length ? 'groups' : 'signed_in', groupIds, revision: null,
   }))
-  await expectNoContent(manage(cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Practice set', locale: 'en', questions, revision: null }))
+  await expectNoContent(manage(cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Practice set', questions, revision: null }))
   await expectNoContent(manage(cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }))
   await expectNoContent(manage(cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }))
   return { collection, resource, questions }
@@ -92,17 +92,17 @@ async function expectNoContent(response: Promise<Response>) {
 }
 
 export const question = (stem = 'Original question'): Question =>
-  ({ id: crypto.randomUUID(), type: QuestionType.SingleChoice, stem, options: ['First', 'Second'], answer: 'B', analysis: 'Explanation' })
+  ({ id: newId(), type: QuestionType.SingleChoice, stem, options: ['First', 'Second'], answer: 'B', analysis: 'Explanation' })
 
 /** Starts a practice attempt at a new path and returns the path and the attempt. */
-export async function startAttempt(cookie: string, set: { slug: string; version: number; locale: string }) {
-  const path = `${api}/practice/attempts/${crypto.randomUUID()}`
+export async function startAttempt(cookie: string, set: { slug: string; version: number }) {
+  const path = `${api}/practice/attempts/${newId()}`
   const { attempt } = await json(await call(path, { cookie, method: 'PUT', body: set }))
   return { path, attempt, id: path.split('/').at(-1)! }
 }
 
 /** Sends an attempt command and returns the updated attempt. */
-export function command(cookie: string, path: string, expectedRevision: number, action: unknown, mutationId: string = crypto.randomUUID()) {
+export function command(cookie: string, path: string, expectedRevision: number, action: unknown, mutationId: string = newId()) {
   return call(path, { cookie, method: 'PATCH', body: { expectedRevision, mutationId, action } })
 }
 

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import { BookOpen, Ellipsis, FileText, LayoutDashboard, Link2Off, ListChecks, Pencil, Plus, Sparkles, Trash2 } from '@lucide/vue'
 import type { LearningCollection, LearningSessionSummary, PersonalSource, PersonalSpace } from '@testready/shared'
+import { newId } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -89,7 +90,7 @@ function askTutor() {
 }
 
 function createBoard() {
-  pendingBoard ??= crypto.randomUUID()
+  pendingBoard ??= newId()
   const id = pendingBoard
   void run(async signal => {
     await personalLearning.createCanvas(props.space.id, id, i18n.t('personalUntitledCanvas'), signal)
@@ -206,7 +207,7 @@ function unlink(id: string) {
           <ItemMedia variant="icon"><BookOpen aria-hidden="true" /></ItemMedia>
           <ItemContent class="min-w-0">
             <ItemTitle>
-              <RouterLink v-if="entry.topic" :to="spaceRoute(entry.id)" class="wrap-anywhere hover:underline" :lang="entry.topic.locale" dir="auto">{{ entry.topic.path }}</RouterLink>
+              <RouterLink v-if="entry.topic" :to="spaceRoute(entry.id)" class="wrap-anywhere hover:underline" v-bind="i18n.content">{{ entry.topic.path }}</RouterLink>
               <span v-else class="text-muted-foreground">{{ i18n.t('learningSpaceUnavailable') }}</span>
             </ItemTitle>
           </ItemContent>
@@ -221,10 +222,10 @@ function unlink(id: string) {
       <template v-if="space.practice.length">
         <h3 class="mt-2 font-semibold">{{ i18n.t('personalPracticeSets') }}</h3>
         <ItemGroup class="gap-1">
-          <Item v-for="set in space.practice" :key="`${set.slug}:${set.locale}`" as-child size="sm" class="px-2">
-            <RouterLink :to="{ name: 'my-practice', query: { set: set.slug, locale: set.locale } }">
+          <Item v-for="set in space.practice" :key="set.slug" as-child size="sm" class="px-2">
+            <RouterLink :to="{ name: 'my-practice', query: { set: set.slug } }">
               <ItemMedia variant="icon"><ListChecks aria-hidden="true" /></ItemMedia>
-              <ItemContent><ItemTitle :lang="set.locale" dir="auto">{{ set.title }}</ItemTitle></ItemContent>
+              <ItemContent><ItemTitle v-bind="i18n.content">{{ set.title }}</ItemTitle></ItemContent>
             </RouterLink>
           </Item>
         </ItemGroup>

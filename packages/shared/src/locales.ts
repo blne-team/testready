@@ -24,12 +24,18 @@ export function isLocale(code: unknown): code is Locale {
 /** The locale every interface message falls back to. The site always offers it because it is the only complete bundle. */
 export const fallbackLocale: Locale = 'en'
 
-/** Interface languages the site offers: an owner chooses them in the manager workspace; content locales are separate. */
+/**
+ * The site's languages, chosen by an owner on the Languages page. Interface languages are the translated chrome a visitor
+ * can pick; the content language is the single language every exam, lesson and study material is written in.
+ */
 export interface SiteLanguages {
-  /** Offered locales in `supportedLocales` order; always includes `fallbackLocale`. */
+  /** Offered interface locales in `supportedLocales` order; always includes `fallbackLocale`. */
   enabled: Locale[]
-  /** The locale for visitors without an offered preference; one of `enabled`. */
+  /** The interface locale for visitors without an offered preference; one of `enabled`. */
   defaultLocale: Locale
+  /** The language of the site's study content. It sets `lang` and direction on content, the language questions are
+   * generated and graded in, and the common words search ignores. Independent of the offered interface languages. */
+  contentLocale: Locale
 }
 
 export interface SiteLanguageSettings extends SiteLanguages {
@@ -37,10 +43,11 @@ export interface SiteLanguageSettings extends SiteLanguages {
   revision: number
 }
 
-/** Until an owner saves the setting, every supported locale is offered and the fallback locale is the default. */
+/** Until an owner saves the setting, every supported locale is offered and the fallback locale is the default and the content language. */
 export const defaultSiteLanguages: SiteLanguages = {
   enabled: supportedLocales.map(locale => locale.code),
   defaultLocale: fallbackLocale,
+  contentLocale: fallbackLocale,
 }
 
 /** Text direction for a supported locale; unknown codes read left to right. */

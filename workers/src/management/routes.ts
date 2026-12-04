@@ -208,11 +208,9 @@ route('GET', '/resources/:id', 'content.read', async c => {
 route('PUT', '/resources/:id', 'content.edit', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  const language = findLocale(body.locale)
-  if (!language) return badRequest()
   const input = {
     collectionId: textField(body.collectionId, collectionId), title: trimmedText(body.title, practiceSetLimits.title),
-    locale: language.code, questions: draftQuestions(body.questions),
+    questions: draftQuestions(body.questions),
   }
   const expected = revision(body.revision)
   return contentResult(c, await store(c).saveDraft(id, input, expected), expected === null ? input.collectionId : id, expected === null ? 'collection' : 'resource')
@@ -237,8 +235,7 @@ route('GET', '/materials/:id', 'content.read', async c => {
 route('PUT', '/materials/:id', 'content.edit', materialBodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const data = await payload(c)
-  const locale = findLocale(data.locale)
-  if (!locale || !Array.isArray(data.sections) || data.sections.length < 1 || data.sections.length > studyMaterialLimits.sections ||
+  if (!Array.isArray(data.sections) || data.sections.length < 1 || data.sections.length > studyMaterialLimits.sections ||
       !Array.isArray(data.bankSlugs) || data.bankSlugs.length > studyMaterialLimits.banks) return badRequest()
   const sections = data.sections.map(raw => {
     const section = fields(raw)
@@ -253,7 +250,6 @@ route('PUT', '/materials/:id', 'content.edit', materialBodySize, async c => {
   }
   const input: StudyMaterialInput = {
     title: trimmedText(data.title, studyMaterialLimits.title),
-    locale: locale.code,
     edition: trimmedText(data.edition, studyMaterialLimits.edition,true),
     sourceUrl,
     sections,
@@ -279,10 +275,8 @@ route('GET', '/collections/:id/learning', 'content.read', async c => {
 route('GET', '/collections/:id/learning/questions', 'content.read', async c => {
   const id = textField(c.req.param('id'), collectionId)
   const version = integer(Number(textField(c.req.query('version'), /^\d+$/)), 1)
-  const locale = findLocale(c.req.query('locale'))
-  if (!locale) return badRequest()
   return collectionRead(c, id, async management => ({ questions: await management.lessonQuestions(id, {
-    slug: textField(c.req.query('slug'), identifier), locale: locale.code, version,
+    slug: textField(c.req.query('slug'), identifier), version,
   }) }))
 })
 
@@ -324,11 +318,10 @@ route('GET', '/learning-spaces/:id', 'content.read', async c => {
 route('PUT', '/learning-spaces/:id', 'content.edit', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const data = await payload(c)
-  const locale = findLocale(data.locale)
   const position = integer(data.position, 1)
-  if (!locale || position > lessonLimits.position) return badRequest()
+  if (position > lessonLimits.position) return badRequest()
   const input: LearningSpaceInput = {
-    title: trimmedText(data.title, lessonLimits.title), locale: locale.code, position,
+    title: trimmedText(data.title, lessonLimits.title), position,
     description: trimmedText(data.description, lessonLimits.body,true), references: learningReferences(data.references),
   }
   const collection = textField(data.collectionId, collectionId)
@@ -347,8 +340,7 @@ route('PATCH', '/learning-spaces/:id', 'content.publish', bodySize, async c => {
 route('PUT', '/lessons/:id', 'content.edit', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const data = await payload(c)
-  const locale = findLocale(data.locale)
-  if (!locale || !Array.isArray(data.links) || data.links.length > lessonLimits.links) return badRequest()
+  if (!Array.isArray(data.links) || data.links.length > lessonLimits.links) return badRequest()
   const position = integer(data.position, 1)
   if (position > lessonLimits.position) return badRequest()
   const references = learningReferences(data.references)
@@ -359,14 +351,13 @@ route('PUT', '/lessons/:id', 'content.edit', bodySize, async c => {
     return { title: trimmedText(row.title, lessonLimits.title), url: url.href }
   })
   const practice = data.practice === null ? null : fields(data.practice)
-  if (practice && (practice.locale !== locale.code || !Array.isArray(practice.questionIds) ||
-      practice.questionIds.length > lessonLimits.questions)) return badRequest()
+  if (practice && (!Array.isArray(practice.questionIds) || practice.questionIds.length > lessonLimits.questions)) return badRequest()
   const input: LessonInput = {
-    title: trimmedText(data.title, lessonLimits.title), locale: locale.code, position, references, links,
+    title: trimmedText(data.title, lessonLimits.title), position, references, links,
     objectives: trimmedText(data.objectives, lessonLimits.objectives,true), body: trimmedText(data.body, lessonLimits.body,true),
     media: readLessonMedia(data.media ?? null),
     practice: practice && {
-      slug: textField(practice.slug, identifier), version: integer(practice.version, 1), locale: locale.code,
+      slug: textField(practice.slug, identifier), version: integer(practice.version, 1),
       questionIds: [...new Set((practice.questionIds as unknown[]).map(question => textField(question, identifier)))],
     },
   }

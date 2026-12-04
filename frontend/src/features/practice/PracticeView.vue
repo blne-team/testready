@@ -38,14 +38,8 @@ const displayQuestion = computed(() => current.value && {
   answer: current.value.feedback?.answer ?? '',
   analysis: current.value.feedback?.analysis ?? '',
 })
-const orderedSets = computed(() => [...sets.value].sort((a, b) => Number(b.locale === i18n.locale) - Number(a.locale === i18n.locale)))
 const requestedSet = computed(() => typeof route.query.set === 'string' ? route.query.set : '')
-const offeredSets = computed(() => {
-  if (!requestedSet.value) return orderedSets.value
-  const locale = route.query.locale
-  const selected = orderedSets.value.find(set => set.slug === requestedSet.value && (locale == null || set.locale === locale))
-  return selected ? [selected] : []
-})
+const offeredSets = computed(() => requestedSet.value ? sets.value.filter(set => set.slug === requestedSet.value) : sets.value)
 
 watch([attemptId, () => props.historyOnly], ([id]) => {
   if (id && attempt.value?.id === id) return // The start response already loaded this attempt.
@@ -90,11 +84,11 @@ if (signInStatus) {
     <template v-if="account && !attemptId && !loading">
       <p v-if="requestedSet && canViewPractice && !offeredSets.length && !loadFailed" role="status" class="text-sm">{{ i18n.t('savedSetUnavailable') }}</p>
       <ul v-if="canViewPractice && !historyOnly && offeredSets.length" class="divide-y border-y">
-        <li v-for="set in offeredSets" :key="`${set.slug}:${set.version}:${set.locale}`" class="flex flex-wrap items-center justify-between gap-3 py-4">
+        <li v-for="set in offeredSets" :key="`${set.slug}:${set.version}`" class="flex flex-wrap items-center justify-between gap-3 py-4">
           <div>
-            <h2 class="font-semibold" :lang="set.locale">{{ set.title }}</h2>
+            <h2 class="font-semibold" v-bind="i18n.content">{{ set.title }}</h2>
             <p class="text-sm text-muted-foreground">
-              <span v-if="set.collectionTitle !== set.title">{{ set.collectionTitle }} · </span>{{ i18n.supportedLocales.find(locale => locale.code === set.locale)?.nativeName }} · {{ i18n.t('catalogQuestionCount', { n: set.questionCount }) }}
+              <span v-if="set.collectionTitle !== set.title" v-bind="i18n.content">{{ set.collectionTitle }} · </span>{{ i18n.t('catalogQuestionCount', { n: set.questionCount }) }}
             </p>
             <p v-if="set.requiresAiGrading" class="text-sm text-muted-foreground">{{ i18n.t('practiceRequiresAiGrading') }}</p>
           </div>
@@ -110,7 +104,7 @@ if (signInStatus) {
         <ul class="divide-y">
           <li v-for="row in history.attempts" :key="row.id" class="flex flex-wrap items-center justify-between gap-3 py-3">
             <div>
-              <p class="font-medium" :lang="row.set.locale">{{ row.set.title }}</p>
+              <p class="font-medium" v-bind="i18n.content">{{ row.set.title }}</p>
               <p class="text-sm text-muted-foreground">
                 {{ row.status === 'completed' ? i18n.t('savedScore', { correct: row.correct, total: row.set.questionCount }) : i18n.t('savedAnswered', { answered: row.answered, total: row.set.questionCount }) }}
               </p>
@@ -167,7 +161,7 @@ if (signInStatus) {
           </div>
         </div>
         <TutorChat v-if="canExplain && current.feedback" :id="tutorId" ref="tutor"
-          :key="`${account?.id}:${attempt.id}:${current.question.id}:${i18n.locale}`"
+          :key="`${account?.id}:${attempt.id}:${current.question.id}`"
           :request="tutorCommands.request" :load-history="tutorCommands.loadHistory" :report="tutorCommands.report"
           :suggestions="current.feedback.correct
             ? ['workspaceTutorWalkThrough', 'workspaceTutorCheckUnderstanding']

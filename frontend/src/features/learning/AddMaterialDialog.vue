@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { FileUp } from '@lucide/vue'
-import { findLocale, personalLearningLimits, studyMaterialLimits, type LearningCollection, type PersonalSpace } from '@testready/shared'
+import { newId, personalLearningLimits, studyMaterialLimits, type LearningCollection, type PersonalSpace } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -35,9 +35,7 @@ const full = computed(() => props.space.sources.length >= personalLearningLimits
 const courses = computed(() => props.catalog.map(collection => ({
   id: collection.id, title: collection.title,
   spaces: collection.spaces.filter(space => !props.space.topicIds.includes(space.id)).map(space => ({
-    id: space.id, lang: space.locale,
-    label: [spacePath(collection, space.id).map(step => step.title).join(' › '), space.locale !== i18n.locale ? findLocale(space.locale)?.nativeName : '']
-      .filter(Boolean).join(' · '),
+    id: space.id, label: spacePath(collection, space.id).map(step => step.title).join(' › '),
   })),
 })).filter(collection => collection.spaces.length))
 
@@ -99,7 +97,7 @@ function upload() {
     }
     if (signal.aborted) return
     const title = (chosen.name.replace(/\.[^.]+$/, '').trim() || chosen.name).slice(0, studyMaterialLimits.title)
-    if (await store(crypto.randomUUID(), title, sections.filter(section => section.text), signal)) finish()
+    if (await store(newId(), title, sections.filter(section => section.text), signal)) finish()
   }, undefined, 'personalSourceError')
 }
 
@@ -107,7 +105,7 @@ function paste() {
   const title = pasteTitle.value.trim()
   const text = pasted.value.trim()
   if (!title || !text) return
-  pendingPaste ??= crypto.randomUUID()
+  pendingPaste ??= newId()
   const id = pendingPaste
   void run(async signal => {
     if (!await store(id, title, [{ locator: '', text }], signal)) return
@@ -188,7 +186,7 @@ function link() {
               <NativeSelect id="notebook-course" v-model="course" class="w-full" :disabled="busy || !courses.length">
                 <NativeSelectOption value="">{{ i18n.t('personalChooseTopic') }}</NativeSelectOption>
                 <NativeSelectOptGroup v-for="collection in courses" :key="collection.id" :label="collection.title">
-                  <NativeSelectOption v-for="space in collection.spaces" :key="space.id" :value="space.id" :lang="space.lang">{{ space.label }}</NativeSelectOption>
+                  <NativeSelectOption v-for="space in collection.spaces" :key="space.id" :value="space.id" :lang="i18n.contentLocale">{{ space.label }}</NativeSelectOption>
                 </NativeSelectOptGroup>
               </NativeSelect>
               <FieldDescription>{{ i18n.t(courses.length ? 'notebookLinkCourseHint' : 'personalTopicsEmpty') }}</FieldDescription>
