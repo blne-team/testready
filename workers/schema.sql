@@ -74,7 +74,7 @@ CREATE TABLE collections (
 
 CREATE TABLE collection_groups (
   collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
-  group_id TEXT NOT NULL REFERENCES learner_groups(id),
+  group_id TEXT NOT NULL REFERENCES learner_groups(id) ON DELETE CASCADE,
   PRIMARY KEY (collection_id, group_id)
 );
 CREATE INDEX collection_groups_group ON collection_groups(group_id);
@@ -373,7 +373,7 @@ CREATE TABLE hosted_ai_settings (
   daily_tokens INTEGER CHECK (daily_tokens IS NULL OR daily_tokens > 0)
 ) STRICT;
 
--- Tutor tokens (input and output) each account used per UTC day, counted from run traces for the daily AI budget.
+-- Tutor tokens (input and output) each account used per UTC day, including staff skill trials.
 CREATE TABLE ai_daily_usage (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   -- Days since the Unix epoch, in UTC.
@@ -476,8 +476,8 @@ CREATE TABLE learning_sessions (
   personal_space_id TEXT REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
   lesson_id TEXT REFERENCES learning_lessons(id) ON DELETE CASCADE,
   canvas_id TEXT REFERENCES personal_learning_canvases(id) ON DELETE SET NULL,
-  -- Empty until the first question is recorded, which titles the session.
-  title TEXT NOT NULL DEFAULT '',
+  -- The first question titles the session in the same batch.
+  title TEXT NOT NULL,
   goal TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
   CHECK ((guided_space_id IS NULL) <> (personal_space_id IS NULL)),

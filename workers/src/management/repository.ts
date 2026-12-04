@@ -170,6 +170,18 @@ export class ManagementRepository {
       .bind(name, groupId, expectedName, name, ...scope.args, name, groupId), 'group.renamed', groupId, name)
   }
 
+  async deleteGroup(groupId: string) {
+    const scope = await this.accessFor({ operation: 'group.rename', groupId })
+    // Authorize and capture the current name before the delete cascades to the actor's group delegation.
+    const [, deleted] = await this.db.batch([
+      this.db.prepare(`INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
+        SELECT ?, 'group.deleted', id, json_object('name', name), ? FROM learner_groups WHERE id = ? AND ${scope.sql}`)
+        .bind(this.actorId, Date.now(), groupId, ...scope.args),
+      this.db.prepare('DELETE FROM learner_groups WHERE id = ? AND changes() = 1 RETURNING id').bind(groupId),
+    ])
+    return deleted.results.length === 1
+  }
+
   async members(groupId: string, after: string) {
     const access = await this.accessFor({ operation: 'group.roster', groupId })
     const { results } = await this.db.prepare(`

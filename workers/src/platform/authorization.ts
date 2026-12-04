@@ -28,7 +28,7 @@ export async function reauthorize(c: RequestContext, operation: Operation) {
   return { account, response: null }
 }
 
-export function hostedRoute(router: Hono<App>) {
+export function hostedRoute(router: Hono<App>, { hideForbidden = false } = {}) {
   return <Path extends string>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | ('PUT' | 'PATCH' | 'DELETE')[],
     path: Path,
@@ -39,7 +39,9 @@ export function hostedRoute(router: Hono<App>) {
       if (operation !== 'public') {
         const actor = await sessionAccount(c)
         if (!actor) return c.json({ error: 'sign_in_required' }, 401)
-        if (!allows(actor, operation, groupScope(c, operation))) return denied(c)
+        if (!allows(actor, operation, groupScope(c, operation))) {
+          return hideForbidden ? c.json({ error: 'not_found' }, 404) : denied(c)
+        }
         c.set('actor', actor)
       }
       c.set('operation', operation)

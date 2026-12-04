@@ -30,7 +30,7 @@ export async function call(path: string, { cookie, method = 'GET', body, from = 
   return response.headers.get('Content-Type')?.startsWith('text/event-stream') ? settledTutorReply(response) : response
 }
 
-async function settledTutorReply(response: Response) {
+export async function settledTutorReply(response: Response) {
   const events = response.body!.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream())
   for await (const { event, data } of events) {
     if (event === 'reply') return Response.json(JSON.parse(data))

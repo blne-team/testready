@@ -9,6 +9,7 @@ import { digest } from '../platform/digest'
  * AI configuration editors manage the skills in D1.
  */
 export interface TutorSkillEntry {
+  id: string
   name: string
   description: string
   instructions: string
@@ -16,7 +17,7 @@ export interface TutorSkillEntry {
 
 /** The enabled skills, read once per tutor run. */
 export async function enabledTutorSkills(db: D1Database) {
-  const { results } = await db.prepare(`SELECT name, description, instructions FROM tutor_skills WHERE enabled = 1
+  const { results } = await db.prepare(`SELECT id, name, description, instructions FROM tutor_skills WHERE enabled = 1
     ORDER BY name LIMIT ?`).bind(tutorSkillLimits.enabled).all<TutorSkillEntry>()
   return results
 }
@@ -27,11 +28,9 @@ export function skillCatalog(skills: TutorSkillEntry[]) {
 }
 
 const dayMs = 86_400_000
-const usedSkill = (trace: string) => `EXISTS (SELECT 1 FROM json_each(${trace}, '$.toolCalls') call
-  WHERE json_extract(call.value, '$.name') = 'use_skill' AND json_extract(call.value, '$.skill') = s.name)`
-const skillUses = (table: string) => `(SELECT COALESCE(SUM((SELECT COUNT(*) FROM json_each(r.trace, '$.toolCalls') call
-  WHERE json_extract(call.value, '$.name') = 'use_skill' AND json_extract(call.value, '$.skill') = s.name)), 0)
-  FROM ${table} r WHERE r.started_at > ?3)`
+const toolCalls = "json_each(r.trace, '$.toolCalls') call"
+const usedSkill = "json_extract(call.value, '$.name') = 'use_skill' AND json_extract(call.value, '$.skillId') = s.id"
+const skillUses = (table: string) => `(SELECT COUNT(*) FROM ${table} r, ${toolCalls} WHERE r.started_at > ?3 AND ${usedSkill})`
 
 type SkillRow = Omit<TutorSkill, 'enabled'> & { enabled: number }
 export type SkillSaveResult = 'saved' | 'conflict' | 'tutor_skill_name_taken' | 'tutor_skill_limit'
@@ -49,7 +48,7 @@ export class TutorSkillRepository {
     const { results } = await this.db.prepare(`SELECT s.id, s.name, s.description, s.instructions, s.enabled, s.revision,
         s.updated_at AS updatedAt, ${skillUses('tutor_runs')} + ${skillUses('practice_tutor_runs')} AS uses,
         (SELECT COUNT(*) FROM practice_tutor_turns t JOIN practice_tutor_runs r ON r.id = t.id
-          WHERE t.reported_at > ?3 AND ${usedSkill('r.trace')}) AS reports
+          WHERE t.reported_at > ?3 AND EXISTS (SELECT 1 FROM ${toolCalls} WHERE ${usedSkill})) AS reports
       FROM tutor_skills s WHERE ${liveAccount('?1', siteStaffAccess('ai.config.read'), '?2')}
       ORDER BY s.name`).bind(...await this.args(), since).all<SkillRow>()
     return results.map(row => ({ ...row, enabled: row.enabled === 1 }))

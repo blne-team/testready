@@ -97,6 +97,11 @@ route('PATCH', '/groups/:id', 'group.rename', bodySize, async c => {
   return result(c, await store(c).renameGroup(id, trimmedText(body.expectedName, peopleLimits.groupName), trimmedText(body.name, peopleLimits.groupName)))
 })
 
+hostedRoute(managerRoutes, { hideForbidden: true })('DELETE', '/groups/:id', 'group.rename', async c => {
+  const id = textField(c.req.param('id'), uuid)
+  return await store(c).deleteGroup(id) ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+
 route('GET', '/groups/:id/members', 'group.roster', async c => {
   const id = textField(c.req.param('id'), uuid)
   const after = c.req.query('after')

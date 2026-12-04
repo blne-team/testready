@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { aiConfiguration, providerProfile, saveProfile, useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
-import { aiUsageLimits, newId, tutorLimits } from '@testready/shared'
+import { aiUsageEstimate, aiUsageLimits, newId, tutorLimits } from '@testready/shared'
 import { toolResults } from './helpers/completion'
 import {
   accessRevision, command, generation, group, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt, type TestAccount,
@@ -358,6 +358,27 @@ describe('credential rotation', () => {
 })
 
 describe('daily AI budget', () => {
+  it('charges a bounded estimate when a completed tutor call omits provider usage', async () => {
+    const staff = await owner()
+    const learner = await signedIn('alice', { permissions: ['search.view', 'search.explain'] })
+    const { configuration } = await useModelProvider(staff.cookie)
+    await json(await manage(staff.cookie, '/ai/usage', 'PUT', { dailyTokens: aiUsageLimits.minDailyTokens, revision: configuration.revision }))
+    const answer = 'A series circuit has one path. '.repeat(tutorLimits.replyTokens).trim()
+    modelProvider.script(() => ({ content: answer, omitUsage: true }))
+    await json(await explain(learner.cookie))
+    const attempt = await env.DB.prepare(`SELECT json_extract(trace, '$.modelRounds[0].attempts[0].inputTokens') AS inputTokens,
+        json_extract(trace, '$.modelRounds[0].attempts[0].outputTokens') AS outputTokens
+      FROM tutor_runs WHERE user_id = ?`).bind(learner.id).first<{ inputTokens: number; outputTokens: number }>()
+    expect(attempt!.inputTokens).toBeGreaterThan(Math.ceil(tutorQuestion.query.length / aiUsageEstimate.charsPerToken))
+    expect(attempt!.inputTokens).toBeLessThanOrEqual(aiUsageEstimate.maxInputTokens)
+    expect(attempt!.outputTokens).toBe(tutorLimits.replyTokens)
+    expect(await env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(learner.id).first('tokens'))
+      .toBe(attempt!.inputTokens + attempt!.outputTokens)
+    const calls = modelProvider.calls.length
+    expect(await json(await explain(learner.cookie), 429)).toEqual({ error: 'ai_daily_limit' })
+    expect(modelProvider.calls).toHaveLength(calls)
+  })
+
   it('is set by AI configuration editors and stops only the learner who used it up, until the next day', async () => {
     const staff = await owner()
     const reader = await signedIn('ai-reader', { role: 'manager', management: ['ai.config.read'] })

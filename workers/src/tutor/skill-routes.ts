@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { findLocale, tutorLimits, tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkillInput, type TutorSkillTrial } from '@testready/shared'
-import { learnerModel } from '../ai/access'
+import { learnerModel, recordDailyUsage, withinDailyBudget } from '../ai/access'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, integer, payload, textField, trimmedText, uuid, type App, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
@@ -40,14 +40,16 @@ route('PUT', '/ai/skills/:id', 'ai.configure', async c => {
   return c.json({ skills: await skills.list() })
 })
 
-/** Answers a sample question with a draft skill, using the editor's own assigned model, without recording anything. */
+/** Answers a sample question with a draft skill. Only token usage is recorded. */
 route('POST', '/ai/skills/trial', 'ai.configure', async c => {
   const body = await payload(c)
   const skill = readSkill(body)
   const question = trimmedText(body.question, tutorSkillLimits.question)
   const language = findLocale(body.locale)
   if (!language) return badRequest()
-  const { complete, error } = await learnerModel(c.env, c.get('actor').id)
+  const actorId = c.get('actor').id
+  if (!await withinDailyBudget(c.env.DB, actorId)) return c.json({ error: 'ai_daily_limit' }, 429)
+  const { complete, error } = await learnerModel(c.env, actorId)
   if (error) return c.json({ error }, error === 'rate_limited' ? 429 : 503)
   const before = await reauthorize(c, 'ai.configure')
   if (before.response) return before.response
@@ -57,7 +59,7 @@ route('POST', '/ai/skills/trial', 'ai.configure', async c => {
   const explanation = await complete.text({
     system: `${instructions}\n\n<skill name="${skill.name}">\nThe learner's request calls for this skill. Follow it.\n${skill.instructions}\n</skill>`,
     prompt: question, maxTokens: tutorLimits.replyTokens,
-  })
+  }, tokens => recordDailyUsage(c.env.DB, actorId, tokens))
   const after = await reauthorize(c, 'ai.configure')
   if (after.response) return after.response
   const trial: TutorSkillTrial = { explanation }

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import { learnerPermissions, managerPermissions, newId } from '@testready/shared'
 import { ManagementRepository } from '../src/management/repository'
+import { useModelProvider } from './helpers/ai'
 import { account, api, call, expectStatus, json, manage } from './helpers/api'
 import { accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest } from './helpers/fixtures'
 
@@ -173,6 +174,51 @@ describe('staff read scopes', () => {
 })
 
 describe('groups', () => {
+  it('deletes a group and its assignments while keeping its former collection restricted', async () => {
+    const staff = await owner()
+    const editor = await manager('group-editor')
+    const reader = await manager('group-reader')
+    const learner = await signedIn('alice', { permissions: ['practice.view'] })
+    const other = await signedIn('bob', { permissions: ['practice.view'] })
+    const target = await group('Trade learners', ['search.view'], [learner.id])
+    const unrelated = await group('Other learners', [], [learner.id])
+    await expectStatus(delegateGroup(staff, editor.id, target, ['groups.read', 'groups.write']), 204)
+    await expectStatus(delegateGroup(staff, reader.id, target, ['groups.read']), 204)
+    const practice = await publishedPractice(staff.cookie, [question()], { groupIds: [target] })
+    const { profile } = await useModelProvider(staff.cookie)
+    await sql('INSERT INTO hosted_ai_group_routes (group_id, profile_id, priority) VALUES (?, ?, 1)', target, profile.profileId)
+
+    const offered = async (cookie: string) => (await json(await call(`${api}/catalog/sets`, { cookie }))).sets
+      .some((set: { slug: string }) => set.slug === practice.resource)
+    const remove = (actor: TestAccount, id = target) => manage(actor.cookie, `/groups/${id}`, 'DELETE')
+    expect(await offered(learner.cookie)).toBe(true)
+    expect(await offered(other.cookie)).toBe(false)
+    expect((await account(learner.cookie)).permissions).toContain('search.view')
+    for (const [actor, id] of [[learner, target], [reader, target], [editor, unrelated], [staff, newId()]] as const) {
+      expect(await json(await remove(actor, id), 404)).toEqual({ error: 'not_found' })
+    }
+    await expectStatus(remove(editor), 204)
+    expect(await json(await remove(staff), 404)).toEqual({ error: 'not_found' })
+    expect(await env.DB.prepare('SELECT id FROM learner_groups WHERE id = ?').bind(target).first()).toBeNull()
+    const { results: foreignKeys } = await env.DB.prepare(`SELECT m.name AS name, f."from" AS columnName, f.on_delete AS onDelete
+      FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'learner_groups'`)
+      .all<{ name: string; columnName: string; onDelete: string }>()
+    expect(foreignKeys.map(key => key.name).sort()).toEqual(['collection_groups', 'group_members', 'hosted_ai_group_routes', 'management_grants'])
+    for (const { name, columnName, onDelete } of foreignKeys) {
+      expect(onDelete, name).toBe('CASCADE')
+      expect(await env.DB.prepare(`SELECT 1 FROM ${name} WHERE ${columnName} = ?`).bind(target).first(), name).toBeNull()
+    }
+    expect((await account(learner.cookie)).permissions).toEqual(['practice.view'])
+    expect(await offered(learner.cookie)).toBe(false)
+    expect(await offered(other.cookie)).toBe(false)
+    expect(await env.DB.prepare('SELECT audience FROM collections WHERE id = ?').bind(practice.collection).first('audience')).toBe('groups')
+    expect(await env.DB.prepare('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?').bind(unrelated, learner.id).first()).not.toBeNull()
+    const audit = (await json(await manage(staff.cookie, '/audit'))).events
+      .filter((event: { action: string }) => event.action === 'group.deleted')
+    expect(audit).toEqual([expect.objectContaining({ actorId: editor.id, targetId: target, detail: JSON.stringify({ name: 'Trade learners' }) })])
+    await expectStatus(remove(staff, unrelated), 204)
+  })
+
   it('are created, renamed and enrolled by managers, with policies left to the owner', async () => {
     const staff = await owner()
     const editor = await manager('editor', ['accounts.read', 'groups.create', 'groups.read', 'groups.write', 'groups.members.write'])
@@ -509,6 +555,7 @@ describe('management writes recheck access atomically', () => {
     { name: 'save a draft', grant: 'content.write', run: (race: Race) => race.editorStore.saveDraft(race.draft, race.draftInput, 0) },
     { name: 'publish a draft', grant: 'content.publish', run: (race: Race) => race.editorStore.publishDraft(race.draft, 0) },
     { name: 'rename a group', grant: 'groups.write', scoped: true, run: (race: Race) => race.editorStore.renameGroup(race.scoped, 'Race group', 'Denied rename') },
+    { name: 'delete a group', grant: 'groups.write', scoped: true, run: (race: Race) => race.editorStore.deleteGroup(race.scoped) },
     { name: 'add a member', grant: 'groups.members.write', scoped: true, run: (race: Race) => race.editorStore.membership(race.scoped, race.subject.id, true) },
   ]
 
@@ -572,6 +619,8 @@ describe('management writes recheck access atomically', () => {
       run: (race: Race, store: ManagementRepository) => store.saveDraft(race.draft, race.draftInput, 0) },
     { name: 'scoped group grant revoked', actor: 'editor' as const, change: (race: Race) => sql("DELETE FROM management_grants WHERE group_id = ? AND permission = 'groups.write'", race.scoped),
       run: (race: Race, store: ManagementRepository) => store.renameGroup(race.scoped, 'Race group', 'Denied rename') },
+    { name: 'scoped group deletion grant revoked', actor: 'editor' as const, change: (race: Race) => sql("DELETE FROM management_grants WHERE group_id = ? AND permission = 'groups.write'", race.scoped),
+      run: (race: Race, store: ManagementRepository) => store.deleteGroup(race.scoped) },
     { name: 'owner role revoked', actor: 'staff' as const, change: (race: Race) => sql("UPDATE users SET role = 'manager' WHERE id = ?", race.staff.id),
       run: async (race: Race, store: ManagementRepository) => store.setPermissions(race.subject.id, ['practice.view'], await accessRevision(race.subject.id)) },
   ])('access is rechecked inside the committing batch: $name', async ({ actor, change, run }) => {

@@ -1,6 +1,8 @@
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { api, call, expectStatus, json, manage, streamStatus, upload } from './helpers/api'
+import app from '../src/app'
+import { api, call, expectStatus, json, manage, settledTutorReply, streamStatus, upload } from './helpers/api'
 import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
 import { command, signedIn, sql, startAttempt } from './helpers/fixtures'
 import {
@@ -123,6 +125,33 @@ describe('learning sessions', () => {
     const fixture = await learningFixture()
     await fixture.publishAll()
     return { ...fixture, sessions: `${fixture.spacePath}/sessions` }
+  }
+
+  /** Runs the application route with a change to D1 state immediately before the first-turn write. */
+  async function sendBeforeTurnBatch(chat: string, cookie: string, body: object, before: () => Promise<void>) {
+    let recordingTurn = false
+    const DB = {
+      prepare(query: string) {
+        if (query.includes('INSERT INTO learning_session_turns')) recordingTurn = true
+        return env.DB.prepare(query)
+      },
+      async batch(statements: D1PreparedStatement[]) {
+        if (recordingTurn) {
+          recordingTurn = false
+          await before()
+        }
+        return env.DB.batch(statements)
+      },
+    } as D1Database
+    const ctx = createExecutionContext()
+    const response = await app.fetch(new Request(`${env.APP_ORIGIN}${chat}/turns`, {
+      method: 'POST',
+      headers: { Origin: env.APP_ORIGIN, Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }), { ...env, DB }, ctx)
+    const result = response.headers.get('Content-Type')?.startsWith('text/event-stream') ? await settledTutorReply(response) : response
+    await waitOnExecutionContext(ctx)
+    return result
   }
 
   it('belong to one account, reopen after sign-in and accept one turn per revision', async () => {
@@ -320,6 +349,39 @@ describe('learning sessions', () => {
     expect(replayed.turn).toEqual(recorded!.turns[0])
     expect(replayed.page.session.title).toBe('Check the arithmetic')
     expect(modelProvider.calls).toHaveLength(calls)
+  })
+
+  it('returns the same first-turn page to a duplicate submission that was already in flight', async () => {
+    const { reader, sessions, curated, lessonId } = await sessionFixture()
+    const id = newId()
+    const chat = `${sessions}/${id}`
+    const question = 'Why does the winding method work?'
+    const submission = { question, locale: 'en', previous: 0, submissionId: newId(), curatedSources: [curated],
+      privateSources: [], session: { goal: 'Review windings', lessonId } }
+    let saved: Awaited<ReturnType<typeof json>>
+    const duplicate = await sendBeforeTurnBatch(chat, reader.cookie, submission, async () => {
+      saved = await json(await sendTurn(chat, reader.cookie, question, submission))
+    })
+    expect(saved.page).toMatchObject({ session: { id, lessonId, goal: 'Review windings', title: question }, turns: [saved.turn] })
+    expect(await json(duplicate)).toEqual(saved)
+    expect(modelProvider.calls.filter(entry => entry.body && userInput(entry.body).question === question)).toHaveLength(2)
+    const changed = await sendTurn(chat, reader.cookie, question, { ...submission, session: { lessonId, goal: 'Another goal' } })
+    expect(await json(changed, 409)).toEqual({ error: 'conversation_changed' })
+    const turns = await env.DB.prepare('SELECT turn_index FROM learning_session_turns WHERE session_id = ?').bind(id).all()
+    expect(turns.results).toEqual([{ turn_index: 1 }])
+  })
+
+  it('leaves no session when the teaching revision changes just before the first-turn batch', async () => {
+    const { reader, sessions, curated, lessonId } = await sessionFixture()
+    const id = newId()
+    const response = await sendBeforeTurnBatch(`${sessions}/${id}`, reader.cookie, {
+      question: 'How should I wind it?', locale: 'en', previous: 0, submissionId: newId(), curatedSources: [curated], session: { goal: '', lessonId },
+    }, async () => {
+      await sql('UPDATE learning_lessons SET revision = 1, published_revision = 1 WHERE id = ?', lessonId)
+    })
+    expect(await json(response, 409)).toEqual({ error: 'conversation_changed' })
+    expect(await env.DB.prepare('SELECT 1 FROM learning_sessions WHERE id = ?').bind(id).first()).toBeNull()
+    expect(await env.DB.prepare('SELECT 1 FROM learning_session_turns WHERE session_id = ?').bind(id).first()).toBeNull()
   })
 
   it('withhold a reply whose source is withdrawn while the tutor answers', async () => {

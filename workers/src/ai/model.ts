@@ -6,9 +6,9 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
 import { createAI } from 'agents/models/ai-sdk'
 import type { ProviderOptions } from '@ai-sdk/provider-utils'
-import { APICallError, generateText, Output, type GeneratedFile, type LanguageModel } from 'ai'
+import { APICallError, generateText, Output, type GeneratedFile, type LanguageModel, type LanguageModelUsage } from 'ai'
 import type { z } from 'zod'
-import { aiCapabilityLimits, hostedAiMaxTokens, tutorImageSource, tutorLimits, type ExternalAiProvider, type HostedAiSettings, type TutorImage } from '@testready/shared'
+import { aiCapabilityLimits, aiUsageEstimate, hostedAiMaxTokens, tutorImageSource, tutorLimits, type ExternalAiProvider, type HostedAiSettings, type TutorImage } from '@testready/shared'
 
 export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
 
@@ -146,9 +146,18 @@ export interface TextRequest {
 /** Output budget of a one-shot call that names none. */
 const defaultTaskTokens = 8192
 
+/** Preserve provider counts and estimate the missing portions. Measure characters only when needed. */
+export function modelTokenUsage(usage: LanguageModelUsage, inputChars: () => number, outputChars: () => number, maxOutputTokens: number) {
+  const estimate = (chars: number, cap: number) => Math.min(cap, Math.ceil(chars / aiUsageEstimate.charsPerToken))
+  return {
+    inputTokens: usage.inputTokens ?? estimate(inputChars(), aiUsageEstimate.maxInputTokens),
+    outputTokens: usage.outputTokens ?? estimate(outputChars(), maxOutputTokens),
+  }
+}
+
 /** One-shot model calls for generation, grading, staff previews and connection tests. */
 export interface TextCompletion {
-  text(request: TextRequest): Promise<string>
+  text(request: TextRequest, onUsage?: (tokens: number) => Promise<void>): Promise<string>
   /** Structured output validated against `schema`; output that does not match is a provider failure. */
   object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T>
 }
@@ -156,8 +165,14 @@ export interface TextCompletion {
 export function textCompletion(hosted: HostedModel): TextCompletion {
   const failed = (error: unknown): never => { throw new AiProviderError(providerStatus(error)) }
   return {
-    async text({ system, prompt, maxTokens = defaultTaskTokens }) {
-      const result = await generateText({ model: hosted.model, instructions: system, prompt, ...hosted.settings(maxTokens) }).catch(failed)
+    async text({ system, prompt, maxTokens = defaultTaskTokens }, onUsage) {
+      const settings = hosted.settings(maxTokens)
+      const result = await generateText({ model: hosted.model, instructions: system, prompt, ...settings }).catch(failed)
+      if (onUsage) {
+        const { inputTokens, outputTokens } = modelTokenUsage(result.usage, () => system.length + prompt.length,
+          () => result.text.length + (result.reasoningText?.length ?? 0), settings.maxOutputTokens)
+        await onUsage(inputTokens + outputTokens)
+      }
       if (!result.text.trim()) throw new AiProviderError()
       return result.text
     },
