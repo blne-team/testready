@@ -1,6 +1,6 @@
 # Hosted authorization design
 
-Authorization design for TestReady's hosted Cloudflare application. It covers the Worker API, D1 data, and staff workspace. Desktop, self-hosted, and MCP access have their own trust boundaries.
+Authorization design for TestReady's hosted Cloudflare application. It covers the Worker API, D1 data, and staff workspace.
 
 ## Decisions
 
