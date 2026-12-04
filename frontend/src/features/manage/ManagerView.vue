@@ -71,7 +71,7 @@ watch(section, value => {
     <section v-else-if="section === 'audit' && events">
       <WorkspaceNotice v-if="events.length === 0" :text="i18n.t('managerNoEvents')" />
       <ul v-else class="workspace-result-list">
-        <li v-for="event in events" :key="event.id" class="grid gap-2 break-words text-sm sm:grid-cols-[1fr_1fr_auto]">
+        <li v-for="event in events" :key="event.id" class="grid gap-2 wrap-break-word text-sm sm:grid-cols-[1fr_1fr_auto]">
           <div><strong>{{ event.action.replace('.', ' ').replaceAll('_', ' ') }}</strong><p v-if="event.detail" class="workspace-hint">{{ event.detail }}</p></div>
           <div>{{ event.actorEmail ?? event.actorId }}<p class="workspace-meta">{{ event.targetId }}</p></div>
           <time class="workspace-meta tabular-nums" :datetime="new Date(event.createdAt).toISOString()">{{ new Date(event.createdAt).toLocaleString(i18n.locale) }}</time>

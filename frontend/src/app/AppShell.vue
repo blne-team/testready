@@ -97,7 +97,7 @@ watch(() => route.path, (path, previous) => {
 <template>
   <div class="min-h-screen flex flex-col bg-[rgb(var(--md-surface))]" :class="{ 'lesson-page': lessonCanvasRoute }">
     <header class="safe-top sticky top-0 z-30 select-none border-b border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface)/0.86)] backdrop-blur-lg">
-      <div class="mx-auto flex h-14 w-full max-w-[90rem] items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
+      <div class="mx-auto flex h-14 w-full max-w-360 items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
         <RouterLink to="/exams" :aria-label="i18n.t('appName')" class="flex shrink-0 items-center gap-3 text-[rgb(var(--md-on-surface))] no-underline">
           <img :src="product.logo" alt="" class="size-[38px] rounded-xl" width="38" height="38" />
           <div class="hidden lg:block">
@@ -105,7 +105,7 @@ watch(() => route.path, (path, previous) => {
             <div class="text-label-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('appSubtitle') }}</div>
           </div>
         </RouterLink>
-        <nav class="ms-6 hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-[rgb(var(--md-surface-container-high))] p-1 shadow-sm md:flex" :aria-label="i18n.t('appName')">
+        <nav class="ms-6 hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-[rgb(var(--md-surface-container-high))] p-1 shadow-xs md:flex" :aria-label="i18n.t('appName')">
           <RouterLink v-for="item in navItems" :key="item.path" :to="item.to ?? item.path" custom v-slot="{ href, navigate }">
             <a :href="href" :aria-current="navActive(item.path) ? 'page' : undefined" :aria-label="i18n.t(item.label)"
               class="nav-link h-9 shrink-0 whitespace-nowrap px-3 xl:px-4" @click="navigate">
@@ -114,12 +114,12 @@ watch(() => route.path, (path, previous) => {
           </RouterLink>
         </nav>
         <div ref="accountMenu" class="relative ms-auto min-w-0 shrink-0">
-          <button ref="accountTrigger" type="button" class="flex h-10 max-w-[min(48vw,16rem)] items-center gap-2 rounded-full px-2 text-sm font-medium hover:bg-[rgb(var(--md-surface-container-high))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--md-primary))]" :aria-label="i18n.t('accountTitle')" :aria-expanded="showAccountMenu" aria-controls="account-menu" @click="showAccountMenu = !showAccountMenu">
+          <button ref="accountTrigger" type="button" class="flex h-10 max-w-[min(48vw,16rem)] items-center gap-2 rounded-full px-2 text-sm font-medium hover:bg-[rgb(var(--md-surface-container-high))] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[rgb(var(--md-primary))]" :aria-label="i18n.t('accountTitle')" :aria-expanded="showAccountMenu" aria-controls="account-menu" @click="showAccountMenu = !showAccountMenu">
             <UserCircleIcon class="size-7 shrink-0 text-[rgb(var(--md-primary))]" aria-hidden="true" />
             <span class="hidden truncate sm:block">{{ session.account?.email || i18n.t(session.account ? 'accountTitle' : 'savedSignIn') }}</span>
             <ChevronDownIcon class="size-4 shrink-0" aria-hidden="true" />
           </button>
-          <div v-if="showAccountMenu" id="account-menu" class="absolute end-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-[rgb(var(--md-outline-variant)/0.5)] bg-[rgb(var(--md-surface-container-lowest))] p-2 shadow-lg">
+          <div v-if="showAccountMenu" id="account-menu" class="absolute inset-e-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-[rgb(var(--md-outline-variant)/0.5)] bg-[rgb(var(--md-surface-container-lowest))] p-2 shadow-lg">
             <div v-if="session.account" class="border-b border-[rgb(var(--md-outline-variant)/0.4)] px-3 py-3">
               <div class="break-all text-sm font-semibold text-[rgb(var(--md-on-surface))]">{{ session.account.email || i18n.t('accountTitle') }}</div>
               <div class="mt-1 text-xs text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t(accountRole) }}</div>
@@ -155,11 +155,11 @@ watch(() => route.path, (path, previous) => {
           navItems.length > 5 ? 'max-[419px]:grid max-[419px]:grid-cols-3' : ''">
         <RouterLink v-for="item in navItems" :key="item.path" :to="item.to ?? item.path" custom v-slot="{ href, navigate }">
           <a :href="href" :aria-current="navActive(item.path) ? 'page' : undefined" :aria-label="i18n.t(item.label)"
-            class="nav-link min-w-0 flex-1 flex-col !justify-start !gap-0.5 px-1 py-2.5 text-center !text-[11px] !leading-tight" @click="navigate">
+            class="nav-link min-w-0 flex-1 flex-col justify-start! gap-0.5! px-1 py-2.5 text-center text-[11px]! leading-tight!" @click="navigate">
             <span class="nav-mobile-icon grid h-7 w-11 place-items-center rounded-full">
               <component :is="item.icon" aria-hidden="true" class="size-5" />
             </span>
-            <span class="max-w-full [overflow-wrap:anywhere]">{{ i18n.t(item.label === 'managerTitle' ? 'managerStaff' : item.label) }}</span>
+            <span class="max-w-full wrap-anywhere">{{ i18n.t(item.label === 'managerTitle' ? 'managerStaff' : item.label) }}</span>
           </a>
         </RouterLink>
       </div>
@@ -168,6 +168,7 @@ watch(() => route.path, (path, previous) => {
 </template>
 
 <style scoped>
+@reference '../assets/main.css';
 .lesson-page { height: 100dvh; min-height: 0; overflow: hidden; }
 .site-main--canvas { max-width: none; min-height: 0; padding: 0; display: flex; flex-direction: column; }
 .lesson-page > header, .lesson-page > nav { flex-shrink: 0; }

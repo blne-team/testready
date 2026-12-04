@@ -33,7 +33,7 @@ function addReference() {
     <ul v-if="references.length" class="workspace-result-list">
       <li v-for="(reference, index) in references" :key="reference.materialId + reference.sectionId"
         class="flex items-center justify-between gap-2 px-2 py-1">
-        <span class="min-w-0 break-words">{{ referenceLabel(reference) }}</span>
+        <span class="min-w-0 wrap-break-word">{{ referenceLabel(reference) }}</span>
         <button type="button" class="btn-text" @click="references = references.filter((_, position) => position !== index)">
           {{ i18n.t('lessonRemove') }}
         </button>

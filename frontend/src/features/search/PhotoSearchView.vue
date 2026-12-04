@@ -133,13 +133,13 @@ onBeforeUnmount(() => {
       <span class="text-body-md" style="color: rgb(var(--md-on-surface-variant))">
         {{ phase === 'loading-model' ? i18n.t('searchPhotoLoadingModel') : i18n.t('searchPhotoRecognizing') }}
       </span>
-      <button class="btn-outlined !h-8 text-xs !px-3" @click="cancel">{{ i18n.t('searchCancel') }}</button>
+      <button class="btn-outlined h-8! text-xs px-3!" @click="cancel">{{ i18n.t('searchCancel') }}</button>
     </div>
 
     <div v-else-if="error" class="card-outlined p-4 mb-4">
       <p class="text-body-md mb-3" role="alert" :style="{ color: 'rgb(var(--md-error))' }">{{ i18n.t('workspacePhotoUnreadable') }}</p>
       <div class="flex gap-2 flex-wrap">
-        <button class="btn-tonal !h-8 text-xs !px-3" @click="currentFile && handleFile(currentFile)">
+        <button class="btn-tonal h-8! text-xs px-3!" @click="currentFile && handleFile(currentFile)">
           {{ i18n.t('searchRetry') }}
         </button>
       </div>

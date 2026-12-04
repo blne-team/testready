@@ -97,7 +97,7 @@ function status(action: 'publish' | 'withdraw') {
           :class="{ 'bg-[rgb(var(--md-primary-container))]': selected === space.id }" :aria-pressed="selected === space.id"
           :disabled="busy" :title="space.parentId ? workspace.spaces.find(parent => parent.id === space.parentId)?.title : undefined"
           @click="run(signal => open(space.id, signal))">
-          <span class="min-w-0 break-words">{{ space.title }}</span>
+          <span class="min-w-0 wrap-break-word">{{ space.title }}</span>
           <small class="text-end">{{ findLocale(space.locale)?.nativeName }} · {{ i18n.t(space.publishedRevision === null ? 'managerDraft' : space.publishedRevision === space.revision ? 'managerPublished' : 'materialChanges') }}</small>
         </button>
       </li>

@@ -283,7 +283,7 @@ function getBadgeStyle(opt: string) {
       <!-- Remove from wrong questions button -->
       <button
         v-if="isWrongMode && !submitted"
-        class="btn-tonal !h-8 text-xs !px-3 shrink-0"
+        class="btn-tonal h-8! text-xs px-3! shrink-0"
         :style="{ borderColor: 'rgb(var(--md-error))', color: 'rgb(var(--md-error))' }"
         @click="emit('removeWrong')"
       >
@@ -318,7 +318,7 @@ function getBadgeStyle(opt: string) {
         <button
           v-for="opt in trueFalseOptions"
           :key="opt.value"
-          class="w-full text-left p-3.5 rounded-[20px] border transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] flex items-center gap-3.5 cursor-pointer active:scale-[0.98] shadow-xs"
+          class="w-full text-left p-3.5 rounded-xl border transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] flex items-center gap-3.5 cursor-pointer active:scale-[0.98] shadow-2xs"
           :disabled="!interactive"
           :style="getOptionStyle(opt.value, 0)"
           @click="selectOption(opt.value)"
@@ -349,7 +349,7 @@ function getBadgeStyle(opt: string) {
         <button
           v-for="(opt, idx) in question.options"
           :key="idx"
-          class="w-full text-left p-3.5 rounded-[20px] border transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] flex items-center gap-3.5 cursor-pointer active:scale-[0.98] shadow-xs"
+          class="w-full text-left p-3.5 rounded-xl border transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] flex items-center gap-3.5 cursor-pointer active:scale-[0.98] shadow-2xs"
           :disabled="!interactive"
           :style="getOptionStyle(optionLabels[idx]!, idx)"
           @click="selectOption(optionLabels[idx]!)"
@@ -406,7 +406,7 @@ function getBadgeStyle(opt: string) {
     <div v-if="isSelfCheckType" class="mb-4">
       <textarea
         v-if="question.type === 'short_answer'"
-        class="input-outlined !min-h-[100px]"
+        class="input-outlined min-h-[100px]!"
         :value="userAnswer ?? ''"
         :placeholder="i18n.t('practiceInputAnswer')"
         :disabled="!interactive"
@@ -428,14 +428,14 @@ function getBadgeStyle(opt: string) {
         <div class="flex gap-2 mt-3">
           <button
             v-if="question.type === 'fill_blank'"
-            class="btn-filled !h-9 text-sm flex-1"
+            class="btn-filled h-9! text-sm flex-1"
             @click="emit('submit', userAnswer)"
           >
             {{ i18n.t('practiceSubmitAuto') }}
           </button>
           <button
             v-if="question.type === 'short_answer'"
-            class="btn-filled !h-9 text-sm flex-1"
+            class="btn-filled h-9! text-sm flex-1"
             :disabled="(!aiConfigured && !hostedGrading) || aiJudging"
             @click="emit('aiJudge')"
           >
@@ -444,14 +444,14 @@ function getBadgeStyle(opt: string) {
           </button>
           <button
             v-if="aiJudging"
-            class="btn-outlined !h-9 text-sm shrink-0"
+            class="btn-outlined h-9! text-sm shrink-0"
             @click="emit('aiCancel')"
           >
             {{ i18n.t('searchCancel') }}
           </button>
           <button
             v-else-if="!hostedGrading"
-            class="btn-outlined !h-9 text-sm flex-1"
+            class="btn-outlined h-9! text-sm flex-1"
             @click="answerRevealed = true"
           >
             {{ i18n.t('practiceRevealAnswer') }}
@@ -475,8 +475,8 @@ function getBadgeStyle(opt: string) {
           class="mt-2 p-3 rounded-xl text-sm flex items-center justify-between gap-2"
           :style="{ backgroundColor: 'rgba(var(--md-error), 0.08)', color: 'rgb(var(--md-error))' }"
         >
-          <span class="min-w-0 break-words">{{ aiJudgeError }}</span>
-          <button class="btn-tonal !h-7 !px-3 text-xs shrink-0" @click="emit('aiJudge')">
+          <span class="min-w-0 wrap-break-word">{{ aiJudgeError }}</span>
+          <button class="btn-tonal h-7! px-3! text-xs shrink-0" @click="emit('aiJudge')">
             {{ i18n.t('searchRetry') }}
           </button>
         </div>
@@ -501,11 +501,11 @@ function getBadgeStyle(opt: string) {
 
       <!-- Self-check buttons (only after reveal) -->
       <div v-if="userAnswer && interactive && answerRevealed" class="flex gap-2 mt-3">
-        <button class="btn-tonal !h-9 text-sm flex-1" @click="handleSelfCheck(true)">
+        <button class="btn-tonal h-9! text-sm flex-1" @click="handleSelfCheck(true)">
           <CheckCircleIcon class="w-4 h-4" />
           {{ i18n.t('practiceSelfCheckCorrect') }}
         </button>
-        <button class="btn-outlined !h-9 text-sm flex-1" @click="handleSelfCheck(false)">
+        <button class="btn-outlined h-9! text-sm flex-1" @click="handleSelfCheck(false)">
           {{ i18n.t('practiceSelfCheckWrong') }}
         </button>
       </div>
@@ -538,11 +538,11 @@ function getBadgeStyle(opt: string) {
           {{ i18n.t('practiceRegradeHint') }}
         </div>
         <div class="flex gap-2">
-          <button class="btn-tonal !h-9 text-sm flex-1" @click="emit('regrade', true)">
+          <button class="btn-tonal h-9! text-sm flex-1" @click="emit('regrade', true)">
             <CheckCircleIcon class="w-4 h-4" />
             {{ i18n.t('practiceSelfCheckCorrect') }}
           </button>
-          <button class="btn-outlined !h-9 text-sm flex-1" @click="emit('regrade', false)">
+          <button class="btn-outlined h-9! text-sm flex-1" @click="emit('regrade', false)">
             {{ i18n.t('practiceSelfCheckWrong') }}
           </button>
         </div>
@@ -603,14 +603,14 @@ function getBadgeStyle(opt: string) {
           <div class="flex items-center gap-2">
             <button
               v-if="aiExplaining"
-              class="btn-outlined !h-7 !px-3 text-xs shrink-0"
+              class="btn-outlined h-7! px-3! text-xs shrink-0"
               @click="emit('aiCancel')"
             >
               {{ i18n.t('searchCancel') }}
             </button>
             <button
               v-else
-              class="btn-tonal !h-7 !px-3 text-xs shrink-0"
+              class="btn-tonal h-7! px-3! text-xs shrink-0"
               :disabled="!aiConfigured"
               @click="emit('aiExplain')"
             >
@@ -619,7 +619,7 @@ function getBadgeStyle(opt: string) {
             </button>
             <button
               v-if="!aiExplaining"
-              class="btn-tonal !h-7 !px-3 text-xs shrink-0"
+              class="btn-tonal h-7! px-3! text-xs shrink-0"
               :disabled="!aiConfigured"
               @click="emit('aiAsk')"
             >

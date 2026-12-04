@@ -39,7 +39,7 @@ function openSource(event: MouseEvent, source: TutorCitation) {
 </script>
 
 <template>
-  <div class="min-w-0 [overflow-wrap:anywhere]">
+  <div class="min-w-0 wrap-anywhere">
     <MarkdownText v-if="reply.explanation" :text="reply.explanation" :lang="i18n.locale" tutor />
     <TutorReadAloud v-if="speak" :text="reply.explanation" @start="pauseMedia?.()" />
     <ul v-if="reply.images?.length" class="space-y-3" :class="{ 'mt-3': reply.explanation }">
@@ -57,7 +57,7 @@ function openSource(event: MouseEvent, source: TutorCitation) {
     <section v-if="reply.canvas && reply.canvasOutputId && saveToCanvas" class="my-4 grid gap-2 rounded-lg border border-[rgb(var(--md-outline-variant))] p-3">
       <h3 class="font-semibold">{{ i18n.t('canvasProposal') }}</h3>
       <p class="text-sm">{{ i18n.t('canvasProposalCount', { added: reply.canvas.shapes.length, edited: reply.canvas.updates.length }) }}</p>
-      <p v-if="labels.length" class="break-words text-sm">{{ labels.join(' · ') }}</p>
+      <p v-if="labels.length" class="wrap-break-word text-sm">{{ labels.join(' · ') }}</p>
       <div><button type="button" class="btn-filled" :disabled="applied || saving" @click="save('drawing')">{{ i18n.t(applied ? 'canvasApplied' : 'canvasApply') }}</button></div>
     </section>
     <div v-if="saveToCanvas && reply.canvasOutputId && reply.explanation" class="my-2">

@@ -51,7 +51,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       type="button"
       :aria-label="label && selected ? `${label}: ${selected.label}` : label"
       :aria-expanded="open"
-      class="w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl text-sm font-medium outline-none transition-all duration-200 cursor-pointer shadow-xs"
+      class="w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl text-sm font-medium outline-hidden transition-all duration-200 cursor-pointer shadow-2xs"
       :style="{
         border: `1.5px solid ${open ? 'rgb(var(--md-primary))' : 'rgb(var(--md-outline-variant)/0.5)'}`,
         color: 'rgb(var(--md-on-surface))',
@@ -72,7 +72,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
     <Transition name="scale">
       <div
         v-if="open"
-        class="absolute left-0 right-0 z-50 max-h-64 overflow-y-auto rounded-[24px] shadow-xl border border-[rgb(var(--md-outline-variant)/0.3)] py-2 backdrop-blur-md"
+        class="absolute left-0 right-0 z-50 max-h-64 overflow-y-auto rounded-2xl shadow-xl border border-[rgb(var(--md-outline-variant)/0.3)] py-2 backdrop-blur-md"
         :class="dropup ? 'bottom-full mb-2' : 'top-full mt-2'"
         style="background-color: rgb(var(--md-surface-container-high))"
       >

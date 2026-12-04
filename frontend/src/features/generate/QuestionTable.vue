@@ -44,9 +44,9 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <div class="rounded-[24px] sm:rounded-[28px] overflow-hidden elevation-1"
+  <div class="rounded-2xl sm:rounded-3xl overflow-hidden elevation-1"
        :style="{ backgroundColor: 'rgb(var(--md-surface-container-low))' }">
-    <div class="overflow-x-auto -mx-0" style="-webkit-overflow-scrolling: touch;">
+    <div class="overflow-x-auto mx-0" style="-webkit-overflow-scrolling: touch;">
       <table class="w-full text-sm min-w-[560px] sm:min-w-0 table-fixed">
         <thead>
           <tr :style="{ borderBottom: '1px solid rgb(var(--md-outline-variant) / 0.3)' }">
@@ -83,11 +83,11 @@ const rows = computed(() =>
               <ul v-if="row.options.length" class="space-y-1" :lang="questionLanguage" :dir="direction">
                 <li v-for="(option, index) in row.options" :key="index" class="flex gap-1.5">
                   <span>{{ String.fromCharCode(65 + index) }}.</span>
-                  <MarkdownText inline :text="option" class="min-w-0 break-words" />
+                  <MarkdownText inline :text="option" class="min-w-0 wrap-break-word" />
                 </li>
               </ul>
             </td>
-            <td class="px-3 sm:px-5 py-2 sm:py-3 break-words font-semibold" style="color: rgb(var(--md-primary))"><MarkdownText inline :text="row.answer" /></td>
+            <td class="px-3 sm:px-5 py-2 sm:py-3 wrap-break-word font-semibold" style="color: rgb(var(--md-primary))"><MarkdownText inline :text="row.answer" /></td>
             <td class="px-3 sm:px-5 py-2 sm:py-3 text-body-sm hidden sm:table-cell" style="color: rgb(var(--md-on-surface-variant))">
               <MarkdownText v-if="row.analysis" :text="row.analysis" :lang="questionLanguage" :dir="direction" />
             </td>

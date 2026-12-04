@@ -128,7 +128,7 @@ function importFile(event: Event) {
     </div>
     <ul v-if="materials.length" class="workspace-result-list">
       <li v-for="material in materials" :key="material.id">
-        <button type="button" class="flex w-full items-baseline justify-between gap-3 break-words rounded-md px-3 py-2 text-start"
+        <button type="button" class="flex w-full items-baseline justify-between gap-3 wrap-break-word rounded-md px-3 py-2 text-start"
           :class="material.id === draft?.id ? 'bg-[rgb(var(--md-secondary-container))] text-[rgb(var(--md-on-secondary-container))]' : 'hover:bg-[rgb(var(--md-surface-container-low))]'"
           :aria-pressed="material.id === draft?.id" :disabled="busy" @click="run(signal => open(material.id, signal))">
           <span class="min-w-0 font-medium">{{ material.title }}</span>
@@ -139,7 +139,7 @@ function importFile(event: Event) {
     </ul>
     <p v-else-if="!busy && !draft" class="workspace-hint">{{ i18n.t('materialEmpty') }}</p>
 
-    <form v-if="draft" class="workspace-stack border-t border-[var(--workspace-line)] pt-4" @submit.prevent="save">
+    <form v-if="draft" class="workspace-stack border-t border-(--workspace-line) pt-4" @submit.prevent="save">
       <fieldset class="grid min-w-0 gap-4" :disabled="busy">
         <label class="workspace-field">
           {{ i18n.t('materialTitle') }}
@@ -165,7 +165,7 @@ function importFile(event: Event) {
           <legend class="text-sm font-semibold">{{ i18n.t('materialLinkedBanks') }}</legend>
           <p class="workspace-hint mb-2">{{ i18n.t('materialBankHelp') }}</p>
           <div class="grid max-h-40 gap-2 overflow-auto text-sm">
-            <label v-for="bank in banks" :key="bank.slug" class="flex min-w-0 items-start gap-2 break-words">
+            <label v-for="bank in banks" :key="bank.slug" class="flex min-w-0 items-start gap-2 wrap-break-word">
               <input v-model="draft.bankSlugs" type="checkbox" :value="bank.slug" class="mt-1"
                 :disabled="!canWrite || draft.bankSlugs.length >= studyMaterialLimits.banks && !draft.bankSlugs.includes(bank.slug)" />
               <span class="min-w-0">{{ bank.title }} <small v-if="bank.collectionTitle !== bank.title" class="workspace-hint">· {{ bank.collectionTitle }}</small></span>

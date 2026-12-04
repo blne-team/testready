@@ -22,7 +22,7 @@ watchPostEffect(() => {
     <div class="flex items-start gap-2">
       <MagnifyingGlassIcon class="mt-2 size-5 shrink-0" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
       <textarea ref="input" v-model="query" rows="2" :maxlength="maxLength" :disabled="disabled"
-        class="min-w-0 flex-1 resize-none overflow-y-auto rounded-lg bg-transparent px-2 text-body-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--md-primary))]"
+        class="min-w-0 flex-1 resize-none overflow-y-auto rounded-lg bg-transparent px-2 text-body-lg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[rgb(var(--md-primary))]"
         :placeholder="i18n.t('searchInputPlaceholder')" :aria-label="i18n.t('searchModeText')" />
       <slot name="controls" />
     </div>

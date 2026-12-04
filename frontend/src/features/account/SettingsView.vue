@@ -166,13 +166,13 @@ const accentOptions: {
         </label>
 
         <!-- Pixel Live UI Preview Widget -->
-        <div class="p-4 sm:p-5 rounded-[28px] border border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface-container))] mb-5 overflow-hidden transition-all duration-300 shadow-inner">
+        <div class="p-4 sm:p-5 rounded-3xl border border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface-container))] mb-5 overflow-hidden transition-all duration-300 shadow-inner">
           <div class="flex flex-wrap items-center justify-center gap-3">
-            <button class="btn-filled !h-9 text-xs !px-4 gap-1.5 shadow-sm pointer-events-none">
+            <button class="btn-filled h-9! text-xs px-4! gap-1.5 shadow-xs pointer-events-none">
               <SparklesIcon class="w-4 h-4" />
               <span>{{ i18n.t('appName') }}</span>
             </button>
-            <div class="chip-filter chip-filter-active !h-9 !px-3.5 text-xs font-semibold !rounded-full pointer-events-none shadow-xs">
+            <div class="chip-filter chip-filter-active h-9! px-3.5! text-xs font-semibold rounded-full! pointer-events-none shadow-2xs">
               <span>{{ i18n.t('typeSingle') }}</span>
             </div>
             <span
@@ -189,7 +189,7 @@ const accentOptions: {
           <button
             v-for="a in accentOptions"
             :key="a.value"
-            class="group relative flex flex-col items-center justify-center gap-1.5 p-2 sm:p-3.5 rounded-2xl sm:rounded-[24px] border transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-95 cursor-pointer"
+            class="group relative flex flex-col items-center justify-center gap-1.5 p-2 sm:p-3.5 rounded-2xl sm:rounded-2xl border transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-95 cursor-pointer"
             :style="{
               backgroundColor: accent === a.value ? 'rgb(var(--md-surface-container-highest))' : 'rgb(var(--md-surface-container-low))',
               borderColor: accent === a.value ? 'rgb(var(--md-primary))' : 'rgb(var(--md-outline-variant)/0.3)',
@@ -205,10 +205,10 @@ const accentOptions: {
               :style="{ backgroundColor: a.primary }"
             >
               <div
-                class="w-4 h-4 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-xs"
+                class="w-4 h-4 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-2xs"
                 :style="{ backgroundColor: a.container }"
               >
-                <CheckIcon v-if="accent === a.value" class="w-3 h-3 sm:w-4 sm:h-4 text-black stroke-[3]" />
+                <CheckIcon v-if="accent === a.value" class="w-3 h-3 sm:w-4 sm:h-4 text-black stroke-3" />
               </div>
             </div>
 

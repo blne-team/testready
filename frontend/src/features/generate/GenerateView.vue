@@ -139,13 +139,13 @@ function saveDraft() {
           <div v-if="sourceName" class="flex items-center gap-3 rounded-2xl border border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface-container))] px-3.5 py-2.5">
             <DocumentTextIcon class="size-4 shrink-0 text-[rgb(var(--md-primary))]" aria-hidden="true" />
             <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="sourceName">{{ sourceName }}</span>
-            <button class="btn-icon !size-8" type="button" :aria-label="i18n.t('practiceClear')" :disabled="busy" @click="clearSource">
+            <button class="btn-icon size-8!" type="button" :aria-label="i18n.t('practiceClear')" :disabled="busy" @click="clearSource">
               <XMarkIcon class="size-4" aria-hidden="true" />
             </button>
           </div>
           <label v-if="editingSource" class="grid gap-2 text-label-md font-semibold" :class="{ 'mt-4': sourceName }">
             {{ i18n.t('workspaceSourceText') }}
-            <textarea v-model="source" class="input-outlined resize-y !rounded-xl font-normal" rows="5" :maxlength="learningToolLimits.sourceChars"
+            <textarea v-model="source" class="input-outlined resize-y rounded-xl! font-normal" rows="5" :maxlength="learningToolLimits.sourceChars"
               :placeholder="i18n.t('workspaceSourcePlaceholder')" :disabled="busy" required aria-describedby="source-count" />
             <span id="source-count" class="tabular-nums text-body-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('workspaceSourceLimit', { used: source.length, limit: learningToolLimits.sourceChars }) }}</span>
           </label>
@@ -157,7 +157,7 @@ function saveDraft() {
             <button v-if="editingSource" class="btn-text" type="button" :disabled="busy" @click="clearSource">{{ i18n.t('practiceClear') }}</button>
           </div>
         </div>
-        <section class="card-filled min-w-0 border border-[rgb(var(--md-outline-variant)/0.3)] p-5 shadow-sm sm:p-6">
+        <section class="card-filled min-w-0 border border-[rgb(var(--md-outline-variant)/0.3)] p-5 shadow-xs sm:p-6">
           <GenerationQuestionTypes :selected="selectedTypes" :counts="typeCounts" :max="learningToolLimits.questions" :disabled="busy"
             @toggle="toggleType" @count="setCount" />
           <p class="mt-2 text-body-sm" :class="totalQuestions > learningToolLimits.questions ? 'text-[rgb(var(--md-error))]' : 'text-[rgb(var(--md-on-surface-variant))]'">
@@ -169,7 +169,7 @@ function saveDraft() {
         </section>
       </div>
       <div class="flex flex-col items-center gap-3">
-        <button class="btn-filled !h-12 !px-10 text-base" type="submit" :disabled="busy || !validInput" aria-describedby="source-processing">
+        <button class="btn-filled h-12! px-10! text-base" type="submit" :disabled="busy || !validInput" aria-describedby="source-processing">
           <SparklesIcon class="size-5" aria-hidden="true" />{{ i18n.t('genGenerateBtn') }}
         </button>
         <p id="source-processing" class="max-w-xl text-center text-body-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('workspaceAIData') }}</p>

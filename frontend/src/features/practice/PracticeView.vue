@@ -63,7 +63,7 @@ if (signInStatus) {
   <section class="mx-auto max-w-3xl space-y-6" :class="{ 'lg:max-w-none': tutor?.isOpen }">
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <RouterLink v-if="attemptId || requestedSet" class="btn-text !px-0" :to="{ name: 'my-practice' }">{{ i18n.t(attemptId ? 'savedPracticeTitle' : 'savedAllSets') }}</RouterLink>
+        <RouterLink v-if="attemptId || requestedSet" class="btn-text px-0!" :to="{ name: 'my-practice' }">{{ i18n.t(attemptId ? 'savedPracticeTitle' : 'savedAllSets') }}</RouterLink>
         <h1 class="text-2xl font-semibold sm:text-3xl">{{ attempt?.set.title ?? i18n.t(historyOnly ? 'mineRecords' : 'savedPracticeTitle') }}</h1>
       </div>
       <div v-if="account" class="flex flex-wrap gap-2">

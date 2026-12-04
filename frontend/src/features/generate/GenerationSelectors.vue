@@ -20,16 +20,16 @@ const difficulties = [
     <div class="min-w-0">
       <p class="mb-2 text-label-md font-semibold tracking-wide" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genDifficulty') }}</p>
       <div class="relative">
-        <ChartBarIcon class="pointer-events-none absolute start-3 top-3 z-10 size-5" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
+        <ChartBarIcon class="pointer-events-none absolute inset-s-3 top-3 z-10 size-5" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
         <BaseSelect v-model="difficulty" :options="difficulties.map(option => ({ value: option.value, label: i18n.t(option.label) }))"
-          :label="i18n.t('genDifficulty')" class="[&>button]:!rounded-xl [&>button]:!ps-10" />
+          :label="i18n.t('genDifficulty')" class="[&>button]:rounded-xl! [&>button]:ps-10!" />
       </div>
     </div>
     <div class="min-w-0">
       <p class="mb-2 text-label-md font-semibold tracking-wide" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genLanguage') }}</p>
       <div class="relative">
-        <LanguageIcon class="pointer-events-none absolute start-3 top-3 z-10 size-5" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
-        <BaseSelect v-model="language" :options="languages" :label="i18n.t('genLanguage')" class="[&>button]:!rounded-xl [&>button]:!ps-10" />
+        <LanguageIcon class="pointer-events-none absolute inset-s-3 top-3 z-10 size-5" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
+        <BaseSelect v-model="language" :options="languages" :label="i18n.t('genLanguage')" class="[&>button]:rounded-xl! [&>button]:ps-10!" />
       </div>
     </div>
   </fieldset>

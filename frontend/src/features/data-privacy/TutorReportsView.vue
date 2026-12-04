@@ -54,12 +54,12 @@ onMounted(() => void load())
     <WorkspaceNotice v-else-if="reports?.length === 0" :text="i18n.t('workspaceTutorReportsEmpty')" />
     <ul v-if="reports?.length" class="workspace-result-list">
       <li v-for="item in reports" :key="item.id" class="flex flex-wrap items-center justify-between gap-2">
-        <span class="break-words"><strong>{{ item.bankSlug }}</strong> · {{ item.locale }} · {{ new Date(item.reportedAt).toLocaleString(i18n.locale) }}</span>
+        <span class="wrap-break-word"><strong>{{ item.bankSlug }}</strong> · {{ item.locale }} · {{ new Date(item.reportedAt).toLocaleString(i18n.locale) }}</span>
         <button type="button" class="btn-outlined" :disabled="busy" @click="openReport(item.id)">{{ i18n.t('workspaceTutorOpenReport') }}</button>
       </li>
     </ul>
     <button v-if="cursor" type="button" class="btn-outlined" :disabled="busy" @click="load(cursor)">{{ i18n.t('workspaceTutorMoreReports') }}</button>
-    <article v-if="selected" class="space-y-4 break-words">
+    <article v-if="selected" class="space-y-4 wrap-break-word">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 ref="detailHeading" tabindex="-1" class="text-title-lg font-semibold">{{ i18n.t('workspaceTutorReportDetail') }}</h2>
         <button type="button" class="btn-tonal" @click="download(selected)">{{ i18n.t('workspaceTutorDownloadReport') }}</button>
