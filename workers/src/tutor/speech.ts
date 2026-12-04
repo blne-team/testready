@@ -1,4 +1,4 @@
-import { findLocale, learningToolLimits, speechLimits, tutorRecordingHeader, tutorRecordingLimits } from '@testready/shared'
+import { findLocale, learningToolLimits, speechLimits, tutorRecordingFormat, tutorRecordingHeader, tutorRecordingLimits } from '@testready/shared'
 import { synthesizeSpeech, transcribeAudio } from '../ai/capabilities'
 import { reauthorize } from '../platform/authorization'
 import { badRequest, fields, payload, requestBodyLimit, type RequestContext } from '../platform/http'
@@ -15,7 +15,7 @@ export async function transcribeTutorQuestion(c: RequestContext, canAccess: () =
   const missing = () => c.json({ error: 'not_found' }, 404)
   if (!await canAccess()) return missing()
   const bytes = new Uint8Array(await c.req.arrayBuffer())
-  const samples = (bytes.length - 44) / 2
+  const samples = (bytes.length - tutorRecordingFormat.headerBytes) / tutorRecordingFormat.bytesPerSample
   if (!Number.isSafeInteger(samples) || samples <= 0 || bytes.length > tutorRecordingLimits.bytes ||
       !tutorRecordingHeader(samples).every((value, index) => bytes[index] === value)) return badRequest()
   const { success } = await LEARNING_AI_LIMIT.limit({ key: c.get('actor').id })

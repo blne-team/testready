@@ -1,4 +1,5 @@
 import matter from '@11ty/gray-matter'
+import { dayMs } from '../ai/access'
 import { tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkill, type TutorSkillInput } from '@testready/shared'
 import { liveAccount, siteStaffAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
@@ -53,7 +54,6 @@ export function skillCatalog(skills: TutorSkillEntry[]) {
   return skills.map(skill => `- ${skill.name}: ${skill.description}`).join('\n')
 }
 
-const dayMs = 86_400_000
 const toolCalls = "json_each(r.trace, '$.toolCalls') call"
 const usedSkill = "json_extract(call.value, '$.name') = 'use_skill' AND json_extract(call.value, '$.skillId') = s.id"
 const skillUses = (table: string) => `(SELECT COUNT(*) FROM ${table} r, ${toolCalls} WHERE r.started_at > ?3 AND ${usedSkill})`

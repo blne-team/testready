@@ -4,8 +4,11 @@ export type LessonMediaType = typeof lessonMediaTypes[number]
 export const lessonMediaLimits = { bytes: 24 * 1024 * 1024, durationMs: 30 * 60_000, cues: 240, cueChars: 800, textChars: 20_000 } as const
 export const tutorRecordingLimits = { durationMs: 30_000, sampleRate: 16_000, bytes: 960_044 } as const
 
+/** Voice questions are 16-bit mono PCM WAV with the canonical 44-byte header. */
+export const tutorRecordingFormat = { headerBytes: 44, bytesPerSample: 2 } as const
+
 export function tutorRecordingHeader(samples: number, sampleRate: number = tutorRecordingLimits.sampleRate) {
-  const header = new Uint8Array(44)
+  const header = new Uint8Array(tutorRecordingFormat.headerBytes)
   header.set(new TextEncoder().encode('RIFF'), 0)
   header.set(new TextEncoder().encode('WAVEfmt '), 8)
   header.set(new TextEncoder().encode('data'), 36)

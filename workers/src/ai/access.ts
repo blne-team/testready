@@ -12,7 +12,7 @@ export async function learnerModel(env: Bindings, userId: string) {
   return model ? { model, complete, traceConfiguration: configuration.traceConfiguration } as const : { error: 'ai_unavailable' } as const
 }
 
-const dayMs = 86_400_000
+export const dayMs = 86_400_000
 /** The UTC day the daily AI budget counts in, as days since the Unix epoch. */
 export const usageDay = (now = Date.now()) => Math.floor(now / dayMs)
 

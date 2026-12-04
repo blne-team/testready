@@ -4,7 +4,7 @@ import { getCookie } from 'hono/cookie'
 import { createImages } from '../ai/capabilities'
 import { boardTools } from './canvas'
 import { activeTutorRun } from './control'
-import { learnerModel, recordDailyUsage, dailyBudget } from '../ai/access'
+import { dailyBudget, dayMs, learnerModel, recordDailyUsage } from '../ai/access'
 import { AiProviderError } from '../ai/model'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import { denied, reauthorize } from '../platform/authorization'
@@ -70,7 +70,7 @@ interface HostedTutorQuestion {
 export const tutorRequestLimit = requestBodyLimit(tutorImageDataLimit + requestBodyLimits.tools, 'tutor_request_too_large')
 
 /** The site's run and conversation retention in milliseconds, as SQL; managers set the days in AI settings. */
-export const traceRetentionMs = `(COALESCE((SELECT retention_days FROM ai_trace_settings WHERE id = 1), ${aiTraceRetentionLimits.defaultDays}) * 86400000)`
+export const traceRetentionMs = `(COALESCE((SELECT retention_days FROM ai_trace_settings WHERE id = 1), ${aiTraceRetentionLimits.defaultDays}) * ${dayMs})`
 
 /** Removes Search and Learning tutor runs older than the site's retention. */
 export function removeExpiredTutorRuns(db: D1Database, now = Date.now()) {
