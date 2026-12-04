@@ -28,7 +28,6 @@ describe('deployment AI configuration', () => {
       { endpoint: providerEndpoint, name: 'Evaluation', source: 'deployment' },
     ])
     for (const secret of Object.values(deploymentKeys())) expect(JSON.stringify(deployed)).not.toContain(secret)
-    expect(await json(await call(`${api}/tools/config`, { cookie: staff.cookie }))).toEqual({ model: env.AI_MODEL })
 
     expect(await json(await check(staff.cookie, { ...deployed.settings, revision: 0, reasoningEffort: 'medium', topP: 0.9 }))).toEqual({ ok: true })
     expect(workersAi.calls.at(-1)!.inputs).toMatchObject({ reasoning_effort: 'medium', top_p: 0.9 })
@@ -42,7 +41,6 @@ describe('deployment AI configuration', () => {
     const profile = providerProfile(await aiConfiguration(staff.cookie))
     for (const cookie of [learner.cookie, unrelated.cookie]) {
       expect((await manage(cookie, '/ai')).status).toBe(403)
-      expect((await call(`${api}/tools/config`, { cookie })).status).toBe(403)
     }
     expect((await manage(reader.cookie, '/ai')).status).toBe(200)
     expect((await manage(reader.cookie, '/workspace')).status).toBe(403)

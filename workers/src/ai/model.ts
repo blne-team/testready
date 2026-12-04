@@ -7,9 +7,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider'
 import { createAI } from 'agents/models/ai-sdk'
 import { APICallError, generateText, Output, type GeneratedFile, type LanguageModel } from 'ai'
 import type { z } from 'zod'
-import type { ExternalAiProvider } from '@testready/shared'
-import { hostedAiMaxTokens, type HostedAiSettings } from '@testready/shared'
-import { tutorImageSource, type TutorImage } from '@testready/shared'
+import { hostedAiMaxTokens, tutorImageSource, type ExternalAiProvider, type HostedAiSettings, type TutorImage } from '@testready/shared'
 
 export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
 

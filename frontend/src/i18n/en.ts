@@ -157,7 +157,6 @@ export const en = {
   learningSessionDeleteError: 'Could not delete the session.',
   learningStudyDenied: 'Ask a manager to enable the AI tutor for your account.',
   learningAskQuestion: 'What would you like to understand?',
-  learningPrivateNotes: 'Your private notes',
   learningTitle: 'Learning',
   learningLoading: 'Loading lessons…',
   learningDenied: 'Ask a manager to give you access to Learning.',

@@ -22,8 +22,6 @@ export async function exportLearning(c: RequestContext, after: string) {
     ), guided_records AS (
       SELECT 'lesson_canvas:' || b.lesson_id AS cursor, json_object('kind', 'lesson_canvas', 'lessonId', b.lesson_id,
         'items', json(b.items)) AS data FROM owned JOIN learning_canvases b ON b.user_id = owned.id
-      UNION ALL SELECT 'space_note:' || n.space_id, json_object('kind', 'space_note', 'spaceId', n.space_id,
-        'body', n.body) FROM owned JOIN learning_space_notes n ON n.user_id = owned.id
       UNION ALL SELECT 'progress:' || p.lesson_id, json_object('kind', 'progress', 'lessonId', p.lesson_id,
         'revision', p.revision, 'completed', json(CASE p.completed WHEN 1 THEN 'true' ELSE 'false' END))
         FROM owned JOIN learning_progress p ON p.user_id = owned.id

@@ -171,7 +171,6 @@ export const fr: Partial<Messages> = {
   learningSessionDeleteError: 'Impossible de supprimer la session.',
   learningStudyDenied: 'Demandez à un responsable d’activer le tuteur IA pour votre compte.',
   learningAskQuestion: 'Que souhaitez-vous comprendre ?',
-  learningPrivateNotes: 'Vos notes privées',
   learningTitle: 'Apprendre',
   learningLoading: 'Chargement des leçons…',
   learningDenied: 'Demandez à un responsable de vous donner accès aux leçons.',

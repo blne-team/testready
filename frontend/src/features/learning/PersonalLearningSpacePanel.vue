@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRightIcon, ArrowUpTrayIcon, DocumentTextIcon, PlusIcon, RectangleGroupIcon } from '@heroicons/vue/24/outline'
-import { personalLearningLimits, studyMaterialLimits, type LearningCollection, type PersonalSpace } from '@testready/shared'
+import { studyMaterialLimits, type LearningCollection, type PersonalSpace } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { personalLearning, personalCanvasRoute } from './api'
 import LearningSessions from './LearningSessions.vue'

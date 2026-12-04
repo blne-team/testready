@@ -133,14 +133,6 @@ CREATE TABLE learning_spaces (
 );
 CREATE INDEX learning_spaces_collection_parent ON learning_spaces(collection_id, parent_id);
 
-CREATE TABLE learning_space_notes (
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  space_id TEXT NOT NULL REFERENCES learning_spaces(id) ON DELETE CASCADE,
-  revision INTEGER NOT NULL DEFAULT 0,
-  body TEXT NOT NULL,
-  PRIMARY KEY (user_id, space_id)
-);
-
 CREATE TABLE learning_lessons (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,

@@ -1,6 +1,5 @@
-import type { HostedAiGroupRoute, HostedAiGroupRouteInput, HostedAiProfile, HostedAiProfileInput, HostedAiSettings, HostedAiSettingsView, NewHostedAiCredential } from '@testready/shared'
+import { normalizeAiEndpoint, type AiEndpointPolicy, type ExternalAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
-import { normalizeAiEndpoint, type AiEndpointPolicy, type ExternalAiProvider } from '@testready/shared'
 import { hostedModel, listModels, textCompletion, type HostedModel, type TextCompletion } from './model'
 import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'

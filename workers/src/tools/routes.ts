@@ -1,18 +1,14 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { studyPassagePage } from '../tutor/passage-page'
-import { draftQuestionTypes, learningToolLimits } from '@testready/shared'
-import { findLocale } from '@testready/shared'
+import { Difficulty, draftQuestionTypes, findLocale, learningToolLimits, speechLimits, type Question } from '@testready/shared'
 import { generateQuestions } from '../catalog/generation'
-import { Difficulty, type Question } from '@testready/shared'
 import { badRequest, fields, integer, payload, textField, uuid, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
 import { readDraftQuestion } from '../catalog/draft-question'
 import { learnerModel } from '../ai/access'
 import { speakText } from '../tutor/speech'
-import { speechLimits } from '@testready/shared'
-import { HostedAiConfiguration } from '../ai/settings'
 import { tutorFollowUpInstructions } from '../tutor/agent'
 import { conversationReply, hostedTutor, tutorRequestLimit } from '../tutor/run'
 import { readTutorFollowUp, tutorHistory } from '../tutor/history'
@@ -32,11 +28,6 @@ function text(value: unknown, limit: number, allowEmpty = false) {
   if ((!allowEmpty && !trimmed) || trimmed.length > limit) badRequest()
   return trimmed
 }
-
-route('GET', '/config', 'ai.config', async c => {
-  const { activeModel } = await HostedAiConfiguration.forLearner(c.env, c.get('actor').id)
-  return c.json({ model: activeModel })
-})
 
 route('GET', '/search', 'catalog.search', async c => {
   const query = text(c.req.query('q'), learningToolLimits.queryChars)

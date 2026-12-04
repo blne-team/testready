@@ -1,5 +1,4 @@
-import { allowsAiEndpoint, normalizeAiEndpoint, type AiEndpointPolicy } from '@testready/shared'
-import type { HostedAiCredential, NewHostedAiCredential } from '@testready/shared'
+import { allowsAiEndpoint, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiCredential, type NewHostedAiCredential } from '@testready/shared'
 
 export const aiKeyPattern = /^[!-~]{1,2048}$/
 export const aiCredentialNamePattern = /^[^\p{C}]{1,80}$/u

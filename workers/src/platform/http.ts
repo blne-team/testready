@@ -1,7 +1,6 @@
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import type { AiCapability } from '@testready/shared'
-import type { HostedAccount } from '@testready/shared'
+import type { AiCapability, HostedAccount } from '@testready/shared'
 import type { OidcSettings } from './oidc'
 import type { Operation } from './policy'
 

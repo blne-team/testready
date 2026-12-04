@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { personalLearningLimits } from '@testready/shared'
-import { studyMaterialLimits } from '@testready/shared'
+import { personalLearningLimits, studyMaterialLimits } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { readCanvasItems } from '../tutor/canvas'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'

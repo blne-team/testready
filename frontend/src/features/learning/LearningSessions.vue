@@ -3,7 +3,7 @@ import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import {
-  formatMediaTime, learningSessionLimits, learningToolLimits, type LearningSessionPage,
+  formatMediaTime, learningToolLimits, type LearningSessionPage,
   type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment, type TutorCanvasAction,
 } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
@@ -14,7 +14,6 @@ import TutorPanel from '@/tutor/TutorPanel.vue'
 import TutorSubmissionNotice from '@/tutor/TutorSubmissionNotice.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { useTutorConversation, type TutorPrompt, type TutorRequest, type TutorSendResult } from '@/tutor/useTutorConversation'
-import type { MessageKey } from '@/i18n/messages'
 import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import TutorMicrophone from '@/tutor/TutorMicrophone.vue'

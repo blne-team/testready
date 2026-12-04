@@ -13,9 +13,11 @@ import { fishAudioDouble, transcript } from './helpers/fish-audio'
 const grant = (id: string, ...permissions: string[]) =>
   sql('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)', id, JSON.stringify(permissions))
 
+/** Saves the reader's first lesson canvas with one note. */
 async function readerCanvas(fixture: LearningFixture) {
-  await sql('INSERT INTO learning_space_notes (user_id, space_id, body) VALUES (?, ?, ?)', fixture.reader.id, fixture.spaceId, 'My private notes')
-  return (await json(await call(`${fixture.lessonPath}/canvas`, { cookie: fixture.reader.cookie }))).canvas
+  const note = { id: crypto.randomUUID(), kind: 'note', x: 40, y: -240, width: 260, height: 200, text: 'My private notes', color: 'amber' }
+  const body = { revision: null, items: [note] }
+  return (await json(await call(`${fixture.lessonPath}/canvas`, { cookie: fixture.reader.cookie, method: 'PUT', body }))).canvas
 }
 
 describe('learning spaces and lessons', () => {
@@ -65,15 +67,16 @@ describe('learning spaces and lessons', () => {
     const fixture = await learningFixture()
     await fixture.publishAll()
     const canvasPath = `${fixture.lessonPath}/canvas`
+    expect((await json(await call(canvasPath, { cookie: fixture.reader.cookie }))).canvas).toEqual({ revision: null, items: [] })
     const initial = await readerCanvas(fixture)
-    expect(initial.revision).toBeNull()
+    expect(initial.revision).toBe(0)
     expect(initial.items[0].text).toBe('My private notes')
     const note = { ...initial.items[0], id: crypto.randomUUID(), text: 'Unselected canvas note' }
     const save = (body: object) => call(canvasPath, { cookie: fixture.reader.cookie, method: 'PUT', body })
-    expect((await json(await save({ revision: null, items: [...initial.items, note] }))).canvas.revision).toBe(0)
+    expect((await json(await save({ revision: 0, items: [...initial.items, note] }))).canvas.revision).toBe(1)
     expect((await save({ revision: null, items: [] })).status).toBe(409)
-    expect((await save({ revision: 0, items: [note, note] })).status).toBe(400)
-    expect((await save({ revision: 0, items: [{ ...note, kind: 'script' }] })).status).toBe(400)
+    expect((await save({ revision: 1, items: [note, note] })).status).toBe(400)
+    expect((await save({ revision: 1, items: [{ ...note, kind: 'script' }] })).status).toBe(400)
     expect((await json(await call(canvasPath, { cookie: fixture.peer.cookie }))).canvas).toEqual({ revision: null, items: [] })
   })
 
@@ -170,7 +173,6 @@ describe('learning sessions', () => {
     const fixture = await sessionFixture()
     const { reader, peer, sessions, curated, lessonId, lessonPath } = fixture
     const initial = await readerCanvas(fixture)
-    expect((await json(await call(`${lessonPath}/canvas`, { cookie: reader.cookie, method: 'PUT', body: { revision: null, items: initial.items } }))).canvas.revision).toBe(0)
     const session = `${sessions}/${crypto.randomUUID()}`
     await json(await newSession(session, reader.cookie, { lessonId }))
     scriptCanvasDrawing()

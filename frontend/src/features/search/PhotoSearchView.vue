@@ -7,7 +7,6 @@ import { isMobileDevice } from './platform'
 import {
   ArrowLeftIcon,
   CameraIcon,
-  PhotoIcon,
   ArrowPathIcon,
 } from '@heroicons/vue/24/outline'
 import SearchPanel from './SearchPanel.vue'

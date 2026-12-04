@@ -110,7 +110,7 @@ describe('account permissions', () => {
     expect((await editPermissions(staff, learner.id, ['ai.config.read'])).status).toBe(409)
     await sql("INSERT INTO management_grants (user_id, permission) VALUES (?, 'ai.config.read')", learner.id)
     expect((await account(learner.cookie)).permissions).not.toContain('ai.config.read')
-    expect((await call(`${api}/tools/config`, { cookie: learner.cookie })).status).toBe(403)
+    expect((await manage(learner.cookie, '/ai')).status).toBe(403)
   })
 })
 

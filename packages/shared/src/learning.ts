@@ -46,12 +46,6 @@ export interface LearningSpace extends LearningSpaceSummary {
   collectionTitle: string
   description: string
   materials: LessonMaterial[]
-  notes: LearningNotes | null
-}
-
-export interface LearningNotes {
-  body: string
-  revision: number
 }
 
 
@@ -203,7 +197,6 @@ export type LearningExportRecord =
   | { kind: 'session'; id: string; spaceId: string; title: string; goal: string; updatedAt: number }
   | { kind: 'session_question'; sessionId: string; index: number; question: string }
   | { kind: 'lesson_canvas'; lessonId: string; items: import('./learning-canvas').CanvasItem[] }
-  | { kind: 'space_note'; spaceId: string; body: string }
   | { kind: 'progress'; lessonId: string; revision: number; completed: boolean }
 
 export interface LearningExportPage {

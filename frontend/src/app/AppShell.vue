@@ -91,7 +91,7 @@ onUnmounted(() => {
   document.removeEventListener('pointerdown', closeAccountMenu)
   document.removeEventListener('keydown', closeAccountMenu)
 })
-watch(() => route.path, (path, previous) => {
+watch(() => route.path, (_path, previous) => {
   showAccountMenu.value = false
   const enteringManager = navActive('/manager') && previous !== '/manager' && !previous?.startsWith('/manager/')
   if (previous && session.account && (navActive('/mine') || navActive('/my-practice') || (navActive('/learning') && !previous.startsWith('/learning')) || enteringManager || layout.value === 'tool')) {

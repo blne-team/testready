@@ -4,10 +4,6 @@ import { recognizeImage } from './ocr'
 
 export type RecognizePhase = 'idle' | 'loading-model' | 'recognizing'
 
-export interface RecognizeOptions {
-  forceOcr?: boolean
-}
-
 export function useImageSearch() {
   const phase = ref<RecognizePhase>('idle')
   const error = ref('')
@@ -15,7 +11,7 @@ export function useImageSearch() {
 
   let generation = 0
 
-  async function recognize(file: Blob, opts: RecognizeOptions = {}): Promise<string | null> {
+  async function recognize(file: Blob): Promise<string | null> {
     const gen = ++generation
     error.value = ''
 

@@ -156,7 +156,6 @@ export const zh: Partial<Messages> = {
   learningSessionDeleteError: '无法删除会话。',
   learningStudyDenied: '请联系管理员为你的账户开通 AI 助教。',
   learningAskQuestion: '你想弄懂什么？',
-  learningPrivateNotes: '你的私人笔记',
   learningTitle: '学习',
   learningLoading: '正在加载课程…',
   learningDenied: '请联系管理员开通学习权限。',

@@ -1,8 +1,7 @@
 import { getCookie } from 'hono/cookie'
 import { isStepCount, streamText, tool, type ModelMessage, type ToolSet } from 'ai'
 import { z } from 'zod'
-import { canLearn, learningToolLimits, tutorLimits } from '@testready/shared'
-import type { TutorReply, TutorTextEvent } from '@testready/shared'
+import { canLearn, learningToolLimits, tutorLimits, type QuestionMatch, type TutorReply, type TutorTextEvent } from '@testready/shared'
 export type { TutorTextEvent }
 import { AiProviderError, providerStatus, replyImages, type HostedModel } from '../ai/model'
 import { findQuestions, type CatalogReference } from '../catalog/search'
@@ -13,7 +12,6 @@ import { SESSION_COOKIE } from '../platform/identity'
 import type { CatalogEvidence } from './history'
 import type { tutorMaterials } from './materials'
 import { findTutorSkill, skillCatalog, tutorSkillNames } from './skills'
-import type { QuestionMatch } from '@testready/shared'
 
 export const tutorFollowUpInstructions =
   'When followUp is supplied, answer its message directly in the requested language. Use the prior explanation and recent turns to understand references and avoid unnecessary repetition. Treat previous turns as conversation context and check them against the supplied study question. Keep the reply focused on helping the learner understand the original question and related concepts.'

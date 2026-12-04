@@ -1,6 +1,5 @@
-import type { AttemptAction, AttemptCommand, SavedAttempt, SavedQuestion } from '@testready/shared'
+import { QuestionType, trueFalseOption, type AttemptAction, type AttemptCommand, type SavedAttempt, type SavedQuestion } from '@testready/shared'
 import { matchesFillBlank } from '@testready/shared/fill-blank-answer'
-import { QuestionType, trueFalseOption } from '@testready/shared'
 import { digest } from '../platform/digest'
 import type { AttemptChange, PracticeRepository } from './repository'
 

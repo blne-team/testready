@@ -66,10 +66,6 @@ watch(() => route.query.session, id => { if (id) tab.value = 'study' })
         </ol>
       </div>
       <p v-if="!space.description && !children.length && !lessons.length">{{ i18n.t('learningOutlineEmpty') }}</p>
-      <details v-if="space.notes?.body" class="space-group">
-        <summary class="cursor-pointer font-semibold">{{ i18n.t('learningPrivateNotes') }}</summary>
-        <p class="space-excerpt">{{ space.notes.body }}</p>
-      </details>
     </section>
 
     <section v-if="tab === 'sources'" class="space-body">

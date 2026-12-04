@@ -156,7 +156,6 @@ export const zhTW: Partial<Messages> = {
   learningSessionDeleteError: '無法刪除會話。',
   learningStudyDenied: '請聯絡管理員為你的帳戶開通 AI 助教。',
   learningAskQuestion: '你想弄懂什麼？',
-  learningPrivateNotes: '你的私人筆記',
   learningTitle: '學習',
   learningLoading: '正在載入課程…',
   learningDenied: '請聯絡管理員開通學習權限。',

@@ -1,9 +1,6 @@
-import type { CanvasItem, LearningCanvas } from '@testready/shared'
+import type { CanvasItem, CatalogVersion, LearningCanvas, LearningCollection, LearningLesson, LearningSpace, LearningSpaceSummary, LessonInput, LessonMaterial, LessonMedia, LessonReference, LessonSummary } from '@testready/shared'
 import { lessonPracticeRelease } from './practice-link'
 import { getCookie } from 'hono/cookie'
-import type { LearningCollection, LearningLesson, LearningNotes, LearningSpace, LearningSpaceSummary, LessonInput, LessonMaterial, LessonReference, LessonSummary } from '@testready/shared'
-import type { CatalogVersion } from '@testready/shared'
-import type { LessonMedia } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
@@ -80,34 +77,25 @@ export class LearningRepository {
 
   async space(id: string): Promise<LearningSpace | null> {
     const parameters = [this.actor, await this.session, id] as const
-    const [details, materials, notes] = await this.db.batch([
+    const [details, materials] = await this.db.batch([
       this.db.prepare(`${visibleLearningSpaces} SELECT ${publishedSpaceFields}, c.title AS collectionTitle,
         json_extract(v.publication, '$.description') AS description ${spaceFrom}
         WHERE v.id = ?3 AND ${spaceRead}`).bind(...parameters),
       this.db.prepare(`${visibleLearningSpaces} SELECT ${materialFields} ${spaceFrom} ${referenceJoins('v.publication')}
         WHERE v.id = ?3 AND ${spaceRead} AND ${sourceRead} ORDER BY ref.key`).bind(...parameters),
-      this.db.prepare(`${visibleLearningSpaces} SELECT n.body, n.revision ${spaceFrom}
-        JOIN learning_space_notes n ON n.space_id = v.id AND n.user_id = ?1 WHERE v.id = ?3 AND ${spaceRead}`).bind(...parameters),
     ])
     const row = details.results[0] as (SpaceRow & { description: string }) | undefined
     if (!row) return null
-    return { ...row, materials: materials.results as LessonMaterial[], notes: (notes.results[0] as LearningNotes | undefined) ?? null }
+    return { ...row, materials: materials.results as LessonMaterial[] }
   }
 
   async canvas(id: string): Promise<LearningCanvas | null> {
-    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT board.revision, board.items, note.body
+    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT board.revision, board.items
       ${lessonFrom} LEFT JOIN learning_canvases board ON board.lesson_id = l.id AND board.user_id = ?1
-      LEFT JOIN learning_space_notes note ON note.space_id = l.space_id AND note.user_id = ?1 AND board.items IS NULL
-        AND l.id = (SELECT first.id FROM learning_lessons first WHERE first.space_id = l.space_id AND first.published_revision IS NOT NULL
-          ORDER BY json_extract(first.publication, '$.position'), first.id LIMIT 1)
       WHERE l.id = ?3 AND ${readAccess}`).bind(this.actor, await this.session, id)
-      .first<{ revision: number | null; items: string | null; body: string | null }>()
+      .first<{ revision: number | null; items: string | null }>()
     if (!row) return null
-    // Open previously written notes as the first editable card on a new canvas.
-    const items: CanvasItem[] = row.items ? JSON.parse(row.items) : row.body ? [{
-      id, kind: 'note', x: 40, y: -240, width: 260, height: 200, text: row.body, color: 'amber',
-    }] : []
-    return { revision: row.revision, items }
+    return { revision: row.revision, items: row.items ? JSON.parse(row.items) as CanvasItem[] : [] }
   }
 
   async saveCanvas(id: string, items: CanvasItem[], revision: number | null): Promise<LearningCanvas | null> {

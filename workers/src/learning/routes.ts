@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { canvasLimits } from '@testready/shared'
 import { readCanvasItems } from '../tutor/canvas'
 import { bodyLimit } from 'hono/body-limit'
 import { hostedRoute, reauthorize } from '../platform/authorization'
@@ -22,7 +21,7 @@ route('GET', '/', 'learning.home', async c => {
 
 route('GET', '/export', 'session', async c => {
   const query = c.req.query('cursor')
-  const cursor = query === undefined ? '' : textField(query, /^(?:(?:space|source|canvas|lesson_canvas|space_note|progress|session):[a-f0-9-]{36}|session_question:[a-f0-9-]{36}:\d{16})$/i)
+  const cursor = query === undefined ? '' : textField(query, /^(?:(?:space|source|canvas|lesson_canvas|progress|session):[a-f0-9-]{36}|session_question:[a-f0-9-]{36}:\d{16})$/i)
   const page = await exportLearning(c, cursor)
   if (!page.records.length) {
     const access = await reauthorize(c, 'session')
