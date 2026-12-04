@@ -11,6 +11,7 @@ import { Spinner } from '@/ui/components/spinner'
 
 const props = defineProps<{
   pending?: TutorPrompt
+  steers?: string[]
   /** Reply text streamed so far; citations are resolved when the reply is recorded. */
   streaming?: string
   failed?: { prompt: TutorPrompt; message: MessageKey; retryable: boolean }
@@ -34,6 +35,7 @@ watch(() => props.failed, async failure => {
   <div v-if="pending || failed" class="grid min-w-0 gap-3">
     <TutorQuestion :text="(pending ?? failed?.prompt)?.text" :image="(pending ?? failed?.prompt)?.attachment?.preview" />
     <template v-if="pending">
+      <TutorQuestion v-for="(steer, index) in steers" :key="index" :text="steer" />
       <div v-if="streamedText" class="max-w-[72ch] min-w-0 leading-relaxed wrap-anywhere" aria-busy="true">
         <MarkdownText :text="streamedText" :lang="i18n.locale" streaming tutor />
       </div>

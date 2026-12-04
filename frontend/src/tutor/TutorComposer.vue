@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, type ComponentPublicInstance } from 'vue'
-import { ArrowUp, ImagePlus, X } from '@lucide/vue'
+import { ArrowUp, ImagePlus, Square, X } from '@lucide/vue'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/ui/components/input-group'
+import { tutorLimits } from '@testready/shared'
+import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import { readTutorImage, type TutorAttachment } from './tutorImage'
 
-const props = defineProps<{ label: string; maxLength: number; busy: boolean; disabled?: boolean }>()
+const props = defineProps<{ label: string; maxLength: number; busy: boolean; running?: boolean; steering?: boolean; stopping?: boolean; disabled?: boolean }>()
 const draft = defineModel<string>({ required: true })
 const image = defineModel<TutorAttachment | undefined>('image')
-const emit = defineEmits<{ send: [] }>()
+const emit = defineEmits<{ send: []; stop: [] }>()
 const i18n = useI18nStore()
+const session = useHostedSession()
+const imageAllowed = computed(() => !!session.account?.tutorAcceptsImages && !props.busy)
 const input = ref<ComponentPublicInstance>()
 const picker = ref<HTMLInputElement>()
 const preparing = ref(false)
 const imageError = ref(false)
-const locked = computed(() => props.disabled || props.busy || preparing.value)
-const canSend = computed(() => !locked.value && !!(draft.value.trim() || image.value) && draft.value.trim().length <= props.maxLength)
+const locked = computed(() => props.disabled || (props.busy && !props.running) || props.stopping || preparing.value)
+const maxChars = computed(() => props.running ? tutorLimits.steerChars : props.maxLength)
+const canSend = computed(() => !locked.value && !props.steering && !!(draft.value.trim() || imageAllowed.value && image.value) && draft.value.trim().length <= maxChars.value)
 let selection = 0
 
 async function attach(file: File) {
@@ -35,12 +40,12 @@ async function attach(file: File) {
 function chooseImage(event: Event) {
   const field = event.target as HTMLInputElement
   const file = field.files?.[0]
-  if (file && !locked.value) void attach(file)
+  if (file && !locked.value && imageAllowed.value) void attach(file)
   field.value = ''
 }
 
 function pasteImage(event: ClipboardEvent) {
-  if (locked.value) return
+  if (locked.value || !imageAllowed.value) return
   const file = Array.from(event.clipboardData?.files ?? []).find(item => item.type.startsWith('image/'))
   if (!file) return
   if (!event.clipboardData?.getData('text/plain')) event.preventDefault()
@@ -81,16 +86,19 @@ defineExpose({ focus: () => (input.value?.$el as HTMLTextAreaElement | undefined
     <p v-if="preparing" class="text-xs text-muted-foreground" role="status">{{ i18n.t('workspaceTutorPreparingImage') }}</p>
     <p v-else-if="imageError" class="text-xs text-destructive" role="alert">{{ i18n.t('workspaceTutorImageInvalid') }}</p>
     <InputGroup>
-      <InputGroupTextarea ref="input" v-model="draft" dir="auto" rows="2" :maxlength="maxLength" :placeholder="label"
-        :aria-label="label" :disabled="disabled" :readonly="busy" class="max-h-[35dvh] min-h-16 text-base md:text-sm"
+      <InputGroupTextarea ref="input" v-model="draft" dir="auto" rows="2" :maxlength="maxChars" :placeholder="running ? i18n.t('workspaceTutorSteerPrompt') : label"
+        :aria-label="label" :disabled="disabled" :readonly="busy && !running" class="max-h-[35dvh] min-h-16 text-base md:text-sm"
         @keydown.enter="onEnter" @paste="pasteImage" />
       <InputGroupAddon align="block-end" class="gap-1">
         <input ref="picker" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden @change="chooseImage" />
-        <InputGroupButton size="icon-sm" :disabled="locked" :aria-label="i18n.t('workspaceTutorAttachImage')" :title="i18n.t('workspaceTutorAttachImage')"
+        <InputGroupButton v-if="imageAllowed" size="icon-sm" :disabled="locked" :aria-label="i18n.t('workspaceTutorAttachImage')" :title="i18n.t('workspaceTutorAttachImage')"
           @click="picker?.click()">
           <ImagePlus aria-hidden="true" />
         </InputGroupButton>
         <slot name="actions" />
+        <InputGroupButton v-if="running" type="button" variant="outline" size="sm" :disabled="stopping" @click="emit('stop')">
+          <Square aria-hidden="true" />{{ i18n.t(stopping ? 'workspaceTutorStopping' : 'workspaceTutorStop') }}
+        </InputGroupButton>
         <InputGroupButton type="submit" variant="default" size="icon-sm" class="ms-auto rounded-full" :disabled="!canSend" :aria-label="i18n.t('learnSend')">
           <ArrowUp aria-hidden="true" />
         </InputGroupButton>

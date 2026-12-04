@@ -20,14 +20,18 @@ export interface CallOptions {
  * Sends a browser request to the public site Worker. A streamed tutor reply is read to its end and returned as the
  * JSON response it settles to: the `reply` event with 200, or the `error` event with its status.
  */
-export async function call(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
-  const response = await env.SITE.fetch(new Request(`${origin}${path}`, {
+export async function call(path: string, options?: CallOptions) {
+  const response = await rawCall(path, options)
+  return response.headers.get('Content-Type')?.startsWith('text/event-stream') ? settledTutorReply(response) : response
+}
+
+export function rawCall(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
+  return env.SITE.fetch(new Request(`${origin}${path}`, {
     method,
     redirect: 'manual',
     headers: { Origin: from, ...(cookie && { Cookie: cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   }))
-  return response.headers.get('Content-Type')?.startsWith('text/event-stream') ? settledTutorReply(response) : response
 }
 
 export async function settledTutorReply(response: Response) {

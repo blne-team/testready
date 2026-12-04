@@ -5,7 +5,7 @@ import { learningAccess, liveAccount, collectionAccess } from '../platform/acces
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { lessonSpace, publishedSpaceFields, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from './hierarchy'
+import { lessonSpace, publishedSpaceFields, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from '../platform/learning-visibility'
 
 const lessonFrom = 'FROM learning_lessons l JOIN collections c ON c.id = l.collection_id'
 const publishedLesson = `l.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${visibleLessonSpace}`

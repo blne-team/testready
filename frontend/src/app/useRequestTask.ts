@@ -17,7 +17,7 @@ const codeMessages: Partial<Record<HostedErrorCode, MessageKey>> = {
   ai_provider_settings: 'workspaceAiProviderSettings',
   ai_provider_failed: 'workspaceAiProviderError',
   ai_completion_failed: 'workspaceAiCompletionFailed',
-  tutor_image_rejected: 'workspaceTutorImageRejected',
+  tutor_steer_limit: 'workspaceTutorSteerLimit',
   invalid_tutor_image: 'workspaceTutorImageInvalid',
   tutor_request_too_large: 'workspaceTutorImageInvalid',
   space_limit: 'requestSpaceLimit',

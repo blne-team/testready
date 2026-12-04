@@ -1,3 +1,4 @@
+import { HostedAiConfiguration } from '../ai/settings'
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { HostedSession } from '@testready/shared'
@@ -51,7 +52,8 @@ route('GET', '/callback', 'public', async c => {
 /** The caller's account, if signed in, and the site settings every visitor needs, such as the languages. */
 route('GET', '/session', 'public', async c => {
   const [account, { enabled, defaultLocale, contentLocale }] = await Promise.all([sessionAccount(c), readSiteLanguages(c.env.DB)])
-  return c.json({ account, site: { languages: { enabled, defaultLocale, contentLocale } } } satisfies HostedSession)
+  const tutorAcceptsImages = account ? (await HostedAiConfiguration.forLearner(c.env, account.id)).acceptsImages : false
+  return c.json({ account: account && { ...account, tutorAcceptsImages }, site: { languages: { enabled, defaultLocale, contentLocale } } } satisfies HostedSession)
 })
 
 route('POST', '/logout', 'public', async c => {

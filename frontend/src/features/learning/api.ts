@@ -1,7 +1,8 @@
+import type { TutorStreamUpdate } from '@/app/http'
 import type {
   CatalogVersion, LearningCanvas, LearningHome, LearningLesson, LearningSessionInput, LearningSessionList, LearningSessionPage, LearningSessionSources,
   LearningSessionTurnResult, LearningSpace, LessonMediaMoment, Locale, PersonalCanvasSummary, PersonalSource, PersonalSpace,
-  PersonalSpaceSummary, SavedAttempt, StudyMaterialSection, TutorCanvasAction, TutorCanvasChange, TutorTextEvent,
+  PersonalSpaceSummary, SavedAttempt, StudyMaterialSection, TutorCanvasAction, TutorCanvasChange,
 } from '@testready/shared'
 import { hostedRequest, hostedStream } from '@/app/http'
 
@@ -16,7 +17,7 @@ export const learning = {
     hostedRequest<{ canvas: LearningCanvas }>(`${lessonPath(id)}/canvas`, signal, 'PUT', canvas),
   changeTutorOutput: (id: string, output: string, action: TutorCanvasAction, revision: number | null, change: TutorCanvasChange, signal: AbortSignal) =>
     hostedRequest<{ canvas: LearningCanvas }>(`${lessonPath(id)}/canvas/tutor/${output}/${action}`,
-      signal, change ? ('item' in change ? 'PATCH' : 'PUT') : 'DELETE', { revision, ...change }),
+      signal, change ? ('item' in change ? 'PATCH' : 'PUT') : 'DELETE', { revision, ...(change && !('keep' in change) && change) }),
 
   lesson: (id: string, signal: AbortSignal) => hostedRequest<{ lesson: LearningLesson }>(lessonPath(id), signal),
   progress: (id: string, revision: number, completed: boolean, signal: AbortSignal) =>
@@ -57,7 +58,7 @@ export const learningSessions = {
   },
   open: (space: LearningSessionSpace, id: string, signal: AbortSignal, before?: number) =>
     hostedRequest<LearningSessionPage>(sessionPath(space, id) + (before === undefined ? '' : `?before=${before}`), signal),
-  send: (space: LearningSessionSpace, id: string, input: LearningSessionSubmission, signal: AbortSignal, onText: (event: TutorTextEvent) => void) =>
+  send: (space: LearningSessionSpace, id: string, input: LearningSessionSubmission, signal: AbortSignal, onText: (event: TutorStreamUpdate) => void) =>
     hostedStream<LearningSessionTurnResult>(sessionPath(space, id) + '/turns', signal, input, onText),
   remove: (space: LearningSessionSpace, id: string, signal: AbortSignal) =>
     hostedRequest<void>(sessionPath(space, id), signal, 'DELETE'),
@@ -92,7 +93,7 @@ export const personalLearning = {
   saveCanvas: (id: string, canvas: LearningCanvas, signal: AbortSignal) =>
     hostedRequest<{ canvas: LearningCanvas }>(canvasPath(id), signal, 'PUT', canvas),
   changeTutorOutput: (id: string, output: string, action: TutorCanvasAction, revision: number | null, change: TutorCanvasChange, signal: AbortSignal) =>
-    hostedRequest<{ canvas: LearningCanvas }>(`${canvasPath(id)}/tutor/${output}/${action}`, signal, change ? ('item' in change ? 'PATCH' : 'PUT') : 'DELETE', { revision, ...change }),
+    hostedRequest<{ canvas: LearningCanvas }>(`${canvasPath(id)}/tutor/${output}/${action}`, signal, change ? ('item' in change ? 'PATCH' : 'PUT') : 'DELETE', { revision, ...(change && !('keep' in change) && change) }),
   saveDetails: (id: string, details: PersonalCanvasSummary, signal: AbortSignal) =>
     hostedRequest<{ details: PersonalCanvasSummary }>(canvasPath(id), signal, 'PATCH', details),
 }

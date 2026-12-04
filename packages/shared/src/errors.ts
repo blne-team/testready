@@ -16,7 +16,7 @@ export const hostedErrorCodes = [
   // AI and the tutor
   'ai_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_api_key_required', 'ai_endpoint_unavailable',
   'ai_credential_name_taken', 'ai_profile_name_taken', 'ai_priority_taken', 'ai_provider_auth', 'ai_provider_settings',
-  'ai_provider_failed', 'tutor_context_changed', 'tutor_image_rejected', 'invalid_tutor_image', 'tutor_request_too_large',
+  'ai_provider_failed', 'tutor_context_changed', 'tutor_stopped', 'tutor_steer_limit', 'invalid_tutor_image', 'tutor_request_too_large',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',
 ] as const
 

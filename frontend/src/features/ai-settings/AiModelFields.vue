@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown } from '@lucide/vue'
-import { computed, ref, useId } from 'vue'
-import { hostedAiMaxTokens, hostedAiReasoningEfforts, workersAiReasoningEfforts, type HostedAiProfileInput } from '@testready/shared'
+import { ref, useId } from 'vue'
+import { hostedAiMaxTokens, hostedAiReasoningEfforts, type HostedAiProfileInput } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
@@ -16,8 +16,6 @@ const i18n = useI18nStore()
 const titleId = useId()
 /** Advanced fields stay mounted while closed and open when one of them fails validation. */
 const advancedOpen = ref(false)
-const external = computed(() => draft.value.provider !== 'workers-ai')
-const reasoningEfforts = computed(() => external.value ? hostedAiReasoningEfforts : workersAiReasoningEfforts)
 
 /** Optional numeric settings are null when left empty, which keeps the provider's default. */
 const optionalNumber = (value: string | number) => value === '' ? null : Number(value)
@@ -59,7 +57,7 @@ const optionalNumber = (value: string | number) => value === '' ? null : Number(
             <FieldLabel :for="titleId + '-reasoning'">{{ i18n.t('configReasoningEffort') }}</FieldLabel>
             <NativeSelect :id="titleId + '-reasoning'" v-model="draft.reasoningEffort">
               <NativeSelectOption :value="null">{{ i18n.t('configReasoningDefault') }}</NativeSelectOption>
-              <NativeSelectOption v-for="level in reasoningEfforts" :key="level" :value="level">{{ level }}</NativeSelectOption>
+              <NativeSelectOption v-for="level in hostedAiReasoningEfforts" :key="level" :value="level">{{ level }}</NativeSelectOption>
             </NativeSelect>
           </Field>
           <Field>
@@ -78,7 +76,6 @@ const optionalNumber = (value: string | number) => value === '' ? null : Number(
             <Input :id="titleId + '-top-p'" :model-value="draft.topP ?? ''" type="number" min="0.001" max="1" step="any"
               :placeholder="i18n.t('configReasoningDefault')" @update:model-value="draft.topP = optionalNumber($event)" />
           </Field>
-          <template v-if="external">
             <Field>
               <FieldLabel :for="titleId + '-timeout'">{{ i18n.t('configTimeout') }}</FieldLabel>
               <Input :id="titleId + '-timeout'" v-model="draft.timeoutSeconds" type="number" min="5" max="60" required />
@@ -87,7 +84,6 @@ const optionalNumber = (value: string | number) => value === '' ? null : Number(
               <FieldLabel :for="titleId + '-retries'">{{ i18n.t('configRetries') }}</FieldLabel>
               <Input :id="titleId + '-retries'" v-model="draft.retries" type="number" min="0" max="2" required />
             </Field>
-          </template>
           <FieldDescription class="sm:col-span-2">{{ i18n.t('workspaceAiModelOptions') }}</FieldDescription>
         </CollapsibleContent>
       </Collapsible>

@@ -1,17 +1,15 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { aiConfiguration, providerProfile, saveProfile, useModelProvider } from './helpers/ai'
+import { aiConfiguration, defaultProfile, providerProfile, saveProfile, useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
 import { aiUsageEstimate, aiUsageLimits, newId, tutorLimits } from '@testready/shared'
-import { toolResults } from './helpers/completion'
+import { systemPrompt, toolCall } from './helpers/completion'
 import {
   accessRevision, command, generation, group, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt, type TestAccount,
 } from './helpers/fixtures'
 import {
-  deploymentKeys, modelProvider, otherProviderEndpoint, providerEndpoint, redirectingApiKey, replacementApiKey, staffApiKey,
+  acceptedShortAnswer, deploymentKeys, modelProvider, otherProviderEndpoint, providerEndpoint, redirectingApiKey, replacementApiKey, staffApiKey,
 } from './helpers/model-provider'
-import { followUpMessage } from './helpers/tutor'
-import { acceptedShortAnswer, workersAi } from './helpers/workers-ai'
 
 const models = (cookie: string, body: object) => manage(cookie, '/ai/models', 'POST', body)
 const check = (cookie: string, body: object) => manage(cookie, '/ai/test', 'POST', body)
@@ -21,18 +19,19 @@ const generate = (cookie: string) => call(`${api}/tools/generate`, { cookie, met
 const aiManager = (subject: string, management: string[]) => signedIn(subject, { role: 'manager', management })
 
 describe('deployment AI configuration', () => {
-  it('defaults to the Workers AI model and lists deployment credentials without their secrets', async () => {
+  it('starts unavailable and lists deployment credentials without their secrets', async () => {
     const staff = await owner()
     const deployed = await aiConfiguration(staff.cookie)
-    expect(deployed).toMatchObject({ revision: 0, settings: { provider: 'workers-ai', model: env.AI_MODEL } })
+    expect(deployed).toMatchObject({ revision: 0, defaultProfileId: null, available: false, profiles: [] })
+    expect(await json(await explain(staff.cookie), 503)).toEqual({ error: 'ai_unavailable' })
     expect(deployed.credentials.map(({ endpoint, name, source }: Record<string, string>) => ({ endpoint, name, source }))).toEqual([
       { endpoint: providerEndpoint, name: 'Primary', source: 'deployment' },
       { endpoint: providerEndpoint, name: 'Evaluation', source: 'deployment' },
     ])
     for (const secret of Object.values(deploymentKeys())) expect(JSON.stringify(deployed)).not.toContain(secret)
 
-    expect(await json(await check(staff.cookie, { ...deployed.settings, revision: 0, reasoningEffort: 'medium', topP: 0.9 }))).toEqual({ ok: true })
-    expect(workersAi.calls.at(-1)!.inputs).toMatchObject({ reasoning_effort: 'medium', top_p: 0.9 })
+    expect(await json(await check(staff.cookie, providerProfile(deployed)))).toEqual({ ok: true })
+    expect(modelProvider.lastChat().body).toMatchObject({ top_p: 0.9, tool_choice: { type: 'function', function: { name: 'submit_result' } } })
   })
 
   it('is read with ai.config.read and changed only with ai.config.write', async () => {
@@ -105,29 +104,32 @@ describe('provider checks', () => {
     const profile = providerProfile(await aiConfiguration(staff.cookie))
     expect((await models(staff.cookie, { ...profile, newCredential: { name: 'Redirect', apiKey: redirectingApiKey } })).status).toBe(502)
     expect(modelProvider.redirected).toBe(false)
+    expect(await json(await check(staff.cookie, { ...profile, newCredential: { name: 'Redirect', apiKey: redirectingApiKey } }), 502))
+      .toEqual({ error: 'ai_provider_failed' })
+    expect(modelProvider.redirected).toBe(false)
     const invalid = { ...profile, newCredential: { name: 'Invalid', apiKey: 'invalid-key' } }
     expect(await json(await models(staff.cookie, invalid), 502)).toEqual({ error: 'ai_provider_auth' })
     expect(await json(await saveProfile(staff.cookie, invalid), 502)).toEqual({ error: 'ai_provider_auth' })
-    expect(await aiConfiguration(staff.cookie)).toMatchObject({ revision: 0, settings: { provider: 'workers-ai' } })
+    expect(await aiConfiguration(staff.cookie)).toMatchObject({ revision: 0, defaultProfileId: null, available: false })
   })
 })
 
 describe('AI profiles', () => {
   it('store a new credential encrypted and run every AI feature with the profile settings', async () => {
     const staff = await owner()
+    const { profile, configuration } = await useModelProvider(staff.cookie)
     const questions = await mixedQuestions(staff.cookie)
     const practice = await publishedPractice(staff.cookie, questions)
     const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit'] })
-    const { profile, configuration } = await useModelProvider(staff.cookie)
     expect(configuration.revision).toBe(1)
-    const stored = configuration.credentials.find((credential: { id: string }) => credential.id === configuration.settings.credentialId)
+    const stored = configuration.credentials.find((credential: { id: string }) => credential.id === defaultProfile(configuration).credentialId)
     expect(stored).toMatchObject({ endpoint: providerEndpoint, name: 'Staff key', source: 'stored' })
     expect(JSON.stringify(configuration)).not.toContain(staffApiKey)
     const encrypted = await env.DB.prepare('SELECT encrypted_keys FROM hosted_ai_endpoint_keys WHERE endpoint = ?').bind(providerEndpoint).first<string>('encrypted_keys')
     expect(encrypted).toBeTruthy()
     expect(encrypted).not.toContain(staffApiKey)
     expect((await saveProfile(staff.cookie, profile)).status).toBe(409)
-    const retained = { ...configuration.settings, profileId: profile.profileId, name: profile.name, makeDefault: true, revision: 1 }
+    const retained = { ...defaultProfile(configuration), profileId: profile.profileId, name: profile.name, makeDefault: true, revision: 1 }
     expect((await saveProfile(staff.cookie, { ...retained, endpoint: otherProviderEndpoint })).status).toBe(400)
     expect(await json(await models(staff.cookie, retained))).toEqual({ models: ['test-model'] })
 
@@ -141,33 +143,54 @@ describe('AI profiles', () => {
     expect(modelProvider.calls).toHaveLength(3)
     for (const { key, body } of modelProvider.calls) {
       expect(key).toBe(`Bearer ${staffApiKey}`)
-      expect(body).toMatchObject({ model: 'test-model', top_p: 0.9, reasoning_effort: 'low' })
+      expect(body).toMatchObject({ model: 'test-model', top_p: 0.9 })
       expect(body).not.toHaveProperty('temperature')
     }
     // The profile's token cap lowers each task's own budget but never raises it.
-    const tutorCall = modelProvider.calls.find(entry => entry.body!.tools)!.body!
+    const tutorCall = modelProvider.calls.find(entry => systemPrompt(entry.body!).startsWith('You tutor'))!.body!
     expect(tutorCall.max_tokens).toBe(tutorLimits.replyTokens)
     expect(modelProvider.calls.every(entry => (entry.body!.max_tokens as number) <= 32000)).toBe(true)
     const capped = await json(await saveProfile(staff.cookie, { ...retained, maxTokens: 600, revision: configuration.revision }))
     await json(await explain(staff.cookie))
     expect(modelProvider.lastChat().body.max_tokens).toBe(600)
-    expect(capped.settings.maxTokens).toBe(600)
-    expect(workersAi.calls.filter(entry => entry.inputs.messages[0].content.startsWith('You are a strict'))).toEqual([])
+    expect(defaultProfile(capped).maxTokens).toBe(600)
   })
 
   it('report structured output cut off at the token limit as a provider failure', async () => {
     const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
     await useModelProvider(staff.cookie)
+    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
     const learner = await signedIn('alice', { permissions: ['generate.run', 'practice.view', 'practice.submit'] })
-    modelProvider.script(request => request.response_format ? { content: '{"questions": [{"type": "single', finish_reason: 'length' } : undefined)
+    modelProvider.script(request => request.tools?.some(tool => tool.function.name === 'submit_result') ? { tool_calls: [{ ...toolCall('result', 'submit_result'), function: { name: 'submit_result', arguments: '{"questions": [{"type": "single' } }], finish_reason: 'length' } : undefined)
     expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
     const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
     const grading = await command(learner.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer })
     expect(await json(grading, 502)).toEqual({ error: 'ai_completion_failed' })
-    modelProvider.script(request => request.response_format ? { content: '' } : undefined)
+    modelProvider.script(request => request.tools?.some(tool => tool.function.name === 'submit_result') ? { tool_calls: [toolCall('result', 'submit_result', { questions: 'invalid' })] } : undefined)
     expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
+  })
+
+  it('requires the result tool and rejects invalid grading and generation arguments', async () => {
+    const staff = await owner()
+    await useModelProvider(staff.cookie)
+    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+    const learner = await signedIn('alice', { permissions: ['generate.run', 'practice.view', 'practice.submit'] })
+    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
+    const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
+    modelProvider.script(request => {
+      expect(request.tool_choice).toEqual({ type: 'function', function: { name: 'submit_result' } })
+      return systemPrompt(request).startsWith('You are a strict')
+        ? { tool_calls: [toolCall('verdict', 'submit_result', { correct: 'yes', feedback: 'Wrong type.' })] }
+        : { tool_calls: [toolCall('questions', 'submit_result', { questions: [
+          { type: 'single_choice', stem: 'Cannot be kept', options: ['A', 'B'], answer: 'F', analysis: '' },
+        ] })] }
+    })
+    const grade = () => command(learner.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer })
+    expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
+    expect(await json(await grade(), 502)).toEqual({ error: 'ai_completion_failed' })
+    modelProvider.script(() => ({ content: '{"correct":true,"feedback":"Missing the tool."}' }))
+    expect(await json(await grade(), 502)).toEqual({ error: 'ai_completion_failed' })
   })
 
   it('report a provider failure without changing the configuration', async () => {
@@ -183,7 +206,7 @@ describe('AI profiles', () => {
     const staff = await owner()
     const deployed = await aiConfiguration(staff.cookie)
     const { profile: primary, configuration: first } = await useModelProvider(staff.cookie)
-    const retained = { ...first.settings, profileId: primary.profileId, name: primary.name, makeDefault: true, revision: first.revision }
+    const retained = { ...defaultProfile(first), profileId: primary.profileId, name: primary.name, makeDefault: true, revision: first.revision }
     expect(await json(await saveProfile(staff.cookie, { ...retained, credentialId: null, newCredential: { name: 'Staff key', apiKey: replacementApiKey } }), 400))
       .toEqual({ error: 'ai_credential_name_taken' })
     const backupId = newId()
@@ -196,22 +219,22 @@ describe('AI profiles', () => {
     expect(backup.assigned).toBe(false)
     expect(second.credentials.find((credential: { id: string }) => credential.id === backup.credentialId).name).toBe('Backup key')
 
-    const workers = { ...deployed.settings, profileId: newId(), name: 'Workers profile', makeDefault: true, revision: 2 }
-    const concurrent = await Promise.all([saveProfile(staff.cookie, workers), saveProfile(staff.cookie, workers)])
+    const deployment = providerProfile({ revision: 2 }, { name: 'Deployment profile', model: 'deployment-model', newCredential: undefined, credentialId: deployed.credentials[0].id })
+    const concurrent = await Promise.all([saveProfile(staff.cookie, deployment), saveProfile(staff.cookie, deployment)])
     expect(concurrent.map(response => response.status).sort()).toEqual([200, 409])
     const switched = await aiConfiguration(staff.cookie)
-    expect(switched.settings.provider).toBe('workers-ai')
+    expect(defaultProfile(switched).model).toBe('deployment-model')
     expect(switched.profiles.find((profile: { id: string }) => profile.id === backupId)).toEqual(backup)
 
     await json(await saveProfile(staff.cookie, { ...backup, profileId: backupId, makeDefault: true, revision: 3 }))
     expect(modelProvider.calls.at(-1)!.key).toBe(`Bearer ${replacementApiKey}`)
     const evaluation = deployed.credentials.find((credential: { name: string }) => credential.name === 'Evaluation').id
-    expect((await json(await saveProfile(staff.cookie, { ...backup, profileId: backupId, makeDefault: true, revision: 4, credentialId: evaluation }))).settings.credentialId).toBe(evaluation)
+    expect(defaultProfile(await json(await saveProfile(staff.cookie, { ...backup, profileId: backupId, makeDefault: true, revision: 4, credentialId: evaluation }))).credentialId).toBe(evaluation)
     await json(await explain(staff.cookie))
     expect(modelProvider.lastChat()).toMatchObject({ key: `Bearer ${deploymentKeys().Evaluation}`, body: { model: 'backup-model' } })
     const audited = (await json(await manage(staff.cookie, '/audit'))).events.filter((event: { action: string }) => event.action === 'ai.configuration_updated')
     const details = audited.map((event: { detail: string }) => JSON.parse(event.detail))
-    expect(details.map((detail: { provider: string }) => detail.provider)).toEqual(['openai-compatible', 'openai-compatible', 'workers-ai', 'openai-compatible', 'openai-compatible'])
+    expect(details.map((detail: { provider: string }) => detail.provider)).toEqual(['openai-compatible', 'openai-compatible', 'openai-compatible', 'openai-compatible', 'openai-compatible'])
     // Profile saves record where and what the profile runs, never a key.
     expect(details[0]).toEqual({ provider: 'openai-compatible', endpoint: providerEndpoint, model: 'backup-model', credentialId: evaluation, makeDefault: true })
     expect(details.at(-1)).toEqual({ provider: 'openai-compatible', endpoint: providerEndpoint, model: 'test-model', credentialId: expect.any(String), makeDefault: true })
@@ -224,10 +247,10 @@ describe('group AI assignments', () => {
 
   async function routingFixture() {
     const staff = await owner()
+    const { profile: primary, configuration } = await useModelProvider(staff.cookie)
     const questions = await mixedQuestions(staff.cookie)
     const practice = await publishedPractice(staff.cookie, questions)
-    const { profile: primary, configuration } = await useModelProvider(staff.cookie)
-    const retained = { ...configuration.settings, profileId: primary.profileId, name: primary.name, revision: configuration.revision }
+    const retained = { ...defaultProfile(configuration), profileId: primary.profileId, name: primary.name, revision: configuration.revision }
     const backupId = newId()
     const evaluation = configuration.credentials.find((credential: { name: string }) => credential.name === 'Evaluation').id
     await json(await saveProfile(staff.cookie, { ...retained, profileId: backupId, name: 'Backup profile', model: 'backup-model', makeDefault: false, credentialId: evaluation }))
@@ -287,27 +310,7 @@ describe('group AI assignments', () => {
     expect((await explain(outsider.cookie)).status).toBe(403)
   })
 
-  it('route a group to Workers AI with tool calling', async () => {
-    const { staff, evaluator, evaluationGroup, assign } = await routingFixture()
-    const workersProfile = newId()
-    const deployed = await aiConfiguration(staff.cookie)
-    await json(await saveProfile(staff.cookie, { ...deployed.settings, provider: 'workers-ai', model: env.AI_MODEL, endpoint: null, credentialId: null,
-      profileId: workersProfile, name: 'Workers profile', makeDefault: false, revision: deployed.revision }))
-    await json(await assign(staff, evaluationGroup, workersProfile, 20))
-    workersAi.script((_model, inputs) => {
-      if (followUpMessage(inputs) !== 'Use the Workers AI calculator.') return undefined
-      const result = toolResults(inputs.messages).get('multiply')
-      return result
-        ? { content: `Calculated result: ${result.value}` }
-        : { tool_calls: [{ id: 'multiply', type: 'function', function: { name: 'calculate', arguments: JSON.stringify({ operation: 'multiply', left: 3, right: 8 }) } }] }
-    })
-    const providerCalls = modelProvider.calls.length
-    const reply = await json(await explain(evaluator.cookie))
-    expect(reply.explanation).toMatch(/^Current follows/)
-    const calculated = await json(await explain(evaluator.cookie, { ...tutorQuestion, followUp: { turnId: reply.turnId, message: 'Use the Workers AI calculator.' } }))
-    expect(calculated.explanation).toBe('Calculated result: 24')
-    expect(modelProvider.calls).toHaveLength(providerCalls)
-  })
+
 })
 
 describe('credential rotation', () => {
@@ -315,10 +318,10 @@ describe('credential rotation', () => {
     const staff = await owner()
     const { profile, configuration } = await useModelProvider(staff.cookie)
     const sharedModel = 'shared-key-model'
-    const retained = { ...configuration.settings, name: 'Shared key profile', model: sharedModel, profileId: newId(), makeDefault: false, revision: configuration.revision }
+    const retained = { ...defaultProfile(configuration), name: 'Shared key profile', model: sharedModel, profileId: newId(), makeDefault: false, revision: configuration.revision }
     const before = await json(await saveProfile(staff.cookie, retained))
     const rotate = (cookie: string, id: string) => manage(cookie, `/ai/credentials/${encodeURIComponent(id)}`, 'PUT', { revision: before.revision, apiKey: replacementApiKey })
-    return { staff, profile, before, sharedModel, credential: configuration.settings.credentialId as string, rotate }
+    return { staff, profile, before, sharedModel, credential: defaultProfile(configuration).credentialId as string, rotate }
   }
 
   it('is limited to stored credentials and AI managers', async () => {
@@ -371,7 +374,7 @@ describe('daily AI budget', () => {
       FROM tutor_runs WHERE user_id = ?`).bind(learner.id).first<{ inputTokens: number; outputTokens: number }>()
     expect(attempt!.inputTokens).toBeGreaterThan(Math.ceil(tutorQuestion.query.length / aiUsageEstimate.charsPerToken))
     expect(attempt!.inputTokens).toBeLessThanOrEqual(aiUsageEstimate.maxInputTokens)
-    expect(attempt!.outputTokens).toBe(tutorLimits.replyTokens)
+    expect(attempt!.outputTokens).toBe(aiUsageLimits.minDailyTokens)
     expect(await env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(learner.id).first('tokens'))
       .toBe(attempt!.inputTokens + attempt!.outputTokens)
     const calls = modelProvider.calls.length

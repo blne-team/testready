@@ -1,3 +1,4 @@
+import { consentedSteers } from '../tutor/run'
 import { getCookie } from 'hono/cookie'
 import {
   learningSessionLimits, type LearningSessionInput, type RecentLearningSession, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn,
@@ -6,7 +7,7 @@ import { learningAccess, liveAccount, collectionAccess } from '../platform/acces
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { visibleLearningBranch, visibleLearningSpace, visibleLearningSpaces } from './hierarchy'
+import { visibleLearningBranch, visibleLearningSpace, visibleLearningSpaces } from '../platform/learning-visibility'
 import { referenceJoins, sourceRead } from './repository'
 import { ownedLearningSpace, personalTopicReferences } from './personal-scope'
 import type { MaterialVersion } from '../tutor/materials'
@@ -198,7 +199,7 @@ export class LearningSessionRepository {
       ON CONFLICT DO NOTHING`
     const insert = this.db.prepare(`${start ? '' : this.visible} INSERT INTO learning_session_turns
       (session_id, turn_index, submission_id, request_digest, question, reply, evidence, objects, sources, teaching_revision, guide_revision)
-      SELECT ?4, ?5 + 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+      SELECT ?4, ?5 + 1, ?6, ?7, ?8, ${consentedSteers('?1', '?9')}, ?10, ?11, ?12, ?13, ?14
       ${start ? 'WHERE changes() = 1' : existing}`)
       .bind(...await this.args(), id, previous, submissionId, turn.requestDigest, turn.question, JSON.stringify(turn.reply), JSON.stringify(turn.evidence),
         JSON.stringify(turn.objects), JSON.stringify(turn.sources), turn.revision, turn.guideRevision)

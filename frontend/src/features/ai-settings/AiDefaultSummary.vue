@@ -17,8 +17,8 @@ const profile = computed(() => props.snapshot.profiles.find(item => item.id === 
       <CardDescription>{{ i18n.t('workspaceAiMakeDefaultHint') }}</CardDescription>
     </CardHeader>
     <CardContent class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span class="font-medium">{{ profile?.name ?? i18n.t(snapshot.available ? 'workspaceAiDeploymentDefault' : 'workspaceAiNoDefault') }}</span>
-      <span v-if="profile || snapshot.available" class="text-sm text-muted-foreground">{{ snapshot.settings.model }}</span>
+      <span class="font-medium">{{ profile?.name ?? i18n.t('workspaceAiNoDefault') }}</span>
+      <span v-if="profile" class="text-sm text-muted-foreground">{{ profile.model }}</span>
       <Badge v-if="profile && !snapshot.available" variant="destructive">{{ i18n.t('workspaceAiDefaultUnavailable') }}</Badge>
     </CardContent>
   </Card>

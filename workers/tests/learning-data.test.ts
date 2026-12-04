@@ -1,5 +1,6 @@
+import { seedModelProfile } from './helpers/ai'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { learningExportLimits, learningSessionLimits, newId, personalLearningLimits } from '@testready/shared'
 import { exportLearning } from '../src/learning/export'
 import { LearningSessionRepository } from '../src/learning/session-repository'
@@ -33,6 +34,8 @@ async function fixture() {
 const guidedSession = (userId: string, spaceId: string, id = newId()) =>
   sql("INSERT INTO learning_sessions (id, user_id, guided_space_id, title, goal, updated_at) VALUES (?, ?, ?, 'Saved chat', '', ?)", id, userId, spaceId, Date.now())
     .then(() => id)
+
+beforeEach(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
 describe('learning sessions after access changes', () => {
   it('can still be deleted by their owner once the space is withdrawn', async () => {
@@ -153,7 +156,7 @@ describe('tutor canvas output changes', () => {
     await sql(`INSERT INTO tutor_canvas_outputs (id, user_id, kind, canvas_id, lesson_revision, evidence, draft, expires_at)
       VALUES (?, ?, 'lesson', ?, 0, '[]', '{}', ?)`, readersOutput, reader.id, lessonId, Date.now() + 60_000)
     const peerCanvas = await json(await as(peer)(`${lessonPath}/canvas`, 'PUT', { revision: null, items: [] }))
-    for (const [method, body] of [['PUT', { revision: peerCanvas.canvas.revision, x: 0, y: 0 }], ['DELETE', { revision: peerCanvas.canvas.revision }]] as const) {
+    for (const [method, body] of [['PUT', { revision: peerCanvas.canvas.revision }], ['DELETE', { revision: peerCanvas.canvas.revision }]] as const) {
       const response = await as(peer)(`${lessonPath}/canvas/tutor/${readersOutput}/drawing`, method, body)
       expect([404, 409], method).toContain(response.status)
     }

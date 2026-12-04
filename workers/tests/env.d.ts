@@ -11,11 +11,9 @@ declare global {
       LOGIN_LIMIT: RateLimit
       LESSON_MEDIA: R2Bucket
       LEARNING_AI_LIMIT: RateLimit
-      AI: Ai
-      AI_MODEL: string
       AI_PROVIDER_KEYS: string
       FISH_API_KEY: string
-      OPENAI_IMAGE_KEY: string
+      PI_IMAGE_KEY: string
       TEST_MIGRATIONS: D1Migration[]
     }
   }

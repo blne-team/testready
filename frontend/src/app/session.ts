@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18nStore } from '@/i18n/store'
-import { auth, type HostedAccount } from './http'
+import type { HostedSession } from '@testready/shared'
+import { auth } from './http'
 
 const sessionCheckTimeout = 10_000
 const signInPath = 'testready-sign-in-path'
@@ -12,10 +13,10 @@ const signInPath = 'testready-sign-in-path'
  */
 export const useHostedSession = defineStore('hosted-session', () => {
   const i18n = useI18nStore()
-  const account = shallowRef<HostedAccount | null>()
+  const account = shallowRef<HostedSession['account']>()
   const changeCount = ref(0)
   const channel = new BroadcastChannel('testready-account')
-  let request: { controller: AbortController; result: Promise<HostedAccount | null> } | undefined
+  let request: { controller: AbortController; result: Promise<HostedSession['account']> } | undefined
 
   function refresh() {
     if (request) return request.result

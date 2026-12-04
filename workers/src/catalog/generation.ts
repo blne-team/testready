@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { TextCompletion } from '../ai/model'
-import { Difficulty, QuestionType } from '@testready/shared'
+import { draftQuestionSchema } from './draft-question'
+import { Difficulty, learningToolLimits, QuestionType } from '@testready/shared'
 
 /** A generation request the tools route has already validated against `learningToolLimits`. */
 export interface GenerationRequest {
@@ -41,18 +42,8 @@ const systemPrompt = `You are an expert exam question generator. Generate questi
 8. All questions must be based on the document content.
 9. Use the specified language for questions.`
 
-/** The shape the model must return. Content rules (option counts, answer letters, limits) are checked by `readDraftQuestion`. */
-const generated = z.object({
-  questions: z.array(z.object({
-    type: z.enum(QuestionType),
-    stem: z.string(),
-    options: z.array(z.string()),
-    answer: z.string(),
-    analysis: z.string(),
-  })),
-})
+const generated = z.object({ questions: z.array(draftQuestionSchema).min(1).max(learningToolLimits.questions) })
 
-/** Asks the model for questions; the caller validates each one with `readDraftQuestion`. */
 export async function generateQuestions(complete: TextCompletion, request: GenerationRequest) {
   const breakdown = Object.entries(request.typeCounts).map(([type, count]) => `${count} ${type} questions`)
   const total = Object.values(request.typeCounts).reduce((sum, count) => sum + count, 0)

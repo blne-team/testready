@@ -291,6 +291,30 @@ CREATE TABLE tutor_runs (
 CREATE INDEX tutor_runs_started ON tutor_runs(started_at);
 CREATE INDEX tutor_runs_user ON tutor_runs(user_id);
 
+-- One inbox per active inference, shared by all tutor surfaces.
+CREATE TABLE active_tutor_runs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('search', 'lesson', 'space', 'personal', 'practice')),
+  resource_id TEXT,
+  question_id TEXT,
+  session_id TEXT,
+  expires_at INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'stopped', 'sealed')),
+  UNIQUE (id, user_id)
+) STRICT;
+CREATE INDEX active_tutor_runs_expiry ON active_tutor_runs(expires_at);
+CREATE TABLE tutor_steers (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  claimed_at INTEGER,
+  FOREIGN KEY (run_id, user_id) REFERENCES active_tutor_runs(id, user_id) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX tutor_steers_run ON tutor_steers(run_id, id);
+
 -- Site-wide retention for tutor run records and saved conversations, set by the owner under Data & privacy.
 CREATE TABLE ai_trace_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -387,25 +411,39 @@ CREATE TABLE ai_daily_usage (
 CREATE TABLE tutor_skills (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  description TEXT NOT NULL,
-  instructions TEXT NOT NULL,
+  markdown TEXT NOT NULL,
   enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
   revision INTEGER NOT NULL CHECK (revision >= 0),
   updated_at INTEGER NOT NULL,
   updated_by TEXT REFERENCES users(id) ON DELETE SET NULL
 ) STRICT;
-INSERT INTO tutor_skills (id, name, description, instructions, enabled, revision, updated_at, updated_by) VALUES
+INSERT INTO tutor_skills (id, name, markdown, enabled, revision, updated_at, updated_by) VALUES
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e01', 'key-concepts',
-    'The learner wants the main ideas of a lesson, source or topic explained, or asks what matters most.',
-    'Teach the most important concepts in the order a learner should meet them, at most five. For each, give a plain definition, why it matters, and one short worked example or application from the materials. Name one common misconception the materials address. Then ask one question that checks the learner can apply the first concept, and wait for their answer. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and offer a general explanation labelled as such.',
+    '---
+name: key-concepts
+description: The learner wants the main ideas of a lesson, source or topic explained, or asks what matters most.
+---
+
+Teach the most important concepts in the order a learner should meet them, at most five. For each, give a plain definition, why it matters, and one short worked example or application from the materials. Name one common misconception the materials address. Then ask one question that checks the learner can apply the first concept, and wait for their answer. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and offer a general explanation labelled as such.
+',
     1, 0, unixepoch() * 1000, NULL),
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e02', 'study-guide',
-    'The learner asks how to study or prepare for an exam, or wants a plan or summary to revise from.',
-    'Write a short study plan the learner can follow: two or three learning goals, then a sequence of steps that say what to read or practise and how to tell it is understood, the key formulas or rules, and one supported example. Use headings and short lists. Ask what their exam date or weakest area is if that would change the plan. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and ask which topic to plan for.',
+    '---
+name: study-guide
+description: The learner asks how to study or prepare for an exam, or wants a plan or summary to revise from.
+---
+
+Write a short study plan the learner can follow: two or three learning goals, then a sequence of steps that say what to read or practise and how to tell it is understood, the key formulas or rules, and one supported example. Use headings and short lists. Ask what their exam date or weakest area is if that would change the plan. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and ask which topic to plan for.
+',
     1, 0, unixepoch() * 1000, NULL),
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e03', 'self-check',
-    'The learner wants to test their understanding, practise, or be quizzed, or is answering questions you asked.',
-    'Quiz the learner one round at a time. Ask three numbered questions that mix recall and application, without the answers, and ask the learner to reply with theirs. When the learner answers, mark each answer right or wrong with a one-line reason and the correct answer, citing [[source:N]] where a passage supports it. Then ask the next round: harder questions when most answers were right, or an easier question from a different angle on each missed concept. Base every question on the lesson, selected sources and canvas items, and retrieved passages; if they do not cover the topic, ask which topic to quiz.',
+    '---
+name: self-check
+description: The learner wants to test their understanding, practise, or be quizzed, or is answering questions you asked.
+---
+
+Quiz the learner one round at a time. Ask three numbered questions that mix recall and application, without the answers, and ask the learner to reply with theirs. When the learner answers, mark each answer right or wrong with a one-line reason and the correct answer, citing [[source:N]] where a passage supports it. Then ask the next round: harder questions when most answers were right, or an easier question from a different angle on each missed concept. Base every question on the lesson, selected sources and canvas items, and retrieved passages; if they do not cover the topic, ask which topic to quiz.
+',
     1, 0, unixepoch() * 1000, NULL);
 
 CREATE TABLE hosted_ai_endpoint_keys (

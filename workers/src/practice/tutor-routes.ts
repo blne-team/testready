@@ -50,6 +50,7 @@ async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuest
     // The first explanation answers this request; follow-ups continue from it.
     opening: practiceExplanationRequest, topic: question.stem, context: question,
     trace: {
+      id: history.runId,
       start: (capture: () => object) => history.start(locale, () => ({ ...capture(), questionVersion: { bankSlug, bankVersion, questionId } })),
       finish: (status: number) => history.finish(status),
     },

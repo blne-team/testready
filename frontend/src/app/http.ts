@@ -1,5 +1,5 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import type { HostedErrorCode, HostedSession, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
+import type { HostedErrorCode, HostedSession, SavedAttempt, TutorStreamError, TutorStreamEvent } from '@testready/shared'
 export type { HostedAccount } from '@testready/shared'
 
 /** A failed request: its HTTP status, the Worker's error code when it sent one, and a practice attempt's current state on conflict. */
@@ -37,22 +37,26 @@ async function requestError(response: Response) {
   return new HostedRequestError(response.status, error?.attempt, error?.error)
 }
 
+export type TutorStreamUpdate = TutorStreamEvent | { runId: string }
+
 /**
  * Posts a tutor request and follows the reply as it streams. Requests that fail before the model answers come back as
  * ordinary JSON errors; once streaming, the final `reply` event resolves and an `error` event rejects.
  */
-export async function hostedStream<T>(path: string, signal: AbortSignal, payload: unknown, onText: (event: TutorTextEvent) => void): Promise<T> {
+export async function hostedStream<T>(path: string, signal: AbortSignal, payload: unknown, onText: (event: TutorStreamUpdate) => void): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
     signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload),
   })
   if (!response.ok) throw await requestError(response)
   if (!response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) return response.json()
+  const runId = response.headers.get('X-Tutor-Run')
+  if (runId) onText({ runId })
   const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader()
   try {
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       const { event, data } = next.value
-      if (event === 'text' || event === 'reset') onText(JSON.parse(data) as TutorTextEvent)
+      if (event === 'text' || event === 'reset' || event === 'canvas') onText(JSON.parse(data) as TutorStreamEvent)
       if (event === 'reply') return JSON.parse(data) as T
       if (event === 'error') {
         const { status, error } = JSON.parse(data) as TutorStreamError

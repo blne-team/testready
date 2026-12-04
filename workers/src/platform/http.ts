@@ -1,3 +1,4 @@
+import type { configuredMedia } from '../ai/capabilities'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
@@ -10,8 +11,6 @@ export interface Bindings extends OidcSettings {
   LESSON_MEDIA?: R2Bucket
   ATTEMPT_START_LIMIT: RateLimit
   SEARCH_LIMIT: RateLimit
-  AI?: Ai
-  AI_MODEL?: string
   AI_ALLOWED_ENDPOINTS?: string
   AI_CONFIG_ENCRYPTION_KEY?: string
   AI_PROVIDER_KEYS?: string
@@ -19,7 +18,7 @@ export interface Bindings extends OidcSettings {
   /** JSON provider and model per media capability; see ai/capabilities.ts. */
   AI_CAPABILITIES?: string
 }
-export type App = { Bindings: Bindings; Variables: { actor: HostedAccount; operation: Operation; aiCapabilities: AiCapability[] } }
+export type App = { Bindings: Bindings; Variables: { actor: HostedAccount; operation: Operation; aiCapabilities: AiCapability[]; aiMedia: ReturnType<typeof configuredMedia> } }
 export type RequestContext = Context<App>
 
 /** A lowercase RFC 9562 UUID of any version. New ids are UUIDv7 (`newId`), but ids are opaque to validation. */

@@ -7,7 +7,7 @@ import { latestRelease } from '../catalog/repository'
 import { SESSION_COOKIE } from '../platform/identity'
 import { practiceTutorAccess } from './repository'
 import type { TutorExecutionTrace } from '../tutor/agent'
-import { consentedContent, storedContent, traceRetentionMs } from '../tutor/run'
+import { consentedContent, consentedSteers, storedContent, traceRetentionMs } from '../tutor/run'
 import { emptyTutorContext, nextTutorContext, tutorPrompt, type CatalogEvidence, type TutorContext } from '../tutor/history'
 import type { MaterialVersion } from '../tutor/materials'
 
@@ -98,7 +98,7 @@ export class PracticeTutorHistory {
         const context = nextTutorContext(previous, message, reply, materials, catalog)
         const turn = this.db.prepare(`INSERT INTO practice_tutor_turns
           (id, user_id, attempt_id, question_id, scope, conversation_id, position, expires_at, message, reply, context)
-          SELECT ?7, ?1, ?2, ?3, ?4, ?8, ?9, ?10, ?11, ?12, ?13
+          SELECT ?7, ?1, ?2, ?3, ?4, ?8, ?9, ?10, ?11, ${consentedSteers('?1', '?12')}, ?13
           WHERE ?10 > ?5 AND ${access}
           ON CONFLICT(conversation_id, position) DO NOTHING`)
           .bind(...await this.args(), this.runId, parent?.conversationId ?? this.runId, (parent?.position ?? -1) + 1,

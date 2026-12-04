@@ -1,11 +1,14 @@
+import { seedModelProfile } from './helpers/ai'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { newId, requestBodyLimits } from '@testready/shared'
 import staticHeaders from '../../frontend/public/_headers?raw'
 import { uuid } from '../src/platform/http'
 import { api, call, expectStatus, json, session } from './helpers/api'
 import { generation, signedIn } from './helpers/fixtures'
 import { askSearchTutor } from './helpers/tutor'
+
+beforeEach(() => seedModelProfile())
 
 describe('site and app request boundary', () => {
   it('secures API responses with HSTS, CSP and no caching', async () => {

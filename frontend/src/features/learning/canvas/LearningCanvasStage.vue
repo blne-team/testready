@@ -22,6 +22,7 @@ import { useI18nStore } from '@/i18n/store'
 const props = defineProps<{
   editing?: string
   items: CanvasItem[]
+  previewIds: ReadonlyMap<string, CanvasItem>
   selected: string[]
   tool: 'select' | 'pan' | 'pen'
   /** Whether the board shows reading cards; they are laid out by the parent in the `documents` slot. */
@@ -353,7 +354,8 @@ function groupConfig(item: CanvasItem) {
   const edit = () => { if (props.tool === 'select') emit('edit', item.id) }
   const select = (event: KonvaEventObject<MouseEvent | TouchEvent>) => onItemClick(item, event)
   return {
-    id: item.id, x: item.x, y: item.y, draggable: props.tool === 'select', listening: props.tool === 'select',
+    id: item.id, x: item.x, y: item.y, draggable: props.tool === 'select' && !props.previewIds.has(item.id), listening: props.tool === 'select' && !props.previewIds.has(item.id),
+    opacity: props.previewIds.has(item.id) ? 0.75 : 1,
     onClick: select, onTap: select, onDblclick: edit, onDbltap: edit,
     onDragend: (event: KonvaEventObject<DragEvent>) => onItemMove(item, event),
   }

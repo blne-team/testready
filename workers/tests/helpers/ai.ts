@@ -1,3 +1,5 @@
+import { env } from 'cloudflare:workers'
+import { HostedAiCredentials } from '../../src/ai/credentials'
 import { newId } from '@testready/shared'
 import { json, manage } from './api'
 import { providerEndpoint, staffApiKey } from './model-provider'
@@ -8,9 +10,9 @@ export const aiConfiguration = async (cookie: string) => json(await manage(cooki
 export const saveProfile = (cookie: string, body: object) => manage(cookie, '/ai', 'PUT', body)
 
 /** A profile for the OpenAI-compatible provider double, with a new stored credential, based on `configuration`. */
-export function providerProfile(configuration: { settings: object; revision: number }, overrides: object = {}) {
+export function providerProfile(configuration: { revision: number }, overrides: object = {}) {
   return {
-    ...configuration.settings, revision: configuration.revision,
+    timeoutSeconds: 15, retries: 0, revision: configuration.revision,
     profileId: newId(), name: 'Primary profile', makeDefault: true,
     provider: 'openai-compatible', endpoint: providerEndpoint, model: 'test-model',
     newCredential: { name: 'Staff key', apiKey: staffApiKey },
@@ -23,4 +25,23 @@ export function providerProfile(configuration: { settings: object; revision: num
 export async function useModelProvider(ownerCookie: string, overrides: object = {}) {
   const profile = providerProfile(await aiConfiguration(ownerCookie), overrides)
   return { profile, configuration: await json(await saveProfile(ownerCookie, profile)) }
+}
+
+
+export function defaultProfile(configuration: { defaultProfileId: string; profiles: { id: string }[] }): any {
+  return configuration.profiles.find(profile => profile.id === configuration.defaultProfileId)!
+}
+
+/** A configured site fixture for tests that are about other features. */
+export async function seedModelProfile(model = 'classroom-model', provider = 'openai-compatible') {
+  const credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, env.AI_CONFIG_ENCRYPTION_KEY!, { any: true, endpoints: [] }, []).options
+  const id = newId()
+  const settings = {
+    ...providerProfile({ revision: 0 }), newCredential: undefined, revision: undefined, profileId: undefined, makeDefault: undefined,
+    name: 'Classroom fixture', provider, model, credentialId: credentials[0]!.id,
+  }
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO hosted_ai_profiles (id, settings) VALUES (?, ?)').bind(id, JSON.stringify(settings)),
+    env.DB.prepare('INSERT INTO hosted_ai_settings (id, revision, active_profile) VALUES (1, 1, ?)').bind(id),
+  ])
 }

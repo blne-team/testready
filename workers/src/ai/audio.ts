@@ -1,0 +1,96 @@
+import { Buffer } from 'node:buffer'
+import { z } from 'zod'
+import { tutorRecordingHeader } from '@testready/shared'
+import { AiProviderError, guardedFetch } from './model'
+
+export type AudioEndpoint = { baseURL: string; apiKey: string; model: string; voice?: string }
+
+export async function postAudio(url: string, headers: Record<string, string>, signal: AbortSignal, body: FormData | object) {
+  const response = await guardedFetch(url, {
+    method: 'POST', signal,
+    headers: body instanceof FormData ? headers : { ...headers, 'Content-Type': 'application/json' },
+    body: body instanceof FormData ? body : JSON.stringify(body),
+  }).catch(() => { throw new AiProviderError() })
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new AiProviderError(response.status)
+  }
+  return response
+}
+
+export async function readAudio(response: Response, mediaType: string) {
+  const bytes = await response.arrayBuffer().catch(() => { throw new AiProviderError() })
+  return { audio: new Uint8Array(bytes), mediaType }
+}
+
+async function readJson<T>(response: Response, schema: z.ZodType<T>) {
+  const result = schema.safeParse(await response.json().catch(() => null))
+  if (!result.success) throw new AiProviderError()
+  return result.data
+}
+
+const textResponse = z.object({ text: z.string() })
+
+export async function readTranscript(response: Response) {
+  return (await readJson(response, textResponse)).text.trim()
+}
+
+export const openAiAudio = {
+  async speech(config: AudioEndpoint, text: string, _language: string, signal: AbortSignal) {
+    const response = await postAudio(`${config.baseURL}/audio/speech`, { Authorization: `Bearer ${config.apiKey}` }, signal, {
+      model: config.model, input: text, voice: config.voice, response_format: 'mp3',
+    })
+    return readAudio(response, 'audio/mpeg')
+  },
+  async transcription(config: AudioEndpoint, audio: Uint8Array, language: string, signal: AbortSignal) {
+    const form = new FormData()
+    form.append('file', new Blob([audio.slice()], { type: 'audio/wav' }), 'audio.wav')
+    form.append('model', config.model)
+    form.append('language', language)
+    form.append('response_format', 'json')
+    return readTranscript(await postAudio(`${config.baseURL}/audio/transcriptions`, { Authorization: `Bearer ${config.apiKey}` }, signal, form))
+  },
+}
+
+const googleSpeechResponse = z.object({
+  candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({
+    inlineData: z.object({ data: z.base64(), mimeType: z.string() }).optional(),
+  })) }) })),
+})
+const googleTranscriptResponse = z.object({
+  steps: z.array(z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional() })),
+})
+const googlePcmRate = 24_000
+
+export const googleAudio = {
+  async speech(config: AudioEndpoint, text: string, language: string, signal: AbortSignal) {
+    const response = await postAudio(`${config.baseURL}/models/${encodeURIComponent(config.model)}:generateContent`, {
+      'x-goog-api-key': config.apiKey,
+    }, signal, {
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { languageCode: language, voiceConfig: { prebuiltVoiceConfig: { voiceName: config.voice } } },
+      },
+    })
+    const { candidates } = await readJson(response, googleSpeechResponse)
+    const part = candidates.flatMap(candidate => candidate.content.parts).find(part => part.inlineData)?.inlineData
+    if (!part) throw new AiProviderError()
+    const bytes = Buffer.from(part.data, 'base64')
+    if (part.mimeType === 'audio/wav') return { audio: bytes, mediaType: part.mimeType }
+    if (!/^audio\/(?:l16|pcm)(?:;|$)/i.test(part.mimeType) || bytes.length % 2) throw new AiProviderError()
+    const rate = /rate=(\d+)/.exec(part.mimeType)?.[1]
+    const header = tutorRecordingHeader(bytes.length / 2, rate ? Number(rate) : googlePcmRate)
+    const audio = new Uint8Array(header.length + bytes.length)
+    audio.set(header)
+    audio.set(bytes, header.length)
+    return { audio, mediaType: 'audio/wav' }
+  },
+  async transcription(config: AudioEndpoint, audio: Uint8Array, _language: string, signal: AbortSignal) {
+    const response = await postAudio(`${config.baseURL}/interactions`, { 'x-goog-api-key': config.apiKey }, signal, {
+      model: config.model, input: [{ type: 'audio', data: Buffer.from(audio).toString('base64'), mime_type: 'audio/wav' }],
+    })
+    const { steps } = await readJson(response, googleTranscriptResponse)
+    return steps.flatMap(step => step.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('').trim()
+  },
+}

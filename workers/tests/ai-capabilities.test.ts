@@ -1,16 +1,16 @@
+import { configuredMedia, synthesizeSpeech, transcribeAudio } from '../src/ai/capabilities'
+import { audioCalls, googleAudioEndpoint, openAiAudioEndpoint, otherAudioKey } from './helpers/audio-providers'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
-import { aiCapabilityLimits } from '@testready/shared'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { removeExpiredPracticeTutorRecords } from '../src/practice/tutor-history'
 import { removeExpiredTutorRuns } from '../src/tutor/run'
-import { useModelProvider } from './helpers/ai'
+import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { account, api, call, json, manage } from './helpers/api'
 import { fishAudioDouble, spokenAudio } from './helpers/fish-audio'
 import { command, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
 import { generatedImage, imageProvider } from './helpers/image-provider'
-import { modelProvider } from './helpers/model-provider'
+import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { askSearchTutor, explainPractice, scriptTool, searchQuestion } from './helpers/tutor'
-import { acceptedShortAnswer } from './helpers/workers-ai'
 
 const searching = ['search.view', 'search.explain']
 const day = 24 * 60 * 60 * 1000
@@ -18,6 +18,8 @@ const setPreference = (cookie: string, body: object) => call(`${api}/account/pre
 const savedContent = async (userId: string) =>
   (await env.DB.prepare('SELECT content FROM tutor_runs WHERE user_id = ? ORDER BY started_at').bind(userId).all<{ content: string | null }>()).results
     .map(row => row.content && JSON.parse(row.content))
+
+beforeEach(() => seedModelProfile())
 
 describe('account AI settings', () => {
   it('reports configured capabilities, the retention period and the conversation preference', async () => {
@@ -83,8 +85,47 @@ describe('read aloud', () => {
     const response = await speak(listener.cookie, text)
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ error: 'ai_completion_failed' })
-    // A failed request is retried as many times as the capability limits allow.
-    expect(fishAudioDouble.calls).toHaveLength(1 + aiCapabilityLimits.retries)
+    expect(fishAudioDouble.calls).toHaveLength(1)
+  })
+})
+
+describe('deployment audio providers', () => {
+  it('keeps OpenAI speech and transcription on guarded HTTP', async () => {
+    const setting = { provider: 'openai', baseURL: openAiAudioEndpoint, model: 'speech-model', apiKeySecret: 'AUDIO_KEY' }
+    const media = configuredMedia({ ...env, AUDIO_KEY: otherAudioKey, AI_CAPABILITIES: JSON.stringify({
+      speech: { ...setting, voice: 'custom-voice' }, transcription: { ...setting, model: 'transcription-model' },
+    }) } as typeof env)
+    const abortSignal = new AbortController().signal
+    const spoken = await synthesizeSpeech(media.speech!, { text: 'Read this.', language: 'en', abortSignal })
+    expect(spoken).toEqual({ audio: new Uint8Array([1, 2, 3]), mediaType: 'audio/mpeg' })
+    expect(await transcribeAudio(media.transcription!, { audio: new Uint8Array([1, 2]), language: 'en', abortSignal }))
+      .toBe('OpenAI transcription')
+    expect(audioCalls).toEqual([
+      { path: 'openai speech', key: `Bearer ${otherAudioKey}`, body: {
+        model: 'speech-model', input: 'Read this.', voice: 'custom-voice', response_format: 'mp3',
+      } },
+      { path: 'openai transcription', key: `Bearer ${otherAudioKey}`, body: { model: 'transcription-model', language: 'en', fileType: 'audio/wav' } },
+    ])
+  })
+
+  it('wraps Google PCM as playable WAV and reads the interactions transcript', async () => {
+    const setting = { provider: 'google', baseURL: googleAudioEndpoint, model: 'speech-model', apiKeySecret: 'AUDIO_KEY' }
+    const media = configuredMedia({ ...env, AUDIO_KEY: otherAudioKey, AI_CAPABILITIES: JSON.stringify({
+      speech: setting, transcription: { ...setting, model: 'transcription-model' },
+    }) } as typeof env)
+    const abortSignal = new AbortController().signal
+    const spoken = await synthesizeSpeech(media.speech!, { text: 'Read this.', language: 'en', abortSignal })
+    expect(spoken.mediaType).toBe('audio/wav')
+    expect(new DataView(spoken.audio.buffer).getUint32(24, true)).toBe(24_000)
+    expect([...spoken.audio.slice(-4)]).toEqual([1, 0, 2, 0])
+    expect(await transcribeAudio(media.transcription!, { audio: new Uint8Array([1, 2]), language: 'en', abortSignal }))
+      .toBe('Google transcription')
+    expect(audioCalls).toMatchObject([
+      { path: 'google speech', key: otherAudioKey, body: { generationConfig: { responseModalities: ['AUDIO'] } } },
+      { path: 'google transcription', key: otherAudioKey, body: {
+        model: 'transcription-model', input: [{ type: 'audio', data: 'AQI=', mime_type: 'audio/wav' }],
+      } },
+    ])
   })
 })
 

@@ -67,7 +67,7 @@ let pendingAttempt: string | undefined
 const chat = useStudyChat({
   space: { kind: 'guided', id: props.lesson.spaceId },
   anchor: { lessonId: props.lesson.id },
-  boardSelection: async () => await editor.value?.tutorSelection() ?? null,
+  boardSelection: async attachImage => await editor.value?.tutorSelection(attachImage) ?? null,
   onOpen: id => void router.replace({ query: { ...route.query, chat: id } }),
   onDenied: error => emit('denied', error),
 })
@@ -157,7 +157,17 @@ watch(card, player => {
 const pauseMedia = () => card.value?.pause()
 const stopSpeech = () => window.speechSynthesis?.cancel()
 const transcribe = (audio: Blob, signal: AbortSignal) => learning.transcribe(props.lesson.id, i18n.locale, audio, signal)
-const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!await editor.value?.keepTutorOutput(output, action)
+async function saveToCanvas(output: string, action: 'note' | 'drawing') {
+  const kept = !!await editor.value?.keepTutorOutput(output, action)
+  if (kept && action === 'drawing') chat.dismissCanvas(output)
+  return kept
+}
+async function discardDrawing(output: string) {
+  const discarded = !!await editor.value?.discardTutorDrawing(output)
+  if (discarded) chat.dismissCanvas(output, true)
+  return discarded
+}
+
 </script>
 
 <template>
@@ -166,7 +176,7 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
       <LearningBreadcrumb :trail="trail" :current="lesson.title" :current-lang="i18n.contentLocale" />
     </template>
     <template #board>
-      <LearningCanvasEditor ref="editor" :canvas-key="`lesson:${lesson.id}`" :connection="connection" :external-notice="notice" documents
+      <LearningCanvasEditor ref="editor" :preview="chat.canvasPreview.value" :canvas-key="`lesson:${lesson.id}`" :connection="connection" :external-notice="notice" documents
         @denied="emit('denied', $event)">
         <template v-if="lesson.materials.length" #materials>
           <DropdownMenu>
@@ -207,7 +217,7 @@ const saveToCanvas = async (output: string, action: 'note' | 'drawing') => !!awa
     </template>
     <template #tutor>
       <StudyTutor :chat="chat" :can-ask="canAsk" prompt="learningAskLesson" closable :selection-count="selectionCount"
-        :transcribe="transcribe" :save-to-canvas="saveToCanvas" :seek-media="seekMoment" :pause-media="pauseMedia"
+        :transcribe="transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" :seek-media="seekMoment" :pause-media="pauseMedia"
         @close="tutorOpen = false" @denied="emit('denied', $event)" />
     </template>
   </StudyLayout>

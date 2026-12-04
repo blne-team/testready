@@ -4,7 +4,7 @@ export type LessonMediaType = typeof lessonMediaTypes[number]
 export const lessonMediaLimits = { bytes: 24 * 1024 * 1024, durationMs: 30 * 60_000, cues: 240, cueChars: 800, textChars: 20_000 } as const
 export const tutorRecordingLimits = { durationMs: 30_000, sampleRate: 16_000, bytes: 960_044 } as const
 
-export function tutorRecordingHeader(samples: number) {
+export function tutorRecordingHeader(samples: number, sampleRate: number = tutorRecordingLimits.sampleRate) {
   const header = new Uint8Array(44)
   header.set(new TextEncoder().encode('RIFF'), 0)
   header.set(new TextEncoder().encode('WAVEfmt '), 8)
@@ -14,8 +14,8 @@ export function tutorRecordingHeader(samples: number) {
   view.setUint32(16, 16, true)
   view.setUint16(20, 1, true) // PCM
   view.setUint16(22, 1, true) // Mono
-  view.setUint32(24, tutorRecordingLimits.sampleRate, true)
-  view.setUint32(28, tutorRecordingLimits.sampleRate * 2, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
   view.setUint16(32, 2, true)
   view.setUint16(34, 16, true)
   view.setUint32(40, samples * 2, true)

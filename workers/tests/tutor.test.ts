@@ -1,23 +1,24 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { newId } from '@testready/shared'
 import type { RequestContext } from '../src/platform/http'
 import { streamTutor } from '../src/tutor/run'
-import { useModelProvider } from './helpers/ai'
+import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
 import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
 import {
   command, generation, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
 } from './helpers/fixtures'
-import { modelProvider } from './helpers/model-provider'
+import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import {
   askSearchTutor, contentParts, explainPractice, explainSearch, followUpMessage, requestText, scriptModelWithoutTools, scriptTool, scriptToolUse,
   searchQuestion, toolRequest, tutorImage, tutorImageDataLimit,
 } from './helpers/tutor'
-import { acceptedShortAnswer, workersAi } from './helpers/workers-ai'
 
 const searching = ['search.view', 'search.explain']
 const followUp = (turnId: string, message = 'Why does that matter here?') => ({ ...searchQuestion, followUp: { turnId, message } })
+
+beforeEach(() => seedModelProfile())
 
 describe('question generation', () => {
   const generate = (cookie: string, body: object) => call(`${api}/tools/generate`, { cookie, method: 'POST', body })
@@ -26,10 +27,10 @@ describe('question generation', () => {
     expect((await generate((await signedIn('bob')).cookie, generation)).status).toBe(403)
     const learner = await signedIn('alice', { permissions: ['generate.run'] })
     expect((await generate(learner.cookie, { ...generation, typeCounts: { single_choice: 8, multi_choice: 1 } })).status).toBe(400)
-    expect(workersAi.calls).toEqual([])
+    expect(modelProvider.calls).toEqual([])
     const { questions } = await json(await generate(learner.cookie, generation))
     expect(questions.map((item: { stem: string }) => item.stem)).toEqual(['What is constant in a series circuit?'])
-    expect(workersAi.calls.at(-1)!.inputs.response_format).toMatchObject({ type: 'json_schema', json_schema: { schema: { required: ['questions'] } } })
+    expect(modelProvider.lastChat().body.tool_choice).toMatchObject({ type: 'function', function: { name: 'submit_result' } })
   })
 })
 
@@ -140,7 +141,8 @@ describe('search tutor', () => {
     let release!: () => void
     const released = new Promise<void>(resolve => { release = resolve })
     let finished = false
-    const response = await streamTutor(context, async onText => {
+    const response = await streamTutor(context, newId(), async (onText, open) => {
+      open()
       onText({ delta: 'Partial answer' })
       await released
       onText({ delta: ' and more' })
@@ -192,7 +194,7 @@ describe('search tutor', () => {
       .toEqual({ error: 'not_allowed' })
   })
 
-  it('retries without tools only when the first model call fails, before any tool ran', async () => {
+  it('surfaces a provider failure after a tool round', async () => {
     await useModelProvider((await owner()).cookie)
     const learner = await signedIn('alice', { permissions: searching })
     modelProvider.script(request => {
@@ -206,21 +208,21 @@ describe('search tutor', () => {
     expect(made.every(body => body.tools?.length)).toBe(true)
   })
 
-  it('retries without tools when the model cannot call them', async () => {
+  it('surfaces a failure when the configured model rejects tools', async () => {
     const staff = await owner()
     await useModelProvider(staff.cookie)
     const learner = await signedIn('alice', { permissions: searching })
     scriptModelWithoutTools()
     const { turnId } = await askSearchTutor(learner.cookie)
-    await askSearchTutor(learner.cookie, followUp(turnId, 'Model without tool calling'))
-    const [rejected, textOnly] = modelProvider.calls.slice(-2).map(entry => entry.body!)
-    expect(rejected!.tools!.length).toBeGreaterThan(0)
-    expect(textOnly!.tools).toBeUndefined()
+    const calls = modelProvider.calls.length
+    await json(await explainSearch(learner.cookie, followUp(turnId, 'Model without tool calling')), 502)
+    expect(modelProvider.calls).toHaveLength(calls + 1)
+    expect(modelProvider.lastChat().body.tools!.length).toBeGreaterThan(0)
   })
 
   it('forwards one raster image with the current message only', async () => {
     const staff = await owner()
-    await useModelProvider(staff.cookie)
+    await useModelProvider(staff.cookie, { provider: 'openrouter', model: 'openai/gpt-4o' })
     const learner = await signedIn('alice', { permissions: searching })
     const photo = { query: 'Attached circuit photo', locale: 'en' }
     const calls = modelProvider.calls.length
@@ -241,7 +243,7 @@ describe('search tutor', () => {
     expect(JSON.stringify(modelProvider.lastChat().body.messages)).not.toMatch(/data:image/)
 
     modelProvider.script(request => userInput(request).question === 'Reject this photo' && Array.isArray(contentParts(request)) ? new Response(null, { status: 422 }) : undefined)
-    expect(await json(await explainSearch(learner.cookie, { query: 'Reject this photo', locale: 'en', image: tutorImage }), 422)).toEqual({ error: 'tutor_image_rejected' })
+    expect(await json(await explainSearch(learner.cookie, { query: 'Reject this photo', locale: 'en', image: tutorImage }), 502)).toEqual({ error: 'ai_completion_failed' })
   })
 })
 
@@ -268,14 +270,14 @@ describe('AI results are reauthorized after inference', () => {
   ])('generated questions are withheld after losing the $name', async ({ status, setup, change }) => {
     const learner = await aiLearner()
     await setup?.(learner)
-    workersAi.duringNextInference(() => change(learner))
+    modelProvider.duringNextInference(() => change(learner))
     expect(await json(await generate(learner.cookie), status)).toEqual({ error: status === 401 ? 'sign_in_required' : 'not_allowed' })
   })
 
   it.each(['search.view', 'search.explain'])('a follow-up is withheld after losing %s', async permission => {
     const learner = await aiLearner()
     const { turnId } = await askSearchTutor(learner.cookie)
-    workersAi.duringNextInference(() => sql('DELETE FROM account_permissions WHERE user_id = ? AND permission = ?', learner.id, permission))
+    modelProvider.duringNextInference(() => sql('DELETE FROM account_permissions WHERE user_id = ? AND permission = ?', learner.id, permission))
     expect((await explainSearch(learner.cookie, followUp(turnId))).status).toBe(403)
   })
 
@@ -290,7 +292,7 @@ describe('AI results are reauthorized after inference', () => {
     const query = { query: 'Corrected question', locale: 'en' }
     expect((await json(await call(`${api}/tools/search?q=Corrected%20question`, { cookie: learner.cookie }))).matches.map((match: { id: string }) => match.id))
       .toEqual(practice.questions.map(item => item.id))
-    workersAi.duringNextInference(() => change(practice.collection))
+    modelProvider.duringNextInference(() => change(practice.collection))
     expect((await explainSearch(learner.cookie, query)).status).toBe(403)
   })
 
@@ -298,7 +300,7 @@ describe('AI results are reauthorized after inference', () => {
     const staff = await owner()
     const practice = await publishedPractice(staff.cookie, [question('Corrected question')])
     const learner = await aiLearner()
-    workersAi.duringNextInference(() => publishedPractice(staff.cookie, [question('Corrected question, a newer one')]))
+    modelProvider.duringNextInference(() => publishedPractice(staff.cookie, [question('Corrected question, a newer one')]))
     const reply = await askSearchTutor(learner.cookie, { query: 'Corrected question', locale: 'en' })
     expect(reply.matches.map((match: { id: string }) => match.id)).toEqual(practice.questions.map(item => item.id))
   })
@@ -307,7 +309,7 @@ describe('AI results are reauthorized after inference', () => {
     const staff = await owner()
     const practice = await publishedPractice(staff.cookie, [question('Corrected question')], { groupIds: [await group('Readers')] })
     const editor = await signedIn('editor', { role: 'manager', permissions: searching, management: ['content.read'] })
-    workersAi.duringNextInference(() => sql("DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.read'", editor.id))
+    modelProvider.duringNextInference(() => sql("DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.read'", editor.id))
     const reply = await askSearchTutor(editor.cookie, { query: 'Corrected question', locale: 'en' })
     expect(reply.matches.some((match: { id: string }) => match.id === practice.questions[0]!.id)).toBe(false)
     expect(JSON.stringify(reply.matches)).not.toContain('"answer"')
@@ -318,7 +320,7 @@ describe('practice tutor', () => {
   async function answeredAttempt() {
     const staff = await owner()
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
-    const { profile } = await useModelProvider(staff.cookie)
+    const { profile } = await useModelProvider(staff.cookie, { provider: 'openrouter', model: 'openai/gpt-4o' })
     const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
     const { path, id } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
@@ -492,7 +494,7 @@ describe('study materials', () => {
     expect((await explainSearch(outsider.cookie, { ...lookup, followUp: { turnId: reply.turnId, message: 'Follow the first source.' } })).status).toBe(409)
   })
 
-  it('are searched by the tutor, or supplied up front when the model cannot call tools', async () => {
+  it('are searched by the tutor and supplied up front before its first call', async () => {
     const { staff, reader, collection, material, source, href } = await materialFixture()
     await expectStatus(material('PUT', source), 204)
     await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 204)
@@ -504,11 +506,10 @@ describe('study materials', () => {
     expect(run!.status).toBe(200)
     expect(JSON.parse(run!.trace).toolCalls).toContainEqual(expect.objectContaining({ name: 'search_materials', ok: true }))
 
-    scriptModelWithoutTools()
-    const { turnId } = await askSearchTutor(reader.cookie, lookup)
-    const fallback = await askSearchTutor(reader.cookie, { ...lookup, followUp: { turnId, message: 'Model without tool calling' } })
-    expect(fallback.citations?.[0].href).toBe(href)
-    expect(modelProvider.lastChat().body.tools).toBeUndefined()
+    const reply = await askSearchTutor(reader.cookie, lookup)
+    expect(reply.citations?.[0].href).toBe(href)
+    expect(userInput(modelProvider.lastChat().body).studyMaterials).toHaveLength(1)
+    expect(modelProvider.lastChat().body.tools!.length).toBeGreaterThan(0)
   })
 
   it('stop being cited when the reader loses access or the material is republished', async () => {

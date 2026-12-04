@@ -18,8 +18,15 @@ const draft = {
   revision: null as number | null,
 }
 const skills = (cookie: string) => manage(cookie, '/ai/skills')
-const save = (cookie: string, id: string, body: object) => manage(cookie, `/ai/skills/${id}`, 'PUT', body)
-type ListedSkill = Record<string, unknown> & { id: string; name: string; revision: number }
+function markdown({ name, description, instructions }: { name: string; description: string; instructions: string }) {
+  return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n---\n\n${instructions}`
+}
+function save(cookie: string, id: string, body: { enabled?: unknown; revision?: unknown; markdown?: string; name?: string; description?: string; instructions?: string }) {
+  return manage(cookie, `/ai/skills/${id}`, 'PUT', {
+    markdown: body.markdown ?? markdown({ ...draft, ...body }), enabled: body.enabled, revision: body.revision,
+  })
+}
+type ListedSkill = Record<string, unknown> & { id: string; name: string; revision: number; markdown: string }
 const named = (list: ListedSkill[], name: string) => list.find(skill => skill.name === name)!
 
 async function staffAccounts() {
@@ -37,13 +44,15 @@ describe('tutor skills', () => {
     const seeded = (await json(await skills(reader.cookie))).skills
     expect(seeded.map((skill: { name: string; enabled: boolean; revision: number }) => [skill.name, skill.enabled, skill.revision]))
       .toEqual([['key-concepts', true, 0], ['self-check', true, 0], ['study-guide', true, 0]])
-    expect(named(seeded, 'self-check').instructions).toMatch(/one round at a time[^]*without the answers[^]*mark each answer/)
+    expect(named(seeded, 'self-check').markdown).toMatch(/one round at a time[^]*without the answers[^]*mark each answer/)
 
     const id = newId()
     expect((await save(reader.cookie, id, draft)).status).toBe(403)
     expect((await save(learner.cookie, id, draft)).status).toBe(403)
     const created = named((await json(await save(editor.cookie, id, draft))).skills, 'worked-example')
-    expect(created).toMatchObject({ id, ...draft, revision: 0, uses: 0, reports: 0 })
+    expect(created).toMatchObject({ id, name: draft.name, description: draft.description, markdown: markdown(draft), revision: 0, uses: 0, reports: 0 })
+    const stored = await env.DB.prepare('SELECT markdown FROM tutor_skills WHERE id = ?').bind(id).first('markdown')
+    expect(stored).toBe(created.markdown)
     expect((await save(editor.cookie, id, draft)).status).toBe(409)
 
     const changes = await Promise.all([
@@ -59,6 +68,19 @@ describe('tutor skills', () => {
     expect(JSON.parse(audit[0].detail)).toEqual({ name: 'worked-example', enabled: true })
   })
 
+  it('round-trips an imported SKILL.md and accepts a new file for the same skill', async () => {
+    const { editor } = await staffAccounts()
+    const id = newId()
+    const imported = '---\r\nname: worked-example\r\ndescription: >\r\n  Teach with a worked example.\r\n---\r\n\r\n# Example\r\n\r\nWork through the steps.\r\n'
+    const created = named((await json(await save(editor.cookie, id, { markdown: imported, enabled: true, revision: null }))).skills, 'worked-example')
+    expect(created.markdown).toBe(imported)
+    const exported = named((await json(await skills(editor.cookie))).skills, 'worked-example').markdown
+    expect(exported).toBe(imported)
+    const updatedFile = exported.replace('Work through the steps.', 'Check the answer.')
+    const updated = named((await json(await save(editor.cookie, id, { markdown: updatedFile, enabled: true, revision: 0 }))).skills, 'worked-example')
+    expect(updated).toMatchObject({ id, revision: 1, markdown: updatedFile })
+  })
+
   it('reject names, descriptions and instructions outside the limits, and more enabled skills than allowed', async () => {
     const { editor } = await staffAccounts()
     const other = { ...draft, name: 'another-skill' }
@@ -70,8 +92,9 @@ describe('tutor skills', () => {
 
     const enabled = await env.DB.prepare('SELECT COUNT(*) AS count FROM tutor_skills WHERE enabled = 1').first<number>('count')
     for (let index = enabled!; index < tutorSkillLimits.enabled; index++) {
-      await sql(`INSERT INTO tutor_skills (id, name, description, instructions, enabled, revision, updated_at)
-        VALUES (?, ?, 'When to use it.', 'What to do.', 1, 0, 0)`, newId(), `extra-skill-${index}`)
+      const name = `extra-skill-${index}`
+      await sql('INSERT INTO tutor_skills (id, name, markdown, enabled, revision, updated_at) VALUES (?, ?, ?, 1, 0, 0)',
+        newId(), name, markdown({ ...draft, name }))
     }
     expect(await json(await save(editor.cookie, newId(), other), 409)).toEqual({ error: 'tutor_skill_limit' })
     const disabled = newId()
@@ -89,7 +112,7 @@ describe('tutor skills', () => {
     scriptTool(request => userInput(request).question === 'Quiz me on series circuits', 'use_skill', { name: 'self-check' },
       result => ({ content: result.instructions.includes('one round at a time') ? 'Question 1: what flows?' : 'Missing instructions.' }))
     expect((await askSearchTutor(learner.cookie, { query: 'Quiz me on series circuits', locale: 'en' })).explanation).toBe('Question 1: what flows?')
-    const offered = modelProvider.calls.find(entry => entry.body?.tools)!.body!
+    const offered = modelProvider.calls.find(entry => entry.body?.tools?.some(tool => tool.function.name === 'use_skill'))!.body!
     expect(systemPrompt(offered)).toMatch(/- self-check: /)
     expect(systemPrompt(offered)).not.toMatch(/study-guide/)
     expect(JSON.stringify(offered.tools)).not.toMatch(/study-guide/)
@@ -112,7 +135,7 @@ describe('tutor skills', () => {
     const trace = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ?').bind(learner.id).first<string>('trace')
     expect(JSON.parse(trace!).toolCalls).toContainEqual(expect.objectContaining({ name: 'use_skill', skill: 'self-check', skillId: selfCheck.id }))
     const renamed = 'practice-quiz'
-    const afterRename = await json(await save(editor.cookie, selfCheck.id, { ...selfCheck, name: renamed }))
+    const afterRename = await json(await save(editor.cookie, selfCheck.id, { ...selfCheck, markdown: selfCheck.markdown.replace('name: self-check', `name: ${renamed}`) }))
     expect(named(afterRename.skills, renamed)).toMatchObject({ id: selfCheck.id, uses: 2, reports: 1 })
     const replacement = newId()
     const afterReuse = await json(await save(editor.cookie, replacement, { ...draft, name: 'self-check' }))
@@ -128,7 +151,7 @@ describe('tutor skills', () => {
     await json(await manage(staff.cookie, '/ai/usage', 'PUT', { dailyTokens, revision: configuration.revision }))
     // The provider double reports 20 tokens, leaving exactly one trial before the account reaches its budget.
     await sql('INSERT INTO ai_daily_usage (user_id, day, tokens) VALUES (?, ?, ?)', editor.id, usageDay(), dailyTokens - 20)
-    const trial = { ...draft, question: 'Show me how to find the total resistance.', locale: 'en' }
+    const trial = { markdown: markdown(draft), question: 'Show me how to find the total resistance.', locale: 'en' }
     expect((await manage(reader.cookie, '/ai/skills/trial', 'POST', trial)).status).toBe(403)
     const calls = modelProvider.calls.length
     expect(await json(await manage(editor.cookie, '/ai/skills/trial', 'POST', trial))).toEqual({ explanation: 'Explanation from the configured provider.' })

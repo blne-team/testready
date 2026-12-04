@@ -10,7 +10,7 @@ export type CanvasColor = typeof canvasColors[number]
  */
 export const canvasLimits = {
   items: 240, text: 8000, points: 400, selected: 8, proposal: 32, tutorNote: 280, bytes: 240_000,
-  coordinate: 1_000_000, dimension: 2400, minSize: 16, proposalTtlMs: 30 * 60_000,
+  coordinate: 1_000_000, dimension: 2400, minSize: 16, layoutGap: 24, proposalTtlMs: 30 * 60_000,
 } as const
 
 /** The size of a note, including one the tutor pins, and the area the tutor keeps a new figure within. */
@@ -38,7 +38,7 @@ export interface LearningCanvas {
 }
 
 export type TutorCanvasAction = 'note' | 'drawing'
-export type TutorCanvasChange = { x: number; y: number } | { item: CanvasItem } | null
+export type TutorCanvasChange = { x: number; y: number } | { keep: true } | { item: CanvasItem } | null
 
 export interface TutorCanvasItem {
   outputId: string
@@ -49,6 +49,6 @@ export interface TutorCanvasItem {
 /** What the tutor proposes for the board: a short note to pin, new shapes, and edits of selected items. */
 export interface CanvasProposal {
   note?: string
-  shapes: CanvasShape[]
+  shapes: CanvasItem[]
   updates: CanvasItem[]
 }

@@ -1,14 +1,15 @@
-import { createAnthropic } from '@ai-sdk/anthropic'
-import { createDeepSeek } from '@ai-sdk/deepseek'
-import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { createOpenAI } from '@ai-sdk/openai'
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { createOpenRouter } from '@openrouter/ai-sdk-provider'
-import { createAI } from 'agents/models/ai-sdk'
-import type { ProviderOptions } from '@ai-sdk/provider-utils'
-import { APICallError, generateText, Output, type GeneratedFile, type LanguageModel, type LanguageModelUsage } from 'ai'
-import type { z } from 'zod'
-import { aiCapabilityLimits, aiUsageEstimate, hostedAiMaxTokens, tutorImageSource, tutorLimits, type ExternalAiProvider, type HostedAiSettings, type TutorImage } from '@testready/shared'
+import { normalizeContext, type Context, type Model, type SimpleStreamOptions, type Usage } from '@earendil-works/pi-ai'
+import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
+import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek'
+import { googleProvider } from '@earendil-works/pi-ai/providers/google'
+import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
+import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter'
+import { streamSimple as streamCompletions } from '@earendil-works/pi-ai/api/openai-completions'
+import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses'
+import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages'
+import { streamSimple as streamGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
+import { aiCapabilityLimits, aiTaskLimits, aiUsageEstimate, hostedAiMaxTokens, type HostedAiProvider, type HostedAiSettings } from '@testready/shared'
+import { z } from 'zod'
 
 export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
 
@@ -18,182 +19,153 @@ export class AiProviderError extends Error {
   }
 }
 
-export type AiConnection =
-  | { provider: 'workers-ai'; binding: Ai }
-  | { provider: ExternalAiProvider; endpoint: string; apiKey: string }
-
-/** A model selected by a hosted AI profile, with the request settings that profile applies to every call. */
-export interface HostedModel {
-  model: LanguageModel
-  /**
-   * Message-level provider options that end a cacheable prompt prefix, for providers whose adapter caches only at
-   * explicit breakpoints. Providers that cache prefixes automatically need none.
-   */
-  cacheBreakpoint?: ProviderOptions
-  /** Request settings for a task with a budget of `maxTokens` output tokens; the profile's token cap lowers it. */
-  settings(maxTokens: number): {
-    maxOutputTokens: number
-    temperature?: number
-    topP?: number
-    reasoning?: HostedAiSettings['reasoningEffort'] & {}
-    maxRetries: number
-    timeout: { totalMs: number; stepMs: number }
-  }
-}
-
-/** Upper bound for one model request, including tool rounds, regardless of the profile's per-step timeout. */
-const requestTimeoutMs = 60_000
-
-// Approved endpoints are exact base URLs, so a provider redirect is a failure rather than a new destination.
+// Approved endpoints are exact base URLs. Provider redirects must never forward credentials.
 export const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'manual', cache: 'no-store' })
 
-type External = { baseURL: string; apiKey: string }
-/** Anthropic requires an explicit API version on direct HTTP calls such as model listing. */
-const anthropicApiVersion = '2023-06-01'
 const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` })
-const listedIds = (body: unknown) => ((body as { data?: { id?: unknown }[] })?.data ?? []).map(entry => entry?.id)
+const listedIds = (body: unknown) => ((body as { data?: { id?: unknown }[] })?.data ?? []).map(entry => entry.id)
 
-/**
- * Official AI SDK adapter per provider, how that provider lists the models a key can use, and where its adapter takes a
- * prompt-cache breakpoint. OpenAI, Google and DeepSeek cache repeated prompt prefixes automatically.
- */
-const providers: Record<ExternalAiProvider, {
-  model(connection: External, modelId: string): LanguageModel
-  models: { headers(apiKey: string): Record<string, string>; ids(body: unknown): unknown[] }
-  cacheBreakpoint?: ProviderOptions
-}> = {
-  openai: {
-    model: ({ baseURL, apiKey }, id) => createOpenAI({ baseURL, apiKey, fetch: guardedFetch })(id),
-    models: { headers: bearer, ids: listedIds },
-  },
+const providers = {
+  openai: { catalog: openaiProvider().getModels(), headers: bearer, ids: listedIds, modelsPath: '/models' },
   anthropic: {
-    model: ({ baseURL, apiKey }, id) => createAnthropic({ baseURL, apiKey, fetch: guardedFetch })(id),
-    models: { headers: apiKey => ({ 'x-api-key': apiKey, 'anthropic-version': anthropicApiVersion }), ids: listedIds },
-    cacheBreakpoint: { anthropic: { cacheControl: { type: 'ephemeral' } } },
+    catalog: anthropicProvider().getModels(), modelsPath: '/v1/models',
+    headers: (apiKey: string) => ({ 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }), ids: listedIds,
   },
   google: {
-    model: ({ baseURL, apiKey }, id) => createGoogleGenerativeAI({ baseURL, apiKey, fetch: guardedFetch })(id),
-    models: {
-      headers: apiKey => ({ 'x-goog-api-key': apiKey }),
-      ids: body => ((body as { models?: { name?: unknown }[] })?.models ?? [])
-        .map(entry => typeof entry?.name === 'string' ? entry.name.replace(/^models\//, '') : undefined),
-    },
+    catalog: googleProvider().getModels(), modelsPath: '/models',
+    headers: (apiKey: string) => ({ 'x-goog-api-key': apiKey }),
+    ids: (body: unknown) => ((body as { models?: { name: string }[] })?.models ?? []).map(entry => entry.name.replace(/^models\//, '')),
   },
-  deepseek: {
-    model: ({ baseURL, apiKey }, id) => createDeepSeek({ baseURL, apiKey, fetch: guardedFetch })(id),
-    models: { headers: bearer, ids: listedIds },
-  },
+  deepseek: { catalog: deepseekProvider().getModels(), headers: bearer, ids: listedIds, modelsPath: '/models' },
   openrouter: {
-    model: ({ baseURL, apiKey }, id) => createOpenRouter({ baseURL, apiKey, fetch: guardedFetch })(id),
-    models: { headers: bearer, ids: listedIds },
-    // OpenRouter passes the breakpoint to models that cache explicitly, such as Anthropic's, and ignores it otherwise.
-    cacheBreakpoint: { openrouter: { cacheControl: { type: 'ephemeral' } } },
+    catalog: openrouterProvider().getModels(), headers: bearer, ids: listedIds, modelsPath: '/models',
+    modelEndpoint: (endpoint: string, api: Api) => api === 'anthropic-messages' ? endpoint.replace(/\/v1$/, '') : endpoint,
   },
   'openai-compatible': {
-    model: ({ baseURL, apiKey }, id) => createOpenAICompatible({ name: 'openai-compatible', baseURL, apiKey, includeUsage: true, fetch: guardedFetch })(id),
-    models: { headers: bearer, ids: listedIds },
+    headers: bearer, ids: listedIds, modelsPath: '/models',
+    customModel: (id: string, baseUrl: string): Model<'openai-completions'> => ({
+      id, name: id, provider: 'openai-compatible', baseUrl, api: 'openai-completions', input: ['text'],
+      reasoning: false, contextWindow: aiTaskLimits.customContextTokens, maxTokens: hostedAiMaxTokens,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      compat: { supportsUsageInStreaming: true, maxTokensField: 'max_tokens' },
+    }),
+  },
+} as const
+
+export function profileModel({ provider, model, endpoint }: HostedAiSettings): Model<Api> | undefined {
+  const entry = providers[provider]
+  if ('customModel' in entry) return entry.customModel(model, endpoint)
+  const catalog = entry.catalog.find(item => item.id === model)
+  if (catalog) return { ...catalog, baseUrl: 'modelEndpoint' in entry ? entry.modelEndpoint(endpoint, catalog.api) : endpoint }
+}
+
+type Api = keyof typeof apis
+type PiStreamOptions = Omit<SimpleStreamOptions, 'toolChoice'>
+const apis = {
+  'openai-completions': { stream: streamCompletions, force: (name: string) => ({ type: 'function', function: { name } }) },
+  'openai-responses': { stream: streamResponses, force: (name: string) => ({ type: 'function', name }) },
+  'anthropic-messages': {
+    stream: streamAnthropic, force: (name: string) => ({ type: 'tool', name }),
+    topP: (payload: unknown, topP: number) => ({ ...payload as object, top_p: topP }),
+  },
+  'google-generative-ai': {
+    stream: streamGoogle, force: () => 'any',
+    topP: (payload: unknown, topP: number) => {
+      const request = payload as { config: object }
+      return { ...request, config: { ...request.config, topP } }
+    },
   },
 }
 
-/** Generated images a model returned with its answer, as validated inline tutor images. */
-export function replyImages(files: readonly GeneratedFile[] | undefined): TutorImage[] | undefined {
-  const images: TutorImage[] = []
-  for (const file of files ?? []) {
-    if (images.length >= tutorLimits.modelImages || !file.mediaType.startsWith('image/')) continue
-    const source = tutorImageSource(`data:${file.mediaType};base64,${file.base64}`)
-    if (source?.kind === 'inline' && !images.some(image => image.src === source.src)) images.push({ src: source.src })
-  }
-  return images.length ? images : undefined
-}
-
-export function hostedModel(connection: AiConnection, settings: HostedAiSettings): HostedModel {
-  let model: LanguageModel
-  try {
-    model = connection.provider === 'workers-ai'
-      ? createAI({ binding: connection.binding }).languageModel(settings.model)
-      : providers[connection.provider].model({ baseURL: connection.endpoint, apiKey: connection.apiKey }, settings.model)
-  } catch {
-    // Adapters validate model ids up front; an id the provider cannot serve is a settings error.
-    throw new AiProviderError(400)
-  }
+export function hostedModel(model: Model<Api>, settings: HostedAiSettings, apiKey: string) {
   return {
     model,
-    cacheBreakpoint: connection.provider === 'workers-ai' ? undefined : providers[connection.provider].cacheBreakpoint,
-    settings: maxTokens => ({
-      maxOutputTokens: Math.max(1, Math.min(maxTokens, settings.maxTokens ?? hostedAiMaxTokens)),
-      temperature: settings.temperature ?? undefined,
-      topP: settings.topP ?? undefined,
-      reasoning: settings.reasoningEffort ?? undefined,
-      maxRetries: settings.retries,
-      timeout: { totalMs: requestTimeoutMs, stepMs: settings.timeoutSeconds * 1000 },
-    }),
+    limit: Math.min(settings.maxTokens ?? hostedAiMaxTokens, model.maxTokens),
+    stream(context: Context, maxTokens: number, options: PiStreamOptions = {}, force?: string) {
+      const api = apis[model.api]
+      // Pi's simple streams forward native tool choices, but their shared declaration exposes only auto and none.
+      const toolChoice = force ? api.force(force) as SimpleStreamOptions['toolChoice'] : 'auto'
+      const { topP } = settings
+      const fetch: typeof globalThis.fetch = async (input, init) => {
+        const response = await guardedFetch(input, init)
+        await options.onResponse?.({ status: response.status, headers: Object.fromEntries(response.headers) }, model)
+        return response
+      }
+      return api.stream(model as never, normalizeContext(context), {
+        ...options, onResponse: undefined, apiKey, fetch, maxTokens, toolChoice,
+        identity: { attribution: null }, cacheRetention: 'short', disableContinuation: true,
+        maxRetries: settings.retries, timeoutMs: settings.timeoutSeconds * 1000,
+        temperature: settings.temperature ?? undefined,
+        samplingParams: topP === null || 'topP' in api ? undefined : { top_p: topP },
+        async onPayload(payload, model) {
+          const request = topP !== null && 'topP' in api ? api.topP(payload, topP) : payload
+          return await options.onPayload?.(request, model) ?? request
+        },
+        reasoning: force || settings.reasoningEffort === 'none' ? undefined : settings.reasoningEffort ?? undefined,
+      })
+    },
   }
 }
 
-export function providerStatus(error: unknown): number | undefined {
-  if (error instanceof AiProviderError) return error.status
-  if (APICallError.isInstance(error)) return error.statusCode
-  const cause = (error as { cause?: unknown; lastError?: unknown } | null)
-  return cause && (cause.lastError ?? cause.cause) ? providerStatus(cause.lastError ?? cause.cause) : undefined
-}
+export type HostedModel = ReturnType<typeof hostedModel>
 
-export interface TextRequest {
-  system: string
-  prompt: string
-  maxTokens?: number
-}
+type TextRequest = { system: string; prompt: string; maxTokens?: number }
 
-/** Output budget of a one-shot call that names none. */
-const defaultTaskTokens = 8192
-
-/** Preserve provider counts and estimate the missing portions. Measure characters only when needed. */
-export function modelTokenUsage(usage: LanguageModelUsage, inputChars: () => number, outputChars: () => number, maxOutputTokens: number) {
+/** Pi reports zero for absent usage. Cached input also counts toward a learner's allowance. */
+export function modelTokenUsage(usage: Usage, inputChars: () => number, outputChars: () => number, maxOutputTokens: number) {
   const estimate = (chars: number, cap: number) => Math.min(cap, Math.ceil(chars / aiUsageEstimate.charsPerToken))
   return {
-    inputTokens: usage.inputTokens ?? estimate(inputChars(), aiUsageEstimate.maxInputTokens),
-    outputTokens: usage.outputTokens ?? estimate(outputChars(), maxOutputTokens),
+    inputTokens: (usage.input + usage.cacheRead + usage.cacheWrite) || estimate(inputChars(), aiUsageEstimate.maxInputTokens),
+    outputTokens: usage.output || estimate(outputChars(), maxOutputTokens),
   }
 }
 
-/** One-shot model calls for generation, grading, staff previews and connection tests. */
-export interface TextCompletion {
-  text(request: TextRequest, onUsage?: (tokens: number) => Promise<void>): Promise<string>
-  /** Structured output validated against `schema`; output that does not match is a provider failure. */
-  object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T>
-}
-
-export function textCompletion(hosted: HostedModel): TextCompletion {
-  const failed = (error: unknown): never => { throw new AiProviderError(providerStatus(error)) }
+export function textCompletion(hosted: HostedModel) {
+  async function call({ system, prompt, maxTokens = aiTaskLimits.completionTokens }: TextRequest, resultSchema?: z.ZodType) {
+    const limit = Math.min(hosted.limit, maxTokens)
+    const result = 'submit_result'
+    let status: number | undefined
+    const answer = await hosted.stream({
+      systemPrompt: system,
+      messages: [{ role: 'user', content: prompt, timestamp: Date.now() }],
+      tools: resultSchema ? [{
+        name: result, description: 'Submit the result.', parameters: z.toJSONSchema(resultSchema, { target: 'draft-7', io: 'input' }),
+      }] : undefined,
+    }, limit, { onResponse: response => { status = response.status } }, resultSchema && result).result()
+    if (answer.stopReason === 'error' || answer.stopReason === 'aborted' || answer.stopReason === 'length') throw new AiProviderError(status)
+    return { answer, limit, result }
+  }
   return {
-    async text({ system, prompt, maxTokens = defaultTaskTokens }, onUsage) {
-      const settings = hosted.settings(maxTokens)
-      const result = await generateText({ model: hosted.model, instructions: system, prompt, ...settings }).catch(failed)
+    async text(request: TextRequest, onUsage?: (tokens: number) => Promise<void>) {
+      const { answer, limit } = await call(request)
+      const text = answer.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('').trim()
       if (onUsage) {
-        const { inputTokens, outputTokens } = modelTokenUsage(result.usage, () => system.length + prompt.length,
-          () => result.text.length + (result.reasoningText?.length ?? 0), settings.maxOutputTokens)
+        const { inputTokens, outputTokens } = modelTokenUsage(answer.usage, () => request.system.length + request.prompt.length,
+          () => JSON.stringify(answer.content).length, limit)
         await onUsage(inputTokens + outputTokens)
       }
-      if (!result.text.trim()) throw new AiProviderError()
-      return result.text
+      if (!text) throw new AiProviderError()
+      return text
     },
-    async object({ system, prompt, maxTokens = defaultTaskTokens, schema }) {
-      try {
-        const result = await generateText({
-          model: hosted.model, instructions: system, prompt, output: Output.object({ schema }), ...hosted.settings(maxTokens),
-        })
-        // `output` is a getter that throws NoOutputGeneratedError when the model stops before valid output, for example at
-        // its token limit; that is a provider failure like any other.
-        return result.output
-      } catch (error) {
-        return failed(error)
-      }
+    async object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T> {
+      const { answer, result } = await call(request, request.schema)
+      const calls = answer.content.filter(part => part.type === 'toolCall')
+      const tool = calls[0]
+      if (answer.stopReason !== 'toolUse' || calls.length !== 1 || tool?.name !== result || tool.argumentsError) throw new AiProviderError(400)
+      const parsed = request.schema.safeParse(tool.arguments)
+      if (!parsed.success) throw new AiProviderError(400)
+      return parsed.data
     },
   }
 }
 
-export async function listModels(provider: ExternalAiProvider, endpoint: string, apiKey: string) {
-  const { headers, ids } = providers[provider].models
-  const response = await guardedFetch(`${endpoint}/models`, { headers: headers(apiKey), signal: AbortSignal.timeout(aiCapabilityLimits.modelListMs) })
+export type TextCompletion = ReturnType<typeof textCompletion>
+
+export async function listModels(provider: HostedAiProvider, endpoint: string, apiKey: string) {
+  const entry = providers[provider]
+  const { headers, ids, modelsPath } = entry
+  const catalog = 'catalog' in entry ? new Set(entry.catalog.map(model => model.id)) : undefined
+  const response = await guardedFetch(`${endpoint}${modelsPath}`, { headers: headers(apiKey), signal: AbortSignal.timeout(aiCapabilityLimits.modelListMs) })
     .catch(() => { throw new AiProviderError() })
   if (!response.ok) {
     await response.body?.cancel()
@@ -202,8 +174,8 @@ export async function listModels(provider: ExternalAiProvider, endpoint: string,
   const body = await response.json().catch(() => { throw new AiProviderError() })
   const models = new Set<string>()
   for (const id of ids(body)) {
-    if (typeof id === 'string' && hostedAiModelId.test(id) && !id.includes(apiKey)) models.add(id)
-    if (models.size === 250) break
+    if (typeof id === 'string' && hostedAiModelId.test(id) && !id.includes(apiKey) && (!catalog || catalog.has(id))) models.add(id)
+    if (models.size === aiCapabilityLimits.modelListCount) break
   }
   return [...models].sort()
 }

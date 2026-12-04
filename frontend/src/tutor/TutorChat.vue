@@ -12,6 +12,7 @@ import { Button } from '@/ui/components/button'
 import { Card } from '@/ui/components/card'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/ui/components/sheet'
 import { HostedRequestError } from '@/app/http'
+import { useHostedSession } from '@/app/session'
 import { useTutorConversation, type TutorPrompt, type TutorRequest, type TutorSendResult } from './useTutorConversation'
 import { useI18nStore } from '@/i18n/store'
 import type { MessageKey } from '@/i18n/messages'
@@ -30,6 +31,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
+const session = useHostedSession()
 const [DefineConversation, Conversation] = createReusableTemplate()
 const wide = useMediaQuery('(min-width: 64rem)')
 const isOpen = ref(false)
@@ -52,7 +54,7 @@ function clearTranscript() {
 }
 
 const {
-  draft, attachment, pending, streaming, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed,
+  draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, stop, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed,
 } = useTutorConversation<Mode>({
   composer, panel, maxLength: () => maxLength.value, clearTranscript,
   onDenied: error => emit('denied', error),
@@ -77,10 +79,11 @@ async function requestTurn(mode: Mode, prompt: TutorPrompt, signal: AbortSignal,
   try {
     if (mode === 'restore' && await restore(signal)) return 'restored'
     if (signal.aborted) return 'restored'
-    const reply = await props.request({ signal, followUp, prompt: followUp ? undefined : prompt.text, image: prompt.attachment?.dataUrl, onText })
+    const image = session.account?.tutorAcceptsImages ? prompt.attachment : undefined
+    const reply = await props.request({ signal, followUp, prompt: followUp ? undefined : prompt.text, image: image?.dataUrl, onText })
     if (signal.aborted) return 'restored'
     if (!followUp) clearTranscript()
-    turns.value.push({ message: prompt.text, image: prompt.attachment?.preview, reply })
+    turns.value.push({ message: prompt.text, image: image?.preview, reply })
     return 'reply'
   } catch (error) {
     if (signal.aborted || !(error instanceof HostedRequestError) || error.code !== 'tutor_context_changed') throw error
@@ -102,7 +105,7 @@ function request(mode: Mode, prompt: TutorPrompt = { text: '' }, consumeDraft = 
 }
 
 function send() {
-  if (!canCompose.value || full.value) return
+  if ((!canCompose.value && !runId.value) || full.value) return
   const prompt = readDraft()
   if (prompt.text) request(initial.value ? 'follow-up' : 'fresh', prompt, true)
 }
@@ -189,8 +192,9 @@ defineExpose({ show, close, isOpen, busy })
           </Button>
         </template>
       </TutorExchange>
-      <TutorSubmissionNotice :pending="pending" :streaming="streaming" :failed="failed" :busy="busy" :can-retry="!full"
+      <TutorSubmissionNotice :pending="pending" :streaming="streaming" :steers="steers" :failed="failed" :busy="busy" :can-retry="!full"
         :can-edit="!!failed?.prompt.text && (!!initial || !!composeFirst)" @retry="retry" @edit="editFailed" />
+      <p v-if="controlError" role="status" class="text-sm text-muted-foreground">{{ i18n.t(controlError) }}</p>
       <WorkspaceNotice v-if="unavailable" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
       <WorkspaceNotice v-else-if="message && !pending && !failed" :text="i18n.t(message)" tone="error">
         <Button v-if="!initial && !composeFirst" variant="outline" size="sm" :disabled="busy" @click="request('fresh')">{{ i18n.t('savedRetry') }}</Button>
@@ -205,7 +209,7 @@ defineExpose({ show, close, isOpen, busy })
         </div>
         <TutorComposer v-else ref="composer" v-model="draft" v-model:image="attachment"
           :label="i18n.t(initial ? 'learnPlaceholderAsk' : 'learningAskQuestion')" :max-length="maxLength"
-          :busy="busy" :disabled="!canCompose" @send="send">
+          :busy="busy" :running="!!runId" :steering="steering" :stopping="stopping" :disabled="!canCompose && !runId" @send="send" @stop="stop">
           <template v-if="$slots.context" #context><slot name="context" /></template>
           <template v-if="suggestions?.length && turns.length === 1" #tools>
             <Button v-for="suggestion in suggestions" :key="suggestion" variant="secondary" size="sm" class="h-auto min-h-8 whitespace-normal"
