@@ -3,24 +3,23 @@ import { computed, nextTick, ref, shallowRef } from 'vue'
 import { BookOpenIcon, PencilSquareIcon, SparklesIcon } from '@heroicons/vue/24/outline'
 import { personalLearningLimits, type LearningCanvas, type PersonalSpace } from '@exameow/shared'
 import { HostedRequestError } from '@/api/hosted'
-import { personalLearning, type CuratedReference, type PersonalCanvasDetails } from '@/api/personalLearning'
+import { personalLearning, type PersonalCanvasDetails } from '@/api/personalLearning'
 import WorkspaceNotice from '@/components/workspace/WorkspaceNotice.vue'
 import type { CanvasConnection } from '@/composables/useLearningCanvas'
 import { useManagerTask } from '@/composables/useManagerTask'
 import { useI18nStore } from '@/stores/i18n'
 import LearningCanvasEditor from './LearningCanvasEditor.vue'
-import PersonalTutorPanel from './PersonalTutorPanel.vue'
+import LearningSessions from './LearningSessions.vue'
 
 const props = defineProps<{
-  details: PersonalCanvasDetails; initialCanvas: LearningCanvas; space: PersonalSpace; references: CuratedReference[];
-  canAsk: boolean; reload: (signal: AbortSignal) => Promise<void>
+  details: PersonalCanvasDetails; initialCanvas: LearningCanvas; space: PersonalSpace;
+  canAsk: boolean
 }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
 const { busy, message, run } = useManagerTask(error => emit('denied', error))
 const canvasEditor = ref<InstanceType<typeof LearningCanvasEditor>>()
-const tutor = ref<InstanceType<typeof PersonalTutorPanel>>()
-const tutorButton = ref<HTMLButtonElement>()
+const tutor = ref<InstanceType<typeof LearningSessions>>()
 const detailsButton = ref<HTMLButtonElement>()
 const goalInput = ref<HTMLTextAreaElement>()
 const details = shallowRef(props.details)
@@ -70,14 +69,15 @@ function save() {
   }, undefined, 'personalDetailsError')
 }
 
-function showTutor(selection = false) {
+function showTutor(button: HTMLElement, selection = false) {
   canvasEditor.value?.finishEditing()
-  void tutor.value?.show(selection)
+  tutor.value?.show(button)
+  if (selection) tutor.value?.focusQuestion()
 }
 
 async function prepare() {
   canvasEditor.value?.finishEditing()
-  return await canvasEditor.value?.flush() ? canvasEditor.value?.selectedItems() ?? null : null
+  return await canvasEditor.value?.flush() ? canvasEditor.value?.selectedItems().map(item => item.id) ?? null : null
 }
 </script>
 
@@ -114,18 +114,19 @@ async function prepare() {
   </div>
   <LearningCanvasEditor ref="canvasEditor" :canvas-key="`personal:${details.id}`" :connection="connection" @denied="emit('denied', $event)">
     <template #actions>
-      <button ref="tutorButton" type="button" class="btn-tonal personal-ask" :aria-expanded="!!tutor?.open" @click="tutor?.open ? tutor.hide() : showTutor()">
+      <button type="button" class="btn-tonal personal-ask" :aria-controls="tutor?.panelId" :aria-expanded="!!tutor?.open"
+        @click="tutor?.open ? tutor.close() : showTutor($event.currentTarget as HTMLElement)">
         <SparklesIcon class="size-4" aria-hidden="true" />{{ i18n.t('workspaceTutorTitle') }}
       </button>
     </template>
     <template #selection>
-      <button v-if="canAsk" type="button" class="btn-text" @click="showTutor(true)">{{ i18n.t('canvasAskSelection') }}</button>
+      <button v-if="canAsk" type="button" class="btn-text" @click="showTutor($event.currentTarget as HTMLElement, true)">{{ i18n.t('canvasAskSelection') }}</button>
     </template>
     <template #overlay>
-      <PersonalTutorPanel ref="tutor" :id="details.id" :space="space" :references="references" :can-ask="canAsk"
-        :prepare="prepare" :selection-count="selectionCount"
-        :save-to-canvas="canAsk ? async (output, action) => !!await canvasEditor?.keepTutorOutput(output, action) : undefined" @closed="tutorButton?.focus({ preventScroll: true })" @denied="emit('denied', $event)"
-        @sources-changed="signal => reload(signal).catch(() => {})" />
+      <LearningSessions ref="tutor" dock :space="{ kind: 'personal', id: space.id }" :canvas-id="details.id"
+        :can-ask="canAsk" :default-goal="details.goal" :prepare="prepare" :selection-count="selectionCount"
+        :transcribe="(audio, signal) => personalLearning.transcribe(details.id, i18n.locale, audio, signal)"
+        :save-to-canvas="async (output, action) => !!await canvasEditor?.keepTutorOutput(output, action)" @denied="emit('denied', $event)" />
     </template>
   </LearningCanvasEditor>
 </template>

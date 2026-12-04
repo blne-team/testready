@@ -38,6 +38,8 @@ type Passage = Omit<MaterialVersion, 'personal'> & {
   body: string
 }
 
+export type TutorMediaPassage = Passage & { href: string; media: NonNullable<TutorCitation['media']> }
+
 const maxPassages = 8
 const publicationFrom = 'FROM study_materials m JOIN collections c ON c.id = m.collection_id'
 const passageJoin = 'JOIN study_material_search s ON s.material_id = m.id AND s.revision = m.published_revision'
@@ -76,7 +78,7 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
   const actor = c.get('actor').id
   const session = digest(getCookie(c, SESSION_COOKIE)!)
   const bankSlug = !scoped && source.kind === 'practice' ? source.bankSlug : null
-  const passages = new Map<string, Passage & { number: number }>()
+  const passages = new Map<string, (Passage | TutorMediaPassage) & { number: number }>()
   const argumentsForSource = async () => [actor, await session, bankSlug, JSON.stringify(references)] as const
 
   const privateFrom = `FROM personal_learning_sources m JOIN personal_learning_spaces p ON p.id = m.space_id`
@@ -95,7 +97,7 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
       .bind(...await argumentsForSource()).first()
   }
 
-  function register(results: Passage[]) {
+  function register(results: (Passage | TutorMediaPassage)[]) {
     return results.flatMap(passage => {
       const key = JSON.stringify([!!passage.privateSource, passage.id, passage.revision, passage.position])
       const existing = passages.get(key)
@@ -103,7 +105,8 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
       const found = existing ?? { ...passage, number: passages.size + 1 }
       passages.set(key, found)
       const { number, title, edition, locator, body } = found
-      return [{ number, title, edition, locator, text: body }]
+      return [{ number, title, edition, locator, text: body,
+        ...('media' in found && { kind: 'lesson_media', timeMs: found.media.timeMs }) }]
     })
   }
 
@@ -145,7 +148,8 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
   }
 
   function versions() {
-    return uniqueVersions([...passages.values()].map(({ id, revision, sectionId, privateSource }) => ({
+    // Media cues are authorized by the same lesson revision already used by tutor history and canvas output.
+    return uniqueVersions([...passages.values()].filter(passage => !('media' in passage)).map(({ id, revision, sectionId, privateSource }) => ({
       id, revision, sectionId, ...(privateSource && { personal: privateSource }),
     })))
   }
@@ -177,9 +181,9 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
       const passage = candidates.get(number)
       if (!passage) return ''
       const { id, revision, position, title, edition, locator } = passage
-      const href = passage.privateSource && personal ? `/api/v1/learning/personal/spaces/${personal.spaceId}/sources/${id}/passages/${position}?version=${passage.privateSource}`
+      const href = 'media' in passage ? passage.href : passage.privateSource && personal ? `/api/v1/learning/personal/spaces/${personal.spaceId}/sources/${id}/passages/${position}?version=${passage.privateSource}`
         : `/api/v1/tools/materials/${id}/${revision}/${position}${citationScope(source)}`
-      cited.set(number, { number, title, edition, locator, href })
+      cited.set(number, { number, title, edition, locator, href, ...('media' in passage && { media: passage.media }) })
       return `[${number}]`
     })
     const citations = [...cited.values()].sort((a, b) => a.number - b.number)
@@ -187,7 +191,7 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
   }
 
   const referencesUsed = () => [...passages.values()].map(({ id, revision, position, sectionId }) => ({ id, revision, position, sectionId }))
-  return { available, lookup, assignedPassages, versions, stillAccessible, cite, referencesUsed }
+  return { available, lookup, assignedPassages, register, versions, stillAccessible, cite, referencesUsed }
 }
 
 export async function citedMaterial(c: RequestContext, id: string, revision: number, position: number) {

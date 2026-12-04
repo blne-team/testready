@@ -106,9 +106,8 @@ export class PracticeTutorHistory {
 
   async start(capture: () => object) {
     await this.db.prepare(`INSERT INTO practice_tutor_runs (id, user_id, attempt_id, question_id, locale, started_at, expires_at, trace)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(this.runId, this.actor, this.attemptId, this.questionId, this.locale, this.startedAt, this.startedAt + retention,
-        JSON.stringify(capture())).run()
+      SELECT ?8, ?1, ?2, ?3, ?4, ?9, ?10, ?11 WHERE ${access}`)
+      .bind(...await this.args(), this.runId, this.startedAt, this.startedAt + retention, JSON.stringify(capture())).run()
     this.capture = capture
   }
 

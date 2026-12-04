@@ -4,7 +4,6 @@ import {
 } from '../../../packages/shared/src/learning'
 import type { CanvasItem, LearningCanvas } from '../../../packages/shared/src/learning-canvas'
 import type { StudyMaterialInput } from '../../../packages/shared/src/study-material'
-import type { TutorReply } from '../../../packages/shared/src/tutor-media'
 import { learningAccess, liveAccount } from './access-sql'
 import { digest } from './digest'
 import type { RequestContext } from './http'
@@ -12,23 +11,12 @@ import { SESSION_COOKIE } from './identity'
 import { visibleLearningSpaces } from './learning-hierarchy'
 import { lessonPracticeRelease } from './learning-practice'
 import { materialPassages } from './material-text'
-import type { MaterialVersion } from './tutor-materials'
 
 import { ownedLearningSpace, personalTopicReferences, topicJoin, visibleTopic } from './personal-learning-scope'
 
 const canvasFields = 'b.id, b.title, b.goal, b.details_revision AS detailsRevision'
 const fromCanvas = `FROM personal_learning_canvases b JOIN personal_learning_spaces p ON p.id = b.space_id`
 const canvasAccess = `b.id = ?3 AND ${ownedLearningSpace()}`
-
-export interface StoredPersonalTurn {
-  index: number
-  question: string
-  reply: TutorReply
-  evidence: MaterialVersion[]
-  objects: CanvasItem[]
-}
-
-type TurnRow = Omit<StoredPersonalTurn, 'reply' | 'evidence' | 'objects'> & { reply: string; evidence: string; objects: string }
 
 export class PersonalLearningRepository {
   private readonly actor: string
@@ -80,8 +68,8 @@ export class PersonalLearningRepository {
   }
 
   async sourceVersions(spaceId: string) {
-    const { results } = await this.db.prepare(`SELECT s.id, s.version FROM personal_learning_sources s JOIN personal_learning_spaces p ON p.id = s.space_id
-      WHERE p.id = ?3 AND ${ownedLearningSpace()} ORDER BY s.id`).bind(...await this.args(), spaceId).all<{ id: string; version: string }>()
+    const { results } = await this.db.prepare(`SELECT s.id, s.version, s.title FROM personal_learning_sources s JOIN personal_learning_spaces p ON p.id = s.space_id
+      WHERE p.id = ?3 AND ${ownedLearningSpace()} ORDER BY s.id`).bind(...await this.args(), spaceId).all<{ id: string; version: string; title: string }>()
     return results
   }
 
@@ -179,31 +167,4 @@ export class PersonalLearningRepository {
     return row ? { ...row, items } : null
   }
 
-  async history(id: string, before: number, count: number): Promise<StoredPersonalTurn[]> {
-    const { results } = await this.db.prepare(`SELECT h.turn_index AS 'index', h.question, h.reply, h.evidence, h.objects
-      ${fromCanvas} JOIN personal_learning_turns h ON h.canvas_id = b.id WHERE ${canvasAccess} AND h.turn_index < ?4
-      ORDER BY h.turn_index DESC LIMIT ?5`).bind(...await this.args(), id, before, count).all<TurnRow>()
-    return results.map(turn => ({ ...turn, reply: JSON.parse(turn.reply), evidence: JSON.parse(turn.evidence), objects: JSON.parse(turn.objects) }))
-  }
-
-  async record(id: string, previous: number, detailsRevision: number, question: string, reply: TutorReply,
-    evidence: MaterialVersion[], objects: CanvasItem[]) {
-    const turn = this.db.prepare(`${visibleLearningSpaces} INSERT INTO personal_learning_turns (canvas_id, turn_index, question, reply, evidence, objects)
-      SELECT b.id, ?4 + 1, ?6, ?7, ?8, ?9 ${fromCanvas} WHERE b.id = ?3 AND p.user_id = ?1 AND b.details_revision = ?5
-        AND ${liveAccount('?1', learningAccess('ai.personal_explain'), '?2')}
-        AND NOT EXISTS (SELECT 1 FROM json_each(?8) evidence WHERE
-          CASE WHEN json_extract(evidence.value, '$.personal') IS NOT NULL THEN NOT EXISTS (
-            SELECT 1 FROM personal_learning_sources s WHERE s.space_id = b.space_id AND s.id = json_extract(evidence.value, '$.id')
-              AND s.version = json_extract(evidence.value, '$.personal'))
-          ELSE NOT EXISTS (SELECT 1 FROM (${personalTopicReferences('b.space_id')}) ref
-            WHERE ref.materialId = json_extract(evidence.value, '$.id') AND ref.revision = json_extract(evidence.value, '$.revision')
-            AND ref.sectionId = json_extract(evidence.value, '$.sectionId')) END)
-        AND ?4 = COALESCE((SELECT MAX(turn_index) FROM personal_learning_turns WHERE canvas_id = b.id), 0)
-      ON CONFLICT DO NOTHING`).bind(...await this.args(), id, previous, detailsRevision, question, JSON.stringify(reply),
-      JSON.stringify(evidence), JSON.stringify(reply.canvas?.updates.length ? objects : []))
-    const [result] = await this.db.batch([turn, this.db.prepare(`UPDATE tutor_canvas_outputs SET expires_at = NULL
-      WHERE id = ? AND user_id = ? AND canvas_id = ? AND kind = 'personal' AND changes() = 1`)
-      .bind(reply.canvasOutputId ?? null, this.actor, id)])
-    return result.meta.changes === 1
-  }
 }

@@ -32,6 +32,8 @@ export function useManagerTask(onDenied: (error: HostedRequestError) => void) {
       else if (error instanceof HostedRequestError && error.code === 'ai_provider_settings') message.value = 'workspaceAiProviderSettings'
       else if (error instanceof HostedRequestError && error.code === 'ai_provider_failed') message.value = 'workspaceAiProviderError'
       else if (error instanceof HostedRequestError && error.code === 'ai_completion_failed') message.value = 'workspaceAiCompletionFailed'
+      else if (error instanceof HostedRequestError && error.code === 'tutor_image_rejected') message.value = 'workspaceTutorImageRejected'
+      else if (error instanceof HostedRequestError && (error.code === 'invalid_tutor_image' || error.code === 'tutor_request_too_large')) message.value = 'workspaceTutorImageInvalid'
       else if (error instanceof HostedRequestError && error.status === 409) message.value = 'managerConflict'
       else if (error instanceof HostedRequestError && error.status === 400) message.value = 'managerInvalid'
       else if (error instanceof HostedRequestError && error.status === 429) message.value = 'savedRateLimited'

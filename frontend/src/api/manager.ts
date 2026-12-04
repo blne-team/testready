@@ -2,7 +2,7 @@ import type {
   AccountAction, AccountPermission, AuditEvent, CatalogVersion, CollectionManagementPermission, LearningSpaceDraft, LessonDraft, LessonWorkspace, Locale, GroupManagementPermission, HostedAiConnectionInput, HostedAiCredentialRotationInput,
   HostedAiGroupRouteInput, HostedAiProfileInput, HostedAiSettingsInput, HostedAiSettingsView, LearnerPermission, ManagedGroupMember,
   ManagedAccount, ManagedCollection, ManagerWorkspace, ResourceDraft, ResourceSummary, StudyMaterialBank, StudyMaterialDraft,
-  PracticeTutorReport, PracticeTutorReportSummary, StudyMaterialInput, StudyMaterialSummary,
+  LessonMedia, PracticeTutorReport, PracticeTutorReportSummary, StudyMaterialInput, StudyMaterialSummary,
 } from '@exameow/shared'
 import { hostedRequest } from './hosted'
 
@@ -13,9 +13,13 @@ export type StudyMaterialForm = StudyMaterialInput & Pick<StudyMaterialSummary, 
 export type LearningSpaceForm = Omit<LearningSpaceDraft, 'revision'> & { revision: number | null }
 export type LessonForm = Omit<LessonDraft, 'revision'> & { revision: number | null }
 
+export const draftLessonMedia = (id: string, media: string) => `/api/v1/manager/lessons/${encodeURIComponent(id)}/media/${encodeURIComponent(media)}`
+
 export function manager(signal: AbortSignal) {
   const request = <T>(path: string, method = 'GET', body?: unknown) => hostedRequest<T>(`/manager${path}`, signal, method, body)
   return {
+    uploadLessonMedia: (id: string, revision: number, durationMs: number, file: Blob) =>
+      request<{ media: LessonMedia }>(`/lessons/${encodeURIComponent(id)}/media?revision=${revision}&duration=${durationMs}`, 'PUT', file),
     workspace: () => request<ManagerWorkspace>('/workspace'),
     audit: () => request<{ events: AuditEvent[] }>('/audit'),
     practiceTutorReports: (after?: string) => request<{ reports: PracticeTutorReportSummary[]; nextCursor: string | null }>(

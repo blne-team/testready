@@ -53,6 +53,6 @@ export class OidcProvider {
     })
     const claims = tokens.claims()
     if (!claims?.sub) throw new Error('OIDC response has no subject')
-    return { issuer: claims.iss, subject: claims.sub, email: typeof claims.email === 'string' ? claims.email : null }
+    return { issuer: claims.iss, subject: claims.sub, email: claims.email_verified === true && typeof claims.email === 'string' ? claims.email : null }
   }
 }

@@ -6,6 +6,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
+import { tutorRecordingHeader } from '../../packages/shared/src/lesson-media.ts'
+import { tutorImageDataLimit } from '../../packages/shared/src/tutor-media.ts'
 import { mockOidc } from './fixtures/oidc.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -18,6 +20,7 @@ const replacementApiKey = 'test-replacement-ai-key'
 const deploymentApiKey = 'test-deployment-primary-secret'
 const secondDeploymentKey = 'test-deployment-secondary-secret'
 const tutorImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2b00AAAAASUVORK5CYII='
+const recordedQuestion = Buffer.concat([tutorRecordingHeader(1600), new Uint8Array(3200)])
 const providerCalls = []
 let inferenceUnavailable = false
 let replacementDeniedModel
@@ -42,8 +45,11 @@ async function outbound(request) {
   if (key === `Bearer ${replacementApiKey}` && body.model === replacementDeniedModel) return new Response(null, { status: 403 })
   if (inferenceUnavailable) return new Response(null, { status: 503 })
   const prompt = body.messages[0].content
-  if (prompt.startsWith('Explain') || (prompt.startsWith('Teach this lesson') || prompt.startsWith('Help the learner study'))) {
-    const { question, studyMaterials, followUp, selectedCanvasItems } = JSON.parse(body.messages[1].content)
+  if (prompt.startsWith('Explain') || (prompt.startsWith('Teach this lesson') || prompt.startsWith('Help the learner study') || prompt.startsWith('Tutor the learner'))) {
+    const content = body.messages[1].content
+    const text = Array.isArray(content) ? content.find(part => part.type === 'text').text : content
+    const { question, studyMaterials, followUp, selectedCanvasItems } = JSON.parse(text)
+    if (question === 'Reject this photo' && Array.isArray(content)) return new Response(null, { status: 422 })
     if (prompt.includes('fenced code block marked canvas') && question === 'Draw the winding') {
       const box = { kind: 'rectangle', x: 20, y: 10, width: 130, height: 85, text: 'Primary winding', color: 'blue' }
       const updates = selectedCanvasItems?.length ? [{ ...selectedCanvasItems[0], text: 'Annotated study note' }] : []
@@ -51,6 +57,18 @@ async function outbound(request) {
       const drawing = { shapes: [box, { ...box, width: -5 }, { ...box, kind: 'script' }], updates }
       const content = 'The annotated diagram uses the reference [[source:1]].\n```canvas\n' + JSON.stringify(drawing) + '\n```'
       return Response.json({ choices: [{ message: { content } }] })
+    }
+    if (followUp?.message === 'What should I review next?') {
+      if (body.tools?.some(tool => tool.function.name === 'review_my_practice')) {
+        return Response.json({ choices: [{ message: { tool_calls: [
+          { id: 'record', type: 'function', function: { name: 'review_my_practice', arguments: '{}' } },
+        ] } }] })
+      }
+      const record = body.messages.find(message => message.role === 'tool')
+      if (record) {
+        const { mistakes } = JSON.parse(record.content)
+        return Response.json({ choices: [{ message: { content: 'Review: ' + mistakes.map(mistake => `${mistake.stem} (${mistake.correctAnswer})`).join(' | ') } }] })
+      }
     }
     if (question === 'secondarypointer') {
       if (body.tools?.some(tool => tool.function.name === 'search_materials')) {
@@ -96,7 +114,7 @@ async function outbound(request) {
   }
   let content
   if (prompt.startsWith('This is a connection test.')) content = 'READY'
-  else if (prompt.startsWith('Explain') || (prompt.startsWith('Teach this lesson') || prompt.startsWith('Help the learner study')) || prompt.startsWith('Answer this staff test')) content = 'Explanation from the configured provider.'
+  else if (prompt.startsWith('Explain') || (prompt.startsWith('Teach this lesson') || prompt.startsWith('Help the learner study') || prompt.startsWith('Tutor the learner')) || prompt.startsWith('Answer this staff test')) content = 'Explanation from the configured provider.'
   else if (prompt.startsWith('You are a strict but fair exam grader.')) {
     content = JSON.stringify({ correct: true, feedback: 'Graded by the configured provider.' })
   } else {
@@ -122,10 +140,14 @@ const { managerSections, managerSectionForRoute } = await import(`data:text/java
 const mockAi = String.raw`
   import { WorkerEntrypoint } from 'cloudflare:workers'
   export default class extends WorkerEntrypoint {
-    async run(model, { messages, reasoning_effort, top_p }) {
-      if (model !== 'testready-integration-model') throw new Error('unexpected model')
+    async run(model, { messages, reasoning_effort, top_p, audio, language: speechLanguage }) {
       const change = await this.env.DB.prepare('DELETE FROM ai_race_change RETURNING sql, args').first()
       if (change) await this.env.DB.prepare(change.sql).bind(...JSON.parse(change.args)).run()
+      if (model === '@cf/openai/whisper-large-v3-turbo') {
+        if (!atob(audio).startsWith('RIFF') || atob(audio).length !== 3244 || speechLanguage !== 'en') throw new Error('unexpected recording')
+        return { text: 'How does the turns ratio change voltage?' }
+      }
+      if (model !== 'testready-integration-model') throw new Error('unexpected model')
       if (messages[0].content.startsWith('This is a connection test.')) {
         if (reasoning_effort !== undefined && (reasoning_effort !== 'medium' || top_p !== 0.9)) {
           throw new Error('unexpected Workers AI settings')
@@ -175,6 +197,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
   {
     name: 'app', modules: true, script: app, compatibilityDate: '2026-12-01',
     d1Databases: { DB: 'testready-integration' }, outboundService: outbound,
+    r2Buckets: { LESSON_MEDIA: 'testready-test-lesson-media' },
     bindings: {
       ...oidcBindings, AI_MODEL: 'testready-integration-model',
       AI_ALLOWED_ENDPOINTS: `${aiEndpoint},${otherAiEndpoint}`,
@@ -185,6 +208,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
     ratelimits: {
       ATTEMPT_START_LIMIT: { namespace_id: '1002', simple: { limit: 100, period: 60 } },
       LEARNING_AI_LIMIT: { namespace_id: '1003', simple: { limit: 100, period: 60 } },
+      SEARCH_LIMIT: { namespace_id: '1004', simple: { limit: 100, period: 60 } },
     },
   },
   { name: 'mock-ai', modules: true, script: mockAi, compatibilityDate: '2026-12-01', d1Databases: { DB: 'testready-integration' } },
@@ -208,6 +232,9 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     ...(body && { body: JSON.stringify(body) }), ...other,
   })
   const api = '/api/v1'
+  const raw = (path, cookie, type, body, method = 'POST') => mf.dispatchFetch(`${origin}${path}`, { method,
+    headers: { Origin: origin, ...(cookie && { Cookie: cookie }), 'Content-Type': type }, body,
+  })
   { const r = await call('/api/generate', { method: 'POST' }); assert.equal(r.status, 404, await r.text()); }
   assert.equal((await call(`${api}/practice/attempts`)).status, 401)
   assert.equal((await call(`${api}/auth/start`, { method: 'POST', from: 'https://wrong.test' })).status, 403)
@@ -249,6 +276,12 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
   await db.prepare('UPDATE users SET email = ? WHERE id = ?').bind('alice@example.com', await identity(alice)).run()
   assert.equal((await (await call(`${api}/auth/session`, { cookie: alice })).json()).account.email, 'alice@example.com')
   assert.equal((await (await call(`${api}/auth/session`, { cookie: bob })).json()).account.email, null)
+  const unverified = sessionCookie(await signIn('bob', { email: 'alice@example.com', email_verified: false }))
+  assert.equal((await (await call(`${api}/auth/session`, { cookie: unverified })).json()).account.email, null)
+  const verified = await call(`${api}/auth/session`, { cookie: sessionCookie(await signIn('bob', { email: 'bob@example.com' })) })
+  assert.equal((await verified.json()).account.email, 'bob@example.com')
+  assert.match(verified.headers.get('content-security-policy'), /default-src 'none'.*frame-ancestors 'none'/)
+  await db.prepare('UPDATE users SET email = NULL WHERE id = ?').bind(await identity(bob)).run()
   const replayCallback = await call(sessions[0].requestPath, { cookie: sessions[0].login })
   assert.match(replayCallback.headers.get('location'), /failed$/)
 
@@ -1196,10 +1229,10 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     call(mixedPath, { cookie: alice, method: 'PATCH', body: { action, expectedRevision, mutationId } })
   assert.equal(mixedAttempt.currentQuestion.feedback, null)
   assert.deepEqual(Object.keys(mixedAttempt.currentQuestion.question), ['id', 'type', 'stem', 'options'])
-  const explainPractice = (path, cookie, questionId = mixed[0].id, continuation) => call(`${path}/explain`, {
-    cookie, method: 'POST', body: { questionId, locale: 'en', followUp: continuation },
+  const explainPractice = (path, cookie, questionId = mixed[0].id, continuation, image) => call(`${path}/explain`, {
+    cookie, method: 'POST', body: { questionId, locale: 'en', followUp: continuation, image },
   })
-  assert.equal((await explainPractice(mixedPath, alice, mixed[0].id, followUp)).status, 404)
+  assert.equal((await explainPractice(mixedPath, alice, mixed[0].id, followUp, tutorImage)).status, 404)
   const selections = ['B', 'CA', 'B', 'ＯＨＭ。', 'A complete path is needed.']
   for (const [position, option] of selections.entries()) {
     const action = { type: 'answer', questionId: mixed[position].id, option }
@@ -1386,6 +1419,14 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     assert.equal(practiceContext.answer, 'A closed path is needed.')
     assert.equal(practiceContext.selected, 'A complete path is needed.')
 
+    const missed = await (await explainPractice(attemptPath, alice, mixed[0].id)).json()
+    const review = await explainPractice(attemptPath, alice, mixed[0].id, { turnId: missed.turnId, message: 'What should I review next?' })
+    assert.equal(review.status, 200, await review.clone().text())
+    assert.ok(providerCalls.at(-2).body.tools.some(tool => tool.function.name === 'review_my_practice'))
+    const reviewed = (await review.json()).explanation
+    assert.ok(reviewed.includes(`${mixed[0].stem} (${mixed[0].answer})`), reviewed)
+    assert.ok(!reviewed.includes(mixed[4].stem))
+
     await t.test('practice tutor resumes on another session and shares only a reported run', async () => {
       const data = { questionId: mixed[4].id, locale: 'en' }
       const historyPath = `${attemptPath}/explain?${new URLSearchParams(data)}`
@@ -1402,8 +1443,11 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       ])
 
       const request = { turnId: second.turnId, message: 'Verify this calculation and find an example.' }
-      const reply = await explainPractice(attemptPath, resumed, mixed[4].id, request)
+      const reply = await explainPractice(attemptPath, resumed, mixed[4].id, request, tutorImage)
       assert.equal(reply.status, 200, await reply.clone().text())
+      for (const round of providerCalls.slice(-2)) {
+        assert.deepEqual(round.body.messages[1].content[1], { type: 'image_url', image_url: { url: tutorImage } })
+      }
       const { turnId, images } = await reply.json()
       assert.ok(images.some(image => image.kind === 'inline'))
       const latest = await (await call(historyPath, { cookie: resumed })).json()
@@ -1470,6 +1514,33 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
     assert.deepEqual(searchContext.followUp, expectedHistory)
     assert.ok(searchContext.practiceQuestions.length > 0)
     assert.ok(searchContext.practiceQuestions.every(question => !('answer' in question) && !('analysis' in question)))
+    await t.test('tutor forwards one raster attachment with the current message only', async () => {
+      const before = providerCalls.length
+      const imageInput = { ...questionInput, query: 'Attached circuit photo' }
+      for (const image of ['https://example.com/photo.jpg', 'data:image/svg+xml;base64,PHN2Zy8+', 'data:image/png;base64,VGhpcyBpcyBub3QgaW1hZ2UgZGF0YQ==']) {
+        assert.equal((await runTool(owner, 'explain', { ...imageInput, image })).status, 400)
+      }
+      const oversized = 'A'.repeat(tutorImageDataLimit + 100_000)
+      assert.equal((await runTool(owner, 'explain', { ...imageInput, image: oversized })).status, 413)
+      assert.equal(providerCalls.length, before)
+
+      const attached = await startTutor(owner, { ...imageInput, image: tutorImage })
+      assert.doesNotMatch(JSON.stringify(attached), /data:image/)
+      const [, message] = providerCalls.at(-1).body.messages
+      assert.deepEqual(message.content[1], { type: 'image_url', image_url: { url: tutorImage } })
+      assert.equal(JSON.parse(message.content[0].text).question, imageInput.query)
+      const saved = await db.prepare('SELECT context FROM tutor_turns WHERE id = ?').bind(attached.turnId).first('context')
+      assert.equal(typeof saved, 'string')
+      assert.doesNotMatch(saved, /data:image/)
+
+      const next = await runTool(owner, 'explain', { ...imageInput, followUp: { turnId: attached.turnId, message: 'Can you expand on that?' } })
+      assert.equal(next.status, 200)
+      assert.equal(typeof providerCalls.at(-1).body.messages[1].content, 'string')
+      const rejected = await runTool(owner, 'explain', { ...questionInput, query: 'Reject this photo', image: tutorImage })
+      assert.equal(rejected.status, 422)
+      assert.equal((await rejected.json()).error, 'tutor_image_rejected')
+      assert.ok(providerCalls.slice(-2).every(call => Array.isArray(call.body.messages[1].content)))
+    })
     const otherQuestion = { ...questionInput, query: 'nonmatchinganchor' }
     const otherTurn = await startTutor(owner, otherQuestion)
     const toolFollowUp = { turnId: otherTurn.turnId, message: 'Verify this calculation and find an example.' }
@@ -1485,7 +1556,7 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       { kind: 'link', src: 'https://images.example/circuit.png' },
     ])
     const [toolRequest, answerRequest] = providerCalls.slice(-2).map(call => call.body)
-    assert.deepEqual(toolRequest.tools.map(tool => tool.function.name), ['calculate', 'search_catalog'])
+    assert.deepEqual(toolRequest.tools.map(tool => tool.function.name), ['calculate', 'search_catalog', 'review_my_practice'])
     assert.equal(answerRequest.tools, undefined)
     assert.equal(answerRequest.messages[2].reasoning_content, 'Provider-only reasoning.')
     const toolResults = new Map(answerRequest.messages.filter(message => message.role === 'tool')
@@ -1563,6 +1634,10 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       const refined = await startTutor(libraryUser, { query: 'secondarypointer', locale: 'en' })
       assert.equal(refined.citations?.[0].href, href)
       assert.ok(providerCalls.at(-2).body.tools.some(tool => tool.function.name === 'search_materials'))
+      const run = await db.prepare("SELECT status, trace FROM tutor_runs WHERE kind = 'search' AND user_id = ? ORDER BY started_at DESC LIMIT 1")
+        .bind(libraryUserId).first()
+      assert.equal(run.status, 200)
+      assert.ok(JSON.parse(run.trace).toolCalls.some(call => call.name === 'search_materials' && call.ok))
       const textFallback = await runTool(libraryUser, 'explain', { ...searchInput,
         followUp: { turnId: memberReply.turnId, message: 'Model without tool calling' },
       })
@@ -1631,8 +1706,17 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       const sectionId = crypto.randomUUID()
       const path = `${api}/learning/lessons/${lessonId}`
       const lesson = cookie => call(path, { cookie })
-      const ask = (cookie, followUp) => call(`${path}/explain`, {
-        cookie, method: 'POST', body: { query: 'What should I study?', locale: 'en', followUp },
+      const guidedSessions = `${api}/learning/spaces/${spaceId}/sessions`
+      const newSession = (url, cookie, details = {}) => call(url, {
+        cookie, method: 'PUT', body: { title: 'Study session', goal: '', mode: 'ask', ...details },
+      })
+      const sendTurn = (url, cookie, question, overrides = {}) => call(url + '/turns', {
+        cookie, method: 'POST', body: { question, locale: 'en', previous: 0, submissionId: crypto.randomUUID(),
+          curatedSources: [], privateSources: [], ...overrides },
+      })
+      const lessonSession = guidedSessions + '/' + crypto.randomUUID()
+      const ask = (cookie, overrides) => sendTurn(lessonSession, cookie, 'What should I study?', {
+        curatedSources: [materialId + ':' + sectionId], ...overrides,
       })
       const progress = (cookie, revision, completed) => call(`${path}/progress`, { cookie, method: 'PUT', body: { revision, completed } })
       const staffLesson = (cookie, method, body) => manage(cookie, `/lessons/${lessonId}`, method, body)
@@ -1730,6 +1814,47 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       assert.equal((await editPermissions(owner, readerId, ['learning.view', 'learning.explain', 'personal.use', 'practice.view', 'practice.submit'])).status, 204)
       assert.deepEqual((await (await lesson(reader)).json()).lesson.practice.version, 1)
 
+      await t.test('a learning space has multiple owner-only sessions that reopen after sign-in', async () => {
+        const sessions = spacePath + '/sessions'
+        const first = crypto.randomUUID()
+        const second = crypto.randomUUID()
+        const create = (id, title, mode) => call(sessions + '/' + id, {
+          cookie: reader, method: 'PUT', body: { title, goal: '', mode },
+        })
+        assert.equal((await create(first, 'Work through ratios', 'ask')).status, 200)
+        assert.equal((await create(second, 'Exam self-check', 'selfCheck')).status, 200)
+        const source = materialId + ':' + sectionId
+        const firstPath = sessions + '/' + first
+        const secondPath = sessions + '/' + second
+        const selected = { curatedSources: [source] }
+        assert.equal((await sendTurn(firstPath, reader, 'Ratios in the first study session', selected)).status, 200)
+        assert.equal((await sendTurn(secondPath, reader, 'A separate self-check', selected)).status, 200)
+        assert.equal(Object.hasOwn(JSON.parse(providerCalls.at(-1).body.messages[1].content), 'followUp'), false)
+        const resumed = sessionCookie(await signIn('lesson-reader'))
+        const list = await (await call(sessions, { cookie: resumed })).json()
+        assert.deepEqual(new Set(list.sessions.map(session => session.id)), new Set([first, second]))
+        assert.equal((await call(firstPath, { cookie: peer })).status, 404)
+        const history = await (await call(firstPath, { cookie: resumed })).json()
+        assert.deepEqual(history.turns.map(turn => turn.question), ['Ratios in the first study session'])
+        assert.deepEqual(history.selection.curatedSources, [source])
+        const competing = await Promise.all([
+          sendTurn(firstPath, reader, 'First tab follows up', { ...selected, previous: 1 }),
+          sendTurn(firstPath, resumed, 'Second tab follows up', { ...selected, previous: 1 }),
+        ])
+        assert.deepEqual(competing.map(response => response.status).sort(), [200, 409])
+        const continued = await (await call(firstPath, { cookie: resumed })).json()
+        assert.deepEqual(continued.turns.map(turn => turn.index), [1, 2])
+        assert.deepEqual((await (await call(secondPath, { cookie: resumed })).json()).turns.map(turn => turn.question), ['A separate self-check'])
+        assert.equal((await call(firstPath, { cookie: peer, method: 'DELETE' })).status, 404)
+        assert.equal((await call(firstPath, { cookie: resumed, method: 'DELETE' })).status, 204)
+        assert.equal((await call(firstPath, { cookie: resumed })).status, 404)
+        const rootSession = `${api}/learning/spaces/${rootId}/sessions/${crypto.randomUUID()}`
+        assert.equal((await newSession(rootSession, reader)).status, 200)
+        const general = await sendTurn(rootSession, reader, 'How should I start studying?')
+        assert.equal(general.status, 200)
+        assert.equal((await general.json()).turn.reply.citations, undefined)
+      })
+
       const preview = await manage(owner, `/collections/${mixedCollection}/tutor-guide/preview`, 'POST', {
         instructions: 'Preview test only.', question: 'How should I approach the problem?', locale: 'en',
       })
@@ -1738,22 +1863,23 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       assert.equal((await guide('PUT', { revision: null, instructions })).status, 204)
       assert.equal((await guide('PATCH', { revision: 0, action: 'publish' })).status, 204)
       assert.equal((await guide('PUT', { revision: 0, instructions: 'Unpublished guide.' })).status, 204)
-      const topicBody = { mode: 'concepts', query: '', locale: 'en', sources: [`${materialId}:${sectionId}`] }
-      const topicTutor = await call(`${spacePath}/explain`, { cookie: reader, method: 'POST', body: topicBody })
+      assert.equal((await newSession(lessonSession, reader, { lessonId })).status, 200)
+      const topicSession = guidedSessions + '/' + crypto.randomUUID()
+      assert.equal((await newSession(topicSession, reader, { mode: 'concepts' })).status, 200)
+      const topicSources = [materialId + ':' + sectionId]
+      const topicTutor = await sendTurn(topicSession, reader, 'Key concepts', { curatedSources: topicSources })
       assert.equal(topicTutor.status, 200, await topicTutor.clone().text())
-      assert.equal((await topicTutor.json()).citations[0].locator, 'Page 2')
+      assert.equal((await topicTutor.json()).turn.reply.citations[0].locator, 'Page 2')
       assert.match(providerCalls.at(-1).body.messages[0].content, /most important concepts/)
       assert.doesNotMatch(providerCalls.at(-1).body.messages[1].content, /My private notes|Unlinked material/)
-      assert.equal((await call(`${spacePath}/explain`, { cookie: peer, method: 'POST', body: topicBody })).status, 409)
-      const drawBody = { locale: 'en', sources: topicBody.sources, query: 'Draw the winding', canvas: { itemIds: [initialCanvas.items[0].id] } }
-      const ordinaryQuestion = await call(`${path}/explain`, {
-        cookie: reader, method: 'POST', body: { ...drawBody, query: 'What does the reference say?' },
-      })
+      assert.equal((await sendTurn(topicSession, peer, 'Key concepts', { curatedSources: topicSources })).status, 404)
+      const drawBody = { curatedSources: topicSources, items: [initialCanvas.items[0].id] }
+      const ordinaryQuestion = await sendTurn(lessonSession, reader, 'What does the reference say?', drawBody)
       assert.equal(ordinaryQuestion.status, 200)
-      assert.equal((await ordinaryQuestion.json()).canvas, undefined)
-      const drawing = await call(`${path}/explain`, { cookie: reader, method: 'POST', body: drawBody })
+      assert.equal((await ordinaryQuestion.json()).turn.reply.canvas, undefined)
+      const drawing = await sendTurn(lessonSession, reader, 'Draw the winding', { ...drawBody, previous: 1 })
       assert.equal(drawing.status, 200, await drawing.clone().text())
-      const diagram = await drawing.json()
+      const diagram = (await drawing.json()).turn.reply
       assert.equal(diagram.canvas.shapes.length, 1)
       assert.equal(diagram.canvas.shapes[0].text, 'Primary winding')
       assert.equal(diagram.canvas.updates.length, 1)
@@ -1777,12 +1903,10 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       })
       assert.equal(editedDrawing.status, 200, await editedDrawing.clone().text())
       assert.ok((await editedDrawing.json()).canvas.tutorItems.some(entry => entry.item.text === 'My winding label'))
-      assert.equal((await call(`${path}/explain`, {
-        cookie: peer, method: 'POST', body: { ...drawBody, sources: [] },
-      })).status, 409)
-      const tutor = await ask(reader)
+      assert.equal((await sendTurn(lessonSession, peer, 'Draw the winding', { ...drawBody, curatedSources: [] })).status, 404)
+      const tutor = await ask(reader, { previous: 2 })
       assert.equal(tutor.status, 200, await tutor.clone().text())
-      const reply = await tutor.json()
+      const reply = (await tutor.json()).turn.reply
       assert.equal(reply.citations[0].locator, 'Page 2')
       assert.equal((await call(reply.citations[0].href, { cookie: reader })).status, 200)
       assert.equal((await call(reply.citations[0].href, { cookie: peer })).status, 404)
@@ -1805,6 +1929,87 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
       const practiceArgs = JSON.parse(providerCalls.at(-1).body.messages[1].content)
       assert.ok(practiceArgs.answer && practiceArgs.selected && practiceArgs.studyMaterials[0].text === sourceText)
       assert.equal(Object.hasOwn(practiceArgs, 'lessonText'), false)
+
+      await t.test('lesson media follows publication, verifies range reads, and grounds spoken or typed questions', async () => {
+        const mediaSpace = crypto.randomUUID()
+        const mediaLesson = crypto.randomUUID()
+        const draft = `/lessons/${mediaLesson}`
+        const readPath = `${api}/learning/lessons/${mediaLesson}`
+        const recording = new TextEncoder().encode('\u0000\u0000\u0000\u0014ftypisom-fixture')
+        const upload = (cookie, revision, file = recording) => raw(`${api}/manager${draft}/media?revision=${revision}&duration=40000`, cookie, 'video/mp4', file, 'PUT')
+        const publish = (revision, action = 'publish') => manage(owner, draft, 'PATCH', { action, revision })
+        const watcher = sessionCookie(await signIn('media-watch-only'))
+        const watcherId = await identity(watcher)
+        assert.equal((await editPermissions(owner, watcherId, ['learning.view'])).status, 204)
+        assert.equal((await manage(owner, `/groups/${groupId}/members/${watcherId}`, 'PUT')).status, 204)
+        assert.equal((await space(mediaSpace, 'PUT', { ...rootInput, collectionId: sourceCollection })).status, 204)
+        assert.equal((await space(mediaSpace, 'PATCH', { action: 'publish', revision: 0 })).status, 204)
+        const mediaInput = { ...input, collectionId: sourceCollection, spaceId: mediaSpace, references: [], practice: null, media: null }
+        assert.equal((await manage(owner, draft, 'PUT', mediaInput)).status, 204)
+        assert.equal((await upload(reader, 0)).status, 403)
+        assert.equal((await upload(owner, 0, new TextEncoder().encode('fake mp4 file'))).status, 400)
+        const uploaded = await upload(owner, 0)
+        assert.equal(uploaded.status, 201, await uploaded.clone().text())
+        const { media } = await uploaded.json()
+        const draftFile = `${api}/manager${draft}/media/${media.id}`
+        const playable = revision => `${readPath}/media/${media.id}?revision=${revision}`
+        assert.equal((await upload(owner, 0)).status, 409)
+        assert.equal((await call(draftFile, { cookie: owner })).status, 200)
+        assert.equal((await call(draftFile, { cookie: watcher })).status, 403)
+        assert.equal((await call(playable(1), { cookie: watcher })).status, 404)
+        assert.equal((await publish(1)).status, 409)
+
+        const cues = [
+          { startMs: 0, endMs: 3000, text: 'The primary winding is on the left.', chapter: 'Windings' },
+          { startMs: 21_000, endMs: 24_000, text: 'A one-to-ten turns ratio reduces the secondary voltage to one tenth.' },
+        ]
+        assert.equal((await manage(owner, draft, 'PUT', { ...mediaInput, revision: 1, media: { ...media, id: crypto.randomUUID(), cues } })).status, 409)
+        assert.equal((await manage(owner, draft, 'PUT', { ...mediaInput, revision: 1, media: { ...media, cues } })).status, 204)
+        assert.equal((await publish(2)).status, 204)
+        assert.equal((await call(playable(2))).status, 401)
+        assert.equal((await call(playable(2), { cookie: peer })).status, 404)
+        assert.deepEqual((await (await call(readPath, { cookie: watcher })).json()).lesson.media, { ...media, cues })
+        const part = await call(playable(2), { headers: { Cookie: watcher, Range: 'bytes=4-7' } })
+        assert.equal(part.status, 206)
+        assert.equal(part.headers.get('Content-Type'), 'video/mp4')
+        assert.equal(part.headers.get('Content-Range'), `bytes 4-7/${recording.byteLength}`)
+        assert.equal(part.headers.get('Cache-Control'), 'no-store')
+        assert.equal(await part.text(), 'ftyp')
+        assert.equal((await call(playable(2), { method: 'HEAD', headers: { Cookie: watcher } })).status, 200)
+        const recordingPath = `${readPath}/transcribe?locale=en`
+        assert.equal((await raw(recordingPath, watcher, 'audio/wav', recordedQuestion)).status, 403)
+        assert.equal((await raw(recordingPath, peer, 'audio/wav', recordedQuestion)).status, 404)
+        assert.equal((await raw(recordingPath, reader, 'audio/wav', Buffer.alloc(100))).status, 400)
+        const spoken = await raw(recordingPath, reader, 'audio/wav', recordedQuestion)
+        assert.equal(spoken.status, 200)
+        const { text: query } = await spoken.json()
+        const moment = { id: media.id, revision: 2, timeMs: 22_000 }
+        const mediaSession = `${api}/learning/spaces/${mediaSpace}/sessions/${crypto.randomUUID()}`
+        assert.equal((await newSession(mediaSession, reader, { lessonId: mediaLesson })).status, 200)
+        const explain = body => sendTurn(mediaSession, reader, query, body)
+        assert.equal((await explain({ media: { ...moment, revision: 1 } })).status, 409)
+        const reply = (await (await explain({ media: moment, image: tutorImage })).json()).turn.reply
+        assert.deepEqual(reply.citations[0].media, { ...moment, timeMs: 21_000 })
+        assert.match(reply.citations[0].href, /&at=21000$/)
+        const parts = providerCalls.at(-1).body.messages[1].content
+        assert.deepEqual(parts[1], { type: 'image_url', image_url: { url: tutorImage } })
+        const tutorInput = JSON.parse(parts[0].text)
+        assert.equal(tutorInput.playbackTimeMs, 22_000)
+        assert.deepEqual(tutorInput.studyMaterials.map(item => item.text), [cues[1].text])
+        assert.equal(tutorInput.studyMaterials[0].kind, 'lesson_media')
+        await duringAi('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', groupId, readerId)
+        assert.equal((await raw(recordingPath, reader, 'audio/wav', recordedQuestion)).status, 404)
+        assert.equal((await manage(owner, `/groups/${groupId}/members/${readerId}`, 'PUT')).status, 204)
+        assert.equal((await manage(owner, draft, 'PUT', { ...mediaInput, revision: 2, media: { ...media, cues } })).status, 204)
+        assert.equal((await call(playable(2), { cookie: watcher })).status, 200)
+        assert.equal((await publish(3)).status, 204)
+        assert.equal((await call(playable(2), { cookie: watcher })).status, 404)
+        assert.equal((await call(playable(3), { cookie: watcher })).status, 200)
+        assert.equal((await explain({ media: moment })).status, 409)
+        assert.equal((await publish(3, 'withdraw')).status, 204)
+        assert.equal((await call(playable(3), { cookie: watcher })).status, 404)
+        assert.equal((await explain({ media: moment })).status, 409)
+      })
 
       await t.test('collection assignments scope publishing, draft preview and source selection', async () => {
         const examiner = sessionCookie(await signIn('collection-examiner'))
@@ -1839,11 +2044,10 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
         const secondBoard = `${api}/learning/personal/canvases/${secondBoardId}`
         const sourceId = crypto.randomUUID()
         const privateSource = `${mine}/sources/${sourceId}`
-        const transcript = `${board}/conversation`
+        const transcript = `${mine}/sessions/${crypto.randomUUID()}`
+        const secondTranscript = `${mine}/sessions/${crypto.randomUUID()}`
         const my = (path, method, body) => call(path, { cookie: reader, method, body })
-        const askPersonal = (question, previous, fields = {}) => my(transcript, 'POST', {
-          question, previous, locale: 'en', privateSources: [], curatedSources: [], items: [], ...fields,
-        })
+        const askPersonal = (question, previous, fields = {}) => sendTurn(transcript, reader, question, { previous, items: [], ...fields })
         const privateText = 'Privateworkbookxyz describes the winding ratio.'
         const note = { ...initialCanvas.items[0], id: crypto.randomUUID(), text: 'A learner-owned note' }
         const otherNote = { ...note, id: crypto.randomUUID(), text: 'Never sent to the tutor' }
@@ -1867,21 +2071,43 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
         assert.equal((await askPersonal('Start from my goal', 0)).status, 403)
         assert.equal((await my(`${mine}/topics/${spaceId}`, 'PUT')).status, 204)
         assert.equal((await (await my(mine)).json()).space.practice.length, 0)
-        for (const path of [mine, board, secondBoard, transcript, privateSource + '/sections/1']) {
+        for (const path of [mine, board, secondBoard, privateSource + '/sections/1']) {
           assert.equal((await call(path, { cookie: peer })).status, 404)
         }
         assert.equal((await call(mine, { cookie: owner })).status, 404)
         assert.equal((await call(board, { cookie: peer, method: 'PUT', body: { revision: 1, items: [] } })).status, 404)
 
         await db.prepare("INSERT INTO account_permissions (user_id, permission) VALUES (?1, 'personal.explain'), (?1, 'practice.view'), (?1, 'practice.submit')").bind(readerId).run()
+        const voicePath = `${board}/transcribe?locale=en`
+        assert.equal((await raw(voicePath, peer, 'audio/wav', recordedQuestion)).status, 403)
+        await db.prepare("INSERT INTO account_permissions (user_id, permission) VALUES (?1, 'personal.explain')").bind(peerId).run()
+        assert.equal((await raw(voicePath, peer, 'audio/wav', recordedQuestion)).status, 404)
+        await db.prepare("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'personal.explain'").bind(peerId).run()
+        const transcribed = await raw(voicePath, reader, 'audio/wav', recordedQuestion)
+        assert.equal(transcribed.status, 200)
+        assert.deepEqual(await transcribed.json(), { text: 'How does the turns ratio change voltage?' })
+        assert.equal((await newSession(transcript, reader, { canvasId: boardId, goal: 'Understand the direction of a ratio' })).status, 200)
+        assert.equal((await newSession(secondTranscript, reader, { canvasId: boardId })).status, 200)
+        assert.equal((await call(transcript, { cookie: peer })).status, 404)
+        assert.deepEqual((await (await my(transcript)).json()).turns, [])
         const linked = await (await my(mine)).json()
         assert.deepEqual(linked.space.topicIds, [spaceId])
         assert.equal(linked.space.practice[0].slug, mixedResource)
-        assert.deepEqual(linked.references.map(ref => ref.materialId), [materialId, materialId])
-        const first = await askPersonal('Start from my goal', 0)
+        assert.equal((await (await my(transcript)).json()).sources.filter(source => !source.private).length, 2)
+        const initial = { submissionId: crypto.randomUUID(), image: tutorImage }
+        const first = await askPersonal('Start from my goal', 0, initial)
         assert.equal(first.status, 200, await first.clone().text())
         assert.equal((await first.json()).turn.reply.citations, undefined)
-        assert.equal(JSON.parse(providerCalls.at(-1).body.messages[1].content).goal, 'Understand the direction of a ratio')
+        const parts = providerCalls.at(-1).body.messages[1].content
+        assert.equal(JSON.parse(parts[0].text).goal, 'Understand the direction of a ratio')
+        assert.deepEqual(parts[1], { type: 'image_url', image_url: { url: tutorImage } })
+        assert.doesNotMatch(await (await my(transcript)).text(), /data:image/)
+        const callsBeforeRetry = providerCalls.length
+        const repeated = await askPersonal('Start from my goal', 0, initial)
+        assert.equal(repeated.status, 200)
+        assert.equal((await repeated.json()).turn.index, 1)
+        assert.equal(providerCalls.length, callsBeforeRetry)
+        assert.equal((await askPersonal('Different message', 0, initial)).status, 409)
         const second = await askPersonal('Privateworkbookxyz', 1, { privateSources: [sourceId] })
         assert.equal(second.status, 200, await second.clone().text())
         const secondTurn = (await second.json()).turn
@@ -1908,14 +2134,19 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
         assert.deepEqual(tutorInput.selectedCanvasItems.map(item => item.id), [note.id])
         assert.doesNotMatch(JSON.stringify(tutorInput), /Never sent to the tutor/)
         assert.deepEqual((await (await my(transcript)).json()).turns.map(turn => turn.index), [1, 2, 3])
-        assert.deepEqual((await (await my(`${secondBoard}/conversation`)).json()).turns, [])
+        assert.deepEqual((await (await my(secondTranscript)).json()).turns, [])
         assert.deepEqual((await (await my(`${transcript}?before=2`)).json()).turns.map(turn => turn.index), [1])
 
         // An independent browser session resumes the account's conversation.
         const resumed = sessionCookie(await signIn('lesson-reader'))
-        assert.deepEqual((await (await call(transcript, { cookie: resumed })).json()).turns.at(-1), thirdTurn)
+        const reopened = await (await call(transcript, { cookie: resumed })).json()
+        assert.deepEqual(reopened.turns.at(-1), thirdTurn)
+        assert.deepEqual(reopened.selection.privateSources, [sourceId])
+        assert.deepEqual((await (await call(secondTranscript, { cookie: resumed })).json()).selection.privateSources, [])
+        assert.equal((await my(secondTranscript, 'DELETE')).status, 204)
+        assert.equal((await my(secondTranscript)).status, 404)
         await db.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').bind(groupId, readerId).run()
-        assert.equal((await (await my(mine)).json()).references.length, 0)
+        assert.equal((await (await my(transcript)).json()).sources.filter(source => !source.private).length, 0)
         assert.equal((await askPersonal('Use the old edition', 3, { curatedSources: [`${materialId}:${sectionId}`] })).status, 409)
         assert.equal((await (await my(transcript)).json()).turns.at(-1).reply, null)
         assert.equal((await my(board)).status, 200)
@@ -1940,21 +2171,33 @@ test('TestReady isolates practice and enforces account, resource, and AI permiss
         await db.prepare("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'personal.use'").bind(readerId).run()
         assert.equal((await my(board)).status, 403)
         const exported = await (await my(`${api}/learning/export`)).json()
+        const records = [...exported.records]
+        for (let cursor = exported.nextCursor; cursor;) {
+          const response = await my(`${api}/learning/export?cursor=${cursor}`)
+          assert.equal(response.status, 200)
+          const page = await response.json()
+          assert.notEqual(page.nextCursor, cursor)
+          records.push(...page.records)
+          cursor = page.nextCursor
+        }
         assert.equal(exported.accountId, readerId)
         assert.ok(exported.records.some(item => item.kind === 'canvas' && item.id === boardId && item.items.some(item => item.text === note.text)))
-        assert.ok(exported.records.some(item => item.kind === 'source' && item.sections[0].text === 'Different content.'))
-        assert.ok(!JSON.stringify(exported).includes('Primary winding'))
+        assert.ok(records.some(item => item.kind === 'source' && item.sections[0].text === 'Different content.'))
+        assert.ok(records.some(item => item.kind === 'session_question' && item.question === 'Draw the winding'))
+        assert.ok(!JSON.stringify(records).includes('Primary winding'))
         assert.deepEqual((await (await call(`${api}/learning/export`, { cookie: peer })).json()).records, [])
         await db.prepare("INSERT INTO account_permissions (user_id, permission) VALUES (?, 'personal.use')").bind(readerId).run()
       })
 
-      const changed = await ask(reader)
-      const oldTurn = (await changed.json()).turnId
       assert.equal((await guide('PATCH', { revision: 1, action: 'publish' })).status, 204)
-      assert.equal((await ask(reader, { turnId: oldTurn, message: 'Explain more.' })).status, 409)
+      const updatedTranscript = await (await call(lessonSession, { cookie: reader })).json()
+      assert.equal(updatedTranscript.turns[0].reply, null)
+      const afterGuideChange = await ask(reader, { previous: 3 })
+      assert.equal(afterGuideChange.status, 200, await afterGuideChange.clone().text())
+      assert.equal(Object.hasOwn(JSON.parse(providerCalls.at(-1).body.messages[1].content), 'followUp'), false)
       beforeTutorToolReply = () => material('PATCH', { revision: 0, action: 'withdraw' })
       try {
-        assert.equal((await ask(reader)).status, 403)
+        assert.equal((await ask(reader, { previous: 4 })).status, 409)
       } finally {
         beforeTutorToolReply = undefined
       }

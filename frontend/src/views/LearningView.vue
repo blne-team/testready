@@ -226,10 +226,9 @@ const spaceRoute = (spaceId: string) => ({ name: 'learning-space', params: { spa
       <div><button type="button" class="btn-outlined" @click="load">{{ i18n.t('savedRetry') }}</button></div>
     </div>
     <PersonalCanvasPanel v-else-if="personalCanvas && personalSpace" :key="personalCanvas.details.id" :details="personalCanvas.details"
-      :initial-canvas="personalCanvas.canvas" :space="personalSpace.space" :references="personalSpace.references" :can-ask="canAskPersonal"
-      :reload="refreshPersonalSpace" @denied="denied" />
+      :initial-canvas="personalCanvas.canvas" :space="personalSpace.space" :can-ask="canAskPersonal" @denied="denied" />
     <PersonalLearningSpacePanel v-else-if="personalSpace" :key="personalSpace.space.id" :space="personalSpace.space"
-      :catalog="orderedCollections" :reload="refreshPersonalSpace" @denied="denied" />
+      :catalog="orderedCollections" :can-ask="canAskPersonal" :reload="refreshPersonalSpace" @denied="denied" />
     <LearningSpacePanel v-else-if="space" :key="`${space.id}:${space.revision}:${i18n.locale}`"
       :space="space" :collection="outline" :can-ask="canAsk" @denied="denied" />
     <LessonCanvasPanel v-else-if="lesson" :key="`${lesson.id}:${lesson.revision}`" :lesson="lesson"

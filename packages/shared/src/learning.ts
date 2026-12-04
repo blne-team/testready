@@ -3,6 +3,7 @@ import type { CanvasItem } from './learning-canvas'
 import type { TutorReply } from './tutor-media'
 import type { CatalogVersion } from './saas'
 import type { StudyMaterialSection } from './study-material'
+import type { LessonMedia } from './lesson-media'
 
 export const lessonLimits = {
   title: 150, objectives: 2000, body: 12000, references: 16, links: 12, questions: 50, guide: 4000, url: 2000,
@@ -64,6 +65,7 @@ export interface LessonInput {
   body: string
   references: LessonReference[]
   links: LessonLink[]
+  media: LessonMedia | null
   practice: (CatalogVersion & { questionIds: string[] }) | null
 }
 
@@ -118,7 +120,7 @@ export interface LessonWorkspace {
   guide: TutorGuideDraft | null
 }
 
-export const personalLearningLimits = { title: 150, goal: 2000, topics: 8, materials: 24, transcriptPage: 20 } as const
+export const personalLearningLimits = { title: 150, goal: 2000, topics: 8, materials: 24 } as const
 
 export interface PersonalSpaceSummary {
   id: string
@@ -145,16 +147,61 @@ export interface PersonalSpace extends PersonalSpaceSummary {
   practice: (CatalogVersion & { title: string })[]
 }
 
-export interface PersonalTutorTurn {
+export const learningSessionLimits = { title: 150, goal: 2000, listPage: 24, transcriptPage: 20 } as const
+
+export interface LearningSessionInput {
+  title: string
+  goal: string
+  mode: LearningStudyMode
+  lessonId?: string
+  canvasId?: string
+}
+
+export interface LearningSessionSummary extends Omit<LearningSessionInput, 'lessonId' | 'canvasId'> {
+  id: string
+  lessonId: string | null
+  canvasId: string | null
+  updatedAt: number
+}
+
+export interface LearningSessionSources {
+  curatedSources: string[]
+  privateSources: string[]
+}
+
+export interface LearningSessionSource {
+  key: string
+  title: string
+  locator?: string
+  private?: true
+}
+
+export interface LearningSessionTurn {
   index: number
   question: string
   reply: TutorReply | null
   objects: CanvasItem[]
 }
+
+export interface LearningSessionPage {
+  session: LearningSessionSummary
+  turns: LearningSessionTurn[]
+  before?: number
+  sources: LearningSessionSource[]
+  selection: LearningSessionSources
+  contextAvailable: boolean
+}
+
+export interface LearningSessionList {
+  sessions: LearningSessionSummary[]
+  next?: string
+}
 export type LearningExportRecord =
   | { kind: 'space'; id: string; title: string }
   | { kind: 'source'; id: string; spaceId: string; title: string; sections: { id: string; locator: string; text: string }[] }
   | { kind: 'canvas'; id: string; spaceId: string; title: string; goal: string; items: import('./learning-canvas').CanvasItem[] }
+  | { kind: 'session'; id: string; spaceId: string; title: string; goal: string; updatedAt: number }
+  | { kind: 'session_question'; sessionId: string; index: number; question: string }
   | { kind: 'lesson_canvas'; lessonId: string; items: import('./learning-canvas').CanvasItem[] }
   | { kind: 'space_note'; spaceId: string; body: string }
   | { kind: 'progress'; lessonId: string; revision: number; completed: boolean }

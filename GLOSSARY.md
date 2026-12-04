@@ -22,5 +22,8 @@ Staff-published study spaces, lessons, and references governed by a **Collection
 **Personal learning space**
 An account-owned workspace for canvases, study goals, and private sources. It can link to published **Guided Learning** topics.
 
+**Learning session**
+A learner's saved study thread within one guided or personal learning space. Each session has its own goal, conversation, and source choices. A session can use a lesson or canvas as its study context.
+
 **Practice attempt**
 An account-owned run of one published practice-set edition, with saved position, submissions, and outcomes.

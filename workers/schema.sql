@@ -265,6 +265,18 @@ CREATE TABLE practice_tutor_runs (
 );
 CREATE INDEX practice_tutor_runs_expiry ON practice_tutor_runs(expires_at);
 
+-- Execution traces for Search, Guided and Personal Learning tutor runs. Practice runs use practice_tutor_runs.
+CREATE TABLE tutor_runs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('search', 'lesson', 'space', 'personal')),
+  started_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  status INTEGER,
+  trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace))
+);
+CREATE INDEX tutor_runs_expiry ON tutor_runs(expires_at);
+
 CREATE TABLE practice_tutor_turns (
   id TEXT PRIMARY KEY REFERENCES practice_tutor_runs(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
@@ -382,14 +394,38 @@ CREATE TABLE personal_learning_canvases (
 );
 CREATE INDEX personal_learning_canvases_space ON personal_learning_canvases(space_id, created_at);
 
-CREATE TABLE personal_learning_turns (
-  canvas_id TEXT NOT NULL REFERENCES personal_learning_canvases(id) ON DELETE CASCADE,
+CREATE TABLE learning_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  guided_space_id TEXT REFERENCES learning_spaces(id) ON DELETE CASCADE,
+  personal_space_id TEXT REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
+  lesson_id TEXT REFERENCES learning_lessons(id) ON DELETE CASCADE,
+  canvas_id TEXT REFERENCES personal_learning_canvases(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('ask', 'concepts', 'guide', 'selfCheck')),
+  updated_at INTEGER NOT NULL,
+  CHECK ((guided_space_id IS NULL) <> (personal_space_id IS NULL)),
+  CHECK (lesson_id IS NULL OR guided_space_id IS NOT NULL),
+  CHECK (canvas_id IS NULL OR personal_space_id IS NOT NULL)
+);
+CREATE INDEX learning_sessions_guided ON learning_sessions(user_id, guided_space_id, updated_at DESC, id DESC);
+CREATE INDEX learning_sessions_personal ON learning_sessions(user_id, personal_space_id, updated_at DESC, id DESC);
+
+CREATE TABLE learning_session_turns (
+  session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
   turn_index INTEGER NOT NULL,
+  submission_id TEXT NOT NULL,
+  request_digest TEXT NOT NULL,
   question TEXT NOT NULL,
   reply TEXT NOT NULL CHECK (json_valid(reply)),
   evidence TEXT NOT NULL CHECK (json_valid(evidence)),
   objects TEXT NOT NULL CHECK (json_valid(objects)),
-  PRIMARY KEY (canvas_id, turn_index)
+  sources TEXT NOT NULL CHECK (json_valid(sources)),
+  teaching_revision INTEGER,
+  guide_revision INTEGER,
+  PRIMARY KEY (session_id, turn_index),
+  UNIQUE (session_id, submission_id)
 );
 
 CREATE TABLE tutor_canvas_outputs (

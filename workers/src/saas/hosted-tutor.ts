@@ -1,44 +1,91 @@
 import type { CanvasItem } from '../../../packages/shared/src/learning-canvas'
-import type { PersonalTutorTurn } from '../../../packages/shared/src/learning'
-import type { TutorReply } from '../../../packages/shared/src/tutor-media'
+import type { QuestionMatch } from '../../../packages/shared/src/saas'
+import { bodyLimit } from 'hono/body-limit'
+import { getCookie } from 'hono/cookie'
+import { tutorImageDataLimit, tutorImageSource, type TutorConversationReply, type TutorReply } from '../../../packages/shared/src/tutor-media'
 import { readCanvasProposal } from './canvas-content'
 import { learningChat } from './ai-access'
 import { AiProviderError } from './ai-provider'
+import { learningAccess, liveAccount } from './access-sql'
 import { denied, reauthorize } from './authorization'
+import { digest } from './digest'
 import type { RequestContext } from './http'
-import type { PracticeTutorHistory } from './practice-tutor-history'
-import { explainWithTutor, tutorCatalog, type TutorExecutionTrace } from './tutor'
-import { readTutorFollowUp, tutorHistory } from './tutor-history'
-import { tutorMaterials, tutorOperations, uniqueVersions, type MaterialVersion, type TutorSource } from './tutor-materials'
+import { SESSION_COOKIE } from './identity'
+import { explainWithTutor, tutorCatalog, tutorPracticeRecord, type TutorExecutionTrace } from './tutor'
+import type { CatalogEvidence, TutorContext, tutorPrompt } from './tutor-history'
+import { tutorMaterials, tutorOperations, uniqueVersions, type MaterialVersion, type TutorMediaPassage, type TutorSource } from './tutor-materials'
+
+type TutorTurnResult = {
+  reply: TutorReply
+  materials: MaterialVersion[]
+  catalog: CatalogEvidence[]
+  matches?: QuestionMatch[]
+}
+
+interface TutorConversation {
+  prompt?: ReturnType<typeof tutorPrompt>
+  previous: Pick<TutorContext, 'materials' | 'catalog'>
+  record(result: TutorTurnResult): Promise<object | null>
+}
 
 interface HostedTutorQuestion {
-  scope: string[]
+  conversation: () => Promise<TutorConversation | null>
+  contextChanged?: 'learning_sources_changed'
+  recordConflict?: 'conversation_changed'
+  trace?: {
+    start(capture: () => object): Promise<void>
+    finish(status: number): Promise<void>
+  }
   source: TutorSource
   drawCanvas?: CanvasItem[]
   teachingGuide?: string | null
   locale: string
-  practice?: { history: PracticeTutorHistory; questionVersion: { bankSlug: string; bankLocale: string; bankVersion: number; questionId: string } }
   query: string
-  followUp: unknown
+  image?: unknown
   systemPrompt: string
   context: Record<string, unknown>
+  media?: TutorMediaPassage[]
   searchCatalog: boolean
   stillAvailable?: () => Promise<boolean>
   canvasOutput?: {
     selectedEvidence: MaterialVersion[]
     stage: (reply: TutorReply, evidence: MaterialVersion[]) => Promise<string | undefined>
   }
-  conversation?: {
-    prompt: NonNullable<Awaited<ReturnType<typeof tutorHistory>>>['prompt']
-    evidence: MaterialVersion[]
-    record: (reply: TutorReply, evidence: MaterialVersion[]) => Promise<PersonalTutorTurn | null>
+}
+
+export const tutorRequestLimit = bodyLimit({
+  maxSize: tutorImageDataLimit + 96 * 1024,
+  onError: c => c.json({ error: 'tutor_request_too_large' }, 413),
+})
+
+const runRetention = 30 * 24 * 60 * 60 * 1000
+
+// Records metadata about non-Practice tutor runs (models, tools, retrieval references, status) for evaluation.
+function tutorRun(c: RequestContext, kind: Exclude<TutorSource['kind'], 'practice'>) {
+  const id = crypto.randomUUID()
+  const startedAt = Date.now()
+  let capture: (() => object) | undefined
+  return {
+    async start(observe: () => object) {
+      capture = observe
+      const session = await digest(getCookie(c, SESSION_COOKIE)!)
+      await c.env.DB.prepare(`INSERT INTO tutor_runs (id, user_id, kind, started_at, expires_at, trace)
+        SELECT ?3, ?1, ?4, ?5, ?6, ?7 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
+        .bind(c.get('actor').id, session, id, kind, startedAt, startedAt + runRetention, JSON.stringify(observe())).run()
+    },
+    async finish(status: number) {
+      if (!capture) return
+      await c.env.DB.prepare('UPDATE tutor_runs SET status = ?, trace = ? WHERE id = ?')
+        .bind(status, JSON.stringify({ ...capture(), elapsedMs: Date.now() - startedAt }), id).run()
+    },
   }
 }
 
 export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion) {
-  if (!input.practice) return answerTutor(c, input)
+  if (!input.trace && input.source.kind !== 'practice') input = { ...input, trace: tutorRun(c, input.source.kind) }
+  if (!input.trace) return answerTutor(c, input)
   const trace: TutorExecutionTrace & { model?: object } = { modelRounds: [], toolCalls: [] }
-  const { history } = input.practice
+  const { trace: lifecycle } = input
   let status = 503
   try {
     const response = await answerTutor(c, input, trace)
@@ -48,8 +95,7 @@ export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion)
     if (error instanceof AiProviderError) status = 502
     throw error
   } finally {
-    await history.finish(status)
-      .catch(() => console.error('TestReady could not finalize tutor run', { runId: history.runId }))
+    await lifecycle.finish(status).catch(() => console.error('TestReady could not finalize tutor run'))
   }
 }
 
@@ -58,7 +104,8 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
   const search = input.source.kind === 'search'
   const operation = tutorOperations[input.source.kind]
   const unavailable = () => c.json({ error: input.source.kind === 'practice' ? 'attempt_not_found' : 'not_found' }, 404)
-  const followUp = readTutorFollowUp(input.followUp)
+  const image = tutorImageSource(input.image)
+  if (input.image !== undefined && image?.kind !== 'inline') return c.json({ error: 'invalid_tutor_image' }, 400)
   const { tutor, error, traceConfiguration } = await learningChat(c.env, c.get('actor').id)
   if (error) return c.json({ error }, error === 'rate_limited' ? 429 : 503)
   const before = await reauthorize(c, operation)
@@ -66,23 +113,20 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
 
   const catalog = input.searchCatalog ? tutorCatalog(c) : undefined
   const materials = tutorMaterials(c, input.locale, input.source)
-  const pending = input.conversation
-  const history = pending ? { prompt: pending.prompt, previous: { materials: pending.evidence, catalog: [] } }
-    : input.practice ? await input.practice.history.history(followUp)
-      : await tutorHistory(c, [operation, input.locale, ...input.scope], followUp, operation)
-  const expired = () => c.json({ error: pending ? 'learning_sources_changed' : 'tutor_context_changed' }, 409)
+  const practice = tutorPracticeRecord(c)
+  const history = await input.conversation()
+  const expired = () => c.json({ error: input.contextChanged ?? 'tutor_context_changed' }, 409)
   if (!history) return expired()
   // A catalog check is a live search per distinct query. Keep both passes within the Worker subrequest budget.
   if (history.previous.catalog.length > 12 || history.previous.materials.length > 60) return expired()
-  if (!await materials.stillAccessible(history.previous.materials) ||
-      (history.previous.catalog.length && (!catalog || !await catalog.stillAccessible(history.previous.catalog)))) return expired()
+  if (history.previous.catalog.length && (!catalog || !await catalog.stillAccessible(history.previous.catalog))) return expired()
 
-  if (trace && input.practice) {
+  if (trace && input.trace) {
     trace.model = traceConfiguration
-    const { history: saved, questionVersion } = input.practice
-    await saved.start(() => ({ ...trace, questionVersion, materials: materials.referencesUsed(), catalog: catalog?.references() ?? [] }))
+    await input.trace.start(() => ({ ...trace, materials: materials.referencesUsed(), catalog: catalog?.references() ?? [] }))
   }
 
+  const media = materials.register(input.media ?? [])
   const [matches, studyMaterials, available] = await Promise.all([
     search && catalog ? catalog.lookup(input.query) : undefined,
     materials.lookup(history.prompt ? `${history.prompt.message}\n${input.query}` : input.query, 4),
@@ -90,8 +134,8 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
   ])
   const assigned = input.source.kind === 'practice' || (!studyMaterials.length && (input.source.kind === 'lesson' || input.source.kind === 'space' || input.source.kind === 'personal'))
     ? await materials.assignedPassages() : []
-  const passages = [...new Map([...assigned, ...studyMaterials].map(passage => [passage.number, passage])).values()]
-  if (input.stillAvailable && !await input.stillAvailable()) return pending ? expired() : unavailable()
+  const passages = [...new Map([...media, ...assigned, ...studyMaterials].map(passage => [passage.number, passage])).values()]
+  if (input.stillAvailable && !await input.stillAvailable()) return input.contextChanged ? expired() : unavailable()
   if (!await materials.stillAccessible(history.previous.materials)) return expired()
 
   const systemPrompt = input.teachingGuide
@@ -99,6 +143,7 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
     : input.systemPrompt
   const raw = await explainWithTutor(tutor, {
     systemPrompt,
+    image: image?.src,
     userPrompt: JSON.stringify({
       ...input.context,
       ...(matches && { practiceQuestions: matches }),
@@ -106,14 +151,20 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
       followUp: history.prompt,
     }),
     maxTokens: input.drawCanvas ? 3600 : 1500,
-  }, { catalog, drawing: !!input.drawCanvas, materials: available || passages.length ? materials : undefined, trace })
+  }, { catalog, practice, drawing: !!input.drawCanvas, materials: available || passages.length ? materials : undefined, trace })
+    .catch(error => {
+      if (image && error instanceof AiProviderError && [400, 415, 422].includes(error.status ?? 0)) return null
+      throw error
+    })
+  if (!raw) return c.json({ error: 'tutor_image_rejected' }, 422)
 
   const evidence = await catalog?.evidence() ?? []
   const access = await reauthorize(c, operation)
   if (access.response) return access.response
   if (!await materials.stillAccessible(history.previous.materials) ||
-      (catalog && !await catalog.stillAccessible([...history.previous.catalog, ...evidence]))) return pending ? expired() : denied(c)
-  if (input.stillAvailable && !await input.stillAvailable()) return pending ? expired() : unavailable()
+      (catalog && !await catalog.stillAccessible([...history.previous.catalog, ...evidence])) ||
+      (practice && !await practice.stillAccessible())) return input.contextChanged ? expired() : denied(c)
+  if (input.stillAvailable && !await input.stillAvailable()) return input.contextChanged ? expired() : unavailable()
 
   const reply = materials.cite(input.drawCanvas ? readCanvasProposal(raw, input.drawCanvas) : raw)
   if (!reply.explanation.trim() && !reply.images?.length && !reply.canvas) throw new AiProviderError()
@@ -124,20 +175,20 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion,
     const id = await input.canvasOutput.stage(reply, derived)
     if (id) reply.canvasOutputId = id
   }
-  if (pending) {
-    // Stored conversations use text, citations and editable shapes, with bounded external image links.
-    const savedReply = { ...reply, images: reply.images?.filter(image => image.kind === 'link') }
-    if (!savedReply.explanation.trim() && !savedReply.canvas && !savedReply.images?.length) throw new AiProviderError()
-    const turn = await pending.record(savedReply, uniqueVersions([...versions, ...selectedEvidence]))
-    return turn ? c.json({ turn }) : (await reauthorize(c, operation)).response ?? c.json({ error: 'conversation_changed' }, 409)
-  }
-  if (!('record' in history)) return expired()
-  if (input.practice) reply.explanation = reply.explanation.slice(0, 30_000)
-  const saved = input.practice ? {
+  const response = await history.record({ reply, materials: uniqueVersions([...versions, ...selectedEvidence]), catalog: evidence, matches })
+  if (response) return c.json(response)
+  return (await reauthorize(c, operation)).response ?? (input.recordConflict
+    ? c.json({ error: input.recordConflict }, 409) : expired())
+}
+
+export function storedTutorReply(reply: TutorReply): TutorReply {
+  return {
     ...reply, images: reply.images?.filter(image => image.kind === 'link'),
     omittedInlineImages: reply.images?.some(image => image.kind === 'inline') || undefined,
-  } : reply
-  const turnId = await history.record(saved, versions, evidence)
-  if (!turnId) return (await reauthorize(c, operation)).response ?? expired()
-  return c.json({ ...reply, turnId, ...(matches && { matches }) })
+  }
+}
+
+export function conversationReply(reply: TutorReply, turnId: string, matches?: QuestionMatch[]) {
+  const result: TutorConversationReply = { ...reply, turnId }
+  return matches ? { ...result, matches } : result
 }

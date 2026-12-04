@@ -1,52 +1,35 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, useId } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ArrowRightIcon, BookOpenIcon, CheckCircleIcon, FolderIcon } from '@heroicons/vue/24/outline'
-import { learningToolLimits, type LearningCollection, type LearningSpace, type LearningStudyMode, type LessonMaterial, type TutorFollowUp } from '@exameow/shared'
-import { learning } from '@/api/learning'
+import { type LearningCollection, type LearningSpace } from '@exameow/shared'
 import type { HostedRequestError } from '@/api/hosted'
 import MarkdownText from '@/components/common/MarkdownText.vue'
-import HostedTutorChat from '@/components/workspace/HostedTutorChat.vue'
+import LearningSessions from './LearningSessions.vue'
 import { useI18nStore } from '@/stores/i18n'
 
 const props = defineProps<{ space: LearningSpace; collection?: LearningCollection; canAsk: boolean }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
+const route = useRoute()
 const tabs = [
   { id: 'outline', label: 'learningOutline' },
   { id: 'sources', label: 'learningSources' },
-  { id: 'study', label: 'learningStudy' },
+  { id: 'study', label: 'learningSessions' },
 ] as const
 const modes = [
   { id: 'concepts', label: 'learningConcepts' },
   { id: 'guide', label: 'learningStudyGuide' },
   { id: 'selfCheck', label: 'learningSelfCheck' },
 ] as const
-const tab = ref<typeof tabs[number]['id']>('outline')
+const tab = ref<typeof tabs[number]['id']>(route.query.session ? 'study' : 'outline')
 const children = computed(() => props.collection?.spaces.filter(item => item.parentId === props.space.id) ?? [])
 const lessons = computed(() => props.collection?.lessons.filter(item => item.spaceId === props.space.id) ?? [])
-const sourceKey = (source: LessonMaterial) => source.materialId + ':' + source.id
-const selection = ref(props.space.materials.map(sourceKey))
-const question = ref('')
-const tutorId = useId()
-const tutor = ref<InstanceType<typeof HostedTutorChat>>()
-const turn = shallowRef<{ mode: LearningStudyMode; query: string; sources: string[]; label: string; key: number }>()
-const canStudy = computed(() => props.canAsk && selection.value.length > 0)
-
-async function start(mode: LearningStudyMode, event: Event) {
-  const query = mode === 'ask' ? question.value.trim() : ''
-  if (!canStudy.value || (mode === 'ask' && !query)) return
-  const trigger = event instanceof SubmitEvent ? event.submitter as HTMLElement | null : event.currentTarget as HTMLElement | null
-  const label = mode === 'ask' ? query : i18n.t(modes.find(item => item.id === mode)!.label)
-  turn.value = { mode, query, sources: [...selection.value], label, key: (turn.value?.key ?? 0) + 1 }
-  if (mode === 'ask') question.value = ''
-  await nextTick()
-  void tutor.value?.show(trigger)
-}
-
-function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
-  const current = turn.value!
-  return learning.study(props.space.id, current.mode, current.query, current.sources, i18n.locale, signal, followUp)
-}
+const tutor = ref<InstanceType<typeof LearningSessions>>()
+watch([tab, tutor], ([active, workspace]) => {
+  if (active === 'study') workspace?.show(null)
+})
+watch(() => route.query.session, id => { if (id) tab.value = 'study' })
 </script>
 
 <template>
@@ -56,7 +39,7 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
       <h1 :lang="space.locale" dir="auto">{{ space.title }}</h1>
     </header>
     <div class="space-tabs" role="group" :aria-label="i18n.t('learningTitle')">
-      <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="tab = item.id">
+      <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="tab = item.id; if (item.id !== 'study') tutor?.close(false)">
         {{ i18n.t(item.label) }}<small v-if="item.id === 'sources'">{{ space.materials.length }}</small>
       </button>
     </div>
@@ -96,13 +79,8 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
 
     <section v-if="tab === 'sources'" class="space-body">
       <p v-if="!space.materials.length">{{ i18n.t('learningNoSources') }}</p>
-      <p v-else-if="canAsk" class="space-hint">{{ i18n.t('learningChooseSources') }}</p>
       <ul v-if="space.materials.length" class="space-source-list">
-        <li v-for="source in space.materials" :key="sourceKey(source)">
-          <label v-if="canAsk" class="space-source-choice">
-            <input v-model="selection" type="checkbox" :value="sourceKey(source)" />
-            <span>{{ i18n.t('learningUseSource', { title: source.title, locator: source.locator }) }}</span>
-          </label>
+        <li v-for="source in space.materials" :key="source.materialId + ':' + source.id">
           <details :lang="source.locale" dir="auto">
             <summary>
               {{ source.title }} <small v-if="source.edition || source.locator">{{ [source.edition, source.locator].filter(Boolean).join(' · ') }}</small>
@@ -112,28 +90,19 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
           </details>
         </li>
       </ul>
-      <div v-if="canStudy"><button type="button" class="btn-filled" @click="tab = 'study'">{{ i18n.t('learningStudy') }}</button></div>
+      <div v-if="canAsk"><button type="button" class="btn-filled" @click="tab = 'study'">{{ i18n.t('learningSessions') }}</button></div>
     </section>
 
-    <section v-show="tab === 'study'" class="space-body">
-      <p v-if="!canAsk">{{ i18n.t('learningStudyDenied') }}</p>
-      <p v-else-if="!space.materials.length">{{ i18n.t('learningNoSources') }}</p>
-      <div v-else class="hosted-tutor-layout">
-        <div class="min-w-0">
-          <button type="button" class="space-selection" @click="tab = 'sources'">{{ i18n.t('learningSourcesSelected', { n: selection.length }) }}</button>
-          <form class="space-form" @submit.prevent="start('ask', $event)">
-            <label :for="`${tutorId}-question`">{{ i18n.t('learningAskQuestion') }}</label>
-            <textarea :id="`${tutorId}-question`" v-model="question" class="input-outlined" rows="2" :maxlength="learningToolLimits.queryChars" />
-            <div><button type="submit" class="btn-filled" :disabled="!canStudy || !question.trim()">{{ i18n.t('learningAsk') }}</button></div>
-          </form>
-          <div class="flex flex-wrap gap-2">
-            <button v-for="mode in modes" :key="mode.id" type="button" class="btn-outlined" :disabled="!canStudy" @click="start(mode.id, $event)">
-              {{ i18n.t(mode.label) }}
-            </button>
-          </div>
+    <section v-if="tab === 'study'" class="space-body">
+      <div class="min-w-0">
+        <div v-if="canAsk" class="flex flex-wrap gap-2 mb-4">
+          <button type="button" class="btn-filled" :disabled="tutor?.busy" @click="tutor?.startNew()">{{ i18n.t('learningNewSession') }}</button>
+          <button v-for="mode in modes" :key="mode.id" type="button" class="btn-outlined" :disabled="tutor?.busy"
+            @click="tutor?.startNew(mode.id)">{{ i18n.t(mode.label) }}</button>
         </div>
-        <HostedTutorChat v-if="turn" :id="tutorId" :key="turn.key" ref="tutor" :request="requestTutor"
-          :initial-message="turn.label" @denied="emit('denied', $event)" />
+        <p v-else class="space-hint">{{ i18n.t('learningStudyDenied') }}</p>
+        <LearningSessions ref="tutor" :space="{ kind: 'guided', id: space.id }" :can-ask="canAsk"
+          @denied="emit('denied', $event)" />
       </div>
     </section>
   </article>
@@ -154,12 +123,8 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
 .space-group a { display: flex; align-items: center; gap: .65rem; padding: .85rem .3rem; overflow-wrap: anywhere; }
 .space-group a:hover { color: rgb(var(--md-primary)); background: rgb(var(--md-surface-container-low)); }
 .space-source-list li { display: grid; gap: .45rem; padding: .8rem 0; }
-.space-source-choice { display: flex; align-items: baseline; gap: .6rem; font-size: .875rem; color: rgb(var(--md-on-surface-variant)); }
 .space-source-list summary { cursor: pointer; font-weight: 650; }
 .space-source-list small { display: block; margin-inline-start: 1rem; font-weight: 400; }
-.space-source-list a, .space-selection { color: rgb(var(--md-primary)); text-decoration: underline; }
+.space-source-list a { color: rgb(var(--md-primary)); text-decoration: underline; }
 .space-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .85rem; line-height: 1.65; }
-.space-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-block: .8rem 1.05rem; }
-.space-form label { font-weight: 600; }
-.space-form textarea { min-width: 0; }
 </style>

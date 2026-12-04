@@ -26,9 +26,16 @@ export class AiProviderError extends Error {
 
 function tutorOptions(input: TutorCompletionInput, settings: HostedAiSettings) {
   const options = buildAiChatOptions(hostedChatInput(input, settings))
+  const [system, user] = options.messages as [ChatMessage, ChatMessage]
+  if (input.image) {
+    options.messages = [system, {
+      role: 'user',
+      content: [{ type: 'text', text: user.content }, { type: 'image_url', image_url: { url: input.image } }],
+    }]
+  }
   if (input.tools?.length) options.tools = input.tools
   if (input.toolMessages?.length) {
-    options.messages = [...options.messages as ChatMessage[], ...input.toolMessages]
+    options.messages = [...options.messages as unknown[], ...input.toolMessages]
   }
   return options
 }
@@ -49,7 +56,8 @@ export function workersTutor(ai: Ai, settings: HostedAiSettings): TutorCompletio
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       const unsupportedTools = input.tools?.length && /(?:tool|function call).*(?:unsupported|not supported)|(?:unsupported|not supported).*(?:tool|function call)/i.test(message)
-      const status = unsupportedTools ? 400 : undefined
+      const unsupportedImage = input.image && /7003|(?:image|vision|multimodal).*(?:unsupported|not supported|invalid)|(?:unsupported|not supported|invalid).*(?:image|vision|multimodal)/i.test(message)
+      const status = unsupportedTools ? 400 : unsupportedImage ? 422 : undefined
       input.observeAttempt?.({ elapsedMs: Date.now() - started, outcome: 'error', status })
       throw new AiProviderError(status)
     }

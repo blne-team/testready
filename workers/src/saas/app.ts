@@ -14,12 +14,14 @@ import { badRequest, identifier, integer, payload, textField, uuid, type App, ty
 import { managerRoutes } from './manager'
 import { learningToolRoutes } from './learning-tools'
 import { learningRoutes } from './learning-routes'
+import { learningSessionRoutes } from './learning-session-routes'
 import { personalLearningRoutes } from './personal-learning-routes'
 import { hostedRoute, reauthorize, sessionAccount } from './authorization'
 import { learningChat } from './ai-access'
 import { aiManagerRoutes } from './manage-ai'
 import { AiProviderError } from './ai-provider'
 import { practiceTutorRoutes } from './practice-tutor-routes'
+import { removeUnusedLessonMedia } from './lesson-media'
 
 const app = new Hono<App>().basePath('/api/v1')
 const route = hostedRoute(app)
@@ -29,8 +31,9 @@ app.use('*', async (c, next) => {
   c.header('Cache-Control', 'no-store')
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'no-referrer')
+  c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
   if (new URL(c.req.url).origin !== c.env.APP_ORIGIN) return c.json({ error: 'not_found' }, 404)
-  if (c.req.method !== 'GET' && c.req.header('Origin') !== c.env.APP_ORIGIN) {
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('Origin') !== c.env.APP_ORIGIN) {
     return c.json({ error: 'invalid_origin' }, 403)
   }
   await next()
@@ -98,6 +101,8 @@ app.route('/manager', aiManagerRoutes)
 app.route('/tools', learningToolRoutes)
 app.route('/learning/personal', personalLearningRoutes)
 app.route('/learning', learningRoutes)
+app.route('/learning', learningSessionRoutes('guided'))
+app.route('/learning/personal', learningSessionRoutes('personal'))
 app.route('/', practiceTutorRoutes)
 
 const store = (c: RequestContext) => new PracticeRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
@@ -187,10 +192,12 @@ export default {
   scheduled(_event, env, ctx) {
     ctx.waitUntil(Promise.all([
       new IdentityRepository(env.DB).cleanup(),
+      removeUnusedLessonMedia(env),
       env.DB.prepare('DELETE FROM tutor_turns WHERE expires_at <= ?').bind(Date.now()).run(),
       env.DB.batch([
         env.DB.prepare('DELETE FROM practice_tutor_turns WHERE expires_at <= ?').bind(Date.now()),
         env.DB.prepare('DELETE FROM practice_tutor_runs WHERE expires_at <= ?').bind(Date.now()),
+        env.DB.prepare('DELETE FROM tutor_runs WHERE expires_at <= ?').bind(Date.now()),
       ]),
       env.DB.prepare('DELETE FROM tutor_canvas_outputs WHERE expires_at <= ? AND note_items IS NULL AND drawing_items IS NULL').bind(Date.now()).run(),
     ]))

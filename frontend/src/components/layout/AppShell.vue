@@ -172,9 +172,7 @@ watch(() => route.path, (path, previous) => {
 .site-main--canvas { max-width: none; min-height: 0; padding: 0; display: flex; flex-direction: column; }
 .lesson-page > header, .lesson-page > nav { flex-shrink: 0; }
 
-@media (min-width: 1024px) {
-  .site-main:has(.hosted-tutor-panel:not([hidden])):not(.site-main--canvas) { max-width: 90rem; }
-}
+.site-main:has(.hosted-tutor-layout > .tutor-panel[open]:not(.tutor-compact)) { max-width: 90rem; }
 
 .account-link {
   @apply flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium no-underline;

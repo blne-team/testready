@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, shallowRef, useId } from 'vue'
-import { useRouter } from 'vue-router'
-import { ArrowUpRightIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/outline'
-import { learningToolLimits, type CanvasItem, type LearningLesson, type LessonMaterial, type Locale, type LessonSummary, type TutorFollowUp } from '@exameow/shared'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUpRightIcon, SparklesIcon } from '@heroicons/vue/24/outline'
+import { type LearningLesson, type LessonMediaMoment, type LessonSummary } from '@exameow/shared'
 import { learning } from '@/api/learning'
 import { hosted, HostedRequestError } from '@/api/hosted'
 import LessonText from './LessonText.vue'
-import HostedTutorChat from '@/components/workspace/HostedTutorChat.vue'
-import WorkspaceNotice from '@/components/workspace/WorkspaceNotice.vue'
+import LessonMediaPlayer from './LessonMediaPlayer.vue'
+import LearningSessions from './LearningSessions.vue'
 import { useI18nStore } from '@/stores/i18n'
 import type { CanvasConnection } from '@/composables/useLearningCanvas'
 import LearningCanvasEditor from './LearningCanvasEditor.vue'
@@ -17,7 +17,9 @@ const props = defineProps<{ lesson: LearningLesson; siblings: (LessonSummary & {
 const emit = defineEmits<{ denied: [error: HostedRequestError]; completed: [completed: boolean]; changed: [] }>()
 const i18n = useI18nStore()
 const router = useRouter()
+const route = useRoute()
 const canvasEditor = ref<InstanceType<typeof LearningCanvasEditor>>()
+const player = ref<InstanceType<typeof LessonMediaPlayer>>()
 const connection: CanvasConnection = {
   load: signal => learning.canvas(props.lesson.id, signal),
   save: (canvas, signal) => learning.saveCanvas(props.lesson.id, canvas, signal),
@@ -26,25 +28,12 @@ const connection: CanvasConnection = {
 const controller = new AbortController()
 onUnmounted(() => controller.abort())
 
-const tutorOpen = ref(false)
-const questionInput = ref<HTMLTextAreaElement>()
 const tutorButton = ref<HTMLButtonElement>()
-const sending = ref(false)
-const sourceKey = (source: LessonMaterial) => source.materialId + ':' + source.id
-const selection = ref(props.lesson.materials.map(sourceKey))
-const question = ref('')
-const tutorId = useId()
-const tutor = ref<InstanceType<typeof HostedTutorChat>>()
-const tutorError = ref<MessageKey>()
+const tutor = ref<InstanceType<typeof LearningSessions>>()
 const toolError = ref<MessageKey>()
 const practicePending = ref(false)
 const progressPending = ref(false)
 let pendingAttempt: string | undefined
-const turn = shallowRef<{
-  query: string; locale: Locale; sources: string[]; objects: CanvasItem[];
-  key: number
-}>()
-const canStudy = computed(() => props.canAsk && canvasEditor.value?.ready)
 const selectedCount = computed(() => canvasEditor.value?.selectedItems().length ?? 0)
 const nextLesson = computed(() => props.siblings[props.siblings.findIndex(item => item.id === props.lesson.id) + 1])
 
@@ -90,53 +79,51 @@ function handleLessonError(cause: unknown) {
   toolError.value = 'savedSaveError'
 }
 
-async function openTutor() {
-  if (!props.canAsk) return
+function openTutor(trigger = tutorButton.value ?? null) {
   canvasEditor.value?.finishEditing()
-  tutorOpen.value = true
-  await nextTick()
-  if (turn.value) void tutor.value?.show(tutorButton.value ?? null)
-  else questionInput.value?.focus({ preventScroll: true })
+  void tutor.value?.show(trigger)
 }
 
-function closeTutor() {
-  tutorOpen.value = false
-  tutorButton.value?.focus({ preventScroll: true })
+function askMoment(timeMs: number) {
+  if (!props.lesson.media) return
+  tutor.value?.show(tutorButton.value ?? null)
+  tutor.value?.startNew('ask', { id: props.lesson.media.id, revision: props.lesson.revision, timeMs })
 }
 
-async function study() {
-  tutorError.value = undefined
-  if (!canStudy.value || !question.value.trim() || sending.value) return
-  const query = question.value.trim()
-  sending.value = true
-  try {
-    if (!await canvasEditor.value?.flush()) {
-      tutorError.value = 'canvasSaveBeforeAsk'
-      return
-    }
-    if (controller.signal.aborted || !tutorOpen.value) return
-    const objects = canvasEditor.value?.selectedItems() ?? []
-    turn.value = { query, locale: i18n.locale, sources: [...selection.value], objects, key: (turn.value?.key ?? 0) + 1 }
-    question.value = ''
-    await nextTick()
-    void tutor.value?.show(tutorButton.value ?? null)
-  } finally {
-    sending.value = false
+function seekMoment(target: LessonMediaMoment) {
+  const media = player.value
+  if (!media || target.id !== props.lesson.media?.id || target.revision !== props.lesson.revision ||
+      !Number.isSafeInteger(target.timeMs) || target.timeMs < 0 || target.timeMs > props.lesson.media.durationMs) return false
+  void (async () => {
+    await tutor.value?.close(false)
+    canvasEditor.value?.focusReading()
+    media.seek(target.timeMs)
+  })()
+  return true
+}
+
+watch([player, () => route.query], ([media, query]) => {
+  if (typeof query.media !== 'string' || typeof query.revision !== 'string' || typeof query.at !== 'string') return
+  if (!props.lesson.media || (media && !seekMoment({ id: query.media, revision: Number(query.revision), timeMs: Number(query.at) }))) {
+    toolError.value = 'lessonChanged'
   }
-}
+}, { flush: 'post', immediate: true })
 
-function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
-  const active = turn.value!
-  return learning.explain(props.lesson.id, active.query, active.locale, signal, followUp, active.sources,
-    { itemIds: active.objects.map(item => item.id) })
-}
+const pauseMedia = () => player.value?.pause()
+const stopSpeech = () => window.speechSynthesis?.cancel()
+const transcribe = (audio: Blob, signal: AbortSignal) => learning.transcribe(props.lesson.id, i18n.locale, audio, signal)
 
+async function prepareTutor() {
+  const editor = canvasEditor.value
+  editor?.finishEditing()
+  return editor && await editor.flush() ? editor.selectedItems().map(item => item.id) : null
+}
 </script>
 
 <template>
   <LearningCanvasEditor ref="canvasEditor" :canvas-key="`lesson:${lesson.id}`" :connection="connection" :external-notice="toolError" @denied="emit('denied', $event)">
     <template #actions>
-      <button v-if="canAsk" ref="tutorButton" type="button" class="btn-tonal board-ask" :aria-expanded="tutorOpen" @click="tutorOpen ? closeTutor() : openTutor()">
+      <button ref="tutorButton" type="button" class="btn-tonal board-ask" :aria-controls="tutor?.panelId" :aria-expanded="!!tutor?.open" @click="tutor?.open ? tutor.close() : openTutor()">
         <SparklesIcon class="size-4" aria-hidden="true" />{{ i18n.t('workspaceTutorTitle') }}
       </button>
     </template>
@@ -147,6 +134,9 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
           <p>{{ lesson.collectionTitle }}</p>
           <h1>{{ lesson.title }}</h1>
         </header>
+        <LessonMediaPlayer v-if="lesson.media" ref="player" :media="lesson.media" :title="lesson.title" :locale="lesson.locale" :can-ask="canAsk && !tutor?.busy"
+          :can-practise="!!lesson.practice" :practising="practicePending" :src="learning.media(lesson.id, lesson.media.id, lesson.revision)"
+          @ask="askMoment" @play="stopSpeech" @practise="openPractice" />
         <div :lang="lesson.locale" dir="auto"><LessonText :objectives="lesson.objectives" :body="lesson.body" /></div>
         <div v-if="lesson.links.length" class="resource-links">
           <h2>{{ i18n.t('lessonLinks') }}</h2>
@@ -168,49 +158,25 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
       </article>
       <section v-if="lesson.materials.length" class="world-card world-sources">
         <h2>{{ i18n.t('learningSources') }}</h2>
-        <div v-for="source in lesson.materials" :key="sourceKey(source)" class="world-source">
+        <div v-for="source in lesson.materials" :key="source.materialId + ':' + source.id" class="world-source">
           <details :lang="source.locale" dir="auto">
             <summary>{{ source.title }}<small v-if="source.edition || source.locator">{{ [source.edition, source.locator].filter(Boolean).join(' · ') }}</small></summary>
             <p>{{ source.text }}</p>
             <a v-if="source.sourceUrl" :href="source.sourceUrl" target="_blank" rel="noopener noreferrer">{{ i18n.t('lessonOriginalSource') }}</a>
           </details>
-          <label v-if="canAsk" class="source-selection">
-            <input v-model="selection" type="checkbox" :value="sourceKey(source)" :aria-label="i18n.t('learningUseSource', { title: source.title, locator: source.locator })" />
-            {{ i18n.t('canvasUseSource') }}
-          </label>
         </div>
       </section>
     </div>
     </template>
     <template #selection>
-      <button v-if="canAsk" type="button" class="btn-text" @click="openTutor">{{ i18n.t('canvasAskSelection') }}</button>
+      <button v-if="canAsk" type="button" class="btn-text" @click="openTutor($event.currentTarget as HTMLButtonElement); tutor?.focusQuestion()">{{ i18n.t('canvasAskSelection') }}</button>
     </template>
     <template #overlay>
-      <div v-if="canAsk" v-show="tutorOpen" class="floating-tutor" @keydown.esc="closeTutor">
-        <template v-if="turn">
-          <div class="tutor-context">
-            <small>{{ i18n.t('learningSourcesSelected', { n: turn.sources.length }) }} · {{ i18n.t('canvasItemsSelected', { n: turn.objects.length }) }}</small>
-            <button type="button" class="btn-text" @click="turn = undefined; openTutor()">{{ i18n.t('canvasNewQuestion') }}</button>
-          </div>
-          <HostedTutorChat :id="tutorId" :key="turn.key" ref="tutor" :request="requestTutor" :initial-message="turn.query"
-            :save-to-canvas="async (output, action) => !!await canvasEditor?.keepTutorOutput(output, action)" @closed="closeTutor" @denied="emit('denied', $event)" />
-        </template>
-        <section v-else class="tutor-entry" :aria-labelledby="`${tutorId}-entry`">
-          <header>
-            <h2 :id="`${tutorId}-entry`">{{ i18n.t('workspaceTutorTitle') }}</h2>
-            <button type="button" class="board-tool" :aria-label="i18n.t('workspaceTutorClose')" @click="closeTutor"><XMarkIcon class="size-5" aria-hidden="true" /></button>
-          </header>
-          <p>{{ i18n.t('learningSourcesSelected', { n: selection.length }) }} · {{ i18n.t('canvasItemsSelected', { n: selectedCount }) }}</p>
-          <form class="tutor-entry-form" @submit.prevent="study">
-            <label :for="`${tutorId}-question`">{{ i18n.t('learningAskQuestion') }}</label>
-            <textarea :id="`${tutorId}-question`" ref="questionInput" v-model="question" class="input-outlined" rows="3" :maxlength="learningToolLimits.queryChars"
-              @keydown.enter.exact="event => { if (!event.isComposing) { event.preventDefault(); void study() } }" />
-            <div><button type="submit" class="btn-filled" :disabled="sending || !canStudy || !question.trim()">{{ i18n.t('learningAsk') }}</button></div>
-          </form>
-        </section>
-        <WorkspaceNotice v-if="tutorError" :text="i18n.t(tutorError)" tone="error" />
-      </div>
-
+      <LearningSessions ref="tutor" dock :space="{ kind: 'guided', id: lesson.spaceId }" :lesson-id="lesson.id"
+        :can-ask="canAsk" :prepare="prepareTutor" :selection-count="selectedCount" :transcribe="transcribe"
+        :pause-media="pauseMedia" :seek-media="seekMoment"
+        :save-to-canvas="async (output, action) => !!await canvasEditor?.keepTutorOutput(output, action)"
+        @denied="emit('denied', $event)" />
     </template>
   </LearningCanvasEditor>
 </template>
@@ -232,26 +198,11 @@ function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
 .world-source summary { font-weight: 650; cursor: pointer; }
 .world-source small { display: block; font-size: .75rem; color: rgb(var(--md-on-surface-variant)); }
 .world-source p { white-space: pre-wrap; margin-block: .5rem; }
-.source-selection { display: flex; align-items: baseline; gap: .4rem; margin-top: .45rem; color: rgb(var(--md-on-surface-variant)); font-size: .8rem; }
-.floating-tutor { position: absolute; inset-block-start: .7rem; inset-inline-end: .7rem; width: min(24rem, calc(100% - 1.4rem)); max-height: calc(100% - 4rem); overflow: auto; border-radius: .85rem; border: 1px solid rgb(var(--md-outline-variant)); box-shadow: 0 .55rem 1.7rem #1528492e; background: rgb(var(--md-surface-container-lowest)); }
-.floating-tutor :deep(.hosted-tutor-panel) { position: static; height: min(500px, 65vh); border: 0; border-radius: 0; }
-.tutor-entry { padding: .85rem; }
-.tutor-entry header, .tutor-context { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
-.tutor-entry h2 { font-weight: 700; }
-.tutor-entry p, .tutor-context small { color: rgb(var(--md-on-surface-variant)); font-size: .75rem; }
-.tutor-context { padding: .3rem .7rem; }
-.tutor-context .btn-text { padding-inline: .45rem; }
-.tutor-entry-form { display: grid; gap: .45rem; margin-top: .65rem; font-size: .875rem; }
-.tutor-entry-form textarea { min-width: 0; }
- .board-ask { display: inline-flex; align-items: center; gap: .35rem; }
-  .board-tool { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; border-radius: .45rem; }
-  .board-tool:hover { background: rgb(var(--md-primary-container)); }
-  .object-tools .btn-text { padding-inline: .5rem; }
+.board-ask { display: inline-flex; align-items: center; gap: .35rem; }
 @media (min-width: 820px) {
   .world-reading:has(.world-sources) { grid-template-columns: minmax(0, 2fr) minmax(13rem, 1fr); }
 }
 @media (max-width: 600px) {
   .board-ask { margin-inline-start: auto; min-height: 2rem; padding-inline: .5rem; font-size: .8rem; }
-  .floating-tutor :deep(.hosted-tutor-panel) { height: min(420px, 49dvh); }
 }
 </style>

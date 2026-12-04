@@ -48,7 +48,7 @@ if (process.argv.includes('--preview-lessons')) {
       title: lesson.topic, locale, position: index + 1, description: lesson.objectives, references,
     })
     const publication = quote(JSON.stringify({
-      title: lesson.title, locale, position: 1, objectives: lesson.objectives, body: lesson.body, links: [],
+      title: lesson.title, locale, position: 1, objectives: lesson.objectives, body: lesson.body, links: [], media: null,
       practice: { slug, version, locale, questionIds: ['transformer-ratio'] },
       references,
     }))

@@ -3,6 +3,7 @@ import type { AIChatInput } from '../ai'
 import { MAX_TOOL_CALLS_PER_ROUND, type ChatMessage, type ToolCall, type ToolDefinition } from '../types'
 
 export interface TutorCompletionInput extends AIChatInput {
+  image?: string
   tools?: ToolDefinition[]
   toolMessages?: TutorToolMessage[]
   observeAttempt?: (event: TutorProviderAttempt) => void

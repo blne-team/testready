@@ -69,7 +69,7 @@ onMounted(() => {
 
 <template>
   <div class="staff-workspace" :class="{ 'staff-workspace--manager': inManager && visibleSections.length }">
-    <template v-if="!busy && account && (canOpen || (inManager && visibleSections.length))">
+    <template v-if="account && (canOpen || (inManager && visibleSections.length))">
       <aside v-if="inManager && visibleSections.length" class="workspace-rail">
         <nav class="workspace-nav" :class="{ 'workspace-nav--full': visibleSections.length > 4 }" :aria-label="i18n.t('managerTitle')">
           <ul>
@@ -84,6 +84,9 @@ onMounted(() => {
         </nav>
       </aside>
       <div class="workspace-content">
+        <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
+          <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
+        </WorkspaceNotice>
         <RouterView v-if="canOpen" v-slot="{ Component }">
           <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
         </RouterView>

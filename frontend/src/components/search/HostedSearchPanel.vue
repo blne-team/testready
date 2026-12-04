@@ -19,6 +19,7 @@ const state = ref<{ accountId: string; query: string; matches: QuestionMatch[] }
 const tutorId = useId()
 const tutor = ref<InstanceType<typeof HostedTutorChat>>()
 const tutorTrigger = ref<HTMLButtonElement | null>(null)
+let tutorQuery = ''
 const canExplain = computed(() => hasPermission(props.account, 'search.view') && hasPermission(props.account, 'search.explain'))
 const explainFirst = computed(() => props.explainFirst && canExplain.value)
 const matchingState = computed(() => state.value?.accountId === props.account.id && state.value.query === query.value.trim() ? state.value : null)
@@ -33,16 +34,17 @@ function search() {
   })
 }
 
-async function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
-  const value = query.value.trim()
+async function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp, prompt?: string, image?: string) {
+  if (prompt !== undefined) tutorQuery = prompt
+  const value = tutorQuery
   const accountId = props.account.id
-  const { matches, ...reply } = await learningTools.explain(value, i18n.locale, signal, followUp)
-  if (!signal.aborted) state.value = { accountId, query: value, matches }
+  const { matches, ...reply } = await learningTools.explain(value, i18n.locale, signal, followUp, image)
+  if (!signal.aborted && query.value.trim() === value) state.value = { accountId, query: value, matches }
   return reply
 }
 
 function showTutor() {
-  if (canExplain.value && query.value.trim() && !busy.value) void tutor.value?.show(tutorTrigger.value)
+  if (canExplain.value && !busy.value) void tutor.value?.show(tutorTrigger.value, query.value.trim() || undefined)
 }
 </script>
 
@@ -56,7 +58,7 @@ function showTutor() {
             :disabled="busy || tutor?.busy || !query.trim()" @click="explainFirst && search()">{{ i18n.t('workspaceSearchAction') }}</button>
           <button v-if="canExplain" ref="tutorTrigger" :class="explainFirst ? 'btn-filled' : 'btn-tonal'" class="gap-1.5 text-sm"
             :aria-controls="tutorId" :aria-expanded="tutor?.isOpen ?? false"
-            :type="explainFirst ? 'submit' : 'button'" :disabled="busy || !query.trim()" @click="!explainFirst && showTutor()">
+            :type="explainFirst ? 'submit' : 'button'" :disabled="busy" @click="!explainFirst && showTutor()">
             <SparklesIcon class="size-4" aria-hidden="true" />{{ i18n.t('searchAskAI') }}
           </button>
         </div>
@@ -76,8 +78,7 @@ function showTutor() {
         </div>
       </section>
     </div>
-    <HostedTutorChat v-if="canExplain && query.trim()" :id="tutorId" ref="tutor"
-      :key="`${account.id}:${i18n.locale}:${query.trim()}`" :request="requestTutor"
-      @denied="emit('denied')" />
+    <HostedTutorChat v-if="canExplain" :id="tutorId" ref="tutor" compose-first
+      :key="`${account.id}:${i18n.locale}`" :request="requestTutor" @denied="emit('denied')" />
   </section>
 </template>

@@ -10,7 +10,7 @@ export class HostedRequestError extends Error {
 export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
     signal, method, credentials: 'same-origin', cache: 'no-store',
-    ...(payload === undefined ? {} : {
+    ...(payload instanceof Blob ? { headers: { 'Content-Type': payload.type }, body: payload } : payload === undefined ? {} : {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     }),
   })

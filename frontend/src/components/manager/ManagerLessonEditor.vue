@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { findLocale, lessonLimits, supportedLocales, type CatalogVersion, type LessonReference, type LessonWorkspace, type Locale } from '@exameow/shared'
-import { manager, type LessonForm } from '@/api/manager'
+import { findLocale, lessonCaptions, lessonLimits, lessonMediaLimits, lessonMediaTypes, parseLessonCaptions, supportedLocales, type CatalogVersion, type LessonReference, type LessonWorkspace, type Locale } from '@exameow/shared'
+import { draftLessonMedia, manager, type LessonForm } from '@/api/manager'
 import { useManagerTask } from '@/composables/useManagerTask'
 import { useI18nStore } from '@/stores/i18n'
 import WorkspaceNotice from '@/components/workspace/WorkspaceNotice.vue'
@@ -10,6 +10,7 @@ import LessonText from '@/components/learning/LessonText.vue'
 import ManagerTutorGuide from './ManagerTutorGuide.vue'
 import ManagerLearningSpaceEditor from './ManagerLearningSpaceEditor.vue'
 import LearningSourcePicker from './LearningSourcePicker.vue'
+import LessonMediaPlayer from '@/components/learning/LessonMediaPlayer.vue'
 
 const props = defineProps<{ collectionId: string; canWrite: boolean; canPublish: boolean; canTest: boolean; refreshToken: number }>()
 const emit = defineEmits<{ denied: []; 'has-published': [value: boolean] }>()
@@ -19,6 +20,7 @@ const workspace = ref<LessonWorkspace>()
 const draft = ref<LessonForm>()
 const saved = ref('')
 const preview = ref(false)
+const captionText = ref('')
 const selectedSpace = ref('')
 const questions = ref<{ id: string; stem: string }[]>([])
 const banks = computed(() => workspace.value?.banks.filter(bank => bank.locale === draft.value?.locale) ?? [])
@@ -27,8 +29,11 @@ const staleBank = computed(() => {
   const current = draft.value?.practice
   return !!current && !banks.value.some(bank => bankKey(bank) === bankKey(current))
 })
-const dirty = computed(() => JSON.stringify(draft.value) !== saved.value)
-const canSave = computed(() => draft.value && draft.value.title.trim() && (draft.value.body.trim() || draft.value.references.length || draft.value.links.length) &&
+const captionCues = computed(() => draft.value?.media ? parseLessonCaptions(captionText.value, draft.value.media.durationMs) : [])
+const dirty = computed(() => JSON.stringify(draft.value) !== saved.value ||
+  (!!draft.value?.media && JSON.stringify(captionCues.value) !== JSON.stringify(draft.value.media.cues)))
+const canSave = computed(() => draft.value && draft.value.title.trim() && captionCues.value !== null &&
+  (draft.value.body.trim() || draft.value.references.length || draft.value.links.length || draft.value.media) &&
   Number.isInteger(draft.value.position) && draft.value.position >= 1 && draft.value.position <= 9999 &&
   draft.value.links.every(link => link.title.trim() && link.url.startsWith('https://')))
 const activeLessons = computed(() => workspace.value?.lessons.filter(item => item.spaceId === selectedSpace.value) ?? [])
@@ -57,8 +62,9 @@ function newLesson() {
   const position = Math.max(0, ...activeLessons.value.filter(item => item.locale === locale).map(item => item.position)) + 1
   draft.value = {
     id: crypto.randomUUID(), collectionId: props.collectionId, spaceId: space.id, revision: null, publishedRevision: null,
-    title: '', locale, position, objectives: '', body: '', references: [], links: [], practice: null,
+    title: '', locale, position, objectives: '', body: '', references: [], links: [], media: null, practice: null,
   }
+  captionText.value = ''
   saved.value = ''
   questions.value = []
   preview.value = false
@@ -69,6 +75,7 @@ async function open(id: string, signal: AbortSignal) {
   const { lesson } = await manager(signal).lesson(id)
   if (signal.aborted) return
   draft.value = lesson
+  captionText.value = lesson.media?.cues.length ? lessonCaptions(lesson.media.cues, true) : ''
   saved.value = JSON.stringify(lesson)
   questions.value = []
   if (lesson.practice) await loadQuestions(lesson.practice, signal)
@@ -98,11 +105,57 @@ function selectBank(event: Event) {
 
 function save() {
   const lesson = draft.value
-  if (!lesson || !canSave.value) return
+  const cues = captionCues.value
+  if (!lesson || !canSave.value || !cues) return
   void run(async signal => {
-    await manager(signal).saveLesson(lesson)
+    await manager(signal).saveLesson({ ...lesson, media: lesson.media && { ...lesson.media, cues } })
     await Promise.all([open(lesson.id, signal), refresh(signal)])
   }, 'managerSaved')
+}
+
+function readDuration(file: File, signal: AbortSignal) {
+  const src = URL.createObjectURL(file)
+  const element = document.createElement(file.type === 'video/mp4' ? 'video' : 'audio')
+  return new Promise<number>((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    element.onloadedmetadata = () => resolve(Math.round(element.duration * 1000))
+    element.onerror = () => reject(new Error('Unreadable lesson media'))
+    element.preload = 'metadata'
+    element.src = src
+  }).finally(() => { element.removeAttribute('src'); element.load(); URL.revokeObjectURL(src) })
+}
+
+function uploadMedia(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const lesson = draft.value
+  if (!file || !lesson || lesson.revision === null || dirty.value) return
+  const { id, revision } = lesson
+  if (!lessonMediaTypes.some(type => type === file.type) || !file.size || file.size > lessonMediaLimits.bytes) {
+    message.value = 'lessonMediaFileError'
+    return
+  }
+  void run(async signal => {
+    const duration = await readDuration(file, signal)
+    if (!Number.isFinite(duration) || duration <= 0 || duration > lessonMediaLimits.durationMs) {
+      message.value = 'lessonMediaFileError'
+      return
+    }
+    await manager(signal).uploadLessonMedia(id, revision, duration, file)
+    await Promise.all([open(id, signal), refresh(signal)])
+  }, undefined, 'lessonMediaUploadError')
+}
+
+async function importCaptions(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const lesson = draft.value
+  if (!file || !lesson?.media) return
+  if (file.size > lessonMediaLimits.textChars * 4) { message.value = 'lessonMediaCaptionsError'; return }
+  const value = await file.text()
+  if (draft.value === lesson) captionText.value = value
 }
 
 function status(action: 'publish' | 'withdraw') {
@@ -172,6 +225,25 @@ const localeLabel = (locale: Locale) => findLocale(locale)?.nativeName
             {{ i18n.t('lessonBody') }}
             <textarea v-model="draft.body" class="input-outlined min-w-0 max-w-full" rows="9" :maxlength="lessonLimits.body" />
           </label>
+          <section class="grid min-w-0 gap-2 text-sm">
+            <h3 class="font-semibold">{{ i18n.t('lessonMedia') }}</h3>
+            <label class="grid min-w-0 gap-1">
+              {{ i18n.t(draft.media ? 'lessonReplaceMedia' : 'lessonUploadMedia') }}
+              <input class="max-w-full" type="file" accept="video/mp4,audio/mpeg" :disabled="draft.revision === null || dirty" @change="uploadMedia" />
+            </label>
+            <p class="workspace-hint">{{ i18n.t(draft.revision === null || dirty ? 'lessonMediaSaveFirst' : 'lessonMediaFormats') }}</p>
+            <template v-if="draft.media">
+              <label class="grid min-w-0 gap-1">{{ i18n.t('lessonImportCaptions') }}
+                <input class="max-w-full" type="file" accept=".vtt,text/vtt" @change="importCaptions" />
+              </label>
+              <label class="grid min-w-0 gap-1">{{ i18n.t('lessonCaptionText') }}
+                <textarea v-model="captionText" class="input-outlined min-w-0 max-w-full" dir="auto" rows="5" spellcheck="false" :aria-invalid="captionCues === null" />
+              </label>
+              <p v-if="captionCues === null" role="alert" class="text-[rgb(var(--md-error))]">{{ i18n.t('lessonMediaCaptionsError') }}</p>
+              <p v-else class="workspace-hint">{{ i18n.t('lessonMediaCaptionsHelp') }}</p>
+              <button type="button" class="btn-text justify-self-start" @click="draft.media = null; captionText = ''">{{ i18n.t('lessonRemoveMedia') }}</button>
+            </template>
+          </section>
           <LearningSourcePicker :key="draft.id" v-model="draft.references" :materials="workspace?.materials ?? []" />
           <div class="workspace-stack min-w-0 grid-cols-1">
             <h3 class="font-semibold">{{ i18n.t('lessonLinks') }}</h3>
@@ -213,13 +285,15 @@ const localeLabel = (locale: Locale) => findLocale(locale)?.nativeName
           <button v-if="canWrite" type="submit" class="btn-outlined" :disabled="busy || !canSave || !dirty">{{ i18n.t('lessonSave') }}</button>
           <button type="button" class="btn-text" :aria-expanded="preview" @click="preview = !preview">{{ i18n.t('lessonPreview') }}</button>
           <button v-if="canPublish && draft.revision !== null && draft.publishedRevision !== draft.revision" type="button" class="btn-filled"
-            :disabled="busy || dirty || staleBank || draft.references.some(ref => !availableSource(ref))" @click="status('publish')">{{ i18n.t('lessonPublish') }}</button>
+            :disabled="busy || dirty || staleBank || (draft.media && !draft.media.cues.length) || draft.references.some(ref => !availableSource(ref))" @click="status('publish')">{{ i18n.t('lessonPublish') }}</button>
           <button v-if="canPublish && draft.publishedRevision !== null" type="button" class="btn-text" :disabled="busy"
             @click="status('withdraw')">{{ i18n.t('lessonWithdraw') }}</button>
         </div>
       </form>
       <article v-if="preview && draft" class="rounded-lg border border-[rgb(var(--md-outline-variant))] p-4 sm:p-6" :lang="draft.locale" dir="auto">
         <h3 class="text-title-lg font-semibold">{{ draft.title }}</h3>
+        <LessonMediaPlayer v-if="draft.media" :key="draft.media.id" :media="{ ...draft.media, cues: captionCues ?? draft.media.cues }"
+          :src="draftLessonMedia(draft.id, draft.media.id)" :title="draft.title" :locale="draft.locale" />
         <LessonText :objectives="draft.objectives" :body="draft.body" />
       </article>
       <WorkspaceNotice v-if="message" :text="i18n.t(message)" />

@@ -148,7 +148,7 @@ function drawingOrigin() {
 }
 
 function startReadingDrag(event: PointerEvent) {
-  if (!(event.target instanceof Element) || event.target.closest('a, button, input, label, summary, textarea') ||
+  if (!(event.target instanceof Element) || event.target.closest('a, audio, button, input, label, summary, textarea, video') ||
       (event.pointerType === 'mouse' && event.button !== 1)) return
   readingDrag = { id: event.pointerId, x: event.clientX, y: event.clientY }
   reading.value?.setPointerCapture(event.pointerId)

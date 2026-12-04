@@ -12,9 +12,9 @@ export function mockOidc(origin) {
   const codes = new Map()
   const base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
-  function idToken({ sub, nonce, aud, email }) {
+  function idToken({ sub, nonce, aud, email, email_verified = !!email }) {
     const time = Math.floor(Date.now() / 1000)
-    const encoded = `${base64({ alg: 'RS256', kid: jwk.kid })}.${base64({ sub, nonce, aud, email, iss: issuer, iat: time, exp: time + 60 })}`
+    const encoded = `${base64({ alg: 'RS256', kid: jwk.kid })}.${base64({ sub, nonce, aud, email, email_verified, iss: issuer, iat: time, exp: time + 60 })}`
     return `${encoded}.${sign('sha256', Buffer.from(encoded), privateKey).toString('base64url')}`
   }
 

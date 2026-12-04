@@ -18,10 +18,13 @@ export interface TutorReply {
 }
 
 export const practiceTutorTurnLimit = 50
+export const tutorImageDataLimit = 2_800_000
+
+export type TutorConversationReply = TutorReply & { turnId: string }
 
 export interface SavedPracticeTutorTurn {
   message: string | null
-  reply: TutorReply & { turnId: string }
+  reply: TutorConversationReply
   reported: boolean
 }
 
@@ -52,7 +55,7 @@ export function tutorImageSource(value: unknown): Pick<TutorImage, 'kind' | 'src
   if (typeof value !== 'string') return
   if (value.startsWith('data:')) {
     // Cap the encoded size and allow only raster formats supported by the tutor.
-    if (value.length > 2_800_000) return
+    if (value.length > tutorImageDataLimit) return
     const [, mime, encoded] = /^data:image\/(png|jpeg|gif|webp);base64,([a-z0-9+/]+={0,2})$/i.exec(value) ?? []
     if (!mime || !encoded || encoded.length < 16 || encoded.length % 4 !== 0) return
     const bytes = atob(encoded.slice(0, 16))

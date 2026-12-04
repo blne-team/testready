@@ -3,6 +3,7 @@ import { lessonPracticeRelease } from './learning-practice'
 import { getCookie } from 'hono/cookie'
 import type { LearningCollection, LearningLesson, LearningNotes, LearningSpace, LearningSpaceSummary, LessonInput, LessonMaterial, LessonReference, LessonSummary } from '../../../packages/shared/src/learning'
 import type { CatalogVersion } from '../../../packages/shared/src/saas'
+import type { LessonMedia } from '../../../packages/shared/src/lesson-media'
 import { learningAccess, liveAccount } from './access-sql'
 import { collectionAccess } from './catalog'
 import { digest } from './digest'
@@ -26,12 +27,12 @@ const materialFields = `json_extract(section.value, '$.id') AS id, m.id AS mater
   json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.locale') AS locale,
   json_extract(m.publication, '$.edition') AS edition, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
   json_extract(section.value, '$.locator') AS locator, json_extract(section.value, '$.text') AS text`
-const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JOIN') => `${start} json_each(${publication}, '$.references') ref
+export const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JOIN') => `${start} json_each(${publication}, '$.references') ref
   JOIN study_materials m ON m.id = json_extract(ref.value, '$.materialId')
     AND m.published_revision = json_extract(ref.value, '$.revision')
   JOIN collections source ON source.id = m.collection_id
   JOIN json_each(m.publication, '$.sections') section ON json_extract(section.value, '$.id') = json_extract(ref.value, '$.sectionId')`
-const sourceRead = `source.archived_at IS NULL AND ${collectionAccess('?1', 'source')}`
+export const sourceRead = `source.archived_at IS NULL AND ${collectionAccess('?1', 'source')}`
 
 export interface LessonTeachingContext {
   id: string
@@ -121,15 +122,16 @@ export class LearningRepository {
     return row ? { ...row, items } : null
   }
 
-  async spaceTeaching(id: string) {
+  async spaceTeaching(id: string, operation: 'learning.read' | 'ai.lesson_explain' = 'ai.lesson_explain') {
     const row = await this.db.prepare(`${visibleLearningSpaces} SELECT v.published_revision AS revision,
-      json_extract(v.publication, '$.title') AS title, g.publication AS instructions, g.published_revision AS guideRevision,
+      json_extract(v.publication, '$.title') AS title, json_extract(v.publication, '$.description') AS description,
+      g.publication AS instructions, g.published_revision AS guideRevision,
       (SELECT json_group_array(json(ref.value) ORDER BY ref.key) ${referenceJoins('v.publication', 'FROM')}
         WHERE ${sourceRead}) AS referencesJson
       ${spaceFrom} LEFT JOIN learning_guides g ON g.collection_id = c.id
-      WHERE v.id = ?3 AND ${spaceAccess} AND ${liveAccount('?1', learningAccess('ai.lesson_explain'), '?2')}`)
+      WHERE v.id = ?3 AND ${spaceAccess} AND ${liveAccount('?1', learningAccess(operation), '?2')}`)
       .bind(this.actor, await this.session, id)
-      .first<{ revision: number; title: string; instructions: string | null; guideRevision: number | null; referencesJson: string }>()
+      .first<{ revision: number; title: string; description: string; instructions: string | null; guideRevision: number | null; referencesJson: string }>()
     if (!row) return null
     const { referencesJson, ...space } = row
     return { ...space, references: JSON.parse(referencesJson) as LessonReference[] }
@@ -142,6 +144,7 @@ export class LearningRepository {
         json_extract(l.publication, '$.objectives') AS objectives,
         json_extract(l.publication, '$.body') AS body,
         json_extract(l.publication, '$.links') AS links,
+        json_extract(l.publication, '$.media') AS media,
         (SELECT json_object('slug', r.slug, 'version', r.version, 'locale', r.locale, 'title', r.title)
           FROM catalog_releases r WHERE ${lessonPracticeRelease}
           AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}) AS practice
@@ -149,13 +152,19 @@ export class LearningRepository {
       this.db.prepare(`${visibleLearningSpaces} SELECT ${materialFields} ${lessonFrom} ${referenceJoins('l.publication')}
         WHERE l.id = ?3 AND ${readAccess} AND ${sourceRead} ORDER BY ref.key`).bind(...parameters),
     ])
-    const row = details.results[0] as (LessonRow & { objectives: string; body: string; links: string; practice: string | null }) | undefined
+    const row = details.results[0] as (LessonRow & { objectives: string; body: string; links: string; media: string | null; practice: string | null }) | undefined
     if (!row) return null
-    const { completed, links, practice, ...lesson } = row
+    const { completed, links, media, practice, ...lesson } = row
     return {
       ...lesson, completed: completed === 1, links: JSON.parse(links),
-      practice: practice && JSON.parse(practice), materials: materials.results as LessonMaterial[],
+      media: media ? JSON.parse(media) as LessonMedia : null, practice: practice && JSON.parse(practice), materials: materials.results as LessonMaterial[],
     }
+  }
+
+  async canPlayMedia(id: string, media: string, revision: number) {
+    return !!await this.db.prepare(`${visibleLearningSpaces} SELECT 1 ${lessonFrom}
+      WHERE l.id = ?3 AND l.published_revision = ?4 AND json_extract(l.publication, '$.media.id') = ?5 AND ${readAccess}`)
+      .bind(this.actor, await this.session, id, revision, media).first()
   }
 
   async progress(id: string, revision: number, completed: boolean) {
@@ -167,14 +176,14 @@ export class LearningRepository {
     return result.meta.changes === 1
   }
 
-  async lessonTeaching(id: string): Promise<LessonTeachingContext | null> {
+  async lessonTeaching(id: string, operation: 'learning.read' | 'ai.lesson_explain' = 'ai.lesson_explain'): Promise<LessonTeachingContext | null> {
     const row = await this.db.prepare(`${visibleLearningSpaces} SELECT l.id, l.published_revision AS revision, l.publication,
       g.publication AS instructions, g.published_revision AS guideRevision,
       (SELECT json_group_array(json(ref.value) ORDER BY ref.key) ${referenceJoins('l.publication', 'FROM')}
         WHERE ${sourceRead}) AS referencesJson
       ${lessonFrom} LEFT JOIN learning_guides g ON g.collection_id = c.id
       WHERE l.id = ?3 AND ${publishedLesson} AND ${collectionAccess('?1')}
-        AND ${liveAccount('?1', learningAccess('ai.lesson_explain'), '?2')}`).bind(this.actor, await this.session, id)
+        AND ${liveAccount('?1', learningAccess(operation), '?2')}`).bind(this.actor, await this.session, id)
       .first<Omit<LessonTeachingContext, 'publication'> & { publication: string; referencesJson: string }>()
     if (!row) return null
     const { referencesJson, ...lesson } = row

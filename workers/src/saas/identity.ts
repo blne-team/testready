@@ -54,7 +54,7 @@ export class IdentityRepository {
         SELECT ?, ?, id FROM users WHERE id = ?
       `).bind(issuer, subject, userId),
       this.db.prepare(`
-        UPDATE users SET email = ? WHERE id IN (SELECT user_id FROM auth_identities WHERE issuer = ? AND subject = ?)
+        UPDATE users SET email = ? WHERE disabled_at IS NULL AND id IN (SELECT user_id FROM auth_identities WHERE issuer = ? AND subject = ?)
       `).bind(email, issuer, subject),
       this.db.prepare(`
         INSERT INTO sessions (token_digest, user_id, expires_at)

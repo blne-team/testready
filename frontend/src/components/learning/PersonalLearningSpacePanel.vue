@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowRightIcon, ArrowUpTrayIcon, DocumentTextIcon, PlusIcon, RectangleGroupIcon } from '@heroicons/vue/24/outline'
 import { personalLearningLimits, studyMaterialLimits, type LearningCollection, type PersonalSpace } from '@exameow/shared'
 import { HostedRequestError } from '@/api/hosted'
 import { personalLearning, personalCanvasRoute } from '@/api/personalLearning'
+import LearningSessions from './LearningSessions.vue'
 import WorkspaceNotice from '@/components/workspace/WorkspaceNotice.vue'
 import { useManagerTask } from '@/composables/useManagerTask'
 import { useI18nStore } from '@/stores/i18n'
 
-const props = defineProps<{ space: PersonalSpace; catalog: LearningCollection[]; reload: (signal: AbortSignal) => Promise<void> }>()
+const props = defineProps<{ space: PersonalSpace; catalog: LearningCollection[]; canAsk: boolean; reload: (signal: AbortSignal) => Promise<void> }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
 const router = useRouter()
+const route = useRoute()
+const tutor = ref<InstanceType<typeof LearningSessions>>()
+const sessions = ref(!!route.query.session)
+watch([sessions, tutor], ([active, workspace]) => {
+  if (active) workspace?.show(null)
+})
+watch(() => route.query.session, id => { if (id) sessions.value = true })
 const { busy, message, run } = useManagerTask(error => emit('denied', error))
 const sourceInput = ref<HTMLInputElement>()
 const topicChoice = ref('')
@@ -130,7 +138,18 @@ function removeSource(id: string) {
   <article class="personal-space">
     <h1 dir="auto">{{ space.title }}</h1>
     <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error" />
-    <div class="space-columns">
+    <div class="flex flex-wrap gap-2 mb-4">
+      <button type="button" class="btn-outlined" :aria-pressed="sessions" @click="sessions = true">{{ i18n.t('learningSessions') }}</button>
+      <button type="button" class="btn-outlined" :aria-pressed="!sessions" @click="tutor?.close(false); sessions = false">{{ i18n.t('personalCanvases') }} · {{ i18n.t('learningSources') }}</button>
+    </div>
+    <section v-if="sessions" :aria-label="i18n.t('learningSessions')">
+      <button v-if="canAsk" type="button" class="btn-filled mb-4" :disabled="tutor?.busy" @click="tutor?.startNew()">
+        <PlusIcon class="size-4" aria-hidden="true" />{{ i18n.t('learningNewSession') }}
+      </button>
+      <p v-else class="space-empty">{{ i18n.t('learningStudyDenied') }}</p>
+      <LearningSessions ref="tutor" :space="{ kind: 'personal', id: space.id }" :can-ask="canAsk" @denied="emit('denied', $event)" />
+    </section>
+    <div v-else class="space-columns">
       <section aria-labelledby="space-canvases">
         <header>
           <h2 id="space-canvases">{{ i18n.t('personalCanvases') }}</h2>

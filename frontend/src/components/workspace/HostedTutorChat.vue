@@ -1,114 +1,127 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowUpIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/outline'
-import { practiceTutorTurnLimit, tutorLimits, type SavedPracticeTutorTurn, type TutorCanvasAction, type TutorFollowUp, type TutorReply } from '@exameow/shared'
-import HostedTutorReply from '@/components/workspace/HostedTutorReply.vue'
-import WorkspaceNotice from '@/components/workspace/WorkspaceNotice.vue'
+import { computed, nextTick, ref } from 'vue'
+import { learningToolLimits, practiceTutorTurnLimit, tutorLimits, type SavedPracticeTutorTurn, type TutorConversationReply, type TutorFollowUp } from '@exameow/shared'
+import TutorExchange from './TutorExchange.vue'
+import TutorComposer from './TutorComposer.vue'
+import TutorPanel from './TutorPanel.vue'
+import TutorSubmissionNotice from './TutorSubmissionNotice.vue'
+import WorkspaceNotice from './WorkspaceNotice.vue'
 import { HostedRequestError } from '@/api/hosted'
-import { useManagerTask } from '@/composables/useManagerTask'
+import { useTutorConversation, type TutorPrompt, type TutorSendResult } from '@/composables/useTutorConversation'
 import { useI18nStore } from '@/stores/i18n'
+import type { MessageKey } from '@/config/copy'
 
 const props = defineProps<{
   id: string
-  initialMessage?: string
-  saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
-  request: (signal: AbortSignal, followUp?: TutorFollowUp) => Promise<TutorReply>
+  composeFirst?: boolean
+  suggestions?: MessageKey[]
+  request: (signal: AbortSignal, followUp?: TutorFollowUp, prompt?: string, image?: string) => Promise<TutorConversationReply>
   loadHistory?: (signal: AbortSignal) => Promise<{ turns: SavedPracticeTutorTurn[] }>
   report?: (turnId: string, signal: AbortSignal) => Promise<void>
 }>()
-const emit = defineEmits<{ denied: [error: HostedRequestError]; closed: [] }>()
+const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
 const isOpen = ref(false)
-const initial = ref<TutorReply>()
-const turns = ref<{ message: string; reply: TutorReply }[]>([])
-const full = computed(() => !!props.loadHistory && turns.value.length + 1 >= practiceTutorTurnLimit)
-const transcriptTurns = computed(() => initial.value ? [{ message: null, reply: initial.value }, ...turns.value] : [])
+const turns = ref<{ message?: string; image?: string; reply: TutorConversationReply }[]>([])
+const initial = computed(() => turns.value[0])
+const full = computed(() => !!props.loadHistory && turns.value.length >= practiceTutorTurnLimit)
 const reports = ref(new Set<string>())
 const sharing = ref<string>()
 const reportError = ref(false)
-const reporting = ref(false)
-const draft = ref('')
-const pendingMessage = ref('')
-const inaccessible = ref(false)
-const panel = ref<HTMLElement>()
-const heading = ref<HTMLElement>()
-const transcript = ref<HTMLElement>()
-const composer = ref<HTMLTextAreaElement>()
+type Mode = 'restore' | 'fresh' | 'follow-up'
+const panel = ref<InstanceType<typeof TutorPanel>>()
+const composer = ref<InstanceType<typeof TutorComposer>>()
+const maxLength = computed(() => initial.value ? tutorLimits.messageChars : learningToolLimits.queryChars)
 let trigger: HTMLElement | null = null
 
-function loseAccess() {
-  initial.value = undefined
+function clearTranscript() {
   turns.value = []
-  draft.value = ''
+  reports.value = new Set()
   sharing.value = undefined
-  inaccessible.value = true
 }
 
-const { busy, message, run } = useManagerTask(error => {
-  loseAccess()
-  emit('denied', error)
+const {
+  draft, attachment, pending, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed,
+} = useTutorConversation<Mode>({
+  composer, panel, maxLength: () => maxLength.value, clearTranscript,
+  onDenied: error => emit('denied', error),
+  send: requestTurn,
 })
+const canCompose = computed(() => !unavailable.value && !failed.value && (props.composeFirst || !!initial.value))
 
 async function restore(signal: AbortSignal) {
   if (!props.loadHistory) return false
   const { turns: saved } = await props.loadHistory(signal)
   if (signal.aborted) return false
-  initial.value = saved[0]?.reply
-  turns.value = saved.slice(1).flatMap(turn => turn.message === null ? [] : [{ message: turn.message, reply: turn.reply }])
+  const previews = new Map(turns.value.map(turn => [turn.reply.turnId, turn.image]))
+  turns.value = saved.map(turn => ({ message: turn.message ?? undefined, image: previews.get(turn.reply.turnId), reply: turn.reply }))
   reports.value = new Set(saved.filter(turn => turn.reported).map(turn => turn.reply.turnId))
   sharing.value = undefined
   return !!initial.value
 }
 
-async function reply(mode: 'restore' | 'fresh' | 'reply' = 'reply') {
-  if (busy.value || inaccessible.value) return
-  const previous = mode === 'reply' ? turns.value.at(-1)?.reply ?? initial.value : undefined
-  const followUp = previous?.turnId ? {
-    message: draft.value.trim(),
-    turnId: previous.turnId,
-  } : undefined
-  if (followUp && !followUp.message) return
-
-  if (followUp) composer.value?.focus({ preventScroll: true })
-  pendingMessage.value = followUp?.message ?? ''
-  await run(async signal => {
-    try {
-      if (mode === 'restore' && await restore(signal)) return
-      if (signal.aborted) return
-      const answer = await props.request(signal, followUp)
-      if (signal.aborted) return
-      if (!answer.turnId || !answer.explanation.trim() && !answer.images?.length && !answer.canvas) throw new Error('Incomplete tutor response')
-      if (followUp) {
-        pendingMessage.value = ''
-        turns.value.push({ message: followUp.message, reply: answer })
-        draft.value = ''
-      } else {
-        initial.value = answer
-        turns.value = []
-        reports.value = new Set()
-        draft.value = ''
-      }
-    } catch (error) {
-      if (!signal.aborted && error instanceof HostedRequestError && error.status === 404) {
-        loseAccess()
-        return
-      }
-      if (!signal.aborted && error instanceof HostedRequestError && (error.code === 'tutor_context_changed' || error.code === 'learning_sources_changed')) {
-        if (props.loadHistory && await restore(signal) && (turns.value.at(-1)?.reply ?? initial.value)?.turnId !== followUp?.turnId) {
-          message.value = 'workspaceTutorUpdated'
-          return
-        }
-        initial.value = undefined
-        turns.value = []
-        draft.value = ''
-        message.value = 'workspaceTutorRestart'
-        heading.value?.focus({ preventScroll: true })
-        return
-      }
-      throw error
+async function requestTurn(mode: Mode, prompt: TutorPrompt, signal: AbortSignal): Promise<TutorSendResult> {
+  const previous = mode === 'follow-up' ? turns.value.at(-1) : undefined
+  const followUp = previous && { message: prompt.text, turnId: previous.reply.turnId }
+  try {
+    if (mode === 'restore' && await restore(signal)) return 'restored'
+    if (signal.aborted) return 'restored'
+    const reply = await props.request(signal, followUp, followUp ? undefined : prompt.text, prompt.attachment?.dataUrl)
+    if (signal.aborted) return 'restored'
+    if (!followUp) clearTranscript()
+    turns.value.push({ message: prompt.text, image: prompt.attachment?.preview, reply })
+    return 'reply'
+  } catch (error) {
+    if (signal.aborted || !(error instanceof HostedRequestError) || error.code !== 'tutor_context_changed') throw error
+    const last = await restore(signal) ? turns.value.at(-1) : undefined
+    if (last && last.reply.turnId !== followUp?.turnId) {
+      return (last.message ?? '') === prompt.text ? 'restored' : { action: 'retry', message: 'workspaceTutorUpdated' }
     }
-  }, undefined, followUp ? 'workspaceTutorReplyError' : 'workspaceAiExplanationError')
-  pendingMessage.value = ''
+    if (!signal.aborted) clearTranscript()
+    return { action: 'restore-draft', message: 'workspaceTutorRestart' }
+  }
+}
+
+function request(mode: Mode, prompt: TutorPrompt = { text: '' }, consumeDraft = false) {
+  if (mode === 'follow-up' && (!turns.value.length || full.value)) return
+  void submit({
+    prompt, prepare: () => mode, consumeDraft, reveal: mode !== 'restore' || !initial.value,
+    error: mode === 'follow-up' ? 'workspaceTutorReplyError' : 'workspaceAiExplanationError',
+  })
+}
+
+function send() {
+  if (!canCompose.value || full.value) return
+  const prompt = readDraft()
+  if (prompt.text) request(initial.value ? 'follow-up' : 'fresh', prompt, true)
+}
+
+function startNew(focusComposer = true) {
+  if (busy.value || unavailable.value && !props.composeFirst) return false
+  reset()
+  if (focusComposer) focus()
+  return true
+}
+
+async function show(button: HTMLElement | null, prompt?: string) {
+  trigger = button
+  isOpen.value = true
+  await nextTick()
+  if (busy.value) return
+  if (prompt !== undefined) {
+    if (initial.value?.message === prompt || failed.value?.prompt.text === prompt) return
+    const needsReset = initial.value || failed.value || draft.value || attachment.value || unavailable.value
+    if (needsReset && !startNew(false)) return
+    request('fresh', { text: prompt })
+  } else if (!props.composeFirst && !unavailable.value && !failed.value && (props.loadHistory && initial.value || !initial.value && !message.value)) {
+    request('restore')
+  }
+}
+
+async function close(restoreFocus = true) {
+  isOpen.value = false
+  await nextTick()
+  if (restoreFocus) trigger?.focus({ preventScroll: true })
 }
 
 function selectReport(id?: string) {
@@ -119,7 +132,6 @@ function selectReport(id?: string) {
 function share(id: string) {
   if (busy.value || !props.report) return
   const report = props.report
-  reporting.value = true
   void run(async signal => {
     try {
       await report(id, signal)
@@ -130,267 +142,70 @@ function share(id: string) {
       if (error instanceof HostedRequestError && (error.status === 401 || error.status === 403)) throw error
       if (!signal.aborted) reportError.value = true
     }
-  }).finally(() => { reporting.value = false })
+  })
 }
 
-async function show(button: HTMLElement | null) {
-  trigger = button
-  isOpen.value = true
-  if (props.loadHistory || !initial.value && !message.value) void reply('restore')
-  await nextTick()
-  heading.value?.focus({ preventScroll: true })
-  panel.value?.scrollIntoView({ block: 'nearest' })
-}
-
-async function close() {
-  isOpen.value = false
-  emit('closed')
-  await nextTick()
-  trigger?.focus()
-}
-
-function onEnter(event: KeyboardEvent) {
-  if (event.shiftKey || event.isComposing) return
-  event.preventDefault()
-  void reply()
-}
-
-function retryInitial() {
-  heading.value?.focus({ preventScroll: true })
-  void reply(message.value === 'workspaceTutorRestart' ? 'fresh' : 'restore')
-}
-
-watch([pendingMessage, () => turns.value.length], ([pending, count], [, previousCount]) => {
-  const scroll = transcript.value
-  if (!scroll) return
-  if (pending || message.value) {
-    scroll.scrollTop = scroll.scrollHeight
-  } else if (count > previousCount) {
-    const latest = scroll.querySelector<HTMLElement>('.tutor-turn:last-of-type .tutor-reply')
-    if (latest) scroll.scrollTop = latest.offsetTop - 16
-  }
-}, { flush: 'post' })
-
-defineExpose({ show, isOpen, busy })
+defineExpose({ show, close, isOpen, busy })
 </script>
 
 <template>
-  <aside :hidden="!isOpen" :id="id" ref="panel" :aria-labelledby="`${id}-title`" class="hosted-tutor-panel" @keydown.esc.stop="close">
-    <header class="tutor-header">
-      <SparklesIcon class="size-5 shrink-0 text-[rgb(var(--md-primary))]" aria-hidden="true" />
-      <h2 :id="`${id}-title`" ref="heading" tabindex="-1" class="text-title-md font-semibold">{{ i18n.t('workspaceTutorTitle') }}</h2>
-      <button type="button" class="tutor-close" :aria-label="i18n.t('workspaceTutorClose')" @click="close">
-        <XMarkIcon class="size-5" aria-hidden="true" />
-      </button>
-    </header>
-
-    <div ref="transcript" class="tutor-transcript" role="log" tabindex="0" :aria-label="i18n.t('workspaceTutorConversation')">
-      <p v-if="initialMessage" class="tutor-question"><span class="sr-only">{{ i18n.t('workspaceTutorYou') }} </span>{{ initialMessage }}</p>
-      <div v-for="turn in transcriptTurns" :key="turn.reply.turnId" class="tutor-turn">
-        <p v-if="turn.message !== null" class="tutor-question"><span class="sr-only">{{ i18n.t('workspaceTutorYou') }} </span>{{ turn.message }}</p>
-        <HostedTutorReply :reply="turn.reply" :save-to-canvas="saveToCanvas" class="tutor-reply" />
-        <p v-if="turn.reply.omittedInlineImages" class="tutor-thinking">{{ i18n.t('workspaceTutorImageOmitted') }}</p>
-        <template v-if="report && turn.reply.turnId">
-          <p v-if="reports.has(turn.reply.turnId)" class="tutor-thinking" role="status">{{ i18n.t('workspaceTutorReported') }}</p>
-          <div v-else-if="sharing === turn.reply.turnId" class="space-y-2 text-body-sm">
-            <p>{{ i18n.t('workspaceTutorReportConsent') }}</p>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" class="btn-tonal" :disabled="busy" @click="share(turn.reply.turnId)">{{ i18n.t('workspaceTutorReportShare') }}</button>
-              <button type="button" class="btn-text" :disabled="busy" @click="selectReport()">{{ i18n.t('practiceCancel') }}</button>
-            </div>
-            <WorkspaceNotice v-if="reportError" :text="i18n.t('workspaceTutorReportError')" tone="error" />
+  <TutorPanel :id="id" ref="panel" :open="isOpen" @close="close()">
+    <template v-if="composeFirst && (initial || failed || unavailable)" #actions>
+      <button class="btn-text tutor-new" type="button" :disabled="busy" @click="startNew()">{{ i18n.t('workspaceTutorNewChat') }}</button>
+    </template>
+    <TutorExchange v-for="turn in turns" :key="turn.reply.turnId" :question="turn.message" :image="turn.image" :reply="turn.reply">
+      <template v-if="report">
+        <p v-if="reports.has(turn.reply.turnId)" class="tutor-meta" role="status">{{ i18n.t('workspaceTutorReported') }}</p>
+        <div v-else-if="sharing === turn.reply.turnId" class="space-y-2 text-body-sm">
+          <p>{{ i18n.t('workspaceTutorReportConsent') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn-tonal" :disabled="busy" @click="share(turn.reply.turnId)">{{ i18n.t('workspaceTutorReportShare') }}</button>
+            <button type="button" class="btn-text" :disabled="busy" @click="selectReport()">{{ i18n.t('practiceCancel') }}</button>
           </div>
-          <button v-else type="button" class="btn-text justify-self-start text-body-sm" :disabled="busy" @click="selectReport(turn.reply.turnId)">{{ i18n.t('workspaceTutorReport') }}</button>
+          <WorkspaceNotice v-if="reportError" :text="i18n.t('workspaceTutorReportError')" tone="error" />
+        </div>
+        <button v-else type="button" class="btn-text justify-self-start text-body-sm" :disabled="busy" @click="selectReport(turn.reply.turnId)">{{ i18n.t('workspaceTutorReport') }}</button>
+      </template>
+    </TutorExchange>
+    <TutorSubmissionNotice :pending="pending" :failed="failed" :busy="busy" :can-retry="!full"
+      :can-edit="!!failed?.prompt.text && (!!initial || !!composeFirst)" @retry="retry" @edit="editFailed" />
+    <WorkspaceNotice v-if="unavailable" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
+    <WorkspaceNotice v-else-if="message && !pending && !failed" :text="i18n.t(message)" tone="error">
+      <button v-if="!initial && !composeFirst" class="btn-text" type="button" :disabled="busy"
+        @click="request('fresh')">{{ i18n.t('savedRetry') }}</button>
+    </WorkspaceNotice>
+    <p v-else-if="composeFirst && !initial && !pending && !failed && !unavailable" class="tutor-meta">
+      {{ i18n.t('workspaceTutorEmpty') }}
+    </p>
+    <template #footer>
+      <div v-if="full" class="tutor-limit">
+        <p class="tutor-meta">{{ i18n.t('workspaceTutorFull') }}</p>
+        <button type="button" class="btn-outlined" :disabled="busy" @click="request('fresh')">{{ i18n.t('workspaceTutorNew') }}</button>
+      </div>
+      <TutorComposer v-else ref="composer" v-model="draft" v-model:image="attachment"
+        :label="i18n.t(initial ? 'learnPlaceholderAsk' : 'learningAskQuestion')" :max-length="maxLength"
+        :busy="busy" :disabled="!canCompose" @send="send">
+        <template v-if="$slots.context" #context><slot name="context" /></template>
+        <template v-if="suggestions?.length && turns.length === 1" #tools>
+          <button v-for="suggestion in suggestions" :key="suggestion" type="button"
+            class="tutor-suggestion" :disabled="busy || !!failed" @click="fillDraft(i18n.t(suggestion))">{{ i18n.t(suggestion) }}</button>
         </template>
-      </div>
-      <p v-if="pendingMessage" class="tutor-question"><span class="sr-only">{{ i18n.t('workspaceTutorYou') }} </span>{{ pendingMessage }}</p>
-      <p v-if="busy && !reporting" class="tutor-thinking">{{ i18n.t('searchAiThinking') }}</p>
-      <WorkspaceNotice v-if="inaccessible" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
-      <div v-else-if="message" class="space-y-2">
-        <WorkspaceNotice :text="i18n.t(message)" tone="error" />
-        <button v-if="!initial" class="btn-outlined" type="button" @click="retryInitial">{{ i18n.t('savedRetry') }}</button>
-      </div>
-    </div>
-
-    <div v-if="full" class="tutor-composer flex flex-wrap items-center justify-between gap-2">
-      <p class="tutor-thinking">{{ i18n.t('workspaceTutorFull') }}</p>
-      <button type="button" class="btn-outlined" :disabled="busy" @click="reply('fresh')">{{ i18n.t('workspaceTutorNew') }}</button>
-    </div>
-    <form v-else class="tutor-composer" @submit.prevent="reply()">
-      <div class="tutor-input">
-        <textarea
-          ref="composer" v-model="draft" rows="2" :maxlength="tutorLimits.messageChars"
-          :placeholder="i18n.t('learnPlaceholderAsk')" :aria-label="i18n.t('learnPlaceholderAsk')"
-          :disabled="!initial" :readonly="busy" @keydown.enter="onEnter"
-        />
-        <button class="btn-filled tutor-send" type="submit" :disabled="!initial || busy || !draft.trim()" :aria-label="i18n.t('learnSend')">
-          <ArrowUpIcon class="size-5" aria-hidden="true" />
-        </button>
-      </div>
-    </form>
-  </aside>
+      </TutorComposer>
+    </template>
+  </TutorPanel>
 </template>
 
-<style>
-.hosted-tutor-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
-}
-
-@media (min-width: 1024px) {
-  .hosted-tutor-layout:has(> .hosted-tutor-panel:not([hidden])) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    align-items: start;
-    gap: 1.5rem;
-  }
-}
-</style>
-
 <style scoped>
-.hosted-tutor-panel {
-  --tutor-top-gap: calc(4.5rem + env(safe-area-inset-top));
-  --tutor-bottom-gap: calc(5rem + env(safe-area-inset-bottom));
-  --tutor-gutter: clamp(.875rem, 2vw, 1.5rem);
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  min-width: 0;
-  height: clamp(20rem, calc(100dvh - var(--tutor-top-gap) - var(--tutor-bottom-gap)), 54rem);
-  scroll-margin-block: var(--tutor-top-gap) var(--tutor-bottom-gap);
-  overflow: hidden;
-  border: 1px solid rgb(var(--md-outline-variant));
-  border-radius: 1rem;
-  background: rgb(var(--md-surface-container-lowest));
-}
-
-.hosted-tutor-panel[hidden] {
-  display: none;
-}
-
-.tutor-header {
-  display: flex;
-  align-items: center;
-  gap: .625rem;
-  min-height: 3.75rem;
-  padding: .25rem .625rem .25rem var(--tutor-gutter);
-  border-bottom: 1px solid rgb(var(--md-outline-variant) / .6);
-  background: rgb(var(--md-surface-container-low));
-}
-
-.tutor-close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-inline-start: auto;
-  border-radius: 50%;
-  color: rgb(var(--md-on-surface-variant));
-}
-
-.tutor-close:hover {
-  background: rgb(var(--md-surface-container-high));
-}
-
-.tutor-transcript {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding: var(--tutor-gutter);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-color: rgb(var(--md-outline-variant)) transparent;
-}
-
-.tutor-turn {
-  display: grid;
-  gap: 1rem;
-}
-
-.tutor-reply {
-  min-width: 0;
-  max-inline-size: 72ch;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.tutor-question {
-  align-self: end;
-  justify-self: end;
-  max-inline-size: min(90%, 52ch);
-  padding: .65rem .85rem;
-  border-radius: .85rem;
-  border-end-end-radius: .25rem;
-  background: rgb(var(--md-primary-container));
-  color: rgb(var(--md-on-primary-container));
-  font-size: .9375rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.tutor-thinking {
-  color: rgb(var(--md-on-surface-variant));
-  font-size: .875rem;
-}
-
-.tutor-composer {
-  padding: .75rem var(--tutor-gutter);
-  border-top: 1px solid rgb(var(--md-outline-variant) / .6);
-}
-
-.tutor-input {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: .5rem;
-  padding: .375rem;
-  border: 1px solid rgb(var(--md-outline-variant));
-  border-radius: .875rem;
-  background: rgb(var(--md-surface-container-low));
-}
-
-.tutor-composer textarea {
-  min-width: 0;
-  resize: none;
-  padding: .375rem .5rem;
-  border-radius: .5rem;
-  background: transparent;
+.tutor-limit { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .75rem var(--tutor-gutter); border-top: 1px solid rgb(var(--md-outline-variant)); }
+.tutor-new { white-space: normal; text-align: end; }
+.tutor-suggestion {
+  min-height: 2.75rem;
+  padding-inline: .7rem;
+  border-radius: .65rem;
+  background: rgb(var(--md-surface-container));
+  font-size: .825rem;
   color: rgb(var(--md-on-surface));
-  font-size: 1rem;
-  line-height: 1.35;
 }
-
-.tutor-composer textarea::placeholder {
-  color: rgb(var(--md-on-surface-variant));
-}
-
-.tutor-send {
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-}
-
-.hosted-tutor-panel :focus-visible {
-  outline: 2px solid rgb(var(--md-primary));
-  outline-offset: -2px;
-}
-
-@media (min-width: 768px) {
-  .hosted-tutor-panel {
-    --tutor-bottom-gap: 1.5rem;
-  }
-}
-
-@media (min-width: 1024px) and (min-height: 36rem) {
-  .hosted-tutor-panel {
-    position: sticky;
-    top: var(--tutor-top-gap);
-  }
-}
-
-@media (max-width: 419px) {
-  .hosted-tutor-panel {
-    --tutor-bottom-gap: calc(8.75rem + env(safe-area-inset-bottom));
-  }
-}
+.tutor-suggestion:not(:disabled):hover { background: rgb(var(--md-primary-container)); }
+.tutor-suggestion:disabled { opacity: .55; }
 </style>

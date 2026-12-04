@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { TutorCanvasAction, TutorReply } from '@exameow/shared'
+import type { LessonMediaMoment, TutorCanvasAction, TutorCitation, TutorReply } from '@exameow/shared'
 import MarkdownText from '@/components/common/MarkdownText.vue'
+import TutorReadAloud from '@/components/learning/TutorReadAloud.vue'
 import { useI18nStore } from '@/stores/i18n'
 
 const props = defineProps<{
   reply: TutorReply
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
+  speak?: boolean
+  seekMedia?: (moment: LessonMediaMoment) => boolean
+  pauseMedia?: () => void
 }>()
 const applied = ref(false)
 const pinned = ref(false)
@@ -26,11 +30,18 @@ async function save(action: TutorCanvasAction) {
   }
 }
 const i18n = useI18nStore()
+
+function openSource(event: MouseEvent, source: TutorCitation) {
+  if (source.media && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && props.seekMedia?.(source.media)) {
+    event.preventDefault()
+  }
+}
 </script>
 
 <template>
   <div class="min-w-0 [overflow-wrap:anywhere]">
     <MarkdownText v-if="reply.explanation" :text="reply.explanation" :lang="i18n.locale" tutor />
+    <TutorReadAloud v-if="speak" :text="reply.explanation" @start="pauseMedia?.()" />
     <ul v-if="reply.images?.length" class="space-y-3" :class="{ 'mt-3': reply.explanation }">
       <li v-for="image in reply.images" :key="image.src">
         <figure v-if="image.kind === 'inline'">
@@ -56,7 +67,8 @@ const i18n = useI18nStore()
       <h3 class="mb-1 font-medium">{{ i18n.t('workspaceTutorSources') }}</h3>
       <ul class="space-y-1">
         <li v-for="source in reply.citations" :key="source.number">
-          <a :href="source.href" target="_blank" rel="noopener noreferrer" class="text-[rgb(var(--md-primary))] underline underline-offset-2">
+          <a :href="source.href" :target="source.media ? undefined : '_blank'" rel="noopener noreferrer" class="text-[rgb(var(--md-primary))] underline underline-offset-2"
+            @click="openSource($event, source)">
             [{{ source.number }}] {{ [source.title, source.edition, source.locator].filter(Boolean).join(' · ') }}
           </a>
         </li>

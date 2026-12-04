@@ -1,3 +1,5 @@
+import type { LessonMediaMoment } from './lesson-media'
+
 export const studyMaterialLimits = {
   text: 120_000,
   sections: 240,
@@ -45,4 +47,5 @@ export interface TutorCitation {
   edition: string
   locator: string
   href: string
+  media?: LessonMediaMoment
 }

@@ -6,7 +6,9 @@ import type { Operation } from './policy'
 
 export interface Bindings extends OidcSettings {
   DB: D1Database
+  LESSON_MEDIA?: R2Bucket
   ATTEMPT_START_LIMIT: RateLimit
+  SEARCH_LIMIT: RateLimit
   AI?: Ai
   AI_MODEL?: string
   AI_ALLOWED_ENDPOINTS?: string

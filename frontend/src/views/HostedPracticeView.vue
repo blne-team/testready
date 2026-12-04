@@ -264,8 +264,8 @@ function tutorQuestion() {
   return [saved.id, answered.question.id, i18n.locale] as const
 }
 
-function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp) {
-  return learningTools.explainPractice(...tutorQuestion(), signal, followUp)
+function requestTutor(signal: AbortSignal, followUp?: TutorFollowUp, _prompt?: string, image?: string) {
+  return learningTools.explainPractice(...tutorQuestion(), signal, followUp, image)
 }
 
 function loadTutor(signal: AbortSignal) {
@@ -440,7 +440,14 @@ function retryLoad() {
         <HostedTutorChat v-if="canExplain && current.feedback" :id="tutorId" ref="tutor"
           :key="`${account?.id}:${attempt.id}:${current.question.id}:${i18n.locale}`"
           :request="requestTutor" :load-history="loadTutor" :report="reportTutor"
-          @denied="handleError($event, 'workspaceAiExplanationError')" />
+          :suggestions="current.feedback.correct
+            ? ['workspaceTutorWalkThrough', 'workspaceTutorCheckUnderstanding']
+            : ['workspaceTutorExplainMistake', 'workspaceTutorWalkThrough', 'workspaceTutorCheckUnderstanding']"
+          @denied="handleError($event, 'workspaceAiExplanationError')">
+          <template #context>
+            <span class="tutor-meta">{{ i18n.t('savedProgress', { position: current.position + 1, total: attempt.set.questionCount }) }}</span>
+          </template>
+        </HostedTutorChat>
       </div>
     </template>
   </section>

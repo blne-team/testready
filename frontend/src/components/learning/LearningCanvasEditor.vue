@@ -166,7 +166,12 @@ function finishEditing() {
   editing.value = undefined
 }
 
-defineExpose({ flush, ready, selectedItems, finishEditing, keepTutorOutput })
+function focusReading() {
+  mode.value = 'select'
+  board.value?.focusReading()
+}
+
+defineExpose({ flush, ready, selectedItems, finishEditing, keepTutorOutput, focusReading })
 </script>
 
 <template>
@@ -186,7 +191,7 @@ defineExpose({ flush, ready, selectedItems, finishEditing, keepTutorOutput })
         <option v-for="kind in (['text', 'rectangle', 'ellipse', 'line', 'arrow'] as const)" :key="kind" :value="kind">{{ i18n.t(itemLabels[kind]) }}</option>
       </select>
       <div class="board-zoom">
-        <button v-if="$slots.reading" type="button" class="board-tool" :title="i18n.t('canvasOpenLesson')" :aria-label="i18n.t('canvasOpenLesson')" @click="mode = 'select'; board?.focusReading()"><BookOpenIcon class="size-5" aria-hidden="true" /></button>
+        <button v-if="$slots.reading" type="button" class="board-tool" :title="i18n.t('canvasOpenLesson')" :aria-label="i18n.t('canvasOpenLesson')" @click="focusReading"><BookOpenIcon class="size-5" aria-hidden="true" /></button>
         <button type="button" class="board-tool" :title="i18n.t('canvasZoomOut')" :aria-label="i18n.t('canvasZoomOut')" @click="board?.zoomBy(.85)"><MinusIcon class="size-4" aria-hidden="true" /></button>
         <button type="button" class="board-tool" :title="i18n.t('canvasZoomIn')" :aria-label="i18n.t('canvasZoomIn')" @click="board?.zoomBy(1.18)"><PlusIcon class="size-4" aria-hidden="true" /></button>
         <button type="button" class="board-tool" :title="i18n.t('canvasFit')" :aria-label="i18n.t('canvasFit')" @click="board?.fit()"><ArrowsPointingOutIcon class="size-4" aria-hidden="true" /></button>

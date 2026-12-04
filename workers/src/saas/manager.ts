@@ -12,6 +12,7 @@ import { SESSION_COOKIE } from './identity'
 import { studyMaterialLimits, type StudyMaterialInput } from '../../../packages/shared/src/study-material'
 import { lessonLimits, type LearningSpaceInput, type LessonInput } from '../../../packages/shared/src/learning'
 import { learningChat } from './ai-access'
+import { mediaUploadLimit, playLessonMedia, readLessonMedia, storeLessonMedia } from './lesson-media'
 
 export const managerRoutes = new Hono<App>()
 const route = hostedRoute(managerRoutes)
@@ -291,6 +292,21 @@ route('GET', '/lessons/:id', 'content.read', async c => {
   return lesson ? c.json({ lesson }) : c.json({ error: 'not_found' }, 404)
 })
 
+route('PUT', '/lessons/:id/media', 'content.edit', mediaUploadLimit, async c => {
+  const id = textField(c.req.param('id'), uuid)
+  const revision = integer(Number(textField(c.req.query('revision'), /^\d+$/)), 0)
+  const management = store(c)
+  if (!await management.canAccessContent(id, 'content.edit', 'lesson')) return c.json({ error: 'not_found' }, 404)
+  return storeLessonMedia(c, id, media => management.attachLessonMedia(id, revision, media))
+})
+
+route('GET', '/lessons/:id/media/:media', 'content.read', async c => {
+  const id = textField(c.req.param('id'), uuid)
+  const media = textField(c.req.param('media'), uuid)
+  const draft = await store(c).lesson(id)
+  return draft?.media?.id === media ? playLessonMedia(c, id, media) : c.json({ error: 'not_found' }, 404)
+})
+
 function learningReferences(value: unknown) {
   if (!Array.isArray(value) || value.length > lessonLimits.references) return badRequest()
   const references = value.map(reference => {
@@ -349,12 +365,13 @@ route('PUT', '/lessons/:id', 'content.edit', bodySize, async c => {
   const input: LessonInput = {
     title: copy(data.title, lessonLimits.title), locale: locale.code, position, references, links,
     objectives: copy(data.objectives, lessonLimits.objectives, false), body: copy(data.body, lessonLimits.body, false),
+    media: readLessonMedia(data.media ?? null),
     practice: practice && {
       slug: textField(practice.slug, identifier), version: integer(practice.version, 1), locale: locale.code,
       questionIds: [...new Set((practice.questionIds as unknown[]).map(question => textField(question, identifier)))],
     },
   }
-  if (!input.body && !input.references.length && !input.links.length) return badRequest()
+  if (!input.body && !input.references.length && !input.links.length && !input.media) return badRequest()
   const collection = textField(data.collectionId, collectionId)
   const expected = revision(data.revision)
   return contentResult(c, await store(c).saveLesson(id, collection, textField(data.spaceId, uuid), input, expected), expected === null ? collection : id, expected === null ? 'collection' : 'lesson')

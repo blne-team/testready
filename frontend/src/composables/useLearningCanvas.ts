@@ -3,6 +3,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { canvasLimits, type CanvasItem, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange } from '@exameow/shared'
 import { HostedRequestError } from '@/api/hosted'
 import type { MessageKey } from '@/config/copy'
+import { useI18nStore } from '@/stores/i18n'
 
 export function sameCanvasItem(a?: CanvasItem, b?: CanvasItem) {
   if (!a || !b) return a === b
@@ -37,6 +38,7 @@ export interface CanvasConnection {
 }
 
 export function useLearningCanvas(key: string, accountId: string, connection: CanvasConnection, onDenied: (error: HostedRequestError) => void) {
+  const i18n = useI18nStore()
   const saved = shallowRef(connection.initial)
   const items = shallowRef<CanvasItem[]>(connection.initial?.items ?? [])
   const saving = ref(false)
@@ -176,8 +178,11 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     window.clearTimeout(saveTimer)
     if (dirty.value && !error.value) saveTimer = window.setTimeout(() => void flush(), 300)
   })
-  onBeforeRouteLeave(() => flush())
-  onBeforeRouteUpdate(() => flush())
+  async function leave() {
+    return await flush() || window.confirm(i18n.t('canvasLeaveUnsaved'))
+  }
+  onBeforeRouteLeave(leave)
+  onBeforeRouteUpdate(leave)
   onMounted(() => {
     window.addEventListener('focus', refresh)
     channel.addEventListener('message', refresh)

@@ -52,18 +52,20 @@ const previewAi = `
   export default class extends WorkerEntrypoint {
     async run(model, options) {
       const { ACCOUNT_ID, API_TOKEN } = this.env
-      const base = 'https://api.cloudflare.com/client/v4/accounts/' + ACCOUNT_ID + '/ai/v1'
-      const response = await fetch(base + '/chat/completions', {
+      const base = 'https://api.cloudflare.com/client/v4/accounts/' + ACCOUNT_ID + '/ai'
+      const speech = model === '@cf/openai/whisper-large-v3-turbo'
+      const response = await fetch(base + (speech ? '/run/' + model : '/v1/chat/completions'), {
         method: 'POST', redirect: 'manual',
         headers: { Authorization: 'Bearer ' + API_TOKEN, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...options, model }),
+        body: JSON.stringify(speech ? options : { ...options, model }),
         signal: AbortSignal.timeout(60_000),
       })
       if (!response.ok) {
         await response.body?.cancel()
         throw new Error('Workers AI request failed')
       }
-      return response.json()
+      const result = await response.json()
+      return speech ? result.result : result
     }
   }
 `
@@ -128,6 +130,7 @@ const preview = new Miniflare(convertV4MiniflareOptions({
     {
       name: 'app', modules: true, script: app, compatibilityDate,
       d1Databases: { DB: 'testready-local-preview' }, outboundService: outbound,
+      r2Buckets: { LESSON_MEDIA: 'testready-local-lesson-media' },
       bindings: {
         ...oidc.bindings, AI_ALLOWED_ENDPOINTS: aiEndpoints,
         AI_CONFIG_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
@@ -135,7 +138,7 @@ const preview = new Miniflare(convertV4MiniflareOptions({
         AI_MODEL: env('AI_MODEL') ?? (workersAi ? '@cf/openai/gpt-oss-20b' : ''),
       },
       serviceBindings: workersAi ? { AI: 'preview-ai' } : undefined,
-      ratelimits: { ATTEMPT_START_LIMIT: rateLimit('1002'), LEARNING_AI_LIMIT: rateLimit('1003') },
+      ratelimits: { ATTEMPT_START_LIMIT: rateLimit('1002'), SEARCH_LIMIT: rateLimit('1004'), LEARNING_AI_LIMIT: rateLimit('1003') },
     },
     ...(workersAi ? [{
       name: 'preview-ai', modules: true, script: previewAi, compatibilityDate,

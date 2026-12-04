@@ -10,6 +10,7 @@ import { collectionOperations, groupOperations, hasOperation, staffOperations, t
 import type { StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary } from '../../../packages/shared/src/study-material'
 import { materialPassages } from './material-text'
 import type { LearningSpaceDraft, LearningSpaceInput, LessonDraft, LessonInput, LessonWorkspace, TutorGuideDraft } from '../../../packages/shared/src/learning'
+import type { LessonMedia } from '../../../packages/shared/src/lesson-media'
 
 type CollectionInput = Pick<ManagedCollection, 'title' | 'audience' | 'groupIds'>
 type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'locale' | 'questions'>
@@ -523,6 +524,7 @@ export class ManagementRepository {
   }
 
   async saveLesson(id: string, collectionId: string, spaceId: string, input: LessonInput, revision: number | null) {
+    if (revision === null && input.media) return false
     const access = await this.accessFor('content.edit', '1', revision === null ? 'learning_spaces.collection_id' : 'learning_lessons.collection_id')
     const draft = JSON.stringify(input)
     const statement = revision === null
@@ -530,8 +532,18 @@ export class ManagementRepository {
         SELECT ?, collection_id, id, ? FROM learning_spaces WHERE id = ? AND collection_id = ? AND ${access.sql}
         ON CONFLICT DO NOTHING`).bind(id, draft, spaceId, collectionId, ...access.args)
       : this.db.prepare(`UPDATE learning_lessons SET draft = ?, revision = revision + 1
-        WHERE id = ? AND collection_id = ? AND space_id = ? AND revision = ? AND ${access.sql}`).bind(draft, id, collectionId, spaceId, revision, ...access.args)
+        WHERE id = ? AND collection_id = ? AND space_id = ? AND revision = ? AND ${access.sql}
+          AND (? IS NULL OR (json_extract(draft, '$.media.id'), json_extract(draft, '$.media.contentType'), json_extract(draft, '$.media.durationMs')) = (?, ?, ?))`)
+        .bind(draft, id, collectionId, spaceId, revision, ...access.args, input.media?.id ?? null,
+          input.media?.id ?? null, input.media?.contentType ?? null, input.media?.durationMs ?? null)
     return this.write(statement, revision === null ? 'lesson.created' : 'lesson.updated', id)
+  }
+
+  async attachLessonMedia(id: string, revision: number, media: LessonMedia) {
+    const access = await this.accessFor('content.edit', '1', 'learning_lessons.collection_id')
+    const statement = this.db.prepare(`UPDATE learning_lessons SET draft = json_set(draft, '$.media', json(?)), revision = revision + 1
+      WHERE id = ? AND revision = ? AND ${access.sql}`).bind(JSON.stringify(media), id, revision, ...access.args)
+    return this.write(statement, 'lesson.media_attached', id)
   }
 
   async lessonStatus(id: string, revision: number, publish: boolean) {
@@ -540,6 +552,7 @@ export class ManagementRepository {
       ? this.db.prepare(`UPDATE learning_lessons AS l SET publication = draft, published_revision = revision
         WHERE id = ? AND revision = ? AND published_revision IS NOT revision AND ${access.sql}
         AND ${publishedReferencesExist('l.draft')}
+        AND (json_extract(l.draft, '$.media.id') IS NULL OR json_array_length(l.draft, '$.media.cues') > 0)
         AND (json_type(l.draft, '$.practice') = 'null' OR EXISTS (
           SELECT 1 FROM catalog_releases r WHERE r.collection_id = l.collection_id
             AND (r.slug, r.version, r.locale) = (json_extract(l.draft, '$.practice.slug'),

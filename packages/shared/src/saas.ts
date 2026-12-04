@@ -232,7 +232,7 @@ export const draftQuestionLimits = { stem: 1200, option: 300, answer: 1600, anal
 export const practiceAnswerLimit = 2000
 
 export const learningToolLimits = { sourceChars: 16000, questions: 8, queryChars: 500 } as const
-export const tutorLimits = { messageChars: 1000, explanationChars: 3000, recentTurns: 2 } as const
+export const tutorLimits = { messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6 } as const
 
 export interface TutorTurn {
   message: string
