@@ -1,7 +1,7 @@
 import {
   collectionManagementPermissions, groupManagementPermissions, managerPermissions,
   type CollectionDelegation, type CollectionManagementPermission, type GroupDelegation, type GroupManagementPermission, type ManagerPermission,
-} from '../../../packages/shared/src/saas'
+} from '@testready/shared'
 
 export function globalManagementGrants(current: readonly string[]): ManagerPermission[] {
   return managerPermissions.filter(permission => current.includes(permission))

@@ -1,6 +1,6 @@
 import { getCookie } from 'hono/cookie'
-import { canvasLimits, type CanvasItem, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange, type TutorCanvasItem } from '../../../packages/shared/src/learning-canvas'
-import type { TutorReply } from '../../../packages/shared/src/tutor-media'
+import { canvasLimits, type CanvasItem, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange, type TutorCanvasItem } from '@testready/shared'
+import type { TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import { badRequest, integer, payload, textField, uuid, type RequestContext } from '../platform/http'

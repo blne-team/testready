@@ -105,7 +105,7 @@ watch(apiKey, value => {
               <NativeSelectOption value="" disabled>{{ i18n.t('workspaceAiChooseKey') }}</NativeSelectOption>
               <NativeSelectOption v-if="draft.credentialId && !selectedKey" :value="draft.credentialId" disabled>{{ i18n.t('workspaceAiKeyUnavailable') }}</NativeSelectOption>
               <NativeSelectOptGroup v-if="deploymentKeys.length" :label="i18n.t('workspaceAiDeploymentKeys')">
-                <NativeSelectOption v-for="key in deploymentKeys" :key="key.id" :value="key.id">{{ key.name ?? i18n.t('workspaceAiDefaultKey') }}</NativeSelectOption>
+                <NativeSelectOption v-for="key in deploymentKeys" :key="key.id" :value="key.id">{{ key.name }}</NativeSelectOption>
               </NativeSelectOptGroup>
               <NativeSelectOptGroup v-if="savedKeys.length" :label="i18n.t('workspaceAiSavedKeys')">
                 <NativeSelectOption v-for="key in savedKeys" :key="key.id" :value="key.id">{{ key.name ?? i18n.t('workspaceAiPreviousKey') }}</NativeSelectOption>

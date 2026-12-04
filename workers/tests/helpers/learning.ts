@@ -1,4 +1,4 @@
-import { tutorRecordingHeader } from '../../../packages/shared/src/lesson-media'
+import { tutorRecordingHeader } from '@testready/shared'
 import { useModelProvider } from './ai'
 import { api, call, expectStatus, manage } from './api'
 import { systemPrompt, userInput } from './completion'

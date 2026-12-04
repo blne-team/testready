@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { aiTraceRetentionLimits } from '../../../packages/shared/src/hosted-ai'
+import { aiTraceRetentionLimits } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, fields, integer, payload, type App } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'

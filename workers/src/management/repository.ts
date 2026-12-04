@@ -2,15 +2,15 @@ import {
   learnerPermissions, managerPermissions,
   type AccountPermission, type AccountRole, type CatalogVersion, type CollectionDelegation, type GroupDelegation,
   type LearnerGroup, type LearnerPermission, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ManagerPermission, type ResourceDraft,
-} from '../../../packages/shared/src/saas'
+} from '@testready/shared'
 import { collectionDelegations, globalManagementGrants, groupDelegations } from '../platform/staff-grants'
 import { digest } from '../platform/digest'
 import { activeAccount, collectionStaffAccess, groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
 import { collectionOperations, groupOperations, hasOperation, staffOperations, type CollectionOperation, type GroupOperation, type StaffOperation } from '../platform/policy'
-import type { StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary } from '../../../packages/shared/src/study-material'
+import type { StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary } from '@testready/shared'
 import { materialPassages } from '../catalog/material-text'
-import type { LearningSpaceDraft, LearningSpaceInput, LessonDraft, LessonInput, LessonWorkspace, TutorGuideDraft } from '../../../packages/shared/src/learning'
-import type { LessonMedia } from '../../../packages/shared/src/lesson-media'
+import type { LearningSpaceDraft, LearningSpaceInput, LessonDraft, LessonInput, LessonWorkspace, TutorGuideDraft } from '@testready/shared'
+import type { LessonMedia } from '@testready/shared'
 
 type CollectionInput = Pick<ManagedCollection, 'title' | 'audience' | 'groupIds'>
 type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'locale' | 'questions'>

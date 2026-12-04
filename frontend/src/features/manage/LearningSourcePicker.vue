@@ -54,7 +54,7 @@ function addReference() {
         <select v-model="sectionId" class="input-outlined min-w-0 max-w-full" :disabled="!material">
           <option value="">{{ i18n.t('lessonChooseSection') }}</option>
           <option v-for="(section, index) in material?.sections" :key="section.id" :value="section.id">
-            {{ section.locator || i18n.t('lessonSectionNumber', { n: index + 1 }) }}
+            {{ section.locator || i18n.t('materialSectionNumber', { n: index + 1 }) }}
           </option>
         </select>
       </label>

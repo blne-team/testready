@@ -1,6 +1,6 @@
 import type { Handler, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import type { HostedAccount } from '../../../packages/shared/src/saas'
+import type { HostedAccount } from '@testready/shared'
 import { IdentityRepository, SESSION_COOKIE } from './identity'
 import { textField, uuid, type App, type RequestContext } from './http'
 import { allows, groupOperations, hasOperation, type Operation } from './policy'

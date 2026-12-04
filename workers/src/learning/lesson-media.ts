@@ -1,5 +1,5 @@
 import { bodyLimit } from 'hono/body-limit'
-import { formatMediaTime, lessonMediaLimits, lessonMediaTypes, validMediaCues, type LessonMedia, type LessonMediaMoment } from '../../../packages/shared/src/lesson-media'
+import { formatMediaTime, lessonMediaLimits, lessonMediaTypes, validMediaCues, type LessonMedia, type LessonMediaMoment } from '@testready/shared'
 import { badRequest, fields, integer, textField, uuid, type Bindings, type RequestContext } from '../platform/http'
 
 export const mediaUploadLimit = bodyLimit({ maxSize: lessonMediaLimits.bytes, onError: c => c.json({ error: 'invalid_request' }, 413) })

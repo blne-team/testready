@@ -4,7 +4,7 @@ import type { ImageModelV4, SpeechModelV4, TranscriptionModelV4 } from '@ai-sdk/
 import { createAI } from 'agents/models/ai-sdk'
 import { generateImage, generateSpeech, transcribe } from 'ai'
 import { z } from 'zod'
-import { aiCapabilities, type AiCapability } from '../../../packages/shared/src/hosted-ai'
+import { aiCapabilities, type AiCapability } from '@testready/shared'
 import type { Bindings } from '../platform/http'
 import { createFishAudio, fishAudioSpeechMediaType } from './fish-audio'
 import { AiProviderError, providerStatus } from './model'

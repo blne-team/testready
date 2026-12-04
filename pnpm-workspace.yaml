@@ -1,8 +1,12 @@
 packages:
   - 'packages/*'
   - 'frontend'
+  - 'workers'
 allowBuilds:
+  core-js-pure: false
+  esbuild: true
   protobufjs: false
+  workerd: true
 overrides:
   # Patched releases for advisories in transitive dependencies (mammoth, vue-router build helpers, mermaid).
   "@xmldom/xmldom": ">=0.8.15"
@@ -10,3 +14,18 @@ overrides:
   "nanoid@3": "^3.3.18"
   "source-map-js": ">=1.2.2"
   "katex": "^0.18.2"
+  "miniflare>ws": "^8.23.1"
+# Releases newer than the minimum release age that the Worker toolchain and AI SDK pins require.
+minimumReleaseAgeExclude:
+  - '@cloudflare/workers-utils@0.60.0'
+  - miniflare@5.20261129.0-beta || 5.20261201.0-beta
+  - wrangler@4.170.0
+  - '@ai-sdk/gateway@4.0.162'
+  - '@ai-sdk/openai-compatible@3.0.99'
+  - '@ai-sdk/provider-utils@5.0.88'
+  - ai@7.1.0
+  - '@ai-sdk/anthropic@4.0.114'
+  - '@ai-sdk/deepseek@3.0.94'
+  - '@ai-sdk/google@4.0.132'
+  - '@ai-sdk/openai@4.0.129'
+  - '@cloudflare/vitest-plugin@1.10.3'

@@ -1,4 +1,4 @@
-import { tutorImageDataLimit } from '../../../packages/shared/src/tutor-media'
+import { tutorImageDataLimit } from '@testready/shared'
 import { api, call, json } from './api'
 import { type ChatRequest, messageText, type Reply, toolCall, toolResults, userInput } from './completion'
 import { modelProvider } from './model-provider'

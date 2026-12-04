@@ -1,5 +1,5 @@
-import type { AttemptPage, AttemptSummary, CatalogVersion, PracticeExportPage, SavedAttempt, SavedQuestion } from '../../../packages/shared/src/saas'
-import type { QuestionType } from '../../../packages/shared/src/types'
+import type { AttemptPage, AttemptSummary, CatalogVersion, PracticeExportPage, SavedAttempt, SavedQuestion } from '@testready/shared'
+import type { QuestionType } from '@testready/shared'
 import { releaseColumns } from '../catalog/repository'
 import { digest } from '../platform/digest'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'

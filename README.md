@@ -16,7 +16,6 @@ Open the Vite URL on port 5273 for the public catalog.
 To review sign-in, saved practice, and the manager workspace locally, run from the repo root:
 
 ```sh
-npm --prefix workers ci
 pnpm preview:local
 ```
 
@@ -28,7 +27,7 @@ Both commands run the preview Workers against a seeded, in-memory D1 database. R
 
 ## Deploy TestReady on Cloudflare
 
-1. Install Worker dependencies with `npm --prefix workers ci`. Create an empty TestReady D1 database and a private R2 bucket for the target environment. Copy `workers/wrangler.app.example.toml` and `workers/wrangler.toml` to separate `workers/*.local.toml` configuration files. Set the database name and ID, the `LESSON_MEDIA` bucket name, Worker names, public custom domain, and application Service Binding target. Use separate resources and rate-limit namespaces per environment.
+1. Install dependencies with `pnpm install --frozen-lockfile` from the repo root. Create an empty TestReady D1 database and a private R2 bucket for the target environment. Copy `workers/wrangler.app.example.toml` and `workers/wrangler.toml` to separate `workers/*.local.toml` configuration files. Set the database name and ID, the `LESSON_MEDIA` bucket name, Worker names, public custom domain, and application Service Binding target. Use separate resources and rate-limit namespaces per environment.
 2. Create a Generic OIDC SaaS application in Cloudflare Access. Set the allowed redirect to the exact TestReady origin plus `/api/v1/auth/callback`, enable S256 PKCE, and grant access to the invited learners. Set `APP_ORIGIN`, `OIDC_ISSUER`, and `OIDC_CLIENT_ID` in the private Worker configuration. Stage `OIDC_CLIENT_SECRET` in the private Worker's secret bindings. [Cloudflare Access OIDC setup](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/saas-apps/generic-oidc-saas/)
 3. From the repo root, initialize the empty database once, then deploy. In the commands below, use your environment's config paths.
 
@@ -74,9 +73,9 @@ Learners also need the **Listen to tutor replies read aloud** (`speech.use`) or 
 
 Tutor replies stream to the browser as they are generated and are recorded once access is rechecked. Every tutor run keeps a trace with the model, timing, token usage, tool outcomes, and source references. Owners set how many days to keep these records (30 by default, up to 365) under **Data & privacy → Conversation records** in the manager workspace; the change is audited, and the daily cleanup applies it to existing records. Practice Tutor conversations that learners can still resume are kept until they close. Unless a learner turns off **Save my tutor conversations** in Settings, the run also stores the conversation content (prompt, context, tool calls and results, reply) in the `content` column of `tutor_runs` or `practice_tutor_runs`. Turning the setting off deletes that learner's saved content. Treat this data as learner data, and remove identifying details before building evaluation sets. In Practice Tutor, **Report this answer** shares a selected exchange with the owner. Open **Data & privacy → Tutor reports** in the manager workspace to inspect the conversation excerpt and trace or download the report for review. Treat downloaded reports as learner data and remove identifying details before preparing evaluation cases.
 
-The optional private Worker secret `AI_PROVIDER_KEYS` maps exact approved base URLs to objects of key names and secret values. For example, use the shape `{"https://api.openai.com/v1":{"Primary":"<secret>","Evaluation":"<secret>"}}`. An existing single-string entry appears as **Default deployment key**. Keep the encryption secret stable within each deployment and retain it securely for restores that include the corresponding D1 data. [Workers AI binding](https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+The optional private Worker secret `AI_PROVIDER_KEYS` maps exact approved base URLs to objects of key names and secret values. For example, use the shape `{"https://api.openai.com/v1":{"Primary":"<secret>","Evaluation":"<secret>"}}`. Keep the encryption secret stable within each deployment and retain it securely for restores that include the corresponding D1 data. [Workers AI binding](https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
-Run `npm --prefix workers test` for the local Worker/D1 integration test with a mock OIDC issuer. Run `pnpm --dir frontend run type-check` to check the Vue app.
+Run `pnpm --dir workers test` for the local Worker/D1 integration test with a mock OIDC issuer. Run `pnpm --dir frontend run type-check` to check the Vue app.
 
 ### Provision or recover a site owner
 
@@ -156,4 +155,4 @@ Apache-2.0
 
 ## Third-Party Licenses
 
-This project uses third-party open source software. A complete list of dependencies, their licenses, and license URLs can be found in [THIRD_PARTY_LICENSES.csv](THIRD_PARTY_LICENSES.csv).
+This project uses third-party open source software. [THIRD_PARTY_LICENSES.csv](THIRD_PARTY_LICENSES.csv) lists every production package and bundled asset with its license. Regenerate it with `pnpm licenses:report` after changing dependencies.

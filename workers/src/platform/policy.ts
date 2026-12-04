@@ -1,7 +1,7 @@
 import {
   canLearn, canManageContent, canOpenLearning, canOpenManagement, hasGroupPermission, hasPermission, learningOperations, managerPermissionPrerequisites,
   type CollectionManagementPermission, type GroupManagementPermission, type HostedAccount, type LearningOperation, type ManagerPermission,
-} from '../../../packages/shared/src/saas'
+} from '@testready/shared'
 
 export const collectionOperations = {
   'content.read': 'content.read',

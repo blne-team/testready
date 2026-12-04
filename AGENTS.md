@@ -20,7 +20,7 @@ TestReady ships only as a responsive website: a Vue app served by a public Cloud
 - **Workers:** Hono on Cloudflare Workers, D1 (SQLite), R2 for lesson media, rate-limit bindings, Cloudflare Access as the OIDC provider through `openid-client`.
 - **AI:** Vercel AI SDK (`ai`) with official provider adapters for OpenAI, Anthropic, Google, DeepSeek and OpenRouter, `@ai-sdk/openai-compatible` for other endpoints, and Cloudflare Workers AI through the Agents SDK (`agents/models/ai-sdk`). Tool inputs use Zod schemas.
 - **Shared contracts:** `packages/shared` (`@testready/shared`) holds browser-visible types, limits and capability predicates.
-- **Package management:** pnpm workspace for `frontend` and `packages/shared`; `workers` installs with npm (`npm --prefix workers ci`).
+- **Package management:** one pnpm workspace (`frontend`, `workers`, `packages/shared`) and one lockfile. Both apps import the shared contract as `@testready/shared`; the seed catalog is `@testready/shared/catalog`.
 
 ## Source layout
 
@@ -79,7 +79,7 @@ Add a new entry where its scope and owner fit; don't attach site-wide policy to 
 
 | Task | Command |
 |------|---------|
-| Install | `pnpm install` and `npm --prefix workers ci` |
+| Install | `pnpm install` |
 | Local preview with sign-in and seeded data | `pnpm dev:local` (port 8790, live frontend reload) or `pnpm preview:local` |
 | Frontend type check | `pnpm --dir frontend run type-check` |
 | Frontend build | `pnpm --dir frontend run build` |

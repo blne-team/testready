@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import type { LearningExportRecord } from '../../../packages/shared/src/learning'
+import type { LearningExportRecord } from '@testready/shared'
 import { liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'

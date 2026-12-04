@@ -194,7 +194,7 @@ function removeSource(id: string) {
         <details class="paste-source">
           <summary>{{ i18n.t('personalPaste') }}</summary>
           <form class="source-form" @submit.prevent="addPaste">
-            <label for="my-source-title">{{ i18n.t('personalSourceTitle') }}</label>
+            <label for="my-source-title">{{ i18n.t('materialTitle') }}</label>
             <input id="my-source-title" v-model="pasteTitle" class="input-outlined" type="text" dir="auto" required :maxlength="studyMaterialLimits.title" />
             <label for="my-source-text">{{ i18n.t('personalSourceText') }}</label>
             <textarea id="my-source-text" v-model="pasted" class="input-outlined" rows="4" dir="auto" required :maxlength="studyMaterialLimits.text" />

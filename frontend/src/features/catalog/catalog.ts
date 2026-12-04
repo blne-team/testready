@@ -1,4 +1,4 @@
-import { constructionElectrician } from '@testready/shared'
+import { constructionElectrician } from '@testready/shared/catalog'
 import type { Locale } from '@/i18n/messages'
 import { product } from '@/app/product'
 

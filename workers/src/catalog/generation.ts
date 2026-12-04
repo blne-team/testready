@@ -1,5 +1,5 @@
 import type { TextCompletion } from '../ai/model'
-import { Difficulty, QuestionType } from '../../../packages/shared/src/types'
+import { Difficulty, QuestionType } from '@testready/shared'
 
 /** A generation request the tools route has already validated against `learningToolLimits`. */
 export interface GenerationRequest {

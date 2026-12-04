@@ -1,4 +1,4 @@
-import { aiTraceRetentionLimits, type AiTraceRetention } from '../../../packages/shared/src/hosted-ai'
+import { aiTraceRetentionLimits, type AiTraceRetention } from '@testready/shared'
 import { liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 

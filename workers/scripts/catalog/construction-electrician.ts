@@ -1,4 +1,4 @@
-import type { Question, QuestionType } from '../../../packages/shared/src/types'
+import type { Question, QuestionType } from '@testready/shared'
 
 const singleChoice = 'single_choice' as QuestionType.SingleChoice
 

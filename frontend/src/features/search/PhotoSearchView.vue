@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
       <span class="text-body-md" style="color: rgb(var(--md-on-surface-variant))">
         {{ phase === 'loading-model' ? i18n.t('searchPhotoLoadingModel') : i18n.t('searchPhotoRecognizing') }}
       </span>
-      <button class="btn-outlined h-8! text-xs px-3!" @click="cancel">{{ i18n.t('searchCancel') }}</button>
+      <button class="btn-outlined h-8! text-xs px-3!" @click="cancel">{{ i18n.t('practiceCancel') }}</button>
     </div>
 
     <div v-else-if="error" class="card-outlined p-4 mb-4">

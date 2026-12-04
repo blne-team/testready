@@ -1,4 +1,4 @@
-import type { CatalogSet } from '../../../packages/shared/src/saas'
+import type { CatalogSet } from '@testready/shared'
 import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 

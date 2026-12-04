@@ -1,6 +1,6 @@
 import { getCookie } from 'hono/cookie'
-import { tutorLimits, type TutorFollowUp, type TutorTurn } from '../../../packages/shared/src/saas'
-import type { TutorReply } from '../../../packages/shared/src/tutor-media'
+import { tutorLimits, type TutorFollowUp, type TutorTurn } from '@testready/shared'
+import type { TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import type { CatalogReference } from '../catalog/search'
 import { digest } from '../platform/digest'

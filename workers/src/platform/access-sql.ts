@@ -1,4 +1,4 @@
-import { learningOperations, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '../../../packages/shared/src/saas'
+import { learningOperations, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '@testready/shared'
 import { staffGrants } from './policy'
 
 export const activeAccount = (account: string) => `${account}.disabled_at IS NULL`

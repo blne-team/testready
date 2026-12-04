@@ -317,7 +317,7 @@ CREATE TABLE manager_audit (
   detail TEXT,
   created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS management_grants (
+CREATE TABLE management_grants (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   group_id TEXT REFERENCES learner_groups(id) ON DELETE CASCADE,
   permission TEXT NOT NULL CHECK (
@@ -330,8 +330,8 @@ CREATE TABLE IF NOT EXISTS management_grants (
   ),
   UNIQUE (user_id, group_id, permission)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS management_grants_global ON management_grants(user_id, permission) WHERE group_id IS NULL;
-CREATE INDEX IF NOT EXISTS management_grants_group ON management_grants(group_id) WHERE group_id IS NOT NULL;
+CREATE UNIQUE INDEX management_grants_global ON management_grants(user_id, permission) WHERE group_id IS NULL;
+CREATE INDEX management_grants_group ON management_grants(group_id) WHERE group_id IS NOT NULL;
 
 CREATE TABLE collection_management_grants (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -342,8 +342,7 @@ CREATE TABLE collection_management_grants (
 
 CREATE TABLE hosted_ai_profiles (
   id TEXT PRIMARY KEY,
-  settings TEXT NOT NULL CHECK (json_valid(settings)),
-  encrypted_key TEXT
+  settings TEXT NOT NULL CHECK (json_valid(settings))
 ) STRICT;
 
 CREATE TABLE hosted_ai_settings (
@@ -352,12 +351,12 @@ CREATE TABLE hosted_ai_settings (
   active_profile TEXT NOT NULL REFERENCES hosted_ai_profiles(id)
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS hosted_ai_endpoint_keys (
+CREATE TABLE hosted_ai_endpoint_keys (
   endpoint TEXT PRIMARY KEY,
   encrypted_keys TEXT NOT NULL CHECK (json_valid(encrypted_keys))
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS hosted_ai_group_routes (
+CREATE TABLE hosted_ai_group_routes (
   group_id TEXT PRIMARY KEY REFERENCES learner_groups(id) ON DELETE CASCADE,
   profile_id TEXT NOT NULL REFERENCES hosted_ai_profiles(id),
   priority INTEGER NOT NULL UNIQUE CHECK (priority BETWEEN 1 AND 1000000)

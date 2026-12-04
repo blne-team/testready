@@ -6,6 +6,7 @@
     "dev": "cd frontend && pnpm dev",
     "dev:local": "node workers/scripts/preview-local.mjs --watch",
     "build": "cd frontend && pnpm build",
-    "preview:local": "pnpm build && node workers/scripts/preview-local.mjs"
+    "preview:local": "pnpm build && node workers/scripts/preview-local.mjs",
+    "licenses:report": "node scripts/third-party-licenses.mjs"
   }
 }

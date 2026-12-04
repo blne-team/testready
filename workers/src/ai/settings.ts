@@ -1,6 +1,6 @@
-import type { HostedAiGroupRoute, HostedAiGroupRouteInput, HostedAiProfile, HostedAiProfileInput, HostedAiSettings, HostedAiSettingsView, NewHostedAiCredential } from '../../../packages/shared/src/saas'
+import type { HostedAiGroupRoute, HostedAiGroupRouteInput, HostedAiProfile, HostedAiProfileInput, HostedAiSettings, HostedAiSettingsView, NewHostedAiCredential } from '@testready/shared'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
-import { normalizeAiEndpoint, type AiEndpointPolicy, type ExternalAiProvider } from '../../../packages/shared/src/hosted-ai'
+import { normalizeAiEndpoint, type AiEndpointPolicy, type ExternalAiProvider } from '@testready/shared'
 import { hostedModel, listModels, textCompletion, type HostedModel, type TextCompletion } from './model'
 import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'
@@ -26,7 +26,8 @@ function encryptionSecret(env: Bindings) {
 }
 
 const deploymentDefault = 'deployment-default'
-type StoredProfile = { id: string; settings: string; encryptedKey: string | null }
+type StoredProfile = { id: string; settings: string }
+type EndpointKeys = { endpoint: string; encryptedKeys: string }
 type SavedProfile = Omit<HostedAiProfile, 'assigned'>
 
 export type AiConfigurationError = 'ai_endpoint_unavailable' | 'ai_api_key_required' | 'ai_credential_name_taken' | 'ai_unavailable'
@@ -42,7 +43,7 @@ export class HostedAiConfiguration {
     readonly defaultProfileId: string | null,
     private readonly current: HostedAiSettings,
     private readonly profiles: SavedProfile[],
-    keys: { id: string; encryptedKey: string | null }[],
+    keys: EndpointKeys[],
     private readonly selectedProfileId = deploymentDefault,
   ) {
     const secret = encryptionSecret(env)
@@ -52,40 +53,36 @@ export class HostedAiConfiguration {
   }
 
   static async manage(env: Bindings) {
-    const [site, profiles, keys] = await env.DB.batch<StoredProfile & { revision: number; activeId: string }>([
+    const [site, profiles, keys] = await env.DB.batch<StoredProfile & EndpointKeys & { revision: number; activeId: string }>([
       env.DB.prepare('SELECT revision, active_profile AS activeId FROM hosted_ai_settings WHERE id = 1'),
-      env.DB.prepare(`
-        SELECT id, settings, encrypted_key AS encryptedKey FROM hosted_ai_profiles WHERE id != ?
-      `).bind(deploymentDefault),
-      env.DB.prepare('SELECT endpoint AS id, encrypted_keys AS encryptedKey FROM hosted_ai_endpoint_keys'),
+      env.DB.prepare('SELECT id, settings FROM hosted_ai_profiles WHERE id != ?').bind(deploymentDefault),
+      env.DB.prepare('SELECT endpoint, encrypted_keys AS encryptedKeys FROM hosted_ai_endpoint_keys'),
     ])
     const settings = site.results[0]
     const activeId = settings?.activeId
     const rows = profiles.results.map(({ id, settings }) => {
-      const profile = JSON.parse(settings) as HostedAiSettings & { name?: string }
-      return { ...profile, id, name: profile.name ?? (profile.model || id).slice(0, 80) }
+      const profile = JSON.parse(settings) as HostedAiSettings & { name: string }
+      return { ...profile, id }
     })
     const active = rows.find(profile => profile.id === activeId)
     const { id: _id, name: _name, ...current } = active ?? { ...defaultSettings(env), id: '', name: '' }
     return new HostedAiConfiguration(env, settings?.revision ?? 0, active?.id ?? null, current,
-      rows, [...keys.results, ...profiles.results])
+      rows, keys.results)
   }
 
   static async forLearner(env: Bindings, userId: string) {
     const row = await env.DB.prepare(`
-      SELECT p.id, p.settings,
-        COALESCE(e.encrypted_keys, original.encrypted_key) AS encryptedKey
+      SELECT p.id, p.settings, e.encrypted_keys AS encryptedKeys
       FROM hosted_ai_settings s JOIN hosted_ai_profiles p ON p.id = COALESCE((
         SELECT route.profile_id FROM group_members member
         JOIN hosted_ai_group_routes route ON route.group_id = member.group_id
         WHERE member.user_id = ? ORDER BY route.priority LIMIT 1
       ), s.active_profile)
       LEFT JOIN hosted_ai_endpoint_keys e ON e.endpoint = json_extract(p.settings, '$.endpoint')
-      LEFT JOIN hosted_ai_profiles original ON original.id = json_extract(p.settings, '$.endpoint')
       WHERE s.id = 1
-    `).bind(userId).first<StoredProfile>()
+    `).bind(userId).first<StoredProfile & { encryptedKeys: string | null }>()
     const settings = row && row.id !== deploymentDefault ? JSON.parse(row.settings) as HostedAiSettings : defaultSettings(env)
-    const keys = settings.endpoint && row ? [{ id: settings.endpoint, encryptedKey: row.encryptedKey }] : []
+    const keys = settings.endpoint && row?.encryptedKeys ? [{ endpoint: settings.endpoint, encryptedKeys: row.encryptedKeys }] : []
     return new HostedAiConfiguration(env, 0, null, settings, [], keys, row?.id)
   }
 
@@ -94,14 +91,8 @@ export class HostedAiConfiguration {
     return { profileId: this.selectedProfileId, model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries }
   }
 
-  private withCredential<T extends HostedAiSettings>(settings: T): T {
-    if (settings.credentialId !== undefined) return settings
-    const credentialId = settings.endpoint ? this.credentials.previousSelection(settings.endpoint) : null
-    return { ...settings, credentialId }
-  }
-
   get activeModel() {
-    const { model, provider, endpoint, credentialId } = this.withCredential(this.current)
+    const { model, provider, endpoint, credentialId } = this.current
     if (!model) return null
     if (provider === 'workers-ai') return this.workersAiAvailable ? model : null
     return endpoint && this.credentials.has(endpoint, credentialId) ? model : null
@@ -121,11 +112,11 @@ export class HostedAiConfiguration {
     ])
     const assigned = new Set(groups.map(group => group.profileId))
     return {
-      settings: this.withCredential(this.current), revision: this.revision, available: !!connection.model,
+      settings: this.current, revision: this.revision, available: !!connection.model,
       defaultProfileId: this.defaultProfileId,
       workersAiAvailable: this.workersAiAvailable, workersAiModel: this.env.AI_MODEL || null,
       endpointPolicy: this.endpointPolicy, credentials: this.credentials.options,
-      profiles: this.profiles.map(profile => ({ ...this.withCredential(profile), assigned: assigned.has(profile.id) }))
+      profiles: this.profiles.map(profile => ({ ...profile, assigned: assigned.has(profile.id) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       groups: groups.map(group => ({ ...group, canAssign: group.canAssign === 1 })),
     }
@@ -144,7 +135,7 @@ export class HostedAiConfiguration {
     return credential.error ? credential : { models: await listModels(provider, endpoint, credential.apiKey) } as const
   }
 
-  async connect(settings = this.withCredential(this.current), newCredential?: NewHostedAiCredential): Promise<
+  async connect(settings = this.current, newCredential?: NewHostedAiCredential): Promise<
     { model: HostedModel; complete: TextCompletion; error?: never } | { model?: never; complete?: never; error: AiConfigurationError }
   > {
     if (!settings.model) return { error: 'ai_unavailable' }
@@ -201,8 +192,7 @@ export class HostedAiConfiguration {
   async prepareCredentialRotation(id: string, apiKey: string) {
     const credential = await this.credentials.replace(id, apiKey)
     if (!credential) return null
-    const profiles = this.profiles.map(profile => this.withCredential(profile))
-      .filter(profile => profile.provider !== 'workers-ai' && profile.credentialId === id && profile.endpoint === credential.endpoint)
+    const profiles = this.profiles.filter(profile => profile.provider !== 'workers-ai' && profile.credentialId === id && profile.endpoint === credential.endpoint)
     if (!profiles.length) return null
     return { ...credential, completions: profiles.map(profile => textCompletion(hostedModel(
       { provider: profile.provider as ExternalAiProvider, endpoint: credential.endpoint, apiKey }, profile))) }

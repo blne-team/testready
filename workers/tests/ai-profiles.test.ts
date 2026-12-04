@@ -189,25 +189,6 @@ describe('AI profiles', () => {
     const audited = (await json(await manage(staff.cookie, '/audit'))).events.filter((event: { action: string }) => event.action === 'ai.configuration_updated')
     expect(audited.map((event: { detail: string }) => event.detail)).toEqual(['openai-compatible', 'openai-compatible', 'workers-ai', 'openai-compatible', 'openai-compatible'])
   })
-
-  it('keep reading a profile stored before credentials were stored per endpoint', async () => {
-    const staff = await owner()
-    const { credentialId: _credential, ...settings } = (await aiConfiguration(staff.cookie)).settings
-    const legacy = { ...settings, provider: 'openai-compatible', endpoint: providerEndpoint, model: 'test-model', timeoutSeconds: 30, retries: 0 }
-    const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(env.AI_CONFIG_ENCRYPTION_KEY!), char => char.charCodeAt(0)), 'AES-GCM', false, ['encrypt'])
-    const iv = crypto.getRandomValues(new Uint8Array(12))
-    const encoder = new TextEncoder()
-    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(providerEndpoint) }, key, encoder.encode(staffApiKey)))
-    const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
-    await env.DB.batch([
-      env.DB.prepare('INSERT INTO hosted_ai_profiles (id, settings, encrypted_key) VALUES (?, ?, ?)').bind(providerEndpoint, JSON.stringify(legacy), `${base64(iv)}.${base64(ciphertext)}`),
-      env.DB.prepare('INSERT INTO hosted_ai_settings (id, revision, active_profile) VALUES (1, 1, ?)').bind(providerEndpoint),
-    ])
-    const configuration = await aiConfiguration(staff.cookie)
-    expect(configuration.credentials.find((credential: { id: string }) => credential.id === configuration.settings.credentialId).source).toBe('stored')
-    expect(await json(await models(staff.cookie, { ...configuration.settings, revision: configuration.revision }))).toEqual({ models: ['test-model'] })
-    expect(modelProvider.calls.at(-1)!.key).toBe(`Bearer ${staffApiKey}`)
-  })
 })
 
 describe('group AI assignments', () => {

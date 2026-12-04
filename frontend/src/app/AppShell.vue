@@ -131,7 +131,7 @@ watch(() => route.path, (path, previous) => {
               <div class="mt-1 text-xs text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t(accountRole) }}</div>
             </div>
             <RouterLink to="/mine/settings" class="account-link" @click="showAccountMenu = false">
-              <Cog6ToothIcon class="size-5 shrink-0" aria-hidden="true" />{{ i18n.t('mineSettings') }}
+              <Cog6ToothIcon class="size-5 shrink-0" aria-hidden="true" />{{ i18n.t('settingsTitle') }}
             </RouterLink>
             <RouterLink v-if="session.account === null" to="/my-practice" class="account-link" @click="showAccountMenu = false">
               <AcademicCapIcon class="size-5 shrink-0" aria-hidden="true" />{{ i18n.t('savedSignIn') }}

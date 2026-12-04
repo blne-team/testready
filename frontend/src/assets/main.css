@@ -103,54 +103,13 @@
   --radius-4xl: 32px;
   --radius-full: 999px;
 
-  --shadow-1:
-    0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 1px 3px 1px rgba(0, 0, 0, 0.05);
-  --shadow-2:
-    0 1px 2px 0 rgba(0, 0, 0, 0.08), 0 2px 6px 2px rgba(0, 0, 0, 0.05);
-  --shadow-3: 0 4px 8px 3px rgba(0, 0, 0, 0.08), 0 1px 3px 0 rgba(0, 0, 0, 0.1);
-  --shadow-4:
-    0 6px 10px 4px rgba(0, 0, 0, 0.08), 0 2px 3px 0 rgba(0, 0, 0, 0.1);
-  --shadow-5:
-    0 8px 12px 6px rgba(0, 0, 0, 0.08), 0 4px 4px 0 rgba(0, 0, 0, 0.1);
   --shadow-pixel: 0 8px 30px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-pixel-glow: 0 0 25px rgba(26, 108, 255, 0.18);
 
-  --animate-ripple: ripple 0.6s cubic-bezier(0.2, 0, 0, 1);
-  --animate-shimmer: shimmer 2s linear infinite;
-  --animate-slide-up: slideUp 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-fade-in: fadeIn 0.3s cubic-bezier(0.2, 0, 0, 1);
   --animate-scale-in: scaleIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-spring-pop: springPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-pulse-subtle: pulseSubtle 3s ease-in-out infinite;
 
-  @keyframes ripple {
-    0% {
-      transform: scale(0);
-      opacity: 0.35;
-    }
-    100% {
-      transform: scale(4);
-      opacity: 0;
-    }
-  }
-  @keyframes shimmer {
-    0% {
-      background-position: -200% 0;
-    }
-    100% {
-      background-position: 200% 0;
-    }
-  }
-  @keyframes slideUp {
-    0% {
-      transform: translateY(18px);
-      opacity: 0;
-    }
-    100% {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
   @keyframes fadeIn {
     0% {
       opacity: 0;
@@ -192,24 +151,6 @@
       opacity: 0.85;
       transform: scale(0.98);
     }
-  }
-}
-
-/*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentcolor);
   }
 }
 
@@ -328,25 +269,6 @@
   }
 }
 
-@utility card-elevated {
-  /* ---- Cards ---- */
-
-  /* Elevated Card */
-  @apply bg-[rgb(var(--md-surface-container-low))];
-  border-radius: 28px;
-  box-shadow: var(--md-elevation-1);
-  transition:
-    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 0.3s ease,
-    background-color 0.3s ease;
-
-  &:hover {
-    box-shadow:
-      0 10px 25px -5px rgba(0, 0, 0, 0.08),
-      0 8px 10px -6px rgba(0, 0, 0, 0.04);
-  }
-}
-
 @utility card-filled {
   /* Filled Card */
   @apply bg-[rgb(var(--md-surface-container-highest))];
@@ -366,31 +288,6 @@
     background-color 0.3s ease,
     border-color 0.3s ease,
     box-shadow 0.3s ease;
-}
-
-@utility input-filled {
-  /* ---- Input Fields ---- */
-
-  /* Filled Text Field */
-  @apply w-full px-4 pt-6 pb-2
-           bg-[rgb(var(--md-surface-container-highest))]
-           text-[rgb(var(--md-on-surface))]
-           placeholder:text-[rgb(var(--md-on-surface-muted))]
-           rounded-t-lg border-b border-[rgb(var(--md-on-surface-variant))]
-           text-base outline-hidden
-           transition-all duration-200 ease-out;
-  /* rounded top corners only, flat bottom with border */
-  border-radius: 8px 8px 0 0;
-
-  &:focus {
-    border-bottom-width: 2px;
-    border-bottom-color: rgb(var(--md-primary));
-    background-color: rgba(var(--md-primary) / 0.05);
-  }
-
-  &:hover:not(:focus) {
-    background-color: rgba(var(--md-on-surface) / 0.06);
-  }
 }
 
 @utility input-outlined {
@@ -415,40 +312,6 @@
 
   &:hover:not(:focus) {
     border-color: rgb(var(--md-on-surface));
-  }
-}
-
-@utility no-spinner {
-  &::-webkit-outer-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-
-  &::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-  -moz-appearance: textfield;
-  appearance: textfield;
-}
-
-@utility chip-assist {
-  /* ---- Chips ---- */
-
-  /* Assist Chip */
-  @apply inline-flex items-center gap-2 px-4 h-8
-           border border-[rgb(var(--md-outline))]
-           text-[rgb(var(--md-on-surface))]
-           text-sm font-medium leading-none
-           rounded-lg cursor-pointer select-none
-           transition-all duration-200 ease-out;
-
-  &:hover {
-    background-color: rgba(var(--md-on-surface) / var(--md-state-hover-alpha));
-  }
-
-  &:active {
-    background-color: rgba(var(--md-on-surface) / var(--md-state-press-alpha));
   }
 }
 
@@ -480,39 +343,8 @@
   }
 }
 
-@utility chip-input {
-  /* Input Chip */
-  @apply inline-flex items-center gap-1.5 px-3 h-8
-           bg-[rgb(var(--md-surface-container-highest))]
-           text-[rgb(var(--md-on-surface))]
-           text-sm font-medium leading-none
-           rounded-lg select-none
-           transition-all duration-200 ease-out;
-}
-
-@utility text-display-lg {
-  /* ---- Typography ---- */
-  @apply font-display text-4xl leading-[1.1] tracking-[-0.25px];
-}
-
-@utility text-display-md {
-  @apply font-display text-3xl leading-[1.15] tracking-normal;
-}
-
 @utility text-display-sm {
   @apply font-display text-2xl leading-[1.2] tracking-normal;
-}
-
-@utility text-headline-lg {
-  @apply text-[2rem] leading-[1.2] tracking-normal font-normal;
-}
-
-@utility text-headline-md {
-  @apply text-[1.75rem] leading-tight tracking-normal font-normal;
-}
-
-@utility text-headline-sm {
-  @apply text-2xl leading-[1.3] tracking-normal font-normal;
 }
 
 @utility text-title-lg {
@@ -539,29 +371,12 @@
   @apply text-xs leading-[1.45] tracking-[0.4px] font-normal;
 }
 
-@utility text-label-lg {
-  @apply text-sm leading-[1.4] tracking-[0.1px] font-medium;
-}
-
 @utility text-label-md {
   @apply text-xs leading-[1.35] tracking-[0.5px] font-medium;
 }
 
 @utility text-label-sm {
   @apply text-[11px] leading-[1.3] tracking-[0.5px] font-semibold;
-}
-
-@utility progress-linear {
-  /* ---- Progress ---- */
-  @apply relative w-full h-1 rounded-full overflow-hidden;
-  background-color: rgba(var(--md-primary) / 0.12);
-
-  &::after {
-    content: '';
-    @apply absolute inset-y-0 left-0 rounded-full;
-    background-color: rgb(var(--md-primary));
-    transition: width 0.5s cubic-bezier(0.05, 0.7, 0.1, 1);
-  }
 }
 
 @utility progress-indeterminate {
@@ -574,15 +389,6 @@
     background-color: rgb(var(--md-primary));
     animation: indeterminate 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
-}
-
-@utility snackbar {
-  /* ---- Snackbar ---- */
-  @apply inline-flex items-center gap-3 px-4 h-12
-           bg-[rgb(var(--md-inverse-surface,28_27_31))]
-           text-[rgb(var(--md-inverse-on-surface,242_240_247))]
-           text-body-md rounded-lg;
-  box-shadow: var(--md-elevation-3);
 }
 
 @utility divider {
@@ -599,71 +405,10 @@
   color: rgb(var(--md-inverse-on-surface, 242 240 247));
 }
 
-@utility ripple {
-  /* ---- Ripple (JS-free via pseudo) ---- */
-  @apply relative overflow-hidden;
-
-  &::after {
-    content: '';
-    @apply absolute inset-0 opacity-0 rounded-[inherit];
-    background: radial-gradient(circle, currentColor 10%, transparent 10%);
-    background-position: center;
-    background-repeat: no-repeat;
-    transition:
-      opacity 0.4s ease,
-      transform 0.4s ease;
-  }
-
-  &:active::after {
-    opacity: 0.12;
-    transform: scale(10);
-    transition: transform 0s;
-  }
-
-  .dark &::after {
-    opacity: 0.18;
-  }
-}
-
 @utility dark {
   & .ripple::after {
     opacity: 0.18;
   }
-}
-
-@utility fade-enter-active {
-  /* ---- Transitions ---- */
-  transition: opacity 0.3s cubic-bezier(0, 0, 0.2, 1);
-}
-
-@utility fade-leave-active {
-  transition: opacity 0.3s cubic-bezier(0, 0, 0.2, 1);
-}
-
-@utility fade-enter-from {
-  opacity: 0;
-}
-
-@utility fade-leave-to {
-  opacity: 0;
-}
-
-@utility slide-up-enter-active {
-  transition: all 0.35s cubic-bezier(0.05, 0.7, 0.1, 1);
-}
-
-@utility slide-up-leave-active {
-  transition: all 0.25s cubic-bezier(0.3, 0, 0.8, 0.15);
-}
-
-@utility slide-up-enter-from {
-  opacity: 0;
-  transform: translateY(12px);
-}
-
-@utility slide-up-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
 }
 
 @utility scale-enter-active {
@@ -684,50 +429,6 @@
   transform: scale(0.92);
 }
 
-@utility list-enter-active {
-  transition: all 0.35s cubic-bezier(0.05, 0.7, 0.1, 1);
-}
-
-@utility list-leave-active {
-  transition: all 0.25s cubic-bezier(0.3, 0, 0.8, 0.15);
-}
-
-@utility list-enter-from {
-  opacity: 0;
-  transform: translateY(20px);
-}
-
-@utility list-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
-}
-
-@utility mode-toggle-track {
-  /* ---- Mode Toggle Pill ---- */
-  @apply relative flex rounded-full p-1 border;
-  width: fit-content;
-}
-
-@utility mode-toggle-thumb {
-  @apply absolute top-1 bottom-1 left-1 rounded-full z-0;
-  width: calc(50% - 4px);
-  transition: transform 0.3s cubic-bezier(0.05, 0.7, 0.1, 1);
-}
-
-@utility mode-toggle-option {
-  @apply relative z-10 flex-1 px-3 py-1.5 rounded-full text-center cursor-pointer select-none transition-colors duration-200;
-  min-width: 64px;
-  background: transparent;
-  border: none;
-  outline: none;
-}
-
-@utility scrim {
-  /* ---- Scrim / Overlay ---- */
-  @apply fixed inset-0 z-40;
-  background-color: rgba(var(--md-scrim) / 0.32);
-}
-
 @utility safe-bottom {
   /* ---- Safe Area ---- */
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -741,14 +442,6 @@
 
 @utility elevation-1 {
   box-shadow: var(--md-elevation-1);
-}
-
-@utility elevation-2 {
-  box-shadow: var(--md-elevation-2);
-}
-
-@utility elevation-3 {
-  box-shadow: var(--md-elevation-3);
 }
 
 /* ===== Material You Design Tokens ===== */
@@ -1016,9 +709,6 @@
     100% { left: 100%; }
   }
 
-.mode-toggle-option--active {
-  /* active styling handled by thumb overlay */;
-}
 }
 
 /* ===== Responsive ===== */

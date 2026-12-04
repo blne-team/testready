@@ -1,9 +1,9 @@
 import { getCookie } from 'hono/cookie'
 import {
   personalLearningLimits, type LessonReference, type PersonalCanvasSummary, type PersonalSpace, type PersonalSpaceSummary,
-} from '../../../packages/shared/src/learning'
-import type { CanvasItem, LearningCanvas } from '../../../packages/shared/src/learning-canvas'
-import type { StudyMaterialInput } from '../../../packages/shared/src/study-material'
+} from '@testready/shared'
+import type { CanvasItem, LearningCanvas } from '@testready/shared'
+import type { StudyMaterialInput } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'

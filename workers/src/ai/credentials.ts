@@ -1,12 +1,12 @@
-import { allowsAiEndpoint, normalizeAiEndpoint, type AiEndpointPolicy } from '../../../packages/shared/src/hosted-ai'
-import type { HostedAiCredential, NewHostedAiCredential } from '../../../packages/shared/src/saas'
+import { allowsAiEndpoint, normalizeAiEndpoint, type AiEndpointPolicy } from '@testready/shared'
+import type { HostedAiCredential, NewHostedAiCredential } from '@testready/shared'
 
 export const aiKeyPattern = /^[!-~]{1,2048}$/
 export const aiCredentialNamePattern = /^[^\p{C}]{1,80}$/u
 export const aiCredentialIdPattern = /^[^\p{C}]{1,650}$/u
 
-type StoredKey = { id: string; name: string | null; ciphertext: string }
-type CredentialProfile = { id: string; encryptedKey: string | null }
+type StoredKey = { id: string; name: string; ciphertext: string }
+type EndpointKeys = { endpoint: string; encryptedKeys: string }
 
 async function importEncryptionKey(value: string) {
   const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0))
@@ -43,31 +43,21 @@ function parseDeploymentCredentials(raw: string | undefined): Record<string, unk
   return {}
 }
 
-const originalId = (endpoint: string) => `stored:${endpoint}`
 const deploymentId = (endpoint: string, name: string) => `deployment:${endpoint}|${name}`
-const encryptionContext = (endpoint: string, id: string) => id === originalId(endpoint) ? endpoint : `${endpoint}\n${id}`
-
-function readStoredKeys(endpoint: string, value: string): StoredKey[] {
-  // Profiles created before credential selection contain one endpoint-bound ciphertext.
-  if (!value.startsWith('[')) return [{ id: originalId(endpoint), name: null, ciphertext: value }]
-  return JSON.parse(value) as StoredKey[]
-}
+const encryptionContext = (endpoint: string, id: string) => `${endpoint}\n${id}`
 
 export class HostedAiCredentials {
   private readonly stored = new Map<string, StoredKey[]>()
-  private readonly deployed = new Map<string, { endpoint: string; name: string | null; apiKey: string }>()
+  private readonly deployed = new Map<string, { endpoint: string; name: string; apiKey: string }>()
 
-  constructor(raw: string | undefined, private readonly secret: string | null, private readonly policy: AiEndpointPolicy, profiles: CredentialProfile[]) {
+  constructor(raw: string | undefined, private readonly secret: string | null, private readonly policy: AiEndpointPolicy, endpointKeys: EndpointKeys[]) {
     const allowed = (endpoint: string) => normalizeAiEndpoint(endpoint) === endpoint && allowsAiEndpoint(policy, endpoint)
     const keys = policy.any || policy.endpoints.length ? parseDeploymentCredentials(raw) : {}
-    // Stored keys are rows keyed by their endpoint; profile rows share the list and are skipped by the URL check.
-    for (const { id: endpoint, encryptedKey } of profiles) {
-      if (encryptedKey && allowed(endpoint)) this.stored.set(endpoint, readStoredKeys(endpoint, encryptedKey))
+    for (const { endpoint, encryptedKeys } of endpointKeys) {
+      if (allowed(endpoint)) this.stored.set(endpoint, JSON.parse(encryptedKeys) as StoredKey[])
     }
     for (const [endpoint, supplied] of Object.entries(keys).filter(([endpoint]) => allowed(endpoint))) {
-      if (typeof supplied === 'string' && aiKeyPattern.test(supplied)) {
-        this.deployed.set(deploymentId(endpoint, ''), { endpoint, name: null, apiKey: supplied })
-      } else if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
+      if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
         for (const [name, apiKey] of Object.entries(supplied)) {
           if (name.trim() === name && aiCredentialNamePattern.test(name) && typeof apiKey === 'string' && aiKeyPattern.test(apiKey)) {
             this.deployed.set(deploymentId(endpoint, name), { endpoint, name, apiKey })
@@ -82,13 +72,6 @@ export class HostedAiCredentials {
       ...Array.from(this.deployed, ([id, { endpoint, name }]) => ({ id, endpoint, name, source: 'deployment' as const })),
       ...Array.from(this.stored, ([endpoint, keys]) => keys.map(({ id, name }) => ({ id, endpoint, name, source: 'stored' as const }))).flat(),
     ]
-  }
-
-  previousSelection(endpoint: string) {
-    const saved = originalId(endpoint)
-    if (this.has(endpoint, saved)) return saved
-    const configured = deploymentId(endpoint, '')
-    return this.has(endpoint, configured) ? configured : null
   }
 
   has(endpoint: string, id: string | null) {

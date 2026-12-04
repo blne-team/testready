@@ -186,7 +186,7 @@ export interface HostedAiGroupRoute {
 export interface HostedAiCredential {
   id: string
   endpoint: string
-  name: string | null
+  name: string
   source: 'deployment' | 'stored'
 }
 

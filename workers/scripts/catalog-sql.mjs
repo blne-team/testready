@@ -1,4 +1,4 @@
-import { constructionElectrician } from '../../packages/shared/src/catalog/construction-electrician.ts'
+import { constructionElectrician } from '@testready/shared/catalog'
 import { electricianQuestions, transformerLessons } from './catalog/construction-electrician.ts'
 import { materialPassages } from '../src/catalog/material-text.ts'
 

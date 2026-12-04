@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { canvasLimits } from '../../../packages/shared/src/learning-canvas'
+import { canvasLimits } from '@testready/shared'
 import { readCanvasItems } from '../tutor/canvas'
 import { bodyLimit } from 'hono/body-limit'
 import { hostedRoute, reauthorize } from '../platform/authorization'

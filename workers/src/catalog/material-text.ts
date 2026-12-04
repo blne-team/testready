@@ -1,4 +1,4 @@
-import type { StudyMaterialInput } from '../../../packages/shared/src/study-material'
+import type { StudyMaterialInput } from '@testready/shared'
 
 const segmenter = new Intl.Segmenter('und', { granularity: 'word' })
 const commonWords = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from',

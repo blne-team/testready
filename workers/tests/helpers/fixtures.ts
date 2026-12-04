@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
-import type { Question } from '../../../packages/shared/src/types'
-import { QuestionType } from '../../../packages/shared/src/types'
+import type { Question } from '@testready/shared'
+import { QuestionType } from '@testready/shared'
 import { account, api, call, json, manage, session, sessionToken } from './api'
 
 /** Account roles and grants set up directly in D1, so a test can start from the access it is about. */

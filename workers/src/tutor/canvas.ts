@@ -1,5 +1,5 @@
-import { canvasColors, canvasKinds, canvasLimits, type CanvasItem, type CanvasShape } from '../../../packages/shared/src/learning-canvas'
-import type { TutorReply } from '../../../packages/shared/src/tutor-media'
+import { canvasColors, canvasKinds, canvasLimits, type CanvasItem, type CanvasShape } from '@testready/shared'
+import type { TutorReply } from '@testready/shared'
 import { badRequest, uuid } from '../platform/http'
 
 const finite = (value: unknown, min: number, max: number): value is number =>

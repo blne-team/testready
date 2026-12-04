@@ -1,5 +1,5 @@
-import { draftQuestionLimits, draftQuestionTypes } from '../../../packages/shared/src/saas'
-import { QuestionType, type Question } from '../../../packages/shared/src/types'
+import { draftQuestionLimits, draftQuestionTypes } from '@testready/shared'
+import { QuestionType, type Question } from '@testready/shared'
 
 /** A letter label such as `A.`, `(B)` or `C、` that models and imports put before option text; the UI adds its own. */
 const optionLabel = /^\s*[（(]?\s*[A-Ha-h]\s*[.、．:：)）]\s*/

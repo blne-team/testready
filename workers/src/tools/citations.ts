@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import type { LessonReference } from '../../../packages/shared/src/learning'
+import type { LessonReference } from '@testready/shared'
 import { LearningRepository } from '../learning/repository'
 import { PersonalLearningRepository } from '../learning/personal-repository'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'

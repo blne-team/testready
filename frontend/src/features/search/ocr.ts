@@ -30,8 +30,8 @@ function getService() {
 
 export async function recognizeImage(canvas: HTMLCanvasElement): Promise<string> {
   const service = await getService()
-  // noCache: 库的全局缓存只用图像前 1024 字节做 key，
-  // 同一应用/相同尺寸的画面会撞键返回陈旧结果
+  // noCache: the library's cache keys on the first 1024 bytes of the image, so different captures of the same
+  // size can collide and return a stale result.
   const result = await service.recognize(canvas, { noCache: true, flatten: true })
   return result.text.trim()
 }

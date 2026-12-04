@@ -1,7 +1,7 @@
 import { getCookie } from 'hono/cookie'
 import {
   learningSessionLimits, type LearningSessionInput, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn,
-} from '../../../packages/shared/src/learning'
+} from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
