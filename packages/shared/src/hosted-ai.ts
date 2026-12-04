@@ -22,9 +22,6 @@ export function isHostedAiProvider(value: unknown): value is HostedAiProvider {
   return typeof value === 'string' && Object.hasOwn(hostedAiProviders, value)
 }
 
-/** Well-known OpenAI-compatible endpoints offered as suggestions alongside each provider's own API root. */
-export const knownAiEndpoints = { 'https://integrate.api.nvidia.com/v1': 'NVIDIA NIM' } as const satisfies Record<string, string>
-
 /**
  * Which endpoints managers may use. `any` comes from `AI_ALLOWED_ENDPOINTS=*`; otherwise only the listed base URLs.
  * With neither, external providers are unavailable.
@@ -65,16 +62,15 @@ export function defaultAiEndpoint(provider: ExternalAiProvider, policy: AiEndpoi
   return base && allowsAiEndpoint(policy, base) ? base : policy.endpoints[0] ?? null
 }
 
-/** Endpoint suggestions for a provider: its API root, known compatible endpoints, and any extra listed ones. */
+/** Endpoint suggestions for a provider: its API root, endpoints that already hold keys, and the deployment's listed ones. */
 export function suggestedAiEndpoints(provider: ExternalAiProvider, policy: AiEndpointPolicy, saved: readonly string[] = []) {
   const base = hostedAiProviders[provider].baseURL
-  const candidates = [...(base ? [base] : []), ...(provider === 'openai-compatible' ? Object.keys(knownAiEndpoints) : []), ...saved, ...policy.endpoints]
+  const candidates = [...(base ? [base] : []), ...saved, ...policy.endpoints]
   return [...new Set(candidates)].filter(endpoint => allowsAiEndpoint(policy, endpoint))
 }
 
 export function aiEndpointLabel(endpoint: string) {
-  return Object.values(hostedAiProviders).find(provider => provider.baseURL === endpoint)?.name
-    ?? knownAiEndpoints[endpoint as keyof typeof knownAiEndpoints] ?? endpoint
+  return Object.values(hostedAiProviders).find(provider => provider.baseURL === endpoint)?.name ?? endpoint
 }
 
 /** The provider whose API root this endpoint is, or the generic OpenAI-compatible adapter. */

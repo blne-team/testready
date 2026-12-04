@@ -8,6 +8,7 @@ import { HostedRequestError } from '@/app/http'
 import LessonText from '@/ui/LessonText.vue'
 import LessonMediaPlayer from '@/ui/LessonMediaPlayer.vue'
 import LearningSessions from './LearningSessions.vue'
+import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import type { CanvasConnection } from './useLearningCanvas'
 import LearningCanvasEditor from './LearningCanvasEditor.vue'
@@ -128,7 +129,7 @@ async function prepareTutor() {
       </button>
     </template>
     <template #reading>
-    <div class="world-reading" :dir="i18n.locale === 'ar' ? 'rtl' : 'ltr'">
+    <div class="world-reading" :dir="localeDirection(i18n.locale)">
       <article class="world-card lesson-reading">
         <header :lang="lesson.locale" dir="auto">
           <p>{{ lesson.collectionTitle }}</p>

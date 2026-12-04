@@ -1,5 +1,5 @@
 import { aiTraceRetentionLimits, canLearn, tutorImageDataLimit, tutorImageSource, tutorLimits, type CanvasItem, type QuestionMatch, type TutorConversationReply, type TutorImage, type TutorReply } from '@testready/shared'
-import { bodyLimit } from 'hono/body-limit'
+import { requestBodyLimit } from '../platform/http'
 import { getCookie } from 'hono/cookie'
 import { createImages } from '../ai/capabilities'
 import { readCanvasProposal } from './canvas'
@@ -52,10 +52,7 @@ interface HostedTutorQuestion {
   }
 }
 
-export const tutorRequestLimit = bodyLimit({
-  maxSize: tutorImageDataLimit + 96 * 1024,
-  onError: c => c.json({ error: 'tutor_request_too_large' }, 413),
-})
+export const tutorRequestLimit = requestBodyLimit(tutorImageDataLimit + 96 * 1024, 'tutor_request_too_large')
 
 /** The site's run and conversation retention in milliseconds, as SQL; managers set the days in AI settings. */
 export const traceRetentionMs = `(COALESCE((SELECT retention_days FROM ai_trace_settings WHERE id = 1), ${aiTraceRetentionLimits.defaultDays}) * 86400000)`
@@ -105,11 +102,6 @@ function tutorRun(c: RequestContext, kind: Exclude<TutorSource['kind'], 'practic
   }
 }
 
-/**
- * Answers a tutor request. A client that accepts `text/event-stream` receives the reply text as Server-Sent Events
- * once the model starts answering (`text` and `reset` events), followed by one `reply` event carrying the authorized,
- * recorded turn or one `error` event. Failures before the model answers keep their HTTP status and JSON body.
- */
 /** Image generation for one reply, when the deployment has an image provider and the learner may use it. */
 function tutorImages(c: RequestContext): (TutorImageTool & { attached: TutorImage[] }) | undefined {
   const limit = c.env.LEARNING_AI_LIMIT
@@ -129,6 +121,11 @@ function tutorImages(c: RequestContext): (TutorImageTool & { attached: TutorImag
   }
 }
 
+/**
+ * Answers a tutor request. Once the model starts answering, the reply text arrives as Server-Sent Events (`text` and
+ * `reset`), followed by one `reply` event carrying the authorized, recorded turn or one `error` event. Failures before
+ * the model answers keep their HTTP status and JSON body.
+ */
 export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion) {
   const lifecycle = input.trace ?? (input.source.kind === 'practice' ? undefined : tutorRun(c, input.source.kind))
   const trace: TutorExecutionTrace & { model?: object } = { modelRounds: [], toolCalls: [] }
@@ -145,7 +142,7 @@ export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion)
       await lifecycle?.finish(status).catch(() => console.error('TestReady could not finalize tutor run'))
     }
   }
-  return c.req.header('Accept')?.includes('text/event-stream') ? streamTutor(c, run) : run()
+  return streamTutor(c, run)
 }
 
 // Mirrors the application error handler for failures after the event stream has started.

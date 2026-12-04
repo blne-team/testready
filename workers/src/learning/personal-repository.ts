@@ -92,7 +92,7 @@ export class PersonalLearningRepository {
     return result.meta.changes === 1
   }
 
-  async addSource(spaceId: string, id: string, source: StudyMaterialInput) {
+  async addSource(spaceId: string, id: string, source: Pick<StudyMaterialInput, 'title' | 'sections'>) {
     const args = [...await this.args(), spaceId, id] as const
     const [added] = await this.db.batch([
       this.db.prepare(`INSERT INTO personal_learning_sources (id, version, space_id, title, sections)

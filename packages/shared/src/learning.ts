@@ -193,10 +193,10 @@ export interface LearningSessionList {
 export type LearningExportRecord =
   | { kind: 'space'; id: string; title: string }
   | { kind: 'source'; id: string; spaceId: string; title: string; sections: { id: string; locator: string; text: string }[] }
-  | { kind: 'canvas'; id: string; spaceId: string; title: string; goal: string; items: import('./learning-canvas').CanvasItem[] }
+  | { kind: 'canvas'; id: string; spaceId: string; title: string; goal: string; items: CanvasItem[] }
   | { kind: 'session'; id: string; spaceId: string; title: string; goal: string; updatedAt: number }
   | { kind: 'session_question'; sessionId: string; index: number; question: string }
-  | { kind: 'lesson_canvas'; lessonId: string; items: import('./learning-canvas').CanvasItem[] }
+  | { kind: 'lesson_canvas'; lessonId: string; items: CanvasItem[] }
   | { kind: 'progress'; lessonId: string; revision: number; completed: boolean }
 
 export interface LearningExportPage {

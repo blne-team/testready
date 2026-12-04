@@ -1,9 +1,8 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { studyPassagePage } from '../tutor/passage-page'
 import { Difficulty, draftQuestionTypes, findLocale, learningToolLimits, speechLimits, type Question } from '@testready/shared'
 import { generateQuestions } from '../catalog/generation'
-import { badRequest, fields, integer, payload, textField, uuid, type App } from '../platform/http'
+import { badRequest, fields, integer, payload, textField, trimmedText, uuid, requestBodyLimit, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
 import { readDraftQuestion } from '../catalog/draft-question'
@@ -15,22 +14,16 @@ import { readTutorFollowUp, tutorHistory } from '../tutor/history'
 import { citedMaterial } from './citations'
 
 /** UTF-8 text of the longest speech request, plus JSON framing. */
-const speechRequestLimit = bodyLimit({ maxSize: speechLimits.textChars * 4 + 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const speechRequestLimit = requestBodyLimit(speechLimits.textChars * 4 + 1024)
 
 export const learningToolRoutes = new Hono<App>()
 const route = hostedRoute(learningToolRoutes)
 
-const requestLimit = bodyLimit({ maxSize: 96 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const requestLimit = requestBodyLimit(96 * 1024)
 
-function text(value: unknown, limit: number, allowEmpty = false) {
-  if (typeof value !== 'string') badRequest()
-  const trimmed = value.trim()
-  if ((!allowEmpty && !trimmed) || trimmed.length > limit) badRequest()
-  return trimmed
-}
 
 route('GET', '/search', 'catalog.search', async c => {
-  const query = text(c.req.query('q'), learningToolLimits.queryChars)
+  const query = trimmedText(c.req.query('q'), learningToolLimits.queryChars)
   if (!(await c.env.SEARCH_LIMIT.limit({ key: c.get('actor').id })).success) return c.json({ error: 'rate_limited' }, 429)
   return c.json({ matches: await findQuestions(c, query, 12, 'catalog.search') })
 })
@@ -48,8 +41,8 @@ route('POST', '/speech', 'ai.speech', speechRequestLimit, c => speakText(c))
 
 route('POST', '/generate', 'ai.generate', requestLimit, async c => {
   const body = await payload(c)
-  const source = text(body.source, learningToolLimits.sourceChars)
-  const sourceName = text(body.sourceName, 150, true)
+  const source = trimmedText(body.source, learningToolLimits.sourceChars)
+  const sourceName = trimmedText(body.sourceName, 150, true)
   const language = findLocale(body.locale)
   if (!language) return badRequest()
   const requested = fields(body.typeCounts)
@@ -87,7 +80,7 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
 
 route('POST', '/explain', 'ai.explain', tutorRequestLimit, async c => {
   const body = await payload(c)
-  const query = text(body.query, learningToolLimits.queryChars)
+  const query = trimmedText(body.query, learningToolLimits.queryChars)
   const language = findLocale(body.locale)
   if (!language) return badRequest()
   const followUp = readTutorFollowUp(body.followUp)

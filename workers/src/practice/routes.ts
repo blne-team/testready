@@ -1,11 +1,10 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
 import { draftQuestionLimits, findLocale, practiceAnswerLimit, type AttemptCommand, type CatalogVersion } from '@testready/shared'
 import { learnerModel } from '../ai/access'
 import { CatalogRepository } from '../catalog/repository'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, identifier, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
+import { badRequest, identifier, integer, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 import { applyCommand } from './attempts'
 import { gradeAnswer } from './grader'
@@ -19,7 +18,7 @@ route('GET', '/catalog/sets', 'practice.read', async c =>
 
 
 const store = (c: RequestContext) => new PracticeRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
-const payloadLimit = bodyLimit({ maxSize: 16 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const payloadLimit = requestBodyLimit(16 * 1024)
 
 function readCursor(cursor: string | undefined) {
   if (cursor === undefined) return null

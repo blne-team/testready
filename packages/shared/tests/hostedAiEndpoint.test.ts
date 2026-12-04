@@ -23,6 +23,7 @@ test('applies the deployment endpoint policy', () => {
   assert.equal(allowsAiEndpoint(open, 'https://integrate.api.nvidia.com/v1'), true)
   assert.equal(defaultAiEndpoint('anthropic', open), 'https://api.anthropic.com/v1')
   assert.equal(defaultAiEndpoint('anthropic', listed), 'https://api.openai.com/v1')
-  assert.deepEqual(suggestedAiEndpoints('openai-compatible', open), ['https://integrate.api.nvidia.com/v1'])
+  assert.deepEqual(suggestedAiEndpoints('openai-compatible', open), [])
+  assert.deepEqual(suggestedAiEndpoints('openai-compatible', open, ['https://integrate.api.nvidia.com/v1']), ['https://integrate.api.nvidia.com/v1'])
   assert.deepEqual(suggestedAiEndpoints('openai', listed), ['https://api.openai.com/v1'])
 })

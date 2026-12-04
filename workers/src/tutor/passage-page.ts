@@ -1,8 +1,9 @@
 import { html } from 'hono/html'
+import { localeDirection } from '@testready/shared'
 
 export function studyPassagePage(source: { title: string; body: string; locator: string; edition?: string; sourceUrl?: string; locale?: string }) {
   return html`<!doctype html>
-<html lang="${source.locale ?? ''}" dir="${source.locale ? (source.locale === 'ar' ? 'rtl' : 'ltr') : 'auto'}">
+<html lang="${source.locale ?? ''}" dir="${source.locale ? localeDirection(source.locale) : 'auto'}">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${source.title}</title>
 <style>

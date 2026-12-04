@@ -69,7 +69,7 @@ function create() {
     const id = crypto.randomUUID()
     await manager(signal).createGroup(id, title)
     const canReadPolicy = hasGroupPermission(props.actor, id, 'groups.policy.read')
-    emit('change', { id, name: title, permissions: canReadPolicy ? [] : null, permissionRevision: canReadPolicy ? 0 : null })
+    emit('change', { id, name: title, permissions: canReadPolicy ? [] : null, permissionRevision: canReadPolicy ? 0 : null, hasAiAssignment: false })
     name.value = ''
     selection.value = id
   }, 'managerGroupCreated')

@@ -1,12 +1,11 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { canvasLimits, findLocale, learningSessionLimits, learningToolLimits, lessonLimits, personalLearningLimits, tutorLimits, type LearningSessionInput, type LearningSessionPage, type LearningSessionSource, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonReference } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { canvasDrawingInstructions } from '../tutor/canvas'
 import { CanvasTutorRepository } from './canvas-tutor'
 import { digest } from '../platform/digest'
 import { hostedTutor, storedTutorReply, tutorRequestLimit } from '../tutor/run'
-import { badRequest, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
+import { badRequest, integer, payload, textField, trimmedText, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { mediaPassages, readMediaMoment } from './lesson-media'
 import { LearningRepository } from './repository'
 import { LearningSessionRepository, sessionOperations, type SessionSpaceKind, type StoredSessionTurn } from './session-repository'
@@ -14,7 +13,7 @@ import { PersonalLearningRepository } from './personal-repository'
 import { contextText } from '../tutor/history'
 import { uniqueVersions } from '../tutor/materials'
 
-const size = bodyLimit({ maxSize: 12 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const size = requestBodyLimit(12 * 1024)
 const sourceKey = (ref: LessonReference) => ref.materialId + ':' + ref.sectionId
 const referenceId = new RegExp(uuid.source.slice(0, -1) + ':' + uuid.source.slice(1))
 const lastTurn = Number.MAX_SAFE_INTEGER
@@ -30,12 +29,6 @@ function sessionTitle(question: string) {
   return `${cut.slice(0, cut.lastIndexOf(' ') > learningSessionLimits.title / 2 ? cut.lastIndexOf(' ') : cut.length)}…`
 }
 
-function text(value: unknown, limit: number, empty = false) {
-  if (typeof value !== 'string') return badRequest()
-  const trimmed = value.trim()
-  if (trimmed.length > limit || (!empty && !trimmed)) return badRequest()
-  return trimmed
-}
 
 function ids(value: unknown, limit: number, pattern = uuid) {
   if (!Array.isArray(value) || value.length > limit || new Set(value).size !== value.length) return badRequest()
@@ -94,7 +87,7 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
   if (!language) return badRequest()
   const previous = integer(input.previous, 0)
   const submissionId = textField(input.submissionId, uuid)
-  const question = text(input.question, learningToolLimits.queryChars)
+  const question = trimmedText(input.question, learningToolLimits.queryChars)
   const selection = {
     curatedSources: ids(input.curatedSources, lessonLimits.references * (repo.kind === 'personal' ? personalLearningLimits.topics : 1), referenceId),
     privateSources: ids(input.privateSources, repo.kind === 'personal' ? personalLearningLimits.materials : 0),
@@ -229,7 +222,7 @@ export function learningSessionRoutes(kind: SessionSpaceKind) {
     const input = await payload(c)
     if (kind === 'guided' ? input.canvasId !== undefined : input.lessonId !== undefined) return badRequest()
     const details: LearningSessionInput = {
-      goal: text(input.goal, learningSessionLimits.goal, true),
+      goal: trimmedText(input.goal, learningSessionLimits.goal, true),
       lessonId: input.lessonId === undefined ? undefined : textField(input.lessonId, uuid),
       canvasId: input.canvasId === undefined ? undefined : textField(input.canvasId, uuid),
     }

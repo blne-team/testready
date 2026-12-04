@@ -17,7 +17,8 @@ export function materialQuery(text: string) {
 const passageChars = 1_200
 const overlap = 140
 
-export function materialPassages(material: StudyMaterialInput) {
+/** Splits material sections into overlapping searchable passages. Personal sources have no edition. */
+export function materialPassages(material: Pick<StudyMaterialInput, 'title' | 'sections'> & { edition?: string }) {
   return material.sections.flatMap(({ id, locator, text }) => {
     const passages: { sectionId: string; locator: string; body: string; terms: string }[] = []
     let start = 0
@@ -28,7 +29,7 @@ export function materialPassages(material: StudyMaterialInput) {
       let end = upper === text.length ? upper : [paragraph, space, upper].find(position => position > start + passageChars * 0.72)!
       if (/[\uD800-\uDBFF]/.test(text[end - 1]!)) end--
       const body = text.slice(start, end).trim()
-      if (body) passages.push({ sectionId: id, locator, body, terms: words([material.title, material.edition, locator, body].join(' ')).join(' ') })
+      if (body) passages.push({ sectionId: id, locator, body, terms: words([material.title, material.edition ?? '', locator, body].join(' ')).join(' ') })
       if (upper === text.length) break
       start = end - overlap
       if (/[\uDC00-\uDFFF]/.test(text[start]!)) start--

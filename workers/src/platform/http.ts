@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import type { AiCapability, HostedAccount } from '@testready/shared'
 import type { OidcSettings } from './oidc'
@@ -24,6 +25,11 @@ export type RequestContext = Context<App>
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const identifier = /^[a-z0-9-]{1,100}$/i
 
+/** Rejects a request body larger than `maxSize` bytes with 413 and the given error code. */
+export function requestBodyLimit(maxSize: number, error = 'invalid_request') {
+  return bodyLimit({ maxSize, onError: c => c.json({ error }, 413) })
+}
+
 export function badRequest(): never {
   throw new HTTPException(400)
 }
@@ -41,6 +47,14 @@ export async function payload(c: RequestContext) {
 export function textField(value: unknown, pattern: RegExp) {
   if (typeof value !== 'string' || !pattern.test(value)) badRequest()
   return value
+}
+
+/** A trimmed string of at most `max` characters, required unless `allowEmpty`. */
+export function trimmedText(value: unknown, max: number, allowEmpty = false) {
+  if (typeof value !== 'string') badRequest()
+  const text = value.trim()
+  if (text.length > max || (!text && !allowEmpty)) badRequest()
+  return text
 }
 
 export function integer(value: unknown, min: number) {

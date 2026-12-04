@@ -1,30 +1,23 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { personalLearningLimits, studyMaterialLimits } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { readCanvasItems } from '../tutor/canvas'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'
-import { badRequest, fields, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
+import { badRequest, fields, integer, payload, textField, trimmedText, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { speechLimit, transcribeTutorQuestion } from '../tutor/speech'
 import { PersonalLearningRepository } from './personal-repository'
 import { studyPassagePage } from '../tutor/passage-page'
 
 export const personalLearningRoutes = new Hono<App>()
 const route = hostedRoute(personalLearningRoutes)
-const limit = (maxSize: number) => bodyLimit({ maxSize, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const limit = (maxSize: number) => requestBodyLimit(maxSize)
 const small = limit(32 * 1024)
 const notFound = (c: RequestContext) => c.json({ error: 'not_found' }, 404)
 
-function copy(value: unknown, max: number, empty = false) {
-  if (typeof value !== 'string') return badRequest()
-  const text = value.trim()
-  if (text.length > max || (!text && !empty)) return badRequest()
-  return text
-}
 
 route('PUT', '/spaces/:id', 'personal.use', small, async c => {
   const id = textField(c.req.param('id'), uuid)
-  const title = copy((await payload(c)).title, personalLearningLimits.title)
+  const title = trimmedText((await payload(c)).title, personalLearningLimits.title)
   const personal = new PersonalLearningRepository(c)
   const space = await personal.createSpace(id, title) ?? await personal.readSpace(id)
   return space ? c.json({ space: { id: space.id, title: space.title } }) : notFound(c)
@@ -56,15 +49,15 @@ route('PUT', '/spaces/:id/sources/:sourceId', 'personal.use', limit(1024 * 1024)
   const id = textField(c.req.param('id'), uuid)
   const sourceId = textField(c.req.param('sourceId'), uuid)
   const input = await payload(c)
-  const title = copy(input.title, studyMaterialLimits.title)
+  const title = trimmedText(input.title, studyMaterialLimits.title)
   if (!Array.isArray(input.sections) || !input.sections.length || input.sections.length > studyMaterialLimits.sections) return badRequest()
   const sections = input.sections.map(value => {
     const section = fields(value)
-    return { id: crypto.randomUUID(), locator: copy(section.locator, studyMaterialLimits.locator, true), text: copy(section.text, studyMaterialLimits.text) }
+    return { id: crypto.randomUUID(), locator: trimmedText(section.locator, studyMaterialLimits.locator, true), text: trimmedText(section.text, studyMaterialLimits.text) }
   })
   if (sections.reduce((sum, section) => sum + section.text.length, 0) > studyMaterialLimits.text) return badRequest()
   const personal = new PersonalLearningRepository(c)
-  if (await personal.addSource(id, sourceId, { title, sections, locale: '', edition: '', sourceUrl: '', bankSlugs: [] })) return c.body(null, 204)
+  if (await personal.addSource(id, sourceId, { title, sections })) return c.body(null, 204)
   const space = await personal.readSpace(id)
   if (space?.sources.some(source => source.id === sourceId)) return c.body(null, 204)
   return space && space.sources.length >= personalLearningLimits.materials ? c.json({ error: 'source_limit' }, 409) : notFound(c)
@@ -88,7 +81,7 @@ route('GET', '/spaces/:id/sources/:sourceId/:kind/:position', 'personal.use', as
 route('PUT', '/spaces/:id/canvases/:canvasId', 'personal.use', small, async c => {
   const id = textField(c.req.param('id'), uuid)
   const canvasId = textField(c.req.param('canvasId'), uuid)
-  const title = copy((await payload(c)).title, personalLearningLimits.title)
+  const title = trimmedText((await payload(c)).title, personalLearningLimits.title)
   const personal = new PersonalLearningRepository(c)
   const canvas = await personal.createCanvas(id, canvasId, title)
   if (canvas) return c.json({ details: canvas })
@@ -106,7 +99,7 @@ route('PATCH', '/canvases/:id', 'personal.use', small, async c => {
   const id = textField(c.req.param('id'), uuid)
   const { title, goal, detailsRevision } = await payload(c)
   const personal = new PersonalLearningRepository(c)
-  const details = await personal.saveDetails(id, integer(detailsRevision, 0), copy(title, personalLearningLimits.title), copy(goal, personalLearningLimits.goal, true))
+  const details = await personal.saveDetails(id, integer(detailsRevision, 0), trimmedText(title, personalLearningLimits.title), trimmedText(goal, personalLearningLimits.goal, true))
   if (details) return c.json({ details })
   return await personal.canvas(id) ? c.json({ error: 'details_changed' }, 409) : notFound(c)
 })

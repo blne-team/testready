@@ -340,7 +340,8 @@ CREATE TABLE hosted_ai_profiles (
 CREATE TABLE hosted_ai_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   revision INTEGER NOT NULL CHECK (revision > 0),
-  active_profile TEXT NOT NULL REFERENCES hosted_ai_profiles(id)
+  -- The site default profile; NULL uses the deployment's Workers AI model.
+  active_profile TEXT REFERENCES hosted_ai_profiles(id)
 ) STRICT;
 
 CREATE TABLE hosted_ai_endpoint_keys (

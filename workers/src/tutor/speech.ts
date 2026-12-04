@@ -1,10 +1,9 @@
-import { bodyLimit } from 'hono/body-limit'
 import { findLocale, learningToolLimits, speechLimits, tutorRecordingHeader, tutorRecordingLimits } from '@testready/shared'
 import { synthesizeSpeech, transcribeAudio } from '../ai/capabilities'
 import { reauthorize } from '../platform/authorization'
-import { badRequest, fields, payload, type RequestContext } from '../platform/http'
+import { badRequest, fields, payload, requestBodyLimit, type RequestContext } from '../platform/http'
 
-export const speechLimit = bodyLimit({ maxSize: tutorRecordingLimits.bytes, onError: c => c.json({ error: 'invalid_request' }, 413) })
+export const speechLimit = requestBodyLimit(tutorRecordingLimits.bytes)
 
 export async function transcribeTutorQuestion(c: RequestContext, canAccess: () => Promise<boolean>) {
   const locale = findLocale(c.req.query('locale'))

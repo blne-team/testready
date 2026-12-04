@@ -1,8 +1,7 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
 import { accountPermissions, collectionManagementPermissions, findLocale, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, lessonLimits, managerPermissionPrerequisites, managerPermissions, studyMaterialLimits, type LearningSpaceInput, type LessonInput, type Question, type StudyMaterialInput } from '@testready/shared'
-import { badRequest, fields, identifier, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
+import { badRequest, fields, identifier, integer, payload, textField, trimmedText, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { denied, hostedRoute, reauthorize } from '../platform/authorization'
 import { allows, collectionOperations, hasOperation, type Operation } from '../platform/policy'
@@ -15,8 +14,8 @@ export const managerRoutes = new Hono<App>()
 const route = hostedRoute(managerRoutes)
 const store = (c: RequestContext) => new ManagementRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
 const collectionId = /^[a-z0-9:-]{1,100}$/i
-const bodySize = bodyLimit({ maxSize: 128 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
-const materialBodySize = bodyLimit({ maxSize: 1024 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const bodySize = requestBodyLimit(128 * 1024)
+const materialBodySize = requestBodyLimit(1024 * 1024)
 async function result(c: RequestContext, changed: boolean, operation: Operation = c.get('operation')) {
   if (changed) return c.body(null, 204)
   const authorization = await reauthorize(c, operation)
@@ -49,12 +48,6 @@ async function accountControlResult(c: RequestContext, accounts: ManagementRepos
   return operation === 'account.revoke' ? c.body(null, 204) : c.json({ error: 'management_conflict' }, 409)
 }
 
-function copy(value: unknown, length: number, required = true) {
-  if (typeof value !== 'string') badRequest()
-  const text = value.trim()
-  if ((required && !text) || text.length > length) badRequest()
-  return text
-}
 
 function revision(value: unknown) {
   return value === null ? null : integer(value, 0)
@@ -82,14 +75,14 @@ route('GET', '/workspace', 'workspace', async c => c.json(await store(c).workspa
 route('GET', '/audit', 'audit.read', async c => c.json({ events: await store(c).auditLog() }))
 route('GET', '/accounts', 'directory.read', async c => {
   const after = c.req.query('after')
-  const query = copy(c.req.query('q') ?? '', 150, false)
+  const query = trimmedText(c.req.query('q') ?? '', 150,true)
   return c.json(await store(c).accounts(query, after === undefined ? '' : textField(after, uuid)))
 })
 
 route('PUT', '/groups/:id', 'group.create', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).createGroup(id, copy(body.name, 100)))
+  return result(c, await store(c).createGroup(id, trimmedText(body.name, 100)))
 })
 
 route(['PUT', 'DELETE'], '/groups/:id/members/:userId', 'group.enroll', async c => {
@@ -101,7 +94,7 @@ route(['PUT', 'DELETE'], '/groups/:id/members/:userId', 'group.enroll', async c 
 route('PATCH', '/groups/:id', 'group.rename', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).renameGroup(id, copy(body.expectedName, 100), copy(body.name, 100)))
+  return result(c, await store(c).renameGroup(id, trimmedText(body.expectedName, 100), trimmedText(body.name, 100)))
 })
 
 route('GET', '/groups/:id/members', 'group.roster', async c => {
@@ -113,7 +106,7 @@ route('GET', '/groups/:id/members', 'group.roster', async c => {
 route('POST', '/groups/:id/members', 'group.enroll', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).enrollMember(id, copy(body.account, 254)))
+  return result(c, await store(c).enrollMember(id, trimmedText(body.account, 254)))
 })
 
 route('PUT', '/groups/:id/permissions', 'owner', bodySize, async c => {
@@ -178,12 +171,12 @@ route('PUT', '/collections/:id', 'content.edit', bodySize, async c => {
   if (audience !== 'signed_in' && audience !== 'groups') return badRequest()
   if (groupIds === null) {
     if (audience !== 'groups' || expected === null) return badRequest()
-    return contentResult(c, await store(c).saveCollection(id, { title: copy(title, 150), audience, groupIds: null }, revision(expected)), id)
+    return contentResult(c, await store(c).saveCollection(id, { title: trimmedText(title, 150), audience, groupIds: null }, revision(expected)), id)
   }
   if (!Array.isArray(groupIds) || groupIds.length > 50) return badRequest()
   const groups = [...new Set(groupIds.map(group => textField(group, uuid)))]
   if (audience === 'groups' ? !groups.length : groups.length) return badRequest()
-  return contentResult(c, await store(c).saveCollection(id, { title: copy(title, 150), audience, groupIds: groups }, revision(expected)), id)
+  return contentResult(c, await store(c).saveCollection(id, { title: trimmedText(title, 150), audience, groupIds: groups }, revision(expected)), id)
 })
 
 route('PATCH', '/collections/:id', 'content.publish', bodySize, async c => {
@@ -209,7 +202,7 @@ route('PUT', '/resources/:id', 'content.edit', bodySize, async c => {
   const language = findLocale(body.locale)
   if (!language) return badRequest()
   const input = {
-    collectionId: textField(body.collectionId, collectionId), title: copy(body.title, 150),
+    collectionId: textField(body.collectionId, collectionId), title: trimmedText(body.title, 150),
     locale: language.code, questions: draftQuestions(body.questions),
   }
   const expected = revision(body.revision)
@@ -240,19 +233,19 @@ route('PUT', '/materials/:id', 'content.edit', materialBodySize, async c => {
       !Array.isArray(data.bankSlugs) || data.bankSlugs.length > studyMaterialLimits.banks) return badRequest()
   const sections = data.sections.map(raw => {
     const section = fields(raw)
-    return { id: textField(section.id, uuid), locator: copy(section.locator, studyMaterialLimits.locator, false), text: copy(section.text, studyMaterialLimits.text) }
+    return { id: textField(section.id, uuid), locator: trimmedText(section.locator, studyMaterialLimits.locator,true), text: trimmedText(section.text, studyMaterialLimits.text) }
   })
   if (new Set(sections.map(section => section.id)).size !== sections.length ||
       sections.reduce((sum, section) => sum + section.text.length, 0) > studyMaterialLimits.text) return badRequest()
-  const sourceUrl = copy(data.sourceUrl, studyMaterialLimits.url, false)
+  const sourceUrl = trimmedText(data.sourceUrl, studyMaterialLimits.url,true)
   if (sourceUrl) {
     const url = URL.parse(sourceUrl)
     if (!url || url.protocol !== 'https:' || url.username || url.password) return badRequest()
   }
   const input: StudyMaterialInput = {
-    title: copy(data.title, studyMaterialLimits.title),
+    title: trimmedText(data.title, studyMaterialLimits.title),
     locale: locale.code,
-    edition: copy(data.edition, studyMaterialLimits.edition, false),
+    edition: trimmedText(data.edition, studyMaterialLimits.edition,true),
     sourceUrl,
     sections,
     bankSlugs: [...new Set(data.bankSlugs.map(slug => textField(slug, identifier)))],
@@ -326,8 +319,8 @@ route('PUT', '/learning-spaces/:id', 'content.edit', bodySize, async c => {
   const position = integer(data.position, 1)
   if (!locale || position > 9999) return badRequest()
   const input: LearningSpaceInput = {
-    title: copy(data.title, lessonLimits.title), locale: locale.code, position,
-    description: copy(data.description, lessonLimits.body, false), references: learningReferences(data.references),
+    title: trimmedText(data.title, lessonLimits.title), locale: locale.code, position,
+    description: trimmedText(data.description, lessonLimits.body,true), references: learningReferences(data.references),
   }
   const collection = textField(data.collectionId, collectionId)
   const expected = revision(data.revision)
@@ -352,16 +345,16 @@ route('PUT', '/lessons/:id', 'content.edit', bodySize, async c => {
   const references = learningReferences(data.references)
   const links = data.links.map(link => {
     const row = fields(link)
-    const url = URL.parse(copy(row.url, lessonLimits.url))
+    const url = URL.parse(trimmedText(row.url, lessonLimits.url))
     if (url?.protocol !== 'https:' || url.username || url.password) return badRequest()
-    return { title: copy(row.title, lessonLimits.title), url: url.href }
+    return { title: trimmedText(row.title, lessonLimits.title), url: url.href }
   })
   const practice = data.practice === null ? null : fields(data.practice)
   if (practice && (practice.locale !== locale.code || !Array.isArray(practice.questionIds) ||
       practice.questionIds.length > lessonLimits.questions)) return badRequest()
   const input: LessonInput = {
-    title: copy(data.title, lessonLimits.title), locale: locale.code, position, references, links,
-    objectives: copy(data.objectives, lessonLimits.objectives, false), body: copy(data.body, lessonLimits.body, false),
+    title: trimmedText(data.title, lessonLimits.title), locale: locale.code, position, references, links,
+    objectives: trimmedText(data.objectives, lessonLimits.objectives,true), body: trimmedText(data.body, lessonLimits.body,true),
     media: readLessonMedia(data.media ?? null),
     practice: practice && {
       slug: textField(practice.slug, identifier), version: integer(practice.version, 1), locale: locale.code,
@@ -384,7 +377,7 @@ route('PATCH', '/lessons/:id', 'content.publish', bodySize, async c => {
 route('PUT', '/collections/:id/tutor-guide', 'content.edit', bodySize, async c => {
   const id = textField(c.req.param('id'), collectionId)
   const body = await payload(c)
-  return contentResult(c, await store(c).saveGuide(id, copy(body.instructions, lessonLimits.guide), revision(body.revision)), id)
+  return contentResult(c, await store(c).saveGuide(id, trimmedText(body.instructions, lessonLimits.guide), revision(body.revision)), id)
 })
 
 route('PATCH', '/collections/:id/tutor-guide', 'content.publish', bodySize, async c => {
@@ -399,8 +392,8 @@ route('POST', '/collections/:id/tutor-guide/preview', 'content.preview', bodySiz
   const body = await payload(c)
   const locale = findLocale(body.locale)
   if (!locale) return badRequest()
-  const instructions = copy(body.instructions, lessonLimits.guide)
-  const question = copy(body.question, learningToolLimits.queryChars)
+  const instructions = trimmedText(body.instructions, lessonLimits.guide)
+  const question = trimmedText(body.question, learningToolLimits.queryChars)
   const management = store(c)
   if (!await management.canAccessContent(id, 'content.preview')) return c.json({ error: 'not_found' }, 404)
   const { complete, error } = await learnerModel(c.env, c.get('actor').id)

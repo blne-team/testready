@@ -1,10 +1,9 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
 import { findLocale, hasPermission } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { conversationReply, hostedTutor, storedTutorReply, tutorRequestLimit } from '../tutor/run'
-import { badRequest, identifier, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
+import { badRequest, identifier, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 import { LearningRepository } from '../learning/repository'
 import { PracticeRepository } from './repository'
@@ -17,7 +16,7 @@ export const practiceTutorRoutes = new Hono<App>()
 const route = hostedRoute(practiceTutorRoutes)
 const path = '/practice/attempts/:id/explain'
 const operation = 'ai.practice_explain'
-const tutorPayloadLimit = bodyLimit({ maxSize: 96 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const tutorPayloadLimit = requestBodyLimit(96 * 1024)
 const notFound = (c: RequestContext) => c.json({ error: 'attempt_not_found' }, 404)
 
 async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuestionId: unknown, rawLocale: unknown) {

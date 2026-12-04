@@ -12,7 +12,7 @@ import { zh } from './zh'
 import { zhTW } from './zh-TW'
 
 export type { Locale } from '@testready/shared/locales'
-export { supportedLocales as SUPPORTED_LOCALES } from '@testready/shared/locales'
+export { localeDirection, supportedLocales as SUPPORTED_LOCALES } from '@testready/shared/locales'
 export type { MessageKey }
 
 const messages: Record<Locale, Partial<Messages>> = {
@@ -28,6 +28,3 @@ export function getMessage(locale: Locale, key: MessageKey): string {
   return messages[locale][key] ?? messages[product.defaultLocale][key] ?? en[key]
 }
 
-export function localeDirection(locale: Locale) {
-  return locale === 'ar' ? 'rtl' : 'ltr'
-}

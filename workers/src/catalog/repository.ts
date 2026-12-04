@@ -20,7 +20,7 @@ export class CatalogRepository {
         AND r.version = (SELECT MAX(version) FROM catalog_releases WHERE slug = r.slug AND locale = r.locale)
       ORDER BY c.title, r.title, r.locale
     `).bind(userId, userId, await digest(sessionToken)).all<Omit<CatalogSet, 'requiresAiGrading'> & { requiresAiGrading: number }>()
-    return results.map(({ requiresAiGrading, ...set }) => ({ ...set, ...(requiresAiGrading ? { requiresAiGrading: true } : {}) }))
+    return results.map(set => ({ ...set, requiresAiGrading: set.requiresAiGrading === 1 }))
   }
 
 }

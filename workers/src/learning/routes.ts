@@ -1,8 +1,7 @@
 import { Hono } from 'hono'
 import { readCanvasItems } from '../tutor/canvas'
-import { bodyLimit } from 'hono/body-limit'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, integer, payload, textField, uuid, type App } from '../platform/http'
+import { badRequest, integer, payload, textField, uuid, requestBodyLimit, type App } from '../platform/http'
 import { PersonalLearningRepository } from './personal-repository'
 import { LearningRepository } from './repository'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'
@@ -12,7 +11,7 @@ import { speechLimit, transcribeTutorQuestion } from '../tutor/speech'
 
 export const learningRoutes = new Hono<App>()
 const route = hostedRoute(learningRoutes)
-const size = bodyLimit({ maxSize: 64 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const size = requestBodyLimit(64 * 1024)
 
 route('GET', '/', 'learning.home', async c => {
   const [collections, personalSpaces] = await Promise.all([new LearningRepository(c).list(), new PersonalLearningRepository(c).list()])
@@ -65,7 +64,7 @@ route('GET', '/spaces/:id', 'learning.read', async c => {
   return space ? c.json({ space }) : c.json({ error: 'not_found' }, 404)
 })
 
-const canvasBodySize = bodyLimit({ maxSize: 256 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const canvasBodySize = requestBodyLimit(256 * 1024)
 
 route('GET', '/lessons/:id/canvas', 'learning.read', async c => {
   const id = textField(c.req.param('id'), uuid)

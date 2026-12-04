@@ -38,7 +38,7 @@ export interface HostedModel {
 const requestTimeoutMs = 60_000
 
 // Approved endpoints are exact base URLs, so a provider redirect is a failure rather than a new destination.
-const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'manual', cache: 'no-store' })
+export const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'manual', cache: 'no-store' })
 
 type External = { baseURL: string; apiKey: string }
 /** Anthropic requires an explicit API version on direct HTTP calls such as model listing. */

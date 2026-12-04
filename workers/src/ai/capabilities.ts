@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { aiCapabilities, type AiCapability } from '@testready/shared'
 import type { Bindings } from '../platform/http'
 import { createFishAudio, fishAudioSpeechMediaType } from './fish-audio'
-import { AiProviderError, providerStatus } from './model'
+import { AiProviderError, guardedFetch, providerStatus } from './model'
 
 /**
  * Media capabilities (speech, transcription, image) are configured per deployment in the `AI_CAPABILITIES` variable:
@@ -32,8 +32,6 @@ const configuration = z.object({
 }).strict()
 type CapabilityConfiguration = z.infer<typeof configuration>
 type Entry = NonNullable<CapabilityConfiguration[AiCapability]>
-
-const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'manual', cache: 'no-store' })
 
 function readConfiguration(env: Bindings): CapabilityConfiguration {
   if (!env.AI_CAPABILITIES) return {}

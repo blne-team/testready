@@ -1,17 +1,16 @@
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
 import { hostedAiMaxTokens, hostedAiReasoningEfforts, isHostedAiProvider, normalizeAiEndpoint, workersAiReasoningEfforts, type ExternalAiProvider, type HostedAiSettings } from '@testready/shared'
 import { AiProviderError, hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialIdPattern, aiCredentialNamePattern, aiKeyPattern } from './credentials'
 import { HostedAiConfiguration, type AiConfigurationError } from './settings'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, fields, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
+import { badRequest, fields, integer, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 
 export const aiManagerRoutes = new Hono<App>()
 const route = hostedRoute(aiManagerRoutes)
-const requestLimit = bodyLimit({ maxSize: 8 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) })
+const requestLimit = requestBodyLimit(8 * 1024)
 
 function readCredential(body: Record<string, unknown>) {
   const credentialId = body.credentialId == null ? null : textField(body.credentialId, aiCredentialIdPattern)

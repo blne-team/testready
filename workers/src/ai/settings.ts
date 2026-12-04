@@ -24,7 +24,6 @@ function encryptionSecret(env: Bindings) {
   return secret && /^[a-z0-9+/]{43}=$/i.test(secret) ? secret : null
 }
 
-const deploymentDefault = 'deployment-default'
 type StoredProfile = { id: string; settings: string }
 type EndpointKeys = { endpoint: string; encryptedKeys: string }
 type SavedProfile = Omit<HostedAiProfile, 'assigned'>
@@ -43,7 +42,8 @@ export class HostedAiConfiguration {
     private readonly current: HostedAiSettings,
     private readonly profiles: SavedProfile[],
     keys: EndpointKeys[],
-    private readonly selectedProfileId = deploymentDefault,
+    /** The learner's profile, or null for the deployment's Workers AI default. */
+    private readonly selectedProfileId: string | null = null,
   ) {
     const secret = encryptionSecret(env)
     this.endpointPolicy = secret && env.LEARNING_AI_LIMIT ? endpointPolicy(env) : { any: false, endpoints: [] }
@@ -54,7 +54,7 @@ export class HostedAiConfiguration {
   static async manage(env: Bindings) {
     const [site, profiles, keys] = await env.DB.batch<StoredProfile & EndpointKeys & { revision: number; activeId: string }>([
       env.DB.prepare('SELECT revision, active_profile AS activeId FROM hosted_ai_settings WHERE id = 1'),
-      env.DB.prepare('SELECT id, settings FROM hosted_ai_profiles WHERE id != ?').bind(deploymentDefault),
+      env.DB.prepare('SELECT id, settings FROM hosted_ai_profiles'),
       env.DB.prepare('SELECT endpoint, encrypted_keys AS encryptedKeys FROM hosted_ai_endpoint_keys'),
     ])
     const settings = site.results[0]
@@ -80,9 +80,9 @@ export class HostedAiConfiguration {
       LEFT JOIN hosted_ai_endpoint_keys e ON e.endpoint = json_extract(p.settings, '$.endpoint')
       WHERE s.id = 1
     `).bind(userId).first<StoredProfile & { encryptedKeys: string | null }>()
-    const settings = row && row.id !== deploymentDefault ? JSON.parse(row.settings) as HostedAiSettings : defaultSettings(env)
+    const settings = row ? JSON.parse(row.settings) as HostedAiSettings : defaultSettings(env)
     const keys = settings.endpoint && row?.encryptedKeys ? [{ endpoint: settings.endpoint, encryptedKeys: row.encryptedKeys }] : []
-    return new HostedAiConfiguration(env, 0, null, settings, [], keys, row?.id)
+    return new HostedAiConfiguration(env, 0, null, settings, [], keys, row?.id ?? null)
   }
 
   get traceConfiguration() {
@@ -158,12 +158,7 @@ export class HostedAiConfiguration {
     const { DB } = this.env
     const token = await digest(session)
     const expected = 'COALESCE((SELECT revision FROM hosted_ai_settings WHERE id = 1), 0)'
-    const [_, updated] = await DB.batch([
-      DB.prepare(`
-        INSERT INTO hosted_ai_profiles (id, settings) SELECT ?1, '{}'
-        WHERE ${expected} = ?2 AND ${liveAccount('?3', siteStaffAccess('ai.config.write'))}
-        ON CONFLICT(id) DO NOTHING
-      `).bind(deploymentDefault, this.revision, actorId, token),
+    const [updated] = await DB.batch([
       DB.prepare(`
         INSERT INTO hosted_ai_profiles (id, settings)
         SELECT ?1, ?2
@@ -174,7 +169,7 @@ export class HostedAiConfiguration {
         INSERT INTO hosted_ai_settings (id, revision, active_profile)
         SELECT 1, ?1 + 1, ?2 WHERE changes() = 1
         ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, active_profile = excluded.active_profile
-      `).bind(this.revision, makeDefault ? profileId : this.defaultProfileId ?? deploymentDefault),
+      `).bind(this.revision, makeDefault ? profileId : this.defaultProfileId),
       DB.prepare(`
         INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
         SELECT ?, 'ai.configuration_updated', ?, ?, ? WHERE changes() = 1

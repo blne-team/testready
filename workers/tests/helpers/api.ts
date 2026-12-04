@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers'
+import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { expect } from 'vitest'
 import { type IdentityClaims, identityProvider } from './identity-provider'
 
@@ -15,14 +16,30 @@ export interface CallOptions {
   headers?: Record<string, string>
 }
 
-/** Sends a browser request to the public site Worker. */
-export function call(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
-  return env.SITE.fetch(new Request(`${origin}${path}`, {
+/**
+ * Sends a browser request to the public site Worker. A streamed tutor reply is read to its end and returned as the
+ * JSON response it settles to: the `reply` event with 200, or the `error` event with its status.
+ */
+export async function call(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
+  const response = await env.SITE.fetch(new Request(`${origin}${path}`, {
     method,
     redirect: 'manual',
     headers: { Origin: from, ...(cookie && { Cookie: cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   }))
+  return response.headers.get('Content-Type')?.startsWith('text/event-stream') ? settledTutorReply(response) : response
+}
+
+async function settledTutorReply(response: Response) {
+  const events = response.body!.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream())
+  for await (const { event, data } of events) {
+    if (event === 'reply') return Response.json(JSON.parse(data))
+    if (event === 'error') {
+      const { status, ...error } = JSON.parse(data)
+      return Response.json(error, { status })
+    }
+  }
+  throw new Error('The tutor stream ended without a reply or an error')
 }
 
 /** Sends a non-JSON request body, such as an upload or a recording. */

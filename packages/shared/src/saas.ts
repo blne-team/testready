@@ -9,7 +9,7 @@ export interface CatalogVersion {
 }
 
 export interface CatalogSet extends CatalogVersion {
-  requiresAiGrading?: boolean
+  requiresAiGrading: boolean
   title: string
   questionCount: number
   collectionTitle: string
@@ -218,7 +218,7 @@ export interface LearnerGroup {
   name: string
   permissions: LearnerPermission[] | null
   permissionRevision: number | null
-  hasAiAssignment?: boolean
+  hasAiAssignment: boolean
 }
 
 export interface ManagedGroupMember { id: string; email: string | null; role: AccountRole }
@@ -293,7 +293,7 @@ export interface AuditEvent {
 
 export interface AttemptSummary {
   id: string
-  set: Omit<CatalogSet, 'collectionTitle'>
+  set: Omit<CatalogSet, 'collectionTitle' | 'requiresAiGrading'>
   status: 'in_progress' | 'completed'
   position: number
   answered: number
