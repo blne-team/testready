@@ -5,6 +5,9 @@ import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 import { materialQuery } from '../catalog/material-text'
+import {
+  passageFields, passageJoin, passageSearchJoin, personalPassageSearchJoin, publicationFrom, published, referenceMatch, sectionMatch,
+} from '../catalog/materials'
 
 export type TutorSource =
   | { kind: 'search' }
@@ -35,15 +38,7 @@ export type Passage = Omit<MaterialVersion, 'personal'> & {
 export type TutorMediaPassage = Passage & { href: string; media: NonNullable<TutorCitation['media']> }
 
 const maxPassages = 8
-export const publicationFrom = 'FROM study_materials m JOIN collections c ON c.id = m.collection_id'
-export const passageJoin = 'JOIN study_material_search s ON s.material_id = m.id AND s.revision = m.published_revision'
-export const published = "m.published_revision IS NOT NULL AND c.archived_at IS NULL"
 const bankMatch = "(?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(m.publication, '$.bankSlugs') bank WHERE bank.value = ?3))"
-export const referenceMatch = (table: string) => `json_extract(${table}.value, '$.materialId') = m.id
-  AND json_extract(${table}.value, '$.revision') = m.published_revision`
-export const sectionMatch = (table: string) => `json_extract(${table}.value, '$.sectionId') = s.section_id`
-export const passageFields = `m.id, m.published_revision AS revision, s.position, s.section_id AS sectionId, s.locator, s.body,
-  json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition`
 
 function citationScope(source: TutorSource) {
   if (source.kind === 'search') return ''
@@ -108,13 +103,13 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
     const terms = materialQuery(query)
     if (!terms || passages.size >= maxPassages) return []
     const [publishedResults, privateResults] = await Promise.all([
-      personal && !references.length ? [] : c.env.DB.prepare(`SELECT ${passageFields} ${publicationFrom} ${passageJoin}
+      personal && !references.length ? [] : c.env.DB.prepare(`SELECT ${passageFields} ${publicationFrom} ${passageJoin} ${passageSearchJoin}
         WHERE ${access} ${matchesSection} AND study_material_search MATCH ?5
         ORDER BY bm25(study_material_search), json_extract(m.publication, '$.locale') = ?6 DESC, m.id, s.position
         LIMIT ?7`).bind(...await argumentsForSource(), terms, locale, limit * 3).all<Passage>().then(result => result.results),
-      personal?.privateIds.length ? c.env.DB.prepare(`SELECT ${privateFields} ${privateFrom} ${privateJoin}
-        WHERE ${privateAccess} AND personal_learning_passages MATCH ?5
-        ORDER BY bm25(personal_learning_passages), m.id, s.position LIMIT ?6`)
+      personal?.privateIds.length ? c.env.DB.prepare(`SELECT ${privateFields} ${privateFrom} ${privateJoin} ${personalPassageSearchJoin}
+        WHERE ${privateAccess} AND personal_learning_search MATCH ?5
+        ORDER BY bm25(personal_learning_search), m.id, s.position LIMIT ?6`)
         .bind(...await privateArgs(), terms, limit * 3).all<Passage>().then(result => result.results) : [],
     ])
     const results = weave(privateResults, publishedResults)
@@ -130,7 +125,7 @@ export function tutorMaterials(c: RequestContext, locale: string, source: TutorS
     const [publishedResults, privateResults] = await Promise.all([
       references.length ? c.env.DB.prepare(`SELECT ${passageFields} ${publicationFrom} ${passageJoin}
         JOIN json_each(?4) ref ON ${referenceMatch('ref')} AND ${sectionMatch('ref')}
-        WHERE ${access} AND s.position = (SELECT MIN(candidate.position) FROM study_material_search candidate
+        WHERE ${access} AND s.position = (SELECT MIN(candidate.position) FROM study_material_passages candidate
           WHERE candidate.material_id = m.id AND candidate.revision = m.published_revision AND candidate.section_id = s.section_id)
         ORDER BY ref.key LIMIT ?5`).bind(...await argumentsForSource(), source.kind === 'space' || personal ? 4 : 2)
         .all<Passage>().then(result => result.results) : [],

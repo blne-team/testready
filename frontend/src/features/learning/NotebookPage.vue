@@ -5,7 +5,7 @@ import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import { BookOpen, Ellipsis, FileText, LayoutDashboard, Link2Off, ListChecks, Pencil, Plus, Sparkles, Trash2 } from '@lucide/vue'
 import type { LearningCollection, LearningSessionSummary, PersonalSource, PersonalSpace } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
@@ -37,7 +37,7 @@ const wide = useMediaQuery('(min-width: 64rem)')
 const [DefineBoards, Boards] = createReusableTemplate()
 const [DefineChats, Chats] = createReusableTemplate()
 const [DefineMaterials, Materials] = createReusableTemplate()
-const { busy, message, run } = useManagerTask(error => emit('denied', error))
+const { busy, message, run } = useRequestTask(error => emit('denied', error))
 const tabs = ['boards', 'chats', 'materials'] as const
 type Tab = typeof tabs[number]
 const tab = computed<Tab>({

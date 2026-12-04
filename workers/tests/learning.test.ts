@@ -1,12 +1,13 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { api, call, expectStatus, json, manage, streamStatus, upload } from './helpers/api'
-import { systemPrompt, userInput } from './helpers/completion'
+import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
 import { command, signedIn, sql, startAttempt } from './helpers/fixtures'
 import {
-  type LearningFixture, learningFixture, newSession, recordedQuestion, scriptCanvasDrawing, sendTurn, sourceText, unlinkedText,
+  type LearningFixture, learningFixture, proposedNote, recordedQuestion, scriptCanvasDrawing, sendTurn, sourceText, unlinkedText,
 } from './helpers/learning'
-import { modelProvider } from './helpers/model-provider'
+import { canvasSizes } from '@testready/shared'
+import { boardNotePrefix, modelProvider } from './helpers/model-provider'
 import { contentParts, explainPractice, tutorImage } from './helpers/tutor'
 import { fishAudioDouble, transcript } from './helpers/fish-audio'
 
@@ -117,12 +118,16 @@ describe('learning sessions', () => {
     const { reader, peer, sessions, curated, rootId } = await sessionFixture()
     const [first, second] = [`${sessions}/${crypto.randomUUID()}`, `${sessions}/${crypto.randomUUID()}`]
     expect((await sendTurn(first, (await signedIn('no-explain', { permissions: ['learning.view'] })).cookie, 'Question')).status).toBe(403)
-    expect((await json(await newSession(first, reader.cookie))).session).toMatchObject({ title: '', goal: '' })
-    await json(await newSession(second, reader.cookie))
     const selected = { curatedSources: [curated] }
-    await json(await sendTurn(first, reader.cookie, 'Ratios in the first study session\nwith a second line', selected))
+    // A first question that fails leaves no chat behind.
+    modelProvider.script(request => userInput(request).question === 'Fails before a reply' ? new Response(null, { status: 503 }) : undefined)
+    expect((await sendTurn(first, reader.cookie, 'Fails before a reply', selected)).status).toBe(502)
+    expect((await call(first, { cookie: reader.cookie })).status).toBe(404)
+    expect((await sendTurn(first, reader.cookie, 'No chat details', { ...selected, session: undefined, previous: 1 })).status).toBe(404)
+    const created = await json(await sendTurn(first, reader.cookie, 'Ratios in the first study session\nwith a second line', selected))
+    expect(created.page).toMatchObject({ session: { title: 'Ratios in the first study session', goal: '' }, turns: [created.turn], selection: selected })
     await json(await sendTurn(second, reader.cookie, 'A separate self-check', selected))
-    expect(userInput(modelProvider.lastChat().body)).not.toHaveProperty('followUp')
+    expect(historyTurns(modelProvider.lastChat().body)).toEqual([])
     // The first question names the session; later questions keep that title.
     const titles = async () => Object.fromEntries((await json(await call(sessions, { cookie: reader.cookie }))).sessions
       .map((session: { id: string; title: string }) => [session.id, session.title]))
@@ -148,24 +153,22 @@ describe('learning sessions', () => {
     expect((await call(first, { cookie: resumed.cookie })).status).toBe(404)
 
     const rootSession = `${api}/learning/spaces/${rootId}/sessions/${crypto.randomUUID()}`
-    await json(await newSession(rootSession, reader.cookie))
     expect((await json(await sendTurn(rootSession, reader.cookie, 'How should I start studying?'))).turn.reply.citations).toBeUndefined()
   })
 
   it('start with the sources their first question can use and appear on the learning home once titled', async () => {
     const { staff, reader, peer, sessions, curated, rootId, spaceId, lessonId } = await sessionFixture()
     const lessonChat = `${sessions}/${crypto.randomUUID()}`
-    const created = await json(await newSession(lessonChat, reader.cookie, { lessonId }))
-    expect(created).toMatchObject({ session: { spaceId, lessonId, title: '' }, turns: [], contextAvailable: true, selection: { curatedSources: [curated] } })
-    expect(created.sources.map((source: { key: string }) => source.key)).toEqual([curated])
     const recent = async (cookie: string) => (await json(await call(`${api}/learning`, { cookie }))).recentSessions
       .map((session: { kind: string; spaceTitle: string; anchorTitle: string | null }) => [session.kind, session.spaceTitle, session.anchorTitle])
     expect(await recent(reader.cookie)).toEqual([])
-    // Until its first question is answered, a session is not listed anywhere.
-    expect((await json(await call(sessions, { cookie: reader.cookie }))).sessions).toEqual([])
-    await json(await sendTurn(lessonChat, reader.cookie, 'Explain the winding method', created.selection))
+    // A first question without a selection uses every source the chat can use.
+    const { page: created } = await json(await sendTurn(lessonChat, reader.cookie, 'Explain the winding method',
+      { curatedSources: undefined, privateSources: undefined, session: { lessonId } }))
+    expect(created).toMatchObject({ session: { spaceId, lessonId, title: 'Explain the winding method' }, contextAvailable: true, selection: { curatedSources: [curated] } })
+    expect(created.sources.map((source: { key: string }) => source.key)).toEqual([curated])
+    expect(created.turns[0].reply.citations[0].locator).toBe('Page 2')
     const courseChat = `${api}/learning/spaces/${rootId}/sessions/${crypto.randomUUID()}`
-    await json(await newSession(courseChat, reader.cookie))
     await json(await sendTurn(courseChat, reader.cookie, 'What does this course cover?'))
     expect(await recent(reader.cookie)).toEqual([['guided', 'Foundations', null], ['guided', 'Topic', 'Study and practise']])
     expect(await recent(peer.cookie)).toEqual([])
@@ -186,16 +189,15 @@ describe('learning sessions', () => {
     const { reader, peer, sessions, curated } = fixture
     await readerCanvas(fixture)
     const topic = `${sessions}/${crypto.randomUUID()}`
-    await json(await newSession(topic, reader.cookie))
     const reply = (await json(await sendTurn(topic, reader.cookie, 'Key concepts', { curatedSources: [curated] }))).turn.reply
     expect(reply.citations[0].locator).toBe('Page 2')
     expect((await call(reply.citations[0].href, { cookie: reader.cookie })).status).toBe(200)
     expect((await call(reply.citations[0].href, { cookie: peer.cookie })).status).toBe(404)
     const { body } = modelProvider.lastChat()
     expect(systemPrompt(body)).toMatch(/- key-concepts: /)
-    expect(JSON.stringify(body.messages[1])).toMatch(/guidedsourcexyz/)
-    expect(JSON.stringify(body.messages[1])).not.toMatch(/Unlinked material|My private notes/)
-    expect((await sendTurn(topic, peer.cookie, 'Key concepts', { curatedSources: [curated] })).status).toBe(404)
+    expect(JSON.stringify(body.messages)).toMatch(/guidedsourcexyz/)
+    expect(JSON.stringify(body.messages)).not.toMatch(/Unlinked material|My private notes/)
+    expect((await sendTurn(topic, peer.cookie, 'Key concepts', { curatedSources: [curated], previous: 1 })).status).toBe(404)
   })
 
   it('validate tutor drawings and save them to the lesson canvas on request', async () => {
@@ -203,15 +205,18 @@ describe('learning sessions', () => {
     const { reader, peer, sessions, curated, lessonId, lessonPath } = fixture
     const initial = await readerCanvas(fixture)
     const session = `${sessions}/${crypto.randomUUID()}`
-    await json(await newSession(session, reader.cookie, { lessonId }))
     scriptCanvasDrawing()
     const selection = { curatedSources: [curated], items: [initial.items[0].id] }
-    expect((await json(await sendTurn(session, reader.cookie, 'What does the reference say?', selection))).turn.reply.canvas).toBeUndefined()
+    const answer = (await json(await sendTurn(session, reader.cookie, 'What does the reference say?', { ...selection, session: { lessonId } }))).turn.reply
+    expect(answer.canvas).toEqual({ note: `${boardNotePrefix}What does the reference say?`, shapes: [], updates: [] })
     const diagram = (await json(await sendTurn(session, reader.cookie, 'Draw the winding', { ...selection, previous: 1 }))).turn.reply
     expect(diagram.canvas.shapes).toEqual([expect.objectContaining({ text: 'Primary winding' })])
+    // The edit of an item that was not selected is rejected.
     expect(diagram.canvas.updates.map((item: { id: string }) => item.id)).toEqual([initial.items[0].id])
-    expect(diagram.explanation).toMatch(/reference \[1\]/)
-    expect(diagram.explanation).not.toMatch(/canvas/)
+    expect(diagram.canvas.note).toBe(proposedNote)
+    expect(diagram.explanation).toBe('The annotated diagram uses the reference [1].')
+    const run = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ? ORDER BY started_at DESC').bind(reader.id).first<string>('trace')
+    expect(JSON.parse(run!).toolCalls).toEqual([expect.objectContaining({ name: 'propose_canvas', ok: true, resultCount: 2 })])
     expect(userInput(modelProvider.lastChat().body).selectedCanvasItems.map((item: { text: string }) => item.text)).toEqual(['My private notes'])
     expect((await json(await call(`${lessonPath}/canvas`, { cookie: reader.cookie }))).canvas.items[0].text).toBe('My private notes')
 
@@ -222,7 +227,16 @@ describe('learning sessions', () => {
     const winding = saved.tutorItems.find((entry: { item: { text: string } }) => entry.item.text === 'Primary winding').item
     const edited = await json(await call(drawing, { cookie: reader.cookie, method: 'PATCH', body: { revision: 1, item: { ...winding, text: 'My winding label' } } }))
     expect(edited.canvas.tutorItems).toContainEqual(expect.objectContaining({ item: expect.objectContaining({ text: 'My winding label' }) }))
-    expect((await sendTurn(session, peer.cookie, 'Draw the winding')).status).toBe(404)
+    const pinned = (await json(await call(`${lessonPath}/canvas/tutor/${diagram.canvasOutputId}/note`, { cookie: reader.cookie, method: 'PUT', body: { revision: 2, x: 400, y: 20 } }))).canvas
+    expect(pinned.tutorItems).toContainEqual({ outputId: diagram.canvasOutputId, action: 'note', item: expect.objectContaining({ kind: 'note', text: proposedNote, ...canvasSizes.note }) })
+
+    // With nothing selected, the tutor can still draw; it cannot edit items.
+    const unselected = (await json(await sendTurn(session, reader.cookie, 'Draw the winding', { curatedSources: [curated], items: [], previous: 2 }))).turn
+    expect(unselected.reply.canvas.shapes).toEqual([expect.objectContaining({ text: 'Primary winding' })])
+    expect(unselected.reply.canvas.updates).toEqual([])
+    expect(unselected.objects).toEqual([])
+    expect(modelProvider.lastChat().body.tools!.map(tool => tool.function.name)).toContain('propose_canvas')
+    expect((await sendTurn(session, peer.cookie, 'Draw the winding', { previous: 3 })).status).toBe(404)
   })
 
   it('follow the published teaching guide and start a fresh context when it changes', async () => {
@@ -234,8 +248,7 @@ describe('learning sessions', () => {
     await expectStatus(guide('PUT', { revision: 0, instructions: 'Unpublished guide.' }), 204)
 
     const session = `${sessions}/${crypto.randomUUID()}`
-    await json(await newSession(session, reader.cookie, { lessonId }))
-    await json(await sendTurn(session, reader.cookie, 'What should I study?', { curatedSources: [curated] }))
+    await json(await sendTurn(session, reader.cookie, 'What should I study?', { curatedSources: [curated], session: { lessonId } }))
     const { body } = modelProvider.lastChat()
     expect(systemPrompt(body)).toMatch(/Demonstrate the reviewed learning method/)
     expect(systemPrompt(body)).not.toMatch(/Unpublished guide/)
@@ -244,15 +257,64 @@ describe('learning sessions', () => {
     await expectStatus(guide('PATCH', { revision: 1, action: 'publish' }), 204)
     expect((await json(await call(session, { cookie: reader.cookie }))).turns[0].reply).toBeNull()
     await json(await sendTurn(session, reader.cookie, 'What should I study?', { curatedSources: [curated], previous: 1 }))
-    expect(userInput(modelProvider.lastChat().body)).not.toHaveProperty('followUp')
-    expect(systemPrompt(modelProvider.lastChat().body)).toMatch(/Unpublished guide/)
+    expect(historyTurns(modelProvider.lastChat().body)).toEqual([])
+    expect(systemPrompt(modelProvider.lastChat().body)).toMatch(/<teaching_guide>[^]*Unpublished guide[^]*<\/teaching_guide>/)
+  })
+
+  it('stream replies, and record a reply the learner disconnected from so a retry replays it', async () => {
+    const { reader, sessions, curated, lessonId } = await sessionFixture()
+    const chat = `${sessions}/${crypto.randomUUID()}`
+    const streamTurn = (url: string, question: string, submissionId: string) => env.SITE.fetch(new Request(`${env.APP_ORIGIN}${url}/turns`, {
+      method: 'POST',
+      body: JSON.stringify({ question, locale: 'en', previous: 0, submissionId, curatedSources: [curated], privateSources: [], session: { goal: '', lessonId } }),
+      headers: { Origin: env.APP_ORIGIN, Cookie: reader.cookie, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    }))
+    let release!: () => void
+    const released = new Promise<void>(resolve => { release = resolve })
+    modelProvider.script(async request => {
+      const { question } = userInput(request)
+      if (question !== 'Add two and two' && question !== 'Check the arithmetic') return undefined
+      if (!toolResults(request.messages).size) return { content: 'Let me check.', tool_calls: [toolCall('math', 'calculate', { operation: 'add', left: 2, right: 2 })] }
+      if (question === 'Check the arithmetic') await released
+      return { content: 'It is 4.' }
+    })
+
+    // Text that preceded a tool call is withdrawn with a reset event before the answer streams.
+    const streamed = await streamTurn(chat, 'Add two and two', crypto.randomUUID())
+    const events = (await streamed.text()).trim().split('\n\n').map(block => ({
+      event: block.match(/^event: (.+)$/m)![1], data: JSON.parse(block.match(/^data: (.+)$/m)![1]!),
+    }))
+    expect(events.map(({ event }) => event)).toEqual(['text', 'reset', 'text', 'reply'])
+    expect(events[2]!.data.delta).toBe('It is 4.')
+    expect(events[3]!.data.turn.reply.explanation).toBe('It is 4.')
+    expect(events[3]!.data.page.session.title).toBe('Add two and two')
+
+    const other = `${sessions}/${crypto.randomUUID()}`
+    const submissionId = crypto.randomUUID()
+    const response = await streamTurn(other, 'Check the arithmetic', submissionId)
+    expect(response.status).toBe(200)
+    const stream = response.body!.getReader()
+    await stream.read()
+    await stream.cancel()
+    release()
+    let recorded: { turns: { reply: { explanation: string } }[] } | undefined
+    for (let attempt = 0; attempt < 100 && !recorded; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const page = await call(other, { cookie: reader.cookie })
+      if (page.status === 200) recorded = await page.json()
+    }
+    expect(recorded!.turns[0]!.reply.explanation).toBe('It is 4.')
+    const calls = modelProvider.calls.length
+    const replayed = await json(await sendTurn(other, reader.cookie, 'Check the arithmetic', { submissionId, curatedSources: [curated], session: { lessonId } }))
+    expect(replayed.turn).toEqual(recorded!.turns[0])
+    expect(replayed.page.session.title).toBe('Check the arithmetic')
+    expect(modelProvider.calls).toHaveLength(calls)
   })
 
   it('withhold a reply whose source is withdrawn while the tutor answers', async () => {
     const { staff, reader, sessions, curated, lessonId, lessonPath, materialId } = await sessionFixture()
     const session = `${sessions}/${crypto.randomUUID()}`
-    await json(await newSession(session, reader.cookie, { lessonId }))
-    const { citations } = (await json(await sendTurn(session, reader.cookie, 'What should I study?', { curatedSources: [curated] }))).turn.reply
+    const { citations } = (await json(await sendTurn(session, reader.cookie, 'What should I study?', { curatedSources: [curated], session: { lessonId } }))).turn.reply
     modelProvider.script(async () => {
       await manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { revision: 0, action: 'withdraw' })
       return undefined
@@ -341,14 +403,14 @@ describe('lesson media', () => {
 
     const moment = { id: media.id, revision: 2, timeMs: 22_000 }
     const session = `${api}/learning/spaces/${mediaSpace}/sessions/${crypto.randomUUID()}`
-    await json(await newSession(session, reader.cookie, { lessonId: mediaLesson }))
-    expect((await sendTurn(session, reader.cookie, transcript, { media: { ...moment, revision: 1 } })).status).toBe(409)
-    const reply = (await json(await sendTurn(session, reader.cookie, transcript, { media: moment, image: tutorImage }))).turn.reply
+    const mediaChat = { session: { lessonId: mediaLesson } }
+    expect((await sendTurn(session, reader.cookie, transcript, { ...mediaChat, media: { ...moment, revision: 1 } })).status).toBe(409)
+    const reply = (await json(await sendTurn(session, reader.cookie, transcript, { ...mediaChat, media: moment, image: tutorImage }))).turn.reply
     expect(reply.citations[0].media).toEqual({ ...moment, timeMs: 21_000 })
     expect(reply.citations[0].href).toMatch(/&at=21000$/)
     const parts = contentParts(modelProvider.lastChat().body) as { type: string; text: string }[]
-    expect(parts[1]).toEqual({ type: 'image_url', image_url: { url: tutorImage } })
-    const input = JSON.parse(parts[0]!.text)
+    expect(parts.at(-1)).toEqual({ type: 'image_url', image_url: { url: tutorImage } })
+    const input = userInput(modelProvider.lastChat().body)
     expect(input.playbackTimeMs).toBe(22_000)
     expect(input.studyMaterials).toEqual([expect.objectContaining({ kind: 'lesson_media', text: cues[1]!.text })])
 
@@ -361,7 +423,7 @@ describe('lesson media', () => {
     await expectStatus(publish(3), 204)
     expect(await streamStatus(call(playable(2), { cookie: watcher.cookie }))).toBe(404)
     expect(await streamStatus(call(playable(3), { cookie: watcher.cookie }))).toBe(200)
-    expect((await sendTurn(session, reader.cookie, transcript, { media: moment })).status).toBe(409)
+    expect((await sendTurn(session, reader.cookie, transcript, { media: moment, previous: 1 })).status).toBe(409)
     await expectStatus(publish(3, 'withdraw'), 204)
     expect(await streamStatus(call(playable(3), { cookie: watcher.cookie }))).toBe(404)
   })
@@ -426,7 +488,7 @@ describe('personal learning', () => {
     expect((await json(await my(mine, 'PATCH', { title: '  Renamed notebook  ' }))).space).toEqual({ id: mine.split('/').at(-1), title: 'Renamed notebook' })
     expect((await my(mine, 'PATCH', { title: '' })).status).toBe(400)
 
-    await json(await newSession(transcript, reader.cookie, { canvasId: boardId }))
+    await json(await sendTurn(transcript, reader.cookie, 'About this board', { items: [], session: { canvasId: boardId } }))
     expect((await call(board, { cookie: peer.cookie, method: 'DELETE' })).status).toBe(404)
     await expectStatus(my(board, 'DELETE'), 204)
     expect((await my(board)).status).toBe(404)
@@ -451,20 +513,19 @@ describe('personal learning', () => {
     const ask = (question: string, previous: number, fields: object = {}) => sendTurn(transcript, reader.cookie, question, { previous, items: [], ...fields })
     expect((await ask('Start from my goal', 0)).status).toBe(403)
     await grant(reader.id, 'personal.explain', 'practice.view', 'practice.submit')
-    await json(await newSession(transcript, reader.cookie, { canvasId: boardId, goal: 'Understand the direction of a ratio' }))
     await expectStatus(my(`${mine}/topics/${topicId}`, 'PUT'), 204)
     const linked = (await json(await my(mine))).space
     expect(linked.topicIds).toEqual([topicId])
     expect(linked.practice[0].slug).toBe(practice.resource)
-    expect((await json(await my(transcript))).sources.filter((source: { private: boolean }) => !source.private)).toHaveLength(2)
-    expect((await call(transcript, { cookie: peer.cookie })).status).toBe(404)
 
-    const initial = { submissionId: crypto.randomUUID(), image: tutorImage }
+    const initial = { submissionId: crypto.randomUUID(), image: tutorImage, session: { canvasId: boardId, goal: 'Understand the direction of a ratio' } }
     const first = await json(await ask('Start from my goal', 0, initial))
     expect(first.turn.reply.citations).toBeUndefined()
+    expect(first.page.sources.filter((source: { private: boolean }) => !source.private)).toHaveLength(2)
+    expect((await call(transcript, { cookie: peer.cookie })).status).toBe(404)
+    expect(userInput(modelProvider.lastChat().body).goal).toBe('Understand the direction of a ratio')
     const parts = contentParts(modelProvider.lastChat().body) as { type: string; text: string }[]
-    expect(JSON.parse(parts[0]!.text).goal).toBe('Understand the direction of a ratio')
-    expect(parts[1]).toEqual({ type: 'image_url', image_url: { url: tutorImage } })
+    expect(parts.at(-1)).toEqual({ type: 'image_url', image_url: { url: tutorImage } })
     expect(await (await my(transcript)).text()).not.toMatch(/data:image/)
     const calls = modelProvider.calls.length
     expect((await json(await ask('Start from my goal', 0, initial))).turn.index).toBe(1)
@@ -487,7 +548,7 @@ describe('personal learning', () => {
     const applied = await json(await my(`${board}/tutor/${third.reply.canvasOutputId}/drawing`, 'PUT', { revision: 2, x: 10, y: 20 }))
     expect(applied.canvas.tutorItems).toContainEqual(expect.objectContaining({ item: expect.objectContaining({ id: selectedNote.id }) }))
     const context = userInput(modelProvider.lastChat().body)
-    expect(context.followUp.recentTurns.at(-1).message).toBe('Privateworkbookxyz')
+    expect(historyTurns(modelProvider.lastChat().body).filter(turn => turn.role === 'user').at(-1)!.text).toBe('Privateworkbookxyz')
     expect(context.selectedCanvasItems.map((item: { id: string }) => item.id)).toEqual([selectedNote.id])
     expect(JSON.stringify(context)).not.toMatch(/Never sent to the tutor/)
     expect((await json(await my(`${transcript}?before=2`))).turns.map((turn: { index: number }) => turn.index)).toEqual([1])
@@ -497,7 +558,7 @@ describe('personal learning', () => {
     expect(reopened.turns.at(-1)).toEqual(third)
     expect(reopened.selection.privateSources).toEqual([sourceId])
     const otherTranscript = `${mine}/sessions/${crypto.randomUUID()}`
-    await json(await newSession(otherTranscript, reader.cookie, { canvasId: boardId }))
+    await json(await sendTurn(otherTranscript, reader.cookie, 'Another chat', { items: [], session: { canvasId: boardId } }))
     expect((await json(await call(otherTranscript, { cookie: resumed.cookie }))).selection.privateSources).toEqual([])
     await expectStatus(my(otherTranscript, 'DELETE'), 204)
     expect((await my(otherTranscript)).status).toBe(404)
@@ -510,9 +571,8 @@ describe('personal learning', () => {
     await json(await my(board, 'PUT', { revision: 0, items }))
     await expectStatus(my(privateSource, 'PUT', { title: 'My workbook', sections: [{ locator: 'Page 4', text: privateText }] }), 204)
     await expectStatus(my(`${mine}/topics/${topicId}`, 'PUT'), 204)
-    await json(await newSession(transcript, reader.cookie, { canvasId: boardId }))
     const ask = (question: string, previous: number, fields: object = {}) => sendTurn(transcript, reader.cookie, question, { previous, items: [], ...fields })
-    await json(await ask('Start from my goal', 0))
+    await json(await ask('Start from my goal', 0, { session: { canvasId: boardId } }))
     const privateTurn = (await json(await ask('Privateworkbookxyz', 1, { privateSources: [sourceId] }))).turn
     scriptCanvasDrawing()
     const drawn = (await json(await ask('Draw the winding', 2, { items: [items[0]!.id], privateSources: [sourceId], curatedSources: [curated] }))).turn
@@ -535,7 +595,7 @@ describe('personal learning', () => {
     const turns = (await json(await my(transcript))).turns
     expect(turns.map((turn: { reply: object | null }) => turn.reply !== null)).toEqual([true, false, false])
     await json(await ask('Can we continue?', 3))
-    expect(JSON.stringify(modelProvider.lastChat().body.messages[1])).not.toMatch(/Privateworkbookxyz|Draw the winding/)
+    expect(JSON.stringify(modelProvider.lastChat().body.messages)).not.toMatch(/Privateworkbookxyz|Draw the winding/)
     expect((await json(await my(board))).canvas.items).toEqual(items)
   })
 
@@ -545,9 +605,8 @@ describe('personal learning', () => {
     const items = [note('A learner-owned note')]
     await json(await my(board, 'PUT', { revision: 0, items }))
     await expectStatus(my(privateSource, 'PUT', { title: 'My workbook', sections: [{ locator: 'Page 1', text: 'Different content.' }] }), 204)
-    await json(await newSession(transcript, reader.cookie, { canvasId: boardId }))
     scriptCanvasDrawing()
-    await json(await sendTurn(transcript, reader.cookie, 'Draw the winding', { items: [] }))
+    await json(await sendTurn(transcript, reader.cookie, 'Draw the winding', { items: [], session: { canvasId: boardId } }))
     await sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'personal.use'", reader.id)
 
     const first = await json(await my(`${api}/learning/export`))

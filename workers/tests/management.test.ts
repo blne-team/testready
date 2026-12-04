@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { learnerPermissions, managerPermissions } from '@testready/shared'
 import { ManagementRepository } from '../src/management/repository'
 import { account, api, call, expectStatus, json, manage } from './helpers/api'
 import { accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest } from './helpers/fixtures'
@@ -144,7 +145,7 @@ describe('staff read scopes', () => {
     expect(await workspaceGroup(editor, learners)).toMatchObject({ name: 'Trade learners', permissions: null, permissionRevision: null })
     expect((await manage(editor.cookie, '/accounts')).status).toBe(403)
     await expectStatus(editPermissions(staff, editor.id, ['groups.read', 'groups.policy.read']), 204)
-    expect(await workspaceGroup(editor, learners)).toMatchObject({ permissions: ['practice.view'], permissionRevision: 0 })
+    expect(await workspaceGroup(editor, learners)).toMatchObject({ permissions: ['practice.view'], permissionRevision: 1 })
     expect((await manage(editor.cookie, `/groups/${learners}/members`)).status).toBe(403)
   })
 
@@ -209,7 +210,7 @@ describe('groups', () => {
     await expectStatus(editPermissions(staff, learner.id, []), 204)
     expect((await generate()).status).toBe(403)
     expect((await call(`${api}/tools/search?q=resistance`, { cookie: learner.cookie })).status).toBe(200)
-    await expectStatus(manage(staff.cookie, `/groups/${searchers}/permissions`, 'PUT', { revision: 0, permissions: [] }), 204)
+    await expectStatus(manage(staff.cookie, `/groups/${searchers}/permissions`, 'PUT', { revision: 1, permissions: [] }), 204)
     expect((await call(`${api}/tools/search?q=resistance`, { cookie: learner.cookie })).status).toBe(403)
   })
 
@@ -309,7 +310,14 @@ describe('content publishing', () => {
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PUT', { title: 'Collection', audience: 'signed_in', groupIds: [], revision: null }), 204)
     await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Set', locale: 'en', questions: [question()], revision: null }), 204)
     await sql("CREATE TRIGGER fail_publication BEFORE INSERT ON catalog_questions BEGIN SELECT RAISE(ABORT, 'publication failure'); END")
-    expect((await manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 })).status).toBe(503)
+    const failures = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await json(await manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }), 500)).toEqual({ error: 'internal_error' })
+    // The log names the route pattern and the failure, never the request's identifiers.
+    expect(failures).toHaveBeenCalledWith('TestReady request failed', expect.objectContaining({
+      method: 'POST', route: '/api/v1/manager/resources/:id/publish', error: 'Error', message: expect.stringContaining('publication failure'),
+    }))
+    expect(JSON.stringify(failures.mock.calls)).not.toContain(resource)
+    failures.mockRestore()
     await sql('DROP TRIGGER fail_publication')
     expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM catalog_releases WHERE slug = ?').bind(resource).first('count')).toBe(0)
     expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'resource.published'").first('count')).toBe(0)
@@ -594,5 +602,24 @@ describe('management writes recheck access atomically', () => {
     expect((await env.DB.prepare('SELECT permission FROM account_permissions WHERE user_id = ?').bind(race.subject.id).all()).results).toEqual([{ permission: 'generate.run' }])
     expect(JSON.parse((await env.DB.prepare("SELECT detail FROM manager_audit WHERE target_id = ? AND action = 'account.permissions_changed'")
       .bind(race.subject.id).first<string>('detail'))!)).toEqual({ permissions: ['generate.run'] })
+  })
+})
+
+describe('learner policies', () => {
+  it('save every learner permission on a group and on an account', async () => {
+    const staff = await owner()
+    const learner = await signedIn('learner')
+    const everything = [...learnerPermissions]
+    const id = crypto.randomUUID()
+    await expectStatus(manage(staff.cookie, `/groups/${id}`, 'PUT', { name: 'Full access' }), 204)
+    await expectStatus(manage(staff.cookie, `/groups/${id}/permissions`, 'PUT', { permissions: everything, revision: 0 }), 204)
+    await expectStatus(manage(staff.cookie, `/groups/${id}/members/${learner.id}`, 'PUT'), 204)
+    expect(await workspaceGroup(staff, id)).toMatchObject({ permissions: everything, permissionRevision: 1 })
+    expect((await account(learner.cookie)).permissions).toEqual(everything)
+
+    const editor = await signedIn('editor')
+    await expectStatus(changeRole(staff, editor.id, 'grant_manager'), 204)
+    await expectStatus(editPermissions(staff, editor.id, [...everything, ...managerPermissions]), 204)
+    expect(new Set((await account(editor.cookie)).permissions)).toEqual(new Set([...everything, ...managerPermissions]))
   })
 })

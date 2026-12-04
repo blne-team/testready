@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, ChevronDown, Download, Flag } from '@lucide/vue'
 import type { PracticeTutorReport, PracticeTutorReportSummary } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/ui/components/card'
@@ -27,8 +27,8 @@ const reports = ref<PracticeTutorReportSummary[]>()
 const cursor = ref<string | null>(null)
 const selected = ref<PracticeTutorReport>()
 const heading = ref<HTMLElement>()
-const listTask = useManagerTask(() => emit('denied'))
-const reportTask = useManagerTask(() => emit('denied'))
+const listTask = useRequestTask(() => emit('denied'))
+const reportTask = useRequestTask(() => emit('denied'))
 const reportId = computed(() => typeof route.query.report === 'string' ? route.query.report : '')
 
 function load(after?: string) {

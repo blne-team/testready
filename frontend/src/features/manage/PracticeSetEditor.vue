@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, Plus } from '@lucide/vue'
 import { draftQuestionChoices, practiceSetLimits, QuestionType, supportedLocales, type Question } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
@@ -27,7 +27,7 @@ const emit = defineEmits<{ denied: []; saved: [id: string]; published: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const { open } = useManagerRoute()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const draft = ref<ResourceForm>()
 const saved = ref('')
 const mode = ref<'edit' | 'preview'>(props.canWrite ? 'edit' : 'preview')

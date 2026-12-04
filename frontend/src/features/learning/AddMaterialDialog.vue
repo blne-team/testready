@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { FileUp } from '@lucide/vue'
 import { findLocale, personalLearningLimits, studyMaterialLimits, type LearningCollection, type PersonalSpace } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
@@ -24,7 +24,7 @@ const props = defineProps<{ space: PersonalSpace; catalog: LearningCollection[] 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ added: []; denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useManagerTask(error => emit('denied', error))
+const { busy, message, run } = useRequestTask(error => emit('denied', error))
 const tab = ref<'upload' | 'paste' | 'course'>('upload')
 const file = ref<File>()
 const pasteTitle = ref('')

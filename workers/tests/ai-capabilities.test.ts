@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { aiCapabilityLimits } from '@testready/shared'
 import { removeExpiredPracticeTutorRecords } from '../src/practice/tutor-history'
 import { removeExpiredTutorRuns } from '../src/tutor/run'
 import { useModelProvider } from './helpers/ai'
@@ -31,7 +32,7 @@ describe('account AI settings', () => {
     await askSearchTutor(learner.cookie)
     const [saved] = await savedContent(learner.id)
     expect(saved.prompt).toContain(searchQuestion.query)
-    expect(saved.instructions).toMatch(/^Explain/)
+    expect(saved.instructions).toMatch(/^You tutor one learner in English/)
     expect(saved.reply).toBe(saved.steps.at(-1).text.trim())
 
     expect((await setPreference(learner.cookie, { saveAiConversations: 'no' })).status).toBe(400)
@@ -82,6 +83,8 @@ describe('read aloud', () => {
     const response = await speak(listener.cookie, text)
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ error: 'ai_completion_failed' })
+    // A failed request is retried as many times as the capability limits allow.
+    expect(fishAudioDouble.calls).toHaveLength(1 + aiCapabilityLimits.retries)
   })
 })
 
@@ -102,7 +105,7 @@ describe('tutor images', () => {
     const illustrator = await signedIn('alice', { permissions: [...searching, 'images.generate'] })
     const reply = await askSearchTutor(illustrator.cookie, drawRequest)
     expect(reply.explanation).toBe('The diagram shows the single current path.')
-    expect(reply.images).toEqual([{ kind: 'inline', src: generatedImage, alt: 'A labeled series circuit with one battery and two lamps' }])
+    expect(reply.images).toEqual([{ src: generatedImage, alt: 'A labeled series circuit with one battery and two lamps' }])
     expect(imageProvider.prompts).toEqual(['A labeled series circuit with one battery and two lamps'])
   })
 })

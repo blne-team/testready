@@ -4,7 +4,7 @@ import type { ImageModelV4, SpeechModelV4, TranscriptionModelV4 } from '@ai-sdk/
 import { createAI } from 'agents/models/ai-sdk'
 import { generateImage, generateSpeech, transcribe } from 'ai'
 import { z } from 'zod'
-import { aiCapabilities, type AiCapability } from '@testready/shared'
+import { aiCapabilities, aiCapabilityLimits, type AiCapability } from '@testready/shared'
 import type { Bindings } from '../platform/http'
 import { createFishAudio, fishAudioSpeechMediaType } from './fish-audio'
 import { AiProviderError, guardedFetch, providerStatus } from './model'
@@ -80,13 +80,17 @@ function setting(env: Bindings, capability: AiCapability) {
 
 const failure = (error: unknown) => { throw error instanceof AiProviderError ? error : new AiProviderError(providerStatus(error)) }
 
+/** Ends a provider call at the capability's time limit, or earlier when the caller's signal aborts. */
+const deadline = (milliseconds: number, signal?: AbortSignal) =>
+  signal ? AbortSignal.any([signal, AbortSignal.timeout(milliseconds)]) : AbortSignal.timeout(milliseconds)
+
 export async function synthesizeSpeech(env: Bindings, input: { text: string; language?: string; abortSignal?: AbortSignal }) {
   const config = setting(env, 'speech')
   const provider = providerFor(env, config) as { speech(id: string): SpeechModelV4 }
   const outputFormat = 'mp3'
   const { audio } = await generateSpeech({
     model: provider.speech(config.model), text: input.text, voice: config.voice, outputFormat, language: input.language,
-    abortSignal: input.abortSignal, maxRetries: 1,
+    abortSignal: deadline(aiCapabilityLimits.speechMs, input.abortSignal), maxRetries: aiCapabilityLimits.retries,
   }).catch(failure)
   const mediaType = config.provider === 'fish-audio' ? fishAudioSpeechMediaType(outputFormat) : audio.mediaType
   return { audio: audio.uint8Array, mediaType }
@@ -96,7 +100,8 @@ export async function transcribeAudio(env: Bindings, input: { audio: Uint8Array;
   const config = setting(env, 'transcription')
   const provider = providerFor(env, config) as { transcription(id: string): TranscriptionModelV4 }
   const { text } = await transcribe({
-    model: provider.transcription(config.model), audio: input.audio, abortSignal: input.abortSignal, maxRetries: 1,
+    model: provider.transcription(config.model), audio: input.audio,
+    abortSignal: deadline(aiCapabilityLimits.transcriptionMs, input.abortSignal), maxRetries: aiCapabilityLimits.retries,
     providerOptions: input.language ? { fishAudio: { language: input.language }, openai: { language: input.language } } : undefined,
   }).catch(failure)
   return text.trim()
@@ -106,7 +111,8 @@ export async function createImages(env: Bindings, input: { prompt: string; count
   const config = setting(env, 'image')
   const provider = providerFor(env, config) as { image(id: string): ImageModelV4 }
   const { images } = await generateImage({
-    model: provider.image(config.model), prompt: input.prompt, n: input.count, abortSignal: input.abortSignal, maxRetries: 1,
+    model: provider.image(config.model), prompt: input.prompt, n: input.count,
+    abortSignal: deadline(aiCapabilityLimits.imageMs, input.abortSignal), maxRetries: aiCapabilityLimits.retries,
   }).catch(failure)
   return images.map(image => ({ base64: image.base64, mediaType: image.mediaType }))
 }

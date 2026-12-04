@@ -33,6 +33,7 @@ const router = createRouter({
         { path: '/manager', name: 'manager', component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'dashboard' } },
         { path: '/manager/ai', name: 'manager-ai', component: () => import('@/features/ai-settings/AiSettingsView.vue'), meta: { layout: 'dashboard' } },
         { path: '/manager/ai/groups', name: 'manager-ai-groups', component: () => import('@/features/ai-settings/AiAssignmentsView.vue'), meta: { layout: 'dashboard' } },
+        { path: '/manager/ai/skills', name: 'manager-tutor-skills', component: () => import('@/features/tutor-skills/TutorSkillsView.vue'), meta: { layout: 'dashboard' } },
         { path: '/manager/data/retention', name: 'manager-retention', component: () => import('@/features/data-privacy/RetentionView.vue'), meta: { layout: 'dashboard' } },
         { path: '/manager/data/tutor-reports', name: 'manager-tutor-reports', component: () => import('@/features/data-privacy/TutorReportsView.vue'), meta: { layout: 'dashboard' } },
         { path: '/manager/site/languages', name: 'manager-languages', component: () => import('@/features/site-settings/LanguagesView.vue'), meta: { layout: 'dashboard' } },

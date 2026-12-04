@@ -1,16 +1,15 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { hostedAiMaxTokens, hostedAiReasoningEfforts, isHostedAiProvider, normalizeAiEndpoint, workersAiReasoningEfforts, type ExternalAiProvider, type HostedAiSettings } from '@testready/shared'
+import { aiUsageLimits, hostedAiMaxTokens, hostedAiReasoningEfforts, isHostedAiProvider, normalizeAiEndpoint, workersAiReasoningEfforts, type ExternalAiProvider, type HostedAiSettings } from '@testready/shared'
 import { AiProviderError, hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialIdPattern, aiCredentialNamePattern, aiKeyPattern } from './credentials'
 import { HostedAiConfiguration, type AiConfigurationError } from './settings'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, fields, integer, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
+import { badRequest, fields, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 
 export const aiManagerRoutes = new Hono<App>()
 const route = hostedRoute(aiManagerRoutes)
-const requestLimit = requestBodyLimit(8 * 1024)
 
 function readCredential(body: Record<string, unknown>) {
   const credentialId = body.credentialId == null ? null : textField(body.credentialId, aiCredentialIdPattern)
@@ -109,7 +108,7 @@ function probe(complete: TextCompletion) {
 
 route('GET', '/ai', 'ai.config', async c => c.json(await view(c, await HostedAiConfiguration.manage(c.env))))
 
-route('PUT', '/ai', 'ai.configure', requestLimit, async c => {
+route('PUT', '/ai', 'ai.configure', async c => {
   const body = await payload(c)
   const { credentialId, newCredential } = readCredential(body)
   const settings = readSettings(body, credentialId)
@@ -132,7 +131,7 @@ route('PUT', '/ai', 'ai.configure', requestLimit, async c => {
   return c.json(await view(c, await HostedAiConfiguration.manage(c.env)))
 })
 
-route('PUT', '/ai/credentials/:credentialId', 'ai.configure', requestLimit, async c => {
+route('PUT', '/ai/credentials/:credentialId', 'ai.configure', async c => {
   const id = textField(c.req.param('credentialId'), aiCredentialIdPattern)
   const body = await payload(c)
   const apiKey = textField(body.apiKey, aiKeyPattern)
@@ -149,7 +148,7 @@ route('PUT', '/ai/credentials/:credentialId', 'ai.configure', requestLimit, asyn
   return c.json(await view(c, await HostedAiConfiguration.manage(c.env)))
 })
 
-route('PUT', '/ai/groups/:groupId', 'ai.configure', requestLimit, async c => {
+route('PUT', '/ai/groups/:groupId', 'ai.configure', async c => {
   const groupId = textField(c.req.param('groupId'), uuid)
   const body = await payload(c)
   const revision = integer(body.revision, 0)
@@ -176,7 +175,19 @@ route('PUT', '/ai/groups/:groupId', 'ai.configure', requestLimit, async c => {
   return c.json(await view(c, latest))
 })
 
-route('POST', '/ai/models', 'ai.configure', requestLimit, async c => {
+route('PUT', '/ai/usage', 'ai.configure', async c => {
+  const body = await payload(c)
+  const dailyTokens = boundedInteger(body.dailyTokens, aiUsageLimits.minDailyTokens, aiUsageLimits.maxDailyTokens)
+  const configuration = await requestedConfiguration(c, body.revision)
+  if (!configuration) return c.json({ error: 'management_conflict' }, 409)
+  const saved = await configuration.saveDailyTokens(dailyTokens, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
+  const authorization = await reauthorize(c, 'ai.configure')
+  if (authorization.response) return authorization.response
+  if (!saved) return c.json({ error: 'management_conflict' }, 409)
+  return c.json(await view(c, await HostedAiConfiguration.manage(c.env)))
+})
+
+route('POST', '/ai/models', 'ai.configure', async c => {
   const body = await payload(c)
   const provider = readExternalProvider(body.provider)
   const endpoint = readEndpoint(body.endpoint)
@@ -189,7 +200,7 @@ route('POST', '/ai/models', 'ai.configure', requestLimit, async c => {
   return c.json({ models: request.result.models })
 })
 
-route('POST', '/ai/test', 'ai.configure', requestLimit, async c => {
+route('POST', '/ai/test', 'ai.configure', async c => {
   const body = await payload(c)
   const { credentialId, newCredential } = readCredential(body)
   const settings = readSettings(body, credentialId)

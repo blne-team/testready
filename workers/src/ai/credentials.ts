@@ -91,7 +91,8 @@ export class HostedAiCredentials {
       if (saved) {
         try {
           return { apiKey: await unseal(await importEncryptionKey(this.secret), encryptionContext(endpoint, saved.id), saved.ciphertext) } as const
-        } catch {
+        } catch (error) {
+          console.error('Stored AI credential could not be decrypted', { endpoint, credentialId: saved.id, error: error instanceof Error ? error.name : 'unknown' })
           return { error: 'ai_api_key_required' } as const
         }
       }

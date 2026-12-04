@@ -15,8 +15,11 @@ export interface StudyChatOptions {
   /** The lesson or board new chats are about; the chat list then shows only that anchor's chats. */
   anchor?: { lessonId: string } | { canvasId: string }
   defaultGoal?: () => string
-  /** Saves the board and returns the selected items to send with a question, or `null` when the board could not be saved. */
-  selectedItems?: () => Promise<string[] | null>
+  /**
+   * For a chat about a board: saves the board and returns its selection to send with a question (possibly empty, so the
+   * tutor can still draw) with a picture of drawn items, or `null` when the board could not be saved.
+   */
+  boardSelection?: () => Promise<{ ids: string[]; image?: string } | null>
   /** Called when the open chat changes, so the page can keep it in its address. */
   onOpen?: (id: string | undefined) => void
   onDenied: (error: HostedRequestError) => void
@@ -41,6 +44,7 @@ export function useStudyChat(options: StudyChatOptions) {
   const moment = shallowRef<LessonMediaMoment>()
   const previews = new Map<number, string>()
   const anchorId = options.anchor && ('lessonId' in options.anchor ? options.anchor.lessonId : options.anchor.canvasId)
+  /** The id a new chat gets with its first question; kept across retries of that question. */
   let creating: string | undefined
 
   const conversation = useTutorConversation<TurnCommand>({
@@ -133,7 +137,7 @@ export function useStudyChat(options: StudyChatOptions) {
     }, undefined, 'personalConversationLoadError')
   }
 
-  /** Starts a new chat; it exists only once its first question is sent. A playback moment travels with that question. */
+  /** Starts a new chat; the first question creates it. A playback moment travels with that question. */
   function startNew(media?: LessonMediaMoment) {
     if (busy.value) return
     reset()
@@ -157,22 +161,13 @@ export function useStudyChat(options: StudyChatOptions) {
     }, undefined, 'learningSessionDeleteError')
   }
 
-  async function createChat(signal: AbortSignal) {
-    const id = creating ??= crypto.randomUUID()
-    const anchor = options.anchor ?? {}
-    const result = await learningSessions.create(options.space, id, { goal: options.defaultGoal?.() ?? '', ...anchor }, signal)
-    if (signal.aborted) return
-    creating = undefined
-    openId.value = id
-    adopt(result)
-    chats.value = [result.session, ...(chats.value ?? []).filter(chat => chat.id !== id)]
-    options.onOpen?.(id)
-    return id
-  }
-
-  /** The tutor draws on every material the chat can use: the lesson's or course's, and the notebook's own. */
-  function allSources(): LearningSessionSources {
-    const sources = page.value?.sources ?? []
+  /**
+   * The tutor draws on every material the chat can use: the lesson's or course's, and the notebook's own. A new chat's
+   * first question sends none, and the Worker uses them all.
+   */
+  function allSources(): Partial<LearningSessionSources> {
+    const sources = page.value?.sources
+    if (!sources) return {}
     return {
       curatedSources: sources.filter(source => !source.private).map(source => source.key),
       privateSources: sources.filter(source => source.private).map(source => source.key),
@@ -184,36 +179,43 @@ export function useStudyChat(options: StudyChatOptions) {
     void submit({
       prompt, consumeDraft: true, error: 'workspaceTutorReplyError',
       async prepare(signal) {
-        const items = await options.selectedItems?.()
+        const selection = await options.boardSelection?.()
         if (signal.aborted) return
-        if (items === null) {
+        if (selection === null) {
           message.value = 'canvasSaveBeforeAsk'
           return
         }
-        const id = openId.value ?? await createChat(signal)
-        if (!id || signal.aborted) return
+        const id = openId.value ?? (creating ??= crypto.randomUUID())
+        const session = openId.value ? undefined : { goal: options.defaultGoal?.() ?? '', ...options.anchor }
         return { id, submission: {
           question: prompt.text, locale: i18n.locale, submissionId: crypto.randomUUID(), previous: turns.value.at(-1)?.index ?? 0,
-          ...allSources(), items: items?.length ? items : undefined, image: prompt.attachment?.dataUrl, media: moment.value,
+          ...allSources(), session, items: selection?.ids, image: prompt.attachment?.dataUrl ?? selection?.image, media: moment.value,
         } }
       },
     })
   }
 
   async function requestTurn({ id, submission }: TurnCommand, prompt: TutorPrompt, signal: AbortSignal, onText: TutorRequest['onText']): Promise<TutorSendResult> {
+    const opened = () => openId.value === id || (submission.session !== undefined && creating === id)
     try {
-      const { turn } = await learningSessions.send(options.space, id, submission, signal, onText)
-      if (signal.aborted || openId.value !== id) return 'restored'
+      const { turn, page: created } = await learningSessions.send(options.space, id, submission, signal, onText)
+      if (signal.aborted || !opened()) return 'restored'
       if (prompt.attachment) previews.set(turn.index, prompt.attachment.preview)
-      if (!turns.value.some(entry => entry.index === turn.index)) turns.value.push(turn)
+      if (created) {
+        // The first question created the chat.
+        creating = undefined
+        openId.value = id
+        adopt(created)
+        chats.value = [created.session, ...(chats.value ?? []).filter(chat => chat.id !== id)]
+        options.onOpen?.(id)
+      } else if (!turns.value.some(entry => entry.index === turn.index)) turns.value.push(turn)
       moment.value = undefined
-      if (turn.index === 1) chats.value = chats.value?.map(chat => chat.id === id && !chat.title ? { ...chat, title: prompt.text, updatedAt: Date.now() } : chat)
       return 'reply'
     } catch (error) {
-      if (signal.aborted || openId.value !== id) return 'restored'
-      if (!(error instanceof HostedRequestError) || error.status !== 409) throw error
+      if (signal.aborted || !opened()) return 'restored'
+      if (!(error instanceof HostedRequestError) || error.status !== 409 || error.code === 'session_limit') throw error
       if (error.code === 'learning_sources_changed') moment.value = undefined
-      await fetchPage(signal, id)
+      if (openId.value) await fetchPage(signal, id)
       return { action: 'edit', message: 'personalConversationChanged' }
     }
   }

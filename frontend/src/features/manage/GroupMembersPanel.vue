@@ -4,7 +4,7 @@ import { toast } from 'vue-sonner'
 import { Plus, UserRound } from '@lucide/vue'
 import { peopleLimits, type HostedAccount, type LearnerGroup, type ManagedGroupMember } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
@@ -22,7 +22,7 @@ const props = defineProps<{ group: LearnerGroup; actor: HostedAccount; canReadRo
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const account = ref('')
 const members = ref<ManagedGroupMember[]>([])
 const cursor = ref<string | null>(null)

@@ -5,7 +5,7 @@ import { Plus, ShieldCheck, UserRound, UsersRound } from '@lucide/vue'
 import { hasGroupPermission, hasPermission, learnerPermissions, managerPermissions } from '@testready/shared'
 import type { AccountAction, HostedAccount, LearnerGroup, LearnerPermission, ManagedAccount, ManagedCollection, ManagerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/components/alert'
 import { Button } from '@/ui/components/button'
@@ -29,10 +29,10 @@ import StaffGrantsEditor from './StaffGrantsEditor.vue'
  * actor cannot read arrive as null and their sections are omitted.
  */
 const props = defineProps<{ row: ManagedAccount; actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[]; loading: boolean }>()
-const emit = defineEmits<{ change: [account: ManagedAccount]; 'busy-change': [busy: boolean]; denied: [] }>()
+const emit = defineEmits<{ change: [account: ManagedAccount]; remove: [id: string]; 'busy-change': [busy: boolean]; denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 const delegating = ref(false)
 const locked = computed(() => busy.value || props.loading || delegating.value)
@@ -92,7 +92,19 @@ function savePermissions(permissions: (LearnerPermission | ManagerPermission)[],
   })
 }
 
-function changeAccount(action: AccountAction, done: () => void) {
+function deleteAccount(done: () => void) {
+  const row = props.row
+  feedback.value = 'action'
+  return run(async signal => {
+    await manager(signal).deleteAccount(row.id)
+    done()
+    emit('remove', row.id)
+    toast.success(i18n.t('managerAccountDeleted'))
+  })
+}
+
+function changeAccount(action: AccountAction | 'delete', done: () => void) {
+  if (action === 'delete') return deleteAccount(done)
   const row = props.row
   const roleChange = action === 'grant_manager' || action === 'remove_manager'
   if (roleChange && row.accessRevision === null) return

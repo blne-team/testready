@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { personalLearningLimits, studyMaterialLimits } from '@testready/shared'
+import { personalLearningLimits, requestBodyLimits, studyMaterialLimits } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { readCanvasItems } from '../tutor/canvas'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'
@@ -10,8 +10,7 @@ import { studyPassagePage } from '../tutor/passage-page'
 
 export const personalLearningRoutes = new Hono<App>()
 const route = hostedRoute(personalLearningRoutes)
-const limit = (maxSize: number) => requestBodyLimit(maxSize)
-const small = limit(32 * 1024)
+const small = requestBodyLimit(requestBodyLimits.personal)
 const notFound = (c: RequestContext) => c.json({ error: 'not_found' }, 404)
 
 
@@ -20,7 +19,8 @@ route('PUT', '/spaces/:id', 'personal.use', small, async c => {
   const title = trimmedText((await payload(c)).title, personalLearningLimits.title)
   const personal = new PersonalLearningRepository(c)
   const space = await personal.createSpace(id, title) ?? await personal.readSpace(id)
-  return space ? c.json({ space: { id: space.id, title: space.title } }) : notFound(c)
+  if (space) return c.json({ space: { id: space.id, title: space.title } })
+  return await personal.atSpaceLimit() ? c.json({ error: 'space_limit' }, 409) : notFound(c)
 })
 
 route('PATCH', '/spaces/:id', 'personal.use', small, async c => {
@@ -57,7 +57,7 @@ route('DELETE', '/spaces/:id/topics/:topicId', 'personal.use', async c => {
   return changed ? c.body(null, 204) : notFound(c)
 })
 
-route('PUT', '/spaces/:id/sources/:sourceId', 'personal.use', limit(1024 * 1024), async c => {
+route('PUT', '/spaces/:id/sources/:sourceId', 'personal.use', requestBodyLimit(requestBodyLimits.personalSource), async c => {
   const id = textField(c.req.param('id'), uuid)
   const sourceId = textField(c.req.param('sourceId'), uuid)
   const input = await payload(c)
@@ -100,7 +100,9 @@ route('PUT', '/spaces/:id/canvases/:canvasId', 'personal.use', small, async c =>
   const canvas = await personal.createCanvas(id, canvasId, title)
   if (canvas) return c.json({ details: canvas })
   const existing = await personal.canvas(canvasId)
-  return existing?.details.spaceId === id ? c.json({ details: existing.details }) : notFound(c)
+  if (existing) return existing.details.spaceId === id ? c.json({ details: existing.details }) : notFound(c)
+  const space = await personal.readSpace(id)
+  return space && space.canvases.length >= personalLearningLimits.canvases ? c.json({ error: 'canvas_limit' }, 409) : notFound(c)
 })
 
 route('GET', '/canvases/:id', 'personal.use', async c => {
@@ -123,7 +125,7 @@ route('PATCH', '/canvases/:id', 'personal.use', small, async c => {
   return await personal.canvas(id) ? c.json({ error: 'details_changed' }, 409) : notFound(c)
 })
 
-route('PUT', '/canvases/:id', 'personal.use', limit(256 * 1024), async c => {
+route('PUT', '/canvases/:id', 'personal.use', requestBodyLimit(requestBodyLimits.canvas), async c => {
   const id = textField(c.req.param('id'), uuid)
   const { revision, items } = await payload(c)
   const personal = new PersonalLearningRepository(c)

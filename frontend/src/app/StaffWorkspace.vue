@@ -3,7 +3,7 @@ import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { hasPermission } from '@testready/shared'
 import { auth } from './http'
-import { useManagerTask } from './useManagerTask'
+import { useRequestTask } from './useRequestTask'
 import { learningPages, managerSectionForRoute, managerSections, visibleManagerGroups } from './navigation'
 import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
@@ -49,8 +49,8 @@ watch([() => route.fullPath, account], () => {
   }
 }, { immediate: true })
 
-const { busy, message, run } = useManagerTask(session.clear)
-const { busy: signingIn, message: signInError, run: runSignIn } = useManagerTask(() => {
+const { busy, message, run } = useRequestTask(session.clear)
+const { busy: signingIn, message: signInError, run: runSignIn } = useRequestTask(() => {
   signInError.value = 'savedSignInFailed'
 })
 const sessionError = computed(() => message.value && i18n.t(message.value === 'savedLoadError' ? 'workspaceSessionError' : message.value))

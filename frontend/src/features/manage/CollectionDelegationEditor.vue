@@ -5,7 +5,7 @@ import {
   collectionManagementPermissions, managerPermissionPrerequisites, type CollectionDelegation, type CollectionManagementPermission, type ManagedAccount,
   type ManagedCollection,
 } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
@@ -20,7 +20,7 @@ import { staffPermissionLabels } from './permissionLabels'
 const props = defineProps<{ account: ManagedAccount; collections: ManagedCollection[]; locked: boolean }>()
 const emit = defineEmits<{ change: [CollectionDelegation[], number]; 'busy-change': [boolean]; denied: [] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 const id = useId()
 const collectionId = ref('')

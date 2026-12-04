@@ -33,7 +33,12 @@ route('GET', '/callback', 'public', async c => {
   setCookie(c, LOGIN_COOKIE, '', { ...cookieOptions, maxAge: 0 })
 
   const provider = new OidcProvider(c.env)
-  const identity = await provider.complete(new URL(c.req.url).search, state, challenge).catch(() => null)
+  const identity = await provider.complete(new URL(c.req.url).search, state, challenge).catch((error: unknown) => {
+    // The callback query carries the authorization code, so only the error class and the request ID are logged.
+    const failure = error instanceof Error ? { error: error.name, code: (error as Error & { code?: string }).code } : { error: typeof error }
+    console.warn('TestReady sign-in callback failed', { requestId: c.req.header('CF-Ray'), ...failure })
+    return null
+  })
   if (!identity) return redirectToPractice(c, 'failed')
   const token = randomToken()
   if (!(await identities.signIn(identity.issuer, identity.subject, identity.email, token))) return redirectToPractice(c, 'failed')

@@ -5,6 +5,7 @@ import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/ui/components/breadcrumb'
 import { Separator } from '@/ui/components/separator'
+import CloseSidebarOnNavigate from './CloseSidebarOnNavigate.vue'
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarInset, SidebarMenu, SidebarMenuButton,
   SidebarMenuItem, SidebarProvider, SidebarRail, SidebarTrigger,
@@ -30,6 +31,7 @@ const location = computed(() => {
 
 <template>
   <SidebarProvider class="min-h-[calc(100svh-var(--site-header-height))]">
+    <CloseSidebarOnNavigate />
     <Sidebar collapsible="icon" class="top-(--site-header-height) h-[calc(100svh-var(--site-header-height))]!">
       <SidebarContent>
         <nav :aria-label="i18n.t(title)">

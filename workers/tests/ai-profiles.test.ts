@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { aiConfiguration, providerProfile, saveProfile, useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
+import { aiUsageLimits, tutorLimits } from '@testready/shared'
 import { toolResults } from './helpers/completion'
 import {
   accessRevision, command, generation, group, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt, type TestAccount,
@@ -9,6 +10,7 @@ import {
 import {
   deploymentKeys, modelProvider, otherProviderEndpoint, providerEndpoint, redirectingApiKey, replacementApiKey, staffApiKey,
 } from './helpers/model-provider'
+import { followUpMessage } from './helpers/tutor'
 import { acceptedShortAnswer, workersAi } from './helpers/workers-ai'
 
 const models = (cookie: string, body: object) => manage(cookie, '/ai/models', 'POST', body)
@@ -139,10 +141,33 @@ describe('AI profiles', () => {
     expect(modelProvider.calls).toHaveLength(3)
     for (const { key, body } of modelProvider.calls) {
       expect(key).toBe(`Bearer ${staffApiKey}`)
-      expect(body).toMatchObject({ model: 'test-model', max_tokens: 32000, top_p: 0.9, reasoning_effort: 'low' })
+      expect(body).toMatchObject({ model: 'test-model', top_p: 0.9, reasoning_effort: 'low' })
       expect(body).not.toHaveProperty('temperature')
     }
+    // The profile's token cap lowers each task's own budget but never raises it.
+    const tutorCall = modelProvider.calls.find(entry => entry.body!.tools)!.body!
+    expect(tutorCall.max_tokens).toBe(tutorLimits.replyTokens)
+    expect(modelProvider.calls.every(entry => (entry.body!.max_tokens as number) <= 32000)).toBe(true)
+    const capped = await json(await saveProfile(staff.cookie, { ...retained, maxTokens: 600, revision: configuration.revision }))
+    await json(await explain(staff.cookie))
+    expect(modelProvider.lastChat().body.max_tokens).toBe(600)
+    expect(capped.settings.maxTokens).toBe(600)
     expect(workersAi.calls.filter(entry => entry.inputs.messages[0].content.startsWith('You are a strict'))).toEqual([])
+  })
+
+  it('report structured output cut off at the token limit as a provider failure', async () => {
+    const staff = await owner()
+    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+    await useModelProvider(staff.cookie)
+    const learner = await signedIn('alice', { permissions: ['generate.run', 'practice.view', 'practice.submit'] })
+    modelProvider.script(request => request.response_format ? { content: '{"questions": [{"type": "single', finish_reason: 'length' } : undefined)
+    expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
+    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1, locale: 'en' })
+    const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
+    const grading = await command(learner.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer })
+    expect(await json(grading, 502)).toEqual({ error: 'ai_completion_failed' })
+    modelProvider.script(request => request.response_format ? { content: '' } : undefined)
+    expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
   })
 
   it('report a provider failure without changing the configuration', async () => {
@@ -185,7 +210,12 @@ describe('AI profiles', () => {
     await json(await explain(staff.cookie))
     expect(modelProvider.lastChat()).toMatchObject({ key: `Bearer ${deploymentKeys().Evaluation}`, body: { model: 'backup-model' } })
     const audited = (await json(await manage(staff.cookie, '/audit'))).events.filter((event: { action: string }) => event.action === 'ai.configuration_updated')
-    expect(audited.map((event: { detail: string }) => event.detail)).toEqual(['openai-compatible', 'openai-compatible', 'workers-ai', 'openai-compatible', 'openai-compatible'])
+    const details = audited.map((event: { detail: string }) => JSON.parse(event.detail))
+    expect(details.map((detail: { provider: string }) => detail.provider)).toEqual(['openai-compatible', 'openai-compatible', 'workers-ai', 'openai-compatible', 'openai-compatible'])
+    // Profile saves record where and what the profile runs, never a key.
+    expect(details[0]).toEqual({ provider: 'openai-compatible', endpoint: providerEndpoint, model: 'backup-model', credentialId: evaluation, makeDefault: true })
+    expect(details.at(-1)).toEqual({ provider: 'openai-compatible', endpoint: providerEndpoint, model: 'test-model', credentialId: expect.any(String), makeDefault: true })
+    expect(JSON.stringify(audited)).not.toMatch(new RegExp(`${staffApiKey}|${replacementApiKey}|${deploymentKeys().Evaluation}`))
   })
 })
 
@@ -265,7 +295,7 @@ describe('group AI assignments', () => {
       profileId: workersProfile, name: 'Workers profile', makeDefault: false, revision: deployed.revision }))
     await json(await assign(staff, evaluationGroup, workersProfile, 20))
     workersAi.script((_model, inputs) => {
-      if (JSON.parse(inputs.messages[1]!.content as string).followUp?.message !== 'Use the Workers AI calculator.') return undefined
+      if (followUpMessage(inputs) !== 'Use the Workers AI calculator.') return undefined
       const result = toolResults(inputs.messages).get('multiply')
       return result
         ? { content: `Calculated result: ${result.value}` }
@@ -324,5 +354,43 @@ describe('credential rotation', () => {
     expect(audited.map((event: { targetId: string; detail: string }) => [event.targetId, event.detail])).toEqual([[credential, null]])
     await json(await explain(staff.cookie))
     expect(modelProvider.lastChat().key).toBe(`Bearer ${replacementApiKey}`)
+  })
+})
+
+describe('daily AI budget', () => {
+  it('is set by AI configuration editors and stops only the learner who used it up, until the next day', async () => {
+    const staff = await owner()
+    const reader = await signedIn('ai-reader', { role: 'manager', management: ['ai.config.read'] })
+    const learner = await signedIn('alice', { permissions: ['search.view', 'search.explain'] })
+    const initial = await aiConfiguration(staff.cookie)
+    expect(initial.dailyTokens).toBe(aiUsageLimits.defaultDailyTokens)
+    const budget = (cookie: string, dailyTokens: unknown, revision = initial.revision) => manage(cookie, '/ai/usage', 'PUT', { dailyTokens, revision })
+    expect((await budget(learner.cookie, 5000)).status).toBe(403)
+    expect((await budget(reader.cookie, 5000)).status).toBe(403)
+    for (const invalid of [aiUsageLimits.minDailyTokens - 1, aiUsageLimits.maxDailyTokens + 1, 2500.5, '5000']) {
+      expect((await budget(staff.cookie, invalid)).status).toBe(400)
+    }
+    expect(await json(await budget(staff.cookie, 5000))).toMatchObject({ dailyTokens: 5000, revision: initial.revision + 1 })
+    expect((await budget(staff.cookie, 6000)).status).toBe(409)
+    const audited = (await json(await manage(staff.cookie, '/audit'))).events.find((event: { action: string }) => event.action === 'ai.daily_tokens_updated')
+    expect(JSON.parse(audited.detail)).toEqual({ dailyTokens: 5000 })
+
+    const { configuration } = await useModelProvider(staff.cookie)
+    expect(configuration.dailyTokens).toBe(5000)
+    await json(await explain(learner.cookie))
+    const usage = () => env.DB.prepare('SELECT day, tokens FROM ai_daily_usage WHERE user_id = ?').bind(learner.id).all<{ day: number; tokens: number }>()
+    // The provider double reports 12 input and 8 output tokens per call.
+    expect((await usage()).results.map(row => row.tokens)).toEqual([20])
+
+    await sql('UPDATE ai_daily_usage SET tokens = 5000 WHERE user_id = ?', learner.id)
+    const calls = modelProvider.calls.length
+    expect(await json(await explain(learner.cookie), 429)).toEqual({ error: 'ai_daily_limit' })
+    expect(modelProvider.calls).toHaveLength(calls)
+    const other = await signedIn('bob', { permissions: ['search.view', 'search.explain'] })
+    await json(await explain(other.cookie))
+
+    await sql('UPDATE ai_daily_usage SET day = day - 1 WHERE user_id = ?', learner.id)
+    await json(await explain(learner.cookie))
+    expect((await usage()).results.map(row => row.tokens)).toEqual([20])
   })
 })

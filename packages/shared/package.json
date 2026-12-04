@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./fill-blank-answer": "./src/fillBlankAnswer.ts",
     "./locales": "./src/locales.ts",
-    "./catalog": "./src/catalog/construction-electrician.ts"
+    "./catalog": "./src/catalog/construction-electrician.ts",
+    "./search": "./src/search.ts"
   }
 }

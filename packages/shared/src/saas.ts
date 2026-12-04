@@ -178,6 +178,8 @@ export interface HostedAiSettingsView {
   credentials: HostedAiCredential[]
   profiles: HostedAiProfile[]
   groups: HostedAiGroupRoute[]
+  /** Tutor tokens each account may use per UTC day; see `aiUsageLimits`. */
+  dailyTokens: number
 }
 
 export interface HostedAiProfile extends HostedAiSettings {
@@ -210,6 +212,7 @@ export type HostedAiSettingsInput = HostedAiSettings & { revision: number; newCr
 export type HostedAiProfileInput = HostedAiSettingsInput & { profileId: string; name: string; makeDefault: boolean }
 export type HostedAiGroupRouteInput = Pick<HostedAiGroupRoute, 'profileId' | 'priority'> & { revision: number }
 export type HostedAiCredentialRotationInput = { revision: number; apiKey: string }
+export type HostedAiUsageInput = { revision: number; dailyTokens: number }
 export type HostedAiConnectionInput = Pick<HostedAiSettingsInput, 'provider' | 'endpoint' | 'revision' | 'credentialId' | 'newCredential'>
 
 export interface ManagedAccount {
@@ -255,10 +258,39 @@ export const collectionLimits = { title: 150, audienceGroups: 50 } as const
 export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254 } as const
 export const practiceAnswerLimit = 2000
 
-export const learningToolLimits = { sourceChars: 16000, questions: 8, queryChars: 500, sourceFileBytes: 8 * 1024 * 1024 } as const
+/** `sourceNameChars` caps the document name a generation request cites, such as an uploaded file name. */
+export const learningToolLimits = { sourceChars: 16000, sourceNameChars: 150, questions: 8, queryChars: 500, sourceFileBytes: 8 * 1024 * 1024 } as const
+
+/** Rows per page of the staff account directory, a group roster, the audit log, tutor reports and practice history. */
+export const pageLimits = { accounts: 25, groupMembers: 25, auditEvents: 50, tutorReports: 20, practiceAttempts: 20 } as const
+
+/**
+ * Largest JSON request body, in bytes, by kind of request. Routes without their own limit use `default`; uploads and
+ * recordings have their own limits next to their media contracts.
+ */
+export const requestBodyLimits = {
+  default: 16 * 1024,
+  management: 128 * 1024,
+  studyMaterial: 1024 * 1024,
+  personalSource: 1024 * 1024,
+  learning: 64 * 1024,
+  personal: 32 * 1024,
+  canvas: 256 * 1024,
+  practice: 16 * 1024,
+  tools: 96 * 1024,
+} as const
+/**
+ * Tutor bounds. `replyTokens` budgets one reply and `drawingReplyTokens` a board reply that also proposes a drawing; a
+ * profile's token cap lowers either. `sessionTurns` earlier study-chat turns go with a question, oldest dropped first so
+ * that they depend on at most `sessionEvidence` source versions. A continued or reopened conversation may depend on at
+ * most `contextCatalog` catalog searches and `contextMaterials` material versions. A search conversation stays open for
+ * `contextTtlMs`. The practice-record tool reads `practiceMistakes` recent mistakes with `mistakeAnalysisChars` of
+ * analysis each. A model may return `modelImages` images with an answer; the image tool adds up to `imagesPerReply`.
+ */
 export const tutorLimits = {
-  messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, replyTokens: 1500, drawingReplyTokens: 3600,
-  imagesPerReply: 2, imagePromptChars: 1000,
+  messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, sessionEvidence: 48, replyTokens: 1500,
+  drawingReplyTokens: 3600, storedReplyChars: 30_000, contextCatalog: 15, contextMaterials: 68, contextTtlMs: 30 * 60_000,
+  practiceMistakes: 8, mistakeAnalysisChars: 600, modelImages: 4, imagesPerReply: 2, imagePromptChars: 1000,
 } as const
 
 export interface TutorTurn {

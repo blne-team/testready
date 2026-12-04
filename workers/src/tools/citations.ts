@@ -2,12 +2,12 @@ import { getCookie } from 'hono/cookie'
 import type { LessonReference } from '@testready/shared'
 import { LearningRepository } from '../learning/repository'
 import { PersonalLearningRepository } from '../learning/personal-repository'
-import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
+import { citedPassage } from '../catalog/materials'
 import { digest } from '../platform/digest'
 import { identifier, uuid, type RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
 import { PracticeRepository } from '../practice/repository'
-import { passageFields, passageJoin, publicationFrom, published, referenceMatch, sectionMatch, tutorOperations, type Passage } from '../tutor/materials'
+import { tutorOperations } from '../tutor/materials'
 
 // Opening a citation reauthorizes the tutor scope that produced it, the exact passage revision and its collection audience.
 export async function citedMaterial(c: RequestContext, id: string, revision: number, position: number) {
@@ -41,14 +41,9 @@ export async function citedMaterial(c: RequestContext, id: string, revision: num
   }
   const authorization = await resolve()
   if (!authorization) return null
-  const result = await c.env.DB.prepare(`SELECT ${passageFields}, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
-    json_extract(m.publication, '$.locale') AS locale ${publicationFrom} ${passageJoin}
-    WHERE ${published} AND ${collectionAccess('?1')} AND ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}
-      AND m.id = ?3 AND m.published_revision = ?4 AND s.position = ?5
-      AND (?6 IS NULL OR EXISTS (SELECT 1 FROM json_each(?6) ref WHERE ${referenceMatch('ref')} AND ${sectionMatch('ref')}))
-      AND (?7 IS NULL OR EXISTS (SELECT 1 FROM json_each(m.publication, '$.bankSlugs') bank WHERE bank.value = ?7))`)
-    .bind(actor, await digest(cookie), id, revision, position, authorization.references ? JSON.stringify(authorization.references) : null, authorization.bank ?? null)
-    .first<Passage & { sourceUrl: string; locale: string }>()
+  const result = await citedPassage(c.env.DB, actor, await digest(cookie), {
+    operation: tutorOperations[kind], references: authorization.references ?? null, bank: authorization.bank ?? null,
+  }, { id, revision, position })
   if (result && kind !== 'search' && JSON.stringify(authorization) !== JSON.stringify(await resolve())) return null
   return result
 }

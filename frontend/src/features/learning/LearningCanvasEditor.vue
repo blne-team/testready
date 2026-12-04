@@ -20,7 +20,7 @@ import type { MessageKey } from '@/i18n/messages'
 import { useLearningCanvas, type CanvasConnection } from './useLearningCanvas'
 import LearningCanvasStage from './canvas/LearningCanvasStage.vue'
 import BoardButton from './canvas/BoardButton.vue'
-import { canvasPalette, documentLayout, itemSizes } from './canvas/canvas-map'
+import { canvasPalette, documentLayout, itemSizes, textKinds } from './canvas/canvas-map'
 
 /**
  * A board the learner and the tutor work on together: reading cards, notes, shapes and drawings, saved as the learner
@@ -199,6 +199,20 @@ function selectedItems() {
   return selected.value.flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
 }
 
+/**
+ * Saves the board and returns what goes to the tutor with a question: the selected items' ids (possibly none), and a
+ * picture of them when they include drawn shapes, which item text alone does not convey. Null when the board could not
+ * be saved.
+ */
+async function tutorSelection(): Promise<{ ids: string[]; image?: string } | null> {
+  finishEditing()
+  if (!await flush()) return null
+  const chosen = selectedItems()
+  const drawn = chosen.some(item => !textKinds.includes(item.kind))
+  const image = drawn ? board.value?.snapshot(chosen.map(item => item.id)) : undefined
+  return { ids: chosen.map(item => item.id), ...(image && { image }) }
+}
+
 function changeText(item: CanvasItem, event: Event) {
   const text = (event.target as HTMLTextAreaElement).value
   if (tutorItems.value.has(item.id)) managedText.value = text
@@ -216,7 +230,7 @@ function focusReading() {
   board.value?.focusReading()
 }
 
-defineExpose({ flush, ready, selectedItems, finishEditing, keepTutorOutput, focusReading })
+defineExpose({ selectedItems, tutorSelection, finishEditing, keepTutorOutput, focusReading })
 </script>
 
 <template>

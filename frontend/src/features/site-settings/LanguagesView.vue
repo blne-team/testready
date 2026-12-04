@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { fallbackLocale, supportedLocales, type Locale, type SiteLanguageSettings } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { translationCoverage } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Badge } from '@/ui/components/badge'
@@ -24,7 +24,7 @@ import { siteSettingsApi } from './api'
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const saved = ref<SiteLanguageSettings>()
 const enabled = ref<Locale[]>([])
 const defaultLocale = ref<Locale>(fallbackLocale)

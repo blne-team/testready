@@ -7,9 +7,11 @@ import 'konva/lib/shapes/Line'
 import 'konva/lib/shapes/Arrow'
 import 'konva/lib/shapes/Text'
 import type { KonvaEventObject } from 'konva/lib/Node'
+import type { Layer as KonvaLayer } from 'konva/lib/Layer'
 import type { Stage as KonvaStage } from 'konva/lib/Stage'
 import { canvasLimits, type CanvasItem, type CanvasShape } from '@testready/shared'
-import { boardColors, canvasPalette, documentLayout } from './canvas-map'
+import { boardColors, canvasPalette, documentLayout, snapshotSide } from './canvas-map'
+import { canvasToJpegDataUrl } from '@/ui/image'
 import { useI18nStore } from '@/i18n/store'
 
 /**
@@ -37,6 +39,7 @@ const i18n = useI18nStore()
 const { margin, minZoom, maxZoom, wheelZoom, maxDocumentWidth, minDocumentWidth } = documentLayout
 const surface = ref<HTMLElement>()
 const stage = ref<{ getNode: () => KonvaStage }>()
+const layer = ref<{ getNode: () => KonvaLayer }>()
 const size = ref({ width: 360, height: 500 })
 const view = ref<{ x: number; y: number; zoom: number }>({ x: margin, y: margin, zoom: 1 })
 const ink = shallowRef<CanvasShape>()
@@ -302,7 +305,7 @@ function groupConfig(item: CanvasItem) {
   const edit = () => { if (props.tool === 'select') emit('edit', item.id) }
   const select = (event: KonvaEventObject<MouseEvent | TouchEvent>) => onItemClick(item, event)
   return {
-    x: item.x, y: item.y, draggable: props.tool === 'select', listening: props.tool === 'select',
+    id: item.id, x: item.x, y: item.y, draggable: props.tool === 'select', listening: props.tool === 'select',
     onClick: select, onTap: select, onDblclick: edit, onDbltap: edit,
     onDragend: (event: KonvaEventObject<DragEvent>) => onItemMove(item, event),
   }
@@ -331,7 +334,32 @@ function textStyle(item: CanvasItem) {
   }
 }
 
-defineExpose({ zoomBy, fit, revealItems, center, focusReading, drawingOrigin })
+/** A picture of the given items alone, on white, at up to world scale; undefined when none of them is drawn. */
+function snapshot(ids: string[]) {
+  const node = layer.value?.getNode()
+  if (!node) return
+  const hidden = node.getChildren(child => !ids.includes(child.id()) && child.visible())
+  hidden.forEach(child => child.hide())
+  try {
+    const box = node.getClientRect()
+    if (!box.width || !box.height) return
+    const padding = margin * view.value.zoom
+    const pixelRatio = Math.min(1 / view.value.zoom, snapshotSide / (Math.max(box.width, box.height) + padding * 2))
+    const drawn = node.toCanvas({ x: box.x - padding, y: box.y - padding, width: box.width + padding * 2, height: box.height + padding * 2, pixelRatio })
+    const canvas = document.createElement('canvas')
+    canvas.width = drawn.width
+    canvas.height = drawn.height
+    const context = canvas.getContext('2d')!
+    context.fillStyle = boardColors.snapshotBackground
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(drawn, 0, 0)
+    return canvasToJpegDataUrl(canvas, snapshotSide)
+  } finally {
+    hidden.forEach(child => child.show())
+  }
+}
+
+defineExpose({ zoomBy, fit, revealItems, center, focusReading, drawingOrigin, snapshot })
 </script>
 
 <template>
@@ -343,7 +371,7 @@ defineExpose({ zoomBy, fit, revealItems, center, focusReading, drawingOrigin })
     <div class="absolute inset-0 touch-none">
     <Stage ref="stage" :config="config" @dragmove="pan" @dragend="pan" @click="clear" @tap="clear"
       @pointerdown="startStroke" @pointermove="extendStroke" @pointerup="endStroke" @pointercancel="endStroke" @pointerleave="endStroke">
-      <Layer>
+      <Layer ref="layer">
         <Group v-for="item in rendered" :key="item.id" :config="groupConfig(item)">
           <Arrow v-if="item.kind === 'arrow'" :config="segment(item)" />
           <Line v-else-if="item.kind === 'line' || item.kind === 'stroke'" :config="segment(item)" />

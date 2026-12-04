@@ -20,6 +20,7 @@ const pinned = ref(false)
 const saving = ref(false)
 const labels = computed(() => props.reply.canvas?.shapes.filter(shape => shape.text.trim()).map(shape => shape.text.trim()).slice(0, 6) ?? [])
 const canSave = computed(() => !!props.reply.canvasOutputId && !!props.saveToCanvas)
+const drawing = computed(() => !!props.reply.canvas && props.reply.canvas.shapes.length + props.reply.canvas.updates.length > 0)
 
 async function save(action: TutorCanvasAction) {
   if (!props.reply.canvasOutputId || !props.saveToCanvas || saving.value) return
@@ -47,31 +48,32 @@ function openSource(event: MouseEvent, source: TutorCitation) {
     <TutorReadAloud v-if="speak" :text="reply.explanation" @start="pauseMedia?.()" />
     <ul v-if="reply.images?.length" class="space-y-3" :class="{ 'mt-3': reply.explanation }">
       <li v-for="image in reply.images" :key="image.src">
-        <figure v-if="image.kind === 'inline'">
+        <figure>
           <img :src="image.src" :alt="image.alt || i18n.t('workspaceTutorImage')" loading="lazy" decoding="async"
             class="max-h-80 max-w-full rounded-lg object-contain" />
           <figcaption v-if="image.alt" class="mt-1 text-xs text-muted-foreground">{{ image.alt }}</figcaption>
         </figure>
-        <a v-else :href="image.src" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">
-          {{ image.alt || i18n.t('workspaceTutorImageLink') }}
-        </a>
       </li>
     </ul>
-    <section v-if="reply.canvas && canSave" class="my-4 grid gap-2 rounded-lg border bg-muted/40 p-3">
-      <h3 class="text-sm font-semibold">{{ i18n.t('canvasProposal') }}</h3>
-      <p class="text-sm text-muted-foreground">{{ i18n.t('canvasProposalCount', { added: reply.canvas.shapes.length, edited: reply.canvas.updates.length }) }}</p>
-      <p v-if="labels.length" class="text-sm wrap-break-word">{{ labels.join(' · ') }}</p>
-      <div>
-        <Button size="sm" :disabled="applied || saving" @click="save('drawing')">
-          <Check v-if="applied" aria-hidden="true" /><PenTool v-else aria-hidden="true" />{{ i18n.t(applied ? 'canvasApplied' : 'canvasApply') }}
-        </Button>
+    <section v-if="reply.canvas && canSave" class="my-4 grid gap-3 rounded-lg border bg-muted/40 p-3" :aria-label="i18n.t('canvasProposal')">
+      <div v-if="reply.canvas.note" class="grid gap-2">
+        <p class="text-sm wrap-break-word whitespace-pre-line" dir="auto">{{ reply.canvas.note }}</p>
+        <div>
+          <Button variant="outline" size="sm" :disabled="pinned || saving" @click="save('note')">
+            <Check v-if="pinned" aria-hidden="true" /><StickyNote v-else aria-hidden="true" />{{ i18n.t(pinned ? 'canvasPinned' : 'canvasPin') }}
+          </Button>
+        </div>
+      </div>
+      <div v-if="drawing" class="grid gap-2" :class="{ 'border-t pt-3': reply.canvas.note }">
+        <p class="text-sm text-muted-foreground">{{ i18n.t('canvasProposalCount', { added: reply.canvas.shapes.length, edited: reply.canvas.updates.length }) }}</p>
+        <p v-if="labels.length" class="text-sm wrap-break-word">{{ labels.join(' · ') }}</p>
+        <div>
+          <Button size="sm" :disabled="applied || saving" @click="save('drawing')">
+            <Check v-if="applied" aria-hidden="true" /><PenTool v-else aria-hidden="true" />{{ i18n.t(applied ? 'canvasApplied' : 'canvasApply') }}
+          </Button>
+        </div>
       </div>
     </section>
-    <div v-if="canSave && reply.explanation" class="my-2">
-      <Button variant="ghost" size="sm" class="-ms-2" :disabled="pinned || saving" @click="save('note')">
-        <Check v-if="pinned" aria-hidden="true" /><StickyNote v-else aria-hidden="true" />{{ i18n.t(pinned ? 'canvasPinned' : 'canvasPin') }}
-      </Button>
-    </div>
     <section v-if="reply.citations?.length" class="mt-4 border-t pt-3 text-sm">
       <h3 class="mb-1 font-medium">{{ i18n.t('workspaceTutorSources') }}</h3>
       <ul class="space-y-1">

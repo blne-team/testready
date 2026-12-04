@@ -1,6 +1,6 @@
 import { tutorImageDataLimit } from '@testready/shared'
 import { api, call, json } from './api'
-import { type ChatRequest, messageText, type Reply, toolCall, toolResults, userInput } from './completion'
+import { type ChatRequest, historyTurns, latestUserMessage, type Reply, toolCall, toolResults, userInput } from './completion'
 import { modelProvider } from './model-provider'
 
 export { tutorImageDataLimit }
@@ -21,8 +21,8 @@ export const explainSearch = (cookie: string, body: object = searchQuestion) => 
 export const explainPractice = (cookie: string, attemptPath: string, questionId: string, followUp?: object, image?: string) =>
   call(`${attemptPath}/explain`, { cookie, method: 'POST', body: { questionId, locale: 'en', followUp, image } })
 
-/** The follow-up message of a tutor request, whichever tutor sent it. */
-export const followUpMessage = (request: ChatRequest): string | undefined => userInput(request).followUp?.message
+/** The follow-up message of a tutor request, whichever tutor sent it: the latest message after earlier turns. */
+export const followUpMessage = (request: ChatRequest): string | undefined => historyTurns(request).length ? userInput(request).question : undefined
 
 /** Text that has the tutor call `calculate`, `search_catalog` and an unknown tool before answering with a code block. */
 export const toolRequest = 'Verify this calculation and find an example.'
@@ -61,7 +61,8 @@ export function scriptTool(when: (request: ChatRequest) => boolean, tool: string
   })
 }
 
-/** The request's user message content parts, when it carries an attachment. */
-export const contentParts = (request: ChatRequest) => request.messages[1]!.content
+/** The content of the learner's latest message, as text or as parts when it carries data or an attachment. */
+export const contentParts = (request: ChatRequest) => latestUserMessage(request)!.content
 
-export const requestText = (request: ChatRequest) => messageText(request.messages[1])
+/** Everything the application sent the model, as text. */
+export const requestText = (request: ChatRequest) => JSON.stringify(request.messages)

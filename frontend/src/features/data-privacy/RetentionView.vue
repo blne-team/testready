@@ -2,7 +2,7 @@
 import { onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { aiTraceRetentionLimits, type AiTraceRetention } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
@@ -19,7 +19,7 @@ const i18n = useI18nStore()
 const id = useId()
 const retention = ref<AiTraceRetention>()
 const days = ref<number>(aiTraceRetentionLimits.defaultDays)
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 
 function load() {
   return run(async signal => {

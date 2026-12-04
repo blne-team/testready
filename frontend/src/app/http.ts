@@ -1,9 +1,10 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import type { HostedSession, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
+import type { HostedErrorCode, HostedSession, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
 export type { HostedAccount } from '@testready/shared'
 
+/** A failed request: its HTTP status, the Worker's error code when it sent one, and a practice attempt's current state on conflict. */
 export class HostedRequestError extends Error {
-  constructor(readonly status: number, readonly attempt?: SavedAttempt, readonly code?: string) {
+  constructor(readonly status: number, readonly attempt?: SavedAttempt, readonly code?: HostedErrorCode) {
     super(`Request failed (${status})`)
   }
 }
@@ -31,7 +32,8 @@ export async function hostedBinary(path: string, signal: AbortSignal, payload: u
 }
 
 async function requestError(response: Response) {
-  const error = response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined
+  const error: { error?: HostedErrorCode; attempt?: SavedAttempt } | undefined =
+    response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined
   return new HostedRequestError(response.status, error?.attempt, error?.error)
 }
 

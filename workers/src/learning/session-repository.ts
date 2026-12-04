@@ -6,7 +6,7 @@ import { learningAccess, liveAccount, collectionAccess } from '../platform/acces
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { visibleLearningSpaces } from './hierarchy'
+import { visibleLearningBranch, visibleLearningSpace, visibleLearningSpaces } from './hierarchy'
 import { referenceJoins, sourceRead } from './repository'
 import { ownedLearningSpace, personalTopicReferences } from './personal-scope'
 import type { MaterialVersion } from '../tutor/materials'
@@ -19,9 +19,6 @@ export const sessionOperations = {
 
 const summaryFields = (column: string, table = 's.') => `${table}id AS id, ${table}${column} AS spaceId, ${table}title AS title, ${table}goal AS goal,
   ${table}lesson_id AS lessonId, ${table}canvas_id AS canvasId, ${table}updated_at AS updatedAt`
-// A course lists its topics' sessions too; every space in a visible branch shares the collection's audience.
-const guidedSubtree = `, course_spaces(id) AS (SELECT ?3 UNION ALL
-  SELECT v.id FROM visible_learning_spaces v JOIN course_spaces parent ON v.parent_id = parent.id)`
 const guidedSpace = 'FROM visible_learning_spaces v JOIN collections c ON c.id = v.collection_id'
 const guidedAccess = `${guidedSpace} WHERE v.id = ?3 AND c.archived_at IS NULL AND ${collectionAccess('?1')}`
 const teachAccess = "LEFT JOIN learning_lessons l ON l.id = s.lesson_id AND l.space_id = v.id"
@@ -76,6 +73,8 @@ export class LearningSessionRepository {
   private readonly token: Promise<string>
   private readonly column: 'guided_space_id' | 'personal_space_id'
   private readonly summary: string
+  /** Defines `visible_learning_spaces` for the queries about this space. */
+  private readonly visible: string
   readonly operations: typeof sessionOperations[SessionSpaceKind]
 
   constructor(c: RequestContext, readonly kind: SessionSpaceKind, readonly spaceId: string) {
@@ -84,6 +83,8 @@ export class LearningSessionRepository {
     this.token = digest(getCookie(c, SESSION_COOKIE)!)
     this.column = kind === 'guided' ? 'guided_space_id' : 'personal_space_id'
     this.summary = summaryFields(this.column)
+    // A guided space is checked by walking up from it; personal sessions cite the notebook's linked topics anywhere in the outline.
+    this.visible = kind === 'guided' ? visibleLearningSpace('?3') : visibleLearningSpaces
     this.operations = sessionOperations[kind]
   }
 
@@ -105,10 +106,11 @@ export class LearningSessionRepository {
    */
   async list(anchor: string | null, cursor: { updatedAt: number; id: string } | undefined) {
     const field = this.kind === 'guided' ? 'lesson_id' : 'canvas_id'
+    // A course lists its topics' sessions too; every space in a visible branch shares the collection's audience.
     const inSpace = this.kind === 'guided'
-      ? `s.user_id = ?1 AND s.guided_space_id IN (SELECT id FROM course_spaces) AND ${this.spaceAccess()}`
+      ? `s.user_id = ?1 AND s.guided_space_id IN (SELECT id FROM visible_learning_spaces) AND ${this.spaceAccess()}`
       : this.scope()
-    const { results } = await this.db.prepare(`${visibleLearningSpaces}${this.kind === 'guided' ? guidedSubtree : ''} SELECT ${this.summary}
+    const { results } = await this.db.prepare(`${this.kind === 'guided' ? visibleLearningBranch('?3') : this.visible} SELECT ${this.summary}
       FROM learning_sessions s WHERE ${inSpace} AND s.title <> '' AND (?4 IS NULL OR s.${field} = ?4)
       AND (?5 IS NULL OR (s.updated_at, s.id) < (?5, ?6))
       ORDER BY s.updated_at DESC, s.id DESC LIMIT ?7`)
@@ -118,12 +120,12 @@ export class LearningSessionRepository {
   }
 
   async canReadSpace() {
-    return !!await this.db.prepare(`${visibleLearningSpaces} SELECT 1 WHERE ${this.spaceAccess()}`)
+    return !!await this.db.prepare(`${this.visible} SELECT 1 WHERE ${this.spaceAccess()}`)
       .bind(...await this.args()).first()
   }
 
   async find(id: string) {
-    return this.db.prepare(`${visibleLearningSpaces} SELECT ${this.summary} FROM learning_sessions s WHERE ${this.scope()} AND s.id = ?4`)
+    return this.db.prepare(`${this.visible} SELECT ${this.summary} FROM learning_sessions s WHERE ${this.scope()} AND s.id = ?4`)
       .bind(...await this.args(), id).first<LearningSessionSummary>()
   }
 
@@ -131,19 +133,27 @@ export class LearningSessionRepository {
     const anchor = this.kind === 'guided'
       ? 'EXISTS (SELECT 1 FROM learning_lessons WHERE id = ?6 AND space_id = ?3 AND published_revision IS NOT NULL)'
       : 'EXISTS (SELECT 1 FROM personal_learning_canvases WHERE id = ?7 AND space_id = ?3)'
-    const result = await this.db.prepare(`${visibleLearningSpaces} INSERT INTO learning_sessions
+    const result = await this.db.prepare(`${this.visible} INSERT INTO learning_sessions
       (user_id, ${this.column}, id, goal, lesson_id, canvas_id, updated_at)
       SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${this.spaceAccess()}
       AND ${liveAccount('?1', learningAccess(this.operations.send), '?2')}
       AND ((?6 IS NULL AND ?7 IS NULL) OR ${anchor})
+      AND (SELECT COUNT(*) FROM learning_sessions WHERE user_id = ?1) < ?9
       ON CONFLICT DO NOTHING RETURNING ${summaryFields(this.column, '')}`)
-      .bind(...await this.args(), id, input.goal, input.lessonId ?? null, input.canvasId ?? null, Date.now())
+      .bind(...await this.args(), id, input.goal, input.lessonId ?? null, input.canvasId ?? null, Date.now(), learningSessionLimits.sessions)
       .first<LearningSessionSummary>()
     return result ?? await this.find(id)
   }
 
+  /** Whether the account already keeps as many sessions as it may, across all its spaces. */
+  async atSessionLimit() {
+    const count = await this.db.prepare(`SELECT COUNT(*) AS count FROM learning_sessions WHERE user_id = ?1 AND ${liveAccount('?1', '1', '?2')}`)
+      .bind(this.actor, await this.token).first<number>('count')
+    return (count ?? 0) >= learningSessionLimits.sessions
+  }
+
   async history(id: string, before: number, count: number) {
-    const { results } = await this.db.prepare(`${visibleLearningSpaces} SELECT ${turnFields}
+    const { results } = await this.db.prepare(`${this.visible} SELECT ${turnFields}
       FROM learning_sessions s JOIN learning_session_turns t ON t.session_id = s.id
       WHERE ${this.scope()} AND s.id = ?4 AND t.turn_index < ?5
       ORDER BY t.turn_index DESC LIMIT ?6`).bind(...await this.args(), id, before, count).all<TurnRow>()
@@ -151,7 +161,7 @@ export class LearningSessionRepository {
   }
 
   async submission(id: string, submissionId: string) {
-    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT ${turnFields}
+    const row = await this.db.prepare(`${this.visible} SELECT ${turnFields}
       FROM learning_sessions s JOIN learning_session_turns t ON t.session_id = s.id
       WHERE ${this.scope()} AND s.id = ?4 AND t.submission_id = ?5`).bind(...await this.args(), id, submissionId).first<TurnRow>()
     return row ? decodeTurn(row) : null
@@ -182,7 +192,7 @@ export class LearningSessionRepository {
           AND g.published_revision IS ?14)`
       : '(?13 IS NULL AND ?14 IS NULL)'
     const args = [...await this.args(), id] as const
-    const insert = this.db.prepare(`${visibleLearningSpaces} INSERT INTO learning_session_turns
+    const insert = this.db.prepare(`${this.visible} INSERT INTO learning_session_turns
       (session_id, turn_index, submission_id, request_digest, question, reply, evidence, objects, sources, teaching_revision, guide_revision)
       SELECT s.id, ?5 + 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 FROM learning_sessions s
       WHERE s.id = ?4 AND ${this.scope()} AND ${liveAccount('?1', learningAccess(this.operations.send), '?2')}
@@ -200,15 +210,16 @@ export class LearningSessionRepository {
     return result.meta.changes === 1
   }
 
+  /** Deletes one of the learner's sessions, even when its space is no longer readable; only the signed-in owner can. */
   async remove(id: string) {
     const args = [...await this.args(), id] as const
-    const outputs = this.db.prepare(`${visibleLearningSpaces} DELETE FROM tutor_canvas_outputs
+    const owned = `s.user_id = ?1 AND s.${this.column} = ?3 AND s.id = ?4 AND ${liveAccount('?1', '1', '?2')}`
+    const outputs = this.db.prepare(`DELETE FROM tutor_canvas_outputs
       WHERE user_id = ?1 AND note_items IS NULL AND drawing_items IS NULL AND id IN (
         SELECT json_extract(t.reply, '$.canvasOutputId') FROM learning_sessions s
-        JOIN learning_session_turns t ON t.session_id = s.id WHERE ${this.scope()} AND s.id = ?4
+        JOIN learning_session_turns t ON t.session_id = s.id WHERE ${owned}
       )`).bind(...args)
-    const session = this.db.prepare(`${visibleLearningSpaces} DELETE FROM learning_sessions AS s WHERE ${this.scope()} AND s.id = ?4 RETURNING id`)
-      .bind(...args)
+    const session = this.db.prepare(`DELETE FROM learning_sessions AS s WHERE ${owned} RETURNING id`).bind(...args)
     const [, result] = await this.db.batch([outputs, session])
     return result.results.length === 1
   }

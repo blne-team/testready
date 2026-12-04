@@ -4,7 +4,7 @@ import { HostedRequestError } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import type { TutorAttachment } from './tutorImage'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 
 /** One tutor request: the follow-up or new question, an optional image, and a sink for streamed reply text. */
 export interface TutorRequest {
@@ -65,7 +65,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
   let conversation = new AbortController()
   let retrySubmission: Submission<Command> | undefined
 
-  const { busy, message, run } = useManagerTask(error => {
+  const { busy, message, run } = useRequestTask(error => {
     loseAccess()
     options.onDenied(error)
   })

@@ -7,7 +7,7 @@ import { generateApi } from './api'
 import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
 import GenerationSelectors from './GenerationSelectors.vue'
 import GenerationSource from './GenerationSource.vue'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
@@ -29,7 +29,7 @@ const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const source = ref('')
 const sourceName = ref('')
 const editingSource = ref(false)
@@ -71,7 +71,7 @@ function importFile(file: File) {
       return
     }
     source.value = contents
-    sourceName.value = file.name.slice(0, 150)
+    sourceName.value = file.name.slice(0, learningToolLimits.sourceNameChars)
     editingSource.value = false
   }).finally(() => { phase.value = null })
 }

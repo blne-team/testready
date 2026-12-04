@@ -89,6 +89,15 @@ export const speechLimits = { textChars: 4000 } as const
 /** How long tutor run records and saved conversations are kept; managers choose within these bounds. */
 export const aiTraceRetentionLimits = { defaultDays: 30, minDays: 1, maxDays: 365 } as const
 
+/**
+ * Tutor tokens (input and output) one account may use per UTC day, counted when each run finishes. AI configuration
+ * editors set one number for every account within these bounds.
+ */
+export const aiUsageLimits = { defaultDailyTokens: 200_000, minDailyTokens: 1_000, maxDailyTokens: 10_000_000 } as const
+
+/** Provider timeouts in milliseconds and retries for media capabilities and model listing. */
+export const aiCapabilityLimits = { speechMs: 30_000, transcriptionMs: 30_000, imageMs: 60_000, modelListMs: 15_000, retries: 1 } as const
+
 export interface AiTraceRetention {
   days: number
   revision: number

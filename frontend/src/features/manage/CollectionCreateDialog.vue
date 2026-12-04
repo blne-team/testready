@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Plus } from '@lucide/vue'
 import { hasPermission, type HostedAccount, type LearnerGroup } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
@@ -17,7 +17,7 @@ import CollectionSettingsForm from './CollectionSettingsForm.vue'
 const props = defineProps<{ actor: HostedAccount; groups: readonly LearnerGroup[]; refresh: (signal: AbortSignal) => Promise<void> }>()
 const emit = defineEmits<{ denied: []; created: [id: string] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const open = ref(false)
 const canEditAudience = computed(() => hasPermission(props.actor, 'content.audience.write'))
 const form = ref<CollectionForm>(blank())

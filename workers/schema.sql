@@ -50,7 +50,8 @@ CREATE INDEX login_challenges_expiry ON login_challenges(expires_at);
 CREATE TABLE learner_groups (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  permissions TEXT NOT NULL CHECK (json_valid(permissions) AND json_type(permissions) = 'array' AND json_array_length(permissions) <= 10),
+  -- Learner permissions; the Worker accepts only known values.
+  permissions TEXT NOT NULL CHECK (json_valid(permissions) AND json_type(permissions) = 'array'),
   permission_revision INTEGER NOT NULL DEFAULT 0
 );
 
@@ -76,6 +77,7 @@ CREATE TABLE collection_groups (
   group_id TEXT NOT NULL REFERENCES learner_groups(id),
   PRIMARY KEY (collection_id, group_id)
 );
+CREATE INDEX collection_groups_group ON collection_groups(group_id);
 
 CREATE TABLE resource_drafts (
   id TEXT PRIMARY KEY,
@@ -113,9 +115,22 @@ CREATE TABLE study_materials (
 );
 CREATE INDEX study_materials_collection ON study_materials(collection_id);
 
-CREATE VIRTUAL TABLE study_material_search USING fts5(
-  material_id UNINDEXED, revision UNINDEXED, position UNINDEXED, section_id UNINDEXED, locator UNINDEXED, body UNINDEXED, terms
+-- Searchable passages of each published study material. `study_material_search` indexes their terms by rowid.
+CREATE TABLE study_material_passages (
+  material_id TEXT NOT NULL REFERENCES study_materials(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  section_id TEXT NOT NULL,
+  locator TEXT NOT NULL,
+  body TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  PRIMARY KEY (material_id, position)
 );
+CREATE INDEX study_material_passages_section ON study_material_passages(material_id, section_id, position);
+CREATE VIRTUAL TABLE study_material_search USING fts5(terms, content = 'study_material_passages');
+CREATE TRIGGER study_material_passages_indexed AFTER INSERT ON study_material_passages BEGIN INSERT INTO study_material_search (rowid, terms) VALUES (new.rowid, new.terms); END;
+CREATE TRIGGER study_material_passages_unindexed AFTER DELETE ON study_material_passages BEGIN INSERT INTO study_material_search (study_material_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); END;
+CREATE TRIGGER study_material_passages_reindexed AFTER UPDATE ON study_material_passages BEGIN INSERT INTO study_material_search (study_material_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); INSERT INTO study_material_search (rowid, terms) VALUES (new.rowid, new.terms); END;
 
 CREATE TABLE learning_spaces (
   id TEXT PRIMARY KEY,
@@ -156,6 +171,7 @@ CREATE TABLE learning_canvases (
   items TEXT NOT NULL CHECK (json_valid(items) AND json_type(items) = 'array'),
   PRIMARY KEY (user_id, lesson_id)
 );
+CREATE INDEX learning_canvases_lesson ON learning_canvases(lesson_id);
 
 CREATE TABLE learning_guides (
   collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
@@ -174,6 +190,7 @@ CREATE TABLE learning_progress (
   completed INTEGER NOT NULL CHECK (completed IN (0, 1)),
   PRIMARY KEY (user_id, lesson_id)
 );
+CREATE INDEX learning_progress_lesson ON learning_progress(lesson_id);
 
 CREATE TABLE tutor_turns (
   id TEXT PRIMARY KEY,
@@ -260,6 +277,7 @@ CREATE TABLE practice_tutor_runs (
   FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES practice_answers(user_id, attempt_id, question_id) ON DELETE CASCADE
 );
 CREATE INDEX practice_tutor_runs_started ON practice_tutor_runs(started_at);
+CREATE INDEX practice_tutor_runs_user ON practice_tutor_runs(user_id);
 
 -- Execution traces for Search, Guided and Personal Learning tutor runs. Practice runs use practice_tutor_runs.
 CREATE TABLE tutor_runs (
@@ -272,8 +290,9 @@ CREATE TABLE tutor_runs (
   content TEXT CHECK (content IS NULL OR json_valid(content))
 );
 CREATE INDEX tutor_runs_started ON tutor_runs(started_at);
+CREATE INDEX tutor_runs_user ON tutor_runs(user_id);
 
--- Site-wide retention for tutor run records and saved conversations, set by AI configuration managers.
+-- Site-wide retention for tutor run records and saved conversations, set by the owner under Data & privacy.
 CREATE TABLE ai_trace_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365),
@@ -300,6 +319,7 @@ CREATE TABLE practice_tutor_turns (
 );
 CREATE INDEX practice_tutor_turns_latest ON practice_tutor_turns(user_id, attempt_id, question_id, locale, scope, created_at DESC, id DESC);
 CREATE INDEX practice_tutor_reports ON practice_tutor_turns(reported_at DESC, id DESC) WHERE reported_at IS NOT NULL;
+CREATE INDEX practice_tutor_turns_expiry ON practice_tutor_turns(expires_at);
 
 -- Interface languages offered to visitors. No row means every supported locale is offered with English as the default.
 CREATE TABLE site_language_settings (
@@ -349,8 +369,45 @@ CREATE TABLE hosted_ai_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   revision INTEGER NOT NULL CHECK (revision > 0),
   -- The site default profile; NULL uses the deployment's Workers AI model.
-  active_profile TEXT REFERENCES hosted_ai_profiles(id)
+  active_profile TEXT REFERENCES hosted_ai_profiles(id),
+  -- Tutor tokens each account may use per UTC day; NULL uses aiUsageLimits.defaultDailyTokens.
+  daily_tokens INTEGER CHECK (daily_tokens IS NULL OR daily_tokens > 0)
 ) STRICT;
+
+-- Tutor tokens (input and output) each account used per UTC day, counted from run traces for the daily AI budget.
+CREATE TABLE ai_daily_usage (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  -- Days since the Unix epoch, in UTC.
+  day INTEGER NOT NULL,
+  tokens INTEGER NOT NULL CHECK (tokens >= 0),
+  PRIMARY KEY (user_id, day)
+) STRICT;
+
+-- Tutor skills: the tutor sees each enabled skill's name and description and loads its instructions with use_skill.
+-- AI configuration editors manage them; tutorSkillLimits bounds the fields and how many are enabled.
+CREATE TABLE tutor_skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  revision INTEGER NOT NULL CHECK (revision >= 0),
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT REFERENCES users(id) ON DELETE SET NULL
+) STRICT;
+INSERT INTO tutor_skills (id, name, description, instructions, enabled, revision, updated_at, updated_by) VALUES
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e01', 'key-concepts',
+    'The learner wants the main ideas of a lesson, source or topic explained, or asks what matters most.',
+    'Teach the most important concepts in the order a learner should meet them, at most five. For each, give a plain definition, why it matters, and one short worked example or application from the materials. Name one common misconception the materials address. Then ask one question that checks the learner can apply the first concept, and wait for their answer. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and offer a general explanation labelled as such.',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e02', 'study-guide',
+    'The learner asks how to study or prepare for an exam, or wants a plan or summary to revise from.',
+    'Write a short study plan the learner can follow: two or three learning goals, then a sequence of steps that say what to read or practise and how to tell it is understood, the key formulas or rules, and one supported example. Use headings and short lists. Ask what their exam date or weakest area is if that would change the plan. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and ask which topic to plan for.',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e03', 'self-check',
+    'The learner wants to test their understanding, practise, or be quizzed, or is answering questions you asked.',
+    'Quiz the learner one round at a time. Ask three numbered questions that mix recall and application, without the answers, and ask the learner to reply with theirs. When the learner answers, mark each answer right or wrong with a one-line reason and the correct answer, citing [[source:N]] where a passage supports it. Then ask the next round: harder questions when most answers were right, or an easier question from a different angle on each missed concept. Base every question on the lesson, selected sources and canvas items, and retrieved passages; if they do not cover the topic, ask which topic to quiz.',
+    1, 0, unixepoch() * 1000, NULL);
 
 CREATE TABLE hosted_ai_endpoint_keys (
   endpoint TEXT PRIMARY KEY,
@@ -376,6 +433,7 @@ CREATE TABLE personal_learning_topics (
   topic_id TEXT NOT NULL REFERENCES learning_spaces(id) ON DELETE CASCADE,
   PRIMARY KEY (space_id, topic_id)
 );
+CREATE INDEX personal_learning_topics_topic ON personal_learning_topics(topic_id);
 
 CREATE TABLE personal_learning_sources (
   id TEXT PRIMARY KEY,
@@ -386,11 +444,20 @@ CREATE TABLE personal_learning_sources (
 );
 CREATE INDEX personal_learning_sources_space ON personal_learning_sources(space_id);
 
-CREATE VIRTUAL TABLE personal_learning_passages USING fts5(
-  source_id UNINDEXED, position UNINDEXED, section_id UNINDEXED, locator UNINDEXED, body UNINDEXED, terms
+-- Searchable passages of each notebook material. `personal_learning_search` indexes their terms by rowid.
+CREATE TABLE personal_learning_passages (
+  source_id TEXT NOT NULL REFERENCES personal_learning_sources(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  section_id TEXT NOT NULL,
+  locator TEXT NOT NULL,
+  body TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  PRIMARY KEY (source_id, position)
 );
-CREATE TRIGGER personal_learning_source_remove_passages AFTER DELETE ON personal_learning_sources
-  BEGIN DELETE FROM personal_learning_passages WHERE source_id = OLD.id; END;
+CREATE VIRTUAL TABLE personal_learning_search USING fts5(terms, content = 'personal_learning_passages');
+CREATE TRIGGER personal_learning_passages_indexed AFTER INSERT ON personal_learning_passages BEGIN INSERT INTO personal_learning_search (rowid, terms) VALUES (new.rowid, new.terms); END;
+CREATE TRIGGER personal_learning_passages_unindexed AFTER DELETE ON personal_learning_passages BEGIN INSERT INTO personal_learning_search (personal_learning_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); END;
+CREATE TRIGGER personal_learning_passages_reindexed AFTER UPDATE ON personal_learning_passages BEGIN INSERT INTO personal_learning_search (personal_learning_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); INSERT INTO personal_learning_search (rowid, terms) VALUES (new.rowid, new.terms); END;
 
 CREATE TABLE personal_learning_canvases (
   id TEXT PRIMARY KEY,
@@ -422,6 +489,8 @@ CREATE TABLE learning_sessions (
 );
 CREATE INDEX learning_sessions_guided ON learning_sessions(user_id, guided_space_id, updated_at DESC, id DESC);
 CREATE INDEX learning_sessions_personal ON learning_sessions(user_id, personal_space_id, updated_at DESC, id DESC);
+CREATE INDEX learning_sessions_lesson ON learning_sessions(lesson_id);
+CREATE INDEX learning_sessions_canvas ON learning_sessions(canvas_id);
 
 CREATE TABLE learning_session_turns (
   session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,

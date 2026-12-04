@@ -8,13 +8,17 @@ import { useI18nStore } from '@/i18n/store'
 import { Button, buttonVariants } from '@/ui/components/button'
 import { Separator } from '@/ui/components/separator'
 import { Skeleton } from '@/ui/components/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/components/tooltip'
 import AccountMenu from './AccountMenu.vue'
 import LanguageMenu from './LanguageMenu.vue'
 import { product } from './product'
 import { useHostedSession } from './session'
 import { useSiteNavigation } from './useSiteNavigation'
 
-/** Brand, the primary navigation (from medium width; phones use the bottom bar), language and account. */
+/**
+ * Brand, the primary navigation, language and account. Phones use the bottom bar; from medium width the links show
+ * as icons with tooltips, and with their labels once there is room (xl).
+ */
 const i18n = useI18nStore()
 const route = useRoute()
 const session = useHostedSession()
@@ -52,15 +56,16 @@ async function signIn() {
       </RouterLink>
 
       <nav class="ms-4 hidden min-w-0 items-center gap-1 md:flex" :aria-label="i18n.t('navPrimary')">
-        <RouterLink v-for="item in learner" :key="item.id" :to="item.to" :class="linkClass(isCurrent(item))"
-          :aria-current="isCurrent(item) ? 'page' : undefined">
-          <component :is="item.icon" aria-hidden="true" />{{ i18n.t(item.label) }}
-        </RouterLink>
-        <template v-if="manager">
-          <Separator orientation="vertical" class="mx-1 data-[orientation=vertical]:h-5" />
-          <RouterLink :to="manager.to" :class="linkClass(isCurrent(manager))" :aria-current="isCurrent(manager) ? 'page' : undefined">
-            <component :is="manager.icon" aria-hidden="true" />{{ i18n.t(manager.label) }}
-          </RouterLink>
+        <template v-for="(item, index) in [...learner, ...(manager ? [manager] : [])]" :key="item.id">
+          <Separator v-if="manager && index === learner.length" orientation="vertical" class="mx-1 data-[orientation=vertical]:h-5" />
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <RouterLink :to="item.to" :class="linkClass(isCurrent(item))" :aria-current="isCurrent(item) ? 'page' : undefined">
+                <component :is="item.icon" aria-hidden="true" /><span class="sr-only xl:not-sr-only">{{ i18n.t(item.label) }}</span>
+              </RouterLink>
+            </TooltipTrigger>
+            <TooltipContent class="xl:hidden">{{ i18n.t(item.label) }}</TooltipContent>
+          </Tooltip>
         </template>
       </nav>
 

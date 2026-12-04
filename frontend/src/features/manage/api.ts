@@ -38,6 +38,7 @@ export function manager(signal: AbortSignal) {
       request<void>(`/groups/${id}/permissions`, 'PUT', { permissions, revision }),
     membership: (groupId: string, userId: string, add: boolean) => request<void>(`/groups/${groupId}/members/${userId}`, add ? 'PUT' : 'DELETE'),
     account: (id: string, action: AccountAction, revision?: number) => request<void>(`/accounts/${id}`, 'PATCH', { action, revision }),
+    deleteAccount: (id: string) => request<void>(`/accounts/${id}`, 'DELETE'),
     permissions: (id: string, permissions: AccountPermission[], revision: number) =>
       request<void>(`/accounts/${id}/permissions`, 'PUT', { permissions, revision }),
     collection: (collection: CollectionForm) => request<void>(`/collections/${collection.id}`, 'PUT', collection),

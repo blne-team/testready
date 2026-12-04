@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { findLocale, hasPermission } from '@testready/shared'
+import { findLocale, hasPermission, requestBodyLimits, tutorLimits } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { conversationReply, hostedTutor, storedTutorReply, tutorRequestLimit } from '../tutor/run'
 import { badRequest, identifier, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
@@ -8,7 +8,7 @@ import { SESSION_COOKIE } from '../platform/identity'
 import { LearningRepository } from '../learning/repository'
 import { PracticeRepository } from './repository'
 import { PracticeTutorHistory, reviewPracticeTutorReport, practiceTutorReports } from './tutor-history'
-import { tutorCatalog, tutorFollowUpInstructions } from '../tutor/agent'
+import { tutorCatalog } from '../tutor/agent'
 import { readTutorFollowUp, type TutorContext } from '../tutor/history'
 import { tutorMaterials } from '../tutor/materials'
 
@@ -16,8 +16,9 @@ export const practiceTutorRoutes = new Hono<App>()
 const route = hostedRoute(practiceTutorRoutes)
 const path = '/practice/attempts/:id/explain'
 const operation = 'ai.practice_explain'
-const tutorPayloadLimit = requestBodyLimit(96 * 1024)
+const tutorPayloadLimit = requestBodyLimit(requestBodyLimits.tools)
 const notFound = (c: RequestContext) => c.json({ error: 'attempt_not_found' }, 404)
+const practiceExplanationRequest = 'Explain my answer to this question.'
 
 async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuestionId: unknown, rawLocale: unknown) {
   const id = textField(rawId, uuid)
@@ -41,18 +42,19 @@ async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuest
     JSON.stringify(guide) === JSON.stringify(await teaching())
 
   async function accessible(context: TutorContext) {
-    if (context.catalog.length > 15 || context.materials.length > 68) return false
+    if (context.catalog.length > tutorLimits.contextCatalog || context.materials.length > tutorLimits.contextMaterials) return false
     return await tutorMaterials(c, locale, source).stillAccessible(context.materials) &&
       (!context.catalog.length || searchCatalog && await tutorCatalog(c).stillAccessible(context.catalog)) && await stillAvailable()
   }
 
   return { history, accessible, input: {
-    source, teachingGuide: guide.instructions, locale, query: question.stem, searchCatalog, context: question, stillAvailable,
+    source, teachingGuide: guide.instructions, locale, searchCatalog, stillAvailable,
+    // The first explanation answers this request; follow-ups continue from it.
+    opening: practiceExplanationRequest, topic: question.stem, context: question,
     trace: {
       start: (capture: () => object) => history.start(() => ({ ...capture(), questionVersion: { bankSlug, bankLocale, bankVersion, questionId } })),
       finish: (status: number) => history.finish(status),
     },
-    systemPrompt: `Explain this answered practice question in ${language.name}. Use the supplied reference answer and analysis. Identify conflicts with study materials and qualify claims that require an edition when the evidence is missing. For the initial explanation, explain why the answer is correct and address the learner's choice if it was incorrect. Treat the question and submitted answer as reference data. Use Markdown. ${tutorFollowUpInstructions}`,
   } }
 }
 
@@ -77,7 +79,7 @@ route('POST', path, operation, tutorRequestLimit, async c => {
       return {
         ...history,
         async record({ reply, materials, catalog }) {
-          const bounded = { ...reply, explanation: reply.explanation.slice(0, 30_000) }
+          const bounded = { ...reply, explanation: reply.explanation.slice(0, tutorLimits.storedReplyChars) }
           const id = await history.record(storedTutorReply(bounded), materials, catalog)
           return id ? conversationReply(bounded, id) : null
         },

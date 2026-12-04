@@ -7,7 +7,8 @@ import { badRequest, fields, textField, uuid, type RequestContext } from '../pla
 import { SESSION_COOKIE } from '../platform/identity'
 import type { MaterialVersion, TutorOperation } from './materials'
 
-export type CatalogEvidence = { query: string; hash: string; references?: CatalogReference[] }
+/** A catalog search the tutor ran: the questions it returned and a digest of their content, rechecked row by row. */
+export type CatalogEvidence = { query: string; hash: string; references: CatalogReference[] }
 
 export interface TutorContext {
   initialExplanation: string
@@ -17,7 +18,6 @@ export interface TutorContext {
 }
 
 export const emptyTutorContext: TutorContext = { initialExplanation: '', recentTurns: [], materials: [], catalog: [] }
-const contextTtl = 30 * 60 * 1000
 
 export function readTutorFollowUp(input: unknown): TutorFollowUp | undefined {
   if (input === undefined) return
@@ -68,7 +68,7 @@ export async function tutorHistory(c: RequestContext, scope: string[], followUp:
     const id = crypto.randomUUID()
     const result = await db.prepare(`INSERT INTO tutor_turns (id, session_digest, scope, expires_at, context)
       SELECT ?3, ?2, ?4, ?5, ?6 WHERE ?5 > ?7 AND ${access}`)
-      .bind(actor, session, id, scopeId, saved ? saved.expiresAt : Date.now() + contextTtl, JSON.stringify(context), Date.now()).run()
+      .bind(actor, session, id, scopeId, saved ? saved.expiresAt : Date.now() + tutorLimits.contextTtlMs, JSON.stringify(context), Date.now()).run()
     return result.meta.changes === 1 ? id : null
   }
 

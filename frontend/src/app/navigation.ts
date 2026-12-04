@@ -1,5 +1,5 @@
 import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount } from '@testready/shared'
-import { Clock, Cpu, Flag, Languages, Library, Route, ScrollText, Users, UsersRound } from '@lucide/vue'
+import { Clock, Cpu, Flag, Languages, Library, Route, ScrollText, Sparkles, Users, UsersRound } from '@lucide/vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 /**
@@ -31,6 +31,7 @@ export const managerSections = [
   ...workspaceSections,
   { id: 'ai', group: 'ai', icon: Cpu, label: 'managerAiModels', visible: canReadHostedAiConfig, to: aiSettingsRoute },
   { id: 'ai-groups', group: 'ai', icon: Route, label: 'workspaceAiGroupRoutes', visible: (actor: HostedAccount) => canReadHostedAiConfig(actor) && canBrowseGroups(actor), to: aiAssignmentsRoute },
+  { id: 'tutor-skills', group: 'ai', icon: Sparkles, label: 'tutorSkillsTitle', visible: canReadHostedAiConfig, to: { name: 'manager-tutor-skills' } },
   { id: 'retention', group: 'data', icon: Clock, label: 'dataRetentionTitle', visible: isOwner, to: { name: 'manager-retention' } },
   { id: 'tutor-reports', group: 'data', icon: Flag, label: 'workspaceTutorReports', visible: isOwner, to: { name: 'manager-tutor-reports' } },
   { id: 'languages', group: 'site', icon: Languages, label: 'siteLanguagesTitle', visible: isOwner, to: { name: 'manager-languages' } },

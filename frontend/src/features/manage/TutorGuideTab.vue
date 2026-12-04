@@ -3,7 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { FlaskConical } from '@lucide/vue'
 import { learningToolLimits, lessonLimits } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
@@ -25,8 +25,8 @@ const props = defineProps<{ collectionId: string; lessons: ReturnType<typeof use
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
-const preview = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
+const preview = useRequestTask(() => emit('denied'))
 const { workspace } = props.lessons
 const guide = computed(() => workspace.value?.guide ?? null)
 const instructions = ref('')

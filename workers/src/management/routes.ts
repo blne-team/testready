@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { accountPermissions, collectionLimits, peopleLimits, collectionManagementPermissions, findLocale, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, lessonLimits, managerPermissionPrerequisites, managerPermissions, practiceSetLimits, studyMaterialLimits, type LearningSpaceInput, type LessonInput, type Question, type StudyMaterialInput } from '@testready/shared'
+import { accountPermissions, collectionLimits, requestBodyLimits, peopleLimits, collectionManagementPermissions, findLocale, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, lessonLimits, managerPermissionPrerequisites, managerPermissions, practiceSetLimits, studyMaterialLimits, type LearningSpaceInput, type LessonInput, type Question, type StudyMaterialInput } from '@testready/shared'
 import { badRequest, fields, identifier, integer, payload, textField, trimmedText, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { denied, hostedRoute, reauthorize } from '../platform/authorization'
@@ -14,8 +14,8 @@ export const managerRoutes = new Hono<App>()
 const route = hostedRoute(managerRoutes)
 const store = (c: RequestContext) => new ManagementRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
 const collectionId = /^[a-z0-9:-]{1,100}$/i
-const bodySize = requestBodyLimit(128 * 1024)
-const materialBodySize = requestBodyLimit(1024 * 1024)
+const bodySize = requestBodyLimit(requestBodyLimits.management)
+const materialBodySize = requestBodyLimit(requestBodyLimits.studyMaterial)
 async function result(c: RequestContext, changed: boolean, operation: Operation = c.get('operation')) {
   if (changed) return c.body(null, 204)
   const authorization = await reauthorize(c, operation)
@@ -134,6 +134,15 @@ route('PATCH', '/accounts/:id', 'directory.read', bodySize, async c => {
       return result(c, await accounts.accountRole(id, body.action === 'grant_manager' ? 'manager' : 'learner', integer(body.revision, 0)), 'owner')
     default: return badRequest()
   }
+})
+
+route('DELETE', '/accounts/:id', 'owner', async c => {
+  const id = textField(c.req.param('id'), uuid)
+  const accounts = store(c)
+  if (await accounts.deleteAccount(id)) return c.body(null, 204)
+  const authorization = await reauthorize(c, 'owner')
+  if (authorization.response) return authorization.response
+  return await accounts.accountExists(id) ? c.json({ error: 'cannot_delete_account' }, 409) : c.json({ error: 'not_found' }, 404)
 })
 
 route('PUT', '/accounts/:id/permissions', 'owner', bodySize, async c => {

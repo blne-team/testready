@@ -2,7 +2,7 @@
 import { useId } from 'vue'
 import { Trash2 } from '@lucide/vue'
 import { lessonMediaLimits, lessonMediaTypes, type LessonMedia } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/ui/components/field'
@@ -20,7 +20,7 @@ const emit = defineEmits<{ uploaded: []; remove: []; denied: [] }>()
 const captions = defineModel<string>('captions', { required: true })
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 
 function readDuration(file: File, signal: AbortSignal) {
   const src = URL.createObjectURL(file)

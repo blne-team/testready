@@ -6,7 +6,7 @@ import { hasGroupPermission, hasPermission, learnerPermissions } from '@testread
 import type { HostedAccount, LearnerGroup, LearnerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { HostedRequestError } from '@/app/http'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Alert, AlertDescription } from '@/ui/components/alert'
 import { Button } from '@/ui/components/button'
@@ -26,7 +26,7 @@ const props = defineProps<{ groups: LearnerGroup[]; actor: HostedAccount; refres
 const emit = defineEmits<{ change: [group: LearnerGroup]; denied: [] }>()
 const i18n = useI18nStore()
 const { param, open } = useManagerRoute()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const action = ref<'create' | 'rename' | 'policy'>('policy')
 const selection = param('group')
 const selected = computed(() => props.groups.find(group => group.id === selection.value))

@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ListChecks, Plus } from '@lucide/vue'
 import { findLocale, type ResourceSummary } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
@@ -23,7 +23,7 @@ const i18n = useI18nStore()
 const route = useRoute()
 const { param } = useManagerRoute()
 const selected = param('resource')
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const resources = ref<ResourceSummary[]>()
 /** A set created in this view keeps its editor mounted when the URL changes from `new` to the saved id. */
 const created = ref('')

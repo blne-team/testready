@@ -7,6 +7,8 @@ export const LOGIN_TTL = 10 * 60
 export const SESSION_TTL = 8 * 60 * 60
 export const LOGIN_COOKIE = '__Host-testready_login'
 export const SESSION_COOKIE = '__Host-testready_session'
+/** How long a practice command's receipt answers a retried request with the same mutation ID. */
+const MUTATION_RECEIPT_TTL = 7 * 24 * 60 * 60
 
 interface Challenge {
   nonce: string
@@ -100,7 +102,7 @@ export class IdentityRepository {
 
   async cleanup() {
     const now = Date.now()
-    const receiptCutoff = now - 7 * 24 * 60 * 60 * 1000
+    const receiptCutoff = now - MUTATION_RECEIPT_TTL * 1000
     await this.db.batch([
       this.db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').bind(now),
       this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),

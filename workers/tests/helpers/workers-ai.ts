@@ -1,5 +1,5 @@
 import { env, WorkerEntrypoint } from 'cloudflare:workers'
-import { type ChatRequest, completion, messageText, type Reply, systemPrompt } from './completion'
+import { type ChatRequest, completion, messageText, type Reply, systemPrompt, userInput } from './completion'
 
 /** The free-text answer the Workers AI grader accepts for the generated short-answer question. */
 export const acceptedShortAnswer = 'A complete path is needed.'
@@ -11,7 +11,7 @@ export interface WorkersAiCall {
 
 type Script = (model: string, inputs: ChatRequest) => Reply | undefined | Promise<Reply | undefined>
 
-const tutorLanguage = /^(?:Explain the study question|Explain this answered practice question|Tutor the learner) in ([^.]+)\./
+const tutorLanguage = /^You tutor one learner in ([^;]+);/
 
 /** Model output for the prompts the application sends when a test has not scripted a reply. */
 function defaultReply(inputs: ChatRequest): Reply {
@@ -23,7 +23,7 @@ function defaultReply(inputs: ChatRequest): Reply {
   }
   const language = system.match(tutorLanguage)?.[1]
   if (language) {
-    const { studyMaterials } = JSON.parse(messageText(inputs.messages[1]))
+    const { studyMaterials } = userInput(inputs)
     if (studyMaterials?.length) return { content: `The passage supports this [[source:${studyMaterials[0].number}]].` }
     return { content: `Current follows a single path in a series circuit. ${language}` }
   }

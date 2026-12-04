@@ -1,6 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { api, call, json, session } from './helpers/api'
+import { requestBodyLimits } from '@testready/shared'
+import staticHeaders from '../../frontend/public/_headers?raw'
+import { api, call, expectStatus, json, session } from './helpers/api'
+import { signedIn } from './helpers/fixtures'
 
 describe('site and app request boundary', () => {
   it('secures API responses with HSTS, CSP and no caching', async () => {
@@ -12,10 +15,23 @@ describe('site and app request boundary', () => {
     expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
   })
 
-  it('serves the application shell with HSTS', async () => {
-    const response = await call('/')
-    expect(response.status).toBe(200)
-    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
+  // In production static assets are served without the site Worker, which runs first only for /api, so their headers
+  // come from the _headers file the build copies into the assets.
+  it('declares HSTS and the content security policy for every static asset', () => {
+    const rules = staticHeaders.split(/\n(?=\S)/).map(rule => rule.split('\n').map(line => line.trim()).filter(Boolean))
+    const everyPath = rules.find(([path]) => path === '/*')!
+    expect(everyPath).toContain('Strict-Transport-Security: max-age=31536000; includeSubDomains')
+    expect(everyPath).toContainEqual(expect.stringMatching(/^Content-Security-Policy: default-src 'self';.*frame-ancestors 'none'/))
+    expect(everyPath).toContain('X-Content-Type-Options: nosniff')
+  })
+
+  it('limits request bodies on routes without their own limit', async () => {
+    const staff = await signedIn('owner', { role: 'owner' })
+    const oversized = { padding: 'x'.repeat(requestBodyLimits.default) }
+    for (const [path, method] of [[`${api}/account/preferences`, 'PUT'], [`${api}/manager/data/retention`, 'PUT'], [`${api}/manager/site/languages`, 'PUT']]) {
+      expect(await json(await call(path, { cookie: staff.cookie, method, body: oversized }), 413), path).toEqual({ error: 'invalid_request' })
+    }
+    await expectStatus(call(`${api}/account/preferences`, { cookie: staff.cookie, method: 'PUT', body: { saveAiConversations: false } }), 204)
   })
 
   it('answers API paths outside the hosted interface with not found', async () => {

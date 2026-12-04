@@ -2,7 +2,7 @@ import type { Handler, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import type { HostedAccount } from '@testready/shared'
 import { IdentityRepository, SESSION_COOKIE } from './identity'
-import { textField, uuid, type App, type RequestContext } from './http'
+import { defaultBodyLimit, hasBodyLimit, textField, uuid, type App, type RequestContext } from './http'
 import { allows, groupOperations, hasOperation, type Operation } from './policy'
 
 export async function sessionAccount(c: RequestContext): Promise<HostedAccount | null> {
@@ -45,6 +45,9 @@ export function hostedRoute(router: Hono<App>) {
       c.set('operation', operation)
       await next()
     }
-    router.on(typeof method === 'string' ? [method] : method, path, authorize, ...handlers)
+    const methods = typeof method === 'string' ? [method] : method
+    // Every request that can carry a body is size-limited; routes that accept more name their own limit.
+    const limit = methods.some(name => name !== 'GET') && !handlers.some(hasBodyLimit) ? [defaultBodyLimit as Handler<App, Path>] : []
+    router.on(methods, path, authorize, ...limit, ...handlers)
   }
 }

@@ -1,6 +1,7 @@
-import type { AttemptPage, AttemptSummary, CatalogVersion, PracticeExportPage, QuestionType, SavedAttempt, SavedQuestion } from '@testready/shared'
-import { releaseColumns } from '../catalog/repository'
+import { pageLimits, type AttemptPage, type AttemptSummary, type CatalogVersion, type PracticeExportPage, type QuestionType, type SavedAttempt, type SavedQuestion } from '@testready/shared'
+import { latestRelease, releaseColumns } from '../catalog/repository'
 import { digest } from '../platform/digest'
+import { pageOf } from '../platform/http'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 
 type SummaryRow = Omit<AttemptSummary, 'set' | 'canOpen'> & AttemptSummary['set'] & { revision: number; canOpen: number }
@@ -22,7 +23,7 @@ const summaryColumns = `
 `
 const attemptsFrom = 'FROM practice_attempts a JOIN catalog_releases r ON r.id = a.release_id JOIN collections c ON c.id = r.collection_id'
 type Cursor = { updatedAt: number; id: string }
-const pageSize = 20
+const pageSize = pageLimits.practiceAttempts
 
 export const practiceTutorAccess = (user: string, attempt: string, question: string, session: string) => `EXISTS (
   SELECT 1 FROM practice_answers p JOIN catalog_releases r ON r.id = p.release_id
@@ -30,9 +31,9 @@ export const practiceTutorAccess = (user: string, attempt: string, question: str
   WHERE (p.user_id, p.attempt_id, p.question_id) = (${user}, ${attempt}, ${question}) AND ${collectionAccess('p.user_id')}
     AND ${liveAccount('p.user_id', learningAccess('ai.practice_explain'), session)})`
 
-function nextCursor<T extends { id: string; updatedAt: number }>(rows: T[]) {
-  const last = rows[pageSize - 1]
-  return rows.length > pageSize && last ? `${last.updatedAt}:${last.id}` : null
+function paged<T extends { id: string; updatedAt: number }>(rows: T[]) {
+  const { page, last } = pageOf(rows, pageSize)
+  return { page, nextCursor: last ? `${last.updatedAt}:${last.id}` : null }
 }
 
 function summary(row: SummaryRow): AttemptSummary {
@@ -62,7 +63,8 @@ export class PracticeRepository {
   async list(cursor: Cursor | null): Promise<AttemptPage> {
     const session = await this.sessionDigest
     const { results } = await this.page(cursor, `SELECT ${summaryColumns} ${attemptsFrom}`, session, [session]).all<SummaryRow>()
-    return { accountId: this.userId, attempts: results.slice(0, pageSize).map(summary), nextCursor: nextCursor(results) }
+    const { page, nextCursor } = paged(results)
+    return { accountId: this.userId, attempts: page.map(summary), nextCursor }
   }
 
   async export(cursor: Cursor | null): Promise<PracticeExportPage> {
@@ -73,11 +75,8 @@ export class PracticeRepository {
          FROM practice_answers p WHERE (p.user_id, p.attempt_id) = (a.user_id, a.id)) AS answers
       ${attemptsFrom}
     `, session).all<Omit<PracticeExportPage['attempts'][number], 'answers'> & { answers: string }>()
-    return {
-      accountId: this.userId,
-      attempts: results.slice(0, pageSize).map(row => ({ ...row, answers: JSON.parse(row.answers) })),
-      nextCursor: nextCursor(results),
-    }
+    const { page, nextCursor } = paged(results)
+    return { accountId: this.userId, attempts: page.map(row => ({ ...row, answers: JSON.parse(row.answers) })), nextCursor }
   }
 
   private page(cursor: Cursor | null, query: string, session: string, projectionBindings: string[] = []) {
@@ -147,7 +146,7 @@ export class PracticeRepository {
       FROM catalog_releases r JOIN collections c ON c.id = r.collection_id
       WHERE (r.slug, r.version, r.locale) = (?, ?, ?) AND c.archived_at IS NULL AND ${collectionAccess()}
         AND ${liveAccount('?', learningAccess('practice.write'))}
-        AND r.version = (SELECT MAX(version) FROM catalog_releases WHERE slug = r.slug AND locale = r.locale)
+        AND ${latestRelease('r')}
       ON CONFLICT(user_id, id) DO NOTHING
     `).bind(this.userId, id, Date.now(), version.slug, version.version, version.locale, this.userId, this.userId, await this.sessionDigest).run()
   }

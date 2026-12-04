@@ -65,7 +65,8 @@ const optionalNumber = (value: string | number) => value === '' ? null : Number(
           <Field>
             <FieldLabel :for="titleId + '-tokens'">{{ i18n.t('configMaxTokens') }}</FieldLabel>
             <Input :id="titleId + '-tokens'" :model-value="draft.maxTokens ?? ''" type="number" min="1" :max="hostedAiMaxTokens"
-              :placeholder="i18n.t('workspaceAiAutomatic')" @update:model-value="draft.maxTokens = optionalNumber($event)" />
+              :placeholder="i18n.t('workspaceAiAutomatic')" :aria-describedby="titleId + '-tokens-hint'" @update:model-value="draft.maxTokens = optionalNumber($event)" />
+            <FieldDescription :id="titleId + '-tokens-hint'">{{ i18n.t('configMaxTokensHint') }}</FieldDescription>
           </Field>
           <Field>
             <FieldLabel :for="titleId + '-temperature'">{{ i18n.t('configTemperature') }}</FieldLabel>

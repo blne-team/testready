@@ -1,19 +1,19 @@
 import { Hono } from 'hono'
-import type { LearningHome } from '@testready/shared'
+import { requestBodyLimits, type LearningHome } from '@testready/shared'
 import { readCanvasItems } from '../tutor/canvas'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, integer, payload, textField, uuid, requestBodyLimit, type App } from '../platform/http'
 import { PersonalLearningRepository } from './personal-repository'
 import { LearningRepository } from './repository'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'
-import { exportLearning } from './export'
+import { exportLearning, readExportCursor } from './export'
 import { recentLearningSessions } from './session-repository'
 import { playLessonMedia } from './lesson-media'
 import { speechLimit, transcribeTutorQuestion } from '../tutor/speech'
 
 export const learningRoutes = new Hono<App>()
 const route = hostedRoute(learningRoutes)
-const size = requestBodyLimit(64 * 1024)
+const size = requestBodyLimit(requestBodyLimits.learning)
 
 route('GET', '/', 'learning.home', async c => {
   const [collections, personalSpaces, recentSessions] = await Promise.all([
@@ -23,9 +23,7 @@ route('GET', '/', 'learning.home', async c => {
 })
 
 route('GET', '/export', 'session', async c => {
-  const query = c.req.query('cursor')
-  const cursor = query === undefined ? '' : textField(query, /^(?:(?:space|source|canvas|lesson_canvas|progress|session):[a-f0-9-]{36}|session_question:[a-f0-9-]{36}:\d{16})$/i)
-  const page = await exportLearning(c, cursor)
+  const page = await exportLearning(c, readExportCursor(c.req.query('cursor')))
   if (!page.records.length) {
     const access = await reauthorize(c, 'session')
     if (access.response) return access.response
@@ -68,7 +66,7 @@ route('GET', '/spaces/:id', 'learning.read', async c => {
   return space ? c.json({ space }) : c.json({ error: 'not_found' }, 404)
 })
 
-const canvasBodySize = requestBodyLimit(256 * 1024)
+const canvasBodySize = requestBodyLimit(requestBodyLimits.canvas)
 
 route('GET', '/lessons/:id/canvas', 'learning.read', async c => {
   const id = textField(c.req.param('id'), uuid)

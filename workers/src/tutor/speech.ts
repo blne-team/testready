@@ -19,7 +19,7 @@ export async function transcribeTutorQuestion(c: RequestContext, canAccess: () =
       !tutorRecordingHeader(samples).every((value, index) => bytes[index] === value)) return badRequest()
   const { success } = await LEARNING_AI_LIMIT.limit({ key: c.get('actor').id })
   if (!success) return c.json({ error: 'rate_limited' }, 429)
-  const text = await transcribeAudio(c.env, { audio: bytes, language: locale.code.split('-')[0] })
+  const text = await transcribeAudio(c.env, { audio: bytes, language: locale.code.split('-')[0], abortSignal: c.req.raw.signal })
   const access = await reauthorize(c, c.get('operation'))
   if (access.response) return access.response
   if (!await canAccess()) return missing()
@@ -35,7 +35,7 @@ export async function speakText(c: RequestContext) {
   if (!LEARNING_AI_LIMIT || !c.get('aiCapabilities').includes('speech')) return c.json({ error: 'ai_unavailable' }, 503)
   const { success } = await LEARNING_AI_LIMIT.limit({ key: c.get('actor').id })
   if (!success) return c.json({ error: 'rate_limited' }, 429)
-  const { audio, mediaType } = await synthesizeSpeech(c.env, { text: text.trim(), language: locale.code })
+  const { audio, mediaType } = await synthesizeSpeech(c.env, { text: text.trim(), language: locale.code, abortSignal: c.req.raw.signal })
   const access = await reauthorize(c, 'ai.speech')
   if (access.response) return access.response
   return c.body(audio.slice().buffer, 200, { 'Content-Type': mediaType, 'Cache-Control': 'no-store' })

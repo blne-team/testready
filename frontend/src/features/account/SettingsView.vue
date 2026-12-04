@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { Check, Download, Monitor, Moon, Sun } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import type { Locale } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
 import { useTheme, type AccentColor, type Theme } from '@/app/useTheme'
 import { useI18nStore } from '@/i18n/store'
-import { Button } from '@/ui/components/button'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/ui/components/alert-dialog'
+import { Button, buttonVariants } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
 import { Label } from '@/ui/components/label'
 import { NativeSelect } from '@/ui/components/native-select'
@@ -31,6 +36,13 @@ const learningExport = useLearningExport()
 const preferenceTimeout = 15_000
 const savingPreference = ref(false)
 const preferenceFailed = ref(false)
+/** Turning saving off deletes saved conversations, so it waits for confirmation; turning it on applies at once. */
+const confirmingStop = ref(false)
+
+function requestSaveAiConversations(saveAiConversations: boolean) {
+  if (saveAiConversations) void setSaveAiConversations(true)
+  else confirmingStop.value = true
+}
 
 const themes = [
   { value: 'system', label: 'themeSystem', icon: Monitor },
@@ -38,13 +50,13 @@ const themes = [
   { value: 'dark', label: 'themeDark', icon: Moon },
 ] as const satisfies readonly { value: Theme; label: string; icon: unknown }[]
 
-/** Each accent's own primary colour, shown as its swatch whatever accent is active. */
+/** Each accent's own primary colour, shown as its swatch whatever accent or theme is active. */
 const accents = [
-  { value: 'blue', label: 'accentBlue', swatch: 'bg-[#266CFF]' },
-  { value: 'green', label: 'accentGreen', swatch: 'bg-[#2E7D4F]' },
-  { value: 'coral', label: 'accentCoral', swatch: 'bg-[#E05642]' },
-  { value: 'purple', label: 'accentPurple', swatch: 'bg-[#8A49E2]' },
-  { value: 'amber', label: 'accentAmber', swatch: 'bg-[#BD8900]' },
+  { value: 'blue', label: 'accentBlue', swatch: 'bg-[#266CFF] dark:bg-[#266CFF]' },
+  { value: 'green', label: 'accentGreen', swatch: 'bg-[#2E7D4F] dark:bg-[#2E7D4F]' },
+  { value: 'coral', label: 'accentCoral', swatch: 'bg-[#E05642] dark:bg-[#E05642]' },
+  { value: 'purple', label: 'accentPurple', swatch: 'bg-[#8A49E2] dark:bg-[#8A49E2]' },
+  { value: 'amber', label: 'accentAmber', swatch: 'bg-[#BD8900] dark:bg-[#BD8900]' },
 ] as const satisfies readonly { value: AccentColor; label: string; swatch: string }[]
 
 async function setSaveAiConversations(saveAiConversations: boolean) {
@@ -52,6 +64,7 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
   preferenceFailed.value = false
   try {
     await accountApi.updatePreferences({ saveAiConversations }, AbortSignal.timeout(preferenceTimeout))
+    toast.success(i18n.t(saveAiConversations ? 'settingsSavingOn' : 'settingsSavingOff'))
   } catch {
     preferenceFailed.value = true
   } finally {
@@ -79,7 +92,7 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
             <p v-if="preferenceFailed" class="text-sm text-destructive" role="alert">{{ i18n.t('workspaceSessionError') }}</p>
           </div>
           <Switch :id="`${id}-save-ai`" :model-value="session.account.preferences.saveAiConversations" :disabled="savingPreference"
-            :aria-describedby="`${id}-save-ai-hint`" @update:model-value="setSaveAiConversations" />
+            :aria-describedby="`${id}-save-ai-hint`" @update:model-value="requestSaveAiConversations" />
         </CardContent>
         <Separator />
         <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
@@ -92,6 +105,18 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
           </Button>
         </CardContent>
       </Card>
+      <AlertDialog v-model:open="confirmingStop">
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{{ i18n.t('settingsStopSavingTitle') }}</AlertDialogTitle>
+            <AlertDialogDescription>{{ i18n.t('settingsStopSavingDescription') }}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{{ i18n.t('practiceCancel') }}</AlertDialogCancel>
+            <AlertDialogAction :class="buttonVariants({ variant: 'destructive' })" @click="setSaveAiConversations(false)">{{ i18n.t('settingsStopSavingConfirm') }}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
 
     <section class="space-y-3" :aria-labelledby="`${id}-appearance`">

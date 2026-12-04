@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { draftQuestionLimits, findLocale, practiceAnswerLimit, type AttemptCommand, type CatalogVersion } from '@testready/shared'
+import { draftQuestionLimits, findLocale, practiceAnswerLimit, requestBodyLimits, type AttemptCommand, type CatalogVersion } from '@testready/shared'
 import { learnerModel } from '../ai/access'
 import { CatalogRepository } from '../catalog/repository'
 import { hostedRoute, reauthorize } from '../platform/authorization'
@@ -18,7 +18,7 @@ route('GET', '/catalog/sets', 'practice.read', async c =>
 
 
 const store = (c: RequestContext) => new PracticeRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
-const payloadLimit = requestBodyLimit(16 * 1024)
+const payloadLimit = requestBodyLimit(requestBodyLimits.practice)
 
 function readCursor(cursor: string | undefined) {
   if (cursor === undefined) return null

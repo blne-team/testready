@@ -1,8 +1,10 @@
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { RequestContext } from '../src/platform/http'
+import { streamTutor } from '../src/tutor/run'
 import { useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
-import { systemPrompt, toolResults, userInput } from './helpers/completion'
+import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
 import {
   command, generation, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
 } from './helpers/fixtures'
@@ -69,7 +71,7 @@ describe('search tutor', () => {
     const reply = await askSearchTutor(learner.cookie, { query: 'What matters most in series circuits?', locale: 'en' })
     expect(reply.explanation).toBe('Followed the key concepts skill.')
     const first = modelProvider.calls.find(call => call.body?.tools?.some(tool => tool.function.name === 'use_skill'))!.body!
-    expect(systemPrompt(first)).toMatch(/- key-concepts: .*\n- study-guide: .*\n- self-check: /)
+    expect(systemPrompt(first)).toMatch(/<skills>\n.*\n- key-concepts: .*\n- self-check: .*\n- study-guide: .*\n<\/skills>/)
     const run = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ? ORDER BY started_at DESC').bind(learner.id).first<{ trace: string }>()
     expect(JSON.parse(run!.trace).toolCalls).toEqual([expect.objectContaining({ name: 'use_skill', skill: 'key-concepts', ok: true })])
 
@@ -89,8 +91,12 @@ describe('search tutor', () => {
     const first = await askSearchTutor(learner.cookie)
     await askSearchTutor(learner.cookie, followUp(first.turnId))
     const context = userInput(modelProvider.lastChat().body)
-    expect(context.question).toBe(searchQuestion.query)
-    expect(context.followUp).toEqual({ message: 'Why does that matter here?', initialExplanation: first.explanation, recentTurns: [] })
+    // Earlier turns go as messages, and the follow-up is sent once, last.
+    expect(historyTurns(modelProvider.lastChat().body)).toEqual([
+      { role: 'user', text: searchQuestion.query }, { role: 'assistant', text: first.explanation },
+    ])
+    expect(context.question).toBe('Why does that matter here?')
+    expect(JSON.stringify(modelProvider.lastChat().body.messages).split('Why does that matter here?')).toHaveLength(2)
     expect(context.practiceQuestions.length).toBeGreaterThan(0)
     expect(JSON.stringify(context.practiceQuestions)).not.toMatch(/"answer"|"analysis"|Hidden analysis/)
 
@@ -125,6 +131,34 @@ describe('search tutor', () => {
     expect(stale.headers.get('Content-Type')).toMatch(/^application\/json/)
   })
 
+  it('stops writing to a learner who disconnects and lets the run finish', async () => {
+    const waits: Promise<unknown>[] = []
+    const context = {
+      body: (body: ReadableStream, status: number, headers: Record<string, string>) => new Response(body, { status, headers }),
+      executionCtx: { waitUntil: (promise: Promise<unknown>) => waits.push(promise) },
+      req: { header: () => undefined },
+    } as unknown as RequestContext
+    let release!: () => void
+    const released = new Promise<void>(resolve => { release = resolve })
+    let finished = false
+    const response = await streamTutor(context, async onText => {
+      onText({ delta: 'Partial answer' })
+      await released
+      onText({ delta: ' and more' })
+      finished = true
+      return Response.json({ explanation: 'Partial answer and more' })
+    })
+    const reader = response.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toMatch(/^event: text\ndata: {"delta":"Partial answer"}/)
+    await reader.cancel()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    release()
+    await Promise.all(waits)
+    expect(finished).toBe(true)
+    expect(warn).toHaveBeenCalledWith('TestReady tutor finished after the learner disconnected', { status: 200 })
+    warn.mockRestore()
+  })
+
   it('runs tools for the model and returns only the final answer', async () => {
     const staff = await owner()
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
@@ -138,8 +172,8 @@ describe('search tutor', () => {
     expect(JSON.stringify(reply)).not.toContain('Provider-only reasoning.')
 
     const [toolRound, answerRound] = modelProvider.calls.slice(-2).map(entry => entry.body!)
-    expect(toolRound!.tools!.map(tool => tool.function.name)).toEqual(['use_skill', 'calculate', 'search_catalog', 'review_my_practice'])
-    expect(answerRound!.messages[2]!.reasoning_content).toBe('Provider-only reasoning.')
+    expect(toolRound!.tools!.map(tool => tool.function.name)).toEqual(['calculate', 'use_skill', 'search_catalog', 'review_my_practice'])
+    expect(answerRound!.messages.find(message => message.role === 'assistant' && message.reasoning_content)!.reasoning_content).toBe('Provider-only reasoning.')
     const results = toolResults(answerRound!.messages)
     expect(results.get('math')).toEqual({ value: 3 })
     expect(results.get('unknown').error).toMatch(/unavailable_tool/)
@@ -157,6 +191,20 @@ describe('search tutor', () => {
     const { turnId } = await askSearchTutor(learner.cookie, { query: 'nonmatchinganchor', locale: 'en' })
     expect(await json(await explainSearch(learner.cookie, { query: 'nonmatchinganchor', locale: 'en', followUp: { turnId, message: toolRequest } }), 403))
       .toEqual({ error: 'not_allowed' })
+  })
+
+  it('retries without tools only when the first model call fails, before any tool ran', async () => {
+    await useModelProvider((await owner()).cookie)
+    const learner = await signedIn('alice', { permissions: searching })
+    modelProvider.script(request => {
+      if (userInput(request).question !== 'Fails after a tool') return undefined
+      return toolResults(request.messages).size ? new Response(null, { status: 400 }) : { tool_calls: [toolCall('math', 'calculate', { operation: 'add', left: 1, right: 2 })] }
+    })
+    const calls = modelProvider.calls.length
+    expect(await json(await explainSearch(learner.cookie, { query: 'Fails after a tool', locale: 'en' }), 502)).toEqual({ error: 'ai_completion_failed' })
+    const made = modelProvider.calls.slice(calls).map(entry => entry.body!)
+    expect(made.length).toBeGreaterThan(1)
+    expect(made.every(body => body.tools?.length)).toBe(true)
   })
 
   it('retries without tools when the model cannot call them', async () => {
@@ -186,12 +234,12 @@ describe('search tutor', () => {
     const attached = await askSearchTutor(learner.cookie, { ...photo, image: tutorImage })
     expect(JSON.stringify(attached)).not.toMatch(/data:image/)
     const parts = contentParts(modelProvider.lastChat().body)
-    expect(parts).toEqual([expect.objectContaining({ type: 'text' }), { type: 'image_url', image_url: { url: tutorImage } }])
+    expect(parts).toEqual([{ type: 'text', text: expect.stringMatching(/\n\nAttached circuit photo$/) }, { type: 'image_url', image_url: { url: tutorImage } }])
     expect(userInput(modelProvider.lastChat().body).question).toBe(photo.query)
     expect(await env.DB.prepare('SELECT context FROM tutor_turns WHERE id = ?').bind(attached.turnId).first<string>('context')).not.toMatch(/data:image/)
 
     await askSearchTutor(learner.cookie, { ...photo, followUp: { turnId: attached.turnId, message: 'Can you expand on that?' } })
-    expect(typeof contentParts(modelProvider.lastChat().body)).toBe('string')
+    expect(JSON.stringify(modelProvider.lastChat().body.messages)).not.toMatch(/data:image/)
 
     modelProvider.script(request => userInput(request).question === 'Reject this photo' && Array.isArray(contentParts(request)) ? new Response(null, { status: 422 }) : undefined)
     expect(await json(await explainSearch(learner.cookie, { query: 'Reject this photo', locale: 'en', image: tutorImage }), 422)).toEqual({ error: 'tutor_image_rejected' })
@@ -247,6 +295,15 @@ describe('AI results are reauthorized after inference', () => {
     expect((await explainSearch(learner.cookie, query)).status).toBe(403)
   })
 
+  it('an explanation is kept when new questions match its search while the tutor answers', async () => {
+    const staff = await owner()
+    const practice = await publishedPractice(staff.cookie, [question('Corrected question')])
+    const learner = await aiLearner()
+    workersAi.duringNextInference(() => publishedPractice(staff.cookie, [question('Corrected question, a newer one')]))
+    const reply = await askSearchTutor(learner.cookie, { query: 'Corrected question', locale: 'en' })
+    expect(reply.matches.map((match: { id: string }) => match.id)).toEqual(practice.questions.map(item => item.id))
+  })
+
   it('a staff explanation drops matches the manager can no longer read', async () => {
     const staff = await owner()
     const practice = await publishedPractice(staff.cookie, [question('Corrected question')], { groupIds: [await group('Readers')] })
@@ -284,8 +341,10 @@ describe('practice tutor', () => {
     expect(requestText(modelProvider.lastChat().body)).toMatch(/A closed path is needed/)
     await json(await explainPractice(learner.cookie, path, shortAnswer, { turnId: first.turnId, message: 'Why does that matter here?' }, tutorImage))
     const context = userInput(modelProvider.lastChat().body)
-    expect(context.followUp).toEqual({ message: 'Why does that matter here?', initialExplanation: first.explanation, recentTurns: [] })
-    expect(context).toMatchObject({ answer: 'A closed path is needed.', selected: acceptedShortAnswer })
+    expect(historyTurns(modelProvider.lastChat().body)).toEqual([
+      { role: 'user', text: expect.any(String) }, { role: 'assistant', text: first.explanation },
+    ])
+    expect(context).toMatchObject({ answer: 'A closed path is needed.', selected: acceptedShortAnswer, question: 'Why does that matter here?' })
     expect(contentParts(modelProvider.lastChat().body)).toContainEqual({ type: 'image_url', image_url: { url: tutorImage } })
   })
 
@@ -294,8 +353,19 @@ describe('practice tutor', () => {
     scriptTool(request => followUpMessage(request) === 'What should I review next?', 'review_my_practice', {},
       record => ({ content: `Review: ${record.mistakes.map((mistake: { stem: string; correctAnswer: string }) => `${mistake.stem} (${mistake.correctAnswer})`).join(' | ')}` }))
     const missed = await json(await explainPractice(learner.cookie, path, questions[0]!.id))
-    const review = (await json(await explainPractice(learner.cookie, path, questions[0]!.id, { turnId: missed.turnId, message: 'What should I review next?' }))).explanation
+    const reviewed = await json(await explainPractice(learner.cookie, path, questions[0]!.id, { turnId: missed.turnId, message: 'What should I review next?' }))
+    const review = reviewed.explanation
     expect(review).toBe(`Review: ${questions[0]!.stem} (${questions[0]!.answer})`)
+
+    // A mistake made while the tutor answers does not withhold the reply: only the rows it read are checked again.
+    modelProvider.script(async request => {
+      if (followUpMessage(request) !== 'And what else?' || !toolResults(request.messages).size) return undefined
+      await sql('UPDATE practice_answers SET correct = 0 WHERE user_id = ? AND question_id = ?', learner.id, questions[1]!.id)
+      return undefined
+    })
+    scriptTool(request => followUpMessage(request) === 'And what else?', 'review_my_practice', {}, () => ({ content: 'Reviewed.' }))
+    const later = await json(await explainPractice(learner.cookie, path, questions[0]!.id, { turnId: reviewed.turnId, message: 'And what else?' }))
+    expect(later.explanation).toBe('Reviewed.')
   })
 
   it('resumes on another session and rejects a stale turn without calling the model', async () => {

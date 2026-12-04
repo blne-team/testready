@@ -5,9 +5,10 @@ import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
 import { createAI } from 'agents/models/ai-sdk'
+import type { ProviderOptions } from '@ai-sdk/provider-utils'
 import { APICallError, generateText, Output, type GeneratedFile, type LanguageModel } from 'ai'
 import type { z } from 'zod'
-import { hostedAiMaxTokens, tutorImageSource, type ExternalAiProvider, type HostedAiSettings, type TutorImage } from '@testready/shared'
+import { aiCapabilityLimits, hostedAiMaxTokens, tutorImageSource, tutorLimits, type ExternalAiProvider, type HostedAiSettings, type TutorImage } from '@testready/shared'
 
 export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
 
@@ -24,6 +25,12 @@ export type AiConnection =
 /** A model selected by a hosted AI profile, with the request settings that profile applies to every call. */
 export interface HostedModel {
   model: LanguageModel
+  /**
+   * Message-level provider options that end a cacheable prompt prefix, for providers whose adapter caches only at
+   * explicit breakpoints. Providers that cache prefixes automatically need none.
+   */
+  cacheBreakpoint?: ProviderOptions
+  /** Request settings for a task with a budget of `maxTokens` output tokens; the profile's token cap lowers it. */
   settings(maxTokens: number): {
     maxOutputTokens: number
     temperature?: number
@@ -46,10 +53,14 @@ const anthropicApiVersion = '2023-06-01'
 const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` })
 const listedIds = (body: unknown) => ((body as { data?: { id?: unknown }[] })?.data ?? []).map(entry => entry?.id)
 
-/** Official AI SDK adapter per provider, plus how that provider lists the models a key can use. */
+/**
+ * Official AI SDK adapter per provider, how that provider lists the models a key can use, and where its adapter takes a
+ * prompt-cache breakpoint. OpenAI, Google and DeepSeek cache repeated prompt prefixes automatically.
+ */
 const providers: Record<ExternalAiProvider, {
   model(connection: External, modelId: string): LanguageModel
   models: { headers(apiKey: string): Record<string, string>; ids(body: unknown): unknown[] }
+  cacheBreakpoint?: ProviderOptions
 }> = {
   openai: {
     model: ({ baseURL, apiKey }, id) => createOpenAI({ baseURL, apiKey, fetch: guardedFetch })(id),
@@ -58,6 +69,7 @@ const providers: Record<ExternalAiProvider, {
   anthropic: {
     model: ({ baseURL, apiKey }, id) => createAnthropic({ baseURL, apiKey, fetch: guardedFetch })(id),
     models: { headers: apiKey => ({ 'x-api-key': apiKey, 'anthropic-version': anthropicApiVersion }), ids: listedIds },
+    cacheBreakpoint: { anthropic: { cacheControl: { type: 'ephemeral' } } },
   },
   google: {
     model: ({ baseURL, apiKey }, id) => createGoogleGenerativeAI({ baseURL, apiKey, fetch: guardedFetch })(id),
@@ -74,6 +86,8 @@ const providers: Record<ExternalAiProvider, {
   openrouter: {
     model: ({ baseURL, apiKey }, id) => createOpenRouter({ baseURL, apiKey, fetch: guardedFetch })(id),
     models: { headers: bearer, ids: listedIds },
+    // OpenRouter passes the breakpoint to models that cache explicitly, such as Anthropic's, and ignores it otherwise.
+    cacheBreakpoint: { openrouter: { cacheControl: { type: 'ephemeral' } } },
   },
   'openai-compatible': {
     model: ({ baseURL, apiKey }, id) => createOpenAICompatible({ name: 'openai-compatible', baseURL, apiKey, includeUsage: true, fetch: guardedFetch })(id),
@@ -85,9 +99,9 @@ const providers: Record<ExternalAiProvider, {
 export function replyImages(files: readonly GeneratedFile[] | undefined): TutorImage[] | undefined {
   const images: TutorImage[] = []
   for (const file of files ?? []) {
-    if (images.length >= 4 || !file.mediaType.startsWith('image/')) continue
+    if (images.length >= tutorLimits.modelImages || !file.mediaType.startsWith('image/')) continue
     const source = tutorImageSource(`data:${file.mediaType};base64,${file.base64}`)
-    if (source && !images.some(image => image.src === source.src)) images.push(source)
+    if (source?.kind === 'inline' && !images.some(image => image.src === source.src)) images.push({ src: source.src })
   }
   return images.length ? images : undefined
 }
@@ -104,8 +118,9 @@ export function hostedModel(connection: AiConnection, settings: HostedAiSettings
   }
   return {
     model,
+    cacheBreakpoint: connection.provider === 'workers-ai' ? undefined : providers[connection.provider].cacheBreakpoint,
     settings: maxTokens => ({
-      maxOutputTokens: Math.min(Math.max(1, settings.maxTokens ?? maxTokens), hostedAiMaxTokens),
+      maxOutputTokens: Math.max(1, Math.min(maxTokens, settings.maxTokens ?? hostedAiMaxTokens)),
       temperature: settings.temperature ?? undefined,
       topP: settings.topP ?? undefined,
       reasoning: settings.reasoningEffort ?? undefined,
@@ -128,6 +143,9 @@ export interface TextRequest {
   maxTokens?: number
 }
 
+/** Output budget of a one-shot call that names none. */
+const defaultTaskTokens = 8192
+
 /** One-shot model calls for generation, grading, staff previews and connection tests. */
 export interface TextCompletion {
   text(request: TextRequest): Promise<string>
@@ -138,23 +156,29 @@ export interface TextCompletion {
 export function textCompletion(hosted: HostedModel): TextCompletion {
   const failed = (error: unknown): never => { throw new AiProviderError(providerStatus(error)) }
   return {
-    async text({ system, prompt, maxTokens = 8192 }) {
+    async text({ system, prompt, maxTokens = defaultTaskTokens }) {
       const result = await generateText({ model: hosted.model, instructions: system, prompt, ...hosted.settings(maxTokens) }).catch(failed)
       if (!result.text.trim()) throw new AiProviderError()
       return result.text
     },
-    async object({ system, prompt, maxTokens = 8192, schema }) {
-      const result = await generateText({
-        model: hosted.model, instructions: system, prompt, output: Output.object({ schema }), ...hosted.settings(maxTokens),
-      }).catch(failed)
-      return result.output
+    async object({ system, prompt, maxTokens = defaultTaskTokens, schema }) {
+      try {
+        const result = await generateText({
+          model: hosted.model, instructions: system, prompt, output: Output.object({ schema }), ...hosted.settings(maxTokens),
+        })
+        // `output` is a getter that throws NoOutputGeneratedError when the model stops before valid output, for example at
+        // its token limit; that is a provider failure like any other.
+        return result.output
+      } catch (error) {
+        return failed(error)
+      }
     },
   }
 }
 
 export async function listModels(provider: ExternalAiProvider, endpoint: string, apiKey: string) {
   const { headers, ids } = providers[provider].models
-  const response = await guardedFetch(`${endpoint}/models`, { headers: headers(apiKey), signal: AbortSignal.timeout(15_000) })
+  const response = await guardedFetch(`${endpoint}/models`, { headers: headers(apiKey), signal: AbortSignal.timeout(aiCapabilityLimits.modelListMs) })
     .catch(() => { throw new AiProviderError() })
   if (!response.ok) {
     await response.body?.cancel()

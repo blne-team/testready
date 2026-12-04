@@ -87,12 +87,15 @@ export async function playLessonMedia(c: RequestContext, lesson: string, media: 
   return new Response(object.body, { headers })
 }
 
+/** The tutor reads at most `count` transcript cues within `windowMs` of the moment a learner asks about. */
+const momentCues = { windowMs: 15_000, count: 5 } as const
+
 export function mediaPassages(lesson: string, title: string, media: LessonMedia, moment: LessonMediaMoment) {
   const distance = (start: number, end: number) => Math.max(start - moment.timeMs, moment.timeMs - end, 0)
   return media.cues.map((cue, position) => ({ cue, position, distance: distance(cue.startMs, cue.endMs) }))
-    .filter(row => row.distance <= 15_000)
+    .filter(row => row.distance <= momentCues.windowMs)
     .sort((a, b) => a.distance - b.distance || a.position - b.position)
-    .slice(0, 5)
+    .slice(0, momentCues.count)
     .sort((a, b) => a.position - b.position)
     .map(({ cue, position }) => {
       const target = { ...moment, timeMs: cue.startMs }
@@ -102,7 +105,9 @@ export function mediaPassages(lesson: string, title: string, media: LessonMedia,
     })
 }
 
-// Uploads are stored before their draft commit, so recent objects are left for that commit to claim.
+/** Uploads are stored before their draft commit, so objects younger than this are left for that commit to claim. */
+const uploadClaimWindowMs = 24 * 60 * 60 * 1000
+
 export async function removeUnusedLessonMedia(env: Bindings) {
   const bucket = env.LESSON_MEDIA
   if (!bucket) return
@@ -110,7 +115,7 @@ export async function removeUnusedLessonMedia(env: Bindings) {
     json_each(json_array(json_extract(l.draft, '$.media.id'), json_extract(l.publication, '$.media.id'))) m
     WHERE m.value IS NOT NULL`).all<{ key: string }>()
   const used = new Set(results.map(row => row.key))
-  const settled = Date.now() - 24 * 60 * 60 * 1000
+  const settled = Date.now() - uploadClaimWindowMs
   let cursor: string | undefined
   do {
     const page = await bucket.list({ cursor })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue'
 import type { CatalogVersion, LessonInput } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Checkbox } from '@/ui/components/checkbox'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
@@ -18,7 +18,7 @@ const emit = defineEmits<{ denied: [] }>()
 const practice = defineModel<LessonInput['practice']>({ required: true })
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const questions = ref<{ id: string; stem: string }[]>([])
 const stale = computed(() => practiceEditionStale(practice.value, props.editions))
 

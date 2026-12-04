@@ -1,6 +1,6 @@
 import { shallowRef } from 'vue'
 import type { LessonWorkspace } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { manager } from './api'
 
 /**
@@ -10,7 +10,7 @@ import { manager } from './api'
  */
 export function useLessonWorkspace(collectionId: () => string, onDenied: () => void) {
   const workspace = shallowRef<LessonWorkspace>()
-  const task = useManagerTask(onDenied)
+  const task = useRequestTask(onDenied)
   let stale = true
 
   async function refresh(signal: AbortSignal) {

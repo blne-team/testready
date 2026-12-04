@@ -1,39 +1,45 @@
-import { mkdirSync, existsSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const frontendDir = resolve(__dirname, '../frontend')
-const ocrDir = join(frontendDir, 'public/ocr')
+const ocrDir = resolve(dirname(fileURLToPath(import.meta.url)), '../frontend/public/ocr')
 
-const require = createRequire(join(frontendDir, 'package.json'))
-const ppuEntry = pathToFileURL(require.resolve('ppu-paddle-ocr/web')).href
-const { V6_TINY_MODEL } = await import(ppuEntry)
-
+// The PP-OCRv6 tiny models that ppu-paddle-ocr's V6_TINY_MODEL names, pinned to one commit of the model repository and
+// checked against these SHA-256 digests. Update the commit and the digests together when ppu-paddle-ocr moves on.
+const commit = '7caff7b9d2325fc46925a214df9aec6354499587'
+const media = `https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${commit}`
+const raw = `https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/${commit}`
 const targets = [
-  { url: V6_TINY_MODEL.detection, file: 'detection.onnx' },
-  { url: V6_TINY_MODEL.recognition, file: 'recognition.onnx' },
-  { url: V6_TINY_MODEL.charactersDictionary, file: 'dict.txt' },
+  { file: 'detection.onnx', url: `${media}/detection/ort/PP-OCRv6_tiny_det.ort`, sha256: '2816e82d26a09d6af722492f80f3059d458377c084eca88f34d84ddf9b385580' },
+  { file: 'recognition.onnx', url: `${media}/recognition/ort/PP-OCRv6_tiny_rec.ort`, sha256: 'efc46adf1bde1e05b58748268abb0e71791bfa8616c435676bbca13d1ea47767' },
+  { file: 'dict.txt', url: `${raw}/recognition/ppocrv6_tiny_dict.txt`, sha256: '2f3717bbd530b681b6db3be35cc485e8a41a932b9558b833986bf0894eb21f2d' },
 ]
 
+const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+
+async function download(url) {
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(url)
+    if (response.ok) return Buffer.from(await response.arrayBuffer())
+    if (attempt === 2) throw new Error(`download failed ${response.status}: ${url}`)
+    console.warn(`[ocr] attempt ${attempt} failed with ${response.status}, retrying`)
+  }
+}
+
 mkdirSync(ocrDir, { recursive: true })
-for (const { url, file } of targets) {
+for (const { file, url, sha256 } of targets) {
   const dest = join(ocrDir, file)
-  if (existsSync(dest)) {
-    console.log(`[ocr] skip ${file} (exists)`)
+  if (existsSync(dest) && digest(readFileSync(dest)) === sha256) {
+    console.log(`[ocr] ${file} is up to date`)
     continue
   }
-  console.log(`[ocr] downloading ${file} from ${url}`)
-  let res = await fetch(url)
-  if (!res.ok) {
-    console.warn(`[ocr] first attempt failed ${res.status}, retrying once...`)
-    res = await fetch(url)
-  }
-  if (!res.ok) throw new Error(`download failed ${res.status}: ${url}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  writeFileSync(dest, buf)
-  console.log(`[ocr] downloaded ${file} (${buf.byteLength} bytes)`)
+  console.log(`[ocr] downloading ${file}`)
+  const bytes = await download(url)
+  const actual = digest(bytes)
+  if (actual !== sha256) throw new Error(`[ocr] ${file} has SHA-256 ${actual}, expected ${sha256}: ${url}`)
+  writeFileSync(dest, bytes)
+  console.log(`[ocr] downloaded ${file} (${bytes.byteLength} bytes)`)
 }
 
 console.log('OCR assets ready.')

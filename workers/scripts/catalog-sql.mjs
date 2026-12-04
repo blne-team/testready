@@ -41,7 +41,7 @@ if (process.argv.includes('--preview-lessons')) {
     console.log(`INSERT INTO study_materials (id, collection_id, draft, published_revision, publication) VALUES (${quote(materialId)}, ${collection}, ${snapshot}, 0, ${snapshot});`)
     for (const [position, passage] of materialPassages(material).entries()) {
       const fields = [passage.sectionId, passage.locator, passage.body, passage.terms].map(quote).join(', ')
-      console.log(`INSERT INTO study_material_search (material_id, revision, position, section_id, locator, body, terms) VALUES (${quote(materialId)}, 0, ${position}, ${fields});`)
+      console.log(`INSERT INTO study_material_passages (material_id, revision, position, section_id, locator, body, terms) VALUES (${quote(materialId)}, 0, ${position}, ${fields});`)
     }
     const references = [{ materialId, revision: 0, sectionId }]
     insertSpace(spaceId, rootSpace, {

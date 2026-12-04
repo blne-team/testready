@@ -27,26 +27,31 @@ TestReady ships only as a responsive website: a Vue app served by a public Cloud
 ```text
 frontend/src/
   main.ts, App.vue
-  app/          router, shell (AppShell, StaffWorkspace), session store, HTTP client (hostedRequest, hostedStream), theme, navigation
-  features/     catalog, practice, learning, search, generate, manage, ai-settings, account
+  app/          router, shell (AppShell, StaffWorkspace), session store, HTTP client (hostedRequest, hostedStream, typed error codes),
+                useRequestTask (one request at a time with its outcome message), theme, navigation
+  features/     catalog, practice, learning, search, generate, manage, ai-settings, data-privacy, site-settings, account
                 Each feature owns its views, composables and api.ts. Features never import other features.
   tutor/        tutor panel, composer, exchange rendering, TutorChat, useTutorConversation (drafts, retries, streamed text)
   ui/           shared presentation: MarkdownText, question rendering, lesson text and media, document text extraction
   ui/components/ generated shadcn-vue components (`pnpm ui:add`); never edited by hand
   i18n/         one module per locale; en.ts defines MessageKey
-packages/shared/src/   API contracts: saas.ts, learning.ts, tutor-media.ts, hosted-ai.ts (provider catalogue), study-material.ts, ...
+packages/shared/src/   API contracts: saas.ts (accounts, permissions, page and body limits), errors.ts (every Worker error code), search.ts,
+                       learning.ts, tutor-media.ts, hosted-ai.ts (provider catalogue), study-material.ts, ...
 workers/
   src/site.ts   public Worker: assets, login rate limit, HSTS, forwards /api/v1/* to the application Worker
   src/app.ts    application Worker: middleware, error mapping, route mounting, scheduled cleanup
   src/platform/ http helpers, identity and sessions, OIDC, auth routes, route authorization, policy, SQL access predicates
   src/ai/       provider registry and model handles (model.ts), profiles and group routing (settings.ts), credentials, AI routes
-  src/catalog/  catalog repository, question search, study-material text, draft questions, question generation
+  src/catalog/  catalog repository and the latest-release predicate, question search, study-material passages and citations
+                (materials.ts), passage text (material-text.ts), draft questions, question generation
   src/tutor/    agent loop and tools (agent.ts), streamed runs and traces (run.ts), history, retrieval and citations, speech, canvas proposals
-  src/learning/ guided and personal spaces, sessions, canvases, lesson media, export
+  src/learning/ guided and personal spaces (hierarchy.ts: visibility by outline, branch or single space), sessions, canvases,
+                lesson media, keyset-paged export
   src/practice/ practice routes, attempts, repository, short-answer grader, Practice Tutor routes and history
   src/tools/    search, citation pages and generation routes
-  src/management/ staff routes and repository
+  src/management/ staff routes and repository, site language and data retention routes
   schema.sql    D1 schema; scripts/ seed generator and local preview; tests/ Worker/D1 integration suite
+scripts/        deploy-cf.sh (release checks, then deploy), fetch-ocr-models.mjs (pinned, checksum-verified OCR models)
 ```
 
 Worker modules depend only downward: `platform → ai → catalog → tutor → learning → practice / tools → management → app`. Practice reads Learning's published teaching guides; nothing in Learning imports Practice.
@@ -54,11 +59,12 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
 ## AI providers and the tutor
 
 - A model profile selects a provider (`hostedAiProviders` in `packages/shared/src/hosted-ai.ts`), an approved endpoint, a credential and a model. `workers/src/ai/model.ts` maps each provider to its official AI SDK adapter; add a provider there and in the shared catalogue, not with endpoint checks.
-- Deployments approve exact endpoint base URLs in `AI_ALLOWED_ENDPOINTS`. Provider requests refuse redirects.
-- The tutor (`workers/src/tutor/agent.ts`) runs `streamText` with typed tools (calculator, catalog search, study-material search, the learner's recent practice mistakes) for up to two tool rounds. Retrieval and tool results are rechecked against live access before a reply is released or recorded.
-- Tutor replies stream as Server-Sent Events: `text` and `reset` events carry the reply as it is generated, then one `reply` event carries the authorized, recorded turn (or one `error` event). Failures before inference keep their HTTP status. The event types live in `packages/shared/src/tutor-media.ts`.
-- Tutor skills (`workers/src/tutor/skills.ts`) follow the Agent Skills pattern: the catalogue (name and description) is in the tutor's instructions, and `use_skill` returns a skill's instructions on demand. Add behaviours as skills, not as UI buttons or request modes.
-- Every tutor run records a trace (`practice_tutor_runs` or `tutor_runs`). Retention comes from `ai_trace_settings` (managers set the days in AI Config) and the scheduled cleanup applies it. Conversation content (prompt, tool calls and results, reply) is stored in the `content` column only while the learner's `save_ai_conversations` preference is on; the check runs inside the write.
+- Deployments approve exact endpoint base URLs in `AI_ALLOWED_ENDPOINTS` (`*` accepts any public HTTPS host, which lets every `ai.config.write` holder route learner data anywhere; prefer exact URLs in production). Provider requests refuse redirects.
+- The tutor (`workers/src/tutor/agent.ts`) runs `streamText` with typed tools (calculator, catalog search, study-material search, the learner's recent practice mistakes, `use_skill`, `generate_image` when configured and granted, and `propose_canvas` for board drawings and notes) for up to two tool rounds. Instructions are built once by `tutorInstructions()` as labelled sections (teaching, sources, tools, skills, board, teaching guide, data); messages run stable to variable (instructions and guide, context, earlier turns, then the turn's data and the question last), with prompt-cache breakpoints chosen per provider in `ai/model.ts`. Retrieval and tool results are rechecked against live access, row by row, before a reply is released or recorded.
+- Each account has a daily token allowance (`aiUsageLimits`; set on AI Config with `ai.config.write`), counted in `ai_daily_usage` from run traces and checked before inference (429 `ai_daily_limit`). A profile's output token setting caps each task's own budget.
+- Tutor replies always stream as Server-Sent Events: `text` and `reset` events carry the reply as it is generated, then one `reply` event carries the authorized, recorded turn (or one `error` event). Failures before inference keep their HTTP status. The event types live in `packages/shared/src/tutor-media.ts`.
+- Tutor skills follow the Agent Skills pattern: the catalogue (name and when to use it) of enabled skills is in the tutor's instructions, and `use_skill` returns a skill's instructions on demand. Skills are rows in `tutor_skills`, managed on the manager workspace's **Tutor skills** page (AI group: `ai.config.read` to view, `ai.config.write` to edit, try and enable), with usage and tutor-report counts to guide improvements; `schema.sql` seeds the starting skills. Add behaviours as skills, not as UI buttons or request modes; tools stay in code.
+- Every tutor run records a trace (`practice_tutor_runs` or `tutor_runs`). Retention comes from `ai_trace_settings` (only the owner sets the days, under Data & privacy) and the scheduled cleanup applies it. Conversation content (prompt, tool calls and results, reply) is stored in the `content` column only while the learner's `save_ai_conversations` preference is on (the default; learners turn it off in Settings); the check runs inside the write.
 - Media capabilities live in `workers/src/ai/capabilities.ts`: `synthesizeSpeech`, `transcribeAudio` and `createImages` call the AI SDK's `generateSpeech`, `transcribe` and `generateImage` with the provider configured in `AI_CAPABILITIES`. Fish Audio is implemented as AI SDK speech and transcription models in `ai/fish-audio.ts`. The tutor's `generate_image` tool is offered only when an image provider is configured and the learner holds `images.generate`.
 - Voice is optional for learners. Read aloud (`speech.use`) and the microphone appear only when the site configures speech or transcription; typing always works.
 
@@ -68,9 +74,9 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
 - **Settings** (account menu): preferences of the signed-in account only, grouped as *Privacy & data* (save AI conversations, export my learning data) and *Appearance* (language among the site's offered languages, theme, accent).
 - **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
   - *Content*: collections and their learning spaces, lessons, materials and practice sets.
-  - *People*: accounts and learner groups.
+  - *People*: accounts (including owner-only account deletion) and learner groups.
   - *AI*: model profiles, site default, keys and group routing.
-  - *Data & privacy*: conversation retention, tutor reports and the audit log.
+  - *Data & privacy*: conversation retention (owner-only), tutor reports and the audit log.
   - *Site*: the interface languages offered to visitors and the default language (owner-only, stored in D1 and delivered with `GET /auth/session` so it applies before sign-in).
 - **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints, media capability providers (`AI_CAPABILITIES`) and keys.
 
@@ -97,6 +103,7 @@ For hosted changes, run the Worker integration tests and both type checks; for f
 ## Conventions
 
 - **Authorization lives in the Worker and in SQL.** Routes declare a named operation through `hostedRoute`. Repositories filter reads and condition writes with the predicates in `platform/access-sql.ts`; guarded writes use D1 `batch()` with revision checks.
+- **Bounded requests and pages.** `hostedRoute` applies `requestBodyLimits.default` to every route that can carry a body; a route that accepts more names its own `requestBodyLimit`. Page sizes and search counts come from the shared limits (`pageLimits`, `searchLimits`, `learningExportLimits`); read `size + 1` rows and split them with `pageOf`. Error responses use a code from `hostedErrorCodes` (`packages/shared/src/errors.ts`).
 - **Minimize Worker calls.** Workers bill per request. Prefer front-end state for UI-only behaviour, avoid polling and repeated fetches, and combine requests where the data is needed together.
 - **Uploaded documents are read in the browser** (`ui/documentText.ts`, `ui/pdfText.ts`); only extracted text reaches the Worker.
 - **Build pages from the design system.** Compose shadcn-vue components from `ui/components` and lucide icons, styled with theme tokens (`bg-primary`, `text-muted-foreground`). Customize through `ui/theme.css` or a wrapper component, not by editing generated files. `pnpm lint` rejects heroicons, the legacy `btn-*`, `card-*`, `input-outlined` and `workspace-*` classes, inline styles and raw `--md-*` values outside the pages listed as not yet migrated.

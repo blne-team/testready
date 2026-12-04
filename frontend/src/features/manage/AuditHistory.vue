@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { ScrollText } from '@lucide/vue'
 import type { AuditEvent } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card } from '@/ui/components/card'
@@ -16,7 +16,7 @@ import { manager } from './api'
 /** The most recent staff changes the actor may read, newest first. */
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const events = ref<AuditEvent[]>()
 
 function load() {

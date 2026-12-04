@@ -1,7 +1,7 @@
 import { tutorRecordingHeader } from '@testready/shared'
 import { useModelProvider } from './ai'
 import { api, call, expectStatus, manage } from './api'
-import { systemPrompt, userInput } from './completion'
+import { systemPrompt, toolCall, userInput } from './completion'
 import { group, mixedQuestions, owner, publishedPractice, signedIn } from './fixtures'
 import { modelProvider } from './model-provider'
 
@@ -70,28 +70,41 @@ export async function learningFixture() {
 
 export type LearningFixture = Awaited<ReturnType<typeof learningFixture>>
 
-/** Creates a study session at `url`; it is titled by its first question. */
-export const newSession = (url: string, cookie: string, details: object = {}) =>
-  call(url, { cookie, method: 'PUT', body: { goal: '', ...details } })
+/**
+ * Sends a question to a study chat; `previous` is the number of turns the client has seen. A first question (`previous`
+ * 0) carries the chat's details, which create it; pass `session` for a goal, lesson or board.
+ */
+export function sendTurn(url: string, cookie: string, question: string, fields: { previous?: number; session?: object; [field: string]: unknown } = {}) {
+  const { session, ...rest } = fields
+  const first = (rest.previous ?? 0) === 0
+  return call(`${url}/turns`, {
+    cookie, method: 'POST',
+    body: {
+      question, locale: 'en', previous: 0, submissionId: crypto.randomUUID(), curatedSources: [], privateSources: [],
+      ...(first && { session: { goal: '', ...session } }), ...rest,
+    },
+  })
+}
 
-/** Sends a question to a study session; `previous` is the number of turns the client has seen. */
-export const sendTurn = (url: string, cookie: string, question: string, fields: object = {}) => call(`${url}/turns`, {
-  cookie, method: 'POST',
-  body: { question, locale: 'en', previous: 0, submissionId: crypto.randomUUID(), curatedSources: [], privateSources: [], ...fields },
-})
-
-/** A box the canvas drawing script adds; the script also sends invalid shapes the application must drop. */
+/** A box the canvas drawing script adds. */
 export const drawnBox = { kind: 'rectangle', x: 20, y: 10, width: 130, height: 85, text: 'Primary winding', color: 'blue' }
+/** The note the drawing script proposes; the tutor's citation marker is removed before it reaches the board. */
+export const proposedNote = 'Primary winding, from Approved learner reference.'
 
-/** Scripts the model to draw on the canvas when asked to "Draw the winding", annotating the first selected item. */
+/**
+ * Scripts the model to answer "Draw the winding" on a board and propose a note, the box and an edit of the first
+ * selected item, plus an edit of an item that was not selected, which the application must reject.
+ */
 export function scriptCanvasDrawing() {
   modelProvider.script(request => {
-    if (!systemPrompt(request).includes('fenced code block marked canvas')) return undefined
+    if (!systemPrompt(request).includes('<board>')) return undefined
     const { question, selectedCanvasItems } = userInput(request)
     if (question !== 'Draw the winding') return undefined
     const updates: object[] = selectedCanvasItems?.length ? [{ ...selectedCanvasItems[0], text: 'Annotated study note' }] : []
     updates.push({ ...drawnBox, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })
-    const drawing = { shapes: [drawnBox, { ...drawnBox, width: -5 }, { ...drawnBox, kind: 'script' }], updates }
-    return { content: `The annotated diagram uses the reference [[source:1]].\n\`\`\`canvas\n${JSON.stringify(drawing)}\n\`\`\`` }
+    return {
+      content: 'The annotated diagram uses the reference [[source:1]].',
+      tool_calls: [toolCall('board', 'propose_canvas', { note: `${proposedNote} [[source:1]]`, shapes: [drawnBox], updates })],
+    }
   })
 }

@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ArrowRight, BookOpen, MessagesSquare, NotebookPen, Plus } from '@lucide/vue'
 import { findLocale, personalLearningLimits, type LearningHome } from '@testready/shared'
 import type { HostedRequestError } from '@/app/http'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
@@ -29,7 +29,7 @@ const props = defineProps<{ home: LearningHome; canReadGuided: boolean; canUsePe
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
 const router = useRouter()
-const { busy, message, run } = useManagerTask(error => emit('denied', error))
+const { busy, message, run } = useRequestTask(error => emit('denied', error))
 const creating = ref(false)
 const notebookName = ref('')
 let pendingNotebook: string | undefined

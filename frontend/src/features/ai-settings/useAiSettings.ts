@@ -1,11 +1,11 @@
 import { onMounted, shallowRef } from 'vue'
 import type { HostedAiSettingsView } from '@testready/shared'
 import { aiApi } from './api'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 
 export function useAiSettings(onDenied: () => void) {
   const snapshot = shallowRef<HostedAiSettingsView>()
-  const task = useManagerTask(onDenied)
+  const task = useRequestTask(onDenied)
 
   function load() {
     return task.run(async signal => {

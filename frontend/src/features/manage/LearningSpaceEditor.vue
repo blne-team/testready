@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { FilePlus, FolderPlus } from '@lucide/vue'
 import { lessonLimits, supportedLocales, type LessonWorkspace } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
@@ -36,7 +36,7 @@ const i18n = useI18nStore()
 const id = useId()
 const route = useRoute()
 const { open } = useManagerRoute()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const draft = ref<LearningSpaceForm>()
 const saved = ref('')
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== saved.value)

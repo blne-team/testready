@@ -1,9 +1,12 @@
-import { learnerPermissions, managerPermissions, type AccountPermission, type AccountRole, type CatalogVersion, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type LearningSpaceDraft, type LearningSpaceInput, type LessonDraft, type LessonInput, type LessonMedia, type LessonWorkspace, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type TutorGuideDraft } from '@testready/shared'
+import { learnerPermissions, managerPermissions, pageLimits, type AccountPermission, type AccountRole, type CatalogVersion, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type LearningSpaceDraft, type LearningSpaceInput, type LessonDraft, type LessonInput, type LessonMedia, type LessonWorkspace, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type TutorGuideDraft } from '@testready/shared'
 import { collectionDelegations, globalManagementGrants, groupDelegations } from '../platform/staff-grants'
 import { digest } from '../platform/digest'
+import { pageOf } from '../platform/http'
 import { activeAccount, collectionStaffAccess, groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
 import { collectionOperations, groupOperations, hasOperation, staffOperations, type CollectionOperation, type GroupOperation, type StaffOperation } from '../platform/policy'
 import { materialPassages } from '../catalog/material-text'
+import { replaceMaterialPassages } from '../catalog/materials'
+import { latestRelease } from '../catalog/repository'
 
 type CollectionInput = Pick<ManagedCollection, 'title' | 'audience' | 'groupIds'>
 type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'locale' | 'questions'>
@@ -100,9 +103,10 @@ export class ManagementRepository {
       FROM users u CROSS JOIN viewer actor
       WHERE ${siteStaffAccess(staffOperations['directory.read'])}
         AND u.id > ? AND (instr(u.id, ?) > 0 OR instr(lower(u.email), lower(?)) > 0)
-      ORDER BY u.id LIMIT 26
-    `).bind(this.actorId, await this.sessionDigest, after, query, query).all<AccountRow>()
-    const accounts: ManagedAccount[] = results.slice(0, 25).map(({ permissions, globalGrants, scopedGrants, collectionGrants, ...row }) => {
+      ORDER BY u.id LIMIT ?
+    `).bind(this.actorId, await this.sessionDigest, after, query, query, pageLimits.accounts + 1).all<AccountRow>()
+    const { page, last } = pageOf(results, pageLimits.accounts)
+    const accounts: ManagedAccount[] = page.map(({ permissions, globalGrants, scopedGrants, collectionGrants, ...row }) => {
       const personal: string[] = permissions === null ? [] : JSON.parse(permissions)
       return {
         ...row,
@@ -116,7 +120,7 @@ export class ManagementRepository {
         collectionDelegations: collectionGrants === null ? null : row.role === 'manager' ? collectionDelegations(JSON.parse(collectionGrants)) : [],
       }
     })
-    return { accounts, next: results.length === 26 ? accounts[24].id : null }
+    return { accounts, next: last?.id ?? null }
   }
 
   async auditLog() {
@@ -125,8 +129,8 @@ export class ManagementRepository {
       SELECT a.id, a.actor_id AS actorId, u.email AS actorEmail, a.action, a.target_id AS targetId,
         a.detail, a.created_at AS createdAt
       FROM manager_audit a LEFT JOIN users u ON u.id = a.actor_id
-      WHERE ${access.sql} ORDER BY a.id DESC LIMIT 50
-    `).bind(...access.args).all()
+      WHERE ${access.sql} ORDER BY a.id DESC LIMIT ?
+    `).bind(...access.args, pageLimits.auditEvents).all()
     return results
   }
 
@@ -171,10 +175,10 @@ export class ManagementRepository {
     const { results } = await this.db.prepare(`
       SELECT u.id, u.email, u.role FROM group_members m JOIN users u ON u.id = m.user_id
       WHERE m.group_id = ? AND u.id > ? AND ${access.sql}
-      ORDER BY u.id LIMIT 26
-    `).bind(groupId, after, ...access.args).all<ManagedGroupMember>()
-    const members = results.slice(0, 25)
-    return { members, next: results.length === 26 ? members[24].id : null }
+      ORDER BY u.id LIMIT ?
+    `).bind(groupId, after, ...access.args, pageLimits.groupMembers + 1).all<ManagedGroupMember>()
+    const { page, last } = pageOf(results, pageLimits.groupMembers)
+    return { members: page, next: last?.id ?? null }
   }
 
   async membership(groupId: string, userId: string, joined: boolean) {
@@ -235,6 +239,22 @@ export class ManagementRepository {
       `EXISTS (SELECT 1 FROM users target WHERE target.id = sessions.user_id AND ${manageableAccount})`)
     return this.write(this.db.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${access.sql}`)
       .bind(id, ...access.args), 'account.sessions_revoked', id)
+  }
+
+  /**
+   * Deletes a learner or manager account and, through the schema's cascades, everything it owns: sign-ins and sessions,
+   * grants and memberships, practice, learning, tutor records and saved conversations. Owners and the actor are kept.
+   */
+  async deleteAccount(id: string) {
+    const access = await this.accessFor('owner', "target.id <> actor.id AND target.role <> 'owner'")
+    return this.write(this.db.prepare(`DELETE FROM users AS target WHERE target.id = ? AND ${access.sql}`).bind(id, ...access.args),
+      'account.deleted', id)
+  }
+
+  /** Whether the owner can see the account, to tell a protected account from a missing one. */
+  async accountExists(id: string) {
+    const access = await this.accessFor('owner')
+    return !!await this.db.prepare(`SELECT 1 FROM users target WHERE target.id = ? AND ${access.sql}`).bind(id, ...access.args).first()
   }
 
   async accountRole(id: string, role: Exclude<AccountRole, 'owner'>, revision: number) {
@@ -450,8 +470,7 @@ export class ManagementRepository {
         WHERE m.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${sources.sql}
         ORDER BY title COLLATE NOCASE, m.id`).bind(...sources.args),
       this.db.prepare(`SELECT slug, version, locale, title FROM catalog_releases item
-        WHERE collection_id = ? AND ${access.sql} AND item.version = (
-          SELECT MAX(newest.version) FROM catalog_releases newest WHERE newest.slug = item.slug AND newest.locale = item.locale)
+        WHERE collection_id = ? AND ${access.sql} AND ${latestRelease('item')}
         ORDER BY title COLLATE NOCASE, locale, slug`).bind(collectionId, ...access.args),
       this.db.prepare(`SELECT instructions, revision, published_revision AS publishedRevision FROM learning_guides item
         WHERE collection_id = ? AND ${access.sql}`).bind(collectionId, ...access.args),
@@ -552,7 +571,7 @@ export class ManagementRepository {
           SELECT 1 FROM catalog_releases r WHERE r.collection_id = l.collection_id
             AND (r.slug, r.version, r.locale) = (json_extract(l.draft, '$.practice.slug'),
               json_extract(l.draft, '$.practice.version'), json_extract(l.draft, '$.practice.locale'))
-            AND r.version = (SELECT MAX(newest.version) FROM catalog_releases newest WHERE newest.slug = r.slug AND newest.locale = r.locale)
+            AND ${latestRelease('r')}
             AND NOT EXISTS (SELECT 1 FROM json_each(l.draft, '$.practice.questionIds') choice WHERE NOT EXISTS (
               SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND q.id = choice.value))
             AND NOT EXISTS (
@@ -638,21 +657,14 @@ export class ManagementRepository {
           WHERE id = ? AND revision = ? AND published_revision IS NOT NULL AND ${access.sql}`)
       : this.db.prepare(`UPDATE study_materials SET publication = draft, published_revision = revision, write_token = ?
           WHERE id = ? AND revision = ? AND published_revision IS NOT revision AND ${access.sql}`)
-    const isWrite = 'EXISTS (SELECT 1 FROM study_materials WHERE id = ? AND write_token = ?)'
-    const statements = [
+    const passages = material ? materialPassages(material) : []
+    if (material && !passages.length) return false
+    const [updated] = await this.db.batch([
       update.bind(token, id, revision, ...access.args),
       this.audit(withdraw ? 'material.withdrawn' : 'material.published', id, String(revision)),
-      this.db.prepare(`DELETE FROM study_material_search WHERE material_id = ? AND ${isWrite}`).bind(id, id, token),
-    ]
-    if (material) {
-      const passages = materialPassages(material)
-      if (!passages.length) return false
-      statements.push(this.db.prepare(`INSERT INTO study_material_search (material_id, revision, position, section_id, locator, body, terms)
-        SELECT ?, ?, passage.key, json_extract(passage.value, '$.sectionId'), json_extract(passage.value, '$.locator'),
-          json_extract(passage.value, '$.body'), json_extract(passage.value, '$.terms')
-        FROM json_each(?) passage WHERE ${isWrite}`).bind(id, revision, JSON.stringify(passages), id, token))
-    }
-    const [updated] = await this.db.batch(statements)
+      ...replaceMaterialPassages(this.db, id, material ? revision : null, passages,
+        'EXISTS (SELECT 1 FROM study_materials WHERE id = ? AND write_token = ?)', [id, token]),
+    ])
     return updated.meta.changes === 1
   }
 }

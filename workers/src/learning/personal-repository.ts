@@ -4,7 +4,7 @@ import { learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { visibleLearningSpaces } from './hierarchy'
+import { visibleLearningSpace, visibleLearningSpaces } from './hierarchy'
 import { lessonPracticeRelease } from './practice-link'
 import { materialPassages } from '../catalog/material-text'
 
@@ -36,7 +36,16 @@ export class PersonalLearningRepository {
   async createSpace(id: string, title: string) {
     return this.db.prepare(`INSERT INTO personal_learning_spaces (id, user_id, title, created_at)
       SELECT ?3, ?1, ?4, ?5 WHERE ${liveAccount('?1', learningAccess('personal.use'), '?2')}
-      ON CONFLICT DO NOTHING RETURNING id, title`).bind(...await this.args(), id, title, Date.now()).first<PersonalSpaceSummary>()
+        AND (SELECT COUNT(*) FROM personal_learning_spaces WHERE user_id = ?1) < ?6
+      ON CONFLICT DO NOTHING RETURNING id, title`).bind(...await this.args(), id, title, Date.now(), personalLearningLimits.spaces)
+      .first<PersonalSpaceSummary>()
+  }
+
+  /** Whether the account already keeps as many notebooks as it may. */
+  async atSpaceLimit() {
+    const count = await this.db.prepare(`SELECT COUNT(*) AS count FROM personal_learning_spaces p WHERE ${ownedLearningSpace()}`)
+      .bind(...await this.args()).first<number>('count')
+    return (count ?? 0) >= personalLearningLimits.spaces
   }
 
   async renameSpace(id: string, title: string) {
@@ -92,7 +101,7 @@ export class PersonalLearningRepository {
   }
 
   async linkTopic(spaceId: string, topicId: string) {
-    const result = await this.db.prepare(`${visibleLearningSpaces} INSERT INTO personal_learning_topics (space_id, topic_id)
+    const result = await this.db.prepare(`${visibleLearningSpace('?4')} INSERT INTO personal_learning_topics (space_id, topic_id)
       SELECT p.id, v.id FROM personal_learning_spaces p, visible_learning_spaces v
       JOIN collections topic_collection ON topic_collection.id = v.collection_id
       WHERE p.id = ?3 AND v.id = ?4 AND ${ownedLearningSpace()} AND ${visibleTopic}
@@ -153,8 +162,9 @@ export class PersonalLearningRepository {
   async createCanvas(spaceId: string, id: string, title: string) {
     return this.db.prepare(`INSERT INTO personal_learning_canvases (id, space_id, title, created_at)
       SELECT ?4, p.id, ?5, ?6 FROM personal_learning_spaces p WHERE p.id = ?3 AND ${ownedLearningSpace()}
+        AND (SELECT COUNT(*) FROM personal_learning_canvases b WHERE b.space_id = p.id) < ?7
       ON CONFLICT DO NOTHING RETURNING id, title, goal, details_revision AS detailsRevision`)
-      .bind(...await this.args(), spaceId, id, title, Date.now()).first<PersonalCanvasSummary>()
+      .bind(...await this.args(), spaceId, id, title, Date.now(), personalLearningLimits.canvases).first<PersonalCanvasSummary>()
   }
 
   async canvas(id: string) {

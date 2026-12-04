@@ -12,7 +12,7 @@ import { Button } from '@/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/ui/components/empty'
 import { Spinner } from '@/ui/components/spinner'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 
 /**
@@ -22,7 +22,7 @@ import { useI18nStore } from '@/i18n/store'
 const props = defineProps<{ account: HostedAccount; explainFirst?: boolean }>()
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const query = defineModel<string>('query', { default: '' })
 const state = ref<{ accountId: string; query: string; matches: QuestionMatch[] } | null>(null)
 const tutorId = useId()

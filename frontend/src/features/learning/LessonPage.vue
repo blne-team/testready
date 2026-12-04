@@ -68,11 +68,7 @@ let pendingAttempt: string | undefined
 const chat = useStudyChat({
   space: { kind: 'guided', id: props.lesson.spaceId },
   anchor: { lessonId: props.lesson.id },
-  async selectedItems() {
-    const board = editor.value
-    board?.finishEditing()
-    return board && await board.flush() ? board.selectedItems().map(item => item.id) : null
-  },
+  boardSelection: async () => await editor.value?.tutorSelection() ?? null,
   onOpen: id => void router.replace({ query: { ...route.query, chat: id } }),
   onDenied: error => emit('denied', error),
 })

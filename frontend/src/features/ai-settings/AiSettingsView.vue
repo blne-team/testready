@@ -11,6 +11,7 @@ import { aiApi } from './api'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useAiSettings } from './useAiSettings'
 import { useI18nStore } from '@/i18n/store'
+import AiDailyAllowance from './AiDailyAllowance.vue'
 import AiProfileList from './AiProfileList.vue'
 import AiProviderFields from './AiProviderFields.vue'
 import AiModelFields from './AiModelFields.vue'
@@ -266,7 +267,10 @@ function testConnection(event: MouseEvent) {
       <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
 
-    <AiProfileList v-if="snapshot && !profileSelection" :snapshot="snapshot" :can-edit="canEdit" />
+    <template v-if="snapshot && !profileSelection">
+      <AiProfileList :snapshot="snapshot" :can-edit="canEdit" />
+      <AiDailyAllowance :snapshot="snapshot" :can-edit="canEdit" @saved="view => { snapshot = view }" @denied="emit('denied')" />
+    </template>
     <WorkspaceNotice v-if="snapshot && profileSelection && !isNew && !currentProfile" :text="i18n.t('workspaceAiProfileMissing')" />
 
     <Card v-if="rotationCredential && rotating">

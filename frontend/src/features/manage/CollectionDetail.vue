@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { ArrowLeft } from '@lucide/vue'
 import { canManageContent, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
@@ -32,7 +32,7 @@ const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace; c
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const { param, open } = useManagerRoute()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const tabs = [
   { id: 'practice', label: 'managerResources' },
   { id: 'materials', label: 'materialLibrary' },

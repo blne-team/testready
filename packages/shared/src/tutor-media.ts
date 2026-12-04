@@ -1,10 +1,17 @@
+import type { HostedErrorCode } from './errors'
 import type { CanvasProposal } from './learning-canvas'
 import type { TutorCitation } from './study-material'
 
+/** An image shown with a tutor reply: a validated inline raster image. */
 export interface TutorImage {
-  kind: 'inline' | 'link'
   src: string
   alt?: string
+}
+
+/** Where a Markdown image in a tutor reply points: inline raster data, or an HTTPS link that opens externally. */
+export interface TutorImageSource {
+  kind: 'inline' | 'link'
+  src: string
 }
 
 export interface TutorReply {
@@ -51,7 +58,7 @@ export interface PracticeTutorReport extends Omit<PracticeTutorReportSummary, 'b
   status: number | null
 }
 
-export function tutorImageSource(value: unknown): Pick<TutorImage, 'kind' | 'src'> | undefined {
+export function tutorImageSource(value: unknown): TutorImageSource | undefined {
   if (typeof value !== 'string') return
   if (value.startsWith('data:')) {
     // Cap the encoded size and allow only raster formats supported by the tutor.
@@ -81,4 +88,4 @@ export function tutorImageSource(value: unknown): Pick<TutorImage, 'kind' | 'src
  * to precede a tool call, and the stream ends with one `reply` event (the authorized, recorded turn) or one `error` event.
  */
 export type TutorTextEvent = { delta: string } | { reset: true }
-export type TutorStreamError = { status: number; error: string }
+export type TutorStreamError = { status: number; error: HostedErrorCode }

@@ -1,17 +1,17 @@
 import { getCookie } from 'hono/cookie'
-import { canvasLimits, type CanvasItem, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange, type TutorCanvasItem, type TutorReply } from '@testready/shared'
+import { canvasLimits, canvasSizes, type CanvasItem, type CanvasProposal, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange, type TutorCanvasItem, type TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import { badRequest, integer, payload, textField, uuid, type RequestContext } from '../platform/http'
 import { reauthorize } from '../platform/authorization'
 import { readCanvasItems } from '../tutor/canvas'
 import { SESSION_COOKIE } from '../platform/identity'
-import { visibleLearningSpaces, visibleLessonSpace } from './hierarchy'
+import { lessonSpace, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from './hierarchy'
 import { ownedLearningSpace, personalTopicReferences } from './personal-scope'
 import type { MaterialVersion } from '../tutor/materials'
 
 type Kind = 'lesson' | 'personal'
-type Draft = { note: string; drawing?: TutorReply['canvas']; original: CanvasItem[] }
+type Draft = { note: string; drawing?: Pick<CanvasProposal, 'shapes' | 'updates'>; original: CanvasItem[] }
 type OutputRow = {
   id: string
   evidence: string
@@ -49,7 +49,7 @@ export class CanvasTutorRepository {
       )`
     }
     const tutor = inference ? 'ai.lesson_explain' : 'learning.read'
-    return `${visibleLearningSpaces}, board_scope AS (
+    return `${visibleLearningSpace(lessonSpace('?3'))}, board_scope AS (
       SELECT l.id, l.publication, l.published_revision, g.published_revision AS guide_revision
       FROM learning_lessons l JOIN collections c ON c.id = l.collection_id
       LEFT JOIN learning_guides g ON g.collection_id = c.id
@@ -80,14 +80,15 @@ export class CanvasTutorRepository {
   private readonly onBoard = 'o.user_id = ?1 AND o.canvas_id = ?3 AND o.canvas_id = root.id'
 
   async stage(reply: TutorReply, original: CanvasItem[], evidence: MaterialVersion[], lesson?: { revision: number; guideRevision: number | null }) {
-    if (!reply.explanation && !reply.canvas) return
+    if (!reply.canvas) return
     const id = crypto.randomUUID()
-    const draft: Draft = { note: reply.explanation.trim().slice(0, canvasLimits.text), drawing: reply.canvas, original }
+    const { note = '', shapes, updates } = reply.canvas
+    const draft: Draft = { note, drawing: shapes.length || updates.length ? { shapes, updates } : undefined, original }
     const row = await this.db.prepare(`${this.scope(true)} INSERT INTO tutor_canvas_outputs
       (id, user_id, kind, canvas_id, lesson_revision, guide_revision, expires_at, evidence, draft)
       SELECT ?4, ?1, ?5, id, ?6, ?7, ?8, ?9, ?10 FROM board_scope RETURNING id`)
       .bind(...await this.args(), id, this.kind, lesson?.revision ?? null, lesson?.guideRevision ?? null,
-        Date.now() + 30 * 60 * 1000, JSON.stringify(evidence), JSON.stringify(draft)).first<{ id: string }>()
+        Date.now() + canvasLimits.proposalTtlMs, JSON.stringify(evidence), JSON.stringify(draft)).first<{ id: string }>()
     return row?.id
   }
 
@@ -149,7 +150,7 @@ export class CanvasTutorRepository {
       items = saved.map(item => item.id === edited.id ? edited : item)
     }
     if (position && action === 'note' && draft.note) {
-      items = [{ id: outputId, kind: 'note', ...position, width: 240, height: 156, color: 'amber', text: draft.note }]
+      items = [{ id: outputId, kind: 'note', ...position, ...canvasSizes.note, color: 'amber', text: draft.note }]
     }
     if (position && action === 'drawing' && draft.drawing) {
       const { shapes, updates } = draft.drawing
@@ -186,7 +187,7 @@ export class CanvasTutorRepository {
       this.db.prepare(`UPDATE tutor_canvas_outputs SET ${field} = ?, ${revisionField} = ${edited ? revisionField : '?'},
         expires_at = CASE WHEN kind = 'lesson' AND expires_at IS NOT NULL THEN ? ELSE expires_at END
         WHERE id = ? AND EXISTS (SELECT 1 FROM ${table} AND write_token = ?)`)
-        .bind(serialized, ...(edited ? [] : [serialized ? (expected ?? -1) + 1 : null]), Date.now() + 30 * 60 * 1000, outputId, ...revisions),
+        .bind(serialized, ...(edited ? [] : [serialized ? (expected ?? -1) + 1 : null]), Date.now() + canvasLimits.proposalTtlMs, outputId, ...revisions),
     ])
     return updated.meta.changes === 1
   }

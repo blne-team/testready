@@ -20,20 +20,21 @@ export interface ToolCall {
   function: { name: string; arguments: string }
 }
 
-/** What a model double answers: text, tool calls, or both, plus provider-only reasoning. */
+/** What a model double answers: text, tool calls, or both, plus provider-only reasoning; and why it stopped. */
 export interface Reply {
   content?: string | null
   tool_calls?: ToolCall[]
   reasoning_content?: string
+  finish_reason?: 'stop' | 'length' | 'tool_calls'
 }
 
 export const toolCall = (id: string, name: string, args: unknown = {}): ToolCall =>
   ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
 
 /** Answers a chat completion request as JSON, or as Server-Sent Events when the request streams. */
-export function completion(request: ChatRequest, reply: Reply) {
+export function completion(request: ChatRequest, { finish_reason, ...reply }: Reply) {
   const usage = { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 }
-  const finish = reply.tool_calls?.length ? 'tool_calls' : 'stop'
+  const finish = finish_reason ?? (reply.tool_calls?.length ? 'tool_calls' : 'stop')
   const meta = { id: 'chatcmpl-test', created: 0, model: request.model ?? 'test-model' }
   if (!request.stream) {
     const message = { role: 'assistant', content: null, ...reply }
@@ -64,9 +65,31 @@ export function toolResults(messages: ChatMessage[]): Map<string, any> {
   }))
 }
 
-/** The structured input the application serialized into the user message. */
+const contextBlock = /^<context>\n([^]*)\n<\/context>$/
+const turnBlock = /^<turn_data>\n([^]*?)\n<\/turn_data>\n\n([^]*)$/
+
+/** The learner's latest message: the last user message before any tool round. */
+export function latestUserMessage(request: ChatRequest) {
+  return request.messages.findLast(message => message.role === 'user')
+}
+
+/**
+ * The structured input the application sent: the conversation context, this turn's data, and the learner's latest
+ * message as `question`.
+ */
 export function userInput(request: ChatRequest): any {
-  return JSON.parse(messageText(request.messages[1]))
+  const users = request.messages.filter(message => message.role === 'user')
+  const context = contextBlock.exec(messageText(users[0]))?.[1]
+  const latest = messageText(users.at(-1))
+  const turn = turnBlock.exec(latest)
+  return { ...(context && users.length > 1 && JSON.parse(context)), ...(turn && JSON.parse(turn[1]!)), question: turn ? turn[2] : latest }
+}
+
+/** The earlier turns the application sent as messages, before the learner's latest message. */
+export function historyTurns(request: ChatRequest) {
+  const latest = request.messages.lastIndexOf(latestUserMessage(request)!)
+  return request.messages.slice(1, latest).filter(message => !contextBlock.test(messageText(message)))
+    .map(message => ({ role: message.role, text: messageText(message) }))
 }
 
 export function systemPrompt(request: ChatRequest) {

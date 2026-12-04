@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ChevronRight, Search, UserRound } from '@lucide/vue'
 import { peopleLimits, type HostedAccount, type LearnerGroup, type ManagedAccount, type ManagedCollection } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { Button } from '@/ui/components/button'
 import { CardHeader } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
@@ -22,7 +22,7 @@ defineProps<{ actor: HostedAccount; groups: LearnerGroup[]; collections: Managed
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const { param, open } = useManagerRoute()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const search = ref('')
 const query = ref('')
 const accounts = ref<ManagedAccount[]>([])
@@ -69,6 +69,11 @@ onMounted(() => run(async signal => {
 function updateAccount(updated: ManagedAccount) {
   accounts.value = accounts.value.map(row => row.id === updated.id ? updated : row)
 }
+
+function removeAccount(id: string) {
+  accounts.value = accounts.value.filter(row => row.id !== id)
+  open({ account: undefined })
+}
 </script>
 
 <template>
@@ -112,7 +117,7 @@ function updateAccount(updated: ManagedAccount) {
       </div>
     </template>
     <AccountAccessPanel v-if="selected" :key="selected.id" :row="selected" :actor="actor" :groups="groups" :collections="collections" :loading="busy"
-      @change="updateAccount" @busy-change="updating = $event" @denied="emit('denied')" />
+      @change="updateAccount" @remove="removeAccount" @busy-change="updating = $event" @denied="emit('denied')" />
     <Empty v-else class="border">
       <EmptyHeader>
         <EmptyMedia variant="icon"><UserRound aria-hidden="true" /></EmptyMedia>

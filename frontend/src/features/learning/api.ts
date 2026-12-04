@@ -1,6 +1,6 @@
 import type {
   CatalogVersion, LearningCanvas, LearningHome, LearningLesson, LearningSessionInput, LearningSessionList, LearningSessionPage, LearningSessionSources,
-  LearningSessionTurn, LearningSpace, LessonMediaMoment, Locale, PersonalCanvasSummary, PersonalSource, PersonalSpace,
+  LearningSessionTurnResult, LearningSpace, LessonMediaMoment, Locale, PersonalCanvasSummary, PersonalSource, PersonalSpace,
   PersonalSpaceSummary, SavedAttempt, StudyMaterialSection, TutorCanvasAction, TutorCanvasChange, TutorTextEvent,
 } from '@testready/shared'
 import { hostedRequest, hostedStream } from '@/app/http'
@@ -32,12 +32,15 @@ export const learning = {
 
 export type LearningSessionSpace = { kind: 'guided' | 'personal'; id: string }
 
-export interface LearningSessionSubmission extends LearningSessionSources {
+/** A question to a chat. The first question of a new chat carries the chat's details in `session` and creates it. */
+export interface LearningSessionSubmission extends Partial<LearningSessionSources> {
   question: string
   previous: number
   submissionId: string
   locale: Locale
+  session?: LearningSessionInput
   image?: string
+  /** The board selection of a chat about a lesson or board, possibly empty. */
   items?: string[]
   media?: LessonMediaMoment
 }
@@ -52,13 +55,10 @@ export const learningSessions = {
     if (after) query.set('after', after)
     return hostedRequest<LearningSessionList>(`${sessionsRoot(space)}?${query}`, signal)
   },
-  /** Creates a session just before its first question is sent, with the sources the question can use. */
-  create: (space: LearningSessionSpace, id: string, input: LearningSessionInput, signal: AbortSignal) =>
-    hostedRequest<LearningSessionPage>(sessionPath(space, id), signal, 'PUT', input),
   open: (space: LearningSessionSpace, id: string, signal: AbortSignal, before?: number) =>
     hostedRequest<LearningSessionPage>(sessionPath(space, id) + (before === undefined ? '' : `?before=${before}`), signal),
   send: (space: LearningSessionSpace, id: string, input: LearningSessionSubmission, signal: AbortSignal, onText: (event: TutorTextEvent) => void) =>
-    hostedStream<{ turn: LearningSessionTurn }>(sessionPath(space, id) + '/turns', signal, input, onText),
+    hostedStream<LearningSessionTurnResult>(sessionPath(space, id) + '/turns', signal, input, onText),
   remove: (space: LearningSessionSpace, id: string, signal: AbortSignal) =>
     hostedRequest<void>(sessionPath(space, id), signal, 'DELETE'),
 }

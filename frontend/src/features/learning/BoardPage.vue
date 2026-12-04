@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, Ellipsis, MessageCircleQuestion, Pencil, Plus, Target, Trash2 } from '@lucide/vue'
 import { personalLearningLimits, type LearningCanvas, type LearningCollection, type PersonalSource, type PersonalSpace } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
@@ -36,7 +36,7 @@ const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const router = useRouter()
-const { busy, message, run } = useManagerTask(error => emit('denied', error))
+const { busy, message, run } = useRequestTask(error => emit('denied', error))
 const editor = ref<InstanceType<typeof LearningCanvasEditor>>()
 const details = shallowRef(props.details)
 const goal = ref(props.details.goal)
@@ -63,11 +63,7 @@ const chat = useStudyChat({
   space: { kind: 'personal', id: props.space.id },
   anchor: { canvasId: props.details.id },
   defaultGoal: () => details.value.goal,
-  async selectedItems() {
-    const board = editor.value
-    board?.finishEditing()
-    return board && await board.flush() ? board.selectedItems().map(item => item.id) : null
-  },
+  boardSelection: async () => await editor.value?.tutorSelection() ?? null,
   onOpen: id => void router.replace({ query: { ...route.query, chat: id } }),
   onDenied: error => emit('denied', error),
 })

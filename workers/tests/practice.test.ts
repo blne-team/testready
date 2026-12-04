@@ -73,7 +73,7 @@ describe('practice attempts', () => {
     const answer = { type: 'answer', questionId: attempt.currentQuestion.question.id, option: 'A' }
     await sql("CREATE TRIGGER simulate_write_failure BEFORE INSERT ON practice_answers BEGIN SELECT RAISE(ABORT, 'test write failure'); END")
     const mutationId = crypto.randomUUID()
-    expect(await json(await command(alice.cookie, path, 0, answer, mutationId), 503)).toEqual({ error: 'service_unavailable' })
+    expect(await json(await command(alice.cookie, path, 0, answer, mutationId), 500)).toEqual({ error: 'internal_error' })
     expect((await json(await call(path, { cookie: alice.cookie }))).attempt).toMatchObject({ revision: 0, answered: 0 })
     await sql('DROP TRIGGER simulate_write_failure')
     expect((await json(await command(alice.cookie, path, 0, answer, mutationId))).attempt.revision).toBe(1)

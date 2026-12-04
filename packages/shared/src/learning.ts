@@ -114,8 +114,11 @@ export interface LessonWorkspace {
   guide: TutorGuideDraft | null
 }
 
-/** `uploadBytes` caps a file read in the browser before its text becomes a notebook material. */
-export const personalLearningLimits = { title: 150, goal: 2000, topics: 8, materials: 24, uploadBytes: 8 * 1024 * 1024 } as const
+/**
+ * `spaces` caps an account's notebooks and `canvases` the boards in one notebook. `uploadBytes` caps a file read in the
+ * browser before its text becomes a notebook material.
+ */
+export const personalLearningLimits = { title: 150, goal: 2000, spaces: 50, canvases: 50, topics: 8, materials: 24, uploadBytes: 8 * 1024 * 1024 } as const
 
 export interface PersonalSpaceSummary {
   id: string
@@ -149,8 +152,11 @@ export interface PersonalSpace extends PersonalSpaceSummary {
   practice: (CatalogVersion & { title: string })[]
 }
 
-/** `recent` is how many of the learner's latest chats the Learning home lists. */
-export const learningSessionLimits = { title: 80, goal: 2000, listPage: 24, transcriptPage: 20, recent: 3 } as const
+/**
+ * `recent` is how many of the learner's latest chats the Learning home lists; `sessions` caps the chats one account keeps
+ * across all its spaces.
+ */
+export const learningSessionLimits = { title: 80, goal: 2000, listPage: 24, transcriptPage: 20, recent: 3, sessions: 500 } as const
 
 /** A new session needs no details: it is titled from its first question. A lesson or canvas can anchor it. */
 export interface LearningSessionInput {
@@ -199,6 +205,12 @@ export interface LearningSessionPage {
   contextAvailable: boolean
 }
 
+/** A recorded study question. The first question of a new chat creates the chat, and the reply carries its page. */
+export interface LearningSessionTurnResult {
+  turn: LearningSessionTurn
+  page?: LearningSessionPage
+}
+
 export interface LearningSessionList {
   sessions: LearningSessionSummary[]
   next?: string
@@ -217,14 +229,22 @@ export interface LearningHome {
   personalSpaces: PersonalSpaceSummary[]
   recentSessions: RecentLearningSession[]
 }
+
+/** Records in one page of the learning data export. */
+export const learningExportLimits = { page: 8 } as const
+
+/** One exported record. Pages list the records of each kind in turn, in the order of this union. */
 export type LearningExportRecord =
   | { kind: 'space'; id: string; title: string }
+  | { kind: 'topic'; spaceId: string; topicId: string }
   | { kind: 'source'; id: string; spaceId: string; title: string; sections: { id: string; locator: string; text: string }[] }
   | { kind: 'canvas'; id: string; spaceId: string; title: string; goal: string; items: CanvasItem[] }
+  | { kind: 'lesson_canvas'; lessonId: string; items: CanvasItem[] }
+  /** Tutor notes and drawings the learner kept on a lesson canvas or a personal board, as last edited. */
+  | { kind: 'tutor_canvas'; id: string; canvas: 'lesson' | 'personal'; canvasId: string; notes: CanvasItem[] | null; drawing: CanvasItem[] | null }
+  | { kind: 'progress'; lessonId: string; revision: number; completed: boolean }
   | { kind: 'session'; id: string; spaceId: string; title: string; goal: string; updatedAt: number }
   | { kind: 'session_question'; sessionId: string; index: number; question: string }
-  | { kind: 'lesson_canvas'; lessonId: string; items: CanvasItem[] }
-  | { kind: 'progress'; lessonId: string; revision: number; completed: boolean }
 
 export interface LearningExportPage {
   accountId: string

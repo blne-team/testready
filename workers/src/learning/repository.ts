@@ -5,7 +5,7 @@ import { learningAccess, liveAccount, collectionAccess } from '../platform/acces
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
 import { SESSION_COOKIE } from '../platform/identity'
-import { publishedSpaceFields, visibleLearningSpaces, visibleLessonSpace } from './hierarchy'
+import { lessonSpace, publishedSpaceFields, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from './hierarchy'
 
 const lessonFrom = 'FROM learning_lessons l JOIN collections c ON c.id = l.collection_id'
 const publishedLesson = `l.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${visibleLessonSpace}`
@@ -29,6 +29,9 @@ export const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JO
   JOIN collections source ON source.id = m.collection_id
   JOIN json_each(m.publication, '$.sections') section ON json_extract(section.value, '$.id') = json_extract(ref.value, '$.sectionId')`
 export const sourceRead = `source.archived_at IS NULL AND ${collectionAccess('?1', 'source')}`
+/** The lesson bound to `?3` and the space it sits in, when visible. */
+const lessonInSpace = visibleLearningSpace(lessonSpace('?3'))
+const requestedSpace = visibleLearningSpace('?3')
 
 export interface LessonTeachingContext {
   id: string
@@ -78,10 +81,10 @@ export class LearningRepository {
   async space(id: string): Promise<LearningSpace | null> {
     const parameters = [this.actor, await this.session, id] as const
     const [details, materials] = await this.db.batch([
-      this.db.prepare(`${visibleLearningSpaces} SELECT ${publishedSpaceFields}, c.title AS collectionTitle,
+      this.db.prepare(`${requestedSpace} SELECT ${publishedSpaceFields}, c.title AS collectionTitle,
         json_extract(v.publication, '$.description') AS description ${spaceFrom}
         WHERE v.id = ?3 AND ${spaceRead}`).bind(...parameters),
-      this.db.prepare(`${visibleLearningSpaces} SELECT ${materialFields} ${spaceFrom} ${referenceJoins('v.publication')}
+      this.db.prepare(`${requestedSpace} SELECT ${materialFields} ${spaceFrom} ${referenceJoins('v.publication')}
         WHERE v.id = ?3 AND ${spaceRead} AND ${sourceRead} ORDER BY ref.key`).bind(...parameters),
     ])
     const row = details.results[0] as (SpaceRow & { description: string }) | undefined
@@ -90,7 +93,7 @@ export class LearningRepository {
   }
 
   async canvas(id: string): Promise<LearningCanvas | null> {
-    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT board.revision, board.items
+    const row = await this.db.prepare(`${lessonInSpace} SELECT board.revision, board.items
       ${lessonFrom} LEFT JOIN learning_canvases board ON board.lesson_id = l.id AND board.user_id = ?1
       WHERE l.id = ?3 AND ${readAccess}`).bind(this.actor, await this.session, id)
       .first<{ revision: number | null; items: string | null }>()
@@ -99,7 +102,7 @@ export class LearningRepository {
   }
 
   async saveCanvas(id: string, items: CanvasItem[], revision: number | null): Promise<LearningCanvas | null> {
-    const row = await this.db.prepare(`${visibleLearningSpaces} INSERT INTO learning_canvases (user_id, lesson_id, items)
+    const row = await this.db.prepare(`${lessonInSpace} INSERT INTO learning_canvases (user_id, lesson_id, items)
       SELECT ?1, l.id, ?4 ${lessonFrom} WHERE l.id = ?3 AND ${readAccess}
       AND (?5 IS NULL OR EXISTS (SELECT 1 FROM learning_canvases existing WHERE existing.user_id = ?1
         AND existing.lesson_id = l.id AND existing.revision = ?5))
@@ -110,7 +113,7 @@ export class LearningRepository {
   }
 
   async spaceTeaching(id: string, operation: 'learning.read' | 'ai.lesson_explain' = 'ai.lesson_explain') {
-    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT v.published_revision AS revision,
+    const row = await this.db.prepare(`${requestedSpace} SELECT v.published_revision AS revision,
       json_extract(v.publication, '$.title') AS title, json_extract(v.publication, '$.description') AS description,
       g.publication AS instructions, g.published_revision AS guideRevision,
       (SELECT json_group_array(json(ref.value) ORDER BY ref.key) ${referenceJoins('v.publication', 'FROM')}
@@ -127,7 +130,7 @@ export class LearningRepository {
   async read(id: string): Promise<LearningLesson | null> {
     const parameters = [this.actor, await this.session, id] as const
     const [details, materials] = await this.db.batch([
-      this.db.prepare(`${visibleLearningSpaces} SELECT ${summaries},
+      this.db.prepare(`${lessonInSpace} SELECT ${summaries},
         json_extract(l.publication, '$.objectives') AS objectives,
         json_extract(l.publication, '$.body') AS body,
         json_extract(l.publication, '$.links') AS links,
@@ -136,7 +139,7 @@ export class LearningRepository {
           FROM catalog_releases r WHERE ${lessonPracticeRelease}
           AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}) AS practice
         ${lessonFrom} WHERE l.id = ?3 AND ${readAccess}`).bind(...parameters),
-      this.db.prepare(`${visibleLearningSpaces} SELECT ${materialFields} ${lessonFrom} ${referenceJoins('l.publication')}
+      this.db.prepare(`${lessonInSpace} SELECT ${materialFields} ${lessonFrom} ${referenceJoins('l.publication')}
         WHERE l.id = ?3 AND ${readAccess} AND ${sourceRead} ORDER BY ref.key`).bind(...parameters),
     ])
     const row = details.results[0] as (LessonRow & { objectives: string; body: string; links: string; media: string | null; practice: string | null }) | undefined
@@ -149,13 +152,13 @@ export class LearningRepository {
   }
 
   async canPlayMedia(id: string, media: string, revision: number) {
-    return !!await this.db.prepare(`${visibleLearningSpaces} SELECT 1 ${lessonFrom}
+    return !!await this.db.prepare(`${lessonInSpace} SELECT 1 ${lessonFrom}
       WHERE l.id = ?3 AND l.published_revision = ?4 AND json_extract(l.publication, '$.media.id') = ?5 AND ${readAccess}`)
       .bind(this.actor, await this.session, id, revision, media).first()
   }
 
   async progress(id: string, revision: number, completed: boolean) {
-    const result = await this.db.prepare(`${visibleLearningSpaces} INSERT INTO learning_progress (user_id, lesson_id, revision, completed)
+    const result = await this.db.prepare(`${lessonInSpace} INSERT INTO learning_progress (user_id, lesson_id, revision, completed)
       SELECT ?1, l.id, l.published_revision, ?5 ${lessonFrom}
       WHERE l.id = ?3 AND l.published_revision = ?4 AND ${readAccess}
       ON CONFLICT(user_id, lesson_id) DO UPDATE SET revision = excluded.revision, completed = excluded.completed`)
@@ -164,7 +167,7 @@ export class LearningRepository {
   }
 
   async lessonTeaching(id: string, operation: 'learning.read' | 'ai.lesson_explain' = 'ai.lesson_explain'): Promise<LessonTeachingContext | null> {
-    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT l.id, l.published_revision AS revision, l.publication,
+    const row = await this.db.prepare(`${lessonInSpace} SELECT l.id, l.published_revision AS revision, l.publication,
       g.publication AS instructions, g.published_revision AS guideRevision,
       (SELECT json_group_array(json(ref.value) ORDER BY ref.key) ${referenceJoins('l.publication', 'FROM')}
         WHERE ${sourceRead}) AS referencesJson

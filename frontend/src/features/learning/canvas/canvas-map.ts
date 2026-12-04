@@ -1,4 +1,4 @@
-import type { CanvasColor } from '@testready/shared'
+import { canvasLimits, canvasSizes, type CanvasColor, type CanvasKind } from '@testready/shared'
 
 /** Colours of drawn items. They are painted on the board's canvas, so they are values rather than theme classes. */
 export const canvasPalette: Record<CanvasColor, { stroke: string; fill: string }> = {
@@ -9,7 +9,7 @@ export const canvasPalette: Record<CanvasColor, { stroke: string; fill: string }
   violet: { stroke: '#6944a7', fill: '#f0e9fb' },
 }
 
-export const boardColors = { selection: '#157cdd', textCard: 'rgba(255,255,255,.92)' } as const
+export const boardColors = { selection: '#157cdd', textCard: 'rgba(255,255,255,.92)', snapshotBackground: '#ffffff' } as const
 
 /**
  * Board geometry in world units: the gap around cards and items, the zoom range, how strongly the wheel zooms, the width
@@ -21,5 +21,10 @@ export const documentLayout = {
 
 /** Default sizes of new items. */
 export const itemSizes = {
-  note: { width: 240, height: 156 }, shape: { width: 132, height: 70 }, segment: 124, minimum: 16,
+  note: canvasSizes.note, shape: { width: 132, height: 70 }, segment: 124, minimum: canvasLimits.minSize,
 } as const
+
+/** Kinds the tutor reads as text; a selection with any other kind also goes to the tutor as a picture. */
+export const textKinds: readonly CanvasKind[] = ['note', 'text']
+/** The longest side, in pixels, of the picture of selected items sent to the tutor. */
+export const snapshotSide = 1600

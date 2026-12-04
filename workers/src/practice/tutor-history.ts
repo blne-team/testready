@@ -1,8 +1,9 @@
 import { getCookie } from 'hono/cookie'
-import { practiceTutorTurnLimit, type PracticeTutorReport, type PracticeTutorReportSummary, type SavedPracticeTutorTurn, type TutorFollowUp, type TutorReply } from '@testready/shared'
+import { pageLimits, practiceTutorTurnLimit, type PracticeTutorReport, type PracticeTutorReportSummary, type SavedPracticeTutorTurn, type TutorFollowUp, type TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
-import type { RequestContext } from '../platform/http'
+import { pageOf, type RequestContext } from '../platform/http'
+import { latestRelease } from '../catalog/repository'
 import { SESSION_COOKIE } from '../platform/identity'
 import { practiceTutorAccess } from './repository'
 import type { TutorExecutionTrace } from '../tutor/agent'
@@ -153,7 +154,7 @@ const reportedTurns = `FROM practice_tutor_turns t JOIN practice_tutor_runs run 
     AND NOT EXISTS (SELECT 1 FROM json_each(t.context, '$.catalog') e, json_each(e.value, '$.references') v WHERE NOT EXISTS (
       SELECT 1 FROM catalog_releases related JOIN collections source ON source.id = related.collection_id
       WHERE related.id = json_extract(v.value, '$.releaseId') AND source.archived_at IS NULL AND ${collectionAccess('t.user_id', 'source')}
-        AND related.version = (SELECT MAX(version) FROM catalog_releases WHERE slug = related.slug AND locale = related.locale)
+        AND ${latestRelease('related')}
         AND EXISTS (SELECT 1 FROM users actor WHERE actor.id = t.user_id AND ${learningAccess('ai.explain')})))`
 
 async function reviewer(c: RequestContext) {
@@ -163,11 +164,11 @@ async function reviewer(c: RequestContext) {
 export async function practiceTutorReports(c: RequestContext, cursor: { time: number; id: string } | null) {
   const { results } = await c.env.DB.prepare(`SELECT t.id, t.locale, t.reported_at AS reportedAt, r.slug AS bankSlug ${reportedTurns}
     ${cursor ? 'AND (t.reported_at, t.id) < (?4, ?5)' : ''}
-    ORDER BY t.reported_at DESC, t.id DESC LIMIT 21`)
+    ORDER BY t.reported_at DESC, t.id DESC LIMIT ${pageLimits.tutorReports + 1}`)
     .bind(...await reviewer(c), ...(cursor ? [cursor.time, cursor.id] : []))
     .all<PracticeTutorReportSummary>()
-  const last = results[19]
-  return { reports: results.slice(0, 20), nextCursor: results.length > 20 ? `${last.reportedAt}:${last.id}` : null }
+  const { page, last } = pageOf(results, pageLimits.tutorReports)
+  return { reports: page, nextCursor: last ? `${last.reportedAt}:${last.id}` : null }
 }
 
 export async function reviewPracticeTutorReport(c: RequestContext, id: string): Promise<PracticeTutorReport | null> {

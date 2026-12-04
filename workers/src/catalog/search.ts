@@ -1,9 +1,10 @@
 import { getCookie } from 'hono/cookie'
-import type { QuestionMatch } from '@testready/shared'
+import { searchLimits, type QuestionMatch } from '@testready/shared'
 import type { RequestContext } from '../platform/http'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import { SESSION_COOKIE } from '../platform/identity'
+import { latestRelease } from './repository'
 
 export type CatalogReference = { releaseId: number; questionId: string }
 
@@ -11,7 +12,7 @@ export async function findQuestions(c: RequestContext, query: string, limit: num
   observeReferences?: (references: CatalogReference[]) => void) {
   const actorId = c.get('actor').id
   const session = await digest(getCookie(c, SESSION_COOKIE)!)
-  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, 12)
+  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, searchLimits.catalogTerms)
   const { results } = await c.env.DB.prepare(`
     WITH published AS (
       SELECT q.id, q.question_type AS type, q.stem, q.options, r.id AS releaseId,
@@ -21,7 +22,7 @@ export async function findQuestions(c: RequestContext, query: string, limit: num
       JOIN catalog_releases r ON r.id = q.release_id JOIN collections c ON c.id = r.collection_id
       WHERE c.archived_at IS NULL AND ${liveAccount('?1', learningAccess(operation))}
         AND ${collectionAccess('?1')}
-        AND r.version = (SELECT MAX(version) FROM catalog_releases WHERE slug = r.slug AND locale = r.locale)
+        AND ${latestRelease('r')}
     ), ranked AS (
       SELECT *, instr(keywords, lower(?3)) AS phrase,
         (SELECT COUNT(*) FROM json_each(?4) WHERE instr(keywords, value) > 0) AS termCount

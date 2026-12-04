@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
-import type { AiCapability, HostedAccount } from '@testready/shared'
+import { requestBodyLimits, type AiCapability, type HostedAccount, type HostedErrorCode } from '@testready/shared'
 import type { OidcSettings } from './oidc'
 import type { Operation } from './policy'
 
@@ -25,9 +25,26 @@ export type RequestContext = Context<App>
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const identifier = /^[a-z0-9-]{1,100}$/i
 
-/** Rejects a request body larger than `maxSize` bytes with 413 and the given error code. */
-export function requestBodyLimit(maxSize: number, error = 'invalid_request') {
-  return bodyLimit({ maxSize, onError: c => c.json({ error }, 413) })
+const bodyLimitMarker = Symbol('request body limit')
+
+/**
+ * Rejects a request body larger than `maxSize` bytes with 413 and the given error code. A route that lists one replaces
+ * the default limit `hostedRoute` applies to every request that can carry a body.
+ */
+export function requestBodyLimit(maxSize: number, error: HostedErrorCode = 'invalid_request') {
+  return Object.assign(bodyLimit({ maxSize, onError: c => c.json({ error }, 413) }), { [bodyLimitMarker]: true })
+}
+
+export const defaultBodyLimit = requestBodyLimit(requestBodyLimits.default)
+
+export function hasBodyLimit(handler: object) {
+  return Object.hasOwn(handler, bodyLimitMarker)
+}
+
+/** Splits rows read with `LIMIT size + 1` into the page and, when more rows follow, the page's last row to continue after. */
+export function pageOf<T>(rows: T[], size: number) {
+  const page = rows.slice(0, size)
+  return { page, last: rows.length > size ? page.at(-1) : undefined }
 }
 
 export function badRequest(): never {

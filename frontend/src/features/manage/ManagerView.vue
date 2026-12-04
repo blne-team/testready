@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import type { HostedAccount, LearnerGroup, ManagerWorkspace } from '@testready/shared'
 import { manager } from './api'
 import { currentManagerSection } from '@/app/navigation'
-import { useManagerTask } from '@/app/useManagerTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Skeleton } from '@/ui/components/skeleton'
@@ -22,7 +22,7 @@ const props = defineProps<{ account: HostedAccount }>()
 const emit = defineEmits<{ denied: [] }>()
 const route = useRoute()
 const i18n = useI18nStore()
-const { busy, message, run } = useManagerTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask(() => emit('denied'))
 const workspace = ref<ManagerWorkspace>()
 const section = computed(() => currentManagerSection(route.query.section, props.account))
 
