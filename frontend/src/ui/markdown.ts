@@ -261,7 +261,7 @@ function localizeCopyButtons(html: string, options: MarkdownRenderOptions): stri
  * Rewrite backslash-delimited TeX into the dollar delimiters the parser
  * understands, skipping fenced code blocks so code samples stay intact.
  */
-export function normalizeMathDelimiters(source: string): string {
+function normalizeMathDelimiters(source: string): string {
   const lines = source.split('\n')
   const out: string[] = []
   let fence: string | null = null

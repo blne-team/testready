@@ -16,7 +16,7 @@ TestReady ships only as a responsive website: a Vue app served by a public Cloud
 
 ## Tech stack
 
-- **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), Tailwind CSS with the Material You tonal palette, TypeScript.
+- **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), TypeScript, Tailwind CSS 4, and shadcn-vue components (reka-ui, lucide icons) themed from the Material You tonal palette in `ui/theme.css`.
 - **Workers:** Hono on Cloudflare Workers, D1 (SQLite), R2 for lesson media, rate-limit bindings, Cloudflare Access as the OIDC provider through `openid-client`.
 - **AI:** Vercel AI SDK (`ai`) with official provider adapters for OpenAI, Anthropic, Google, DeepSeek and OpenRouter, `@ai-sdk/openai-compatible` for other endpoints, and Cloudflare Workers AI through the Agents SDK (`agents/models/ai-sdk`). Tool inputs use Zod schemas.
 - **Shared contracts:** `packages/shared` (`@testready/shared`) holds browser-visible types, limits and capability predicates.
@@ -32,6 +32,7 @@ frontend/src/
                 Each feature owns its views, composables and api.ts. Features never import other features.
   tutor/        tutor panel, composer, exchange rendering, TutorChat, useTutorConversation (drafts, retries, streamed text)
   ui/           shared presentation: MarkdownText, question rendering, lesson text and media, document text extraction
+  ui/components/ generated shadcn-vue components (`pnpm ui:add`); never edited by hand
   i18n/         one module per locale; en.ts defines MessageKey
 packages/shared/src/   API contracts: saas.ts, learning.ts, tutor-media.ts, hosted-ai.ts (provider catalogue), study-material.ts, ...
 workers/
@@ -82,17 +83,21 @@ Add a new entry where its scope and owner fit; don't attach site-wide policy to 
 | Local preview with sign-in and seeded data | `pnpm dev:local` (port 8790, live frontend reload) or `pnpm preview:local` |
 | Frontend type check | `pnpm --dir frontend run type-check` |
 | Frontend build | `pnpm --dir frontend run build` |
+| Design-system guard | `pnpm --dir frontend run lint` |
+| Unused files, exports and dependencies | `pnpm --dir frontend run check:unused` |
+| Add a shadcn-vue component | `pnpm --dir frontend run ui:add <component>` |
 | Worker type check | `pnpm --dir workers typecheck` |
 | Worker/D1 integration tests | `pnpm --dir workers test` |
 | Shared contract tests | `node --test packages/shared/tests/*.test.ts` |
 | Deploy | `bash scripts/deploy-cf.sh <app-config> <site-config>` |
 
-For hosted changes, run the Worker integration tests and both type checks.
+For hosted changes, run the Worker integration tests and both type checks; for frontend changes, also the design-system guard and the unused-code check.
 
 ## Conventions
 
 - **Authorization lives in the Worker and in SQL.** Routes declare a named operation through `hostedRoute`. Repositories filter reads and condition writes with the predicates in `platform/access-sql.ts`; guarded writes use D1 `batch()` with revision checks.
 - **Minimize Worker calls.** Workers bill per request. Prefer front-end state for UI-only behaviour, avoid polling and repeated fetches, and combine requests where the data is needed together.
 - **Uploaded documents are read in the browser** (`ui/documentText.ts`, `ui/pdfText.ts`); only extracted text reaches the Worker.
+- **Build pages from the design system.** Compose shadcn-vue components from `ui/components` and lucide icons, styled with theme tokens (`bg-primary`, `text-muted-foreground`). Customize through `ui/theme.css` or a wrapper component, not by editing generated files. `pnpm lint` rejects heroicons, the legacy `btn-*`, `card-*`, `input-outlined` and `workspace-*` classes, inline styles and raw `--md-*` values outside the pages listed as not yet migrated.
 - **AI-authored Markdown** renders through `ui/MarkdownText.vue` (markdown-it, KaTeX, highlight.js, Mermaid in strict mode, DOMPurify). Streaming mode skips math and diagrams until the reply is complete.
 - **Private learner data stays in memory** in the browser and is cleared on sign-out, account change and session expiry. Local storage holds only locale, theme and cookie consent.

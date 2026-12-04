@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie } from 'hono/cookie'
-import { accountPermissions, collectionManagementPermissions, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, managerPermissionPrerequisites, managerPermissions, type DraftQuestion } from '../../../packages/shared/src/saas'
+import { accountPermissions, collectionManagementPermissions, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, managerPermissionPrerequisites, managerPermissions } from '../../../packages/shared/src/saas'
 import { findLocale } from '../../../packages/shared/src/locales'
+import type { Question } from '../../../packages/shared/src/types'
 import { badRequest, fields, identifier, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { denied, hostedRoute, reauthorize } from '../platform/authorization'
@@ -69,7 +70,7 @@ function selectPermissions<T extends string>(permissions: unknown, allowed: read
   return selected.length === permissions.length ? selected : badRequest()
 }
 
-function draftQuestions(value: unknown): DraftQuestion[] {
+function draftQuestions(value: unknown): Question[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 50) badRequest()
   const questions = value.map(item => {
     const input = fields(item)

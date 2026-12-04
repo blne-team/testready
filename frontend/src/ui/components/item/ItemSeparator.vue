@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SeparatorProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { cn } from "@/ui/lib/utils"
+import { cn } from "cn"
 import { Separator } from '@/ui/components/separator'
 
 const props = defineProps<

@@ -143,11 +143,11 @@ if (signInStatus) {
       <div v-if="current && displayQuestion" class="hosted-tutor-layout">
         <div class="min-w-0 space-y-5">
           <QuestionCard
-            :key="displayQuestion.id" :question="displayQuestion" mode="sequential"
+            :key="displayQuestion.id" :question="displayQuestion"
             :question-number="current.position + 1" :user-answer="current.feedback?.selected ?? answerInput"
             :is-correct="current.feedback?.correct ?? null" :submitted="current.feedback !== null" :ai-feedback="current.feedback?.aiFeedback"
-            :auto-advancing="false" :locked="busy || pending !== null || !canSubmitPractice" :answer-max-length="practiceAnswerLimit"
-            hide-ai hosted-grading @select="answerInput = $event" @submit="answer" @ai-judge="answer(answerInput)"
+            :locked="busy || pending !== null || !canSubmitPractice" :answer-max-length="practiceAnswerLimit"
+            @select="answerInput = $event" @submit="answer"
           />
           <button v-if="canExplain && current.feedback" class="btn-tonal gap-2" type="button"
             :aria-controls="tutorId" :aria-expanded="tutor?.isOpen ?? false"

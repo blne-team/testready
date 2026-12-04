@@ -1,6 +1,6 @@
 import type { AttemptAction, AttemptCommand, SavedAttempt, SavedQuestion } from '../../../packages/shared/src/saas'
 import { matchesFillBlank } from '../../../packages/shared/src/fillBlankAnswer'
-import { QuestionType } from '../../../packages/shared/src/types'
+import { QuestionType, trueFalseOption } from '../../../packages/shared/src/types'
 import { digest } from '../platform/digest'
 import type { AttemptChange, PracticeRepository } from './repository'
 
@@ -14,7 +14,7 @@ async function gradeAnswer(question: SavedQuestion['question'], locale: string, 
   const result = { questionId: action.questionId, selected }
   switch (question.type) {
     case QuestionType.TrueFalse:
-      return /^[AB]$/.test(selected) ? { ...result, correct: selected === (key.answer === 'True' ? 'A' : 'B') } : null
+      return /^[AB]$/.test(selected) ? { ...result, correct: selected === trueFalseOption(key.answer) } : null
     case QuestionType.SingleChoice:
     case QuestionType.MultiChoice:
       if (!/^[A-H]+$/.test(selected) || new Set(selected).size !== selected.length ||

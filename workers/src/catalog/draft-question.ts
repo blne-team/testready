@@ -1,7 +1,10 @@
-import { draftQuestionLimits, draftQuestionTypes, type DraftQuestion } from '../../../packages/shared/src/saas'
-import { QuestionType } from '../../../packages/shared/src/types'
+import { draftQuestionLimits, draftQuestionTypes } from '../../../packages/shared/src/saas'
+import { QuestionType, type Question } from '../../../packages/shared/src/types'
 
-export function readDraftQuestion(value: unknown): Omit<DraftQuestion, 'id'> | null {
+/** A letter label such as `A.`, `(B)` or `C、` that models and imports put before option text; the UI adds its own. */
+const optionLabel = /^\s*[（(]?\s*[A-Ha-h]\s*[.、．:：)）]\s*/
+
+export function readDraftQuestion(value: unknown): Omit<Question, 'id'> | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Record<string, unknown>
   const type = draftQuestionTypes.find(candidate => candidate === raw.type)
@@ -25,5 +28,5 @@ export function readDraftQuestion(value: unknown): Omit<DraftQuestion, 'id'> | n
   const choices = answer.toUpperCase().replace(/[\s,]/g, '')
   if (!/^[A-H]+$/.test(choices) || (type === QuestionType.SingleChoice && choices.length !== 1) ||
     new Set(choices).size !== choices.length || [...choices].some(choice => choice.charCodeAt(0) - 65 >= options.length)) return null
-  return { type, stem, options: options.map(option => option.trim()), answer: [...choices].sort().join(''), analysis }
+  return { type, stem, options: options.map(option => option.replace(optionLabel, '').trim() || option.trim()), answer: [...choices].sort().join(''), analysis }
 }

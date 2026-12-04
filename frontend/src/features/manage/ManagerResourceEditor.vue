@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { draftQuestionLimits, draftQuestionTypes, QuestionType, type DraftQuestion, type ResourceSummary } from '@testready/shared'
+import { draftQuestionLimits, draftQuestionTypes, QuestionType, type Question, type ResourceSummary } from '@testready/shared'
 import { manager, type ResourceForm } from './api'
 import QuestionCard from '@/ui/question/QuestionCard.vue'
 import { questionTypeLabels } from '@/ui/question/questionTypes'
 import { useManagerTask } from '@/app/useManagerTask'
 import { useI18nStore } from '@/i18n/store'
-import { trueFalseLetter } from '@/ui/question/trueFalseAnswer'
 
 const props = defineProps<{ collectionId: string; canWrite: boolean; canPublish: boolean; initialResource?: string }>()
 const emit = defineEmits<{ denied: []; published: []; 'has-published': [value: boolean] }>()
@@ -20,7 +19,7 @@ const letters = 'ABCDEFGH'.split('')
 const publishable = computed(() => draft.value && draft.value.revision !== null && draft.value.revision !== draft.value.publishedRevision &&
   saved.value === JSON.stringify(draft.value))
 
-function addQuestion(): DraftQuestion {
+function addQuestion(): Question {
   return { id: crypto.randomUUID(), type: QuestionType.SingleChoice, stem: '', options: ['', ''], answer: 'A', analysis: '' }
 }
 
@@ -71,7 +70,7 @@ function hasChoices(type: QuestionType) {
   return type === QuestionType.SingleChoice || type === QuestionType.MultiChoice
 }
 
-function setQuestionType(question: DraftQuestion, type: QuestionType) {
+function setQuestionType(question: Question, type: QuestionType) {
   const keepChoices = hasChoices(question.type) && hasChoices(type)
   question.type = type
   if (keepChoices) {
@@ -82,13 +81,13 @@ function setQuestionType(question: DraftQuestion, type: QuestionType) {
   question.answer = hasChoices(type) ? 'A' : type === QuestionType.TrueFalse ? 'True' : ''
 }
 
-function toggleAnswer(question: DraftQuestion, letter: string) {
+function toggleAnswer(question: Question, letter: string) {
   const selected = new Set(question.answer)
   if (!selected.delete(letter)) selected.add(letter)
   question.answer = [...selected].sort().join('')
 }
 
-function removeOption(question: DraftQuestion) {
+function removeOption(question: Question) {
   if (question.options.length <= 2) return
   const removedIndex = question.options.length - 1
   question.answer = question.answer.replace(String.fromCharCode(65 + removedIndex), '') || 'A'
@@ -139,9 +138,7 @@ onMounted(() => run(async signal => {
 
       <div v-if="preview" class="space-y-3">
         <QuestionCard v-for="(question, index) in draft.questions" :key="question.id"
-          :question="question" mode="sequential" hosted-grading
-          :question-number="index + 1" :user-answer="question.type === QuestionType.TrueFalse ? trueFalseLetter(question.answer) : question.answer"
-          :is-correct="null" :submitted="true" :auto-advancing="false" hide-ai />
+          :question="question" :question-number="index + 1" :user-answer="null" :is-correct="null" submitted />
       </div>
       <fieldset v-for="(question, index) in preview ? [] : draft.questions" :key="question.id" class="space-y-3 border-t border-[rgb(var(--md-outline-variant))] pt-4">
         <legend class="px-1 text-sm font-semibold">{{ i18n.t('savedProgress', { position: index + 1, total: draft.questions.length }) }}</legend>

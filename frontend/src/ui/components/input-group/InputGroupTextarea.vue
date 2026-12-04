@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
-import { cn } from "@/ui/lib/utils"
+import { cn } from "cn"
 import { Textarea } from '@/ui/components/textarea'
 
 const props = defineProps<{

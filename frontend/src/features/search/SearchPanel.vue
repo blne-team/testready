@@ -74,7 +74,7 @@ function showTutor() {
           <span class="rounded-full bg-[rgb(var(--md-primary-container))] px-2 py-0.5 text-xs tabular-nums text-[rgb(var(--md-on-primary-container))]">{{ matchingState.matches.length }}</span>
         </h2>
         <SearchHitCard v-for="match in matchingState.matches" :key="`${match.id}-${match.setTitle}-${match.version}`"
-          :question="match" :source="match.setTitle" />
+          :match="match" />
         <div v-if="!matchingState.matches.length" class="card-outlined p-8 text-center">
           <p class="text-body-md text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('searchNoResults') }}</p>
         </div>

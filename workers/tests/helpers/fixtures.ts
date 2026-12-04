@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import type { DraftQuestion } from '../../../packages/shared/src/saas'
+import type { Question } from '../../../packages/shared/src/types'
 import { QuestionType } from '../../../packages/shared/src/types'
 import { account, api, call, json, manage, session, sessionToken } from './api'
 
@@ -57,7 +57,6 @@ export async function group(name: string, permissions: string[] = [], members: s
 
 export const generation = { source: 'A series circuit provides one current path.', sourceName: '', locale: 'en', typeCounts: { single_choice: 2 }, difficulty: 'medium' }
 
-export type Question = DraftQuestion
 
 /** One generated question of each type, normalized by the application. */
 export async function mixedQuestions(cookie: string): Promise<Question[]> {

@@ -2,7 +2,7 @@
 import type { HTMLAttributes } from "vue"
 import type { InputGroupButtonVariants } from "."
 import type { ButtonVariants } from '@/ui/components/button'
-import { cn } from "@/ui/lib/utils"
+import { cn } from "cn"
 import { Button } from '@/ui/components/button'
 import { inputGroupButtonVariants } from "."
 

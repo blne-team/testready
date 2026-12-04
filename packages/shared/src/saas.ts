@@ -127,11 +127,6 @@ export function canOpenManagement(account: HostedAccount) {
     hasPermission(account, 'audit.view') || canBrowseGroups(account)
 }
 
-export function canUseHostedAi(account: HostedAccount) {
-  const operations: LearningOperation[] = ['ai.generate', 'ai.explain', 'practice.write', 'ai.practice_explain', 'ai.lesson_explain', 'ai.personal_explain']
-  return operations.some(operation => canLearn(account, operation))
-}
-
 export function canUseHostedTutor(account: HostedAccount) {
   return canLearn(account, 'ai.explain')
 }
@@ -238,7 +233,6 @@ export interface ManagedCollection {
   hasPublishedLearning: boolean
 }
 
-export type DraftQuestion = Pick<Question, 'id' | 'type' | 'stem' | 'options' | 'answer' | 'analysis'>
 export const draftQuestionTypes = Object.values(QuestionType)
 export const draftQuestionLimits = { stem: 1200, option: 300, answer: 1600, analysis: 1600 } as const
 export const practiceAnswerLimit = 2000
@@ -267,8 +261,7 @@ export interface DraftGenerationInput {
   difficulty: 'easy' | 'medium' | 'hard'
 }
 
-export interface QuestionMatch extends Pick<DraftQuestion, 'id' | 'stem' | 'options'> {
-  type: Question['type']
+export interface QuestionMatch extends Pick<Question, 'id' | 'type' | 'stem' | 'options'> {
   setTitle: string
   collectionTitle: string
   version: number
@@ -279,7 +272,7 @@ export interface ResourceDraft {
   collectionId: string
   title: string
   locale: string
-  questions: DraftQuestion[]
+  questions: Question[]
   revision: number
   publishedRevision: number | null
 }

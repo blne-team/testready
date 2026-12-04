@@ -22,7 +22,7 @@ let renderChain: Promise<unknown> = Promise.resolve()
 let currentTheme: 'default' | 'dark' | null = null
 let renderSeq = 0
 
-export function isDarkMode(): boolean {
+function isDarkMode(): boolean {
   return document.documentElement.classList.contains('dark')
 }
 

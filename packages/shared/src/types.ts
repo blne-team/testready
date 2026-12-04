@@ -12,23 +12,6 @@ export enum Difficulty {
   Hard = 'hard',
 }
 
-export interface QuestionImage {
-  /** Content hash (sha256 hex). Image bytes live in IndexedDB under this id. */
-  id: string
-  mime: 'image/jpeg' | 'image/png'
-  width: number
-  height: number
-}
-
-export interface QuestionMedia {
-  /** QuestionImage.id — bytes are stored locally, never in localStorage. */
-  id: string
-  /** Which field the image belongs to. */
-  target: 'stem' | 'option'
-  /** Zero-based option index when target === 'option'. */
-  optionIndex?: number
-}
-
 export interface Question {
   id: string
   type: QuestionType
@@ -36,38 +19,11 @@ export interface Question {
   options: string[]
   answer: string
   analysis: string
-  aiAnalysis?: string
-  score?: number
-  subject?: string
-  chapter?: string
-  difficulty?: Difficulty
-  media?: QuestionMedia[]
 }
 
-export type PracticeMode = 'sequential' | 'random' | 'mock' | 'wrong'
-
-export interface ExamParams {
-  question_types: QuestionType[]
-  count: number
-  type_counts?: Record<string, number>
-  difficulty: Difficulty
-  language: string
-  topic_filter?: string
-  auto_chapter?: boolean
-  chapter_names?: string[]
-  text?: string
-  batch_index?: number
-  batch_total?: number
-  source_name?: string
-  custom_prompt?: string
-  max_tokens?: number
+/** True/false questions store `True` or `False`; learners answer with option A (true) or B (false). */
+export function trueFalseOption(answer: string): 'A' | 'B' {
+  return answer === 'True' ? 'A' : 'B'
 }
-
 
 export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'none'
-
-export interface JudgeResult {
-  correct: boolean
-  feedback: string
-}
-

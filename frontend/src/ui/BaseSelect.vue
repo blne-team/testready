@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ChevronDownIcon, CheckIcon } from '@heroicons/vue/24/outline'
 
-export interface SelectOption {
+interface SelectOption {
   value: any
   label: string
   hint?: string

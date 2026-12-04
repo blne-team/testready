@@ -1,10 +1,10 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { studyPassagePage } from '../tutor/passage-page'
-import { draftQuestionTypes, learningToolLimits, type DraftQuestion } from '../../../packages/shared/src/saas'
+import { draftQuestionTypes, learningToolLimits } from '../../../packages/shared/src/saas'
 import { findLocale } from '../../../packages/shared/src/locales'
 import { generateQuestions } from '../catalog/generation'
-import { Difficulty } from '../../../packages/shared/src/types'
+import { Difficulty, type Question } from '../../../packages/shared/src/types'
 import { badRequest, fields, integer, payload, textField, uuid, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
@@ -74,13 +74,13 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
   const before = await reauthorize(c, 'ai.generate')
   if (!before.account) return before.response
 
-  const generated = await generateQuestions(complete, source, {
-    question_types: types, type_counts: Object.fromEntries(remaining), count, difficulty, language: language.name, source_name: sourceName,
+  const generated = await generateQuestions(complete, {
+    source, sourceName, typeCounts: Object.fromEntries(remaining), difficulty, language: language.name,
   })
   const authorization = await reauthorize(c, 'ai.generate')
   if (!authorization.account) return authorization.response
   const stems = new Set<string>()
-  const questions: DraftQuestion[] = []
+  const questions: Question[] = []
   for (const raw of generated) {
     const draft = readDraftQuestion(raw)
     if (!draft || stems.has(draft.stem.toLowerCase())) continue

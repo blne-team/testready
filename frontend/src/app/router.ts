@@ -4,7 +4,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
  * How the application shell frames a page: `page` is a centered reading column, `tool` a wider working column,
  * `canvas` a full-screen study surface without the footer, and `dashboard` the staff workspace with its sidebar.
  */
-export type AppLayout = 'page' | 'tool' | 'canvas' | 'dashboard'
+type AppLayout = 'page' | 'tool' | 'canvas' | 'dashboard'
 
 declare module 'vue-router' {
   interface RouteMeta {

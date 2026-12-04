@@ -1,7 +1,11 @@
-import type { JudgeResult } from '../../../packages/shared/src/types'
 import type { TextCompletion } from '../ai/model'
 
-export interface JudgeInput {
+interface JudgeResult {
+  correct: boolean
+  feedback: string
+}
+
+interface JudgeInput {
   stem: string
   referenceAnswer: string
   analysis: string
@@ -45,7 +49,7 @@ function buildJudgeUserPrompt(
   return JSON.stringify({ language, question: stem, referenceAnswer, referenceAnalysis: analysis, studentAnswer: userAnswer })
 }
 
-export function parseJudge(raw: string): JudgeResult {
+function parseJudge(raw: string): JudgeResult {
   let cleaned = raw.trim()
   cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, '')
   cleaned = cleaned.replace(/\n?```\s*$/i, '')

@@ -5,7 +5,7 @@ import { HostedRequestError } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 
-export function sameCanvasItem(a?: CanvasItem, b?: CanvasItem) {
+function sameCanvasItem(a?: CanvasItem, b?: CanvasItem) {
   if (!a || !b) return a === b
   return a.id === b.id && a.kind === b.kind && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height &&
     a.text === b.text && a.color === b.color && JSON.stringify(a.points) === JSON.stringify(b.points)

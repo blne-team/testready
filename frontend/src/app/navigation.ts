@@ -7,7 +7,7 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router'
  * the site, the AI that tutors them, and the site's data policy and records. Each section is shown only to staff
  * whose grants allow it; account preferences such as language or saving conversations live in the user's Settings.
  */
-export const managerGroups = [
+const managerGroups = [
   { id: 'content', label: 'managerGroupContent' },
   { id: 'people', label: 'managerGroupPeople' },
   { id: 'ai', label: 'managerGroupAi' },

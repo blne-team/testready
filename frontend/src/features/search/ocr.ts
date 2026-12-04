@@ -28,10 +28,6 @@ function getService() {
   })
 }
 
-export function preloadOcr(): Promise<void> {
-  return getService().then(() => undefined)
-}
-
 export async function recognizeImage(canvas: HTMLCanvasElement): Promise<string> {
   const service = await getService()
   // noCache: 库的全局缓存只用图像前 1024 字节做 key，

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { DocumentTextIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/outline'
-import { canManageContent, Difficulty, draftQuestionTypes, hasPermission, learningToolLimits, QuestionType, type DraftGenerationInput, type DraftQuestion, type HostedAccount, type Locale, type ManagedCollection } from '@testready/shared'
+import { canManageContent, Difficulty, draftQuestionTypes, hasPermission, learningToolLimits, QuestionType, type DraftGenerationInput, type Question, type HostedAccount, type Locale, type ManagedCollection } from '@testready/shared'
 import { generateApi } from './api'
 import FileDropZone from './FileDropZone.vue'
 import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
@@ -31,7 +31,7 @@ const language = computed<Locale>({
 const fileInput = ref<HTMLInputElement>()
 const dragging = ref(false)
 const editingSource = ref(false)
-const generation = ref<{ locale: Locale; requested: number; questions: DraftQuestion[] } | null>(null)
+const generation = ref<{ locale: Locale; requested: number; questions: Question[] } | null>(null)
 const collections = ref<ManagedCollection[]>([])
 const collectionId = ref('')
 const draftTitle = ref('')
