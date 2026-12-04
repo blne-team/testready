@@ -23,6 +23,18 @@ route('PUT', '/spaces/:id', 'personal.use', small, async c => {
   return space ? c.json({ space: { id: space.id, title: space.title } }) : notFound(c)
 })
 
+route('PATCH', '/spaces/:id', 'personal.use', small, async c => {
+  const id = textField(c.req.param('id'), uuid)
+  const title = trimmedText((await payload(c)).title, personalLearningLimits.title)
+  const space = await new PersonalLearningRepository(c).renameSpace(id, title)
+  return space ? c.json({ space }) : notFound(c)
+})
+
+route('DELETE', '/spaces/:id', 'personal.use', async c => {
+  const removed = await new PersonalLearningRepository(c).removeSpace(textField(c.req.param('id'), uuid))
+  return removed ? c.body(null, 204) : notFound(c)
+})
+
 route('GET', '/spaces/:id', 'personal.use', async c => {
   const id = textField(c.req.param('id'), uuid)
   const personal = new PersonalLearningRepository(c)
@@ -68,13 +80,15 @@ route('DELETE', '/spaces/:id/sources/:sourceId', 'personal.use', async c => {
   return changed ? c.body(null, 204) : notFound(c)
 })
 
-route('GET', '/spaces/:id/sources/:sourceId/:kind/:position', 'personal.use', async c => {
-  const personal = new PersonalLearningRepository(c)
-  const id = textField(c.req.param('id'), uuid)
-  const sourceId = textField(c.req.param('sourceId'), uuid)
+route('GET', '/spaces/:id/sources/:sourceId', 'personal.use', async c => {
+  const source = await new PersonalLearningRepository(c).source(textField(c.req.param('id'), uuid), textField(c.req.param('sourceId'), uuid))
+  return source ? c.json({ source }) : notFound(c)
+})
+
+route('GET', '/spaces/:id/sources/:sourceId/passages/:position', 'personal.use', async c => {
   const position = integer(Number(textField(c.req.param('position'), /^\d+$/)), 0)
-  const kind = textField(c.req.param('kind'), /^(sections|passages)$/)
-  const source = kind === 'sections' ? await personal.sourceSection(id, sourceId, position) : await personal.citedPassage(id, sourceId, position, textField(c.req.query('version'), uuid))
+  const source = await new PersonalLearningRepository(c).citedPassage(textField(c.req.param('id'), uuid),
+    textField(c.req.param('sourceId'), uuid), position, textField(c.req.query('version'), uuid))
   return source ? c.html(studyPassagePage(source)) : notFound(c)
 })
 
@@ -93,6 +107,11 @@ route('GET', '/canvases/:id', 'personal.use', async c => {
   const id = textField(c.req.param('id'), uuid)
   const result = await new PersonalLearningRepository(c).canvas(id)
   return result ? c.json({ ...result, canvas: await new CanvasTutorRepository(c, 'personal', id).project(result.canvas) }) : notFound(c)
+})
+
+route('DELETE', '/canvases/:id', 'personal.use', async c => {
+  const removed = await new PersonalLearningRepository(c).removeCanvas(textField(c.req.param('id'), uuid))
+  return removed ? c.body(null, 204) : notFound(c)
 })
 
 route('PATCH', '/canvases/:id', 'personal.use', small, async c => {

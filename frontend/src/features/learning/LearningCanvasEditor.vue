@@ -1,25 +1,46 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useSlots, watch } from 'vue'
-import { ArrowsPointingOutIcon, BookOpenIcon, CursorArrowRaysIcon, HandRaisedIcon, MinusIcon, PencilIcon, PlusIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  Hand, LocateFixed, Maximize, Minus, MousePointer2, Pencil, PenLine, Plus, Shapes, StickyNote, Trash2,
+} from '@lucide/vue'
 import { canvasColors, canvasLimits, type CanvasItem, type CanvasKind, type CanvasShape, type TutorCanvasAction } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Badge } from '@/ui/components/badge'
+import { Button } from '@/ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
+import { Input } from '@/ui/components/input'
+import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
+import { Separator } from '@/ui/components/separator'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/ui/components/tooltip'
 import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
+import type { MessageKey } from '@/i18n/messages'
 import { useLearningCanvas, type CanvasConnection } from './useLearningCanvas'
 import LearningCanvasStage from './canvas/LearningCanvasStage.vue'
-import { canvasPalette } from './canvas/canvas-map'
-import type { MessageKey } from '@/i18n/messages'
+import BoardButton from './canvas/BoardButton.vue'
+import { canvasPalette, documentLayout, itemSizes } from './canvas/canvas-map'
 
-const props = defineProps<{ canvasKey: string; connection: CanvasConnection; externalNotice?: MessageKey }>()
+/**
+ * A board the learner and the tutor work on together: reading cards, notes, shapes and drawings, saved as the learner
+ * works. Selected items go to the tutor as context, and the tutor's notes and drawings can be kept on the board.
+ */
+const props = defineProps<{
+  canvasKey: string; connection: CanvasConnection; externalNotice?: MessageKey
+  /** Whether the board shows reading cards, and the name of the control that brings them into view. */
+  documents?: boolean; documentsLabel?: MessageKey
+}>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
-const slots = useSlots()
 const i18n = useI18nStore()
 const session = useHostedSession()
 const { saved, items, loading, saving, dirty, error, conflict, refresh, flush, replace, resolveConflict, changeTutorOutput } =
   useLearningCanvas(props.canvasKey, session.account!.id, props.connection, error => emit('denied', error))
 const board = ref<InstanceType<typeof LearningCanvasStage>>()
-const mode = ref<'select' | 'pan' | 'pen'>('select')
+type Tool = 'select' | 'pan' | 'pen'
+const mode = ref<Tool>('select')
+const spacePan = ref(false)
+const tool = computed<Tool>(() => spacePan.value ? 'pan' : mode.value)
 const selected = ref<string[]>([])
 const tutorItems = computed(() => new Map(saved.value?.tutorItems?.map(entry => [entry.item.id, entry])))
 const visibleItems = computed(() => [
@@ -32,30 +53,56 @@ const edit = computed(() => selected.value.length === 1 ? visibleItems.value.fin
 const editing = ref<string>()
 const managedText = ref('')
 const editor = ref<HTMLTextAreaElement>()
-const notice = ref<MessageKey>()
 const ready = computed(() => !!saved.value && !conflict.value)
+const status = computed<MessageKey>(() => loading.value ? 'learningLoading' : saving.value ? 'savedSaving' : dirty.value ? 'canvasPending' : 'canvasSaved')
 const itemLabels: Record<CanvasKind, MessageKey> = {
   note: 'canvasNote', text: 'canvasText', rectangle: 'canvasRectangle', ellipse: 'canvasEllipse',
   arrow: 'canvasArrow', line: 'canvasLine', stroke: 'canvasPen',
 }
 const tools = [
-  { key: 'select', label: 'canvasSelect', icon: CursorArrowRaysIcon },
-  { key: 'pan', label: 'canvasPan', icon: HandRaisedIcon },
-  { key: 'pen', label: 'canvasPen', icon: PencilIcon },
+  { key: 'select', label: 'canvasSelect', icon: MousePointer2 },
+  { key: 'pan', label: 'canvasPan', icon: Hand },
+  { key: 'pen', label: 'canvasPen', icon: PenLine },
 ] as const
+const shapes = ['text', 'rectangle', 'ellipse', 'line', 'arrow'] as const
+// The open text editor sits over its item in world coordinates.
+const editorLeft = computed(() => `${edit.value?.x ?? 0}px`)
+const editorTop = computed(() => `${edit.value?.y ?? 0}px`)
+const editorWidth = computed(() => `${edit.value?.width ?? 0}px`)
+const editorHeight = computed(() => `${edit.value?.height ?? 0}px`)
+const editorFill = computed(() => edit.value ? canvasPalette[edit.value.color].fill : 'transparent')
+const editorInk = computed(() => edit.value ? canvasPalette[edit.value.color].stroke : 'inherit')
 
-onMounted(() => {
-  if (visibleItems.value.length && !slots.reading) requestAnimationFrame(() => board.value?.fit())
-})
 watch(saved, (next, previous) => {
-  if (next && !previous && visibleItems.value.length && !slots.reading) void nextTick(() => board.value?.fit())
-})
-
+  if (next && !previous && visibleItems.value.length && !props.documents) void nextTick(() => board.value?.fit())
+}, { immediate: true })
 watch(visibleItems, value => {
   selected.value = selected.value.filter(id => value.some(item => item.id === id))
   if (editing.value && !value.some(item => item.id === editing.value)) editing.value = undefined
 })
 watch(mode, () => { editing.value = undefined })
+
+/** Holding the space bar pans, as in other whiteboards, unless the learner is typing. */
+function typing(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+}
+function spaceDown(event: KeyboardEvent) {
+  if (event.code === 'Space' && !event.repeat && !typing(event.target) && !(event.target instanceof HTMLButtonElement)) {
+    spacePan.value = true
+    event.preventDefault()
+  }
+}
+function spaceUp(event: KeyboardEvent) {
+  if (event.code === 'Space') spacePan.value = false
+}
+onMounted(() => {
+  window.addEventListener('keydown', spaceDown)
+  window.addEventListener('keyup', spaceUp)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', spaceDown)
+  window.removeEventListener('keyup', spaceUp)
+})
 
 function clearSelection() {
   selected.value = []
@@ -94,10 +141,10 @@ function move(id: string, x: number, y: number) {
 }
 
 function add(kind: CanvasKind, text = '', stroke?: CanvasShape) {
-  const origin = board.value?.drawingOrigin() ?? { x: 24, y: 24 }
-  const points = kind === 'line' || kind === 'arrow' ? [0, 0, 124, 0] : undefined
+  const origin = board.value?.drawingOrigin() ?? { x: documentLayout.margin, y: documentLayout.margin }
+  const points = kind === 'line' || kind === 'arrow' ? [0, 0, itemSizes.segment, 0] : undefined
   const item: CanvasItem = {
-    ...origin, kind, width: kind === 'note' ? 240 : 132, height: kind === 'note' ? 156 : 70,
+    ...origin, kind, ...(kind === 'note' ? itemSizes.note : itemSizes.shape),
     color: kind === 'note' ? 'amber' : 'blue', text,
     ...(points && { points }), ...stroke, id: crypto.randomUUID(),
   }
@@ -113,7 +160,7 @@ function add(kind: CanvasKind, text = '', stroke?: CanvasShape) {
 
 function resize(item: CanvasItem, axis: 'width' | 'height', event: Event) {
   const value = (event.target as HTMLInputElement).valueAsNumber
-  if (!Number.isFinite(value) || value < 16 || value > canvasLimits.dimension) return
+  if (!Number.isFinite(value) || value < itemSizes.minimum || value > canvasLimits.dimension) return
   const scale = value / item[axis]
   const dimension = axis === 'width' ? 0 : 1
   update(item.id, { [axis]: value, points: item.points?.map((point, index) =>
@@ -121,9 +168,7 @@ function resize(item: CanvasItem, axis: 'width' | 'height', event: Event) {
 }
 
 function nudge(item: CanvasItem, event: KeyboardEvent) {
-  const delta = {
-    ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
-  }[event.key]
+  const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
   if (!delta || !ready.value || tutorItems.value.has(item.id)) return
   event.preventDefault()
   const step = event.shiftKey ? 20 : 4
@@ -142,7 +187,7 @@ async function removeSelection() {
 }
 
 async function keepTutorOutput(output: string, action: TutorCanvasAction) {
-  const origin = board.value?.drawingOrigin() ?? { x: 24, y: 24 }
+  const origin = board.value?.drawingOrigin() ?? { x: documentLayout.margin, y: documentLayout.margin }
   if (!await changeTutorOutput(output, action, origin)) return false
   const added = saved.value?.tutorItems?.filter(entry => entry.outputId === output && entry.action === action).map(entry => entry.item)
   if (added?.length) board.value?.revealItems(added)
@@ -175,118 +220,111 @@ defineExpose({ flush, ready, selectedItems, finishEditing, keepTutorOutput, focu
 </script>
 
 <template>
-  <article class="lesson-workspace">
-    <div class="board-toolbar" role="group" :aria-label="i18n.t('canvasTools')">
-      <button v-for="tool in tools" :key="tool.key" type="button" class="board-tool"
-        :title="i18n.t(tool.label)" :aria-label="i18n.t(tool.label)" :aria-pressed="mode === tool.key"
-        :disabled="tool.key === 'pen' && !ready" @click="mode = tool.key">
-        <component :is="tool.icon" class="size-5" aria-hidden="true" />
-      </button>
-      <button type="button" class="btn-outlined add-note" :disabled="!ready" @click="add('note')">
-        <PlusIcon class="size-4" aria-hidden="true" />{{ i18n.t('canvasNote') }}
-      </button>
-      <select class="canvas-shape-select input-outlined" :aria-label="i18n.t('canvasAddShape')" :disabled="!ready"
-        value="" @change="add(($event.target as HTMLSelectElement).value as CanvasKind); ($event.target as HTMLSelectElement).value = ''">
-        <option value="" disabled>{{ i18n.t('canvasAddShape') }}</option>
-        <option v-for="kind in (['text', 'rectangle', 'ellipse', 'line', 'arrow'] as const)" :key="kind" :value="kind">{{ i18n.t(itemLabels[kind]) }}</option>
-      </select>
-      <div class="board-zoom">
-        <button v-if="$slots.reading" type="button" class="board-tool" :title="i18n.t('canvasOpenLesson')" :aria-label="i18n.t('canvasOpenLesson')" @click="focusReading"><BookOpenIcon class="size-5" aria-hidden="true" /></button>
-        <button type="button" class="board-tool" :title="i18n.t('canvasZoomOut')" :aria-label="i18n.t('canvasZoomOut')" @click="board?.zoomBy(.85)"><MinusIcon class="size-4" aria-hidden="true" /></button>
-        <button type="button" class="board-tool" :title="i18n.t('canvasZoomIn')" :aria-label="i18n.t('canvasZoomIn')" @click="board?.zoomBy(1.18)"><PlusIcon class="size-4" aria-hidden="true" /></button>
-        <button type="button" class="board-tool" :title="i18n.t('canvasFit')" :aria-label="i18n.t('canvasFit')" @click="board?.fit()"><ArrowsPointingOutIcon class="size-4" aria-hidden="true" /></button>
-      </div>
-      <slot name="actions" />
-    </div>
-
-    <div class="board-viewport">
-      <LearningCanvasStage ref="board" :items="visibleItems" :tool="mode" :selected="selected" :editing="editing"
-        @select="selectItem" @edit="editItem" @clear="clearSelection" @move="move" @stroke="add('stroke', '', $event)">
-        <template v-if="$slots.reading" #reading><slot name="reading" /></template>
-        <template #editor>
-          <textarea v-if="edit && editing === edit.id" :key="edit.id" ref="editor" :value="selectedTutorItem ? managedText : edit.text"
-            class="world-editor" :style="{ left: `${edit.x}px`, top: `${edit.y}px`, width: `${edit.width}px`, height: `${edit.height}px`,
-              background: canvasPalette[edit.color].fill, color: canvasPalette[edit.color].stroke }"
-            dir="auto" :aria-label="i18n.t('canvasLabel')" :maxlength="canvasLimits.text"
-            @input="changeText(edit, $event)" @blur="finishEditing" @wheel.stop @keydown.esc.prevent="editing = undefined" />
-        </template>
-      </LearningCanvasStage>
-
-      <div v-if="selected.length" class="object-tools" role="group" :aria-label="i18n.t('canvasItemsSelected', { n: selected.length })">
-        <button v-if="edit && !edit.points" type="button" class="board-tool" :aria-label="i18n.t('canvasLabel')" :title="i18n.t('canvasLabel')" @click="editItem(edit.id, true)">
-          <PencilIcon class="size-4" aria-hidden="true" />
-        </button>
-        <template v-if="edit">
-          <label><span class="sr-only">{{ i18n.t('canvasWidth') }}</span>
-            <input type="number" class="dimension-input" :value="edit.width" min="16" :max="canvasLimits.dimension" @change="resize(edit, 'width', $event)" />
-          </label>
-          <label><span class="sr-only">{{ i18n.t('canvasHeight') }}</span>
-            <input type="number" class="dimension-input" :value="edit.height" min="16" :max="canvasLimits.dimension" @change="resize(edit, 'height', $event)" />
-          </label>
-          <select class="color-select" :aria-label="i18n.t('canvasColor')" :value="edit.color"
-            @change="update(edit.id, { color: ($event.target as HTMLSelectElement).value as CanvasItem['color'] })">
-            <option v-for="color in canvasColors" :key="color" :value="color">{{ i18n.t(`canvasColor_${color}`) }}</option>
-          </select>
-        </template>
-        <span v-if="selectedTutorItem" class="workspace-hint text-xs">{{ i18n.t('canvasTutorSaved') }}</span>
-        <button v-if="selectedTutorItem || !selectionHasTutorItems" type="button" class="board-tool" :disabled="!ready || saving"
-          :aria-label="i18n.t(selectedTutorItem ? 'canvasTutorRemove' : 'canvasDelete')"
-          :title="i18n.t(selectedTutorItem ? 'canvasTutorRemove' : 'canvasDelete')" @click="removeSelection">
-          <XMarkIcon class="size-5" aria-hidden="true" />
-        </button>
-        <slot name="selection" />
+  <TooltipProvider :delay-duration="300">
+    <article class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div class="flex shrink-0 flex-wrap items-center gap-1 border-b bg-background px-2 py-1" role="toolbar" :aria-label="i18n.t('canvasTools')">
+        <ToggleGroup type="single" size="sm" :model-value="mode" @update:model-value="value => { if (value) mode = value as Tool }">
+          <Tooltip v-for="entry in tools" :key="entry.key">
+            <TooltipTrigger as-child>
+              <ToggleGroupItem :value="entry.key" :aria-label="i18n.t(entry.label)" :disabled="entry.key === 'pen' && !ready">
+                <component :is="entry.icon" aria-hidden="true" />
+              </ToggleGroupItem>
+            </TooltipTrigger>
+            <TooltipContent>{{ i18n.t(entry.label) }}</TooltipContent>
+          </Tooltip>
+        </ToggleGroup>
+        <Separator orientation="vertical" class="mx-1 data-[orientation=vertical]:h-5" />
+        <BoardButton :label="i18n.t('canvasAddNote')" :disabled="!ready" @click="add('note')"><StickyNote aria-hidden="true" /></BoardButton>
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <DropdownMenuTrigger as-child>
+                <Button variant="ghost" size="icon-sm" :aria-label="i18n.t('canvasAddShape')" :disabled="!ready"><Shapes aria-hidden="true" /></Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>{{ i18n.t('canvasAddShape') }}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem v-for="kind in shapes" :key="kind" @select="add(kind)">{{ i18n.t(itemLabels[kind]) }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <slot name="materials" />
+        <div class="ms-auto flex items-center gap-1">
+          <BoardButton v-if="documents" :label="i18n.t(documentsLabel ?? 'canvasOpenLesson')" @click="focusReading"><LocateFixed aria-hidden="true" /></BoardButton>
+          <BoardButton :label="i18n.t('canvasZoomOut')" class="max-sm:hidden" @click="board?.zoomBy(.85)"><Minus aria-hidden="true" /></BoardButton>
+          <BoardButton :label="i18n.t('canvasZoomIn')" class="max-sm:hidden" @click="board?.zoomBy(1.18)"><Plus aria-hidden="true" /></BoardButton>
+          <BoardButton :label="i18n.t('canvasFit')" @click="board?.fit()"><Maximize aria-hidden="true" /></BoardButton>
+          <slot name="actions" />
+        </div>
       </div>
 
-      <div class="board-status" aria-live="polite">
-        {{ i18n.t(loading ? 'learningLoading' : saving ? 'savedSaving' : dirty ? 'canvasPending' : saved ? 'canvasSaved' : 'canvasBoard') }}
-      </div>
+      <div class="relative isolate min-h-0 flex-1 overflow-hidden">
+        <LearningCanvasStage ref="board" :items="visibleItems" :tool="tool" :selected="selected" :editing="editing" :documents="documents"
+          @select="selectItem" @edit="editItem" @clear="clearSelection" @move="move" @stroke="add('stroke', '', $event)">
+          <template v-if="documents" #documents><slot name="documents" /></template>
+          <template #editor>
+            <textarea v-if="edit && editing === edit.id" :key="edit.id" ref="editor" :value="selectedTutorItem ? managedText : edit.text"
+              class="board-editor pointer-events-auto absolute resize-none rounded-md border-2 border-ring p-2 font-sans text-base leading-tight outline-none"
+              dir="auto" :aria-label="i18n.t('canvasLabel')" :maxlength="canvasLimits.text"
+              @input="changeText(edit, $event)" @blur="finishEditing" @wheel.stop @keydown.esc.prevent="editing = undefined" />
+          </template>
+        </LearningCanvasStage>
 
-      <slot name="overlay" />
+        <div v-if="selected.length" class="absolute start-2 bottom-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-lg border bg-popover p-1 shadow-md"
+          role="group" :aria-label="i18n.t('canvasItemsSelected', { n: selected.length })">
+          <BoardButton v-if="edit && !edit.points" :label="i18n.t('canvasLabel')" @click="editItem(edit.id, true)"><Pencil aria-hidden="true" /></BoardButton>
+          <template v-if="edit">
+            <label class="flex items-center gap-1 text-xs text-muted-foreground">
+              <span class="sr-only">{{ i18n.t('canvasWidth') }}</span>
+              <Input type="number" class="h-8 w-18" :model-value="edit.width" :min="itemSizes.minimum" :max="canvasLimits.dimension" @change="resize(edit, 'width', $event)" />
+            </label>
+            <label class="flex items-center gap-1 text-xs text-muted-foreground">
+              <span class="sr-only">{{ i18n.t('canvasHeight') }}</span>
+              <Input type="number" class="h-8 w-18" :model-value="edit.height" :min="itemSizes.minimum" :max="canvasLimits.dimension" @change="resize(edit, 'height', $event)" />
+            </label>
+            <NativeSelect class="h-8 py-1" :aria-label="i18n.t('canvasColor')" :model-value="edit.color"
+              @update:model-value="color => update(edit!.id, { color: color as CanvasItem['color'] })">
+              <NativeSelectOption v-for="color in canvasColors" :key="color" :value="color">{{ i18n.t(`canvasColor_${color}`) }}</NativeSelectOption>
+            </NativeSelect>
+          </template>
+          <span v-if="selectedTutorItem" class="px-1 text-xs text-muted-foreground">{{ i18n.t('canvasTutorSaved') }}</span>
+          <BoardButton v-if="selectedTutorItem || !selectionHasTutorItems" :label="i18n.t(selectedTutorItem ? 'canvasTutorRemove' : 'canvasDelete')"
+            :disabled="!ready || saving" @click="removeSelection"><Trash2 aria-hidden="true" /></BoardButton>
+          <slot name="selection" />
+        </div>
 
-      <div v-if="conflict || error || notice || externalNotice" class="board-alert">
-        <WorkspaceNotice v-if="conflict" :text="i18n.t('canvasConflict')" tone="error">
-          <button type="button" class="btn-outlined" @click="resolveConflict(true)">{{ i18n.t('canvasKeepMine') }}</button>
-          <button type="button" class="btn-outlined" @click="resolveConflict(false)">{{ i18n.t('canvasUseSaved') }}</button>
-        </WorkspaceNotice>
-        <WorkspaceNotice v-else :text="i18n.t((error || notice || externalNotice)!)" tone="error">
-          <button v-if="error === 'canvasSaveError' || error === 'canvasLoadError'" type="button" class="btn-outlined" @click="saved ? flush() : refresh()">{{ i18n.t('savedRetry') }}</button>
-        </WorkspaceNotice>
+        <Badge variant="outline" class="pointer-events-none absolute end-2 z-10 bg-background/90 text-muted-foreground"
+          :class="selected.length ? 'top-2' : 'bottom-2'" aria-live="polite">{{ i18n.t(status) }}</Badge>
+
+        <div v-if="conflict || error || externalNotice" class="absolute start-2 top-2 z-20 w-[min(32rem,calc(100%-1rem))]">
+          <WorkspaceNotice v-if="conflict" :text="i18n.t('canvasConflict')" tone="error">
+            <Button variant="outline" size="sm" @click="resolveConflict(true)">{{ i18n.t('canvasKeepMine') }}</Button>
+            <Button variant="outline" size="sm" @click="resolveConflict(false)">{{ i18n.t('canvasUseSaved') }}</Button>
+          </WorkspaceNotice>
+          <WorkspaceNotice v-else :text="i18n.t((error || externalNotice)!)" tone="error">
+            <Button v-if="error === 'canvasSaveError' || error === 'canvasLoadError'" variant="outline" size="sm" @click="saved ? flush() : refresh()">{{ i18n.t('savedRetry') }}</Button>
+          </WorkspaceNotice>
+        </div>
+        <div>
+          <Button v-for="item in visibleItems" :key="item.id" variant="secondary" size="sm"
+            class="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-30" :aria-pressed="selected.includes(item.id)"
+            @click="selectItem(item.id, false); board?.center(item)" @keydown="nudge(item, $event)">
+            {{ item.text.trim().slice(0, 55) || i18n.t(itemLabels[item.kind]) }}
+          </Button>
+        </div>
       </div>
-      <div class="keyboard-items">
-        <button v-for="item in visibleItems" :key="item.id" type="button" :aria-pressed="selected.includes(item.id)"
-          @click="selectItem(item.id, false); board?.center(item)" @keydown="nudge(item, $event)">
-          {{ item.text.trim().slice(0, 55) || i18n.t(itemLabels[item.kind]) }}
-        </button>
-      </div>
-    </div>
-  </article>
+    </article>
+  </TooltipProvider>
 </template>
 
 <style scoped>
-.lesson-workspace { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
-.board-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .4rem .65rem; border-bottom: 1px solid rgb(var(--md-outline-variant)); background: rgb(var(--md-surface)); }
-.board-tool { display: grid; place-items: center; width: 2.15rem; height: 2.15rem; border-radius: .45rem; color: rgb(var(--md-on-surface)); }
-.board-tool:hover, .board-tool[aria-pressed="true"] { color: rgb(var(--md-on-primary-container)); background: rgb(var(--md-primary-container)); }
-.board-toolbar .btn-outlined, .board-ask { display: inline-flex; align-items: center; gap: .35rem; }
-.canvas-shape-select { min-height: 2rem; max-width: 10rem; font-size: .875rem; padding-block: .25rem; }
-.board-zoom { display: flex; gap: .1rem; margin-inline-start: auto; }
-.board-viewport { flex: 1; min-height: 0; position: relative; overflow: hidden; isolation: isolate; }
-.world-editor { position: absolute; pointer-events: auto; padding: .55rem; resize: none; border: 2px solid #157cdd; border-radius: .45rem; outline: none; font: 16px/1.25 system-ui; }
-.object-tools, .board-status { position: absolute; inset-block-end: .65rem; background: rgb(var(--md-surface-container-lowest)); border: 1px solid rgb(var(--md-outline-variant)); border-radius: .65rem; }
-.object-tools { inset-inline-start: .7rem; display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; padding: .35rem; max-width: calc(100% - 1.4rem); }
-.object-tools .btn-text { padding-inline: .5rem; }
-.dimension-input, .color-select { background: rgb(var(--md-surface-container-low)); border: 1px solid rgb(var(--md-outline-variant)); border-radius: .35rem; padding: .2rem .25rem; font-size: .8rem; }
-.dimension-input { width: 3.7rem; }
-.board-status { inset-inline-end: .7rem; padding: .3rem .5rem; color: rgb(var(--md-on-surface-variant)); font-size: .75rem; pointer-events: none; }
-.board-viewport:has(.object-tools) .board-status { inset-block-end: auto; inset-block-start: .5rem; }
-.board-alert { position: absolute; inset-block-start: .5rem; inset-inline-start: .7rem; max-width: min(32rem, calc(100% - 1.4rem)); }
-.keyboard-items > button:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.keyboard-items > button:focus { position: absolute; inset-block-start: .5rem; inset-inline-start: .7rem; max-width: calc(100% - 1.4rem); padding: .4rem .6rem; border-radius: .5rem; background: rgb(var(--md-surface-container-lowest)); }
-@media (max-width: 600px) {
-  .board-toolbar { gap: .2rem; padding-inline: .35rem; }
-  .board-toolbar .btn-outlined { min-height: 2rem; padding-inline: .5rem; font-size: .8rem; }
-  .canvas-shape-select { order: 1; width: 8.7rem; }
-  .board-zoom { order: 2; }
-  .board-status { inset-block-end: auto; inset-block-start: .35rem; }
+/* The text editor covers its item, wherever the item sits on the board. */
+.board-editor {
+  left: v-bind(editorLeft);
+  top: v-bind(editorTop);
+  width: v-bind(editorWidth);
+  height: v-bind(editorHeight);
+  background: v-bind(editorFill);
+  color: v-bind(editorInk);
 }
 </style>

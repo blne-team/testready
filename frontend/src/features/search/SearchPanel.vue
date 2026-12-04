@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import type { TutorRequest } from '@/tutor/useTutorConversation'
 import { computed, ref, useId } from 'vue'
-import { SparklesIcon } from '@heroicons/vue/24/outline'
+import { Search, SearchX, Sparkles } from '@lucide/vue'
 import { hasPermission, learningToolLimits, type HostedAccount, type QuestionMatch } from '@testready/shared'
 import { searchApi } from './api'
 import SearchComposer from './SearchComposer.vue'
 import SearchHitCard from './SearchHitCard.vue'
 import TutorChat from '@/tutor/TutorChat.vue'
+import { Badge } from '@/ui/components/badge'
+import { Button } from '@/ui/components/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/ui/components/empty'
+import { Spinner } from '@/ui/components/spinner'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { useManagerTask } from '@/app/useManagerTask'
 import { useI18nStore } from '@/i18n/store'
 
+/**
+ * Searches published questions and, with the explain grant, opens the search tutor beside the results. In tutor mode
+ * (`explainFirst`) submitting asks the tutor and searching is the secondary action.
+ */
 const props = defineProps<{ account: HostedAccount; explainFirst?: boolean }>()
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
@@ -18,8 +26,9 @@ const { busy, message, run } = useManagerTask(() => emit('denied'))
 const query = defineModel<string>('query', { default: '' })
 const state = ref<{ accountId: string; query: string; matches: QuestionMatch[] } | null>(null)
 const tutorId = useId()
+const resultsId = useId()
 const tutor = ref<InstanceType<typeof TutorChat>>()
-const tutorTrigger = ref<HTMLButtonElement | null>(null)
+const tutorTrigger = ref<InstanceType<typeof Button>>()
 let tutorQuery = ''
 const canExplain = computed(() => hasPermission(props.account, 'search.view') && hasPermission(props.account, 'search.explain'))
 const explainFirst = computed(() => props.explainFirst && canExplain.value)
@@ -46,38 +55,47 @@ async function requestTutor(input: TutorRequest) {
 }
 
 function showTutor() {
-  if (canExplain.value && !busy.value) void tutor.value?.show(tutorTrigger.value, query.value.trim() || undefined)
+  if (canExplain.value && !busy.value) void tutor.value?.show(tutorTrigger.value?.$el ?? null, query.value.trim() || undefined)
 }
 </script>
 
 <template>
   <section class="hosted-tutor-layout">
-    <div class="min-w-0">
+    <div class="min-w-0 space-y-6">
       <form @submit.prevent="explainFirst ? showTutor() : search()">
-        <SearchComposer v-model="query" :max-length="learningToolLimits.queryChars" :disabled="busy" />
-        <div class="mb-4 flex flex-wrap justify-end gap-2">
-          <button :class="explainFirst ? 'btn-outlined' : 'btn-filled'" class="text-sm" :type="explainFirst ? 'button' : 'submit'"
-            :disabled="busy || tutor?.busy || !query.trim()" @click="explainFirst && search()">{{ i18n.t('workspaceSearchAction') }}</button>
-          <button v-if="canExplain" ref="tutorTrigger" :class="explainFirst ? 'btn-filled' : 'btn-tonal'" class="gap-1.5 text-sm"
+        <SearchComposer v-model="query" :max-length="learningToolLimits.queryChars" :disabled="busy">
+          <Button :variant="explainFirst ? 'outline' : 'default'" size="sm" :type="explainFirst ? 'button' : 'submit'"
+            :disabled="busy || tutor?.busy || !query.trim()" @click="explainFirst && search()">
+            <Search aria-hidden="true" />{{ i18n.t('workspaceSearchAction') }}
+          </Button>
+          <Button v-if="canExplain" ref="tutorTrigger" :variant="explainFirst ? 'default' : 'secondary'" size="sm"
             :aria-controls="tutorId" :aria-expanded="tutor?.isOpen ?? false"
             :type="explainFirst ? 'submit' : 'button'" :disabled="busy" @click="!explainFirst && showTutor()">
-            <SparklesIcon class="size-4" aria-hidden="true" />{{ i18n.t('searchAskAI') }}
-          </button>
-        </div>
+            <Sparkles aria-hidden="true" />{{ i18n.t('searchAskAI') }}
+          </Button>
+        </SearchComposer>
       </form>
 
-      <WorkspaceNotice v-if="busy" class="mb-4" :text="i18n.t('workspaceSearching')" />
-      <WorkspaceNotice v-if="message" class="mb-4" tone="error" :text="i18n.t(message)" />
-      <section v-if="matchingState" class="space-y-3">
-        <h2 class="flex items-center gap-2 text-title-md">
+      <p v-if="busy" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner aria-hidden="true" />{{ i18n.t('workspaceSearching') }}
+      </p>
+      <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+      <section v-if="matchingState" class="space-y-3" :aria-labelledby="resultsId">
+        <h2 :id="resultsId" class="flex items-center gap-2 text-lg font-semibold">
           {{ i18n.t('workspaceMatches') }}
-          <span class="rounded-full bg-[rgb(var(--md-primary-container))] px-2 py-0.5 text-xs tabular-nums text-[rgb(var(--md-on-primary-container))]">{{ matchingState.matches.length }}</span>
+          <Badge variant="secondary" class="tabular-nums">{{ matchingState.matches.length }}</Badge>
         </h2>
-        <SearchHitCard v-for="match in matchingState.matches" :key="`${match.id}-${match.setTitle}-${match.version}`"
-          :match="match" />
-        <div v-if="!matchingState.matches.length" class="card-outlined p-8 text-center">
-          <p class="text-body-md text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('searchNoResults') }}</p>
-        </div>
+        <ul v-if="matchingState.matches.length" class="space-y-3">
+          <li v-for="match in matchingState.matches" :key="`${match.id}-${match.setTitle}-${match.version}`">
+            <SearchHitCard :match="match" />
+          </li>
+        </ul>
+        <Empty v-else class="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><SearchX aria-hidden="true" /></EmptyMedia>
+            <EmptyDescription>{{ i18n.t('searchNoResults') }}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       </section>
     </div>
     <TutorChat v-if="canExplain" :id="tutorId" ref="tutor" compose-first

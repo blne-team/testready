@@ -1,6 +1,5 @@
 import { constructionElectrician } from '@testready/shared/catalog'
-import type { Locale } from '@/i18n/messages'
-import { product } from '@/app/product'
+import { fallbackLocale, type Locale } from '@testready/shared/locales'
 
 interface ExamTranslation {
   name: string
@@ -18,10 +17,7 @@ export interface CatalogExam {
 export const exams: CatalogExam[] = [constructionElectrician]
 
 export function localizeExam(exam: CatalogExam, requestedLocale: Locale) {
-  const locale = exam.translations[requestedLocale]
-    ? requestedLocale
-    : exam.translations[product.defaultLocale] ? product.defaultLocale : 'en'
-
+  const locale = exam.translations[requestedLocale] ? requestedLocale : fallbackLocale
   return {
     ...(exam.translations[locale] ?? exam.translations.en),
     slug: exam.slug,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ArrowUpIcon, PhotoIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import { computed, ref, type ComponentPublicInstance } from 'vue'
+import { ArrowUp, ImagePlus, X } from '@lucide/vue'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/ui/components/input-group'
 import { useI18nStore } from '@/i18n/store'
 import { readTutorImage, type TutorAttachment } from './tutorImage'
 
@@ -9,7 +10,7 @@ const draft = defineModel<string>({ required: true })
 const image = defineModel<TutorAttachment | undefined>('image')
 const emit = defineEmits<{ send: [] }>()
 const i18n = useI18nStore()
-const input = ref<HTMLTextAreaElement>()
+const input = ref<ComponentPublicInstance>()
 const picker = ref<HTMLInputElement>()
 const preparing = ref(false)
 const imageError = ref(false)
@@ -65,74 +66,36 @@ function onEnter(event: KeyboardEvent) {
   send()
 }
 
-defineExpose({ focus: () => input.value?.focus({ preventScroll: true }), discardImage })
+defineExpose({ focus: () => (input.value?.$el as HTMLTextAreaElement | undefined)?.focus({ preventScroll: true }), discardImage })
 </script>
 
 <template>
-  <form class="tutor-composer" @submit.prevent="send">
-    <div v-if="$slots.context" class="tutor-context"><slot name="context" /></div>
-    <div v-if="image" class="tutor-attachment">
-      <img :src="image.preview" :alt="i18n.t('workspaceTutorAttachedImage')" />
-      <button type="button" class="tutor-icon" :disabled="busy || disabled" :aria-label="i18n.t('workspaceTutorRemoveImage')" @click="discardImage">
-        <XMarkIcon class="size-5" aria-hidden="true" />
-      </button>
+  <form class="grid shrink-0 gap-2 border-t bg-background p-3" @submit.prevent="send">
+    <div v-if="$slots.context" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><slot name="context" /></div>
+    <div v-if="image" class="flex items-start gap-1">
+      <img :src="image.preview" :alt="i18n.t('workspaceTutorAttachedImage')" class="h-16 w-24 rounded-md bg-muted object-contain" />
+      <InputGroupButton size="icon-xs" :disabled="busy || disabled" :aria-label="i18n.t('workspaceTutorRemoveImage')" @click="discardImage">
+        <X aria-hidden="true" />
+      </InputGroupButton>
     </div>
-    <p v-if="preparing" class="tutor-meta" role="status">{{ i18n.t('workspaceTutorPreparingImage') }}</p>
-    <p v-else-if="imageError" class="tutor-image-error" role="alert">{{ i18n.t('workspaceTutorImageInvalid') }}</p>
-    <div class="tutor-field">
-      <input ref="picker" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden @change="chooseImage" />
-      <button type="button" class="tutor-icon" :disabled="locked" :aria-label="i18n.t('workspaceTutorAttachImage')" @click="picker?.click()">
-        <PhotoIcon class="size-5" aria-hidden="true" />
-      </button>
-      <textarea ref="input" v-model="draft" dir="auto" rows="3" :maxlength="maxLength" :placeholder="label"
-        :aria-label="label" :disabled="disabled" :readonly="busy" @keydown.enter="onEnter" @paste="pasteImage" />
-      <span v-if="$slots.actions" class="tutor-actions"><slot name="actions" /></span>
-      <button class="btn-filled tutor-send" type="submit" :disabled="!canSend" :aria-label="i18n.t('learnSend')">
-        <ArrowUpIcon class="size-5" aria-hidden="true" />
-      </button>
-    </div>
-    <div v-if="$slots.tools" class="tutor-tools"><slot name="tools" /></div>
+    <p v-if="preparing" class="text-xs text-muted-foreground" role="status">{{ i18n.t('workspaceTutorPreparingImage') }}</p>
+    <p v-else-if="imageError" class="text-xs text-destructive" role="alert">{{ i18n.t('workspaceTutorImageInvalid') }}</p>
+    <InputGroup>
+      <InputGroupTextarea ref="input" v-model="draft" dir="auto" rows="2" :maxlength="maxLength" :placeholder="label"
+        :aria-label="label" :disabled="disabled" :readonly="busy" class="max-h-[35dvh] min-h-16 text-base md:text-sm"
+        @keydown.enter="onEnter" @paste="pasteImage" />
+      <InputGroupAddon align="block-end" class="gap-1">
+        <input ref="picker" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden @change="chooseImage" />
+        <InputGroupButton size="icon-sm" :disabled="locked" :aria-label="i18n.t('workspaceTutorAttachImage')" :title="i18n.t('workspaceTutorAttachImage')"
+          @click="picker?.click()">
+          <ImagePlus aria-hidden="true" />
+        </InputGroupButton>
+        <slot name="actions" />
+        <InputGroupButton type="submit" variant="default" size="icon-sm" class="ms-auto rounded-full" :disabled="!canSend" :aria-label="i18n.t('learnSend')">
+          <ArrowUp aria-hidden="true" />
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+    <div v-if="$slots.tools" class="flex flex-wrap gap-2"><slot name="tools" /></div>
   </form>
 </template>
-
-<style scoped>
-.tutor-composer {
-  display: grid;
-  gap: .45rem;
-  padding: .65rem var(--tutor-gutter);
-  border-top: 1px solid rgb(var(--md-outline-variant));
-  background: rgb(var(--md-surface-container-lowest));
-}
-.tutor-context, .tutor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .65rem; }
-.tutor-attachment { display: flex; align-items: start; gap: .35rem; }
-.tutor-attachment img { width: 5.5rem; height: 3.75rem; object-fit: contain; border-radius: .4rem; background: rgb(var(--md-surface-container-low)); }
-.tutor-image-error { color: rgb(var(--md-error)); font-size: .825rem; }
-.tutor-icon:disabled { opacity: .5; cursor: default; }
-.tutor-field {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: end;
-  gap: .4rem;
-  padding: .3rem;
-  border: 1px solid rgb(var(--md-outline-variant));
-  border-radius: .85rem;
-  background: rgb(var(--md-surface-container-low));
-}
-.tutor-field:focus-within { border-color: rgb(var(--md-primary)); }
-.tutor-field textarea {
-  field-sizing: content;
-  min-width: 0;
-  min-height: 4.75rem;
-  max-height: min(14rem, calc(var(--tutor-viewport-height, 100dvh) * .35));
-  resize: none;
-  padding: .65rem .5rem;
-  border-radius: .5rem;
-  background: transparent;
-  color: rgb(var(--md-on-surface));
-  font-size: 1rem;
-  line-height: 1.4;
-}
-.tutor-field textarea::placeholder { color: rgb(var(--md-on-surface-variant)); opacity: 1; }
-.tutor-send { width: 2.75rem; height: 2.75rem; padding: 0; }
-.tutor-actions { display: flex; align-items: center; gap: .15rem; }
-</style>

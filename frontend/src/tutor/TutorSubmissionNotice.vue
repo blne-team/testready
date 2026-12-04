@@ -6,6 +6,8 @@ import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import TutorQuestion from './TutorQuestion.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
+import { Spinner } from '@/ui/components/spinner'
 
 const props = defineProps<{
   pending?: TutorPrompt
@@ -19,28 +21,29 @@ const props = defineProps<{
 const emit = defineEmits<{ retry: []; edit: [] }>()
 const i18n = useI18nStore()
 const streamedText = computed(() => props.streaming?.replace(/\[\[source:\d+\]\]/g, '') ?? '')
-const notice = ref<InstanceType<typeof WorkspaceNotice>>()
+const notice = ref<HTMLElement>()
 
 watch(() => props.failed, async failure => {
   if (!failure) return
   await nextTick()
-  const element: HTMLElement | undefined = notice.value?.$el
-  element?.focus()
+  notice.value?.focus()
 })
 </script>
 
 <template>
-  <div v-if="pending || failed" class="tutor-turn">
+  <div v-if="pending || failed" class="grid min-w-0 gap-3">
     <TutorQuestion :text="(pending ?? failed?.prompt)?.text" :image="(pending ?? failed?.prompt)?.attachment?.preview" />
     <template v-if="pending">
-      <div v-if="streamedText" class="tutor-reply" aria-busy="true">
+      <div v-if="streamedText" class="max-w-[72ch] min-w-0 leading-relaxed wrap-anywhere" aria-busy="true">
         <MarkdownText :text="streamedText" :lang="i18n.locale" streaming tutor />
       </div>
-      <p class="tutor-meta" role="status">{{ i18n.t('searchAiThinking') }}</p>
+      <p class="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Spinner aria-hidden="true" />{{ i18n.t('searchAiThinking') }}</p>
     </template>
-    <WorkspaceNotice v-else-if="failed" ref="notice" :text="i18n.t(failed.message)" tone="error" tabindex="-1">
-      <button v-if="failed.retryable && canRetry" class="btn-text" type="button" :disabled="busy" @click="emit('retry')">{{ i18n.t('savedRetry') }}</button>
-      <button v-if="canEdit" class="btn-text" type="button" :disabled="busy" @click="emit('edit')">{{ i18n.t('workspaceTutorEditQuestion') }}</button>
-    </WorkspaceNotice>
+    <div v-else-if="failed" ref="notice" tabindex="-1" class="outline-none">
+      <WorkspaceNotice :text="i18n.t(failed.message)" tone="error">
+        <Button v-if="failed.retryable && canRetry" variant="outline" size="sm" :disabled="busy" @click="emit('retry')">{{ i18n.t('savedRetry') }}</Button>
+        <Button v-if="canEdit" variant="ghost" size="sm" :disabled="busy" @click="emit('edit')">{{ i18n.t('workspaceTutorEditQuestion') }}</Button>
+      </WorkspaceNotice>
+    </div>
   </div>
 </template>

@@ -1,32 +1,35 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ChevronRight, Search, UserRound } from '@lucide/vue'
+import { peopleLimits, type HostedAccount, type LearnerGroup, type ManagedAccount, type ManagedCollection } from '@testready/shared'
+import { useI18nStore } from '@/i18n/store'
+import { useManagerTask } from '@/app/useManagerTask'
 import { Button } from '@/ui/components/button'
-import { CardHeader, CardTitle } from '@/ui/components/card'
+import { CardHeader } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/components/input-group'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
-import type { HostedAccount, LearnerGroup, ManagedAccount, ManagedCollection } from '@testready/shared'
-import { manager } from './api'
+import { Skeleton } from '@/ui/components/skeleton'
+import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { useManagerTask } from '@/app/useManagerTask'
-import { useI18nStore } from '@/i18n/store'
+import { manager } from './api'
 import AccessDirectory from './AccessDirectory.vue'
 import AccountAccessPanel from './AccountAccessPanel.vue'
 import AccountBadges from './AccountBadges.vue'
+import { useManagerRoute } from './useManagerRoute'
 
 defineProps<{ actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[] }>()
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
+const { param, open } = useManagerRoute()
 const { busy, message, run } = useManagerTask(() => emit('denied'))
-const searchId = useId()
 const search = ref('')
 const query = ref('')
 const accounts = ref<ManagedAccount[]>([])
 const next = ref<string | null>(null)
-const selectedId = ref('')
 const ready = ref(false)
 const updating = ref(false)
+const selectedId = param('account')
 const selected = computed(() => accounts.value.find(row => row.id === selectedId.value))
 
 function searchAccounts() {
@@ -38,7 +41,6 @@ function searchAccounts() {
     next.value = result.next
     query.value = value
     ready.value = true
-    if (!selected.value) selectedId.value = ''
   })
 }
 
@@ -51,46 +53,59 @@ function more() {
   })
 }
 
+/** A linked account outside the first page is looked up by its exact ID so the URL restores the selection. */
+onMounted(() => run(async signal => {
+  const result = await manager(signal).accounts('')
+  accounts.value = result.accounts
+  next.value = result.next
+  ready.value = true
+  const id = selectedId.value
+  if (id && !result.accounts.some(row => row.id === id)) {
+    const match = (await manager(signal).accounts(id)).accounts.find(row => row.id === id)
+    if (match) accounts.value = [match, ...accounts.value]
+  }
+}))
+
 function updateAccount(updated: ManagedAccount) {
   accounts.value = accounts.value.map(row => row.id === updated.id ? updated : row)
 }
-
-onMounted(searchAccounts)
 </script>
 
 <template>
+  <WorkspaceHeading :title="i18n.t('managerUsers')" :description="i18n.t('workspaceAccountsIntro')" />
   <AccessDirectory :selection="selected?.id" :label="i18n.t('managerUsers')" :back-label="i18n.t('managerBackToUsers')"
-    :busy="busy || updating" @back="selectedId = ''">
+    :busy="busy || updating" @back="open({ account: undefined })">
     <template #directory>
-      <CardHeader class="gap-3 border-b py-4">
-        <CardTitle tabindex="-1">{{ i18n.t('managerUsers') }}</CardTitle>
+      <CardHeader class="border-b py-4">
         <form role="search" @submit.prevent="searchAccounts">
           <InputGroup>
             <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
-            <InputGroupInput :id="searchId" v-model="search" type="search" maxlength="150" :aria-label="i18n.t('managerSearchAccounts')"
+            <InputGroupInput v-model="search" type="search" :maxlength="peopleLimits.accountSearch" :aria-label="i18n.t('managerSearchAccounts')"
               :placeholder="i18n.t('managerSearchAccounts')" />
             <InputGroupAddon align="inline-end">
-              <InputGroupButton type="submit" :disabled="busy || updating" :aria-label="i18n.t('managerSearch')">{{ i18n.t('managerSearchButton') }}</InputGroupButton>
+              <InputGroupButton type="submit" :disabled="busy || updating">{{ i18n.t('managerSearchButton') }}</InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
         </form>
       </CardHeader>
       <div class="grid gap-2 p-2" :aria-busy="busy">
-        <p v-if="busy" class="px-2 py-3 text-sm text-muted-foreground" role="status">{{ i18n.t('managerLoadingAccounts') }}</p>
+        <div v-if="busy && !accounts.length" class="grid gap-2 p-2" role="status" :aria-label="i18n.t('managerLoadingAccounts')">
+          <Skeleton v-for="index in 3" :key="index" class="h-12 w-full" />
+        </div>
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'managerLoadAccountsError' : message)">
           <Button v-if="!ready" variant="outline" size="sm" type="button" @click="searchAccounts">{{ i18n.t('savedRetry') }}</Button>
         </WorkspaceNotice>
         <p v-else-if="ready && !accounts.length" class="px-2 py-3 text-sm text-muted-foreground">{{ i18n.t(query ? 'managerNoAccounts' : 'managerNoUsersYet') }}</p>
         <ItemGroup v-if="accounts.length">
           <Item v-for="row in accounts" :key="row.id" as-child size="sm" :variant="selectedId === row.id ? 'muted' : 'default'">
-            <button type="button" :disabled="busy || updating" :aria-current="selectedId === row.id ? 'true' : undefined" @click="selectedId = row.id">
+            <RouterLink :to="{ query: { section: 'users', account: row.id } }" :aria-current="selectedId === row.id ? 'true' : undefined">
               <ItemMedia variant="icon"><UserRound aria-hidden="true" /></ItemMedia>
               <ItemContent class="min-w-0">
                 <ItemTitle class="w-full truncate"><bdi>{{ row.email ?? row.id }}</bdi></ItemTitle>
                 <AccountBadges :role="row.role" :disabled="row.disabled" :current="row.id === actor.id" compact />
               </ItemContent>
               <ItemActions><ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" /></ItemActions>
-            </button>
+            </RouterLink>
           </Item>
         </ItemGroup>
         <Button v-if="next" variant="outline" type="button" class="w-full" :disabled="busy || updating" @click="more">{{ i18n.t('savedMore') }}</Button>
@@ -101,8 +116,8 @@ onMounted(searchAccounts)
     <Empty v-else class="border">
       <EmptyHeader>
         <EmptyMedia variant="icon"><UserRound aria-hidden="true" /></EmptyMedia>
-        <EmptyTitle>{{ i18n.t('managerPickUser') }}</EmptyTitle>
-        <EmptyDescription>{{ i18n.t('managerPickUserHint') }}</EmptyDescription>
+        <EmptyTitle>{{ i18n.t(selectedId && ready ? 'managerAccountMissing' : 'managerPickUser') }}</EmptyTitle>
+        <EmptyDescription>{{ i18n.t(selectedId && ready ? 'managerAccountMissingHint' : 'managerPickUserHint') }}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   </AccessDirectory>

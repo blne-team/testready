@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
+import { fallbackLocale } from '@testready/shared/locales'
 import { product } from './src/app/product'
 import { getMessage, localeDirection } from './src/i18n/messages'
 
@@ -16,7 +17,8 @@ export default defineConfig({
     {
       name: 'testready-metadata',
       transformIndexHtml(html) {
-        const locale = product.defaultLocale
+        // The static page is in the fallback locale; the app switches to the visitor's language when it starts.
+        const locale = fallbackLocale
         const name = getMessage(locale, 'appName')
         const title = `${name} · ${getMessage(locale, 'appSubtitle')}`
         const description = getMessage(locale, 'appDescription')

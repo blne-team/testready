@@ -9,6 +9,7 @@ import { learningSessionRoutes } from './learning/session-routes'
 import { removeUnusedLessonMedia } from './learning/lesson-media'
 import { dataRoutes } from './management/data-routes'
 import { managerRoutes } from './management/routes'
+import { siteRoutes } from './management/site-routes'
 import { accountRoutes } from './platform/account-routes'
 import { authRoutes } from './platform/auth-routes'
 import { hostedRoute } from './platform/authorization'
@@ -55,6 +56,7 @@ app.route('/', practiceRoutes)
 app.route('/manager', managerRoutes)
 app.route('/manager', aiManagerRoutes)
 app.route('/manager', dataRoutes)
+app.route('/manager', siteRoutes)
 app.route('/tools', learningToolRoutes)
 app.route('/learning/personal', personalLearningRoutes)
 app.route('/learning', learningRoutes)

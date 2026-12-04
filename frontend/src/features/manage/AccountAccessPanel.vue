@@ -1,176 +1,203 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { PlusIcon, ShieldCheckIcon, UserCircleIcon } from '@heroicons/vue/24/outline'
-import { hasGroupPermission, hasPermission, learnerPermissions } from '@testready/shared'
-import type { AccountAction, AccountPermission, HostedAccount, LearnerGroup, LearnerPermission, ManagedAccount, ManagedCollection } from '@testready/shared'
-import { manager } from './api'
+import { toast } from 'vue-sonner'
+import { Plus, ShieldCheck, UserRound, UsersRound } from '@lucide/vue'
+import { hasGroupPermission, hasPermission, learnerPermissions, managerPermissions } from '@testready/shared'
+import type { AccountAction, HostedAccount, LearnerGroup, LearnerPermission, ManagedAccount, ManagedCollection, ManagerPermission } from '@testready/shared'
+import type { MessageKey } from '@/i18n/messages'
 import { useManagerTask } from '@/app/useManagerTask'
 import { useI18nStore } from '@/i18n/store'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/components/alert'
+import { Button } from '@/ui/components/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
+import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
+import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
+import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import AccountBadges from './AccountBadges.vue'
+import { manager } from './api'
 import AccountActions from './AccountActions.vue'
-import PermissionEditor from './PermissionEditor.vue'
-import GroupDelegationEditor from './GroupDelegationEditor.vue'
+import AccountBadges from './AccountBadges.vue'
 import CollectionDelegationEditor from './CollectionDelegationEditor.vue'
+import ConfirmAction from './ConfirmAction.vue'
+import GroupDelegationEditor from './GroupDelegationEditor.vue'
+import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
+import StaffGrantsEditor from './StaffGrantsEditor.vue'
 
+/**
+ * One account: identity and status with the actions the actor may take, group memberships with an audience check for
+ * a collection, direct learning grants, and for managers their site-wide, group and collection staff grants. Fields the
+ * actor cannot read arrive as null and their sections are omitted.
+ */
 const props = defineProps<{ row: ManagedAccount; actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[]; loading: boolean }>()
 const emit = defineEmits<{ change: [account: ManagedAccount]; 'busy-change': [busy: boolean]; denied: [] }>()
 const i18n = useI18nStore()
+const id = useId()
 const { busy, message, run } = useManagerTask(() => emit('denied'))
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
-const editingDelegation = ref(false)
-const editingCollectionDelegation = ref(false)
-const locked = computed(() => busy.value || props.loading || editingDelegation.value || editingCollectionDelegation.value)
-const feedback = ref<'membership' | 'permissions' | 'action'>('membership')
-const notice = computed(() => message.value === 'savedLoadError' ? 'managerUpdateError' : message.value)
+const delegating = ref(false)
+const locked = computed(() => busy.value || props.loading || delegating.value)
+const feedback = ref<'membership' | 'learner' | 'staff' | 'action'>('membership')
+const error = (area: typeof feedback.value): MessageKey | null =>
+  feedback.value === area && message.value ? message.value === 'savedLoadError' ? 'managerUpdateError' : message.value : null
 const groupToAdd = ref('')
-const groupInputId = useId()
+const collectionChoice = ref('')
 
 const isCurrent = computed(() => props.row.id === props.actor.id)
 const isOwner = computed(() => props.actor.role === 'owner')
-const canManageAccount = computed(() => !isCurrent.value &&
-  (props.row.role === 'learner' || (isOwner.value && props.row.role === 'manager')))
+const canManageAccount = computed(() => !isCurrent.value && (props.row.role === 'learner' || (isOwner.value && props.row.role === 'manager')))
 const memberships = computed(() => props.groups.filter(group => props.row.groupIds?.includes(group.id)))
-function canManageMembership(groupId: string) {
-  return canManageAccount.value && hasGroupPermission(props.actor, groupId, 'groups.members.write')
-}
+const canManageMembership = (groupId: string) => canManageAccount.value && hasGroupPermission(props.actor, groupId, 'groups.members.write')
 const availableGroups = computed(() => props.groups.filter(group => canManageMembership(group.id) && !props.row.groupIds?.includes(group.id)))
+const learnerGrants = computed(() => learnerPermissions.filter(permission => props.row.permissions?.includes(permission)))
+const staffGrants = computed(() => managerPermissions.filter(permission => props.row.permissions?.includes(permission)))
 const inheritedGrants = computed(() => {
   const grants: Partial<Record<LearnerPermission, string[]>> = {}
-  for (const group of memberships.value) for (const permission of group.permissions ?? []) {
-    (grants[permission] ??= []).push(group.name)
-  }
+  for (const group of memberships.value) for (const permission of group.permissions ?? []) (grants[permission] ??= []).push(group.name)
   return grants
 })
 const grantsComplete = computed(() => props.row.groupIds !== null && memberships.value.length === props.row.groupIds.length &&
   memberships.value.every(group => group.permissions !== null))
-
-const collectionChoice = ref('')
-const collectionResult = computed(() => {
+const collectionResult = computed<MessageKey | undefined>(() => {
   const collection = props.collections.find(row => row.id === collectionChoice.value)
   if (!collection) return
   if (props.row.disabled) return 'permissionCollectionAccountSuspended'
   if (collection.status !== 'published') return 'permissionCollectionUnpublished'
   if (collection.audience === 'signed_in') return 'permissionCollectionEligible'
   if (!collection.groupIds || !props.row.groupIds) return 'permissionCollectionHidden'
-  return collection.groupIds.some(id => props.row.groupIds!.includes(id)) ? 'permissionCollectionEligible' : 'permissionCollectionOutside'
+  return collection.groupIds.some(groupId => props.row.groupIds!.includes(groupId)) ? 'permissionCollectionEligible' : 'permissionCollectionOutside'
 })
 
-function changeMembership(groupId: string, add: boolean) {
+function changeMembership(groupId: string, add: boolean, done?: () => void) {
   if (!groupId || locked.value || !props.row.groupIds) return
   feedback.value = 'membership'
   return run(async signal => {
     const row = props.row
     await manager(signal).membership(groupId, row.id, add)
-    const groupIds = add ? [...row.groupIds!, groupId] : row.groupIds!.filter(id => id !== groupId)
-    emit('change', { ...row, groupIds })
-    if (add) groupToAdd.value = ''
-  }, 'managerSaved')
+    emit('change', { ...row, groupIds: add ? [...row.groupIds!, groupId] : row.groupIds!.filter(value => value !== groupId) })
+    groupToAdd.value = ''
+    done?.()
+    toast.success(i18n.t('managerSaved'))
+  })
 }
 
-function savePermissions(permissions: AccountPermission[]) {
+function savePermissions(permissions: (LearnerPermission | ManagerPermission)[], area: 'learner' | 'staff') {
   const row = props.row
-  if (row.accessRevision === null) return
   const revision = row.accessRevision
-  feedback.value = 'permissions'
+  if (revision === null) return
+  feedback.value = area
   return run(async signal => {
     await manager(signal).permissions(row.id, permissions, revision)
     emit('change', { ...row, permissions, accessRevision: revision + 1 })
-  }, 'managerSaved')
+    toast.success(i18n.t('managerSaved'))
+  })
 }
 
-async function changeAccount(action: AccountAction, done: () => void) {
+function changeAccount(action: AccountAction, done: () => void) {
   const row = props.row
   const roleChange = action === 'grant_manager' || action === 'remove_manager'
   if (roleChange && row.accessRevision === null) return
   feedback.value = 'action'
-  await run(async signal => {
+  return run(async signal => {
     await manager(signal).account(row.id, action, roleChange ? row.accessRevision! : undefined)
     const accessRevision = row.accessRevision === null ? null : row.accessRevision + 1
-    if (action === 'grant_manager') {
-      emit('change', { ...row, accessRevision, role: 'manager' })
-    } else if (action === 'remove_manager') {
-      emit('change', { ...row, accessRevision, role: 'learner', groupDelegations: row.groupDelegations === null ? null : [],
-        collectionDelegations: row.collectionDelegations === null ? null : [], permissions: row.permissions === null ? null : learnerPermissions.filter(permission => row.permissions!.includes(permission)) })
-    } else if (action === 'suspend' || action === 'reactivate') {
-      emit('change', { ...row, disabled: action === 'suspend' })
-    }
+    if (action === 'grant_manager') emit('change', { ...row, accessRevision, role: 'manager' })
+    else if (action === 'remove_manager') {
+      emit('change', {
+        ...row, accessRevision, role: 'learner', groupDelegations: row.groupDelegations === null ? null : [],
+        collectionDelegations: row.collectionDelegations === null ? null : [], permissions: row.permissions === null ? null : learnerGrants.value,
+      })
+    } else if (action === 'suspend' || action === 'reactivate') emit('change', { ...row, disabled: action === 'suspend' })
     done()
-  }, 'managerSaved')
+    toast.success(i18n.t('managerSaved'))
+  })
 }
 </script>
 
 <template>
-  <article class="access-card">
-    <header class="access-profile">
-      <UserCircleIcon class="access-profile-icon" aria-hidden="true" />
-      <div class="min-w-0">
-        <h2 data-access-heading tabindex="-1"><bdi>{{ row.email ?? row.id }}</bdi></h2>
-        <p v-if="row.email" class="workspace-meta"><bdi>{{ row.id }}</bdi></p>
-        <AccountBadges :role="row.role" :disabled="row.disabled" :current="isCurrent" />
-      </div>
-    </header>
+  <article class="grid min-w-0 gap-4" :aria-labelledby="id + '-title'">
+    <Card>
+      <CardHeader class="flex flex-wrap items-start gap-3">
+        <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <UserRound class="size-5" aria-hidden="true" />
+        </span>
+        <div class="grid min-w-0 flex-1 gap-1.5">
+          <CardTitle :id="id + '-title'" data-access-heading tabindex="-1" class="text-lg wrap-break-word outline-none"><bdi>{{ row.email ?? row.id }}</bdi></CardTitle>
+          <CardDescription v-if="row.email" class="font-mono text-xs break-all"><bdi>{{ row.id }}</bdi></CardDescription>
+          <AccountBadges :role="row.role" :disabled="row.disabled" :current="isCurrent" />
+        </div>
+      </CardHeader>
+      <CardFooter v-if="canManageAccount" class="border-t">
+        <AccountActions :row="row" :owner="isOwner" :busy="locked" :can-change-status="hasPermission(actor, 'accounts.status.write')"
+          :can-revoke="hasPermission(actor, 'accounts.sessions.revoke')" :error="error('action')" @open="message = null" @confirm="changeAccount" />
+      </CardFooter>
+    </Card>
 
-    <section v-if="row.groupIds !== null" class="access-section">
-      <h3>{{ i18n.t('managerMemberships') }}</h3>
-      <p class="workspace-hint">{{ i18n.t('managerMembershipsHint') }}</p>
-      <ul v-if="memberships.length" class="access-memberships">
-        <li v-for="group in memberships" :key="group.id">
-          <bdi>{{ group.name }}</bdi>
-          <button v-if="canManageMembership(group.id)" type="button" class="btn-text access-remove" :disabled="locked"
-            :aria-label="i18n.t('managerRemoveFromGroup', { group: group.name })" @click="changeMembership(group.id, false)">
-            {{ i18n.t('managerRemoveGroupMember') }}
-          </button>
-        </li>
-      </ul>
-      <p v-else class="access-spaced text-sm">{{ i18n.t('managerNoMemberships') }}</p>
-      <form v-if="canManageAccount && !row.disabled && availableGroups.length" class="access-inline-form access-spaced"
-        @submit.prevent="changeMembership(groupToAdd, true)">
-        <label class="sr-only" :for="groupInputId">{{ i18n.t('managerSelectGroup') }}</label>
-        <select :id="groupInputId" v-model="groupToAdd" class="input-outlined" :disabled="locked">
-          <option disabled value="">{{ i18n.t('managerSelectGroup') }}</option>
-          <option v-for="group in availableGroups" :key="group.id" :value="group.id">{{ group.name }}</option>
-        </select>
-        <button class="btn-outlined" type="submit" :disabled="locked || !groupToAdd">
-          <PlusIcon class="size-4" aria-hidden="true" />{{ i18n.t('managerAddMembership') }}
-        </button>
-      </form>
-      <WorkspaceNotice v-if="feedback === 'membership' && notice" class="access-spaced"
-        :tone="notice === 'managerSaved' ? 'info' : 'error'" :text="i18n.t(notice)" />
-    </section>
+    <Card v-if="row.groupIds !== null">
+      <CardHeader>
+        <CardTitle>{{ i18n.t('managerMemberships') }}</CardTitle>
+        <CardDescription>{{ i18n.t('managerMembershipsHint') }}</CardDescription>
+      </CardHeader>
+      <CardContent class="grid gap-4">
+        <ItemGroup v-if="memberships.length" class="gap-2">
+          <Item v-for="group in memberships" :key="group.id" variant="outline" size="sm">
+            <ItemMedia variant="icon"><UsersRound aria-hidden="true" /></ItemMedia>
+            <ItemContent class="min-w-0"><ItemTitle class="wrap-break-word"><bdi>{{ group.name }}</bdi></ItemTitle></ItemContent>
+            <ItemActions v-if="canManageMembership(group.id)">
+              <ConfirmAction :title="i18n.t('managerRemoveFromGroup', { group: group.name })" :target="row.email ?? row.id"
+                :description="i18n.t('managerRemoveMembershipEffect')" :confirm-label="i18n.t('managerRemoveGroupMember')" destructive
+                :busy="busy" :error="error('membership') && i18n.t(error('membership')!)" @update:open="open => open && (message = null)"
+                @confirm="done => changeMembership(group.id, false, done)">
+                <Button variant="ghost" size="sm" type="button" :disabled="locked" :aria-label="i18n.t('managerRemoveFromGroup', { group: group.name })">
+                  {{ i18n.t('managerRemoveGroupMember') }}
+                </Button>
+              </ConfirmAction>
+            </ItemActions>
+          </Item>
+        </ItemGroup>
+        <p v-else class="text-sm text-muted-foreground">{{ i18n.t('managerNoMemberships') }}</p>
+        <form v-if="canManageAccount && !row.disabled && availableGroups.length" @submit.prevent="changeMembership(groupToAdd, true)">
+          <Field class="max-w-lg">
+            <FieldLabel :for="id + '-group'">{{ i18n.t('managerAddMembership') }}</FieldLabel>
+            <div class="flex gap-2 *:data-[slot=native-select-wrapper]:min-w-0 *:data-[slot=native-select-wrapper]:flex-1">
+              <NativeSelect :id="id + '-group'" v-model="groupToAdd" :disabled="locked">
+                <NativeSelectOption disabled value="">{{ i18n.t('managerSelectGroup') }}</NativeSelectOption>
+                <NativeSelectOption v-for="group in availableGroups" :key="group.id" :value="group.id">{{ group.name }}</NativeSelectOption>
+              </NativeSelect>
+              <Button variant="outline" type="submit" :disabled="locked || !groupToAdd"><Plus aria-hidden="true" />{{ i18n.t('managerAdd') }}</Button>
+            </div>
+          </Field>
+        </form>
+        <WorkspaceNotice v-if="error('membership')" tone="error" :text="i18n.t(error('membership')!)" />
+        <div v-if="collections.length" class="border-t pt-4">
+          <Field class="max-w-md">
+            <FieldLabel :for="id + '-collection'">{{ i18n.t('permissionCheckCollection') }}</FieldLabel>
+            <NativeSelect :id="id + '-collection'" v-model="collectionChoice">
+              <NativeSelectOption disabled value="">{{ i18n.t('permissionPickCollection') }}</NativeSelectOption>
+              <NativeSelectOption v-for="collection in collections" :key="collection.id" :value="collection.id">{{ collection.title }}</NativeSelectOption>
+            </NativeSelect>
+            <FieldDescription role="status">{{ i18n.t(collectionResult ?? 'permissionCheckCollectionHint') }}</FieldDescription>
+          </Field>
+        </div>
+      </CardContent>
+    </Card>
 
-    <div v-if="row.role === 'owner' && row.permissions !== null" class="access-section access-owner">
-      <ShieldCheckIcon class="size-5 shrink-0" aria-hidden="true" />
-      <div>
-        <h3>{{ i18n.t('workspacePermissions') }}</h3>
-        <p class="workspace-hint">{{ i18n.t('managerOwnerAccess') }}</p>
-      </div>
-    </div>
-    <PermissionEditor v-else-if="row.permissions !== null" :permissions="row.permissions" account :management="row.role === 'manager'" :busy="locked"
-      :read-only="!isOwner" :group-grants="inheritedGrants" :grants-complete="grantsComplete"
-      :message="feedback === 'permissions' ? notice : null" @save="savePermissions" />
+    <Alert v-if="row.role === 'owner' && row.permissions !== null">
+      <ShieldCheck aria-hidden="true" />
+      <AlertTitle>{{ i18n.t('workspacePermissions') }}</AlertTitle>
+      <AlertDescription>{{ i18n.t('managerOwnerAccess') }}</AlertDescription>
+    </Alert>
+    <template v-else-if="row.permissions !== null">
+      <LearnerGrantsEditor :permissions="learnerGrants" account :group-grants="inheritedGrants" :grants-complete="grantsComplete" :busy="locked"
+        :read-only="!isOwner" :error="error('learner')" @save="permissions => savePermissions([...staffGrants, ...permissions], 'learner')" />
+      <StaffGrantsEditor v-if="row.role === 'manager'" :permissions="staffGrants" :busy="locked" :read-only="!isOwner" :error="error('staff')"
+        @save="permissions => savePermissions([...permissions, ...learnerGrants], 'staff')" />
+    </template>
 
-    <section v-if="collections.length" class="access-section workspace-stack">
-      <label class="workspace-field">
-        {{ i18n.t('permissionCheckCollection') }}
-        <select v-model="collectionChoice" class="input-outlined">
-          <option disabled value="">{{ i18n.t('permissionPickCollection') }}</option>
-          <option v-for="collection in collections" :key="collection.id" :value="collection.id">{{ collection.title }}</option>
-        </select>
-      </label>
-      <p v-if="collectionResult" class="workspace-hint" role="status">{{ i18n.t(collectionResult) }}</p>
-    </section>
-
-    <GroupDelegationEditor v-if="row.role === 'manager' && row.groupDelegations !== null" :account="row" :groups="groups" :locked="busy || loading || editingCollectionDelegation" :read-only="!isOwner"
+    <GroupDelegationEditor v-if="row.role === 'manager' && row.groupDelegations !== null" :account="row" :groups="groups" :locked="locked" :read-only="!isOwner"
       @change="(groupDelegations, accessRevision) => emit('change', { ...row, groupDelegations, accessRevision })"
-      @busy-change="editingDelegation = $event; emit('busy-change', $event)" @denied="emit('denied')" />
-
-    <CollectionDelegationEditor v-if="row.role === 'manager' && isOwner && collections.length" :account="row" :collections="collections"
-      :locked="busy || loading || editingDelegation" @change="(collectionDelegations, accessRevision) => emit('change', { ...row, collectionDelegations, accessRevision })"
-      @busy-change="editingCollectionDelegation = $event; emit('busy-change', $event)" @denied="emit('denied')" />
-
-    <AccountActions v-if="canManageAccount" :row="row" :owner="isOwner" :busy="locked"
-      :can-change-status="hasPermission(actor, 'accounts.status.write')" :can-revoke="hasPermission(actor, 'accounts.sessions.revoke')"
-      :message="feedback === 'action' ? notice : null" @confirm="changeAccount" />
+      @busy-change="delegating = $event; emit('busy-change', $event)" @denied="emit('denied')" />
+    <CollectionDelegationEditor v-if="row.role === 'manager' && isOwner && collections.length" :account="row" :collections="collections" :locked="locked"
+      @change="(collectionDelegations, accessRevision) => emit('change', { ...row, collectionDelegations, accessRevision })"
+      @busy-change="delegating = $event; emit('busy-change', $event)" @denied="emit('denied')" />
   </article>
 </template>

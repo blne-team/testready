@@ -64,13 +64,14 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
 
 ## Where features and settings belong
 
-- **Learner pages** (top navigation): Exams, Learning, My practice, Records, and Generate or Search when granted. AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
-- **Settings** (account menu): preferences of the signed-in account only, grouped as *Privacy & data* (save AI conversations, export my learning data) and *Appearance* (language, theme, accent).
+- **Learner pages** (top navigation; a bottom bar on phones): Exams, Learning, My practice, Records, and Generate or Search when granted. Staff reach the manager workspace from the same header (the account menu on phones). AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
+- **Settings** (account menu): preferences of the signed-in account only, grouped as *Privacy & data* (save AI conversations, export my learning data) and *Appearance* (language among the site's offered languages, theme, accent).
 - **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
   - *Content*: collections and their learning spaces, lessons, materials and practice sets.
   - *People*: accounts and learner groups.
   - *AI*: model profiles, site default, keys and group routing.
   - *Data & privacy*: conversation retention, tutor reports and the audit log.
+  - *Site*: the interface languages offered to visitors and the default language (owner-only, stored in D1 and delivered with `GET /auth/session` so it applies before sign-in).
 - **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints, media capability providers (`AI_CAPABILITIES`) and keys.
 
 Add a new entry where its scope and owner fit; don't attach site-wide policy to a feature page, or account preferences to the manager workspace.

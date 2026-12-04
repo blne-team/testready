@@ -226,11 +226,15 @@ export function learningSessionRoutes(kind: SessionSpaceKind) {
       lessonId: input.lessonId === undefined ? undefined : textField(input.lessonId, uuid),
       canvasId: input.canvasId === undefined ? undefined : textField(input.canvasId, uuid),
     }
-    const session = await repo(c).create(textField(c.req.param('sessionId'), uuid), details)
+    const repository = repo(c)
+    const session = await repository.create(textField(c.req.param('sessionId'), uuid), details)
     if (!session) return (await reauthorize(c, access.send)).response ?? notFound(c)
     if (session.goal !== details.goal ||
       session.lessonId !== (details.lessonId ?? null) || session.canvasId !== (details.canvasId ?? null)) return changed(c)
-    return c.json({ session })
+    // The learner sends the first question next, so the new session comes with the sources it can use.
+    const context = await studyContext(c, repository, session, true)
+    const page: LearningSessionPage = { session, turns: [], sources: context?.choices ?? [], selection: sourcesIn(context), contextAvailable: !!context }
+    return c.json(page)
   })
 
   route('GET', '/spaces/:id/sessions/:sessionId', access.read, async c => {

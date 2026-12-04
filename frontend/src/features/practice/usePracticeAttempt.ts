@@ -185,15 +185,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     }, 'savedSignInFailed')
   }
 
-  function signOut() {
-    return perform(async signal => {
-      await hostedSession.signOut(signal)
-      if (signal.aborted) return
-      clearPrivateState()
-      await router.replace({ name: 'my-practice' })
-    }, 'savedSignOutFailed')
-  }
-
   /** Starts a set, reusing the attempt ID of a failed start so a retry cannot create a second attempt. */
   function start(set: CatalogSet) {
     if (!canSubmitPractice.value) return
@@ -297,6 +288,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
 
   return {
     account, canViewPractice, canSubmitPractice, canExplain, sets, history, attempt, current, busy, loading, loadFailed, error, pending, retryStart, reviewPosition,
-    load, handleError, signIn, signOut, start, change, answer, review, more, exportPractice, retryLoad, tutor,
+    load, handleError, signIn, start, change, answer, review, more, exportPractice, retryLoad, tutor,
   }
 }

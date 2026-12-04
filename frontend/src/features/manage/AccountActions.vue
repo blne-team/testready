@@ -1,20 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed } from 'vue'
 import type { AccountAction, ManagedAccount } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
+import ConfirmAction from './ConfirmAction.vue'
 
-const props = defineProps<{ row: ManagedAccount; owner: boolean; canChangeStatus: boolean; canRevoke: boolean; busy: boolean; message: MessageKey | null }>()
-const emit = defineEmits<{ confirm: [action: AccountAction, done: () => void] }>()
+/** Role and status actions the actor may take on the account; each is confirmed in a dialog that names its effect. */
+const props = defineProps<{ row: ManagedAccount; owner: boolean; canChangeStatus: boolean; canRevoke: boolean; busy: boolean; error: MessageKey | null }>()
+const emit = defineEmits<{ confirm: [action: AccountAction, done: () => void]; open: [] }>()
 const i18n = useI18nStore()
-const dialog = ref<HTMLDialogElement>()
-const heading = ref<HTMLElement>()
-let trigger: HTMLButtonElement | undefined
-const pending = ref<AccountAction | null>(null)
-const attempted = ref(false)
-const titleId = useId()
-const descriptionId = useId()
 const labels: Record<AccountAction, [MessageKey, MessageKey]> = {
   suspend: ['managerSuspend', 'managerSuspendEffect'],
   reactivate: ['managerReactivate', 'managerReactivateEffect'],
@@ -30,54 +25,14 @@ const actions = computed(() => {
   return actions
 })
 const destructive = (action: AccountAction) => action === 'suspend' || action === 'revoke_sessions' || action === 'remove_manager'
-
-async function ask(action: AccountAction, event: MouseEvent) {
-  trigger = event.currentTarget as HTMLButtonElement
-  pending.value = action
-  attempted.value = false
-  await nextTick()
-  dialog.value?.showModal()
-}
-
-function close() {
-  pending.value = null
-  if (trigger?.isConnected && !trigger.disabled) trigger.focus()
-  else heading.value?.focus()
-}
-
-function confirm() {
-  if (!pending.value || props.busy) return
-  attempted.value = true
-  emit('confirm', pending.value, () => dialog.value?.close())
-}
 </script>
 
 <template>
-  <section v-if="actions.length" class="access-section">
-    <h3 ref="heading" tabindex="-1">{{ i18n.t('managerAccountActions') }}</h3>
-    <div class="workspace-actions access-spaced">
-      <button v-for="action in actions" :key="action" type="button" class="btn-outlined" :disabled="busy"
-        :class="{ 'access-danger-outline': action === 'suspend' }" @click="ask(action, $event)">
-        {{ i18n.t(labels[action][0]) }}
-      </button>
-    </div>
-    <WorkspaceNotice v-if="message === 'managerSaved'" class="access-spaced" :text="i18n.t(message)" />
-    <dialog ref="dialog" class="access-dialog" :aria-labelledby="titleId" :aria-describedby="descriptionId"
-      @cancel="busy && $event.preventDefault()" @close="close">
-      <form v-if="pending" class="workspace-stack" @submit.prevent="confirm">
-        <div>
-          <h2 :id="titleId">{{ i18n.t(labels[pending][0]) }}</h2>
-          <bdi class="access-dialog-target">{{ row.email ?? row.id }}</bdi>
-          <p :id="descriptionId" class="workspace-hint">{{ i18n.t(labels[pending][1]) }}</p>
-        </div>
-        <WorkspaceNotice v-if="attempted && message && message !== 'managerSaved'" tone="error" :text="i18n.t(message)" />
-        <div class="workspace-actions justify-end">
-          <button type="button" class="btn-outlined" autofocus :disabled="busy" @click="dialog?.close()">{{ i18n.t('practiceCancel') }}</button>
-          <button type="submit" class="btn-filled" :class="{ 'access-danger-filled': destructive(pending) }" :disabled="busy">
-            {{ i18n.t(labels[pending][0]) }}
-          </button>
-        </div>
-      </form>
-    </dialog>
-  </section>
+  <div v-if="actions.length" class="flex flex-wrap gap-2" role="group" :aria-label="i18n.t('managerAccountActions')">
+    <ConfirmAction v-for="action in actions" :key="action" :title="i18n.t(labels[action][0])" :description="i18n.t(labels[action][1])"
+      :target="row.email ?? row.id" :confirm-label="i18n.t(labels[action][0])" :destructive="destructive(action)" :busy="busy"
+      :error="error && i18n.t(error)" @update:open="open => open && emit('open')" @confirm="done => emit('confirm', action, done)">
+      <Button :variant="action === 'suspend' ? 'destructive' : 'outline'" size="sm" type="button" :disabled="busy">{{ i18n.t(labels[action][0]) }}</Button>
+    </ConfirmAction>
+  </div>
 </template>

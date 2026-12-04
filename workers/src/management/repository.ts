@@ -8,7 +8,7 @@ import { materialPassages } from '../catalog/material-text'
 type CollectionInput = Pick<ManagedCollection, 'title' | 'audience' | 'groupIds'>
 type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'locale' | 'questions'>
 type DraftRow = Omit<ResourceDraft, 'questions'> & { questions: string }
-type CollectionRow = Omit<ManagedCollection, 'groupIds' | 'hasPublishedLearning'> & { groupIds: string | null; hasPublishedLearning: number }
+type CollectionRow = Omit<ManagedCollection, 'groupIds' | 'hasPublishedContent'> & { groupIds: string | null; hasPublishedContent: number }
 type AccountRow = Omit<ManagedAccount, 'groupIds' | 'disabled' | 'permissions' | 'groupDelegations' | 'collectionDelegations'> & {
   groupIds: string | null; disabled: number; permissions: string | null; globalGrants: string | null; scopedGrants: string | null; collectionGrants: string | null
 }
@@ -30,6 +30,10 @@ const readableReferences = (draft: string) => `NOT EXISTS (
   SELECT 1 FROM json_each(${draft}, '$.references') ref JOIN study_materials source
     ON source.id = json_extract(ref.value, '$.materialId')
   WHERE NOT ${collectionStaffAccess('content.read', 'source.collection_id')})`
+/** A collection can be published once it has a practice release, a published study material or a published top-level learning space. */
+const publishedContentExists = (collection: string) => `(EXISTS (SELECT 1 FROM catalog_releases WHERE collection_id = ${collection})
+  OR EXISTS (SELECT 1 FROM study_materials WHERE collection_id = ${collection} AND published_revision IS NOT NULL)
+  OR EXISTS (SELECT 1 FROM learning_spaces WHERE collection_id = ${collection} AND parent_id IS NULL AND published_revision IS NOT NULL))`
 const groupsExist = '(SELECT COUNT(*) FROM learner_groups WHERE id IN (SELECT value FROM json_each(?))) = ?'
 const viewer = `WITH viewer AS (SELECT u.id, u.role FROM users u WHERE u.id = ? AND ${liveAccount('u.id')})`
 const manageableAccount = "target.id <> actor.id AND (target.role = 'learner' OR (actor.role = 'owner' AND target.role = 'manager'))"
@@ -63,7 +67,7 @@ export class ManagementRepository {
         FROM learner_groups g CROSS JOIN viewer actor
         WHERE ${groupVisible('g.id')} ORDER BY g.name COLLATE NOCASE, g.id`).bind(this.actorId, session),
       this.db.prepare(`${viewer} SELECT c.id, c.title, c.audience, c.revision,
-        EXISTS (SELECT 1 FROM learning_spaces l WHERE l.collection_id = c.id AND l.parent_id IS NULL AND l.published_revision IS NOT NULL) AS hasPublishedLearning,
+        ${publishedContentExists('c.id')} AS hasPublishedContent,
         CASE WHEN c.archived_at IS NOT NULL THEN 'archived' WHEN c.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status,
         CASE WHEN NOT EXISTS (SELECT 1 FROM collection_groups cg WHERE cg.collection_id = c.id AND NOT ${groupVisible('cg.group_id')})
           THEN (SELECT json_group_array(group_id) FROM collection_groups WHERE collection_id = c.id) ELSE NULL END AS groupIds
@@ -74,7 +78,7 @@ export class ManagementRepository {
     return {
       groups: (groups.results as GroupRow[]).map(row => ({ ...row, hasAiAssignment: row.hasAiAssignment === 1, permissions: row.permissions === null ? null : JSON.parse(row.permissions) })),
       collections: (collections.results as CollectionRow[]).map(row => ({
-        ...row, groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds), hasPublishedLearning: row.hasPublishedLearning === 1,
+        ...row, groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds), hasPublishedContent: row.hasPublishedContent === 1,
       })),
     }
   }
@@ -363,9 +367,7 @@ export class ManagementRepository {
     const statement = published
       ? this.db.prepare(`UPDATE collections SET published_at = COALESCE(published_at, ?), archived_at = NULL, revision = revision + 1
           WHERE id = ? AND revision = ? AND (published_at IS NULL OR archived_at IS NOT NULL)
-          AND (EXISTS (SELECT 1 FROM catalog_releases WHERE collection_id = collections.id) OR EXISTS
-            (SELECT 1 FROM study_materials WHERE collection_id = collections.id AND published_revision IS NOT NULL) OR EXISTS
-            (SELECT 1 FROM learning_spaces WHERE collection_id = collections.id AND parent_id IS NULL AND published_revision IS NOT NULL))
+          AND ${publishedContentExists('collections.id')}
           AND ${access.sql}`).bind(now, id, revision, ...access.args)
       : this.db.prepare(`UPDATE collections SET archived_at = ?, revision = revision + 1
           WHERE id = ? AND revision = ? AND published_at IS NOT NULL AND archived_at IS NULL AND ${access.sql}`).bind(now, id, revision, ...access.args)

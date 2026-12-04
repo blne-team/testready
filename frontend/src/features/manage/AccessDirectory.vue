@@ -4,32 +4,37 @@ import { ArrowLeft } from '@lucide/vue'
 import { Button } from '@/ui/components/button'
 import { Card } from '@/ui/components/card'
 
-/** A directory of records beside the selected record. On narrow screens one pane shows at a time. */
+/**
+ * A directory of records beside the selected record. On narrow screens one pane shows at a time. Opening a record moves
+ * focus to its heading (`data-access-heading`); going back returns focus to the record's row.
+ */
 const props = defineProps<{ selection?: string; label: string; backLabel: string; busy?: boolean }>()
 const emit = defineEmits<{ back: [] }>()
 const directory = ref<HTMLElement>()
 const detail = ref<HTMLElement>()
+let returnFocus: HTMLElement | null | undefined
 
 watch(() => props.selection, async selection => {
-  if (!selection) return
   await nextTick()
+  if (!selection) {
+    const target = returnFocus?.isConnected ? returnFocus : directory.value?.querySelector<HTMLElement>('a, button, input')
+    returnFocus = undefined
+    target?.focus()
+    return
+  }
   const heading = detail.value?.querySelector<HTMLElement>('[data-access-heading]')
   if (!heading) return
   heading.focus({ preventScroll: true })
-  const bounds = heading.getBoundingClientRect()
-  if (!directory.value?.getClientRects().length) {
-    detail.value?.scrollIntoView({ block: 'start' })
-  } else if (bounds.top < 80 || bounds.bottom > window.innerHeight - 85) {
-    heading.scrollIntoView({ block: 'start' })
+  if (!directory.value?.getClientRects().length) detail.value?.scrollIntoView({ block: 'start' })
+  else {
+    const bounds = heading.getBoundingClientRect()
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) heading.scrollIntoView({ block: 'start' })
   }
 })
 
-async function back() {
-  const previous = directory.value?.querySelector<HTMLElement>('[aria-current="true"]')
+function back() {
+  returnFocus = directory.value?.querySelector<HTMLElement>('[aria-current="true"]')
   emit('back')
-  await nextTick()
-  const target = previous?.isConnected ? previous : directory.value?.querySelector<HTMLElement>('[data-slot=card-title]')
-  target?.focus()
 }
 </script>
 
@@ -40,11 +45,11 @@ async function back() {
         <slot name="directory" />
       </Card>
     </section>
-    <div ref="detail" class="grid min-w-0 gap-3" :class="{ 'max-lg:hidden': !selection }">
-      <Button v-if="selection" variant="ghost" size="sm" type="button" class="justify-self-start lg:hidden" :disabled="busy" @click="back">
+    <div ref="detail" class="grid min-w-0 scroll-mt-32 gap-4" :class="{ 'max-lg:hidden': !selection }">
+      <Button v-if="selection" variant="ghost" size="sm" type="button" class="-ms-2 justify-self-start lg:hidden" :disabled="busy" @click="back">
         <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ backLabel }}
       </Button>
-      <slot :back="back" />
+      <slot />
     </div>
   </div>
 </template>

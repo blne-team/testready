@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { accountPermissions, collectionManagementPermissions, findLocale, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, lessonLimits, managerPermissionPrerequisites, managerPermissions, studyMaterialLimits, type LearningSpaceInput, type LessonInput, type Question, type StudyMaterialInput } from '@testready/shared'
+import { accountPermissions, collectionLimits, peopleLimits, collectionManagementPermissions, findLocale, groupManagementPermissions, hasPermission, learnerPermissions, learningToolLimits, lessonLimits, managerPermissionPrerequisites, managerPermissions, practiceSetLimits, studyMaterialLimits, type LearningSpaceInput, type LessonInput, type Question, type StudyMaterialInput } from '@testready/shared'
 import { badRequest, fields, identifier, integer, payload, textField, trimmedText, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { denied, hostedRoute, reauthorize } from '../platform/authorization'
@@ -60,7 +60,7 @@ function selectPermissions<T extends string>(permissions: unknown, allowed: read
 }
 
 function draftQuestions(value: unknown): Question[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 50) badRequest()
+  if (!Array.isArray(value) || value.length < 1 || value.length > practiceSetLimits.questions) badRequest()
   const questions = value.map(item => {
     const input = fields(item)
     const question = readDraftQuestion(input)
@@ -75,14 +75,14 @@ route('GET', '/workspace', 'workspace', async c => c.json(await store(c).workspa
 route('GET', '/audit', 'audit.read', async c => c.json({ events: await store(c).auditLog() }))
 route('GET', '/accounts', 'directory.read', async c => {
   const after = c.req.query('after')
-  const query = trimmedText(c.req.query('q') ?? '', 150,true)
+  const query = trimmedText(c.req.query('q') ?? '', peopleLimits.accountSearch, true)
   return c.json(await store(c).accounts(query, after === undefined ? '' : textField(after, uuid)))
 })
 
 route('PUT', '/groups/:id', 'group.create', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).createGroup(id, trimmedText(body.name, 100)))
+  return result(c, await store(c).createGroup(id, trimmedText(body.name, peopleLimits.groupName)))
 })
 
 route(['PUT', 'DELETE'], '/groups/:id/members/:userId', 'group.enroll', async c => {
@@ -94,7 +94,7 @@ route(['PUT', 'DELETE'], '/groups/:id/members/:userId', 'group.enroll', async c 
 route('PATCH', '/groups/:id', 'group.rename', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).renameGroup(id, trimmedText(body.expectedName, 100), trimmedText(body.name, 100)))
+  return result(c, await store(c).renameGroup(id, trimmedText(body.expectedName, peopleLimits.groupName), trimmedText(body.name, peopleLimits.groupName)))
 })
 
 route('GET', '/groups/:id/members', 'group.roster', async c => {
@@ -106,7 +106,7 @@ route('GET', '/groups/:id/members', 'group.roster', async c => {
 route('POST', '/groups/:id/members', 'group.enroll', bodySize, async c => {
   const id = textField(c.req.param('id'), uuid)
   const body = await payload(c)
-  return result(c, await store(c).enrollMember(id, trimmedText(body.account, 254)))
+  return result(c, await store(c).enrollMember(id, trimmedText(body.account, peopleLimits.accountLookup)))
 })
 
 route('PUT', '/groups/:id/permissions', 'owner', bodySize, async c => {
@@ -171,12 +171,12 @@ route('PUT', '/collections/:id', 'content.edit', bodySize, async c => {
   if (audience !== 'signed_in' && audience !== 'groups') return badRequest()
   if (groupIds === null) {
     if (audience !== 'groups' || expected === null) return badRequest()
-    return contentResult(c, await store(c).saveCollection(id, { title: trimmedText(title, 150), audience, groupIds: null }, revision(expected)), id)
+    return contentResult(c, await store(c).saveCollection(id, { title: trimmedText(title, collectionLimits.title), audience, groupIds: null }, revision(expected)), id)
   }
-  if (!Array.isArray(groupIds) || groupIds.length > 50) return badRequest()
+  if (!Array.isArray(groupIds) || groupIds.length > collectionLimits.audienceGroups) return badRequest()
   const groups = [...new Set(groupIds.map(group => textField(group, uuid)))]
   if (audience === 'groups' ? !groups.length : groups.length) return badRequest()
-  return contentResult(c, await store(c).saveCollection(id, { title: trimmedText(title, 150), audience, groupIds: groups }, revision(expected)), id)
+  return contentResult(c, await store(c).saveCollection(id, { title: trimmedText(title, collectionLimits.title), audience, groupIds: groups }, revision(expected)), id)
 })
 
 route('PATCH', '/collections/:id', 'content.publish', bodySize, async c => {
@@ -202,7 +202,7 @@ route('PUT', '/resources/:id', 'content.edit', bodySize, async c => {
   const language = findLocale(body.locale)
   if (!language) return badRequest()
   const input = {
-    collectionId: textField(body.collectionId, collectionId), title: trimmedText(body.title, 150),
+    collectionId: textField(body.collectionId, collectionId), title: trimmedText(body.title, practiceSetLimits.title),
     locale: language.code, questions: draftQuestions(body.questions),
   }
   const expected = revision(body.revision)
@@ -317,7 +317,7 @@ route('PUT', '/learning-spaces/:id', 'content.edit', bodySize, async c => {
   const data = await payload(c)
   const locale = findLocale(data.locale)
   const position = integer(data.position, 1)
-  if (!locale || position > 9999) return badRequest()
+  if (!locale || position > lessonLimits.position) return badRequest()
   const input: LearningSpaceInput = {
     title: trimmedText(data.title, lessonLimits.title), locale: locale.code, position,
     description: trimmedText(data.description, lessonLimits.body,true), references: learningReferences(data.references),
@@ -341,7 +341,7 @@ route('PUT', '/lessons/:id', 'content.edit', bodySize, async c => {
   const locale = findLocale(data.locale)
   if (!locale || !Array.isArray(data.links) || data.links.length > lessonLimits.links) return badRequest()
   const position = integer(data.position, 1)
-  if (position > 9999) return badRequest()
+  if (position > lessonLimits.position) return badRequest()
   const references = learningReferences(data.references)
   const links = data.links.map(link => {
     const row = fields(link)

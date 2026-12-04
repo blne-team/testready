@@ -277,13 +277,18 @@ describe('content publishing', () => {
     await expectStatus(manage(editor.cookie, `/groups/${learners}/members/${learner.id}`, 'PUT'), 204)
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PUT', { title: 'Trade cohort', audience: 'groups', groupIds: [learners], revision: null }), 204)
     const publishCollection = () => manage(editor.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 })
+    const publishable = async () => (await json(await manage(editor.cookie, '/workspace'))).collections
+      .find((row: { id: string }) => row.id === collection).hasPublishedContent
+    expect(await publishable()).toBe(false)
     expect((await publishCollection()).status).toBe(409)
 
     const draft = { collectionId: collection, title: 'Private trade practice', locale: 'en', questions: [question()], revision: null }
     expect((await manage(editor.cookie, `/resources/${resource}`, 'PUT', { ...draft, locale: 'xx' })).status).toBe(400)
     await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', draft), 204)
     const publishResource = (revision: number) => manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision })
+    expect(await publishable()).toBe(false)
     await expectStatus(publishResource(0), 204)
+    expect(await publishable()).toBe(true)
     expect((await publishResource(0)).status).toBe(409)
     const offered = async () => (await json(await call(`${api}/catalog/sets`, { cookie: learner.cookie }))).sets.some((set: { slug: string }) => set.slug === resource)
     expect(await offered()).toBe(false)

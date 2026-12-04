@@ -1,5 +1,5 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import type { AccountPreferences, HostedAccount, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
+import type { HostedSession, SavedAttempt, TutorStreamError, TutorTextEvent } from '@testready/shared'
 export type { HostedAccount } from '@testready/shared'
 
 export class HostedRequestError extends Error {
@@ -64,9 +64,7 @@ export async function hostedStream<T>(path: string, signal: AbortSignal, payload
 }
 
 export const auth = {
-  session: (signal: AbortSignal) => hostedRequest<{ account: HostedAccount | null }>('/auth/session', signal),
+  session: (signal: AbortSignal) => hostedRequest<HostedSession>('/auth/session', signal),
   signIn: (signal: AbortSignal) => hostedRequest<{ url: string }>('/auth/start', signal, 'POST'),
   signOut: (signal: AbortSignal) => hostedRequest<void>('/auth/logout', signal, 'POST'),
-  updatePreferences: (preferences: AccountPreferences, signal: AbortSignal) =>
-    hostedRequest<void>('/account/preferences', signal, 'PUT', preferences),
 }

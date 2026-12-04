@@ -17,12 +17,12 @@ const i18n = useI18nStore()
 </script>
 
 <template>
-  <div class="tutor-turn">
+  <div class="grid min-w-0 gap-3">
     <TutorQuestion :text="question" :image="image" />
     <TutorReply v-if="reply" :reply="reply" :speak="speak" :save-to-canvas="saveToCanvas"
-      :seek-media="seekMedia" :pause-media="pauseMedia" class="tutor-reply" data-tutor-reply />
-    <p v-else class="tutor-meta">{{ i18n.t('personalReplyUnavailable') }}</p>
-    <p v-if="reply?.omittedInlineImages" class="tutor-meta">{{ i18n.t('workspaceTutorImageOmitted') }}</p>
+      :seek-media="seekMedia" :pause-media="pauseMedia" data-tutor-reply />
+    <p v-else class="text-sm text-muted-foreground">{{ i18n.t('personalReplyUnavailable') }}</p>
+    <p v-if="reply?.omittedInlineImages" class="text-xs text-muted-foreground">{{ i18n.t('workspaceTutorImageOmitted') }}</p>
     <slot />
   </div>
 </template>

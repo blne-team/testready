@@ -78,6 +78,6 @@ describe('sessions', () => {
     const learner = await session('alice')
     await sql('UPDATE sessions SET expires_at = ?', Date.now() - 1)
     expect((await call(`${api}/practice/attempts`, { cookie: learner })).status).toBe(401)
-    expect(await json(await call(`${api}/auth/session`, { cookie: learner }))).toEqual({ account: null })
+    expect((await json(await call(`${api}/auth/session`, { cookie: learner }))).account).toBeNull()
   })
 })

@@ -246,7 +246,7 @@ function testConnection(event: MouseEvent) {
 <template>
   <section class="grid min-w-0 gap-6">
     <div ref="editorStart" tabindex="-1" class="grid gap-3 outline-none">
-      <Button v-if="profileSelection" variant="ghost" size="sm" as-child class="justify-self-start">
+      <Button v-if="profileSelection" variant="ghost" size="sm" as-child class="-ms-2 justify-self-start">
         <RouterLink :to="aiSettingsRoute">
           <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('workspaceAiBackToProfiles') }}
         </RouterLink>

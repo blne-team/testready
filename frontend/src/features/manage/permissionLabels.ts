@@ -1,5 +1,20 @@
-import type { GroupManagementPermission, ManagerPermission } from '@testready/shared'
+import type { GroupManagementPermission, LearnerPermission, ManagerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
+
+export const learnerPermissionLabels = {
+  'practice.view': 'permissionPracticeView',
+  'practice.submit': 'permissionPracticeSubmit',
+  'practice.explain': 'permissionPracticeExplain',
+  'generate.run': 'permissionGenerateRun',
+  'search.view': 'permissionSearchView',
+  'search.explain': 'permissionSearchExplain',
+  'learning.view': 'permissionLearningView',
+  'learning.explain': 'permissionLearningExplain',
+  'personal.use': 'permissionPersonalUse',
+  'personal.explain': 'permissionPersonalExplain',
+  'speech.use': 'permissionSpeechUse',
+  'images.generate': 'permissionImagesGenerate',
+} as const satisfies Record<LearnerPermission, MessageKey>
 
 export const staffPresets = [
   { label: 'managerPresetAccountSupport', grants: ['accounts.read', 'accounts.status.write', 'accounts.sessions.revoke'] },

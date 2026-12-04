@@ -125,7 +125,8 @@ Grant **Create personal spaces and upload private sources** to enable the worksp
 
 | Change | File |
 | --- | --- |
-| App name, logo path, repository link, and default locale | [product.ts](frontend/src/app/product.ts) |
+| App name, logo path, and repository link | [product.ts](frontend/src/app/product.ts) |
+| Interface languages offered to visitors and the default language | Manager workspace → **Site → Languages** (owner) |
 | Interface text, one module per language (English defines the keys) | [i18n](frontend/src/i18n) |
 | Catalog entries and locale selection | [Shared catalog](packages/shared/src/catalog/construction-electrician.ts) · [Frontend localization](frontend/src/features/catalog/catalog.ts) |
 | Construction Electrician titles and descriptions | [Catalog metadata](packages/shared/src/catalog/construction-electrician.ts) |
@@ -133,7 +134,7 @@ Grant **Create personal spaces and upload private sources** to enable the worksp
 | Privacy and terms templates | [policies](frontend/src/features/account/policies) |
 
 - Edit the [TestReady logo source](assets/brand/testready.svg) and update the browser logo and favicons in [frontend/public](frontend/public).
-- Change the interface language from the header or **Settings** in the account menu. To change a label, edit its key in the language module under `frontend/src/i18n`; English (`en.ts`) defines every key and other languages fall back to it. Keep placeholders such as `{n}` in translated values. The generation form defaults to the current interface language and lets users choose a different output language.
+- Visitors change the interface language from the header or **Settings** in the account menu. The owner chooses which languages are offered and the default under **Site → Languages** in the manager workspace. The page shows how much of the interface each language translates; English is always offered because untranslated text falls back to it. A visitor whose saved language is turned off sees the default; visitors without a saved choice get their browser language when it is offered. The setting is stored in D1, audited, and delivered with the session response, so it applies before sign-in. It governs the interface only: exam, lesson and generated content keep their own language. To change a label, edit its key in the language module under `frontend/src/i18n`; English (`en.ts`) defines every key and other languages fall back to it. Keep placeholders such as `{n}` in translated values. The generation form defaults to the current interface language and lets users choose a different output language.
 - Each shared catalog set has a slug, version, and at least an English edition. Increment the version when changing a published question so saved attempts continue to reference the original edition.
 - Review the policy templates for your deployment.
 

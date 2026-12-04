@@ -1,9 +1,11 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import type { HostedSession } from '@testready/shared'
 import { hostedRoute, sessionAccount } from './authorization'
 import type { App, RequestContext } from './http'
 import { IdentityRepository, LOGIN_COOKIE, LOGIN_TTL, SESSION_COOKIE, SESSION_TTL } from './identity'
 import { OidcProvider, randomToken } from './oidc'
+import { readSiteLanguages } from './site-languages'
 
 export const authRoutes = new Hono<App>()
 const route = hostedRoute(authRoutes)
@@ -41,7 +43,11 @@ route('GET', '/callback', 'public', async c => {
   return redirectToPractice(c, 'success')
 })
 
-route('GET', '/session', 'public', async c => c.json({ account: await sessionAccount(c) }))
+/** The caller's account, if signed in, and the site settings every visitor needs, such as the offered languages. */
+route('GET', '/session', 'public', async c => {
+  const [account, { enabled, defaultLocale }] = await Promise.all([sessionAccount(c), readSiteLanguages(c.env.DB)])
+  return c.json({ account, site: { languages: { enabled, defaultLocale } } } satisfies HostedSession)
+})
 
 route('POST', '/logout', 'public', async c => {
   const token = getCookie(c, SESSION_COOKIE)

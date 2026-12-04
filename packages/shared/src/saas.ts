@@ -1,6 +1,6 @@
 import type { AiCapability, AiEndpointPolicy, HostedAiProvider } from './hosted-ai'
 import { QuestionType, type Question, type ReasoningEffort } from './types'
-import type { Locale } from './locales'
+import type { Locale, SiteLanguages } from './locales'
 
 export interface CatalogVersion {
   slug: string
@@ -91,6 +91,17 @@ export interface HostedAccount {
   aiTraceRetentionDays: number
   groupDelegations?: GroupDelegation[]
   collectionDelegations?: CollectionDelegation[]
+}
+
+/** Site-wide presentation settings that every visitor needs, signed in or not. */
+export interface HostedSite {
+  languages: SiteLanguages
+}
+
+/** `GET /auth/session`: the signed-in account, if any, and the site settings the browser applies before sign-in. */
+export interface HostedSession {
+  account: HostedAccount | null
+  site: HostedSite
 }
 
 export function hasPermission(account: HostedAccount, permission: AccountPermission) {
@@ -230,14 +241,21 @@ export interface ManagedCollection {
   groupIds: string[] | null
   revision: number
   status: 'draft' | 'published' | 'archived'
-  hasPublishedLearning: boolean
+  /** Whether the collection has a published practice set, study material or top-level learning space, which publishing it requires. */
+  hasPublishedContent: boolean
 }
 
 export const draftQuestionTypes = Object.values(QuestionType)
 export const draftQuestionLimits = { stem: 1200, option: 300, answer: 1600, analysis: 1600 } as const
+/** Choice questions offer between `min` and `max` options, labelled A–H. */
+export const draftQuestionChoices = { min: 2, max: 8 } as const
+export const practiceSetLimits = { title: 150, questions: 50 } as const
+export const collectionLimits = { title: 150, audienceGroups: 50 } as const
+/** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */
+export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254 } as const
 export const practiceAnswerLimit = 2000
 
-export const learningToolLimits = { sourceChars: 16000, questions: 8, queryChars: 500 } as const
+export const learningToolLimits = { sourceChars: 16000, questions: 8, queryChars: 500, sourceFileBytes: 8 * 1024 * 1024 } as const
 export const tutorLimits = {
   messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, replyTokens: 1500, drawingReplyTokens: 3600,
   imagesPerReply: 2, imagePromptChars: 1000,

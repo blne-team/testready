@@ -182,7 +182,8 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     return await flush() || window.confirm(i18n.t('canvasLeaveUnsaved'))
   }
   onBeforeRouteLeave(leave)
-  onBeforeRouteUpdate(leave)
+  // Opening a chat or a tab changes only the query; the board stays.
+  onBeforeRouteUpdate((to, from) => to.path === from.path || leave())
   onMounted(() => {
     window.addEventListener('focus', refresh)
     channel.addEventListener('message', refresh)

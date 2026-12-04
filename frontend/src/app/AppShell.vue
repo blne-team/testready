@@ -1,201 +1,56 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
-import { AcademicCapIcon, ArrowRightOnRectangleIcon, BookOpenIcon, ChartBarIcon, ClipboardDocumentListIcon, ChevronDownIcon, Cog6ToothIcon, MagnifyingGlassIcon, RectangleStackIcon, SparklesIcon, UserCircleIcon } from '@heroicons/vue/24/outline'
-import { canOpenLearning, hasPermission } from '@testready/shared'
-import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import type { MessageKey } from '@/i18n/messages'
-import { learningPages, managerSections } from './navigation'
-import { product } from './product'
-import { useHostedSession } from './session'
+import { computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { cn } from 'cn'
+import 'vue-sonner/style.css'
+import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
+import { Toaster } from '@/ui/components/sonner'
+import PhoneNavigation from './PhoneNavigation.vue'
+import SiteHeader from './SiteHeader.vue'
+import { useHostedSession } from './session'
 
 const i18n = useI18nStore()
 const route = useRoute()
-const router = useRouter()
 const session = useHostedSession()
-const accountMenu = ref<HTMLElement | null>(null)
-const accountTrigger = ref<HTMLButtonElement | null>(null)
-const showAccountMenu = ref(false)
-const signingOut = ref(false)
-const signOutFailed = ref(false)
-const signOutController = new AbortController()
-const accountRole = computed(() => session.account?.role === 'owner' ? 'managerOwner' : session.account?.role === 'manager' ? 'managerStaff' : 'managerLearner')
-const learningIcons = { generate: SparklesIcon, search: MagnifyingGlassIcon }
-const navItems = computed(() => {
-  const account = session.account
-  const items: { path: string; label: MessageKey; icon: Component; to?: RouteLocationRaw }[] = [
-    { path: '/exams', label: 'navCatalog', icon: AcademicCapIcon },
-  ]
-  if (!account) return items
-
-  if (canOpenLearning(account)) {
-    items.push({ path: '/learning', label: 'learningTitle', icon: BookOpenIcon })
-  }
-  if (hasPermission(account, 'practice.view')) {
-    items.push({ path: '/my-practice', label: 'savedPracticeTitle', icon: ClipboardDocumentListIcon })
-  }
-  items.push({ path: '/mine/records', label: 'mineRecords', icon: ChartBarIcon })
-  for (const page of learningPages) {
-    if (hasPermission(account, page.permission)) {
-      items.push({ path: '/' + page.to.name, label: page.label, icon: learningIcons[page.to.name] })
-    }
-  }
-  const manager = managerSections.find(section => section.visible(account))
-  if (manager) {
-    items.push({ path: '/manager', label: 'managerTitle', icon: RectangleStackIcon, to: manager.to })
-  }
-  return items
-})
 const layout = computed(() => route.meta.layout ?? 'page')
-/** The main region's frame for each layout declared in the router. */
+
+/**
+ * The main region's frame for each layout declared in the router. Practice and Search widen when the tutor opens
+ * beside the work; `study` fills the height below the header and the page supplies its own controls.
+ */
 const mainLayout = {
-  page: 'max-w-6xl px-4 py-6 sm:px-6 sm:py-9',
-  tool: 'max-w-5xl px-3 py-4 sm:px-6 sm:py-7 xl:max-w-6xl',
-  canvas: 'site-main--canvas',
-  dashboard: 'max-w-none',
+  page: 'mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-9 has-[[data-tutor-card]]:max-w-360',
+  tool: 'mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-7 xl:max-w-6xl has-[[data-tutor-card]]:max-w-360',
+  study: 'flex min-h-0 flex-col',
+  dashboard: '',
 } as const
-const navActive = (path: string) => route.path === path || route.path.startsWith(path + '/')
+const framed = computed(() => layout.value === 'page' || layout.value === 'tool')
 
+// The session response carries the account and the site's languages; read it once at start-up. Re-read it when
+// entering an area whose access may have changed since, so a new grant or revocation shows without reloading.
 void session.read().catch(() => {})
-
-async function signOut() {
-  if (signingOut.value) return
-  signingOut.value = true
-  signOutFailed.value = false
-  const { signal } = signOutController
-  try {
-    await session.signOut(signal)
-  } catch {
-    if (!signal.aborted) signOutFailed.value = true
-    return
-  } finally {
-    signingOut.value = false
-  }
-  if (signal.aborted) return
-  if (showAccountMenu.value) accountTrigger.value?.focus()
-  showAccountMenu.value = false
-  await router.replace({ name: 'catalog' })
-}
-
-function closeAccountMenu(event: Event) {
-  if (event instanceof KeyboardEvent ? event.key === 'Escape' : !accountMenu.value?.contains(event.target as Node)) {
-    showAccountMenu.value = false
-  }
-}
-onMounted(() => {
-  document.addEventListener('pointerdown', closeAccountMenu)
-  document.addEventListener('keydown', closeAccountMenu)
-})
-onUnmounted(() => {
-  signOutController.abort()
-  document.removeEventListener('pointerdown', closeAccountMenu)
-  document.removeEventListener('keydown', closeAccountMenu)
-})
-watch(() => route.path, (_path, previous) => {
-  showAccountMenu.value = false
-  const enteringManager = navActive('/manager') && previous !== '/manager' && !previous?.startsWith('/manager/')
-  if (previous && session.account && (navActive('/mine') || navActive('/my-practice') || (navActive('/learning') && !previous.startsWith('/learning')) || enteringManager || layout.value === 'tool')) {
-    void session.refresh().catch(() => {})
-  }
+const refreshOn = ['/mine', '/my-practice', '/learning', '/manager']
+watch(() => route.path, (path, previous) => {
+  const area = refreshOn.find(prefix => path === prefix || path.startsWith(prefix + '/'))
+  const entering = area && !(previous === area || previous?.startsWith(area + '/'))
+  if (previous && session.account && (entering || layout.value === 'tool')) void session.refresh().catch(() => {})
 }, { flush: 'sync' })
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col bg-[rgb(var(--md-surface))]" :class="{ 'lesson-page': layout === 'canvas' }">
-    <header class="safe-top sticky top-0 z-30 select-none border-b border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface)/0.86)] backdrop-blur-lg">
-      <div class="mx-auto flex h-(--site-header-height) w-full max-w-360 items-center gap-2 px-3 sm:gap-3 sm:px-6">
-        <RouterLink to="/exams" :aria-label="i18n.t('appName')" class="flex shrink-0 items-center gap-3 text-[rgb(var(--md-on-surface))] no-underline">
-          <img :src="product.logo" alt="" class="size-[38px] rounded-xl" width="38" height="38" />
-          <div class="hidden lg:block">
-            <div class="text-title-md font-bold leading-tight tracking-tight">{{ i18n.t('appName') }}</div>
-            <div class="text-label-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('appSubtitle') }}</div>
-          </div>
-        </RouterLink>
-        <nav class="ms-6 hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-[rgb(var(--md-surface-container-high))] p-1 shadow-xs md:flex" :aria-label="i18n.t('appName')">
-          <RouterLink v-for="item in navItems" :key="item.path" :to="item.to ?? item.path" custom v-slot="{ href, navigate }">
-            <a :href="href" :aria-current="navActive(item.path) ? 'page' : undefined" :aria-label="i18n.t(item.label)"
-              class="nav-link h-9 shrink-0 whitespace-nowrap px-3 xl:px-4" @click="navigate">
-              <component :is="item.icon" aria-hidden="true" class="size-4 shrink-0" />{{ i18n.t(item.label === 'managerTitle' ? 'managerStaff' : item.label) }}
-            </a>
-          </RouterLink>
-        </nav>
-        <div ref="accountMenu" class="relative ms-auto min-w-0 shrink-0">
-          <button ref="accountTrigger" type="button" class="flex h-10 max-w-[min(48vw,16rem)] items-center gap-2 rounded-full px-2 text-sm font-medium hover:bg-[rgb(var(--md-surface-container-high))] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[rgb(var(--md-primary))]" :aria-label="i18n.t('accountTitle')" :aria-expanded="showAccountMenu" aria-controls="account-menu" @click="showAccountMenu = !showAccountMenu">
-            <UserCircleIcon class="size-7 shrink-0 text-[rgb(var(--md-primary))]" aria-hidden="true" />
-            <span class="hidden truncate sm:block">{{ session.account?.email || i18n.t(session.account ? 'accountTitle' : 'savedSignIn') }}</span>
-            <ChevronDownIcon class="size-4 shrink-0" aria-hidden="true" />
-          </button>
-          <div v-if="showAccountMenu" id="account-menu" class="absolute inset-e-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-[rgb(var(--md-outline-variant)/0.5)] bg-[rgb(var(--md-surface-container-lowest))] p-2 shadow-lg">
-            <div v-if="session.account" class="border-b border-[rgb(var(--md-outline-variant)/0.4)] px-3 py-3">
-              <div class="break-all text-sm font-semibold text-[rgb(var(--md-on-surface))]">{{ session.account.email || i18n.t('accountTitle') }}</div>
-              <div class="mt-1 text-xs text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t(accountRole) }}</div>
-            </div>
-            <RouterLink to="/mine/settings" class="account-link" @click="showAccountMenu = false">
-              <Cog6ToothIcon class="size-5 shrink-0" aria-hidden="true" />{{ i18n.t('settingsTitle') }}
-            </RouterLink>
-            <RouterLink v-if="session.account === null" to="/my-practice" class="account-link" @click="showAccountMenu = false">
-              <AcademicCapIcon class="size-5 shrink-0" aria-hidden="true" />{{ i18n.t('savedSignIn') }}
-            </RouterLink>
-            <button v-else-if="session.account" type="button" class="account-link w-full text-start disabled:opacity-50" :disabled="signingOut" @click="signOut">
-              <ArrowRightOnRectangleIcon class="size-5 shrink-0 rtl:rotate-180" aria-hidden="true" />{{ i18n.t('savedSignOut') }}
-            </button>
-            <p v-if="session.account && signOutFailed" role="status" class="px-3 pb-2 text-sm text-[rgb(var(--md-error))]">
-              {{ i18n.t('savedSignOutFailed') }}
-            </p>
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <main class="site-main mx-auto w-full flex-1" :class="mainLayout[layout]">
+  <div :class="cn('flex flex-col bg-background text-foreground', layout === 'study' ? 'h-dvh overflow-hidden' : 'min-h-dvh')">
+    <SiteHeader />
+    <main :class="cn('w-full flex-1', mainLayout[layout])">
       <RouterView />
     </main>
-
-    <footer v-if="layout === 'page' || layout === 'tool'" class="mx-auto flex w-full max-w-6xl flex-wrap gap-5 px-4 py-4 text-sm text-[rgb(var(--md-on-surface-variant))] sm:px-6">
-      <RouterLink to="/privacy">{{ i18n.t('privacyTitle') }}</RouterLink>
-      <RouterLink to="/terms">{{ i18n.t('termsTitle') }}</RouterLink>
+    <footer v-if="framed" class="mx-auto flex w-full max-w-360 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-5 text-sm text-muted-foreground sm:px-6">
+      <span>© {{ i18n.t('appName') }}</span>
+      <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
+      <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
     </footer>
-    <nav class="safe-bottom sticky bottom-0 z-30 border-t border-[rgb(var(--md-outline-variant)/0.25)] bg-[rgb(var(--md-surface-container-lowest)/0.92)] backdrop-blur-xl md:hidden"
-      :aria-label="i18n.t('appName')">
-      <div class="mx-auto flex min-h-16 items-stretch px-2" :class="navItems.length > 6 ? 'max-[419px]:grid max-[419px]:grid-cols-4' :
-          navItems.length > 5 ? 'max-[419px]:grid max-[419px]:grid-cols-3' : ''">
-        <RouterLink v-for="item in navItems" :key="item.path" :to="item.to ?? item.path" custom v-slot="{ href, navigate }">
-          <a :href="href" :aria-current="navActive(item.path) ? 'page' : undefined" :aria-label="i18n.t(item.label)"
-            class="nav-link min-w-0 flex-1 flex-col justify-start! gap-0.5! px-1 py-2.5 text-center text-[11px]! leading-tight!" @click="navigate">
-            <span class="nav-mobile-icon grid h-7 w-11 place-items-center rounded-full">
-              <component :is="item.icon" aria-hidden="true" class="size-5" />
-            </span>
-            <span class="max-w-full wrap-anywhere">{{ i18n.t(item.label === 'managerTitle' ? 'managerStaff' : item.label) }}</span>
-          </a>
-        </RouterLink>
-      </div>
-    </nav>
+    <PhoneNavigation v-if="layout !== 'study'" />
+    <Toaster position="top-center" :offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }"
+      :mobile-offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }" :dir="localeDirection(i18n.locale)" />
   </div>
 </template>
-
-<style scoped>
-@reference '../assets/main.css';
-.lesson-page { height: 100dvh; min-height: 0; overflow: hidden; }
-.site-main--canvas { max-width: none; min-height: 0; padding: 0; display: flex; flex-direction: column; }
-.lesson-page > header, .lesson-page > nav { flex-shrink: 0; }
-
-.site-main:has(.hosted-tutor-layout > .tutor-panel[open]:not(.tutor-compact)) { max-width: 90rem; }
-
-.account-link {
-  @apply flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium no-underline;
-  color: rgb(var(--md-on-surface));
-}
-.account-link:hover, .account-link:focus-visible { background: rgb(var(--md-surface-container-high)); }
-.nav-link {
-  @apply inline-flex items-center justify-center gap-2 rounded-full text-sm font-medium no-underline;
-  color: rgb(var(--md-on-surface-variant));
-}
-.nav-link:hover { color: rgb(var(--md-on-surface)); }
-.nav-link[aria-current='page'] { color: rgb(var(--md-on-secondary-container)); }
-.nav-link[aria-current='page'] .nav-mobile-icon {
-  background: rgb(var(--md-secondary-container));
-}
-@media (min-width: 768px) {
-  .nav-link[aria-current='page'] { background: rgb(var(--md-secondary-container)); }
-}
-</style>

@@ -152,6 +152,35 @@ describe('learning sessions', () => {
     expect((await json(await sendTurn(rootSession, reader.cookie, 'How should I start studying?'))).turn.reply.citations).toBeUndefined()
   })
 
+  it('start with the sources their first question can use and appear on the learning home once titled', async () => {
+    const { staff, reader, peer, sessions, curated, rootId, spaceId, lessonId } = await sessionFixture()
+    const lessonChat = `${sessions}/${crypto.randomUUID()}`
+    const created = await json(await newSession(lessonChat, reader.cookie, { lessonId }))
+    expect(created).toMatchObject({ session: { spaceId, lessonId, title: '' }, turns: [], contextAvailable: true, selection: { curatedSources: [curated] } })
+    expect(created.sources.map((source: { key: string }) => source.key)).toEqual([curated])
+    const recent = async (cookie: string) => (await json(await call(`${api}/learning`, { cookie }))).recentSessions
+      .map((session: { kind: string; spaceTitle: string; anchorTitle: string | null }) => [session.kind, session.spaceTitle, session.anchorTitle])
+    expect(await recent(reader.cookie)).toEqual([])
+    // Until its first question is answered, a session is not listed anywhere.
+    expect((await json(await call(sessions, { cookie: reader.cookie }))).sessions).toEqual([])
+    await json(await sendTurn(lessonChat, reader.cookie, 'Explain the winding method', created.selection))
+    const courseChat = `${api}/learning/spaces/${rootId}/sessions/${crypto.randomUUID()}`
+    await json(await newSession(courseChat, reader.cookie))
+    await json(await sendTurn(courseChat, reader.cookie, 'What does this course cover?'))
+    expect(await recent(reader.cookie)).toEqual([['guided', 'Foundations', null], ['guided', 'Topic', 'Study and practise']])
+    expect(await recent(peer.cookie)).toEqual([])
+
+    // A course lists its topics' sessions; a topic lists only its own.
+    const listed = async (path: string) => (await json(await call(path, { cookie: reader.cookie }))).sessions
+      .map((session: { spaceId: string }) => session.spaceId)
+    expect(await listed(`${api}/learning/spaces/${rootId}/sessions`)).toEqual([rootId, spaceId])
+    expect(await listed(sessions)).toEqual([spaceId])
+    expect(await listed(`${api}/learning/spaces/${rootId}/sessions?anchor=${lessonId}`)).toEqual([spaceId])
+
+    await expectStatus(manage(staff.cookie, `/lessons/${lessonId}`, 'PATCH', { action: 'withdraw', revision: 0 }), 204)
+    expect(await recent(reader.cookie)).toEqual([['guided', 'Foundations', null]])
+  })
+
   it('ground replies in the selected sources the reader can access', async () => {
     const fixture = await sessionFixture()
     const { reader, peer, sessions, curated } = fixture
@@ -377,13 +406,40 @@ describe('personal learning', () => {
     expect((await my(board, 'PUT', { revision: 0, items: [] })).status).toBe(409)
     expect((await json(await my(secondBoard))).canvas.items).toEqual([])
     await expectStatus(my(privateSource, 'PUT', { title: 'My workbook', sections: [{ locator: 'Page 1', text: privateText }] }), 204)
-    expect((await my(`${privateSource}/sections/0`)).status).toBe(200)
+    expect((await json(await my(privateSource))).source).toEqual({
+      id: privateSource.split('/').at(-1), title: 'My workbook', sections: [{ locator: 'Page 1', text: privateText }],
+    })
     await expectStatus(my(`${mine}/topics/${topicId}`, 'PUT'), 204)
-    for (const path of [mine, board, secondBoard, `${privateSource}/sections/0`]) expect((await call(path, { cookie: peer.cookie })).status).toBe(404)
+    for (const path of [mine, board, secondBoard, privateSource]) expect((await call(path, { cookie: peer.cookie })).status).toBe(404)
     expect((await call(mine, { cookie: staff.cookie })).status).toBe(404)
     expect((await call(board, { cookie: peer.cookie, method: 'PUT', body: { revision: 1, items: [] } })).status).toBe(404)
     await sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'personal.use'", reader.id)
     expect((await my(board)).status).toBe(403)
+  })
+
+  it('lets only the owner rename and delete a space or a canvas, removing what belongs to it', async () => {
+    const { reader, peer, mine, my, board, boardId, privateSource, transcript } = await personalFixture()
+    await grant(reader.id, 'personal.explain')
+    await json(await my(mine, 'PUT', { title: 'My study space' }))
+    await expectStatus(my(privateSource, 'PUT', { title: 'My workbook', sections: [{ locator: 'Page 1', text: privateText }] }), 204)
+    expect((await call(mine, { cookie: peer.cookie, method: 'PATCH', body: { title: 'Taken over' } })).status).toBe(404)
+    expect((await json(await my(mine, 'PATCH', { title: '  Renamed notebook  ' }))).space).toEqual({ id: mine.split('/').at(-1), title: 'Renamed notebook' })
+    expect((await my(mine, 'PATCH', { title: '' })).status).toBe(400)
+
+    await json(await newSession(transcript, reader.cookie, { canvasId: boardId }))
+    expect((await call(board, { cookie: peer.cookie, method: 'DELETE' })).status).toBe(404)
+    await expectStatus(my(board, 'DELETE'), 204)
+    expect((await my(board)).status).toBe(404)
+    expect((await my(board, 'DELETE')).status).toBe(404)
+    // A chat about a deleted board stays in the space without its anchor.
+    expect((await json(await my(transcript))).session.canvasId).toBeNull()
+
+    expect((await call(mine, { cookie: peer.cookie, method: 'DELETE' })).status).toBe(404)
+    await expectStatus(my(mine, 'DELETE'), 204)
+    for (const path of [mine, privateSource, transcript]) expect((await my(path)).status).toBe(404)
+    expect((await json(await my(`${api}/learning`))).personalSpaces).toEqual([])
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM personal_learning_passages WHERE source_id = ?')
+      .bind(privateSource.split('/').at(-1)).first()).toEqual({ n: 0 })
   })
 
   it('runs durable tutor conversations over the learner\'s own and linked sources', async () => {

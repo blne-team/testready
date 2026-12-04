@@ -1,232 +1,136 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { useI18nStore } from '@/i18n/store'
-import { useTheme, type Theme, type AccentColor } from '@/app/useTheme'
-import BaseSelect from '@/ui/BaseSelect.vue'
-import type { LearningExportPage, LearningExportRecord } from '@testready/shared'
-import { auth, hostedRequest } from '@/app/http'
+import { ref, useId } from 'vue'
+import { Check, Download, Monitor, Moon, Sun } from '@lucide/vue'
+import type { Locale } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
-import {
-  ArrowLeftIcon,
-  LanguageIcon,
-  SunIcon,
-  CheckIcon,
-  SwatchIcon,
-  SparklesIcon,
-} from '@heroicons/vue/24/outline'
+import { useTheme, type AccentColor, type Theme } from '@/app/useTheme'
+import { useI18nStore } from '@/i18n/store'
+import { Button } from '@/ui/components/button'
+import { Card, CardContent } from '@/ui/components/card'
+import { Label } from '@/ui/components/label'
+import { NativeSelect } from '@/ui/components/native-select'
+import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
+import { Separator } from '@/ui/components/separator'
+import { Switch } from '@/ui/components/switch'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
+import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { accountApi } from './api'
+import { useLearningExport } from './useLearningExport'
 
-const router = useRouter()
+/**
+ * Preferences of the signed-in account, grouped by what they affect: the account's data, then how the site looks on
+ * this device. Signed-out visitors see only Appearance.
+ */
 const i18n = useI18nStore()
 const session = useHostedSession()
-const learningExportController = new AbortController()
-const exportingLearning = ref(false)
-const learningExportFailed = ref(false)
+const id = useId()
+const { theme, accent, setTheme, setAccent } = useTheme()
+const learningExport = useLearningExport()
+/** How long to wait for the preference to save before the switch shows the server's value again. */
+const preferenceTimeout = 15_000
 const savingPreference = ref(false)
 const preferenceFailed = ref(false)
 
-async function setSaveAiConversations(event: Event) {
-  const input = event.target as HTMLInputElement
+const themes = [
+  { value: 'system', label: 'themeSystem', icon: Monitor },
+  { value: 'light', label: 'themeLight', icon: Sun },
+  { value: 'dark', label: 'themeDark', icon: Moon },
+] as const satisfies readonly { value: Theme; label: string; icon: unknown }[]
+
+/** Each accent's own primary colour, shown as its swatch whatever accent is active. */
+const accents = [
+  { value: 'blue', label: 'accentBlue', swatch: 'bg-[#266CFF]' },
+  { value: 'green', label: 'accentGreen', swatch: 'bg-[#2E7D4F]' },
+  { value: 'coral', label: 'accentCoral', swatch: 'bg-[#E05642]' },
+  { value: 'purple', label: 'accentPurple', swatch: 'bg-[#8A49E2]' },
+  { value: 'amber', label: 'accentAmber', swatch: 'bg-[#BD8900]' },
+] as const satisfies readonly { value: AccentColor; label: string; swatch: string }[]
+
+async function setSaveAiConversations(saveAiConversations: boolean) {
   savingPreference.value = true
   preferenceFailed.value = false
   try {
-    await auth.updatePreferences({ saveAiConversations: input.checked }, AbortSignal.timeout(15_000))
+    await accountApi.updatePreferences({ saveAiConversations }, AbortSignal.timeout(preferenceTimeout))
   } catch {
     preferenceFailed.value = true
   } finally {
-    // The checkbox always reflects the preference the server holds.
+    // The switch always shows the preference the server holds.
     await session.refresh().catch(() => {})
-    input.checked = !!session.account?.preferences.saveAiConversations
     savingPreference.value = false
   }
 }
-onUnmounted(() => learningExportController.abort())
-
-async function downloadLearning() {
-  const owner = session.account?.id
-  if (!owner || exportingLearning.value) return
-  exportingLearning.value = true
-  learningExportFailed.value = false
-  const { signal } = learningExportController
-  try {
-    const records: LearningExportRecord[] = []
-    let cursor: string | null = null
-    do {
-      const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
-      const page: LearningExportPage = await hostedRequest(`/learning/export${query}`, signal)
-      if (signal.aborted) return
-      if (page.accountId !== owner || session.account?.id !== owner) throw new Error('Account changed')
-      records.push(...page.records)
-      cursor = page.nextCursor
-    } while (cursor)
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ records }, null, 2)], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'testready-learning.json'
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch {
-    if (!signal.aborted) learningExportFailed.value = true
-  } finally {
-    exportingLearning.value = false
-  }
-}
-const { theme, accent, setTheme, setAccent } = useTheme()
-
-const themeOptions: { value: Theme; key: 'themeSystem' | 'themeLight' | 'themeDark' }[] = [
-  { value: 'system', key: 'themeSystem' },
-  { value: 'light', key: 'themeLight' },
-  { value: 'dark', key: 'themeDark' },
-]
-
-const accentOptions: {
-  value: AccentColor
-  key: 'accentBlue' | 'accentGreen' | 'accentCoral' | 'accentPurple' | 'accentAmber'
-  primary: string
-  container: string
-}[] = [
-  { value: 'blue', key: 'accentBlue', primary: '#266CFF', container: '#DBE1FF' },
-  { value: 'green', key: 'accentGreen', primary: '#2E7D4F', container: '#C6F6D5' },
-  { value: 'coral', key: 'accentCoral', primary: '#E05642', container: '#FFDBD6' },
-  { value: 'purple', key: 'accentPurple', primary: '#8A49E2', container: '#EDDDFF' },
-  { value: 'amber', key: 'accentAmber', primary: '#BD8900', container: '#FFDF96' },
-]
-
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center gap-2 mb-6">
-      <button class="btn-icon" type="button" :aria-label="i18n.t('btnBack')" @click="router.push('/exams')">
-        <ArrowLeftIcon class="w-5 h-5 rtl:rotate-180" />
-      </button>
-      <h1 class="text-display-sm">{{ i18n.t('settingsTitle') }}</h1>
-    </div>
-    <!-- Settings are grouped by what they affect: the account's data, then how the site looks on this device. -->
-    <h2 v-if="session.account" class="settings-group-heading">{{ i18n.t('settingsPrivacyHeading') }}</h2>
-    <section v-if="session.account" class="card-filled mb-4 grid justify-items-start gap-3 p-5">
-      <h3 class="font-medium">{{ i18n.t('learningExportHeading') }}</h3>
-      <button class="btn-outlined" type="button" :disabled="exportingLearning" @click="downloadLearning">
-        {{ i18n.t(exportingLearning ? 'savedLoading' : 'learningExport') }}
-      </button>
-      <p v-if="learningExportFailed" class="text-sm" role="alert">{{ i18n.t('learningExportError') }}</p>
-    </section>
+  <div class="mx-auto max-w-3xl space-y-8">
+    <WorkspaceHeading :title="i18n.t('settingsTitle')" />
+    <WorkspaceNotice v-if="!session.account && session.account !== undefined" :text="i18n.t('settingsSignedOut')" />
 
-    <section v-if="session.account" class="card-filled mb-4 grid gap-2 p-5">
-      <label class="flex items-start gap-3">
-        <input type="checkbox" class="mt-1" :checked="session.account.preferences.saveAiConversations" :disabled="savingPreference"
-          aria-describedby="save-ai-conversations-hint" @change="setSaveAiConversations" />
-        <span class="font-medium">{{ i18n.t('settingsSaveAiConversations') }}</span>
-      </label>
-      <p id="save-ai-conversations-hint" class="text-sm" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('settingsSaveAiConversationsHint', { days: session.account.aiTraceRetentionDays }) }}</p>
-      <p v-if="preferenceFailed" class="text-sm" role="alert">{{ i18n.t('workspaceSessionError') }}</p>
-    </section>
-
-    <h2 class="settings-group-heading">{{ i18n.t('settingsAppearanceHeading') }}</h2>
-    <!-- Language -->
-    <div class="card-filled p-5 mb-4">
-      <label class="text-label-md flex items-center justify-center gap-1.5 mb-4" style="color: rgb(var(--md-on-surface-variant))">
-        <LanguageIcon class="w-4 h-4" />
-        {{ i18n.t('settingsLanguage') }}
-      </label>
-      <div class="max-w-[280px] mx-auto">
-        <BaseSelect
-          :model-value="i18n.locale"
-          :label="i18n.t('settingsLanguage')"
-          :options="i18n.supportedLocales.map(l => ({ value: l.code, label: l.nativeName }))"
-          @update:model-value="i18n.setLocale($event)"
-        />
-      </div>
-    </div>
-
-    <!-- Theme Mode & Pixel Accent Palette -->
-    <div class="card-filled p-5 sm:p-6 mb-4">
-      <div class="flex items-center justify-between gap-4 mb-5">
-        <label class="text-label-md font-semibold flex items-center gap-2" style="color: rgb(var(--md-on-surface-variant))">
-          <SunIcon class="w-4 h-4" />
-          {{ i18n.t('settingsTheme') }}
-        </label>
-        <div class="w-[160px]">
-          <BaseSelect
-            :model-value="theme"
-            :label="i18n.t('settingsTheme')"
-            :options="themeOptions.map(o => ({ value: o.value, label: i18n.t(o.key) }))"
-            @update:model-value="setTheme($event)"
-          />
-        </div>
-      </div>
-
-      <div class="divider my-5" />
-
-      <!-- Material You Dynamic Accent Palette Picker -->
-      <div>
-        <label class="text-label-sm font-bold flex items-center gap-2 mb-4" style="color: rgb(var(--md-on-surface))">
-          <SwatchIcon class="w-5 h-5 shrink-0" style="color: rgb(var(--md-primary))" />
-          {{ i18n.t('settingsAccentColor') }}
-        </label>
-
-        <!-- Pixel Live UI Preview Widget -->
-        <div class="p-4 sm:p-5 rounded-3xl border border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface-container))] mb-5 overflow-hidden transition-all duration-300 shadow-inner">
-          <div class="flex flex-wrap items-center justify-center gap-3">
-            <button class="btn-filled h-9! text-xs px-4! gap-1.5 shadow-xs pointer-events-none">
-              <SparklesIcon class="w-4 h-4" />
-              <span>{{ i18n.t('appName') }}</span>
-            </button>
-            <div class="chip-filter chip-filter-active h-9! px-3.5! text-xs font-semibold rounded-full! pointer-events-none shadow-2xs">
-              <span>{{ i18n.t('typeSingle') }}</span>
-            </div>
-            <span
-              class="inline-flex items-center px-3.5 h-7 rounded-full text-xs font-bold pointer-events-none"
-              :style="{ backgroundColor: 'rgb(var(--md-primary-container))', color: 'rgb(var(--md-on-primary-container))' }"
-            >
-              {{ i18n.t('diffMedium') }}
-            </span>
+    <section v-if="session.account" class="space-y-3" :aria-labelledby="`${id}-privacy`">
+      <h2 :id="`${id}-privacy`" class="text-lg font-semibold">{{ i18n.t('settingsPrivacyHeading') }}</h2>
+      <Card class="gap-0 py-0">
+        <CardContent class="flex items-start justify-between gap-4 py-5">
+          <div class="space-y-1">
+            <Label :for="`${id}-save-ai`" class="leading-snug">{{ i18n.t('settingsSaveAiConversations') }}</Label>
+            <p :id="`${id}-save-ai-hint`" class="text-sm text-muted-foreground">
+              {{ i18n.t('settingsSaveAiConversationsHint', { days: session.account.aiTraceRetentionDays }) }}
+            </p>
+            <p v-if="preferenceFailed" class="text-sm text-destructive" role="alert">{{ i18n.t('workspaceSessionError') }}</p>
           </div>
-        </div>
+          <Switch :id="`${id}-save-ai`" :model-value="session.account.preferences.saveAiConversations" :disabled="savingPreference"
+            :aria-describedby="`${id}-save-ai-hint`" @update:model-value="setSaveAiConversations" />
+        </CardContent>
+        <Separator />
+        <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
+          <div class="space-y-1">
+            <h3 class="text-sm font-medium">{{ i18n.t('learningExportHeading') }}</h3>
+            <p v-if="learningExport.failed.value" class="text-sm text-destructive" role="alert">{{ i18n.t('learningExportError') }}</p>
+          </div>
+          <Button variant="outline" :disabled="learningExport.exporting.value" @click="learningExport.download">
+            <Download aria-hidden="true" />{{ i18n.t(learningExport.exporting.value ? 'savedLoading' : 'learningExport') }}
+          </Button>
+        </CardContent>
+      </Card>
+    </section>
 
-        <!-- 5 Dual-Tone Material You Color Wheels -->
-        <div class="grid grid-cols-5 gap-1.5 sm:gap-3">
-          <button
-            v-for="a in accentOptions"
-            :key="a.value"
-            class="group relative flex flex-col items-center justify-center gap-1.5 p-2 sm:p-3.5 rounded-2xl sm:rounded-2xl border transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-95 cursor-pointer"
-            :style="{
-              backgroundColor: accent === a.value ? 'rgb(var(--md-surface-container-highest))' : 'rgb(var(--md-surface-container-low))',
-              borderColor: accent === a.value ? 'rgb(var(--md-primary))' : 'rgb(var(--md-outline-variant)/0.3)',
-              boxShadow: accent === a.value ? '0 4px 16px rgba(var(--md-primary) / 0.18)' : 'none',
-            }"
-            :title="i18n.t(a.key)"
-            :aria-pressed="accent === a.value"
-            @click="setAccent(a.value)"
-          >
-            <!-- Dual-Tone Concentric Circle Swatch -->
-            <div
-              class="w-9 h-9 sm:w-12 sm:h-12 rounded-full relative flex items-center justify-center transition-transform duration-300 group-hover:scale-105 shadow-md overflow-hidden shrink-0"
-              :style="{ backgroundColor: a.primary }"
-            >
-              <div
-                class="w-4 h-4 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-2xs"
-                :style="{ backgroundColor: a.container }"
-              >
-                <CheckIcon v-if="accent === a.value" class="w-3 h-3 sm:w-4 sm:h-4 text-black stroke-3" />
-              </div>
+    <section class="space-y-3" :aria-labelledby="`${id}-appearance`">
+      <h2 :id="`${id}-appearance`" class="text-lg font-semibold">{{ i18n.t('settingsAppearanceHeading') }}</h2>
+      <Card class="gap-0 py-0">
+        <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
+          <Label :for="`${id}-language`">{{ i18n.t('settingsLanguage') }}</Label>
+          <NativeSelect :id="`${id}-language`" :model-value="i18n.locale" class="w-56" :disabled="i18n.availableLocales.length < 2"
+            @update:model-value="i18n.setLocale($event as Locale)">
+            <option v-for="option in i18n.availableLocales" :key="option.code" :value="option.code" :lang="option.code">{{ option.nativeName }}</option>
+          </NativeSelect>
+        </CardContent>
+        <Separator />
+        <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
+          <span :id="`${id}-theme`" class="text-sm font-medium">{{ i18n.t('settingsTheme') }}</span>
+          <ToggleGroup type="single" variant="outline" :model-value="theme" :aria-labelledby="`${id}-theme`"
+            @update:model-value="value => value && setTheme(value as Theme)">
+            <ToggleGroupItem v-for="option in themes" :key="option.value" :value="option.value"
+              class="data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground">
+              <component :is="option.icon" aria-hidden="true" />{{ i18n.t(option.label) }}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </CardContent>
+        <Separator />
+        <CardContent class="space-y-4 py-5">
+          <span :id="`${id}-accent`" class="text-sm font-medium">{{ i18n.t('settingsAccentColor') }}</span>
+          <RadioGroup :model-value="accent" class="flex flex-wrap gap-4" :aria-labelledby="`${id}-accent`"
+            @update:model-value="value => setAccent(value as AccentColor)">
+            <div v-for="option in accents" :key="option.value" class="flex w-20 flex-col items-center gap-2">
+              <RadioGroupItem :id="`${id}-accent-${option.value}`" :value="option.value"
+                :class="[option.swatch, 'grid size-10 place-items-center border-2 border-background shadow-sm ring-offset-2 ring-offset-background data-[state=checked]:ring-2 data-[state=checked]:ring-foreground']">
+                <Check class="size-5 text-white" aria-hidden="true" />
+              </RadioGroupItem>
+              <Label :for="`${id}-accent-${option.value}`" class="text-center text-xs font-normal text-muted-foreground">{{ i18n.t(option.label) }}</Label>
             </div>
-
-            <!-- Hide text label on mobile, show on sm desktop screens -->
-            <span
-              class="hidden sm:block text-xs font-bold tracking-tight truncate w-full text-center"
-              :style="{ color: accent === a.value ? 'rgb(var(--md-primary))' : 'rgb(var(--md-on-surface-variant))' }"
-            >
-              {{ i18n.t(a.key) }}
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
+          </RadioGroup>
+        </CardContent>
+      </Card>
+    </section>
 
   </div>
 </template>
-
-<style scoped>
-.settings-group-heading { margin: 1.5rem 0 .75rem; font-size: 1.05rem; font-weight: 700; }
-</style>

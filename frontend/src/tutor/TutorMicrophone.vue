@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
-import { MicrophoneIcon, StopIcon } from '@heroicons/vue/24/outline'
+import { Mic, Square } from '@lucide/vue'
+import { InputGroupButton } from '@/ui/components/input-group'
 import { tutorRecordingHeader, tutorRecordingLimits } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
@@ -94,28 +95,19 @@ async function toggle() {
 </script>
 
 <template>
-  <span class="tutor-mic">
-    <button type="button" class="tutor-icon" :class="{ 'tutor-mic-recording': phase === 'recording' }" :disabled="disabled || phase === 'permission' || phase === 'transcribing'"
+  <span class="relative inline-flex">
+    <InputGroupButton size="icon-sm" :class="{ 'text-destructive': phase === 'recording' }"
+      :disabled="disabled || phase === 'permission' || phase === 'transcribing'"
       :aria-pressed="phase === 'recording'" :aria-busy="phase === 'transcribing'"
       :aria-label="i18n.t(phase === 'recording' ? 'tutorVoiceStop' : 'tutorVoiceRecord')" :title="i18n.t(phase === 'recording' ? 'tutorVoiceStop' : 'tutorVoiceRecord')"
       @click="toggle">
-      <StopIcon v-if="phase === 'recording'" class="size-5" aria-hidden="true" />
-      <MicrophoneIcon v-else class="size-5" :class="{ 'animate-pulse': phase === 'transcribing' }" aria-hidden="true" />
-    </button>
-    <span v-if="phase === 'transcribing'" class="tutor-mic-note" role="status">{{ i18n.t('tutorVoiceTranscribing') }}</span>
-    <span v-else-if="error" class="tutor-mic-note tutor-mic-error" role="alert">{{ i18n.t(error) }}</span>
+      <Square v-if="phase === 'recording'" aria-hidden="true" />
+      <Mic v-else :class="{ 'animate-pulse': phase === 'transcribing' }" aria-hidden="true" />
+    </InputGroupButton>
+    <!-- Status sits above the composer so the field keeps its size. -->
+    <span v-if="phase === 'transcribing' || error" class="absolute start-0 bottom-[calc(100%+0.5rem)] z-10 w-max max-w-[min(18rem,70vw)] rounded-md bg-popover px-2 py-1 text-xs whitespace-normal text-popover-foreground shadow-md"
+      :class="{ 'text-destructive': phase !== 'transcribing' }" :role="phase === 'transcribing' ? 'status' : 'alert'">
+      {{ i18n.t(phase === 'transcribing' ? 'tutorVoiceTranscribing' : error!) }}
+    </span>
   </span>
 </template>
-
-<style scoped>
-.tutor-mic { position: relative; display: inline-flex; }
-.tutor-mic-recording { color: rgb(var(--md-error)); }
-/* Status sits above the composer so the field keeps its size. */
-.tutor-mic-note {
-  position: absolute; inset-block-end: calc(100% + .45rem); inset-inline-end: 0; z-index: 1;
-  max-inline-size: min(18rem, 70vw); padding: .3rem .55rem; border-radius: .5rem;
-  background: rgb(var(--md-surface-container-high)); color: rgb(var(--md-on-surface)); font-size: .75rem; white-space: normal;
-  box-shadow: 0 1px 3px rgb(0 0 0 / .15);
-}
-.tutor-mic-error { color: rgb(var(--md-error)); }
-</style>

@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import type { LearningHome } from '@testready/shared'
 import { readCanvasItems } from '../tutor/canvas'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, integer, payload, textField, uuid, requestBodyLimit, type App } from '../platform/http'
@@ -6,6 +7,7 @@ import { PersonalLearningRepository } from './personal-repository'
 import { LearningRepository } from './repository'
 import { CanvasTutorRepository, changeCanvasTutorOutput } from './canvas-tutor'
 import { exportLearning } from './export'
+import { recentLearningSessions } from './session-repository'
 import { playLessonMedia } from './lesson-media'
 import { speechLimit, transcribeTutorQuestion } from '../tutor/speech'
 
@@ -14,8 +16,10 @@ const route = hostedRoute(learningRoutes)
 const size = requestBodyLimit(64 * 1024)
 
 route('GET', '/', 'learning.home', async c => {
-  const [collections, personalSpaces] = await Promise.all([new LearningRepository(c).list(), new PersonalLearningRepository(c).list()])
-  return c.json({ collections, personalSpaces })
+  const [collections, personalSpaces, recentSessions] = await Promise.all([
+    new LearningRepository(c).list(), new PersonalLearningRepository(c).list(), recentLearningSessions(c),
+  ])
+  return c.json({ collections, personalSpaces, recentSessions } satisfies LearningHome)
 })
 
 route('GET', '/export', 'session', async c => {

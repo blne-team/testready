@@ -1,4 +1,4 @@
-import { draftQuestionLimits, draftQuestionTypes, QuestionType, type Question } from '@testready/shared'
+import { draftQuestionChoices, draftQuestionLimits, draftQuestionTypes, QuestionType, type Question } from '@testready/shared'
 
 /** A letter label such as `A.`, `(B)` or `C、` that models and imports put before option text; the UI adds its own. */
 const optionLabel = /^\s*[（(]?\s*[A-Ha-h]\s*[.、．:：)）]\s*/
@@ -22,7 +22,7 @@ export function readDraftQuestion(value: unknown): Omit<Question, 'id'> | null {
   }
 
   const options = raw.options
-  if (options.length < 2 || options.length > 8 ||
+  if (options.length < draftQuestionChoices.min || options.length > draftQuestionChoices.max ||
     !options.every(option => typeof option === 'string' && option.trim() && option.length <= draftQuestionLimits.option)) return null
   const choices = answer.toUpperCase().replace(/[\s,]/g, '')
   if (!/^[A-H]+$/.test(choices) || (type === QuestionType.SingleChoice && choices.length !== 1) ||

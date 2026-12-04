@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
-import { SpeakerWaveIcon, StopIcon } from '@heroicons/vue/24/outline'
+import { Square, Volume2 } from '@lucide/vue'
+import { Button } from '@/ui/components/button'
 import { hasPermission, speechLimits } from '@testready/shared'
 import { HostedRequestError, hostedBinary } from '@/app/http'
 import { useHostedSession } from '@/app/session'
@@ -63,13 +64,13 @@ onUnmounted(stop)
 </script>
 
 <template>
-  <div v-if="available && text">
-    <button type="button" class="btn-text inline-flex items-center gap-1.5" :aria-pressed="state !== 'idle'" :aria-busy="state === 'loading'" @click="toggle">
-      <StopIcon v-if="state !== 'idle'" class="size-4" aria-hidden="true" />
-      <SpeakerWaveIcon v-else class="size-4" aria-hidden="true" />
+  <div v-if="available && text" class="mt-1">
+    <Button variant="ghost" size="sm" class="-ms-2" :aria-pressed="state !== 'idle'" :aria-busy="state === 'loading'" @click="toggle">
+      <Square v-if="state !== 'idle'" aria-hidden="true" />
+      <Volume2 v-else aria-hidden="true" />
       {{ i18n.t(state === 'idle' ? 'tutorVoiceRead' : 'tutorVoiceStopReading') }}
-    </button>
-    <p v-if="failed" class="text-xs text-[rgb(var(--md-error))]" role="alert">
+    </Button>
+    <p v-if="failed" class="text-xs text-destructive" role="alert">
       {{ i18n.t(failed === 'unavailable' ? 'tutorReadAloudUnavailable' : 'tutorVoiceReadError') }}
     </p>
   </div>

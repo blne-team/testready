@@ -301,6 +301,14 @@ CREATE TABLE practice_tutor_turns (
 CREATE INDEX practice_tutor_turns_latest ON practice_tutor_turns(user_id, attempt_id, question_id, locale, scope, created_at DESC, id DESC);
 CREATE INDEX practice_tutor_reports ON practice_tutor_turns(reported_at DESC, id DESC) WHERE reported_at IS NOT NULL;
 
+-- Interface languages offered to visitors. No row means every supported locale is offered with English as the default.
+CREATE TABLE site_language_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled_locales TEXT NOT NULL CHECK (json_valid(enabled_locales) AND json_type(enabled_locales) = 'array'),
+  default_locale TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK (revision > 0)
+) STRICT;
+
 CREATE TABLE manager_audit (
   id INTEGER PRIMARY KEY,
   actor_id TEXT NOT NULL,

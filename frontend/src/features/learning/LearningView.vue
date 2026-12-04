@@ -1,126 +1,109 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { FolderIcon } from '@heroicons/vue/24/outline'
-import { canLearn, canOpenLearning, findLocale, type LearningCollection, type LearningLesson, type LearningSpace, type LearningSpaceSummary, type PersonalSpaceSummary } from '@testready/shared'
+import { canLearn, canOpenLearning, type LearningHome, type LearningLesson, type LearningSpace } from '@testready/shared'
 import { auth, HostedRequestError } from '@/app/http'
-import { learning, personalLearning, personalSpaceRoute } from './api'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import type { MessageKey } from '@/i18n/messages'
 import { useHostedSession } from '@/app/session'
+import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
+import { Spinner } from '@/ui/components/spinner'
+import { learning, personalLearning } from './api'
 
-const PersonalLearningHome = defineAsyncComponent(() => import('./PersonalLearningHome.vue'))
-const PersonalLearningSpacePanel = defineAsyncComponent(() => import('./PersonalLearningSpacePanel.vue'))
-const PersonalCanvasPanel = defineAsyncComponent(() => import('./PersonalCanvasPanel.vue'))
-const LearningSpacePanel = defineAsyncComponent(() => import('./LearningSpacePanel.vue'))
-const LessonCanvasPanel = defineAsyncComponent(() => import('./LessonCanvasPanel.vue'))
+const LearningHomePage = defineAsyncComponent(() => import('./LearningHome.vue'))
+const CoursePage = defineAsyncComponent(() => import('./CoursePage.vue'))
+const LessonPage = defineAsyncComponent(() => import('./LessonPage.vue'))
+const NotebookPage = defineAsyncComponent(() => import('./NotebookPage.vue'))
+const BoardPage = defineAsyncComponent(() => import('./BoardPage.vue'))
 
+/**
+ * Learning's pages: the home page, a course or topic, a lesson board, a notebook and a notebook board. It checks the
+ * session and permissions, loads what the page shows and keeps the learner's library for the outline and breadcrumbs.
+ */
 const i18n = useI18nStore()
 const session = useHostedSession()
 const route = useRoute()
-const id = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
-const spaceId = computed(() => typeof route.params.spaceId === 'string' ? route.params.spaceId : '')
-const personalSpaceId = computed(() => typeof route.params.personalSpaceId === 'string' ? route.params.personalSpaceId : '')
-const personalCanvasId = computed(() => typeof route.params.personalCanvasId === 'string' ? route.params.personalCanvasId : '')
-const personalSpaces = ref<PersonalSpaceSummary[]>([])
-const personalSpace = shallowRef<Awaited<ReturnType<typeof personalLearning.space>>>()
-const personalCanvas = shallowRef<Awaited<ReturnType<typeof personalLearning.canvas>>>()
+const param = (name: string) => computed(() => typeof route.params[name] === 'string' ? route.params[name] as string : '')
+const lessonId = param('id')
+const spaceId = param('spaceId')
+const notebookId = param('personalSpaceId')
+const boardId = param('personalCanvasId')
+const study = computed(() => route.meta.layout === 'study')
 const canReadGuided = computed(() => !!session.account && canLearn(session.account, 'learning.read'))
 const canUsePersonal = computed(() => !!session.account && canLearn(session.account, 'personal.use'))
-const canRead = computed(() => personalSpaceId.value ? canUsePersonal.value : id.value || spaceId.value ? canReadGuided.value :
+const canRead = computed(() => notebookId.value ? canUsePersonal.value : lessonId.value || spaceId.value ? canReadGuided.value :
   !!session.account && canOpenLearning(session.account))
 const canAsk = computed(() => !!session.account && canLearn(session.account, 'ai.lesson_explain'))
 const canAskPersonal = computed(() => !!session.account && canLearn(session.account, 'ai.personal_explain'))
-const catalog = ref<LearningCollection[]>([])
+const home = ref<LearningHome>()
 const lesson = ref<LearningLesson>()
-const space = ref<LearningSpace>()
+const space = shallowRef<LearningSpace>()
+const notebook = shallowRef<Awaited<ReturnType<typeof personalLearning.space>>['space']>()
+const board = shallowRef<Awaited<ReturnType<typeof personalLearning.canvas>>>()
 const loadedFor = ref<string>()
 const loading = ref(true)
 const sessionFailed = ref(false)
-const busy = ref(false)
-const lessonError = ref<MessageKey>()
-const actionError = ref<MessageKey>()
+const signingIn = ref(false)
+const error = ref<MessageKey>()
 let page = new AbortController()
 
-const orderedCollections = computed(() => catalog.value.map(collection => ({
-  ...collection,
-  lessons: [...collection.lessons].sort((a, b) => Number(b.locale === i18n.locale) - Number(a.locale === i18n.locale)),
-})))
-const outline = computed(() => orderedCollections.value.find(collection => collection.id === (space.value?.collectionId ?? lesson.value?.collectionId)))
-const outlineLessons = computed(() => outline.value?.lessons.filter(item => item.spaceId === lesson.value?.spaceId && item.locale === lesson.value?.locale) ?? [])
-const breadcrumbs = computed(() => {
-  const path: LearningSpaceSummary[] = []
-  const byId = new Map(outline.value?.spaces.map(item => [item.id, item]))
-  let parent: string | null | undefined = space.value?.parentId ?? lesson.value?.spaceId
-  while (parent) {
-    const item = byId.get(parent)
-    if (!item) break
-    path.unshift(item)
-    parent = item.parentId
-  }
-  return path
-})
+const collectionOf = (id?: string) => home.value?.collections.find(collection => collection.id === id)
+const catalog = computed(() => home.value?.collections ?? [])
 
-function resetLesson() {
-  page.abort()
-  page = new AbortController()
-  lesson.value = undefined
-  space.value = undefined
-  personalSpace.value = undefined
-  personalCanvas.value = undefined
-  busy.value = false
-  actionError.value = undefined
-}
-
-function denied(error: HostedRequestError) {
-  if (error.status === 401) session.clear()
-  if (error.status === 403) {
+function denied(cause: HostedRequestError) {
+  if (cause.status === 401) session.clear()
+  if (cause.status === 403) {
     loadedFor.value = undefined
-    catalog.value = []
-    personalSpaces.value = []
+    home.value = undefined
     void session.refresh().catch(() => {})
   }
 }
 
 async function load() {
-  resetLesson()
+  page.abort()
+  page = new AbortController()
   const { signal } = page
   const actor = session.account?.id
+  lesson.value = undefined
+  space.value = undefined
+  notebook.value = undefined
+  board.value = undefined
+  error.value = undefined
   if (!canRead.value || loadedFor.value !== actor) {
-    catalog.value = []
-    personalSpaces.value = []
+    home.value = undefined
     loadedFor.value = undefined
   }
   loading.value = canRead.value
-  lessonError.value = undefined
   if (!canRead.value || !actor) return
+  const onHome = !lessonId.value && !spaceId.value && !notebookId.value
   try {
-    const [library, detail, workspace, mySpace, myCanvas] = await Promise.all([
-      loadedFor.value && (id.value || spaceId.value || personalSpaceId.value) ? undefined : learning.list(signal),
-      id.value ? learning.lesson(id.value, signal) : undefined,
+    const [library, detail, topic, mine, canvas] = await Promise.all([
+      onHome || !loadedFor.value ? learning.home(signal) : undefined,
+      lessonId.value ? learning.lesson(lessonId.value, signal) : undefined,
       spaceId.value ? learning.space(spaceId.value, signal) : undefined,
-      personalSpaceId.value ? personalLearning.space(personalSpaceId.value, signal) : undefined,
-      personalCanvasId.value ? personalLearning.canvas(personalCanvasId.value, signal) : undefined,
+      notebookId.value ? personalLearning.space(notebookId.value, signal) : undefined,
+      boardId.value ? personalLearning.canvas(boardId.value, signal) : undefined,
     ])
     if (signal.aborted) return
     if (library) {
-      catalog.value = library.collections
-      personalSpaces.value = library.personalSpaces
+      home.value = library
       loadedFor.value = actor
     }
-    lesson.value = detail?.lesson
-    space.value = workspace?.space
-    if (myCanvas && myCanvas.details.spaceId !== mySpace?.space.id) {
-      lessonError.value = 'personalCanvasUnavailable'
+    if (canvas && canvas.details.spaceId !== mine?.space.id) {
+      error.value = 'personalCanvasUnavailable'
       return
     }
-    personalSpace.value = mySpace
-    personalCanvas.value = myCanvas
-  } catch (error) {
+    lesson.value = detail?.lesson
+    space.value = topic?.space
+    notebook.value = mine?.space
+    board.value = canvas
+  } catch (cause) {
     if (signal.aborted) return
-    if (error instanceof HostedRequestError) denied(error)
-    lessonError.value = error instanceof HostedRequestError && error.status === 404 ? (personalCanvasId.value ? 'personalCanvasUnavailable' : spaceId.value || personalSpaceId.value ? 'learningSpaceUnavailable' : 'lessonUnavailable') : 'learningLoadError'
+    if (cause instanceof HostedRequestError) denied(cause)
+    error.value = cause instanceof HostedRequestError && cause.status === 404
+      ? boardId.value ? 'personalCanvasUnavailable' : spaceId.value || notebookId.value ? 'learningSpaceUnavailable' : 'lessonUnavailable'
+      : 'learningLoadError'
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -137,47 +120,28 @@ async function openSession() {
 
 onMounted(() => void openSession())
 watch([canReadGuided, canUsePersonal], () => { loadedFor.value = undefined }, { flush: 'sync' })
-watch([id, spaceId, personalSpaceId, personalCanvasId, canReadGuided, canUsePersonal, () => session.account?.id], load, { immediate: true })
+watch([lessonId, spaceId, notebookId, boardId, canReadGuided, canUsePersonal, () => session.account?.id], load, { immediate: true })
 onUnmounted(() => page.abort())
 
-async function act(work: (signal: AbortSignal) => Promise<void>, errorLabel: MessageKey) {
-  if (busy.value) return
-  const { signal } = page
-  busy.value = true
-  actionError.value = undefined
+async function signIn() {
+  if (signingIn.value) return
+  signingIn.value = true
   try {
-    await work(signal)
-  } catch (error) {
-    if (signal.aborted) return
-    if (error instanceof HostedRequestError) {
-      denied(error)
-      if (error.code === 'lesson_changed') {
-        loadedFor.value = undefined
-        await load()
-        actionError.value = 'lessonChanged'
-        return
-      }
-    }
-    actionError.value = errorLabel
-  } finally {
-    if (!signal.aborted) busy.value = false
-  }
-}
-
-function signIn() {
-  void act(async signal => {
-    const { url } = await auth.signIn(signal)
-    if (signal.aborted) return
+    const { url } = await auth.signIn(page.signal)
     session.rememberSignInPath(route.fullPath)
     window.location.assign(url)
-  }, 'savedSignInFailed')
+  } catch {
+    if (!page.signal.aborted) error.value = 'savedSignInFailed'
+  } finally {
+    signingIn.value = false
+  }
 }
 
 function changeProgress(completed: boolean) {
   const current = lesson.value
   if (!current) return
   current.completed = completed
-  const item = catalog.value.find(collection => collection.id === current.collectionId)?.lessons.find(item => item.id === current.id)
+  const item = collectionOf(current.collectionId)?.lessons.find(entry => entry.id === current.id)
   if (item?.revision === current.revision) item.completed = completed
 }
 
@@ -186,90 +150,49 @@ function reloadLesson() {
   void load()
 }
 
-async function refreshPersonalSpace(signal: AbortSignal) {
-  const id = personalSpaceId.value
-  const detail = await personalLearning.space(id, signal)
-  if (!signal.aborted && id === personalSpaceId.value) personalSpace.value = detail
+function renameNotebook(title: string) {
+  if (home.value) home.value = { ...home.value, personalSpaces: home.value.personalSpaces.map(entry => entry.id === notebookId.value ? { ...entry, title } : entry) }
 }
 
-const spaceRoute = (spaceId: string) => ({ name: 'learning-space', params: { spaceId } })
+async function refreshNotebook(signal: AbortSignal) {
+  const id = notebookId.value
+  const { space: fresh } = await personalLearning.space(id, signal)
+  if (!signal.aborted && id === notebookId.value) notebook.value = fresh
+}
 </script>
 
 <template>
-  <section class="learning" :class="{ 'learning--canvas': lesson || personalCanvas, 'learning--opening-canvas': (id || personalCanvasId) && !(lesson || personalCanvas) }">
-    <nav v-if="id || spaceId || personalSpaceId" class="learning-breadcrumbs" :aria-label="i18n.t('learningPath')">
-      <RouterLink :to="{ name: 'learning' }" class="learning-home">{{ i18n.t('learningTitle') }}</RouterLink>
-      <template v-if="personalCanvas && personalSpace">
-        <span aria-hidden="true">/</span>
-        <RouterLink :to="personalSpaceRoute(personalSpace.space.id)" class="learning-home" dir="auto">{{ personalSpace.space.title }}</RouterLink>
+  <div v-if="session.account === undefined || loading || sessionFailed || !session.account || !canRead || error"
+    :class="study ? 'grid flex-1 place-items-center p-6' : 'grid gap-4'">
+    <div class="grid w-full max-w-xl justify-items-start gap-3">
+      <template v-if="sessionFailed && session.account === undefined">
+        <WorkspaceNotice :text="i18n.t('learningLoadError')" tone="error" />
+        <Button variant="outline" @click="openSession">{{ i18n.t('savedRetry') }}</Button>
       </template>
-      <template v-for="item in breadcrumbs" :key="item.id">
-        <span aria-hidden="true">/</span>
-        <RouterLink :to="spaceRoute(item.id)" class="learning-home" :lang="item.locale" dir="auto">{{ item.title }}</RouterLink>
+      <p v-else-if="session.account === undefined || loading" class="flex items-center gap-2 text-muted-foreground" role="status">
+        <Spinner aria-hidden="true" />{{ i18n.t('learningLoading') }}
+      </p>
+      <template v-else-if="!session.account">
+        <WorkspaceNotice :text="i18n.t('learningSignIn')" />
+        <Button :disabled="signingIn" @click="signIn">{{ i18n.t('savedSignIn') }}</Button>
       </template>
-    </nav>
-    <h1 v-else class="learning-heading">{{ i18n.t('learningTitle') }}</h1>
-
-    <div v-if="sessionFailed && session.account === undefined" class="workspace-stack">
-      <WorkspaceNotice :text="i18n.t('learningLoadError')" tone="error" />
-      <div><button type="button" class="btn-outlined" @click="openSession">{{ i18n.t('savedRetry') }}</button></div>
+      <WorkspaceNotice v-else-if="!canRead" :text="i18n.t('learningDenied')" />
+      <template v-else-if="error">
+        <WorkspaceNotice :text="i18n.t(error)" tone="error" />
+        <div class="flex flex-wrap gap-2">
+          <Button variant="outline" @click="load">{{ i18n.t('savedRetry') }}</Button>
+          <Button variant="ghost" as-child><RouterLink :to="{ name: 'learning' }">{{ i18n.t('learningBackHome') }}</RouterLink></Button>
+        </div>
+      </template>
     </div>
-    <WorkspaceNotice v-else-if="session.account === undefined || loading" :text="i18n.t('learningLoading')" />
-    <div v-else-if="!session.account" class="workspace-stack">
-      <WorkspaceNotice :text="i18n.t('learningSignIn')" />
-      <div><button type="button" class="btn-filled" :disabled="busy" @click="signIn">{{ i18n.t('savedSignIn') }}</button></div>
-    </div>
-    <WorkspaceNotice v-else-if="!canRead" :text="i18n.t('learningDenied')" />
-    <div v-else-if="lessonError" class="workspace-stack">
-      <WorkspaceNotice :text="i18n.t(lessonError)" tone="error" />
-      <div><button type="button" class="btn-outlined" @click="load">{{ i18n.t('savedRetry') }}</button></div>
-    </div>
-    <PersonalCanvasPanel v-else-if="personalCanvas && personalSpace" :key="personalCanvas.details.id" :details="personalCanvas.details"
-      :initial-canvas="personalCanvas.canvas" :space="personalSpace.space" :can-ask="canAskPersonal" @denied="denied" />
-    <PersonalLearningSpacePanel v-else-if="personalSpace" :key="personalSpace.space.id" :space="personalSpace.space"
-      :catalog="orderedCollections" :can-ask="canAskPersonal" :reload="refreshPersonalSpace" @denied="denied" />
-    <LearningSpacePanel v-else-if="space" :key="`${space.id}:${space.revision}:${i18n.locale}`"
-      :space="space" :collection="outline" :can-ask="canAsk" @denied="denied" />
-    <LessonCanvasPanel v-else-if="lesson" :key="`${lesson.id}:${lesson.revision}`" :lesson="lesson"
-      :siblings="outlineLessons" :can-ask="canAsk" @denied="denied" @completed="changeProgress" @changed="reloadLesson" />
-    <div v-else class="learning-home-content">
-      <PersonalLearningHome v-if="canUsePersonal" :spaces="personalSpaces" @denied="denied" />
-      <section v-if="canReadGuided" class="learning-library" aria-labelledby="guided-learning-heading">
-        <h2 id="guided-learning-heading">{{ i18n.t('personalGuidedTopics') }}</h2>
-        <WorkspaceNotice v-if="!orderedCollections.length" :text="i18n.t('learningEmptyLibrary')" />
-        <section v-for="collection in orderedCollections" :key="collection.id">
-          <h3>{{ collection.title }}</h3>
-          <ol>
-            <li v-for="item in collection.spaces.filter(item => item.parentId === null)" :key="item.id">
-              <RouterLink :to="spaceRoute(item.id)">
-                <FolderIcon class="size-5 shrink-0 text-[rgb(var(--md-primary))]" aria-hidden="true" />
-                <span :lang="item.locale" dir="auto">{{ item.title }}</span>
-                <small>{{ findLocale(item.locale)?.nativeName }}</small>
-              </RouterLink>
-            </li>
-          </ol>
-        </section>
-      </section>
-    </div>
-    <WorkspaceNotice v-if="actionError" :text="i18n.t(actionError)" tone="error" />
-  </section>
+  </div>
+  <BoardPage v-else-if="board && notebook" :key="board.details.id" :details="board.details" :initial-canvas="board.canvas" :space="notebook"
+    :catalog="catalog" :can-ask="canAskPersonal" :reload="refreshNotebook" @denied="denied" />
+  <NotebookPage v-else-if="notebook" :key="notebook.id" :space="notebook" :catalog="catalog" :can-ask="canAskPersonal" :reload="refreshNotebook"
+    @denied="denied" @renamed="renameNotebook" />
+  <CoursePage v-else-if="space" :key="`${space.id}:${space.revision}`" :space="space" :collection="collectionOf(space.collectionId)"
+    :can-ask="canAsk" @denied="denied" />
+  <LessonPage v-else-if="lesson" :key="`${lesson.id}:${lesson.revision}`" :lesson="lesson" :collection="collectionOf(lesson.collectionId)"
+    :can-ask="canAsk" @denied="denied" @completed="changeProgress" @changed="reloadLesson" />
+  <LearningHomePage v-else-if="home" :home="home" :can-read-guided="canReadGuided" :can-use-personal="canUsePersonal" @denied="denied" />
 </template>
-
-<style scoped>
-.learning { display: grid; gap: 1.35rem; }
-.learning-heading { font-size: clamp(1.95rem, 4vw, 3.1rem); line-height: 1.1; font-weight: 730; letter-spacing: -.035em; overflow-wrap: anywhere; }
-.learning-breadcrumbs { display: flex; gap: .45rem .65rem; flex-wrap: wrap; align-items: baseline; overflow-wrap: anywhere; }
-.learning--opening-canvas { padding: 1rem; }
-.learning--canvas { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 0; }
-.learning--canvas > .learning-breadcrumbs { padding: .45rem 1rem; max-height: 4rem; overflow: auto; border-bottom: 1px solid rgb(var(--md-outline-variant)); font-size: .8125rem; }
-.learning-home { width: fit-content; color: rgb(var(--md-primary)); font-weight: 650; }
-.learning-home-content { display: grid; gap: clamp(1.7rem, 4vw, 3rem); }
-.learning-library { display: grid; align-content: start; gap: .85rem; }
-.learning-library > h2 { display: flex; align-items: center; min-block-size: 2.75rem; font-size: 1.32rem; font-weight: 680; }
-.learning-library section h3 { padding-block-end: .7rem; font-size: 1.25rem; font-weight: 680; }
-.learning-library li { border-top: 1px solid rgb(var(--md-outline-variant)); }
-.learning-library li a { display: flex; align-items: center; gap: .75rem; padding-block: .95rem; }
-.learning-library li small { margin-inline-start: auto; color: rgb(var(--md-on-surface-variant)); }
-.learning-library a:hover, .lesson-outline a:hover { color: rgb(var(--md-primary)); }
-@media (min-width: 820px) { .learning-home-content { grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 1fr); } }
-</style>

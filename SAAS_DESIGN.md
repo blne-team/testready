@@ -45,7 +45,7 @@ The hosted code is organized by workflow, with layers inside each workflow, so o
 
 | Layer | Home and responsibilities |
 | --- | --- |
-| **Vue application shell** | `frontend/src/app/` owns the router, shell layout, session store, HTTP client and navigation. It clears private state on sign-out, account change and session expiry. |
+| **Vue application shell** | `frontend/src/app/` owns the router, shell layout, session store, HTTP client and navigation. It clears private state on sign-out, account change and session expiry. The session response also carries the site's language setting, which the i18n store applies: it offers only enabled languages and falls back to the site default when a saved choice is turned off. |
 | **Vue features** | `frontend/src/features/<feature>/` holds each workflow's views, composables and `api.ts`: catalog, practice, learning, search, generate, manage, ai-settings and account. Features do not import each other; shared pieces move to `tutor/` or `ui/`. Practice keeps attempt commands, retries and conflict recovery in `usePracticeAttempt`, and the view owns composition and focus. |
 | **Tutor and shared presentation** | `frontend/src/tutor/` owns the panel, composer, exchange rendering and `useTutorConversation` (drafts, attachments, pending and streamed replies, retries, access loss). `frontend/src/ui/` holds `MarkdownText`, question rendering, lesson text and media, and browser document extraction. Each feature supplies its tutor request and history rules. |
 | **Worker delivery** | `workers/src/site.ts` is the public entry point. `workers/src/app.ts` applies middleware, maps errors and mounts each feature's routes. A route declares its operation through `hostedRoute`, decodes input, calls the application operation and maps the outcome to HTTP. |
@@ -56,7 +56,7 @@ The hosted code is organized by workflow, with layers inside each workflow, so o
 
 - **Validate where the information first becomes trustworthy.** The browser gives immediate input feedback. The Worker decodes the submitted payload once. Domain logic checks whether the operation is valid for the current state. D1 constraints and live write predicates protect ownership, revisions and concurrency. Inference checks eligible evidence before sending it to a provider and checks current access before releasing or recording a result.
 - **Use one owner for each recovery.** Translate unexpected Worker failures at the HTTP entry point. Catch an error near the operation only when it can recover there, such as reloading a conflicting conversation or retrying the same attempt mutation after a lost response.
-- **Give configuration a single authority.** Deployment settings own origins, bindings, approved provider endpoints and secrets. D1 owns published content, audiences, grants and AI profile assignments. Group assignment priority selects the profile, then the site default applies. Shared contracts own safety and payload limits. Provider differences live in the provider registry, not in endpoint checks.
+- **Give configuration a single authority.** Deployment settings own origins, bindings, approved provider endpoints and secrets. D1 owns published content, audiences, grants, AI profile assignments and site presentation settings such as the offered interface languages. Group assignment priority selects the profile, then the site default applies. Shared contracts own safety and payload limits. Provider differences live in the provider registry, not in endpoint checks.
 
 #### Tutor and layout responsibilities
 
@@ -136,7 +136,8 @@ Each mutation includes `expectedRevision` and a client-generated `mutationId`. L
 
 | Endpoint under `/api/v1` | Contract |
 | --- | --- |
-| `GET /auth/session`, `POST /auth/logout` | Return minimal account state or revoke the current session. An unavailable session store returns a retryable service error. |
+| `GET /auth/session`, `POST /auth/logout` | Return minimal account state and the site settings every visitor needs (the offered interface languages and the default), or revoke the current session. Signed-out visitors receive the same site settings with a null account, so the browser applies them before sign-in without another request. An unavailable session store returns a retryable service error. |
+| `GET`, `PUT /manager/site/languages` | Owner-only. Read or replace the offered interface languages and the default with a revision check; English is always offered as the fallback. The write records an audit entry in the same batch. |
 | `GET /catalog/sets` | List currently offered sets with release metadata. |
 | `GET /practice/attempts` | List the current learner's recent attempts with bounded cursor pagination. |
 | `GET /practice/export` | Export the signed-in account’s attempt metadata, submitted answers, and outcomes in bounded pages. |

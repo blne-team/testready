@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowLeftIcon } from '@heroicons/vue/24/outline'
-import { useRouter } from 'vue-router'
-import { useI18nStore } from '@/i18n/store'
-import { product } from '@/app/product'
+import { fallbackLocale } from '@testready/shared'
 import { localeDirection } from '@/i18n/messages'
+import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 
+/** The privacy policy or terms, in the interface language when translated, else the site default, else English. */
 const props = defineProps<{ kind: 'privacy' | 'terms' }>()
-const router = useRouter()
 const i18n = useI18nStore()
 const policies = import.meta.glob<string>('./policies/*/*.md', {
   eager: true,
@@ -17,24 +15,17 @@ const policies = import.meta.glob<string>('./policies/*/*.md', {
 })
 
 const policy = computed(() => {
-  for (const locale of [i18n.locale, product.defaultLocale, 'en'] as const) {
+  for (const locale of [i18n.locale, i18n.defaultLocale, fallbackLocale]) {
     const markdown = policies[`./policies/${locale}/${props.kind}.md`]
     if (markdown) return { locale, markdown: markdown.replaceAll('{appName}', () => i18n.t('appName')) }
   }
+  return undefined
 })
 </script>
 
 <template>
-  <article class="max-w-3xl mx-auto pb-10">
-    <header class="flex items-center gap-2 mb-6">
-      <button type="button" class="btn-icon" :aria-label="i18n.t('btnBack')" @click="router.back()">
-        <ArrowLeftIcon class="w-5 h-5 rtl:rotate-180" />
-      </button>
-      <h1 class="text-display-sm">{{ i18n.t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle') }}</h1>
-    </header>
+  <article class="mx-auto max-w-3xl space-y-6">
+    <h1 class="text-3xl font-bold tracking-tight">{{ i18n.t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle') }}</h1>
     <MarkdownText v-if="policy" :text="policy.markdown" :lang="policy.locale" :dir="localeDirection(policy.locale)" />
-    <RouterLink v-if="kind === 'privacy'" class="block text-center underline mt-6" to="/terms">
-      {{ i18n.t('termsTitle') }}
-    </RouterLink>
   </article>
 </template>

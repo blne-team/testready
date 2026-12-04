@@ -1,11 +1,17 @@
 import { defineStore } from 'pinia'
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useI18nStore } from '@/i18n/store'
 import { auth, type HostedAccount } from './http'
 
 const sessionCheckTimeout = 10_000
 const signInPath = 'testready-sign-in-path'
 
+/**
+ * The signed-in account, read from `GET /auth/session`. The same response carries the site's language setting, which
+ * applies to signed-out visitors too, so the language picker needs no request of its own.
+ */
 export const useHostedSession = defineStore('hosted-session', () => {
+  const i18n = useI18nStore()
   const account = shallowRef<HostedAccount | null>()
   const changeCount = ref(0)
   const channel = new BroadcastChannel('testready-account')
@@ -15,8 +21,9 @@ export const useHostedSession = defineStore('hosted-session', () => {
     if (request) return request.result
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), sessionCheckTimeout)
-    const result = auth.session(controller.signal).then(({ account: actor }) => {
+    const result = auth.session(controller.signal).then(({ account: actor, site }) => {
       if (controller.signal.aborted) return null
+      i18n.applySiteLanguages(site.languages)
       if (actor !== null && (!actor || !Array.isArray(actor.permissions) || !Number.isFinite(actor.expiresAt))) {
         throw new Error('Invalid account session response')
       }
@@ -43,6 +50,14 @@ export const useHostedSession = defineStore('hosted-session', () => {
 
   function notifyChange() {
     channel.postMessage('changed')
+  }
+
+  /** Starts sign-in and returns to `path` afterwards. */
+  async function signIn(path: string, signal: AbortSignal) {
+    const { url } = await auth.signIn(signal)
+    if (signal.aborted) return
+    rememberSignInPath(path)
+    window.location.assign(url)
   }
 
   async function signOut(signal: AbortSignal) {
@@ -87,5 +102,5 @@ export const useHostedSession = defineStore('hosted-session', () => {
     channel.close()
   })
 
-  return { account, changeCount, read, refresh, clear, notifyChange, signOut, rememberSignInPath, takeSignInPath }
+  return { account, changeCount, read, refresh, clear, notifyChange, signIn, signOut, rememberSignInPath, takeSignInPath }
 })

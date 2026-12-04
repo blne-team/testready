@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { toast } from 'vue-sonner'
+import { Plus } from '@lucide/vue'
+import { hasPermission, type HostedAccount, type LearnerGroup } from '@testready/shared'
+import { useManagerTask } from '@/app/useManagerTask'
+import { useI18nStore } from '@/i18n/store'
+import { Button } from '@/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
+import { Spinner } from '@/ui/components/spinner'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { manager, type CollectionForm } from './api'
+import { collectionFormValid } from './collectionAudience'
+import CollectionSettingsForm from './CollectionSettingsForm.vue'
+
+/** Creates a collection from its name and audience, then opens it. New collections are private to their audience by default. */
+const props = defineProps<{ actor: HostedAccount; groups: readonly LearnerGroup[]; refresh: (signal: AbortSignal) => Promise<void> }>()
+const emit = defineEmits<{ denied: []; created: [id: string] }>()
+const i18n = useI18nStore()
+const { busy, message, run } = useManagerTask(() => emit('denied'))
+const open = ref(false)
+const canEditAudience = computed(() => hasPermission(props.actor, 'content.audience.write'))
+const form = ref<CollectionForm>(blank())
+
+function blank(): CollectionForm {
+  return { id: crypto.randomUUID(), title: '', audience: canEditAudience.value ? 'groups' : 'signed_in', groupIds: [], revision: null }
+}
+
+function reset(value: boolean) {
+  if (value) {
+    form.value = blank()
+    message.value = null
+  }
+}
+
+function create() {
+  const collection = form.value
+  if (!collectionFormValid(collection)) return
+  return run(async signal => {
+    await manager(signal).collection({ ...collection, title: collection.title.trim(), groupIds: collection.audience === 'groups' ? collection.groupIds : [] })
+    await props.refresh(signal)
+    if (signal.aborted) return
+    open.value = false
+    toast.success(i18n.t('collectionCreated'))
+    emit('created', collection.id)
+  })
+}
+</script>
+
+<template>
+  <Dialog v-model:open="open" @update:open="reset">
+    <DialogTrigger as-child>
+      <Button type="button"><Plus aria-hidden="true" />{{ i18n.t('managerNewCollection') }}</Button>
+    </DialogTrigger>
+    <DialogContent class="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl" @escape-key-down="busy && $event.preventDefault()">
+      <form class="grid gap-6" @submit.prevent="create">
+        <DialogHeader>
+          <DialogTitle>{{ i18n.t('managerNewCollection') }}</DialogTitle>
+          <DialogDescription>{{ i18n.t('collectionCreateHint') }}</DialogDescription>
+        </DialogHeader>
+        <fieldset class="min-w-0" :disabled="busy">
+          <CollectionSettingsForm v-model="form" :groups="groups" can-edit-title :can-edit-audience="canEditAudience" />
+        </fieldset>
+        <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+        <DialogFooter>
+          <Button type="submit" :disabled="busy || !collectionFormValid(form)"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('collectionCreate') }}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+</template>

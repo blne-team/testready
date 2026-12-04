@@ -64,7 +64,7 @@ const location = computed(() => {
           </BreadcrumbList>
         </Breadcrumb>
       </header>
-      <div class="flex flex-1 flex-col gap-4 p-4 md:p-6">
+      <div class="flex min-w-0 flex-1 flex-col gap-6 p-4 md:p-6">
         <slot />
       </div>
     </SidebarInset>

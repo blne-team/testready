@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
+import { Flag, SquarePen } from '@lucide/vue'
 import { learningToolLimits, practiceTutorTurnLimit, tutorLimits, type SavedPracticeTutorTurn, type TutorConversationReply } from '@testready/shared'
 import TutorExchange from './TutorExchange.vue'
 import TutorComposer from './TutorComposer.vue'
 import TutorPanel from './TutorPanel.vue'
 import TutorSubmissionNotice from './TutorSubmissionNotice.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
+import { Card } from '@/ui/components/card'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/ui/components/sheet'
 import { HostedRequestError } from '@/app/http'
 import { useTutorConversation, type TutorPrompt, type TutorRequest, type TutorSendResult } from './useTutorConversation'
 import { useI18nStore } from '@/i18n/store'
 import type { MessageKey } from '@/i18n/messages'
 
+/**
+ * A tutor conversation about something on the page. On wide screens it opens as a card in the page's own layout, beside
+ * what it explains; on phones and tablets as a bottom sheet. The conversation survives closing and reopening.
+ */
 const props = defineProps<{
   id: string
   composeFirst?: boolean
@@ -21,6 +30,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
+const [DefineConversation, Conversation] = createReusableTemplate()
+const wide = useMediaQuery('(min-width: 64rem)')
 const isOpen = ref(false)
 const turns = ref<{ message?: string; image?: string; reply: TutorConversationReply }[]>([])
 const initial = computed(() => turns.value[0])
@@ -107,6 +118,12 @@ async function show(button: HTMLElement | null, prompt?: string) {
   trigger = button
   isOpen.value = true
   await nextTick()
+  if (wide.value) {
+    // The card sits beside the page content; bring all of it, composer included, into view.
+    const card: HTMLElement | undefined = panel.value?.$el
+    card?.scrollIntoView({ block: 'nearest' })
+    card?.querySelector('h2')?.focus({ preventScroll: true })
+  }
   if (busy.value) return
   if (prompt !== undefined) {
     if (initial.value?.message === prompt || failed.value?.prompt.text === prompt) return
@@ -115,13 +132,15 @@ async function show(button: HTMLElement | null, prompt?: string) {
     request('fresh', { text: prompt })
   } else if (!props.composeFirst && !unavailable.value && !failed.value && (props.loadHistory && initial.value || !initial.value && !message.value)) {
     request('restore')
+  } else if (props.composeFirst || initial.value) {
+    focus()
   }
 }
 
 async function close(restoreFocus = true) {
   isOpen.value = false
   await nextTick()
-  if (restoreFocus) trigger?.focus({ preventScroll: true })
+  if (restoreFocus && wide.value) trigger?.focus({ preventScroll: true })
 }
 
 function selectReport(id?: string) {
@@ -149,63 +168,75 @@ defineExpose({ show, close, isOpen, busy })
 </script>
 
 <template>
-  <TutorPanel :id="id" ref="panel" :open="isOpen" @close="close()">
-    <template v-if="composeFirst && (initial || failed || unavailable)" #actions>
-      <button class="btn-text tutor-new" type="button" :disabled="busy" @click="startNew()">{{ i18n.t('workspaceTutorNewChat') }}</button>
-    </template>
-    <TutorExchange v-for="turn in turns" :key="turn.reply.turnId" :question="turn.message" :image="turn.image" :reply="turn.reply">
-      <template v-if="report">
-        <p v-if="reports.has(turn.reply.turnId)" class="tutor-meta" role="status">{{ i18n.t('workspaceTutorReported') }}</p>
-        <div v-else-if="sharing === turn.reply.turnId" class="space-y-2 text-body-sm">
-          <p>{{ i18n.t('workspaceTutorReportConsent') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" class="btn-tonal" :disabled="busy" @click="share(turn.reply.turnId)">{{ i18n.t('workspaceTutorReportShare') }}</button>
-            <button type="button" class="btn-text" :disabled="busy" @click="selectReport()">{{ i18n.t('practiceCancel') }}</button>
-          </div>
-          <WorkspaceNotice v-if="reportError" :text="i18n.t('workspaceTutorReportError')" tone="error" />
-        </div>
-        <button v-else type="button" class="btn-text justify-self-start text-body-sm" :disabled="busy" @click="selectReport(turn.reply.turnId)">{{ i18n.t('workspaceTutorReport') }}</button>
+  <DefineConversation>
+    <TutorPanel :id="id" ref="panel" closable @close="close()">
+      <template v-if="composeFirst && (initial || failed || unavailable)" #actions>
+        <Button variant="ghost" size="sm" :disabled="busy" @click="startNew()"><SquarePen aria-hidden="true" />{{ i18n.t('workspaceTutorNewChat') }}</Button>
       </template>
-    </TutorExchange>
-    <TutorSubmissionNotice :pending="pending" :streaming="streaming" :failed="failed" :busy="busy" :can-retry="!full"
-      :can-edit="!!failed?.prompt.text && (!!initial || !!composeFirst)" @retry="retry" @edit="editFailed" />
-    <WorkspaceNotice v-if="unavailable" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
-    <WorkspaceNotice v-else-if="message && !pending && !failed" :text="i18n.t(message)" tone="error">
-      <button v-if="!initial && !composeFirst" class="btn-text" type="button" :disabled="busy"
-        @click="request('fresh')">{{ i18n.t('savedRetry') }}</button>
-    </WorkspaceNotice>
-    <p v-else-if="composeFirst && !initial && !pending && !failed && !unavailable" class="tutor-meta">
-      {{ i18n.t('workspaceTutorEmpty') }}
-    </p>
-    <template #footer>
-      <div v-if="full" class="tutor-limit">
-        <p class="tutor-meta">{{ i18n.t('workspaceTutorFull') }}</p>
-        <button type="button" class="btn-outlined" :disabled="busy" @click="request('fresh')">{{ i18n.t('workspaceTutorNew') }}</button>
-      </div>
-      <TutorComposer v-else ref="composer" v-model="draft" v-model:image="attachment"
-        :label="i18n.t(initial ? 'learnPlaceholderAsk' : 'learningAskQuestion')" :max-length="maxLength"
-        :busy="busy" :disabled="!canCompose" @send="send">
-        <template v-if="$slots.context" #context><slot name="context" /></template>
-        <template v-if="suggestions?.length && turns.length === 1" #tools>
-          <button v-for="suggestion in suggestions" :key="suggestion" type="button"
-            class="tutor-suggestion" :disabled="busy || !!failed" @click="fillDraft(i18n.t(suggestion))">{{ i18n.t(suggestion) }}</button>
+      <TutorExchange v-for="turn in turns" :key="turn.reply.turnId" :question="turn.message" :image="turn.image" :reply="turn.reply">
+        <template v-if="report">
+          <p v-if="reports.has(turn.reply.turnId)" class="text-xs text-muted-foreground" role="status">{{ i18n.t('workspaceTutorReported') }}</p>
+          <div v-else-if="sharing === turn.reply.turnId" class="grid gap-2 rounded-lg border p-3 text-sm">
+            <p>{{ i18n.t('workspaceTutorReportConsent') }}</p>
+            <div class="flex flex-wrap gap-2">
+              <Button size="sm" :disabled="busy" @click="share(turn.reply.turnId)">{{ i18n.t('workspaceTutorReportShare') }}</Button>
+              <Button variant="ghost" size="sm" :disabled="busy" @click="selectReport()">{{ i18n.t('practiceCancel') }}</Button>
+            </div>
+            <WorkspaceNotice v-if="reportError" :text="i18n.t('workspaceTutorReportError')" tone="error" />
+          </div>
+          <Button v-else variant="ghost" size="xs" class="justify-self-start text-muted-foreground" :disabled="busy" @click="selectReport(turn.reply.turnId)">
+            <Flag aria-hidden="true" />{{ i18n.t('workspaceTutorReport') }}
+          </Button>
         </template>
-      </TutorComposer>
-    </template>
-  </TutorPanel>
+      </TutorExchange>
+      <TutorSubmissionNotice :pending="pending" :streaming="streaming" :failed="failed" :busy="busy" :can-retry="!full"
+        :can-edit="!!failed?.prompt.text && (!!initial || !!composeFirst)" @retry="retry" @edit="editFailed" />
+      <WorkspaceNotice v-if="unavailable" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
+      <WorkspaceNotice v-else-if="message && !pending && !failed" :text="i18n.t(message)" tone="error">
+        <Button v-if="!initial && !composeFirst" variant="outline" size="sm" :disabled="busy" @click="request('fresh')">{{ i18n.t('savedRetry') }}</Button>
+      </WorkspaceNotice>
+      <p v-else-if="composeFirst && !initial && !pending && !failed && !unavailable" class="text-sm text-muted-foreground">
+        {{ i18n.t('workspaceTutorEmpty') }}
+      </p>
+      <template #footer>
+        <div v-if="full" class="flex flex-wrap items-center gap-2 border-t p-3">
+          <p class="text-sm text-muted-foreground">{{ i18n.t('workspaceTutorFull') }}</p>
+          <Button variant="outline" size="sm" :disabled="busy" @click="request('fresh')">{{ i18n.t('workspaceTutorNew') }}</Button>
+        </div>
+        <TutorComposer v-else ref="composer" v-model="draft" v-model:image="attachment"
+          :label="i18n.t(initial ? 'learnPlaceholderAsk' : 'learningAskQuestion')" :max-length="maxLength"
+          :busy="busy" :disabled="!canCompose" @send="send">
+          <template v-if="$slots.context" #context><slot name="context" /></template>
+          <template v-if="suggestions?.length && turns.length === 1" #tools>
+            <Button v-for="suggestion in suggestions" :key="suggestion" variant="secondary" size="sm" class="h-auto min-h-8 whitespace-normal"
+              :disabled="busy || !!failed" @click="fillDraft(i18n.t(suggestion))">{{ i18n.t(suggestion) }}</Button>
+          </template>
+        </TutorComposer>
+      </template>
+    </TutorPanel>
+  </DefineConversation>
+  <Card v-if="wide && isOpen" data-tutor-card class="sticky top-[calc(var(--site-header-height)+1rem)] h-[min(48rem,calc(100dvh-var(--site-header-height)-2rem))] gap-0 overflow-hidden py-0">
+    <Conversation />
+  </Card>
+  <Sheet v-else-if="!wide" :open="isOpen" @update:open="open => { if (!open) close() }">
+    <SheetContent side="bottom" class="h-[90dvh] gap-0 overflow-hidden rounded-t-xl p-0 [&>button]:hidden">
+      <SheetHeader class="sr-only">
+        <SheetTitle>{{ i18n.t('workspaceTutorTitle') }}</SheetTitle>
+        <SheetDescription>{{ i18n.t('workspaceTutorConversation') }}</SheetDescription>
+      </SheetHeader>
+      <Conversation />
+    </SheetContent>
+  </Sheet>
 </template>
 
-<style scoped>
-.tutor-limit { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .75rem var(--tutor-gutter); border-top: 1px solid rgb(var(--md-outline-variant)); }
-.tutor-new { white-space: normal; text-align: end; }
-.tutor-suggestion {
-  min-height: 2.75rem;
-  padding-inline: .7rem;
-  border-radius: .65rem;
-  background: rgb(var(--md-surface-container));
-  font-size: .825rem;
-  color: rgb(var(--md-on-surface));
+<style>
+/* A page puts its content and the tutor in `.hosted-tutor-layout`; while the tutor card is open they sit side by side. */
+@media (min-width: 64rem) {
+  .hosted-tutor-layout:has(> [data-tutor-card]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
 }
-.tutor-suggestion:not(:disabled):hover { background: rgb(var(--md-primary-container)); }
-.tutor-suggestion:disabled { opacity: .55; }
 </style>

@@ -7,21 +7,9 @@ const i18n = useI18nStore()
 </script>
 
 <template>
-  <div v-if="objectives" class="lesson-objectives">
-    <h2>{{ i18n.t('lessonObjectives') }}</h2>
+  <div v-if="objectives" class="my-5 rounded-e-lg border-s-4 border-primary bg-muted px-4 py-3">
+    <h2 class="mb-1 font-semibold">{{ i18n.t('lessonObjectives') }}</h2>
     <MarkdownText :text="objectives" />
   </div>
-  <MarkdownText v-if="body" class="lesson-body" :text="body" />
+  <MarkdownText v-if="body" class="text-base leading-7 wrap-anywhere" :text="body" />
 </template>
-
-<style scoped>
-.lesson-objectives {
-  margin-block: 1.4rem 1.8rem;
-  padding: .9rem 1.2rem;
-  border-inline-start: 3px solid rgb(var(--md-primary));
-  border-radius: 0 .5rem .5rem 0;
-  background: rgb(var(--md-surface-container-low));
-}
-.lesson-objectives h2 { margin-block-end: .4rem; font-weight: 650; }
-.lesson-body { font-size: 1.06rem; line-height: 1.75; overflow-wrap: anywhere; }
-</style>

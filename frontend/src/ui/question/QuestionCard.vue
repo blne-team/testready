@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import { CircleCheck, CircleX } from '@lucide/vue'
 import { cn } from 'cn'
-import { QuestionType, trueFalseOption, type Question } from '@testready/shared'
+import { QuestionType, trueFalseOption, type Locale, type Question } from '@testready/shared'
+import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import { Badge } from '@/ui/components/badge'
@@ -24,6 +25,8 @@ const props = defineProps<{
   locked?: boolean
   answerMaxLength?: number
   aiFeedback?: string
+  /** The language the question is written in, when it can differ from the interface. */
+  locale?: Locale
 }>()
 
 const emit = defineEmits<{ select: [answer: string | null]; submit: [answer: string] }>()
@@ -52,6 +55,7 @@ const key = computed(() => new Set(props.question.type === QuestionType.TrueFals
   ? props.question.answer ? [trueFalseOption(props.question.answer)] : []
   : props.question.answer.split('')))
 const selected = computed(() => new Set(isChoice.value ? props.userAnswer?.split('') : []))
+const content = computed(() => props.locale ? { lang: props.locale, dir: localeDirection(props.locale) } : {})
 const interactive = computed(() => !props.submitted && !props.locked)
 const answerText = computed(() => isChoice.value
   ? choices.value.filter(choice => key.value.has(choice.letter)).map(choice => props.question.type === QuestionType.TrueFalse ? choice.text : choice.letter).join(', ')
@@ -91,7 +95,7 @@ function submitText() {
       </p>
     </CardHeader>
     <CardContent class="space-y-5">
-      <MarkdownText :text="question.stem" class="text-base" />
+      <MarkdownText :text="question.stem" class="text-base" v-bind="content" />
 
       <div v-if="isChoice" class="space-y-2.5">
         <button v-for="choice in choices" :key="choice.letter" type="button" :disabled="!interactive"
@@ -101,7 +105,7 @@ function submitText() {
           <span :class="cn('flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold', letterClass[state(choice.letter)])">
             {{ choice.letter }}
           </span>
-          <MarkdownText inline :text="choice.text" class="flex-1 text-sm font-medium" />
+          <MarkdownText inline :text="choice.text" class="flex-1 text-sm font-medium" v-bind="question.type === QuestionType.TrueFalse ? {} : content" />
           <CircleCheck v-if="state(choice.letter) === 'correct'" class="size-5 shrink-0 text-primary" aria-hidden="true" />
           <CircleX v-else-if="state(choice.letter) === 'wrong'" class="size-5 shrink-0 text-destructive" aria-hidden="true" />
         </button>
@@ -135,11 +139,11 @@ function submitText() {
         </div>
         <div v-if="answerText && (!isChoice || isCorrect !== true)">
           <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewCorrectAnswer') }}</dt>
-          <dd class="font-medium text-primary"><MarkdownText inline :text="answerText" /></dd>
+          <dd class="font-medium text-primary"><MarkdownText inline :text="answerText" v-bind="isChoice ? {} : content" /></dd>
         </div>
         <div v-if="question.analysis">
           <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewAnalysis') }}</dt>
-          <dd><MarkdownText :text="question.analysis" /></dd>
+          <dd><MarkdownText :text="question.analysis" v-bind="content" /></dd>
         </div>
         <div v-if="aiFeedback">
           <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceAiFeedback') }}</dt>

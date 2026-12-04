@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, useSlots, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Stage, Layer, Group, Rect, Ellipse, Line, Arrow, Text } from 'vue-konva/core'
 import 'konva/lib/shapes/Rect'
 import 'konva/lib/shapes/Ellipse'
@@ -9,14 +9,21 @@ import 'konva/lib/shapes/Text'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import type { Stage as KonvaStage } from 'konva/lib/Stage'
 import { canvasLimits, type CanvasItem, type CanvasShape } from '@testready/shared'
-import { canvasPalette } from './canvas-map'
+import { boardColors, canvasPalette, documentLayout } from './canvas-map'
 import { useI18nStore } from '@/i18n/store'
 
+/**
+ * The board: drawn items on a Konva stage, and reading cards (the lesson, opened materials) laid out in the same world to
+ * the left of the drawings. Dragging or scrolling the background pans; ctrl/cmd + wheel, a pinch and the zoom controls
+ * zoom. Over a card, the wheel and touch scroll the card's text and the text can be selected.
+ */
 const props = defineProps<{
   editing?: string
   items: CanvasItem[]
   selected: string[]
   tool: 'select' | 'pan' | 'pen'
+  /** Whether the board shows reading cards; they are laid out by the parent in the `documents` slot. */
+  documents?: boolean
 }>()
 const emit = defineEmits<{
   select: [id: string, multiple: boolean]
@@ -27,49 +34,90 @@ const emit = defineEmits<{
 }>()
 
 const i18n = useI18nStore()
-const hasReading = !!useSlots().reading
+const { margin, minZoom, maxZoom, wheelZoom, maxDocumentWidth, minDocumentWidth } = documentLayout
 const surface = ref<HTMLElement>()
 const stage = ref<{ getNode: () => KonvaStage }>()
 const size = ref({ width: 360, height: 500 })
-const view = ref(hasReading ? { x: 360, y: 0, zoom: 1 } : { x: 24, y: 24, zoom: 1 })
+const view = ref<{ x: number; y: number; zoom: number }>({ x: margin, y: margin, zoom: 1 })
 const ink = shallowRef<CanvasShape>()
 const reading = ref<HTMLElement>()
 const readingSize = ref({ width: 0, height: 0 })
-const margin = 24
-let readingDrag: { id: number; x: number; y: number } | undefined
+const pinching = ref(false)
+let pinch: { distance: number } | undefined
+let middleDrag: { id: number; x: number; y: number } | undefined
 let resize: ResizeObserver | undefined
 
-const readingWidth = computed(() => Math.min(870, Math.max(200, size.value.width - margin * 2)))
-const readingBounds = computed(() => ({ x: -readingWidth.value - margin, y: margin, ...readingSize.value }))
-watch(readingWidth, (width, previous) => {
-  if (hasReading) view.value = { ...view.value, x: view.value.x + (width - previous) * view.value.zoom }
+/** The widest a reading card gets: the board's width at the default zoom, within comfortable reading limits. */
+const cardWidthFor = (boardWidth: number) => Math.min(maxDocumentWidth, Math.max(minDocumentWidth, boardWidth - margin * 2))
+const documentWidth = computed(() => cardWidthFor(size.value.width))
+/** Cards fit the board's height at the default zoom, so long text scrolls inside them. */
+const documentHeight = computed(() => Math.max(minDocumentWidth, size.value.height - margin * 2))
+const readingBounds = computed(() => ({ x: -readingSize.value.width - margin, y: margin, ...readingSize.value }))
+const hasDocuments = computed(() => props.documents && readingSize.value.width > 0)
+
+/** Whether the cards lie wholly inside a board of the given size at the current view. */
+function cardsVisible(board: { width: number; height: number }) {
+  const { x, y, width, height } = readingBounds.value
+  const left = view.value.x + x * view.value.zoom
+  const top = view.value.y + y * view.value.zoom
+  return left >= 0 && top >= 0 && left + width * view.value.zoom <= board.width + 1 && top + height * view.value.zoom <= board.height + 1
+}
+
+/** Set when the board resizes with its cards in full view, until the cards have settled to the new width. */
+let keepCardsInView = false
+function settleCards() {
+  if (keepCardsInView && !cardsVisible(size.value)) focusReading()
+  keepCardsInView = false
+}
+
+// The board resizes with the window and the tutor panel. The world point at its start edge stays put, so what was
+// visible stays visible; cards that were in full view stay in full view.
+watch(size, (next, previous) => {
+  if (!previous.width || next.width === previous.width && next.height === previous.height) return
+  keepCardsInView = !!hasDocuments.value && cardsVisible(previous)
+  if (getComputedStyle(surface.value!).direction === 'rtl') view.value = { ...view.value, x: view.value.x + next.width - previous.width }
+  // Cards narrower than the board keep their width; otherwise they follow it and settle when measured again.
+  if (cardWidthFor(previous.width) === cardWidthFor(next.width)) void nextTick(settleCards)
 })
-const world = computed(() => ({
-  transform: `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.zoom})`,
-}))
+
+// Cards appearing start in view; a card opening or closing, or changing width, leaves the others where they are.
+watch(() => readingSize.value.width, (width, previous) => {
+  if (!width) return
+  if (!previous) focusReading()
+  else view.value = { ...view.value, x: view.value.x + (width - previous) * view.value.zoom }
+  settleCards()
+})
+
 const config = computed(() => ({
   ...size.value, x: view.value.x, y: view.value.y, scaleX: view.value.zoom, scaleY: view.value.zoom,
-  draggable: props.tool !== 'pen',
+  draggable: props.tool !== 'pen' && !pinching.value,
 }))
 const rendered = computed(() => ink.value ? [...props.items, { id: 'drawing', ...ink.value }] : props.items)
-const grid = computed(() => ({
-  backgroundSize: `${24 * view.value.zoom}px ${24 * view.value.zoom}px`,
-  backgroundPosition: `${view.value.x}px ${view.value.y}px`,
-}))
+// Bound to the stylesheet: the background grid and the reading world follow the view.
+const gridSize = computed(() => `${24 * view.value.zoom}px ${24 * view.value.zoom}px`)
+const gridPosition = computed(() => `${view.value.x}px ${view.value.y}px`)
+const worldTransform = computed(() => `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.zoom})`)
+const readingLeft = computed(() => `${readingBounds.value.x}px`)
+const readingTop = computed(() => `${margin}px`)
+const cardWidth = computed(() => `${documentWidth.value}px`)
+const cardHeight = computed(() => `${documentHeight.value}px`)
 
 onMounted(() => {
   if (!surface.value) return
   resize = new ResizeObserver(entries => {
     for (const { target, contentRect: { width, height } } of entries) {
-      if (!width || !height) continue
       const dimensions = { width: Math.round(width), height: Math.round(height) }
-      if (target === surface.value) size.value = dimensions
+      if (target === surface.value && width && height) size.value = dimensions
       if (target === reading.value) readingSize.value = dimensions
     }
   })
   resize.observe(surface.value)
-  if (reading.value) resize.observe(reading.value)
 })
+watch(reading, (element, previous) => {
+  if (previous) resize?.unobserve(previous)
+  if (element) resize?.observe(element)
+  else readingSize.value = { width: 0, height: 0 }
+}, { flush: 'post' })
 onUnmounted(() => resize?.disconnect())
 
 function point() {
@@ -79,15 +127,61 @@ function point() {
 
 function zoomBy(factor: number, origin = { x: size.value.width / 2, y: size.value.height / 2 }) {
   const old = view.value
-  const zoom = Math.max(.2, Math.min(3, old.zoom * factor))
+  const zoom = Math.max(minZoom, Math.min(maxZoom, old.zoom * factor))
   view.value = { x: origin.x - (origin.x - old.x) * zoom / old.zoom, y: origin.y - (origin.y - old.y) * zoom / old.zoom, zoom }
+}
+
+function surfacePoint(clientX: number, clientY: number) {
+  const rect = surface.value!.getBoundingClientRect()
+  return { x: clientX - rect.left, y: clientY - rect.top }
+}
+
+/** The scrollable card under the pointer, when it can still scroll in the wheel's direction. */
+function scrollingCard(event: WheelEvent) {
+  const card = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-board-scroll]') : null
+  if (!card || card.scrollHeight <= card.clientHeight + 1) return { card: null, canScroll: false }
+  const canScroll = event.deltaY > 0 ? card.scrollTop + card.clientHeight < card.scrollHeight - 1 : card.scrollTop > 0
+  return { card, canScroll }
 }
 
 function wheel(event: WheelEvent) {
   if (!surface.value) return
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    zoomBy(Math.exp(-event.deltaY * wheelZoom), surfacePoint(event.clientX, event.clientY))
+    return
+  }
+  const { card, canScroll } = scrollingCard(event)
+  if (canScroll) return
   event.preventDefault()
-  const rect = surface.value.getBoundingClientRect()
-  zoomBy(event.deltaY > 0 ? .9 : 1.11, { x: event.clientX - rect.left, y: event.clientY - rect.top })
+  // A card scrolled to its end keeps the wheel, so reading never turns into panning by surprise.
+  if (card) return
+  const [dx, dy] = event.shiftKey && !event.deltaX ? [event.deltaY, 0] : [event.deltaX, event.deltaY]
+  view.value = { ...view.value, x: view.value.x - dx, y: view.value.y - dy }
+}
+
+const touchDistance = (touches: TouchList) => Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY)
+
+function touchStart(event: TouchEvent) {
+  if (event.touches.length !== 2) return
+  pinch = { distance: touchDistance(event.touches) }
+  pinching.value = true
+  stage.value?.getNode().stopDrag()
+}
+
+function touchMove(event: TouchEvent) {
+  if (!pinch || event.touches.length !== 2) return
+  event.preventDefault()
+  const distance = touchDistance(event.touches)
+  const [first, second] = [event.touches[0]!, event.touches[1]!]
+  zoomBy(distance / pinch.distance, surfacePoint((first.clientX + second.clientX) / 2, (first.clientY + second.clientY) / 2))
+  pinch.distance = distance
+}
+
+function touchEnd(event: TouchEvent) {
+  if (event.touches.length >= 2) return
+  pinch = undefined
+  pinching.value = false
 }
 
 function clear(event: KonvaEventObject<MouseEvent | TouchEvent>) {
@@ -97,6 +191,25 @@ function clear(event: KonvaEventObject<MouseEvent | TouchEvent>) {
 function pan(event: KonvaEventObject<DragEvent>) {
   if (event.target !== stage.value?.getNode()) return
   view.value = { ...view.value, x: event.target.x(), y: event.target.y() }
+}
+
+/** The middle mouse button pans from anywhere, including over a card. */
+function startMiddleDrag(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || event.button !== 1) return
+  middleDrag = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  surface.value?.setPointerCapture(event.pointerId)
+  event.preventDefault()
+}
+
+function moveMiddleDrag(event: PointerEvent) {
+  const pointer = middleDrag
+  if (!pointer || pointer.id !== event.pointerId) return
+  view.value = { ...view.value, x: view.value.x + event.clientX - pointer.x, y: view.value.y + event.clientY - pointer.y }
+  middleDrag = { id: pointer.id, x: event.clientX, y: event.clientY }
+}
+
+function endMiddleDrag(event: PointerEvent) {
+  if (middleDrag?.id === event.pointerId) middleDrag = undefined
 }
 
 function center(item: Pick<CanvasShape, 'x' | 'y' | 'width' | 'height'>) {
@@ -114,56 +227,39 @@ function bounds(content: Pick<CanvasShape, 'x' | 'y' | 'width' | 'height'>[]) {
 
 function revealItems(content: CanvasItem[]) {
   if (!content.length) return
-  if (!hasReading) {
+  if (!hasDocuments.value) {
     center(bounds(content))
     return
   }
   const together = bounds([readingBounds.value, ...content])
-  const comfortablyFits = together.width + 60 <= size.value.width / .75 &&
-    together.height + 60 <= size.value.height / .75
+  const comfortablyFits = together.width + 60 <= size.value.width / .75 && together.height + 60 <= size.value.height / .75
   center(comfortablyFits ? together : bounds(content))
 }
 
+/** Brings the reading cards back to the board's start at the default zoom. */
 function focusReading() {
-  view.value = { x: readingWidth.value + margin * 2, y: 0, zoom: 1 }
+  view.value = { x: readingSize.value.width + margin * 2, y: 0, zoom: 1 }
 }
 
 function fit() {
-  if (hasReading) center(bounds([readingBounds.value, ...props.items]))
-  else if (props.items.length) center(bounds(props.items))
-  else view.value = { x: 24, y: 24, zoom: 1 }
+  const content = [...(hasDocuments.value ? [readingBounds.value] : []), ...props.items]
+  if (content.length) center(bounds(content))
+  else view.value = { x: margin, y: margin, zoom: 1 }
 }
 
+/** Where a new item goes: beside the cards when the board has room, otherwise below everything. */
 function drawingOrigin() {
-  if (!hasReading) {
+  if (!hasDocuments.value) {
     const y = Math.max(0, ...props.items.map(item => item.y + item.height)) + margin
     return { x: margin, y: Math.min(canvasLimits.coordinate - canvasLimits.dimension, y) }
   }
-  const side = size.value.width - readingWidth.value - margin * 2 >= 300
+  const visibleRight = (size.value.width - view.value.x) / view.value.zoom
+  const side = visibleRight - margin >= documentLayout.sideColumn
   const x = side ? margin : readingBounds.value.x
   const row = side ? margin : readingBounds.value.y + readingBounds.value.height
   const items = side ? props.items.filter(item => item.x + item.width >= x) : props.items
   const y = Math.max(row, ...items.map(item => item.y + item.height)) + margin
   return { x, y: Math.min(canvasLimits.coordinate - canvasLimits.dimension, y) }
-}
-
-function startReadingDrag(event: PointerEvent) {
-  if (!(event.target instanceof Element) || event.target.closest('a, audio, button, input, label, summary, textarea, video') ||
-      (event.pointerType === 'mouse' && event.button !== 1)) return
-  readingDrag = { id: event.pointerId, x: event.clientX, y: event.clientY }
-  reading.value?.setPointerCapture(event.pointerId)
-  event.preventDefault()
-}
-
-function moveReadingDrag(event: PointerEvent) {
-  const pointer = readingDrag
-  if (!pointer || pointer.id !== event.pointerId) return
-  view.value = { ...view.value, x: view.value.x + event.clientX - pointer.x, y: view.value.y + event.clientY - pointer.y }
-  readingDrag = { id: pointer.id, x: event.clientX, y: event.clientY }
-}
-
-function endReadingDrag(event: PointerEvent) {
-  if (readingDrag?.id === event.pointerId) readingDrag = undefined
 }
 
 function startStroke() {
@@ -201,9 +297,20 @@ function onItemMove(item: CanvasItem, event: KonvaEventObject<DragEvent>) {
   emit('move', item.id, event.target.x(), event.target.y())
 }
 
+/** An item's group, with its pointer handlers: vue-konva binds `on…` keys of a config as Konva events. */
+function groupConfig(item: CanvasItem) {
+  const edit = () => { if (props.tool === 'select') emit('edit', item.id) }
+  const select = (event: KonvaEventObject<MouseEvent | TouchEvent>) => onItemClick(item, event)
+  return {
+    x: item.x, y: item.y, draggable: props.tool === 'select', listening: props.tool === 'select',
+    onClick: select, onTap: select, onDblclick: edit, onDbltap: edit,
+    onDragend: (event: KonvaEventObject<DragEvent>) => onItemMove(item, event),
+  }
+}
+
 function outline(item: CanvasItem) {
   const selected = props.selected.includes(item.id)
-  return { stroke: selected ? '#157cdd' : canvasPalette[item.color].stroke, strokeWidth: selected ? 3 : 1.4, fill: canvasPalette[item.color].fill }
+  return { stroke: selected ? boardColors.selection : canvasPalette[item.color].stroke, strokeWidth: selected ? 3 : 1.4, fill: canvasPalette[item.color].fill }
 }
 
 function segment(item: CanvasItem) {
@@ -228,28 +335,32 @@ defineExpose({ zoomBy, fit, revealItems, center, focusReading, drawingOrigin })
 </script>
 
 <template>
-  <div ref="surface" class="canvas-surface" :class="`tool-${tool}`" :style="grid" :aria-label="i18n.t('canvasBoard')" role="region" @wheel="wheel">
+  <div ref="surface" class="board-surface absolute inset-0 min-w-0 overflow-hidden bg-muted"
+    :class="{ 'cursor-grab active:cursor-grabbing': tool === 'pan', 'cursor-crosshair': tool === 'pen' }"
+    role="region" :aria-label="i18n.t('canvasBoard')" @wheel="wheel" @touchstart="touchStart" @touchmove="touchMove" @touchend="touchEnd"
+    @touchcancel="touchEnd" @pointerdown="startMiddleDrag" @pointermove="moveMiddleDrag" @pointerup="endMiddleDrag" @pointercancel="endMiddleDrag">
+    <!-- Only the drawing surface takes over touch; cards keep native scrolling and text selection. -->
+    <div class="absolute inset-0 touch-none">
     <Stage ref="stage" :config="config" @dragmove="pan" @dragend="pan" @click="clear" @tap="clear"
       @pointerdown="startStroke" @pointermove="extendStroke" @pointerup="endStroke" @pointercancel="endStroke" @pointerleave="endStroke">
       <Layer>
-        <Group v-for="item in rendered" :key="item.id" :config="{ x: item.x, y: item.y, draggable: tool === 'select', listening: tool === 'select' }"
-          @click="onItemClick(item, $event)" @tap="onItemClick(item, $event)" @dblclick="tool === 'select' && emit('edit', item.id)" @dbltap="tool === 'select' && emit('edit', item.id)" @dragend="onItemMove(item, $event)">
+        <Group v-for="item in rendered" :key="item.id" :config="groupConfig(item)">
           <Arrow v-if="item.kind === 'arrow'" :config="segment(item)" />
           <Line v-else-if="item.kind === 'line' || item.kind === 'stroke'" :config="segment(item)" />
           <template v-else>
             <Ellipse v-if="item.kind === 'ellipse'" :config="{ x: item.width / 2, y: item.height / 2, radiusX: item.width / 2, radiusY: item.height / 2, ...outline(item) }" />
             <Rect v-else :config="{ width: item.width, height: item.height, cornerRadius: 6, ...outline(item),
-              ...(item.kind === 'text' && !selected.includes(item.id) ? { fill: 'rgba(255,255,255,.92)', strokeWidth: 0 } : {}) }" />
+              ...(item.kind === 'text' && !selected.includes(item.id) ? { fill: boardColors.textCard, strokeWidth: 0 } : {}) }" />
             <Text :config="textStyle(item)" />
           </template>
         </Group>
       </Layer>
     </Stage>
-    <div class="canvas-world" :style="world">
-      <div v-if="hasReading" ref="reading" class="canvas-reading" :style="{ left: `${readingBounds.x}px`, top: `${margin}px`, width: `${readingWidth}px` }"
-        @pointerdown="startReadingDrag" @pointermove="moveReadingDrag" @pointerup="endReadingDrag" @pointercancel="endReadingDrag"
-        @lostpointercapture="endReadingDrag">
-        <slot name="reading" />
+    </div>
+    <div class="board-world pointer-events-none absolute start-0 top-0 size-0 origin-top-left" dir="ltr">
+      <div v-if="documents" ref="reading" class="board-reading absolute flex w-max items-start gap-6"
+        :class="tool === 'select' ? 'pointer-events-auto' : 'pointer-events-none'">
+        <slot name="documents" />
       </div>
       <slot name="editor" />
     </div>
@@ -257,20 +368,14 @@ defineExpose({ zoomBy, fit, revealItems, center, focusReading, drawingOrigin })
 </template>
 
 <style scoped>
-.canvas-surface {
-  position: absolute;
-  inset: 0;
-  min-width: 0;
-  overflow: hidden;
-  background-color: #f1f5fb;
-  background-image: radial-gradient(circle, #a5b6d1 1px, transparent 1px);
-  touch-action: none;
+/* The board is drawn in world coordinates that follow the view, which no utility class can express. */
+.board-surface {
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+  background-size: v-bind(gridSize);
+  background-position: v-bind(gridPosition);
+  --board-card-width: v-bind(cardWidth);
+  --board-card-height: v-bind(cardHeight);
 }
-.canvas-world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: top left; direction: ltr; pointer-events: none; }
-.canvas-reading { position: absolute; pointer-events: auto; }
-.tool-pan .canvas-reading, .tool-pen .canvas-reading { pointer-events: none; }
-.canvas-reading:empty { display: none; }
-.canvas-surface.tool-pan { cursor: grab; }
-.canvas-surface.tool-pan:active { cursor: grabbing; }
-.canvas-surface.tool-pen { cursor: crosshair; }
+.board-world { transform: v-bind(worldTransform); }
+.board-reading { left: v-bind(readingLeft); top: v-bind(readingTop); }
 </style>

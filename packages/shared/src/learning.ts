@@ -7,6 +7,8 @@ import type { LessonMedia } from './lesson-media'
 
 export const lessonLimits = {
   title: 150, objectives: 2000, body: 12000, references: 16, links: 12, questions: 50, guide: 4000, url: 2000,
+  /** Highest order number of a learning space or lesson in its outline. */
+  position: 9999,
 } as const
 
 export interface LessonReference {
@@ -112,7 +114,8 @@ export interface LessonWorkspace {
   guide: TutorGuideDraft | null
 }
 
-export const personalLearningLimits = { title: 150, goal: 2000, topics: 8, materials: 24 } as const
+/** `uploadBytes` caps a file read in the browser before its text becomes a notebook material. */
+export const personalLearningLimits = { title: 150, goal: 2000, topics: 8, materials: 24, uploadBytes: 8 * 1024 * 1024 } as const
 
 export interface PersonalSpaceSummary {
   id: string
@@ -132,6 +135,13 @@ export interface PersonalSourceSummary {
   locators: string[]
 }
 
+/** A notebook material with its section text, read in the app. */
+export interface PersonalSource {
+  id: string
+  title: string
+  sections: { locator: string; text: string }[]
+}
+
 export interface PersonalSpace extends PersonalSpaceSummary {
   canvases: PersonalCanvasSummary[]
   sources: PersonalSourceSummary[]
@@ -139,7 +149,8 @@ export interface PersonalSpace extends PersonalSpaceSummary {
   practice: (CatalogVersion & { title: string })[]
 }
 
-export const learningSessionLimits = { title: 80, goal: 2000, listPage: 24, transcriptPage: 20 } as const
+/** `recent` is how many of the learner's latest chats the Learning home lists. */
+export const learningSessionLimits = { title: 80, goal: 2000, listPage: 24, transcriptPage: 20, recent: 3 } as const
 
 /** A new session needs no details: it is titled from its first question. A lesson or canvas can anchor it. */
 export interface LearningSessionInput {
@@ -150,6 +161,8 @@ export interface LearningSessionInput {
 
 export interface LearningSessionSummary {
   id: string
+  /** The guided or personal space the session belongs to; a course's list includes its topics' sessions. */
+  spaceId: string
   /** Empty until the first question is recorded. */
   title: string
   goal: string
@@ -189,6 +202,20 @@ export interface LearningSessionPage {
 export interface LearningSessionList {
   sessions: LearningSessionSummary[]
   next?: string
+}
+
+/** A titled session from any of the learner's spaces, with the names the learner recognises it by. */
+export interface RecentLearningSession extends LearningSessionSummary {
+  kind: 'guided' | 'personal'
+  spaceTitle: string
+  /** The lesson or board the session is about, when it has one. */
+  anchorTitle: string | null
+}
+
+export interface LearningHome {
+  collections: LearningCollection[]
+  personalSpaces: PersonalSpaceSummary[]
+  recentSessions: RecentLearningSession[]
 }
 export type LearningExportRecord =
   | { kind: 'space'; id: string; title: string }

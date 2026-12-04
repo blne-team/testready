@@ -8,6 +8,8 @@ export const studyMaterialLimits = {
   locator: 120,
   url: 2000,
   banks: 30,
+  /** Largest document the browser reads to import a material's text. */
+  importBytes: 8 * 1024 * 1024,
 } as const
 
 export interface StudyMaterialSection {

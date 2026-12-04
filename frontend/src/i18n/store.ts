@@ -1,28 +1,54 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
-import { getMessage, isLocale, localeDirection, SUPPORTED_LOCALES, type Locale, type MessageKey } from './messages'
-import { product } from '../app/product'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { defaultSiteLanguages, isLocale, supportedLocales, type SiteLanguages } from '@testready/shared/locales'
+import { getMessage, localeDirection, type Locale, type MessageKey } from './messages'
 
 export type { Locale }
 
 const LOCALE_KEY = 'testready-locale'
 
-function detectLocale(): Locale {
+function storedLocale() {
   const saved = localStorage.getItem(LOCALE_KEY)
-  if (saved && isLocale(saved)) return saved
-
-  for (const preferred of navigator.languages) {
-    const language = preferred.toLowerCase()
-    if (/^zh-(tw|hk|mo|hant)(-|$)/.test(language)) return 'zh-TW'
-    const base = language.split('-')[0]!
-    if (isLocale(base)) return base
-  }
-
-  return product.defaultLocale
+  return saved && isLocale(saved) ? saved : null
 }
 
+/** Language and script of a BCP 47 tag, so `zh-HK` matches `zh-TW` (both Traditional) and `en-GB` matches `en`. */
+function languageScript(tag: string) {
+  try {
+    const { language, script } = new Intl.Locale(tag).maximize()
+    return `${language}-${script}`
+  } catch {
+    return null
+  }
+}
+
+/** The first browser language the site offers, matched exactly or by language and script. */
+function browserLocale(offered: readonly Locale[]) {
+  for (const requested of navigator.languages) {
+    const exact = offered.find(code => code.toLowerCase() === requested.toLowerCase())
+    if (exact) return exact
+    const key = languageScript(requested)
+    const similar = key && offered.find(code => languageScript(code) === key)
+    if (similar) return similar
+  }
+  return undefined
+}
+
+/**
+ * The interface language. The site's language setting (delivered with the session response) decides which locales are
+ * offered and the default; the visitor's saved choice applies while it is offered, then the browser's languages, then
+ * the site default. Until the setting arrives every supported locale is offered.
+ */
 export const useI18nStore = defineStore('i18n', () => {
-  const locale = ref<Locale>(detectLocale())
+  const site = shallowRef<SiteLanguages>(defaultSiteLanguages)
+  const chosen = ref(storedLocale())
+  const availableLocales = computed(() => supportedLocales.filter(option => site.value.enabled.includes(option.code)))
+  const locale = computed<Locale>(() => {
+    const offered = site.value.enabled
+    if (chosen.value) return offered.includes(chosen.value) ? chosen.value : site.value.defaultLocale
+    return browserLocale(offered) ?? site.value.defaultLocale
+  })
+  const defaultLocale = computed(() => site.value.defaultLocale)
 
   watch(locale, (newLocale) => {
     document.documentElement.dir = localeDirection(newLocale)
@@ -31,16 +57,16 @@ export const useI18nStore = defineStore('i18n', () => {
     document.querySelector('meta[name="description"]')?.setAttribute('content', t('appDescription'))
   }, { immediate: true })
 
+  /** Saves the visitor's choice on this device. Only offered locales can be chosen. */
   function setLocale(newLocale: Locale) {
-    if (isLocale(newLocale)) {
-      locale.value = newLocale
-      localStorage.setItem(LOCALE_KEY, newLocale)
-    }
+    if (!site.value.enabled.includes(newLocale)) return
+    chosen.value = newLocale
+    localStorage.setItem(LOCALE_KEY, newLocale)
   }
 
-  function toggle() {
-    const index = SUPPORTED_LOCALES.findIndex(option => option.code === locale.value)
-    setLocale(SUPPORTED_LOCALES[(index + 1) % SUPPORTED_LOCALES.length]!.code)
+  /** Applies the site's language setting; a saved choice that is no longer offered gives way to the site default. */
+  function applySiteLanguages(languages: SiteLanguages) {
+    site.value = languages
   }
 
   function t(key: MessageKey, params?: Record<string, string | number>): string {
@@ -50,5 +76,5 @@ export const useI18nStore = defineStore('i18n', () => {
     })
   }
 
-  return { locale, setLocale, toggle, t, supportedLocales: SUPPORTED_LOCALES }
+  return { locale, defaultLocale, availableLocales, setLocale, applySiteLanguages, t, supportedLocales }
 })

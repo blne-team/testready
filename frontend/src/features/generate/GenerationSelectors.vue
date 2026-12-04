@@ -1,13 +1,16 @@
-<script setup lang="ts" generic="L extends string">
-import { ChartBarIcon, LanguageIcon } from '@heroicons/vue/24/outline'
-import { Difficulty } from '@testready/shared'
-import BaseSelect from '@/ui/BaseSelect.vue'
+<script setup lang="ts">
+import { useId } from 'vue'
+import { Difficulty, supportedLocales, type Locale } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
+import { Field, FieldGroup, FieldLabel } from '@/ui/components/field'
+import { NativeSelect } from '@/ui/components/native-select'
 
-defineProps<{ languages: { value: L; label: string }[]; disabled?: boolean }>()
+/** Difficulty and the language the questions are written in. Any supported content language can be chosen. */
+defineProps<{ disabled?: boolean }>()
 const difficulty = defineModel<Difficulty>('difficulty', { required: true })
-const language = defineModel<L>('language', { required: true })
+const language = defineModel<Locale>('language', { required: true })
 const i18n = useI18nStore()
+const id = useId()
 const difficulties = [
   { value: Difficulty.Easy, label: 'diffEasy' },
   { value: Difficulty.Medium, label: 'diffMedium' },
@@ -16,21 +19,18 @@ const difficulties = [
 </script>
 
 <template>
-  <fieldset class="grid grid-cols-1 gap-4 min-[380px]:grid-cols-2" :disabled="disabled">
-    <div class="min-w-0">
-      <p class="mb-2 text-label-md font-semibold tracking-wide" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genDifficulty') }}</p>
-      <div class="relative">
-        <ChartBarIcon class="pointer-events-none absolute inset-s-3 top-3 z-10 size-5" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
-        <BaseSelect v-model="difficulty" :options="difficulties.map(option => ({ value: option.value, label: i18n.t(option.label) }))"
-          :label="i18n.t('genDifficulty')" class="[&>button]:rounded-xl! [&>button]:ps-10!" />
-      </div>
-    </div>
-    <div class="min-w-0">
-      <p class="mb-2 text-label-md font-semibold tracking-wide" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genLanguage') }}</p>
-      <div class="relative">
-        <LanguageIcon class="pointer-events-none absolute inset-s-3 top-3 z-10 size-5" style="color: rgb(var(--md-on-surface-variant))" aria-hidden="true" />
-        <BaseSelect v-model="language" :options="languages" :label="i18n.t('genLanguage')" class="[&>button]:rounded-xl! [&>button]:ps-10!" />
-      </div>
-    </div>
-  </fieldset>
+  <FieldGroup class="grid gap-4 sm:grid-cols-2">
+    <Field>
+      <FieldLabel :for="`${id}-difficulty`">{{ i18n.t('genDifficulty') }}</FieldLabel>
+      <NativeSelect :id="`${id}-difficulty`" v-model="difficulty" class="w-full" :disabled="disabled">
+        <option v-for="option in difficulties" :key="option.value" :value="option.value">{{ i18n.t(option.label) }}</option>
+      </NativeSelect>
+    </Field>
+    <Field>
+      <FieldLabel :for="`${id}-language`">{{ i18n.t('genLanguage') }}</FieldLabel>
+      <NativeSelect :id="`${id}-language`" v-model="language" class="w-full" :disabled="disabled">
+        <option v-for="option in supportedLocales" :key="option.code" :value="option.code" :lang="option.code">{{ option.nativeName }}</option>
+      </NativeSelect>
+    </Field>
+  </FieldGroup>
 </template>

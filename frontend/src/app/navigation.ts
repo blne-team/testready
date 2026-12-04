@@ -1,10 +1,10 @@
 import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount } from '@testready/shared'
-import { Clock, Cpu, Flag, Library, Route, ScrollText, Users, UsersRound } from '@lucide/vue'
+import { Clock, Cpu, Flag, Languages, Library, Route, ScrollText, Users, UsersRound } from '@lucide/vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 /**
  * The staff workspace is organized by what each area governs: content learners study, the people and groups who use
- * the site, the AI that tutors them, and the site's data policy and records. Each section is shown only to staff
+ * the site, the AI that tutors them, the site's data policy and records, and how the site presents itself (its languages). Each section is shown only to staff
  * whose grants allow it; account preferences such as language or saving conversations live in the user's Settings.
  */
 const managerGroups = [
@@ -12,6 +12,7 @@ const managerGroups = [
   { id: 'people', label: 'managerGroupPeople' },
   { id: 'ai', label: 'managerGroupAi' },
   { id: 'data', label: 'managerGroupData' },
+  { id: 'site', label: 'managerGroupSite' },
 ] as const
 
 const isOwner = (actor: HostedAccount) => actor.role === 'owner'
@@ -32,6 +33,7 @@ export const managerSections = [
   { id: 'ai-groups', group: 'ai', icon: Route, label: 'workspaceAiGroupRoutes', visible: (actor: HostedAccount) => canReadHostedAiConfig(actor) && canBrowseGroups(actor), to: aiAssignmentsRoute },
   { id: 'retention', group: 'data', icon: Clock, label: 'dataRetentionTitle', visible: isOwner, to: { name: 'manager-retention' } },
   { id: 'tutor-reports', group: 'data', icon: Flag, label: 'workspaceTutorReports', visible: isOwner, to: { name: 'manager-tutor-reports' } },
+  { id: 'languages', group: 'site', icon: Languages, label: 'siteLanguagesTitle', visible: isOwner, to: { name: 'manager-languages' } },
 ] as const
 
 /** Visible sections, grouped in navigation order. */

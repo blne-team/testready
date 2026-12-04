@@ -1,22 +1,40 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
-import type { HostedAccount, LearnerGroup, ManagedGroupMember } from '@testready/shared'
-import { manager } from './api'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { toast } from 'vue-sonner'
+import { Plus, UserRound } from '@lucide/vue'
+import { peopleLimits, type HostedAccount, type LearnerGroup, type ManagedGroupMember } from '@testready/shared'
+import type { MessageKey } from '@/i18n/messages'
 import { useManagerTask } from '@/app/useManagerTask'
 import { useI18nStore } from '@/i18n/store'
+import { Button } from '@/ui/components/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
+import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
+import { Input } from '@/ui/components/input'
+import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
+import { Skeleton } from '@/ui/components/skeleton'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { manager } from './api'
+import AccountBadges from './AccountBadges.vue'
+import ConfirmAction from './ConfirmAction.vue'
 
+/** A group's roster (when the actor may read it) and enrollment by exact email or account ID (when they may enroll). */
 const props = defineProps<{ group: LearnerGroup; actor: HostedAccount; canReadRoster: boolean; editable: boolean }>()
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
+const id = useId()
 const { busy, message, run } = useManagerTask(() => emit('denied'))
-const memberInputId = useId()
 const account = ref('')
 const members = ref<ManagedGroupMember[]>([])
 const cursor = ref<string | null>(null)
 const loaded = ref(false)
+const failure = ref<'load' | 'change'>('load')
+const errorKey = (): MessageKey | null => !message.value ? null
+  : message.value !== 'savedLoadError' ? message.value : failure.value === 'load' ? 'managerLoadMembersError' : 'managerUpdateError'
+const removable = (member: ManagedGroupMember) => props.editable && member.id !== props.actor.id &&
+  (member.role === 'learner' || (props.actor.role === 'owner' && member.role === 'manager'))
 
 async function load(signal: AbortSignal, append = false) {
+  failure.value = 'load'
   const page = await manager(signal).members(props.group.id, append ? cursor.value ?? undefined : undefined)
   if (signal.aborted || !props.canReadRoster) return
   members.value = append ? [...members.value, ...page.members] : page.members
@@ -27,18 +45,23 @@ async function load(signal: AbortSignal, append = false) {
 function addMember() {
   const value = account.value.trim()
   if (!value || !props.editable) return
+  failure.value = 'change'
   return run(async signal => {
     await manager(signal).enroll(props.group.id, value)
     account.value = ''
+    toast.success(i18n.t('managerMemberAdded'))
     if (props.canReadRoster) await load(signal)
-  }, 'managerSaved')
+  })
 }
 
-function removeMember(member: ManagedGroupMember) {
+function removeMember(member: ManagedGroupMember, done: () => void) {
+  failure.value = 'change'
   return run(async signal => {
     await manager(signal).membership(props.group.id, member.id, false)
     members.value = members.value.filter(row => row.id !== member.id)
-  }, 'managerSaved')
+    done()
+    toast.success(i18n.t('managerSaved'))
+  })
 }
 
 watch(() => props.canReadRoster, allowed => {
@@ -52,31 +75,54 @@ watch(() => props.canReadRoster, allowed => {
 </script>
 
 <template>
-  <section class="access-section">
-    <h3>{{ i18n.t('managerGroupMembers') }}</h3>
-    <p v-if="canReadRoster && busy && !loaded" class="workspace-hint access-spaced" role="status">{{ i18n.t('managerLoadingMembers') }}</p>
-    <p v-else-if="canReadRoster && loaded && !members.length" class="workspace-hint access-spaced">{{ i18n.t('managerNoGroupMembers') }}</p>
-    <ul v-if="canReadRoster && members.length" class="access-memberships">
-      <li v-for="member in members" :key="member.id">
-        <bdi>{{ member.email ?? member.id }}</bdi>
-        <button v-if="editable && member.id !== actor.id && (member.role === 'learner' || (actor.role === 'owner' && member.role === 'manager'))" type="button" class="btn-text access-remove" :disabled="busy"
-          :aria-label="i18n.t('managerRemoveMember', { member: member.email ?? member.id })" @click="removeMember(member)">
-          {{ i18n.t('managerRemoveGroupMember') }}
-        </button>
-      </li>
-    </ul>
-    <button v-if="canReadRoster && cursor" type="button" class="btn-text access-spaced" :disabled="busy" @click="run(signal => load(signal, true))">
-      {{ i18n.t('savedMore') }}
-    </button>
-    <form v-if="editable" class="access-inline-form access-spaced" @submit.prevent="addMember">
-      <label :for="memberInputId" class="access-form-label">{{ i18n.t('managerMemberLookup') }}</label>
-      <input :id="memberInputId" v-model="account" class="input-outlined" maxlength="254"
-        :disabled="busy" />
-      <button class="btn-outlined" type="submit" :disabled="busy || !account.trim()">{{ i18n.t('managerAddMembership') }}</button>
-    </form>
-    <WorkspaceNotice v-if="message" class="access-spaced" :tone="message === 'managerSaved' ? 'info' : 'error'"
-      :text="i18n.t(message === 'savedLoadError' ? (canReadRoster && !loaded ? 'managerLoadMembersError' : 'managerUpdateError') : message)">
-      <button v-if="canReadRoster && !loaded" class="btn-outlined" type="button" :disabled="busy" @click="run(signal => load(signal))">{{ i18n.t('savedRetry') }}</button>
-    </WorkspaceNotice>
-  </section>
+  <Card>
+    <CardHeader>
+      <CardTitle>{{ i18n.t('managerGroupMembers') }}</CardTitle>
+      <CardDescription v-if="!canReadRoster">{{ i18n.t('managerRosterHidden') }}</CardDescription>
+    </CardHeader>
+    <CardContent class="grid gap-4">
+      <template v-if="canReadRoster">
+        <div v-if="busy && !loaded" class="grid gap-2" role="status" :aria-label="i18n.t('managerLoadingMembers')">
+          <Skeleton v-for="index in 3" :key="index" class="h-12 w-full" />
+        </div>
+        <p v-else-if="loaded && !members.length" class="text-sm text-muted-foreground">{{ i18n.t('managerNoGroupMembers') }}</p>
+        <ItemGroup v-if="members.length" class="gap-2">
+          <Item v-for="member in members" :key="member.id" variant="outline" size="sm">
+            <ItemMedia variant="icon"><UserRound aria-hidden="true" /></ItemMedia>
+            <ItemContent class="min-w-0">
+              <ItemTitle class="w-full truncate"><bdi>{{ member.email ?? member.id }}</bdi></ItemTitle>
+              <AccountBadges :role="member.role" :disabled="false" :current="member.id === actor.id" compact />
+            </ItemContent>
+            <ItemActions v-if="removable(member)">
+              <ConfirmAction :title="i18n.t('managerRemoveMember', { member: member.email ?? member.id })" :target="group.name"
+                :description="i18n.t('managerRemoveMembershipEffect')" :confirm-label="i18n.t('managerRemoveGroupMember')" destructive :busy="busy"
+                :error="message && errorKey() && i18n.t(errorKey()!)" @update:open="open => open && (message = null)"
+                @confirm="done => removeMember(member, done)">
+                <Button variant="ghost" size="sm" type="button" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: member.email ?? member.id })">
+                  {{ i18n.t('managerRemoveGroupMember') }}
+                </Button>
+              </ConfirmAction>
+            </ItemActions>
+          </Item>
+        </ItemGroup>
+        <Button v-if="cursor" variant="outline" type="button" class="justify-self-start" :disabled="busy" @click="run(signal => load(signal, true))">
+          {{ i18n.t('savedMore') }}
+        </Button>
+      </template>
+      <form v-if="editable" class="border-t pt-4" @submit.prevent="addMember">
+        <Field class="max-w-lg">
+          <FieldLabel :for="id + '-member'">{{ i18n.t('managerAddMember') }}</FieldLabel>
+          <div class="flex gap-2">
+            <Input :id="id + '-member'" v-model="account" :maxlength="peopleLimits.accountLookup" autocomplete="off" spellcheck="false"
+              :aria-describedby="id + '-member-hint'" :disabled="busy" />
+            <Button variant="outline" type="submit" :disabled="busy || !account.trim()"><Plus aria-hidden="true" />{{ i18n.t('managerAddMembership') }}</Button>
+          </div>
+          <FieldDescription :id="id + '-member-hint'">{{ i18n.t('managerMemberLookup') }}</FieldDescription>
+        </Field>
+      </form>
+      <WorkspaceNotice v-if="errorKey()" tone="error" :text="i18n.t(errorKey()!)">
+        <Button v-if="canReadRoster && !loaded" variant="outline" size="sm" type="button" :disabled="busy" @click="run(signal => load(signal))">{{ i18n.t('savedRetry') }}</Button>
+      </WorkspaceNotice>
+    </CardContent>
+  </Card>
 </template>

@@ -1,6 +1,6 @@
 import { getCookie } from 'hono/cookie'
 import {
-  learningSessionLimits, type LearningSessionInput, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn,
+  learningSessionLimits, type LearningSessionInput, type RecentLearningSession, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn,
 } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 import { digest } from '../platform/digest'
@@ -17,11 +17,38 @@ export const sessionOperations = {
   personal: { read: 'personal.use', send: 'ai.personal_explain' },
 } as const
 
-const summary = 'id, title, goal, lesson_id AS lessonId, canvas_id AS canvasId, updated_at AS updatedAt'
+const summaryFields = (column: string, table = 's.') => `${table}id AS id, ${table}${column} AS spaceId, ${table}title AS title, ${table}goal AS goal,
+  ${table}lesson_id AS lessonId, ${table}canvas_id AS canvasId, ${table}updated_at AS updatedAt`
+// A course lists its topics' sessions too; every space in a visible branch shares the collection's audience.
+const guidedSubtree = `, course_spaces(id) AS (SELECT ?3 UNION ALL
+  SELECT v.id FROM visible_learning_spaces v JOIN course_spaces parent ON v.parent_id = parent.id)`
 const guidedSpace = 'FROM visible_learning_spaces v JOIN collections c ON c.id = v.collection_id'
 const guidedAccess = `${guidedSpace} WHERE v.id = ?3 AND c.archived_at IS NULL AND ${collectionAccess('?1')}`
 const teachAccess = "LEFT JOIN learning_lessons l ON l.id = s.lesson_id AND l.space_id = v.id"
 const teachingPublication = 'CASE WHEN s.lesson_id IS NULL THEN v.publication ELSE l.publication END'
+
+/**
+ * The learner's latest titled sessions across the guided spaces they can read and the personal spaces they own, named by
+ * their space and their lesson or board. A session about a lesson that is no longer published is left out.
+ */
+export async function recentLearningSessions(c: RequestContext): Promise<RecentLearningSession[]> {
+  const { results } = await c.env.DB.prepare(`${visibleLearningSpaces}
+    SELECT ${summaryFields('guided_space_id')}, 'guided' AS kind, json_extract(v.publication, '$.title') AS spaceTitle,
+      json_extract(l.publication, '$.title') AS anchorTitle
+    FROM learning_sessions s JOIN visible_learning_spaces v ON v.id = s.guided_space_id JOIN collections c ON c.id = v.collection_id
+    LEFT JOIN learning_lessons l ON l.id = s.lesson_id AND l.space_id = v.id AND l.published_revision IS NOT NULL
+    WHERE s.user_id = ?1 AND s.title <> '' AND (s.lesson_id IS NULL OR l.id IS NOT NULL) AND c.archived_at IS NULL
+      AND ${collectionAccess('?1')} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}
+    UNION ALL
+    SELECT ${summaryFields('personal_space_id')}, 'personal', p.title, b.title
+    FROM learning_sessions s JOIN personal_learning_spaces p ON p.id = s.personal_space_id
+    LEFT JOIN personal_learning_canvases b ON b.id = s.canvas_id
+    WHERE s.user_id = ?1 AND s.title <> '' AND ${ownedLearningSpace()}
+    ORDER BY updatedAt DESC, id DESC LIMIT ?3`)
+    .bind(c.get('actor').id, await digest(getCookie(c, SESSION_COOKIE)!), learningSessionLimits.recent)
+    .all<RecentLearningSession>()
+  return results
+}
 
 export interface StoredSessionTurn extends LearningSessionTurn {
   evidence: MaterialVersion[]
@@ -48,6 +75,7 @@ export class LearningSessionRepository {
   private readonly actor: string
   private readonly token: Promise<string>
   private readonly column: 'guided_space_id' | 'personal_space_id'
+  private readonly summary: string
   readonly operations: typeof sessionOperations[SessionSpaceKind]
 
   constructor(c: RequestContext, readonly kind: SessionSpaceKind, readonly spaceId: string) {
@@ -55,6 +83,7 @@ export class LearningSessionRepository {
     this.actor = c.get('actor').id
     this.token = digest(getCookie(c, SESSION_COOKIE)!)
     this.column = kind === 'guided' ? 'guided_space_id' : 'personal_space_id'
+    this.summary = summaryFields(this.column)
     this.operations = sessionOperations[kind]
   }
 
@@ -70,10 +99,17 @@ export class LearningSessionRepository {
     return `s.user_id = ?1 AND s.${this.column} = ?3 AND ${this.spaceAccess()}`
   }
 
+  /**
+   * Titled sessions in the space, newest first; a guided space includes its topics' sessions. `anchor` narrows to one lesson
+   * or board. A session is titled by its first recorded question, so one whose question never got a reply is not listed.
+   */
   async list(anchor: string | null, cursor: { updatedAt: number; id: string } | undefined) {
     const field = this.kind === 'guided' ? 'lesson_id' : 'canvas_id'
-    const { results } = await this.db.prepare(`${visibleLearningSpaces} SELECT ${summary}
-      FROM learning_sessions s WHERE ${this.scope()} AND (?4 IS NULL OR s.${field} = ?4)
+    const inSpace = this.kind === 'guided'
+      ? `s.user_id = ?1 AND s.guided_space_id IN (SELECT id FROM course_spaces) AND ${this.spaceAccess()}`
+      : this.scope()
+    const { results } = await this.db.prepare(`${visibleLearningSpaces}${this.kind === 'guided' ? guidedSubtree : ''} SELECT ${this.summary}
+      FROM learning_sessions s WHERE ${inSpace} AND s.title <> '' AND (?4 IS NULL OR s.${field} = ?4)
       AND (?5 IS NULL OR (s.updated_at, s.id) < (?5, ?6))
       ORDER BY s.updated_at DESC, s.id DESC LIMIT ?7`)
       .bind(...await this.args(), anchor, cursor?.updatedAt ?? null, cursor?.id ?? null, learningSessionLimits.listPage + 1)
@@ -87,7 +123,7 @@ export class LearningSessionRepository {
   }
 
   async find(id: string) {
-    return this.db.prepare(`${visibleLearningSpaces} SELECT ${summary} FROM learning_sessions s WHERE ${this.scope()} AND s.id = ?4`)
+    return this.db.prepare(`${visibleLearningSpaces} SELECT ${this.summary} FROM learning_sessions s WHERE ${this.scope()} AND s.id = ?4`)
       .bind(...await this.args(), id).first<LearningSessionSummary>()
   }
 
@@ -100,7 +136,7 @@ export class LearningSessionRepository {
       SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${this.spaceAccess()}
       AND ${liveAccount('?1', learningAccess(this.operations.send), '?2')}
       AND ((?6 IS NULL AND ?7 IS NULL) OR ${anchor})
-      ON CONFLICT DO NOTHING RETURNING ${summary}`)
+      ON CONFLICT DO NOTHING RETURNING ${summaryFields(this.column, '')}`)
       .bind(...await this.args(), id, input.goal, input.lessonId ?? null, input.canvasId ?? null, Date.now())
       .first<LearningSessionSummary>()
     return result ?? await this.find(id)

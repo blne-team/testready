@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import { formatMediaTime, lessonCaptions, type LessonMedia, type Locale } from '@testready/shared'
-import { ChatBubbleLeftIcon } from '@heroicons/vue/24/outline'
+import { ChevronRight, MessageCircleQuestion } from '@lucide/vue'
+import { Button } from '@/ui/components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
 import { useI18nStore } from '@/i18n/store'
 
 const props = defineProps<{ media: LessonMedia; src: string; title: string; locale: Locale; canAsk?: boolean; canPractise?: boolean; practising?: boolean }>()
@@ -52,46 +54,50 @@ defineExpose({ seek, pause })
 </script>
 
 <template>
-  <section class="lesson-media" :lang="locale" dir="auto">
+  <section class="my-4 grid gap-3" :lang="locale" dir="auto">
     <component :is="video ? 'video' : 'audio'" ref="player" :src="src" controls playsinline preload="metadata"
-      :aria-label="title" @loadedmetadata="metadata" @play="emit('play')" @timeupdate="updateTime" @error="failed = true; ready = false">
+      :aria-label="title" class="block w-full max-w-full" :class="{ 'aspect-video rounded-lg bg-black': video }"
+      @loadedmetadata="metadata" @play="emit('play')" @timeupdate="updateTime" @error="failed = true; ready = false">
       <track v-if="captions" kind="captions" :src="captions" :srclang="locale" :label="i18n.t('lessonTranscript')" />
     </component>
-    <p v-if="failed" role="alert" class="text-sm">{{ i18n.t('lessonMediaPlaybackError') }}</p>
-    <div v-if="canAsk || chapters.length || media.cues.length" class="lesson-media-actions">
-      <button v-if="canAsk" type="button" class="btn-tonal" :disabled="!ready" @click="ask">
-        <ChatBubbleLeftIcon class="size-4" aria-hidden="true" />{{ i18n.t('lessonAskMoment') }}
-      </button>
-      <details v-if="chapters.length">
-        <summary>{{ i18n.t('lessonChapters') }}</summary>
-        <ul class="space-y-1">
-          <li v-for="cue in chapters" :key="`${cue.startMs}:${cue.chapter}`">
-            <button type="button" class="cue-time" @click="seek(cue.startMs)">{{ formatMediaTime(cue.startMs) }} · {{ cue.checkpoint ? i18n.t('lessonPracticeCheckpoint') : cue.chapter }}</button>
-          </li>
-        </ul>
-      </details>
-      <button v-if="checkpoint && ready && playbackMs >= checkpoint.startMs" type="button" class="btn-outlined"
-        :disabled="practising" @click="pause(); emit('practise')">{{ i18n.t('lessonPracticeCheckpoint') }}</button>
-      <details v-if="media.cues.length">
-        <summary>{{ i18n.t('lessonTranscript') }}</summary>
-        <ol class="space-y-2">
-          <li v-for="(cue, index) in media.cues" :key="index" class="flex gap-2">
-            <button type="button" class="cue-time shrink-0 self-start whitespace-nowrap" @click="seek(cue.startMs)">{{ formatMediaTime(cue.startMs) }}</button>
-            <span class="whitespace-pre-line">{{ cue.text }}</span>
-          </li>
-        </ol>
-      </details>
+    <p v-if="failed" role="alert" class="text-sm text-destructive">{{ i18n.t('lessonMediaPlaybackError') }}</p>
+    <div v-if="canAsk || chapters.length || media.cues.length" class="grid justify-items-start gap-2 text-sm">
+      <div v-if="canAsk || (checkpoint && ready && playbackMs >= checkpoint.startMs)" class="flex flex-wrap gap-2">
+        <Button v-if="canAsk" variant="secondary" size="sm" :disabled="!ready" @click="ask">
+          <MessageCircleQuestion aria-hidden="true" />{{ i18n.t('lessonAskMoment') }}
+        </Button>
+        <Button v-if="checkpoint && ready && playbackMs >= checkpoint.startMs" variant="outline" size="sm"
+          :disabled="practising" @click="pause(); emit('practise')">{{ i18n.t('lessonPracticeCheckpoint') }}</Button>
+      </div>
+      <Collapsible v-if="chapters.length" v-slot="{ open }" class="w-full">
+        <CollapsibleTrigger class="flex items-center gap-1 py-1 font-medium">
+          <ChevronRight class="size-4 transition-transform rtl:rotate-180" :class="{ 'rotate-90! rtl:rotate-90!': open }" aria-hidden="true" />{{ i18n.t('lessonChapters') }}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul class="grid gap-1 ps-5">
+            <li v-for="cue in chapters" :key="`${cue.startMs}:${cue.chapter}`">
+              <button type="button" class="text-primary tabular-nums underline underline-offset-2" @click="seek(cue.startMs)">
+                {{ formatMediaTime(cue.startMs) }} · {{ cue.checkpoint ? i18n.t('lessonPracticeCheckpoint') : cue.chapter }}
+              </button>
+            </li>
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+      <Collapsible v-if="media.cues.length" v-slot="{ open }" class="w-full">
+        <CollapsibleTrigger class="flex items-center gap-1 py-1 font-medium">
+          <ChevronRight class="size-4 transition-transform rtl:rotate-180" :class="{ 'rotate-90! rtl:rotate-90!': open }" aria-hidden="true" />{{ i18n.t('lessonTranscript') }}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ol class="grid gap-2 ps-5">
+            <li v-for="(cue, index) in media.cues" :key="index" class="flex gap-2">
+              <button type="button" class="shrink-0 self-start whitespace-nowrap text-primary tabular-nums underline underline-offset-2" @click="seek(cue.startMs)">
+                {{ formatMediaTime(cue.startMs) }}
+              </button>
+              <span class="whitespace-pre-line">{{ cue.text }}</span>
+            </li>
+          </ol>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   </section>
 </template>
-
-<style scoped>
-.lesson-media { display: grid; gap: .65rem; margin-block: 1.15rem; }
-video, audio { display: block; width: 100%; max-width: 100%; }
-video { background: #14191f; border-radius: .65rem; aspect-ratio: 16 / 9; }
-.lesson-media-actions { display: grid; justify-items: start; gap: .45rem; font-size: .9rem; }
-.lesson-media-actions .btn-tonal { display: inline-flex; align-items: center; gap: .45rem; }
-details { width: 100%; }
-summary { cursor: pointer; font-weight: 650; padding-block: .35rem; width: fit-content; }
-.cue-time { color: rgb(var(--md-primary)); text-decoration: underline; text-underline-offset: .18em; font-variant-numeric: tabular-nums; }
-</style>

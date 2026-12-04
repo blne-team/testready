@@ -1,0 +1,36 @@
+<script setup lang="ts">
+import { MessagesSquare } from '@lucide/vue'
+import type { LearningSessionSummary } from '@testready/shared'
+import { Button } from '@/ui/components/button'
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/components/item'
+import { useI18nStore } from '@/i18n/store'
+import { chatRoute } from './routes'
+import { relativeTime } from './time'
+
+/** Chats in a course or notebook, newest first, with what each is about and when it was last used. */
+defineProps<{
+  chats?: LearningSessionSummary[]
+  kind: 'guided' | 'personal'
+  more: boolean
+  busy: boolean
+  describe: (chat: LearningSessionSummary) => string | undefined
+}>()
+const emit = defineEmits<{ more: [] }>()
+const i18n = useI18nStore()
+</script>
+
+<template>
+  <p v-if="!chats" class="text-sm text-muted-foreground" role="status">{{ i18n.t('learningLoading') }}</p>
+  <p v-else-if="!chats.length" class="flex items-center gap-2 text-sm text-muted-foreground"><MessagesSquare class="size-4" aria-hidden="true" />{{ i18n.t('learningChatsEmpty') }}</p>
+  <ItemGroup v-else class="gap-1">
+    <Item v-for="chat in chats" :key="chat.id" as-child size="sm" class="px-2 py-2">
+      <RouterLink :to="chatRoute(chat, kind)">
+        <ItemContent class="min-w-0">
+          <ItemTitle class="line-clamp-2 wrap-anywhere" dir="auto">{{ chat.title || i18n.t('learningUntitledChat') }}</ItemTitle>
+          <ItemDescription>{{ [describe(chat), relativeTime(chat.updatedAt, i18n.locale)].filter(Boolean).join(' · ') }}</ItemDescription>
+        </ItemContent>
+      </RouterLink>
+    </Item>
+  </ItemGroup>
+  <Button v-if="more" variant="ghost" size="sm" class="justify-self-start" :disabled="busy" @click="emit('more')">{{ i18n.t('learningMoreChats') }}</Button>
+</template>

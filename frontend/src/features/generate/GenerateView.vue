@@ -1,36 +1,42 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
-import { DocumentTextIcon, SparklesIcon, XMarkIcon } from '@heroicons/vue/24/outline'
-import { canManageContent, Difficulty, draftQuestionTypes, hasPermission, learningToolLimits, QuestionType, type DraftGenerationInput, type Question, type HostedAccount, type Locale, type ManagedCollection } from '@testready/shared'
+import { Sparkles } from '@lucide/vue'
+import { canManageContent, Difficulty, hasPermission, learningToolLimits, QuestionType, type DraftGenerationInput, type HostedAccount, type Locale, type ManagedCollection, type Question } from '@testready/shared'
 import { generateApi } from './api'
-import FileDropZone from './FileDropZone.vue'
 import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
 import GenerationSelectors from './GenerationSelectors.vue'
-import QuestionTable from './QuestionTable.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import GenerationSource from './GenerationSource.vue'
 import { useManagerTask } from '@/app/useManagerTask'
 import { useI18nStore } from '@/i18n/store'
+import { Button } from '@/ui/components/button'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
+import { Field, FieldLabel } from '@/ui/components/field'
+import { Input } from '@/ui/components/input'
+import { NativeSelect } from '@/ui/components/native-select'
+import { Separator } from '@/ui/components/separator'
+import { Spinner } from '@/ui/components/spinner'
+import QuestionCard from '@/ui/question/QuestionCard.vue'
+import WorkspaceHeading from '@/ui/WorkspaceHeading.vue'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 
+/**
+ * Generates practice questions from a document or pasted text, then lets content editors save them as a draft in a
+ * collection they can edit. Documents are read in the browser; only the extracted text is sent.
+ */
 const props = defineProps<{ account: HostedAccount }>()
 const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const router = useRouter()
+const id = useId()
 const { busy, message, run } = useManagerTask(() => emit('denied'))
 const source = ref('')
 const sourceName = ref('')
+const editingSource = ref(false)
 const typeCounts = ref<DraftGenerationInput['typeCounts']>({ [QuestionType.SingleChoice]: 4 })
-const selectedTypes = computed(() => draftQuestionTypes.filter(type => type in typeCounts.value))
 const totalQuestions = computed(() => Object.values(typeCounts.value).reduce((total, count) => total + count, 0))
 const difficulty = ref(Difficulty.Medium)
-const outputLocale = ref<Locale>()
-const language = computed<Locale>({
-  get: () => outputLocale.value ?? i18n.locale,
-  set: value => { outputLocale.value = value },
-})
-const fileInput = ref<HTMLInputElement>()
-const dragging = ref(false)
-const editingSource = ref(false)
+const language = ref<Locale>(i18n.locale)
 const generation = ref<{ locale: Locale; requested: number; questions: Question[] } | null>(null)
 const collections = ref<ManagedCollection[]>([])
 const collectionId = ref('')
@@ -42,15 +48,6 @@ const validInput = computed(() => source.value.trim().length > 0 && source.value
   totalQuestions.value >= 1 && totalQuestions.value <= learningToolLimits.questions &&
   Object.values(typeCounts.value).every(count => Number.isSafeInteger(count) && count > 0))
 
-function toggleType(type: QuestionType) {
-  if (Object.hasOwn(typeCounts.value, type)) delete typeCounts.value[type]
-  else typeCounts.value[type] = 1
-}
-
-function setCount(type: QuestionType, count: number) {
-  typeCounts.value[type] = count
-}
-
 function loadCollections() {
   if (canSave.value) return run(async signal => {
     collections.value = (await generateApi.workspace(signal)).collections.filter(collection => canManageContent(props.account, 'content.write', collection.id))
@@ -58,9 +55,9 @@ function loadCollections() {
 }
 onMounted(loadCollections)
 
-function importFile(file: File | undefined) {
-  if (!file || busy.value) return
-  if (file.size > 8 * 1024 * 1024) {
+function importFile(file: File) {
+  if (busy.value) return
+  if (file.size > learningToolLimits.sourceFileBytes) {
     message.value = 'workspaceFileLarge'
     return
   }
@@ -77,23 +74,6 @@ function importFile(file: File | undefined) {
     sourceName.value = file.name.slice(0, 150)
     editingSource.value = false
   }).finally(() => { phase.value = null })
-}
-
-function selectFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  importFile(input.files?.[0])
-  input.value = ''
-}
-
-function dropFile(event: DragEvent) {
-  dragging.value = false
-  importFile(event.dataTransfer?.files[0])
-}
-
-function clearSource() {
-  source.value = ''
-  sourceName.value = ''
-  editingSource.value = false
 }
 
 function generate() {
@@ -123,92 +103,78 @@ function saveDraft() {
 </script>
 
 <template>
-  <section>
-    <h1 class="mb-1 text-display-sm">{{ i18n.t('genTitle') }}</h1>
-    <p class="mb-6 text-body-lg" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('genSubtitle') }}</p>
+  <div class="space-y-6">
+    <WorkspaceHeading :title="i18n.t('genTitle')" :description="i18n.t('genSubtitle')" />
     <WorkspaceNotice v-if="!canGenerate" :text="i18n.t('workspaceActionDenied')" />
-    <form v-else @submit.prevent="generate">
-      <div class="mb-6 grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
-        <div class="card-outlined flex min-h-[180px] min-w-0 flex-col justify-center p-3 sm:min-h-[240px] sm:p-4"
-          @dragover.prevent="dragging = !busy" @dragleave="dragging = false" @drop.prevent="dropFile">
-          <FileDropZone v-if="!sourceName && !editingSource" :dragging="dragging" :disabled="busy" @click="fileInput?.click()">
-            <span class="mt-1.5 block text-body-sm" style="color: rgb(var(--md-on-surface-variant))">{{ i18n.t('workspaceUploadFormats') }}</span>
-          </FileDropZone>
-          <input ref="fileInput" type="file" class="hidden" accept=".txt,.md,.csv,.html,.htm,.pdf,.docx,.xlsx,.xls,.xlsm,.pptx,.odt,.ods,.epub"
-            :aria-label="i18n.t('workspaceUpload')" :disabled="busy" @change="selectFile" />
-          <div v-if="sourceName" class="flex items-center gap-3 rounded-2xl border border-[rgb(var(--md-outline-variant)/0.3)] bg-[rgb(var(--md-surface-container))] px-3.5 py-2.5">
-            <DocumentTextIcon class="size-4 shrink-0 text-[rgb(var(--md-primary))]" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="sourceName">{{ sourceName }}</span>
-            <button class="btn-icon size-8!" type="button" :aria-label="i18n.t('practiceClear')" :disabled="busy" @click="clearSource">
-              <XMarkIcon class="size-4" aria-hidden="true" />
-            </button>
-          </div>
-          <label v-if="editingSource" class="grid gap-2 text-label-md font-semibold" :class="{ 'mt-4': sourceName }">
-            {{ i18n.t('workspaceSourceText') }}
-            <textarea v-model="source" class="input-outlined resize-y rounded-xl! font-normal" rows="5" :maxlength="learningToolLimits.sourceChars"
-              :placeholder="i18n.t('workspaceSourcePlaceholder')" :disabled="busy" required aria-describedby="source-count" />
-            <span id="source-count" class="tabular-nums text-body-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('workspaceSourceLimit', { used: source.length, limit: learningToolLimits.sourceChars }) }}</span>
-          </label>
-          <div class="mt-2 flex flex-wrap justify-center gap-2">
-            <button v-if="!editingSource" class="btn-text" type="button" :disabled="busy" @click="editingSource = true">
-              {{ i18n.t(sourceName ? 'workspaceEditSource' : 'workspacePasteSource') }}
-            </button>
-            <button v-if="sourceName || editingSource" class="btn-text" type="button" :disabled="busy" @click="fileInput?.click()">{{ i18n.t('genSelectFile') }}</button>
-            <button v-if="editingSource" class="btn-text" type="button" :disabled="busy" @click="clearSource">{{ i18n.t('practiceClear') }}</button>
-          </div>
-        </div>
-        <section class="card-filled min-w-0 border border-[rgb(var(--md-outline-variant)/0.3)] p-5 shadow-xs sm:p-6">
-          <GenerationQuestionTypes :selected="selectedTypes" :counts="typeCounts" :max="learningToolLimits.questions" :disabled="busy"
-            @toggle="toggleType" @count="setCount" />
-          <p class="mt-2 text-body-sm" :class="totalQuestions > learningToolLimits.questions ? 'text-[rgb(var(--md-error))]' : 'text-[rgb(var(--md-on-surface-variant))]'">
-            {{ i18n.t('workspaceQuestionLimit', { limit: learningToolLimits.questions }) }}
-          </p>
-          <div class="divider my-5" />
-          <GenerationSelectors v-model:difficulty="difficulty" v-model:language="language" :disabled="busy"
-            :languages="i18n.supportedLocales.map(locale => ({ value: locale.code, label: locale.nativeName }))" />
-        </section>
+    <form v-else class="space-y-6" :aria-busy="busy" @submit.prevent="generate">
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Card class="min-w-0">
+          <CardHeader><CardTitle>{{ i18n.t('genSource') }}</CardTitle></CardHeader>
+          <CardContent>
+            <GenerationSource v-model:source="source" v-model:source-name="sourceName" v-model:editing="editingSource" :disabled="busy" @file="importFile" />
+          </CardContent>
+        </Card>
+        <Card class="min-w-0">
+          <CardHeader><CardTitle>{{ i18n.t('genQuestions') }}</CardTitle></CardHeader>
+          <CardContent class="space-y-5">
+            <GenerationQuestionTypes v-model="typeCounts" :max="learningToolLimits.questions" :disabled="busy" />
+            <Separator />
+            <GenerationSelectors v-model:difficulty="difficulty" v-model:language="language" :disabled="busy" />
+          </CardContent>
+        </Card>
       </div>
-      <div class="flex flex-col items-center gap-3">
-        <button class="btn-filled h-12! px-10! text-base" type="submit" :disabled="busy || !validInput" aria-describedby="source-processing">
-          <SparklesIcon class="size-5" aria-hidden="true" />{{ i18n.t('genGenerateBtn') }}
-        </button>
-        <p id="source-processing" class="max-w-xl text-center text-body-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('workspaceAIData') }}</p>
+      <div class="flex flex-col items-center gap-2 text-center">
+        <Button type="submit" size="lg" :disabled="busy || !validInput" :aria-describedby="`${id}-data`">
+          <Sparkles aria-hidden="true" />{{ i18n.t('genGenerateBtn') }}
+        </Button>
+        <p :id="`${id}-data`" class="max-w-xl text-sm text-muted-foreground">{{ i18n.t('workspaceAIData') }}</p>
       </div>
     </form>
 
-    <div v-if="phase" class="card-filled mt-6 p-5" role="status">
-      <p class="mb-3 text-title-sm">{{ i18n.t(phase === 'reading' ? 'workspaceReadingFile' : phase === 'generating' ? 'genGenerating' : 'savedSaving') }}</p>
-      <div class="progress-indeterminate" aria-hidden="true" />
-    </div>
-    <WorkspaceNotice v-if="message" class="mt-6" tone="error" :text="i18n.t(message)" />
-    <section v-if="generation" class="mt-6 space-y-4">
-      <div>
-        <h2 class="text-title-lg">{{ i18n.t('previewQuestionCount', { n: generation.questions.length }) }}</h2>
-        <p class="mt-1 text-body-sm text-[rgb(var(--md-on-surface-variant))]">{{ i18n.t('workspaceDraftReview') }}</p>
+    <p v-if="phase" role="status" class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+      <Spinner aria-hidden="true" />{{ i18n.t(phase === 'reading' ? 'workspaceReadingFile' : phase === 'generating' ? 'genGenerating' : 'savedSaving') }}
+    </p>
+    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+
+    <section v-if="generation" class="space-y-4" :aria-labelledby="`${id}-results`">
+      <div class="space-y-1">
+        <h2 :id="`${id}-results`" class="text-xl font-semibold">{{ i18n.t('previewQuestionCount', { n: generation.questions.length }) }}</h2>
+        <p class="text-sm text-muted-foreground">{{ i18n.t('workspaceDraftReview') }}</p>
       </div>
       <WorkspaceNotice v-if="generation.questions.length < generation.requested"
         :text="i18n.t('workspaceGenerationShort', { actual: generation.questions.length, expected: generation.requested })" />
-      <QuestionTable :questions="generation.questions" :question-language="generation.locale" />
-      <form v-if="canSave && collections.length" class="workspace-panel workspace-stack" @submit.prevent="saveDraft">
-        <h3 class="workspace-panel-title">{{ i18n.t('workspaceSaveDraft') }}</h3>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label class="workspace-field">
-            {{ i18n.t('managerResourceTitle') }}
-            <input v-model="draftTitle" class="input-outlined" required maxlength="150" :disabled="busy" />
-          </label>
-          <label class="workspace-field">
-            {{ i18n.t('workspaceCollection') }}
-            <select v-model="collectionId" class="input-outlined" required :disabled="busy">
-              <option value="" disabled>{{ i18n.t('workspaceChooseCollection') }}</option>
-              <option v-for="collection in collections" :key="collection.id" :value="collection.id">{{ collection.title }}</option>
-            </select>
-          </label>
-        </div>
-        <div><button class="btn-filled" type="submit" :disabled="busy || !collectionId || !draftTitle.trim()">{{ i18n.t('managerSaveDraft') }}</button></div>
-      </form>
+      <ol class="space-y-4">
+        <li v-for="(question, index) in generation.questions" :key="question.id || index">
+          <QuestionCard :question="question" :question-number="index + 1" :user-answer="null" :is-correct="null" submitted :locale="generation.locale" />
+        </li>
+      </ol>
+
+      <Card v-if="canSave && collections.length">
+        <form @submit.prevent="saveDraft">
+          <CardHeader>
+            <CardTitle>{{ i18n.t('workspaceSaveDraft') }}</CardTitle>
+          </CardHeader>
+          <CardContent class="grid gap-4 py-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel :for="`${id}-title`">{{ i18n.t('managerResourceTitle') }}</FieldLabel>
+              <Input :id="`${id}-title`" v-model="draftTitle" required maxlength="150" :disabled="busy" />
+            </Field>
+            <Field>
+              <FieldLabel :for="`${id}-collection`">{{ i18n.t('workspaceCollection') }}</FieldLabel>
+              <NativeSelect :id="`${id}-collection`" v-model="collectionId" class="w-full" required :disabled="busy">
+                <option value="" disabled>{{ i18n.t('workspaceChooseCollection') }}</option>
+                <option v-for="collection in collections" :key="collection.id" :value="collection.id">{{ collection.title }}</option>
+              </NativeSelect>
+            </Field>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" :disabled="busy || !collectionId || !draftTitle.trim()">{{ i18n.t('managerSaveDraft') }}</Button>
+          </CardFooter>
+        </form>
+      </Card>
       <WorkspaceNotice v-else-if="canSave" :text="i18n.t('workspaceCreateCollection')">
-        <RouterLink class="btn-outlined" to="/manager">{{ i18n.t('managerCollections') }}</RouterLink>
+        <Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'manager', query: { section: 'collections' } }">{{ i18n.t('managerCollections') }}</RouterLink></Button>
       </WorkspaceNotice>
     </section>
-  </section>
+  </div>
 </template>

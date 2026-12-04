@@ -38,6 +38,6 @@ describe('site and app request boundary', () => {
 
   it('requires a session for account routes', async () => {
     expect(await json(await call(`${api}/practice/attempts`), 401)).toEqual({ error: 'sign_in_required' })
-    expect(await json(await call(`${api}/auth/session`))).toEqual({ account: null })
+    expect((await json(await call(`${api}/auth/session`))).account).toBeNull()
   })
 })

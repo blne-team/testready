@@ -1,5 +1,5 @@
 import { getCookie } from 'hono/cookie'
-import { personalLearningLimits, type CanvasItem, type LearningCanvas, type LessonReference, type PersonalCanvasSummary, type PersonalSpace, type PersonalSpaceSummary, type StudyMaterialInput } from '@testready/shared'
+import { personalLearningLimits, type CanvasItem, type LearningCanvas, type LessonReference, type PersonalCanvasSummary, type PersonalSource, type PersonalSpace, type PersonalSpaceSummary, type StudyMaterialInput } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import { digest } from '../platform/digest'
 import type { RequestContext } from '../platform/http'
@@ -37,6 +37,22 @@ export class PersonalLearningRepository {
     return this.db.prepare(`INSERT INTO personal_learning_spaces (id, user_id, title, created_at)
       SELECT ?3, ?1, ?4, ?5 WHERE ${liveAccount('?1', learningAccess('personal.use'), '?2')}
       ON CONFLICT DO NOTHING RETURNING id, title`).bind(...await this.args(), id, title, Date.now()).first<PersonalSpaceSummary>()
+  }
+
+  async renameSpace(id: string, title: string) {
+    return this.db.prepare(`UPDATE personal_learning_spaces AS p SET title = ?4 WHERE p.id = ?3 AND ${ownedLearningSpace()}
+      RETURNING id, title`).bind(...await this.args(), id, title).first<PersonalSpaceSummary>()
+  }
+
+  /** Deletes a space with its sources, canvases and sessions, and the tutor output kept for its canvases. */
+  async removeSpace(id: string) {
+    const args = [...await this.args(), id] as const
+    const [, removed] = await this.db.batch([
+      this.db.prepare(`DELETE FROM tutor_canvas_outputs WHERE user_id = ?1 AND kind = 'personal' AND canvas_id IN (
+        SELECT b.id ${fromCanvas} WHERE p.id = ?3 AND ${ownedLearningSpace()})`).bind(...args),
+      this.db.prepare(`DELETE FROM personal_learning_spaces AS p WHERE p.id = ?3 AND ${ownedLearningSpace()} RETURNING id`).bind(...args),
+    ])
+    return removed.results.length === 1
   }
 
   async readSpace(id: string): Promise<PersonalSpace | null> {
@@ -117,11 +133,13 @@ export class PersonalLearningRepository {
     return !!source
   }
 
-  async sourceSection(spaceId: string, id: string, section: number) {
-    return this.db.prepare(`SELECT s.title, json_extract(part.value, '$.locator') AS locator, json_extract(part.value, '$.text') AS body
-      FROM personal_learning_sources s JOIN personal_learning_spaces p ON p.id = s.space_id, json_each(s.sections) part
-      WHERE p.id = ?3 AND s.id = ?4 AND part.key = ?5 AND ${ownedLearningSpace()}`)
-      .bind(...await this.args(), spaceId, id, section).first<{ title: string; locator: string; body: string }>()
+  async source(spaceId: string, id: string): Promise<PersonalSource | null> {
+    const row = await this.db.prepare(`SELECT s.id, s.title, (SELECT json_group_array(json_object('locator', json_extract(part.value, '$.locator'),
+        'text', json_extract(part.value, '$.text')) ORDER BY part.key) FROM json_each(s.sections) part) AS sections
+      FROM personal_learning_sources s JOIN personal_learning_spaces p ON p.id = s.space_id
+      WHERE p.id = ?3 AND s.id = ?4 AND ${ownedLearningSpace()}`)
+      .bind(...await this.args(), spaceId, id).first<Omit<PersonalSource, 'sections'> & { sections: string }>()
+    return row && { ...row, sections: JSON.parse(row.sections) }
   }
 
   async citedPassage(spaceId: string, id: string, position: number, version: string) {
@@ -146,6 +164,18 @@ export class PersonalLearningRepository {
     if (!row) return null
     const { items, revision, ...details } = row
     return { details, canvas: { items: JSON.parse(items) as CanvasItem[], revision } }
+  }
+
+  /** Deletes a canvas and its kept tutor output; its sessions stay in the space without an anchor. */
+  async removeCanvas(id: string) {
+    const args = [...await this.args(), id] as const
+    const [, removed] = await this.db.batch([
+      this.db.prepare(`DELETE FROM tutor_canvas_outputs WHERE user_id = ?1 AND kind = 'personal' AND canvas_id IN (
+        SELECT b.id ${fromCanvas} WHERE ${canvasAccess})`).bind(...args),
+      this.db.prepare(`DELETE FROM personal_learning_canvases AS b WHERE b.id = ?3 AND EXISTS (SELECT 1 FROM personal_learning_spaces p
+        WHERE p.id = b.space_id AND ${ownedLearningSpace()}) RETURNING id`).bind(...args),
+    ])
+    return removed.results.length === 1
   }
 
   async saveDetails(id: string, revision: number, title: string, goal: string) {

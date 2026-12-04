@@ -7,9 +7,16 @@ import { useManagerTask } from './useManagerTask'
 import { learningPages, managerSectionForRoute, managerSections, visibleManagerGroups } from './navigation'
 import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
+import { Button } from '@/ui/components/button'
+import { Skeleton } from '@/ui/components/skeleton'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import DashboardLayout from './DashboardLayout.vue'
 
+/**
+ * Frames the staff workspace and the permission-gated learner tools (Generate, Search). It resolves the session, keeps
+ * each page keyed to the signed-in account and its grants, and shows sign-in or access notices instead of a page the
+ * account cannot use.
+ */
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
@@ -34,6 +41,7 @@ const canOpen = computed(() => {
   const page = learningPage.value
   return page ? hasPermission(actor, page.permission) : false
 })
+const pageTitle = computed(() => i18n.t(inManager.value ? 'managerTitle' : learningPage.value?.to.name === 'generate' ? 'genTitle' : 'searchTitle'))
 
 watch([() => route.fullPath, account], () => {
   if (route.name === 'manager' && !route.query.section && !canOpen.value && visibleSections.value.length) {
@@ -45,6 +53,8 @@ const { busy, message, run } = useManagerTask(session.clear)
 const { busy: signingIn, message: signInError, run: runSignIn } = useManagerTask(() => {
   signInError.value = 'savedSignInFailed'
 })
+const sessionError = computed(() => message.value && i18n.t(message.value === 'savedLoadError' ? 'workspaceSessionError' : message.value))
+
 function load(refresh = false) {
   return run(async () => {
     await (refresh ? session.refresh() : session.read())
@@ -66,47 +76,44 @@ onMounted(() => {
 
 <template>
   <DashboardLayout v-if="account && inManager && visibleSections.length" title="managerTitle" :groups="visibleGroups" :current="currentSection">
-    <div class="staff-workspace">
-    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
-      <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
+    <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
+      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
     <RouterView v-if="canOpen" v-slot="{ Component }">
       <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
     </RouterView>
     <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
-    </div>
   </DashboardLayout>
-  <div v-else class="staff-workspace">
-    <template v-if="account && canOpen">
-      <div class="workspace-content">
-        <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
-          <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
-        </WorkspaceNotice>
-        <RouterView v-if="canOpen" v-slot="{ Component }">
-          <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
-        </RouterView>
-        <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
-      </div>
-    </template>
-    <div v-else class="workspace-entry">
-      <h1>{{ i18n.t(inManager ? 'managerTitle' : learningPage?.to.name === 'generate' ? 'genTitle' : 'searchTitle') }}</h1>
-      <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'workspaceSessionError' : message)">
-        <button class="btn-outlined" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</button>
+  <div v-else-if="account && canOpen" class="grid min-w-0 gap-6">
+    <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
+      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
+    </WorkspaceNotice>
+    <RouterView v-slot="{ Component }">
+      <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
+    </RouterView>
+  </div>
+  <section v-else class="mx-auto grid w-full max-w-xl gap-4">
+    <h1 class="text-2xl font-semibold tracking-tight">{{ pageTitle }}</h1>
+    <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
+      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
+    </WorkspaceNotice>
+    <template v-else-if="!busy && account === null">
+      <WorkspaceNotice :text="i18n.t('workspaceSignInRequired')">
+        <Button size="sm" :disabled="signingIn" type="button" @click="signIn">{{ i18n.t('savedSignIn') }}</Button>
       </WorkspaceNotice>
-      <template v-else-if="!busy && account === null">
-        <WorkspaceNotice :text="i18n.t('workspaceSignInRequired')">
-          <button class="btn-filled" :disabled="signingIn" type="button" @click="signIn">{{ i18n.t('savedSignIn') }}</button>
-        </WorkspaceNotice>
-        <WorkspaceNotice v-if="signInError" tone="error" :text="i18n.t('savedSignInFailed')" />
-      </template>
-      <WorkspaceNotice v-else-if="!busy && account" :text="i18n.t('workspacePageDenied')">
-        <RouterLink class="btn-outlined" :to="hasPermission(account, 'practice.view') ? '/my-practice' : '/mine/records'">
+      <WorkspaceNotice v-if="signInError" tone="error" :text="i18n.t('savedSignInFailed')" />
+    </template>
+    <WorkspaceNotice v-else-if="!busy && account" :text="i18n.t('workspacePageDenied')">
+      <Button variant="outline" size="sm" as-child>
+        <RouterLink :to="hasPermission(account, 'practice.view') ? '/my-practice' : '/mine/records'">
           {{ i18n.t(hasPermission(account, 'practice.view') ? 'savedPracticeTitle' : 'mineRecords') }}
         </RouterLink>
-      </WorkspaceNotice>
-      <p v-else role="status">{{ i18n.t('workspaceCheckingSession') }}</p>
+      </Button>
+    </WorkspaceNotice>
+    <div v-else class="grid gap-3" role="status" :aria-label="i18n.t('workspaceCheckingSession')">
+      <Skeleton class="h-5 w-2/3" />
+      <Skeleton class="h-20 w-full" />
     </div>
-  </div>
+  </section>
 </template>
 
-<style src="@/assets/workspace.css"></style>

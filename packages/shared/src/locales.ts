@@ -17,6 +17,32 @@ export function findLocale(code: unknown) {
   return supportedLocales.find(locale => locale.code === code)
 }
 
+export function isLocale(code: unknown): code is Locale {
+  return findLocale(code) !== undefined
+}
+
+/** The locale every interface message falls back to. The site always offers it because it is the only complete bundle. */
+export const fallbackLocale: Locale = 'en'
+
+/** Interface languages the site offers: an owner chooses them in the manager workspace; content locales are separate. */
+export interface SiteLanguages {
+  /** Offered locales in `supportedLocales` order; always includes `fallbackLocale`. */
+  enabled: Locale[]
+  /** The locale for visitors without an offered preference; one of `enabled`. */
+  defaultLocale: Locale
+}
+
+export interface SiteLanguageSettings extends SiteLanguages {
+  /** 0 until an owner first saves the setting. */
+  revision: number
+}
+
+/** Until an owner saves the setting, every supported locale is offered and the fallback locale is the default. */
+export const defaultSiteLanguages: SiteLanguages = {
+  enabled: supportedLocales.map(locale => locale.code),
+  defaultLocale: fallbackLocale,
+}
+
 /** Text direction for a supported locale; unknown codes read left to right. */
 export function localeDirection(code: string): 'ltr' | 'rtl' {
   return findLocale(code)?.dir ?? 'ltr'
