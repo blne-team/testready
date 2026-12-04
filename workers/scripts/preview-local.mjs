@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { build } from 'esbuild'
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare'
 import { newId } from '@testready/shared/ids'
 import { mockOidc } from '../tests/fixtures/oidc.mjs'
 
@@ -89,6 +89,8 @@ const [site, app, schema] = await Promise.all([
 ])
 const catalog = execFileSync(process.execPath, ['workers/scripts/catalog-sql.mjs', '--preview-lessons'], { cwd: root, encoding: 'utf8' })
 const preview = new Miniflare(convertV4MiniflareOptions({
+  // Show the Workers' console output (errors and warnings) in the terminal.
+  log: new Log(LogLevel.WARN),
   host,
   port: watch ? 0 : port,
   workers: [
