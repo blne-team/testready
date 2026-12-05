@@ -1,0 +1,5 @@
+import 'konva/lib/shapes/Rect'
+import 'konva/lib/shapes/Ellipse'
+import 'konva/lib/shapes/Line'
+import 'konva/lib/shapes/Arrow'
+import 'konva/lib/shapes/Text'

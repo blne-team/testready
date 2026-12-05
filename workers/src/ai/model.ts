@@ -10,14 +10,9 @@ import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthr
 import { streamSimple as streamGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
 import { aiCapabilityLimits, aiTaskLimits, aiUsageEstimate, hostedAiMaxTokens, type HostedAiProvider, type HostedAiSettings } from '@testready/shared'
 import { z } from 'zod'
+import { AiProviderError } from '../platform/http'
 
 export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
-
-export class AiProviderError extends Error {
-  constructor(readonly status?: number) {
-    super('AI provider request failed')
-  }
-}
 
 // Approved endpoints are exact base URLs. Provider redirects must never forward credentials.
 export const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'manual', cache: 'no-store' })
@@ -109,7 +104,7 @@ export function hostedModel(model: Model<Api>, settings: HostedAiSettings, apiKe
 
 export type HostedModel = ReturnType<typeof hostedModel>
 
-type TextRequest = { system: string; prompt: string; maxTokens?: number }
+export type TextRequest = { system: string; prompt: string; maxTokens?: number }
 
 /** Pi reports zero for absent usage. Cached input also counts toward a learner's allowance. */
 export function modelTokenUsage(usage: Usage, inputChars: () => number, outputChars: () => number, maxOutputTokens: number) {
@@ -147,8 +142,13 @@ export function textCompletion(hosted: HostedModel) {
       if (!text) throw new AiProviderError()
       return text
     },
-    async object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T> {
-      const { answer, result } = await call(request, request.schema)
+    async object<T>(request: TextRequest & { schema: z.ZodType<T> }, onUsage?: (tokens: number) => Promise<void>): Promise<T> {
+      const { answer, result, limit } = await call(request, request.schema)
+      if (onUsage) {
+        const { inputTokens, outputTokens } = modelTokenUsage(answer.usage, () => request.system.length + request.prompt.length,
+          () => JSON.stringify(answer.content).length, limit)
+        await onUsage(inputTokens + outputTokens)
+      }
       const calls = answer.content.filter(part => part.type === 'toolCall')
       const tool = calls[0]
       if (answer.stopReason !== 'toolUse' || calls.length !== 1 || tool?.name !== result || tool.argumentsError) throw new AiProviderError(400)

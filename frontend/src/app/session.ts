@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18nStore } from '@/i18n/store'
 import type { HostedSession } from '@testready/shared'
-import { auth } from './http'
+import { auth, HostedRequestError } from './http'
 
 const sessionCheckTimeout = 10_000
 const signInPath = 'testready-sign-in-path'
@@ -14,6 +14,11 @@ const signInPath = 'testready-sign-in-path'
 export const useHostedSession = defineStore('hosted-session', () => {
   const i18n = useI18nStore()
   const account = shallowRef<HostedSession['account']>()
+  const grantsKey = computed(() => {
+    const actor = account.value
+    return actor && JSON.stringify([actor.id, actor.role, actor.permissions, actor.groupDelegations, actor.collectionDelegations])
+  })
+  const signInFailed = ref(false)
   const changeCount = ref(0)
   const channel = new BroadcastChannel('testready-account')
   let request: { controller: AbortController; result: Promise<HostedSession['account']> } | undefined
@@ -25,9 +30,6 @@ export const useHostedSession = defineStore('hosted-session', () => {
     const result = auth.session(controller.signal).then(({ account: actor, site }) => {
       if (controller.signal.aborted) return null
       i18n.applySiteLanguages(site.languages)
-      if (actor !== null && (!actor || !Array.isArray(actor.permissions) || !Number.isFinite(actor.expiresAt))) {
-        throw new Error('Invalid account session response')
-      }
       account.value = actor
       return actor
     }).finally(() => {
@@ -49,6 +51,12 @@ export const useHostedSession = defineStore('hosted-session', () => {
     account.value = null
   }
 
+  function handleDenied(error: unknown) {
+    if (!(error instanceof HostedRequestError)) return
+    if (error.status === 401) clear()
+    if (error.status === 403) void refresh().catch(() => {})
+  }
+
   function notifyChange() {
     channel.postMessage('changed')
   }
@@ -57,7 +65,11 @@ export const useHostedSession = defineStore('hosted-session', () => {
   async function signIn(path: string, signal: AbortSignal) {
     const { url } = await auth.signIn(signal)
     if (signal.aborted) return
-    rememberSignInPath(path)
+    try {
+      sessionStorage.setItem(signInPath, path)
+    } catch {
+      // Sign-in can continue when browser storage is unavailable.
+    }
     window.location.assign(url)
   }
 
@@ -68,15 +80,9 @@ export const useHostedSession = defineStore('hosted-session', () => {
     notifyChange()
   }
 
-  function rememberSignInPath(path: string) {
-    try {
-      sessionStorage.setItem(signInPath, path)
-    } catch {
-      // Sign-in can continue when browser storage is unavailable.
-    }
-  }
-
-  function takeSignInPath() {
+  function finishSignIn(result: unknown) {
+    signInFailed.value = result !== 'success'
+    if (!signInFailed.value) notifyChange()
     try {
       const path = sessionStorage.getItem(signInPath)
       sessionStorage.removeItem(signInPath)
@@ -103,5 +109,5 @@ export const useHostedSession = defineStore('hosted-session', () => {
     channel.close()
   })
 
-  return { account, changeCount, read, refresh, clear, notifyChange, signIn, signOut, rememberSignInPath, takeSignInPath }
+  return { account, grantsKey, handleDenied, changeCount, read, refresh, clear, notifyChange, signIn, signOut, finishSignIn, signInFailed }
 })

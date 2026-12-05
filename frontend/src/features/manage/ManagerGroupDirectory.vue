@@ -16,7 +16,7 @@ import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from 
 import PageHeader from '@/ui/PageHeader.vue'
 import { manager } from './api'
 import AccessDirectory from './AccessDirectory.vue'
-import ConfirmAction from './ConfirmAction.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 import GroupMembersPanel from './GroupMembersPanel.vue'
 import GroupNameDialog from './GroupNameDialog.vue'
 import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
@@ -24,10 +24,10 @@ import { useManagerRoute } from './useManagerRoute'
 
 /** Learner groups beside the selected group's name, roster and learning policy. The selection lives in `?group=`. */
 const props = defineProps<{ groups: LearnerGroup[]; actor: HostedAccount; refresh: (signal: AbortSignal) => Promise<void> }>()
-const emit = defineEmits<{ change: [group: LearnerGroup]; denied: [] }>()
+const emit = defineEmits<{ change: [group: LearnerGroup] }>()
 const i18n = useI18nStore()
 const { param, open } = useManagerRoute()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, failure, run } = useRequestTask()
 const action = ref<'create' | 'rename' | 'delete' | 'policy'>('policy')
 const selection = param('group')
 const selected = computed(() => props.groups.find(group => group.id === selection.value))
@@ -36,7 +36,7 @@ const can = (permission: 'groups.write' | 'groups.members.read' | 'groups.member
   !!selected.value && hasGroupPermission(props.actor, selected.value.id, permission)
 const error = (area: typeof action.value): MessageKey | null => {
   if (action.value !== area || !message.value) return null
-  if (message.value === 'managerConflict') return area === 'create' ? 'managerGroupExists' : area === 'rename' ? 'managerRenameConflict' : 'managerGroupPolicyConflict'
+  if (failure.value?.status === 409) return area === 'create' ? 'managerGroupExists' : area === 'rename' ? 'managerRenameConflict' : 'managerGroupPolicyConflict'
   return message.value === 'savedLoadError' ? 'managerUpdateError' : message.value
 }
 
@@ -163,7 +163,7 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
         <AlertDescription>{{ i18n.t('permissionGroupAiProfile') }}</AlertDescription>
       </Alert>
       <GroupMembersPanel v-if="can('groups.members.read') || can('groups.members.write')" :group="selected" :actor="actor"
-        :can-read-roster="can('groups.members.read')" :editable="can('groups.members.write')" @denied="emit('denied')" />
+        :can-read-roster="can('groups.members.read')" :editable="can('groups.members.write')" />
       <LearnerGrantsEditor v-if="selected.permissions !== null" :permissions="selected.permissions" :busy="busy" :read-only="actor.role !== 'owner'"
         :error="error('policy')" @save="grants => selected && savePolicy(selected, grants)" />
     </article>

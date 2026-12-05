@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
-import { fallbackLocale } from '@testready/shared/locales'
+import { fallbackLocale } from '@testready/shared'
 import { product } from './src/app/product'
 import { getMessage, localeDirection } from './src/i18n/messages'
 

@@ -14,7 +14,8 @@ import { questionTypeLabels } from './questionTypes'
 
 const props = defineProps<{
   question: Question
-  questionNumber: number
+  questionNumber?: number
+  showReference?: boolean
   /** The learner's option letters or typed answer. */
   userAnswer: string | null
   /** The grade of the learner's answer; null when there is none, as in a staff preview. */
@@ -77,14 +78,14 @@ function choose(letter: string) {
 }
 
 function submitText() {
-  if (interactive.value && props.userAnswer) emit('submit', props.userAnswer)
+  if (interactive.value && props.userAnswer?.trim()) emit('submit', props.userAnswer)
 }
 </script>
 
 <template>
   <Card>
     <CardHeader class="flex flex-row flex-wrap items-center gap-2">
-      <Badge variant="secondary" class="tabular-nums">{{ questionNumber }}</Badge>
+      <Badge v-if="questionNumber !== undefined" variant="secondary" class="tabular-nums">{{ questionNumber }}</Badge>
       <Badge variant="outline">{{ i18n.t(questionTypeLabels[question.type]) }}</Badge>
       <p v-if="submitted && isCorrect !== null" role="status"
         :class="cn('ms-auto flex items-center gap-1.5 text-sm font-semibold', isCorrect ? 'text-primary' : 'text-destructive')">
@@ -135,7 +136,7 @@ function submitText() {
           <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewYourAnswer') }}</dt>
           <dd :class="isCorrect ? 'text-primary' : 'text-destructive'">{{ userAnswer || i18n.t('practiceUnanswered') }}</dd>
         </div>
-        <div v-if="answerText && (!isChoice || isCorrect !== true)">
+        <div v-if="answerText && (showReference || !isChoice || isCorrect !== true)">
           <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewCorrectAnswer') }}</dt>
           <dd class="font-medium text-primary"><MarkdownText inline :text="answerText" v-bind="isChoice ? {} : content" /></dd>
         </div>

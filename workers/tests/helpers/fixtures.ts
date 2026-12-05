@@ -44,6 +44,15 @@ export async function accessRevision(id: string) {
 
 export const sql = (query: string, ...args: unknown[]) => env.DB.prepare(query).bind(...args).run()
 
+/** Grants learner permissions directly to account `id`. */
+export const grant = (id: string, ...permissions: string[]) =>
+  sql('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)', id, JSON.stringify(permissions))
+
+/** The `count` column of the first row `query` returns. */
+export const count = async (query: string, ...args: unknown[]) => (await env.DB.prepare(query).bind(...args).first<number>('count'))!
+
+export const ids = (rows: { id: string }[]) => rows.map(row => row.id)
+
 /**
  * Creates a learner group with a permission policy and members through the staff API, as an owner account kept for
  * group administration. Members must be learners or managers.

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { Sparkles, SquarePen, Trash2 } from '@lucide/vue'
-import { formatMediaTime, learningToolLimits, type LessonMediaMoment, type TutorCanvasAction } from '@testready/shared'
-import type { HostedRequestError } from '@/app/http'
+import { formatMediaTime, learningToolLimits, type RecordingMoment, type TutorCanvasAction } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import type { MessageKey } from '@/i18n/messages'
@@ -14,12 +13,11 @@ import TutorSubmissionNotice from '@/tutor/TutorSubmissionNotice.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
-import ConfirmDelete from './ConfirmDelete.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 import type { StudyChat } from './useStudyChat'
 
 /**
- * The tutor beside a lesson, board, course or notebook. It opens on the composer (or the latest chat about a lesson or
- * board); a new chat exists only once its first question is sent. Earlier chats are listed on the course or notebook.
+ * The tutor for a learning, lecture or board. A new chat is created when its first question is sent.
  */
 const props = defineProps<{
   chat: StudyChat
@@ -31,10 +29,10 @@ const props = defineProps<{
   transcribe?: (audio: Blob, signal: AbortSignal) => Promise<{ text: string }>
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
   discardDrawing?: (output: string) => Promise<boolean>
-  seekMedia?: (moment: LessonMediaMoment) => boolean
+  seekMedia?: (moment: RecordingMoment) => boolean
   pauseMedia?: () => void
 }>()
-const emit = defineEmits<{ close: []; denied: [error: HostedRequestError] }>()
+const emit = defineEmits<{ close: [] }>()
 const i18n = useI18nStore()
 const session = useHostedSession()
 const id = useId()
@@ -42,35 +40,33 @@ const confirmDelete = ref(false)
 const chat = props.chat
 const canTranscribe = computed(() => !!props.transcribe && !!session.account?.aiCapabilities.includes('transcription'))
 const canSend = computed(() => props.canAsk && chat.contextAvailable.value)
-const title = computed(() => !props.canAsk ? i18n.t('workspaceTutorTitle')
-  : chat.openId.value ? chat.current.value?.title || i18n.t('learningUntitledChat') : i18n.t('workspaceTutorNewChat'))
+const title = computed(() => chat.openId.value ? chat.page.value?.session.title || i18n.t('learningUntitledChat')
+  : i18n.t(props.canAsk ? 'workspaceTutorNewChat' : 'workspaceTutorTitle'))
 
 function insertTranscript(text: string) {
   chat.fillDraft([chat.draft.value.trim(), text].filter(Boolean).join(' '))
 }
 
-function remove() {
-  const open = chat.openId.value
-  confirmDelete.value = false
-  if (open) chat.remove(open)
+function remove(done: () => void) {
+  if (chat.openId.value) chat.remove(chat.openId.value, done)
 }
 </script>
 
 <template>
   <TutorPanel :id="id" :ref="element => { chat.panel.value = (element ?? undefined) as typeof chat.panel.value }" :title="title"
     :closable="closable" @close="emit('close')">
-    <template v-if="canAsk" #actions>
+    <template v-if="canAsk || chat.openId.value" #actions>
       <Button v-if="chat.openId.value" variant="ghost" size="icon-sm" :disabled="chat.busy.value"
         :aria-label="i18n.t('learningDeleteChat')" :title="i18n.t('learningDeleteChat')" @click="confirmDelete = true">
         <Trash2 aria-hidden="true" />
       </Button>
-      <Button v-if="chat.openId.value || chat.moment.value" variant="ghost" size="icon-sm" :disabled="chat.busy.value"
+      <Button v-if="canAsk && (chat.openId.value || chat.moment.value || chat.slide.value)" variant="ghost" size="icon-sm" :disabled="chat.busy.value"
         :aria-label="i18n.t('workspaceTutorNewChat')" :title="i18n.t('workspaceTutorNewChat')" @click="chat.startNew()">
         <SquarePen aria-hidden="true" />
       </Button>
     </template>
 
-    <Empty v-if="!canAsk" class="border">
+    <Empty v-if="!canAsk && !chat.openId.value" class="border">
       <EmptyHeader>
         <EmptyMedia variant="icon"><Sparkles aria-hidden="true" /></EmptyMedia>
         <EmptyTitle>{{ i18n.t('learningTutorOffTitle') }}</EmptyTitle>
@@ -80,14 +76,14 @@ function remove() {
     <template v-else>
       <p v-if="chat.page.value?.session.goal" class="text-sm text-muted-foreground wrap-anywhere" dir="auto">{{ chat.page.value.session.goal }}</p>
       <Button v-if="chat.before.value" variant="ghost" size="sm" class="self-start" :disabled="chat.busy.value" @click="chat.readEarlier()">
-        {{ i18n.t('personalEarlierTurns') }}
+        {{ i18n.t('learningEarlierTurns') }}
       </Button>
       <TutorExchange v-for="turn in chat.turns.value" :key="turn.index" :question="turn.question" :image="chat.previews.get(turn.index)" :reply="turn.reply"
         :speak="!!transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" :seek-media="seekMedia" :pause-media="pauseMedia" />
       <p v-if="chat.openId.value && !chat.page.value && chat.busy.value" class="text-sm text-muted-foreground" role="status">
-        {{ i18n.t('personalConversationLoading') }}
+        {{ i18n.t('learningChatLoading') }}
       </p>
-      <p v-else-if="!chat.turns.value.length && !chat.pending.value && !chat.failed.value" class="text-sm text-muted-foreground">
+      <p v-else-if="canAsk && !chat.turns.value.length && !chat.pending.value && !chat.failed.value" class="text-sm text-muted-foreground">
         {{ i18n.t('learningTutorIntro') }}
       </p>
       <TutorSubmissionNotice :pending="chat.pending.value" :streaming="chat.streaming.value" :steers="chat.steers.value" :failed="chat.failed.value" :busy="chat.busy.value"
@@ -105,18 +101,19 @@ function remove() {
         v-model="chat.draft.value" v-model:image="chat.attachment.value" :label="i18n.t(chat.turns.value.length ? 'learnPlaceholderAsk' : prompt)"
         :max-length="learningToolLimits.queryChars" :busy="chat.busy.value" :running="!!chat.runId.value" :steering="chat.steering.value" :stopping="chat.stopping.value"
         :disabled="!canSend || !!chat.failed.value" @send="chat.ask()" @stop="chat.stop()">
-        <template v-if="selectionCount || chat.moment.value" #context>
+        <template v-if="selectionCount || chat.moment.value || chat.slide.value" #context>
           <span v-if="selectionCount">{{ i18n.t('canvasItemsSelected', { n: selectionCount }) }}</span>
-          <span v-if="chat.moment.value">{{ i18n.t('lessonMomentAt', { time: formatMediaTime(chat.moment.value.timeMs) }) }}</span>
+          <span v-if="chat.slide.value">{{ i18n.t('canvasSlideNumber', { n: chat.slide.value.page }) }}</span>
+          <span v-if="chat.moment.value">{{ i18n.t('lectureMomentAt', { time: formatMediaTime(chat.moment.value.timeMs) }) }}</span>
         </template>
         <template v-if="canTranscribe" #actions>
           <TutorMicrophone :request="transcribe!" :disabled="!canSend || chat.busy.value || !!chat.failed.value"
-            @start="pauseMedia?.()" @text="insertTranscript" @denied="emit('denied', $event)" />
+            @start="pauseMedia?.()" @text="insertTranscript" />
         </template>
       </TutorComposer>
     </template>
   </TutorPanel>
 
-  <ConfirmDelete v-model:open="confirmDelete" :title="i18n.t('learningDeleteChatTitle')" :description="i18n.t('learningDeleteChatDescription')"
-    :action="i18n.t('learningDeleteChat')" @confirm="remove" />
+  <ConfirmAction v-model:open="confirmDelete" :title="i18n.t('learningDeleteChatTitle')" :description="i18n.t('learningDeleteChatDescription')"
+    :confirm-label="i18n.t('learningDeleteChat')" :busy="chat.busy.value" :error="chat.message.value && i18n.t(chat.message.value)" @confirm="remove" />
 </template>

@@ -1,17 +1,19 @@
-import { computed, ref, shallowRef } from 'vue'
-import { learningToolLimits, newId, type CanvasProposal, type LearningSessionPage, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn, type LessonMediaMoment } from '@testready/shared'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { learningToolLimits, newId, type CanvasProposal, type LearningSessionPage, type LearningSessionSources, type LearningSessionTurn, type RecordingMoment, type TutorReply } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
 import { HostedRequestError } from '@/app/http'
+import { useLearningStore } from './store'
 import { useI18nStore } from '@/i18n/store'
 import type TutorComposer from '@/tutor/TutorComposer.vue'
 import type TutorPanel from '@/tutor/TutorPanel.vue'
 import { useTutorConversation, type TutorPrompt, type TutorRequest, type TutorSendResult } from '@/tutor/useTutorConversation'
-import { learningSessions, type LearningSessionSpace, type LearningSessionSubmission } from './api'
+import type { SlideLocation } from './canvas/slide-decks'
+import { learningSessions, type LearningSessionSubmission } from './api'
 
 export interface StudyChatOptions {
-  space: LearningSessionSpace
-  /** The lesson or board new chats are about; the chat list then shows only that anchor's chats. */
-  anchor?: { lessonId: string } | { canvasId: string }
+  learningId: string
+  /** The lecture or board this page's new chats are about. */
+  anchor?: { lectureId: string } | { boardId: string }
   defaultGoal?: () => string
   /**
    * For a chat about a board: saves the board and returns its selection to send with a question (possibly empty, so the
@@ -20,40 +22,35 @@ export interface StudyChatOptions {
   boardSelection?: (attachImage: boolean) => Promise<{ ids: string[]; image?: string } | null>
   /** Called when the open chat changes, so the page can keep it in its address. */
   onOpen?: (id: string | undefined) => void
-  onDenied: (error: HostedRequestError) => void
 }
 
 type TurnCommand = { id: string; submission: LearningSessionSubmission }
 
 /**
- * A learner's study chats in one space or about one lesson or board. The state lives with the page, so the view can sit
+ * A learner's study chats in one learning, optionally anchored to a lecture or board. The state lives with the page, so the view can sit
  * in a side panel or a sheet that opens and closes. A chat is created only when its first question is sent.
  */
 export function useStudyChat(options: StudyChatOptions) {
+  const store = useLearningStore()
   const i18n = useI18nStore()
   const hostedSession = useHostedSession()
   const canvasPreview = shallowRef<CanvasProposal>()
   const canvasOutput = ref<string>()
   const composer = shallowRef<InstanceType<typeof TutorComposer>>()
   const panel = shallowRef<InstanceType<typeof TutorPanel>>()
-  const chats = shallowRef<LearningSessionSummary[]>()
-  const cursor = ref<string>()
   const openId = ref<string>()
   const page = shallowRef<LearningSessionPage>()
   const turns = ref<LearningSessionTurn[]>([])
   const before = ref<number>()
-  const moment = shallowRef<LessonMediaMoment>()
+  const moment = shallowRef<RecordingMoment>()
+  const slide = shallowRef<SlideLocation>()
   const previews = new Map<number, string>()
-  const anchorId = options.anchor && ('lessonId' in options.anchor ? options.anchor.lessonId : options.anchor.canvasId)
   /** The id a new chat gets with its first question; kept across retries of that question. */
   let creating: string | undefined
+  let requestedChat: string | undefined
 
   const conversation = useTutorConversation<TurnCommand>({
     composer, panel, maxLength: () => learningToolLimits.queryChars, clearTranscript,
-    onDenied(error) {
-      chats.value = undefined
-      options.onDenied(error)
-    },
     send: requestTurn,
     onCanvas(proposal) {
       canvasOutput.value = undefined
@@ -62,23 +59,34 @@ export function useStudyChat(options: StudyChatOptions) {
   })
   const { busy, message, run, submit, reset, focus, readDraft } = conversation
   const contextAvailable = computed(() => page.value?.contextAvailable ?? true)
-  const current = computed(() => chats.value?.find(chat => chat.id === openId.value) ?? page.value?.session)
 
   function clearTranscript() {
     page.value = undefined
     turns.value = []
     before.value = undefined
     previews.clear()
+    showDrawing(undefined)
   }
 
   function adopt(result: LearningSessionPage) {
     page.value = result
     turns.value = result.turns
     before.value = result.before
+    showDrawing(result.turns.at(-1)?.reply)
+  }
+
+  /**
+   * Previews the latest reply's drawing on the board until the learner keeps or undoes it, as during the run, so it is
+   * still drawn after the chat is reopened. A kept or undone drawing is recorded without shapes.
+   */
+  function showDrawing(reply: TutorReply | null | undefined) {
+    const drawing = reply?.canvasOutputId && reply.canvas && reply.canvas.shapes.length + reply.canvas.updates.length > 0
+    canvasOutput.value = drawing ? reply.canvasOutputId : undefined
+    canvasPreview.value = drawing ? reply.canvas : undefined
   }
 
   async function fetchPage(signal: AbortSignal, id: string, earlier?: number) {
-    const result = await learningSessions.open(options.space, id, signal, earlier)
+    const result = await learningSessions.open(options.learningId, id, signal, earlier)
     if (signal.aborted || openId.value !== id) return
     if (earlier === undefined) adopt(result)
     else {
@@ -88,46 +96,28 @@ export function useStudyChat(options: StudyChatOptions) {
     }
   }
 
-  /**
-   * Loads the first page of chats; with `resume`, then opens the newest titled one unless a chat is already open or a
-   * question is being drafted. Opening runs after the list task, because one task runs at a time.
-   */
-  async function loadChats(resume = false) {
-    if (!chats.value) {
-      await run(async signal => {
-        const result = await learningSessions.list(options.space, signal, anchorId)
-        if (signal.aborted) return
-        chats.value = result.sessions
-        cursor.value = result.next
-      }, undefined, 'savedLoadError')
-    }
-    // A chat whose first question never got a reply has no title and nothing to resume.
-    const latest = chats.value?.find(chat => chat.title)
-    if (resume && latest && !openId.value && !page.value && !conversation.draft.value) open(latest.id)
-  }
-
-  function loadMoreChats() {
-    const after = cursor.value
-    if (!after) return
-    void run(async signal => {
-      const result = await learningSessions.list(options.space, signal, anchorId, after)
-      if (signal.aborted) return
-      const known = new Set(chats.value?.map(chat => chat.id))
-      chats.value = [...chats.value ?? [], ...result.sessions.filter(chat => !known.has(chat.id))]
-      cursor.value = result.next
-    }, undefined, 'savedLoadError')
-  }
+  watch(busy, running => {
+    if (running || !requestedChat) return
+    const id = requestedChat
+    requestedChat = undefined
+    open(id)
+  })
 
   function open(id: string) {
     if (openId.value === id && page.value) return
+    if (busy.value) {
+      requestedChat = id
+      return
+    }
     reset()
     moment.value = undefined
+    slide.value = undefined
     openId.value = id
     options.onOpen?.(id)
     void run(async signal => {
       await fetchPage(signal, id)
       if (!signal.aborted) await panel.value?.jumpToLatest()
-    }, undefined, 'personalConversationLoadError')
+    }, undefined, 'learningChatLoadError')
   }
 
   function readEarlier() {
@@ -139,52 +129,59 @@ export function useStudyChat(options: StudyChatOptions) {
       const height = log?.scrollHeight ?? 0
       await fetchPage(signal, id, earlier)
       if (!signal.aborted && log) requestAnimationFrame(() => { log.scrollTop += log.scrollHeight - height })
-    }, undefined, 'personalConversationLoadError')
+    }, undefined, 'learningChatLoadError')
   }
 
-  /** Starts a new chat; the first question creates it. A playback moment travels with that question. */
-  function startNew(media?: LessonMediaMoment) {
+  /** Starts a new chat; the first question creates it. A playback moment or slide travels with that question. */
+  function startNew(focusAt?: RecordingMoment | SlideLocation) {
+    requestedChat = undefined
     if (busy.value) return
     reset()
     openId.value = undefined
     creating = undefined
-    moment.value = media
+    moment.value = focusAt && 'timeMs' in focusAt ? focusAt : undefined
+    slide.value = focusAt && 'page' in focusAt ? focusAt : undefined
     options.onOpen?.(undefined)
     focus()
   }
 
-  function remove(id: string) {
+  function remove(id: string, done: () => void) {
     void run(async signal => {
-      try {
-        await learningSessions.remove(options.space, id, signal)
-      } catch (error) {
-        if (!(error instanceof HostedRequestError) || error.status !== 404) throw error
-      }
+      await learningSessions.remove(options.learningId, id, signal)
       if (signal.aborted) return
-      chats.value = chats.value?.filter(chat => chat.id !== id)
-      if (openId.value === id) startNew()
+      done()
+      store.updateChat(options.learningId, id)
+      if (openId.value === id) {
+        reset()
+        openId.value = undefined
+        creating = undefined
+        moment.value = undefined
+        slide.value = undefined
+        options.onOpen?.(undefined)
+      }
     }, undefined, 'learningSessionDeleteError')
   }
 
   /**
-   * The tutor draws on every material the chat can use: the lesson's or course's, and the notebook's own. A new chat's
+   * The tutor draws on every material the chat can use, including the learner’s uploads. A new chat’s
    * first question sends none, and the Worker uses them all.
    */
   function allSources(): Partial<LearningSessionSources> {
     const sources = page.value?.sources
     if (!sources) return {}
     return {
-      curatedSources: sources.filter(source => !source.private).map(source => source.key),
-      privateSources: sources.filter(source => source.private).map(source => source.key),
+      citedSections: sources.filter(source => !source.ownMaterial).map(source => source.key),
+      ownMaterials: sources.filter(source => source.ownMaterial).map(source => source.key),
     }
   }
 
-  function ask(prompt = readDraft()) {
+  function ask(provided?: TutorPrompt) {
+    const prompt = provided ?? readDraft()
     if (!prompt.text || !contextAvailable.value) return
     void submit({
-      prompt, consumeDraft: true, error: 'workspaceTutorReplyError',
+      prompt, consumeDraft: !provided, error: 'workspaceTutorReplyError',
       async prepare(signal) {
-        const acceptsImages = !!hostedSession.account?.tutorAcceptsImages
+        const acceptsImages = !!hostedSession.account?.tutorModel?.acceptsImages
         const selection = await options.boardSelection?.(acceptsImages && !prompt.attachment)
         if (signal.aborted) return
         if (selection === null) {
@@ -195,7 +192,7 @@ export function useStudyChat(options: StudyChatOptions) {
         const session = openId.value ? undefined : { goal: options.defaultGoal?.() ?? '', ...options.anchor }
         return { id, submission: {
           question: prompt.text, locale: i18n.locale, submissionId: newId(), previous: turns.value.at(-1)?.index ?? 0,
-          ...allSources(), session, items: selection?.ids, image: acceptsImages ? prompt.attachment?.dataUrl ?? selection?.image : undefined, media: moment.value,
+          ...allSources(), session, items: selection?.ids, image: acceptsImages ? prompt.attachment?.dataUrl ?? selection?.image : undefined, media: moment.value, slide: slide.value,
         } }
       },
     })
@@ -205,7 +202,7 @@ export function useStudyChat(options: StudyChatOptions) {
     const { id, submission } = command
     const opened = () => openId.value === id || (submission.session !== undefined && creating === id)
     try {
-      const { turn, page: created } = await learningSessions.send(options.space, id, submission, signal, onText)
+      const { turn, page: created } = await learningSessions.send(options.learningId, id, submission, signal, onText)
       if (signal.aborted || !opened()) return 'restored'
       if (prompt.attachment && submission.image === prompt.attachment.dataUrl) previews.set(turn.index, prompt.attachment.preview)
       if (created) {
@@ -213,19 +210,23 @@ export function useStudyChat(options: StudyChatOptions) {
         creating = undefined
         openId.value = id
         adopt(created)
-        chats.value = [created.session, ...(chats.value ?? []).filter(chat => chat.id !== id)]
+        store.updateChat(options.learningId, id, created.session)
         options.onOpen?.(id)
       } else if (!turns.value.some(entry => entry.index === turn.index)) turns.value.push(turn)
       moment.value = undefined
-      canvasOutput.value = turn.reply?.canvasOutputId
-      canvasPreview.value = canvasOutput.value ? turn.reply?.canvas : undefined
+      slide.value = undefined
+      showDrawing(turn.reply)
       return 'reply'
     } catch (error) {
       if (signal.aborted || !opened()) return 'restored'
       if (!(error instanceof HostedRequestError) || error.status !== 409 || error.code === 'session_limit') throw error
-      if (error.code === 'learning_sources_changed') moment.value = undefined
+      const sourcesChanged = error.code === 'learning_sources_changed'
+      if (sourcesChanged) {
+        moment.value = undefined
+        slide.value = undefined
+      }
       if (openId.value) await fetchPage(signal, id)
-      return { action: 'edit', message: 'personalConversationChanged' }
+      return { action: 'edit', message: sourcesChanged ? 'learningSourcesChanged' : 'learningChatChanged' }
     }
   }
 
@@ -241,8 +242,8 @@ export function useStudyChat(options: StudyChatOptions) {
   }
 
   return {
-    ...conversation, composer, panel, chats, cursor, openId, current, page, turns, before, moment, previews, contextAvailable, canvasPreview, dismissCanvas,
-    loadChats, loadMoreChats, open, readEarlier, startNew, remove, ask,
+    ...conversation, composer, panel, openId, page, turns, before, moment, slide, previews, contextAvailable, canvasPreview, dismissCanvas,
+    open, readEarlier, startNew, remove, ask,
   }
 }
 

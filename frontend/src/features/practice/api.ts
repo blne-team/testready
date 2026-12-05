@@ -1,5 +1,5 @@
 import type {
-  AttemptCommand, AttemptPage, CatalogSet, CatalogVersion, Locale, SavedAttempt, SavedPracticeTutorTurn, TutorConversationReply,
+  AttemptCommand, AttemptPage, CatalogSet, Locale, SavedAttempt, SavedPracticeTutorTurn, TutorConversationReply,
 } from '@testready/shared'
 import { hostedRequest, hostedStream } from '@/app/http'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
@@ -13,9 +13,6 @@ export const practiceApi = {
     cursor ? `/practice/attempts?cursor=${encodeURIComponent(cursor)}` : '/practice/attempts', signal,
   ),
   attempt: (id: string, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal),
-  start: (id: string, set: CatalogVersion, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
-    attemptPath(id), signal, 'PUT', { slug: set.slug, version: set.version },
-  ),
   change: (id: string, command: AttemptCommand, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
     attemptPath(id), signal, 'PATCH', command,
   ),

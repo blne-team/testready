@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { Sparkles } from '@lucide/vue'
-import { canManageContent, Difficulty, hasPermission, learningToolLimits, newId, QuestionType, type DraftGenerationInput, type HostedAccount, type ManagedCollection, type Question } from '@testready/shared'
+import { canManageContent, Difficulty, hasPermission, learningToolLimits, newId, practiceSetLimits, QuestionType, type DraftGenerationInput, type HostedAccount, type ManagedCollection, type Question } from '@testready/shared'
 import { generateApi } from './api'
 import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
 import GenerationDifficulty from './GenerationDifficulty.vue'
@@ -25,11 +25,10 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
  * collection they can edit. Documents are read in the browser; only the extracted text is sent.
  */
 const props = defineProps<{ account: HostedAccount }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const id = useId()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const source = ref('')
 const sourceName = ref('')
 const editingSource = ref(false)
@@ -91,12 +90,12 @@ function generate() {
 function saveDraft() {
   const output = generation.value
   if (busy.value || !output || !canSave.value || !collectionId.value || !draftTitle.value.trim()) return
-  const draft = { id: newId(), collectionId: collectionId.value, title: draftTitle.value.trim(),
-    questions: output.questions, revision: null, publishedRevision: null }
+  const id = newId()
+  const draft = { collectionId: collectionId.value, title: draftTitle.value.trim(), questions: output.questions }
   phase.value = 'saving'
   void run(async signal => {
-    await generateApi.saveDraft(draft, signal)
-    if (!signal.aborted) await router.push({ name: 'manager', query: { collection: draft.collectionId, resource: draft.id } })
+    await generateApi.saveDraft(id, draft, signal)
+    if (!signal.aborted) await router.push({ name: 'manager-collection', params: { id: draft.collectionId }, query: { resource: id } })
   }).finally(() => { phase.value = null })
 }
 </script>
@@ -133,7 +132,7 @@ function saveDraft() {
     <p v-if="phase" role="status" class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
       <Spinner aria-hidden="true" />{{ i18n.t(phase === 'reading' ? 'workspaceReadingFile' : phase === 'generating' ? 'genGenerating' : 'savedSaving') }}
     </p>
-    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message, { size: i18n.formatFileSize(learningToolLimits.sourceFileBytes) })" />
 
     <section v-if="generation" class="space-y-4" :aria-labelledby="`${id}-results`">
       <div class="space-y-1">
@@ -156,7 +155,7 @@ function saveDraft() {
           <CardContent class="grid gap-4 py-4 sm:grid-cols-2">
             <Field>
               <FieldLabel :for="`${id}-title`">{{ i18n.t('managerResourceTitle') }}</FieldLabel>
-              <Input :id="`${id}-title`" v-model="draftTitle" required maxlength="150" :disabled="busy" />
+              <Input :id="`${id}-title`" v-model="draftTitle" required :maxlength="practiceSetLimits.title" :disabled="busy" />
             </Field>
             <Field>
               <FieldLabel :for="`${id}-collection`">{{ i18n.t('workspaceCollection') }}</FieldLabel>

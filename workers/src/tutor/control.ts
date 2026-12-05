@@ -1,13 +1,14 @@
 import { Hono } from 'hono'
-import { getCookie } from 'hono/cookie'
+import { z } from 'zod'
 import { newId, tutorLimits } from '@testready/shared'
 import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { hostedRoute } from '../platform/authorization'
-import { digest } from '../platform/digest'
-import { payload, textField, trimmedText, uuid, type App, type RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
-import { lessonSpace, visibleLearningSpace, visibleLessonSpace } from '../platform/learning-visibility'
+
+import type { App, RequestContext } from '../platform/http'
+import { sessionDigest } from '../platform/identity'
+import { readableLearning } from '../platform/learning-visibility'
 import { tutorOperations, type TutorSource } from './materials'
+import { idParam, notFound, parsed, trimmedField } from '../platform/request'
 
 export const tutorControlRoutes = new Hono<App>()
 const route = hostedRoute(tutorControlRoutes)
@@ -23,24 +24,17 @@ const accessible = `(${tutorGrants}) AND
       JOIN collections c ON c.id = r.collection_id
       WHERE p.user_id = ?1 AND p.attempt_id = resource_id AND p.question_id = active_tutor_runs.question_id AND ${collectionAccess('?1')}
     )
-    WHEN 'personal' THEN EXISTS (SELECT 1 FROM personal_learning_spaces p WHERE p.id = resource_id AND p.user_id = ?1)
-    WHEN 'lesson' THEN EXISTS (
-      ${visibleLearningSpace(lessonSpace('resource_id'))}
-      SELECT 1 FROM learning_lessons l JOIN collections c ON c.id = l.collection_id
-      WHERE l.id = resource_id AND l.published_revision IS NOT NULL AND ${visibleLessonSpace}
-        AND c.archived_at IS NULL AND ${collectionAccess('?1')}
-    )
-    WHEN 'space' THEN EXISTS (
-      ${visibleLearningSpace('resource_id')}
-      SELECT 1 FROM visible_learning_spaces v JOIN collections c ON c.id = v.collection_id
-      WHERE c.archived_at IS NULL AND ${collectionAccess('?1')}
+    WHEN 'learning' THEN EXISTS (
+      SELECT 1 FROM learnings g JOIN collections c ON c.id = g.collection_id WHERE g.id = resource_id AND ${readableLearning()}
     )
   END`
 const args = async (c: RequestContext) =>
-  [c.get('actor').id, await digest(getCookie(c, SESSION_COOKIE)!), textField(c.req.param('id'), uuid), Date.now()] as const
+  [c.get('actor').id, await sessionDigest(c), idParam(c, 'id'), Date.now()] as const
+
+const steerBody = z.strictObject({ text: trimmedField(tutorLimits.steerChars) })
 
 route('POST', '/tutor/runs/:id/steers', 'session', async c => {
-  const text = trimmedText((await payload(c)).text, tutorLimits.steerChars)
+  const { text } = await parsed(c, steerBody)
   const values = await args(c)
   const [result, run] = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO tutor_steers (id, run_id, user_id, text, created_at)
@@ -51,20 +45,20 @@ route('POST', '/tutor/runs/:id/steers', 'session', async c => {
     c.env.DB.prepare(`SELECT 1 FROM active_tutor_runs WHERE ${liveRun} AND ${accessible}`).bind(...values),
   ])
   if (result.meta.changes) return c.body(null, 204)
-  return run.results.length ? c.json({ error: 'tutor_steer_limit' }, 429) : c.json({ error: 'not_found' }, 404)
+  return run.results.length ? c.json({ error: 'tutor_steer_limit' }, 429) : notFound(c)
 })
 
 route('POST', '/tutor/runs/:id/stop', 'session', async c => {
   const result = await c.env.DB.prepare(`UPDATE active_tutor_runs SET state = 'stopped'
     WHERE ${liveRun} AND ${liveAccount('?1', '1', '?2')}`).bind(...await args(c)).run()
-  return result.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+  return result.meta.changes ? c.body(null, 204) : notFound(c)
 })
 
 export function activeTutorRun(c: RequestContext, id: string, source: TutorSource, sessionId: string | undefined) {
   const { DB } = c.env
   const user = c.get('actor').id
   const kind = source.kind
-  const resource = 'id' in source ? source.id : kind === 'practice' ? source.attemptId : kind === 'personal' ? source.spaceId : null
+  const resource = kind === 'practice' ? source.attemptId : kind === 'learning' ? source.learningId : null
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let open = false
@@ -86,7 +80,7 @@ export function activeTutorRun(c: RequestContext, id: string, source: TutorSourc
     async start() {
       const inserted = await DB.prepare(`INSERT INTO active_tutor_runs (id, user_id, kind, expires_at, resource_id, question_id, session_id)
         SELECT ?3, ?1, ?4, ?5, ?6, ?7, ?8 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
-        .bind(user, await digest(getCookie(c, SESSION_COOKIE)!), id, kind, Date.now() + tutorLimits.activeMs, resource, kind === 'practice' ? source.questionId : null, sessionId ?? null).run()
+        .bind(user, await sessionDigest(c), id, kind, Date.now() + tutorLimits.activeMs, resource, kind === 'practice' ? source.questionId : null, sessionId ?? null).run()
       if (!inserted.meta.changes) return false
       open = true
       timer = setTimeout(() => void checkStop(true), tutorLimits.stopCheckMs)

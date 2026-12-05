@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { account, api, call, json, manage, session, signIn } from './helpers/api'
 import { owner, sql } from './helpers/fixtures'
 import { identityProvider } from './helpers/identity-provider'
+import { seedModelProfile } from './helpers/ai'
 
 describe('OIDC sign-in', () => {
   it.each([
@@ -18,7 +19,7 @@ describe('OIDC sign-in', () => {
     const first = await signIn('alice')
     expect(first.succeeded).toBe(true)
     const replay = await call(first.callbackPath, { cookie: first.login })
-    expect(replay.headers.get('Location')).toMatch(/sign-in=failed$/)
+    expect(replay.headers.get('Location')).toMatch(/\/#\/signed-in\?result=failed$/)
   })
 
   it('maps each subject to one account across sessions, starting without permissions', async () => {
@@ -29,6 +30,13 @@ describe('OIDC sign-in', () => {
     expect(first.permissions).toEqual([])
     expect((await json(await call(`${api}/practice/attempts`, { cookie: alice }))).attempts).toEqual([])
     expect((await call(`${api}/catalog/sets`, { cookie: alice })).status).toBe(403)
+  })
+
+  it('says whether the account has a model for AI help, as the tutor resolves it', async () => {
+    const alice = await session('alice')
+    expect((await account(alice)).tutorModel).toBeNull()
+    await seedModelProfile('openai/gpt-4o', 'openrouter')
+    expect((await account(alice)).tutorModel).toEqual({ acceptsImages: true })
   })
 
   it('records an email address only when the provider verified it', async () => {
@@ -42,7 +50,7 @@ describe('OIDC sign-in', () => {
     const login = start.headers.getSetCookie()[0]!.split(';')[0]!
     const callback = await identityProvider.authorize((await start.json<{ url: string }>()).url, 'alice')
     const response = await call(`${callback.pathname}${callback.search}`, { cookie: `${login}; ${previous}` })
-    expect(response.headers.get('Location')).toMatch(/sign-in=success$/)
+    expect(response.headers.get('Location')).toMatch(/\/#\/signed-in\?result=success$/)
     expect((await call(`${api}/practice/attempts`, { cookie: previous })).status).toBe(401)
   })
 })
@@ -59,11 +67,11 @@ describe('sessions', () => {
     const staff = await owner()
     const browsers = [await session('alice'), await session('alice')]
     const { id } = await account(browsers[0]!)
-    expect((await manage(staff.cookie, `/accounts/${id}`, 'PATCH', { action: 'suspend' })).status).toBe(204)
+    expect((await manage(staff.cookie, `/accounts/${id}/status`, 'PUT', { suspended: true })).status).toBe(204)
     for (const cookie of browsers) expect((await call(`${api}/practice/attempts`, { cookie })).status).toBe(401)
     expect((await signIn('alice')).succeeded).toBe(false)
 
-    expect((await manage(staff.cookie, `/accounts/${id}`, 'PATCH', { action: 'reactivate' })).status).toBe(204)
+    expect((await manage(staff.cookie, `/accounts/${id}/status`, 'PUT', { suspended: false })).status).toBe(204)
     for (const cookie of browsers) expect((await call(`${api}/practice/attempts`, { cookie })).status).toBe(401)
     expect((await account(await session('alice'))).id).toBe(id)
   })

@@ -42,7 +42,8 @@ interface TutorConversationOptions<Command> {
   panel: Ref<Panel | undefined>
   maxLength: () => number
   clearTranscript: () => void
-  onDenied: (error: HostedRequestError) => void
+  /** What else to do when the session loses access; the session store has already handled it. */
+  onDenied?: (error: HostedRequestError) => void
   onCanvas?: (canvas: CanvasProposal | undefined) => void
   send: (command: Command, prompt: TutorPrompt, signal: AbortSignal, onText: (event: TutorStreamUpdate) => void) => Promise<TutorSendResult>
 }
@@ -73,9 +74,9 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
   let conversation = new AbortController()
   let retrySubmission: Submission<Command> | undefined
 
-  const { busy, message, run } = useRequestTask(error => {
+  const { busy, message, failure, run } = useRequestTask(error => {
     loseAccess()
-    options.onDenied(error)
+    options.onDenied?.(error)
   })
 
   function reset() {
@@ -235,7 +236,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
         saveFailure(result.message, result.action === 'retry')
       }
     } else if (message.value && command !== undefined) {
-      saveFailure(message.value, true)
+      saveFailure(message.value, failure.value?.code !== 'ai_unavailable')
     }
 
     function saveFailure(label: MessageKey, retryable: boolean) {
@@ -251,5 +252,5 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     if (retrySubmission) void submit(retrySubmission)
   }
 
-  return { draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, stop, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed }
+  return { draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, stop, failed, unavailable, busy, message, failure, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed }
 }

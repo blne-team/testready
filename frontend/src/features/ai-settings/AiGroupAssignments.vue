@@ -20,7 +20,8 @@ const props = defineProps<{
   suggestedProfile?: string
   canEdit: boolean
   busy: boolean
-  message: MessageKey | null
+  conflicted: boolean; canReload: boolean; message: MessageKey | null
+  successMessage: MessageKey | null
 }>()
 const emit = defineEmits<{
   save: [groupId: string, input: HostedAiGroupRouteInput]
@@ -39,7 +40,6 @@ const profileNames = computed(() => new Map(props.snapshot.profiles.map(item => 
 const groups = computed(() => [...props.snapshot.groups].sort((a, b) =>
   (a.priority ?? Infinity) - (b.priority ?? Infinity) || a.name.localeCompare(b.name, i18n.locale)))
 const editable = computed(() => props.canEdit && !!group.value?.canAssign)
-const conflicted = computed(() => props.message === 'managerConflict')
 const validPriority = computed(() => typeof priority.value === 'number' && Number.isInteger(priority.value) &&
   priority.value >= 1 && priority.value <= 1_000_000)
 const changed = computed(() => !!group.value && (profileId.value !== (group.value.profileId ?? '') ||
@@ -64,7 +64,7 @@ const sameAssignment = (to: RouteLocationNormalized, from: RouteLocationNormaliz
   to.query.group === from.query.group && to.query.profile === from.query.profile
 
 function save() {
-  if (!group.value || !editable.value || props.busy || conflicted.value || !changed.value || (profileId.value && !validPriority.value)) return
+  if (!group.value || !editable.value || props.busy || props.conflicted || !changed.value || (profileId.value && !validPriority.value)) return
   emit('save', group.value.id, {
     profileId: profileId.value || null,
     priority: profileId.value ? Number(priority.value) : null,
@@ -143,8 +143,8 @@ function save() {
                 </Field>
               </FieldGroup>
             </fieldset>
-            <WorkspaceNotice v-if="message" :tone="message === 'workspaceAiRouteSaved' ? 'info' : 'error'" :text="i18n.t(message)">
-              <Button v-if="conflicted || message === 'workspaceAiSaveError'" variant="outline" size="sm" type="button"
+            <WorkspaceNotice v-if="message || successMessage" :tone="message ? 'error' : 'info'" :text="i18n.t((message ?? successMessage)!)">
+              <Button v-if="message && canReload" variant="outline" size="sm" type="button"
                 :disabled="busy" @click="emit('reload')">{{ i18n.t('workspaceAiReload') }}</Button>
             </WorkspaceNotice>
           </CardContent>

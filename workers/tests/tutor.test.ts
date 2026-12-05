@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { newId } from '@testready/shared'
+import { aiUsageLimits, newId } from '@testready/shared'
 import type { RequestContext } from '../src/platform/http'
 import { streamTutor } from '../src/tutor/run'
 import { seedModelProfile, useModelProvider } from './helpers/ai'
@@ -31,6 +31,17 @@ describe('question generation', () => {
     const { questions } = await json(await generate(learner.cookie, generation))
     expect(questions.map((item: { stem: string }) => item.stem)).toEqual(['What is constant in a series circuit?'])
     expect(modelProvider.lastChat().body.tool_choice).toMatchObject({ type: 'function', function: { name: 'submit_result' } })
+  })
+
+  it('counts toward the daily AI allowance and stops once it is spent', async () => {
+    const learner = await signedIn('alice', { permissions: ['generate.run'] })
+    const used = () => env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(learner.id).first<number>('tokens')
+    await json(await generate(learner.cookie, generation))
+    expect(await used()).toBeGreaterThan(0)
+    await sql('UPDATE ai_daily_usage SET tokens = ? WHERE user_id = ?', aiUsageLimits.defaultDailyTokens, learner.id)
+    const calls = modelProvider.calls.length
+    expect(await json(await generate(learner.cookie, generation), 429)).toEqual({ error: 'ai_daily_limit' })
+    expect(modelProvider.calls).toHaveLength(calls)
   })
 })
 
@@ -67,11 +78,11 @@ describe('search tutor', () => {
     const learner = await signedIn('alice', { permissions: searching })
     const asks = (query: string) => (request: { messages: { content: unknown }[] }) => JSON.stringify(request.messages[1]?.content).includes(query)
     scriptTool(asks('What matters most in series circuits?'), 'use_skill', { name: 'key-concepts' },
-      result => ({ content: result.instructions.includes('most important concepts') ? 'Followed the key concepts skill.' : 'Missing instructions.' }))
+      result => ({ content: result.instructions.includes('short map of what the exam tests') ? 'Followed the key concepts skill.' : 'Missing instructions.' }))
     const reply = await askSearchTutor(learner.cookie, { query: 'What matters most in series circuits?', locale: 'en' })
     expect(reply.explanation).toBe('Followed the key concepts skill.')
     const first = modelProvider.calls.find(call => call.body?.tools?.some(tool => tool.function.name === 'use_skill'))!.body!
-    expect(systemPrompt(first)).toMatch(/<skills>\n.*\n- key-concepts: .*\n- self-check: .*\n- study-guide: .*\n<\/skills>/)
+    expect(systemPrompt(first)).toMatch(/<skills>\n.*\n- check-my-working: .*\n- find-the-rule: .*\n- key-concepts: .*\n- self-check: .*\n- teach-it-back: .*\n- work-through-mistakes: .*\n- worked-solution: .*\n<\/skills>/)
     const run = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ? ORDER BY started_at DESC').bind(learner.id).first<{ trace: string }>()
     expect(JSON.parse(run!.trace).toolCalls).toEqual([expect.objectContaining({ name: 'use_skill', skill: 'key-concepts', ok: true })])
 
@@ -332,6 +343,18 @@ describe('practice tutor', () => {
     return { staff, practice, profile, learner, path, id, questions: practice.questions }
   }
 
+  it('offers catalog search only to learners who may use the search tutor', async () => {
+    const { learner, path, questions } = await answeredAttempt()
+    const shortAnswer = questions[4]!.id
+    const tools = () => modelProvider.lastChat().body.tools?.map(tool => tool.function.name) ?? []
+    await sql("INSERT INTO account_permissions (user_id, permission) VALUES (?, 'search.view')", learner.id)
+    await json(await explainPractice(learner.cookie, path, shortAnswer))
+    expect(tools()).not.toContain('search_catalog')
+    await sql("INSERT INTO account_permissions (user_id, permission) VALUES (?, 'search.explain')", learner.id)
+    await json(await explainPractice(learner.cookie, path, shortAnswer))
+    expect(tools()).toContain('search_catalog')
+  })
+
   it('explains an answered question with its reference answer and continues from saved history', async () => {
     const { staff, learner, path, questions } = await answeredAttempt()
     const shortAnswer = questions[4]!.id
@@ -404,7 +427,7 @@ describe('practice tutor', () => {
     expect((await json(await manage(staff.cookie, reports))).reports.map((row: { id: string }) => row.id)).toEqual([turnId])
     const shared = await json(await manage(staff.cookie, `${reports}/${turnId}`))
     expect(shared).toMatchObject({ id: turnId, message: toolRequest, learnerAnswer: acceptedShortAnswer, expectedAnswer: 'A closed path is needed.', status: 200 })
-    expect(shared.trace).toMatchObject({ committed: true, model: { profileId: profile.profileId }, promptVersion: expect.stringMatching(/^[0-9a-f]{64}$/) })
+    expect(shared.trace).toMatchObject({ model: { profileId: profile.profileId }, promptVersion: expect.stringMatching(/^[0-9a-f]{64}$/) })
     expect(shared.trace.modelRounds).toHaveLength(2)
     expect(shared.trace.toolCalls).toContainEqual(expect.objectContaining({ name: 'calculate', ok: true }))
     expect(shared.reply.explanation).toMatch(/3 A/)
@@ -420,14 +443,16 @@ describe('practice tutor', () => {
   })
 
   it('keeps a failed run out of the conversation and records its trace', async () => {
-    const { learner, path, id, questions } = await answeredAttempt()
+    const { learner, path, questions } = await answeredAttempt()
     const shortAnswer = questions[4]!.id
     const first = await json(await explainPractice(learner.cookie, path, shortAnswer))
     modelProvider.script(() => new Response(null, { status: 503 }))
     expect((await explainPractice(learner.cookie, path, shortAnswer, { turnId: first.turnId, message: 'Try another example' })).status).toBe(502)
-    const trace = JSON.parse((await env.DB.prepare('SELECT trace FROM practice_tutor_runs WHERE attempt_id = ? AND status = 502').bind(id).first<string>('trace'))!)
-    expect(trace.committed).toBe(false)
-    expect(trace.modelRounds[0].attempts.every((attempt: { status: number }) => attempt.status === 503)).toBe(true)
+    const trace = JSON.parse((await env.DB.prepare(`SELECT trace FROM tutor_runs WHERE kind = 'practice' AND user_id = ? AND status = 502`)
+      .bind(learner.id).first<string>('trace'))!)
+    expect(trace.questionVersion).toMatchObject({ questionId: shortAnswer })
+    expect(trace.modelRounds.length).toBeGreaterThan(0)
+    expect(trace.modelRounds.every((round: { status: number }) => round.status === 503)).toBe(true)
     expect((await json(await call(`${path}/explain?questionId=${shortAnswer}`, { cookie: learner.cookie }))).turns).toHaveLength(1)
   })
 
@@ -531,7 +556,7 @@ describe('study materials', () => {
     modelProvider.reset()
     await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, reader.id)
 
-    await expectStatus(material('PUT', { ...source, revision: 0, title: 'Updated study guide' }), 204)
+    await expectStatus(material('PUT', { ...source, revision: 0, keepDocument: true, title: 'Updated study guide' }), 204)
     expect((await askSearchTutor(reader.cookie, lookup)).citations?.[0].href).toBe(href)
     const publications = await Promise.all([material('PATCH', { action: 'publish', revision: 1 }), material('PATCH', { action: 'publish', revision: 1 })])
     expect(publications.map(response => response.status).sort()).toEqual([204, 409])
@@ -539,6 +564,23 @@ describe('study materials', () => {
     expect((await askSearchTutor(reader.cookie, lookup)).citations?.[0].title).toBe('Updated study guide')
     await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }), 204)
     expect((await askSearchTutor(reader.cookie, lookup)).citations).toBeUndefined()
+  })
+
+  it('keep a reply\'s quotation marks only around words the cited passage says', async () => {
+    const { staff, reader, collection, material, source } = await materialFixture()
+    await expectStatus(material('PUT', source), 204)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 204)
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    let quoted = ''
+    modelProvider.script(request => {
+      const [passage] = userInput(request).studyMaterials ?? []
+      if (!passage) return undefined
+      quoted = passage.text.split(/\s+/).slice(0, 4).join('  ')
+      return { content: `It says "${quoted}" [[source:${passage.number}]], not "words it never says" [[source:${passage.number}]].` }
+    })
+    const reply = await askSearchTutor(reader.cookie, lookup)
+    expect(quoted).not.toBe('')
+    expect(reply.explanation).toBe(`It says "${quoted}" [1], not words it never says [1].`)
   })
 
   it('linked to a practice set ground the practice tutor until withdrawn', async () => {
@@ -552,7 +594,7 @@ describe('study materials', () => {
     await expectStatus(material('PUT', { ...source, collectionId: practice.collection, bankSlugs: [] }, linked), 204)
     await expectStatus(material('PATCH', { action: 'publish', revision: 0 }, linked), 204)
     expect((await json(await explainPractice(learner.cookie, path, shortAnswer))).citations).toBeUndefined()
-    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, revision: 0 }, linked), 204)
+    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, revision: 0, keepDocument: true }, linked), 204)
     await expectStatus(material('PATCH', { action: 'publish', revision: 1 }, linked), 204)
     const grounded = await json(await explainPractice(learner.cookie, path, shortAnswer))
     expect(grounded.citations?.[0].locator).toBe('Page 12')

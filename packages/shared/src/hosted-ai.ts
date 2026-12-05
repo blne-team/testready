@@ -71,13 +71,6 @@ export function aiEndpointLabel(endpoint: string) {
   return Object.values(hostedAiProviders).find(provider => provider.baseURL === endpoint)?.name ?? endpoint
 }
 
-/** The provider whose API root this endpoint is, or the generic OpenAI-compatible adapter. */
-export function aiProviderForEndpoint(endpoint: string): HostedAiProvider {
-  const match = (Object.entries(hostedAiProviders) as [HostedAiProvider, { baseURL: string | null }][])
-    .find(([, provider]) => provider.baseURL === endpoint)
-  return match?.[0] ?? 'openai-compatible'
-}
-
 /** Media capabilities beyond text. Each is configured per deployment with its own provider and model. */
 export const aiCapabilities = ['speech', 'transcription', 'image'] as const
 export type AiCapability = typeof aiCapabilities[number]

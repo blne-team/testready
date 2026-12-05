@@ -2,9 +2,8 @@
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { hasPermission } from '@testready/shared'
-import { auth } from './http'
 import { useRequestTask } from './useRequestTask'
-import { learningPages, managerSectionForRoute, managerSections, visibleManagerGroups } from './navigation'
+import { canOpenLearningPage, learningPages, managerSectionForRoute, visibleManagerGroups } from './navigation'
 import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -15,6 +14,7 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbS
 import {
   SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
 } from '@/ui/components/sidebar'
+import SignInPrompt from './SignInPrompt.vue'
 import AreaLayout from './AreaLayout.vue'
 
 /**
@@ -29,14 +29,10 @@ const session = useHostedSession()
 const account = computed(() => session.account)
 const visibleGroups = computed(() => account.value ? visibleManagerGroups(account.value) : [])
 const visibleSections = computed(() => visibleGroups.value.flatMap(group => group.sections))
-const inManager = computed(() => managerSections.some(section => section.to.name === route.name))
+const inManager = computed(() => route.path.split('/')[1] === 'manager')
 const currentSection = computed(() => account.value ? managerSectionForRoute(route, account.value) : undefined)
 const viewKey = computed(() => {
-  const actor = account.value
-  if (!actor) return ''
-  return inManager.value
-    ? JSON.stringify([route.name, actor.id, actor.role, actor.permissions, actor.groupDelegations, actor.collectionDelegations])
-    : `${actor.id}:${route.name?.toString()}`
+  return inManager.value ? `${session.grantsKey}:${route.params.learningId ?? ''}` : account.value?.id
 })
 const learningPage = computed(() => learningPages.find(entry => route.path === '/' + entry.to.name || route.path.startsWith('/' + entry.to.name + '/')))
 const canOpen = computed(() => {
@@ -44,7 +40,7 @@ const canOpen = computed(() => {
   if (!actor) return false
   if (inManager.value) return visibleSections.value.some(section => section.id === currentSection.value)
   const page = learningPage.value
-  return page ? hasPermission(actor, page.permission) : false
+  return page ? canOpenLearningPage(actor, page) : false
 })
 const location = computed(() => {
   for (const group of visibleGroups.value) {
@@ -61,25 +57,13 @@ watch([() => route.fullPath, account], () => {
   }
 }, { immediate: true })
 
-const { busy, message, run } = useRequestTask(session.clear)
-const { busy: signingIn, message: signInError, run: runSignIn } = useRequestTask(() => {
-  signInError.value = 'savedSignInFailed'
-})
-const sessionError = computed(() => message.value && i18n.t(message.value === 'savedLoadError' ? 'workspaceSessionError' : message.value))
+const { busy, message, run } = useRequestTask()
+const sessionError = computed(() => message.value && i18n.t(message.value))
 
 function load(refresh = false) {
   return run(async () => {
     await (refresh ? session.refresh() : session.read())
-  })
-}
-
-function signIn() {
-  return runSignIn(async signal => {
-    const { url } = await auth.signIn(signal)
-    if (signal.aborted) return
-    session.rememberSignInPath(route.fullPath)
-    window.location.assign(url)
-  })
+  }, undefined, 'workspaceSessionError')
 }
 onMounted(() => {
   if (session.account === undefined) void load()
@@ -87,7 +71,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AreaLayout v-if="account && inManager && visibleSections.length" :label="i18n.t('managerTitle')">
+  <AreaLayout v-if="account && inManager && visibleSections.length && !route.meta.authoring" :label="i18n.t('managerTitle')">
     <template #sidebar>
       <SidebarGroup v-for="group in visibleGroups" :key="group.id">
         <SidebarGroupLabel>{{ i18n.t(group.label) }}</SidebarGroupLabel>
@@ -119,16 +103,17 @@ onMounted(() => {
       <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
     <RouterView v-if="canOpen" v-slot="{ Component }">
-      <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
+      <component :is="Component" :key="viewKey" :account="account" />
     </RouterView>
     <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
   </AreaLayout>
-  <div v-else-if="account && canOpen" class="grid min-w-0 gap-6">
+  <div v-else-if="account && canOpen" :class="route.meta.authoring ? 'flex min-h-0 flex-1 flex-col' : 'grid min-w-0 gap-6'">
     <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
       <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
+    <!-- The learning editor reads its account from the session; the tools here take it as a prop. -->
     <RouterView v-slot="{ Component }">
-      <component :is="Component" :key="viewKey" :account="account" @denied="load(true)" />
+      <component :is="Component" :key="viewKey" v-bind="route.meta.authoring ? {} : { account }" />
     </RouterView>
   </div>
   <section v-else class="mx-auto grid w-full max-w-xl gap-4">
@@ -136,12 +121,7 @@ onMounted(() => {
     <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
       <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
     </WorkspaceNotice>
-    <template v-else-if="!busy && account === null">
-      <WorkspaceNotice :text="i18n.t('workspaceSignInRequired')">
-        <Button size="sm" :disabled="signingIn" type="button" @click="signIn">{{ i18n.t('savedSignIn') }}</Button>
-      </WorkspaceNotice>
-      <WorkspaceNotice v-if="signInError" tone="error" :text="i18n.t('savedSignInFailed')" />
-    </template>
+    <SignInPrompt v-else-if="!busy && account === null" />
     <WorkspaceNotice v-else-if="!busy && account" :text="i18n.t('workspacePageDenied')">
       <Button variant="outline" size="sm" as-child>
         <RouterLink :to="hasPermission(account, 'practice.view') ? '/my-practice' : '/mine/records'">

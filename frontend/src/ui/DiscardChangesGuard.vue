@@ -2,10 +2,7 @@
 import { ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalized } from 'vue-router'
 import { useI18nStore } from '@/i18n/store'
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from '@/ui/components/alert-dialog'
-import { Button } from '@/ui/components/button'
+import ConfirmAction from './ConfirmAction.vue'
 
 /**
  * Holds navigation that would discard an editor's unsaved draft until the user chooses in an alert dialog. Route updates
@@ -32,16 +29,7 @@ onBeforeRouteUpdate((to, from) => props.sameView?.(to, from) || ask())
 </script>
 
 <template>
-  <AlertDialog :open="!!pending" @update:open="open => open || settle(false)">
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{{ i18n.t('managerDiscardChanges') }}</AlertDialogTitle>
-        <AlertDialogDescription>{{ i18n.t('managerDiscardChangesEffect') }}</AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{{ i18n.t('managerKeepEditing') }}</AlertDialogCancel>
-        <Button type="button" variant="destructive" @click="settle(true)">{{ i18n.t('contentDiscard') }}</Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmAction :open="!!pending" :title="i18n.t('managerDiscardChanges')" :description="i18n.t('managerDiscardChangesEffect')"
+    :cancel-label="i18n.t('managerKeepEditing')" :confirm-label="i18n.t('contentDiscard')" destructive
+    @update:open="open => { if (!open) settle(false) }" @confirm="settle(true)" />
 </template>

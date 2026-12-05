@@ -17,9 +17,8 @@ import { auditEntries } from './auditEvents'
 
 /** The most recent staff changes the actor may read, newest first, named with the workspace's groups and collections. */
 const props = defineProps<{ workspace: ManagerWorkspace }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const events = ref<AuditEvent[]>()
 const entries = computed(() => events.value && auditEntries(events.value, props.workspace, i18n.t))
 
@@ -79,7 +78,9 @@ const time = (value: number) => new Date(value).toLocaleString(i18n.locale, { da
               </div>
             </dl>
           </TableCell>
-          <TableCell class="pe-4 whitespace-normal break-all"><bdi>{{ event.actorEmail ?? event.actorId }}</bdi></TableCell>
+          <TableCell class="pe-4 whitespace-normal break-all"><bdi>{{ event.actorEmail ?? event.actorId }}</bdi>
+            <p v-if="event.agentName" class="mt-1 text-sm text-muted-foreground">{{ i18n.t('auditViaAgent', { name: event.agentName }) }}</p>
+          </TableCell>
         </TableRow>
       </TableBody>
     </Table>

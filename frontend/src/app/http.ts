@@ -1,16 +1,22 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import type { HostedErrorCode, HostedSession, SavedAttempt, TutorStreamError, TutorStreamEvent } from '@testready/shared'
-export type { HostedAccount } from '@testready/shared'
+import type { HostedErrorCode, HostedSession, LearningCanvas, SavedAttempt, TutorStreamError, TutorStreamEvent } from '@testready/shared'
+const apiPrefix = '/api/v1'
+export const apiUrl = (path: string) => `${apiPrefix}${path}`
+
 
 /** A failed request: its HTTP status, the Worker's error code when it sent one, and a practice attempt's current state on conflict. */
 export class HostedRequestError extends Error {
-  constructor(readonly status: number, readonly attempt?: SavedAttempt, readonly code?: HostedErrorCode) {
+  constructor(readonly status: number, private readonly body?: { error?: HostedErrorCode; attempt?: SavedAttempt; canvas?: LearningCanvas }) {
     super(`Request failed (${status})`)
   }
+
+  get code() { return this.body?.error }
+  get attempt() { return this.body?.attempt }
+  get canvas() { return this.body?.canvas }
 }
 
 export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(apiUrl(path), {
     signal, method, credentials: 'same-origin', cache: 'no-store',
     ...(payload instanceof Blob ? { headers: { 'Content-Type': payload.type }, body: payload } : payload === undefined ? {} : {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
@@ -23,7 +29,7 @@ export async function hostedRequest<T>(path: string, signal: AbortSignal, method
 
 /** Posts JSON and returns a binary response body, such as synthesized audio. */
 export async function hostedBinary(path: string, signal: AbortSignal, payload: unknown): Promise<Blob> {
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(apiUrl(path), {
     signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   })
@@ -32,9 +38,9 @@ export async function hostedBinary(path: string, signal: AbortSignal, payload: u
 }
 
 async function requestError(response: Response) {
-  const error: { error?: HostedErrorCode; attempt?: SavedAttempt } | undefined =
+  const error: { error?: HostedErrorCode; attempt?: SavedAttempt; canvas?: LearningCanvas } | undefined =
     response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined
-  return new HostedRequestError(response.status, error?.attempt, error?.error)
+  return new HostedRequestError(response.status, error)
 }
 
 export type TutorStreamUpdate = TutorStreamEvent | { runId: string }
@@ -44,7 +50,7 @@ export type TutorStreamUpdate = TutorStreamEvent | { runId: string }
  * ordinary JSON errors; once streaming, the final `reply` event resolves and an `error` event rejects.
  */
 export async function hostedStream<T>(path: string, signal: AbortSignal, payload: unknown, onText: (event: TutorStreamUpdate) => void): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(apiUrl(path), {
     signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload),
   })
@@ -60,13 +66,13 @@ export async function hostedStream<T>(path: string, signal: AbortSignal, payload
       if (event === 'reply') return JSON.parse(data) as T
       if (event === 'error') {
         const { status, error } = JSON.parse(data) as TutorStreamError
-        throw new HostedRequestError(status, undefined, error)
+        throw new HostedRequestError(status, { error })
       }
     }
   } finally {
     reader.releaseLock()
   }
-  throw new HostedRequestError(503, undefined, 'service_unavailable')
+  throw new HostedRequestError(503, { error: 'service_unavailable' })
 }
 
 export const auth = {

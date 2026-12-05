@@ -15,7 +15,7 @@ import { tutorSkillsApi } from './api'
 
 /** Creates or changes a tutor skill, and tries the draft on a sample question before saving it. */
 const props = defineProps<{ skill: TutorSkill | null }>()
-const emit = defineEmits<{ close: []; saved: [skills: TutorSkill[]]; denied: [] }>()
+const emit = defineEmits<{ close: []; saved: [skills: TutorSkill[]] }>()
 const i18n = useI18nStore()
 const id = useId()
 const markdown = ref(props.skill?.markdown ?? '---\nname: \ndescription: \n---\n\n')
@@ -24,8 +24,8 @@ const fileError = ref(false)
 const enabled = ref(props.skill?.enabled ?? true)
 const question = ref('')
 const answer = shallowRef<string>()
-const saving = useRequestTask(() => emit('denied'))
-const trying = useRequestTask(() => emit('denied'))
+const saving = useRequestTask()
+const trying = useRequestTask()
 const busy = computed(() => saving.busy.value || trying.busy.value)
 async function importFile(event: Event) {
   const input = event.target as HTMLInputElement

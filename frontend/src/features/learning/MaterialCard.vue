@@ -3,7 +3,7 @@ import { ExternalLink, X } from '@lucide/vue'
 import { Button } from '@/ui/components/button'
 import { useI18nStore } from '@/i18n/store'
 
-/** A material opened on the board, read beside the lesson and the learner's notes. */
+/** A material opened on the board, read beside the lecture and the learner's notes. */
 defineProps<{ title: string; details?: string; sections: { locator: string; text: string }[]; sourceUrl?: string; lang?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const i18n = useI18nStore()
@@ -24,7 +24,7 @@ const i18n = useI18nStore()
         <p class="whitespace-pre-wrap wrap-anywhere">{{ section.text }}</p>
       </section>
       <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1 text-primary underline underline-offset-2">
-        {{ i18n.t('lessonOriginalSource') }}<ExternalLink class="size-3.5" aria-hidden="true" />
+        {{ i18n.t('lectureOriginalSource') }}<ExternalLink class="size-3.5" aria-hidden="true" />
       </a>
     </div>
   </article>

@@ -4,15 +4,12 @@ import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newId } from '@testready/shared'
 import app from '../src/app'
-import { passageFields, passageJoin, passageSearchJoin, personalPassageSearchJoin, publicationFrom } from '../src/catalog/materials'
-import { account, api, call, expectStatus, json, manage, sessionToken } from './helpers/api'
-import { command, signedIn, sql, startAttempt, tokenDigest } from './helpers/fixtures'
-import { learningFixture, scriptCanvasDrawing, sendTurn } from './helpers/learning'
+import { passageFields, passageJoin, passageSearchJoin, learnerPassageSearchJoin, publicationFrom } from '../src/catalog/materials'
+import { account, call, expectStatus, json, manage, sessionToken } from './helpers/api'
+import { command, signedIn, sql, startAttempt, tokenDigest, grant, count } from './helpers/fixtures'
+import { author, learningFixture, scriptCanvasDrawing, sendTurn } from './helpers/learning'
 import { askSearchTutor, explainPractice } from './helpers/tutor'
 
-const grant = (id: string, ...permissions: string[]) =>
-  sql('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)', id, JSON.stringify(permissions))
-const count = async (query: string, ...args: unknown[]) => (await env.DB.prepare(query).bind(...args).first<number>('count'))!
 
 /** Every table that records an account in a `user_id` column. */
 async function accountTables() {
@@ -30,8 +27,10 @@ describe('account deletion', () => {
   it('removes everything the account owns and keeps other learners\' records', async () => {
     const fixture = await learningFixture()
     await fixture.publishAll()
-    const { staff, reader, peer, practice, lessonPath, spacePath, spaceId: topicId, curated } = fixture
-    await grant(reader.id, 'practice.view', 'practice.submit', 'practice.explain', 'personal.use', 'personal.explain', 'search.view', 'search.explain')
+    const { staff, reader, peer, readers, practice, lecturePath, learningPath, sessions, curated } = fixture
+    // Another learner of the learning, whose records stay.
+    await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, peer.id)
+    await grant(reader.id, 'practice.view', 'practice.submit', 'practice.explain', 'learning.boards', 'learning.create', 'search.view', 'search.explain')
 
     const { path, attempt } = await startAttempt(reader.cookie, { slug: practice.resource, version: 1 })
     const questionId = attempt.currentQuestion.question.id
@@ -40,27 +39,24 @@ describe('account deletion', () => {
     await askSearchTutor(reader.cookie)
 
     const note = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 120, text: 'Private note', color: 'amber' }
-    await json(await call(`${lessonPath}/canvas`, { cookie: reader.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
-    await json(await call(`${lessonPath}/canvas`, { cookie: peer.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
-    await expectStatus(call(`${lessonPath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision: 0, completed: true } }), 204)
-    const guided = `${spacePath}/sessions/${newId()}`
-    await json(await sendTurn(guided, reader.cookie, 'Summarise the method', { curatedSources: [curated] }))
+    await json(await call(`${lecturePath}/canvas`, { cookie: reader.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
+    await json(await call(`${lecturePath}/canvas`, { cookie: peer.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
+    await expectStatus(call(`${lecturePath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision: 1, completed: true } }), 204)
+    await json(await sendTurn(`${sessions}/${newId()}`, reader.cookie, 'Summarise the method', { citedSections: [curated] }))
 
-    const notebook = `${api}/learning/personal/spaces/${newId()}`
     const board = newId()
-    const source = newId()
+    const material = newId()
     const mine = (url: string, method?: string, body?: unknown) => call(url, { cookie: reader.cookie, method, body })
-    await json(await mine(notebook, 'PUT', { title: 'Notebook' }))
-    await json(await mine(`${notebook}/canvases/${board}`, 'PUT', { title: 'Board' }))
-    await expectStatus(mine(`${notebook}/sources/${source}`, 'PUT', { title: 'Workbook', sections: [{ locator: 'Page 1', text: 'Notebookwinding text.' }] }), 204)
-    await expectStatus(mine(`${notebook}/topics/${topicId}`, 'PUT'), 204)
-    const personal = `${notebook}/sessions/${newId()}`
+    await json(await mine(`${learningPath}/boards/${board}`, 'PUT', { title: 'Board' }))
+    await expectStatus(mine(`${learningPath}/materials/${material}`, 'PUT', { title: 'Workbook', sections: [{ locator: 'Page 1', text: 'Notebookwinding text.' }] }), 200)
     scriptCanvasDrawing()
-    await json(await sendTurn(personal, reader.cookie, 'Draw the winding', { items: [], session: { canvasId: board } }))
+    await json(await sendTurn(`${sessions}/${newId()}`, reader.cookie, 'Draw the winding', { items: [], session: { boardId: board } }))
+    const ownLearning = newId()
+    await expectStatus(author(reader.cookie, `/learnings/${ownLearning}`, 'PUT', { collectionId: practice.collection, title: 'Mine', description: '', references: [], revision: null, owned: true }), 200)
 
     const before = await rowsOf(reader.id)
-    for (const table of ['account_permissions', 'auth_identities', 'sessions', 'group_members', 'learning_canvases', 'learning_progress',
-      'practice_attempts', 'practice_answers', 'practice_tutor_runs', 'practice_tutor_turns', 'tutor_runs', 'personal_learning_spaces',
+    for (const table of ['account_permissions', 'auth_identities', 'sessions', 'group_members', 'lecture_boards', 'lecture_progress',
+      'practice_attempts', 'practice_answers', 'tutor_turns', 'tutor_runs', 'learning_boards', 'learner_materials',
       'learning_sessions', 'tutor_canvas_outputs']) expect(before[table], table).toBeGreaterThan(0)
     const sessionDigest = await tokenDigest(sessionToken(reader.cookie))
     expect(await count('SELECT COUNT(*) AS count FROM tutor_turns WHERE session_digest = ?', sessionDigest)).toBeGreaterThan(0)
@@ -72,11 +68,13 @@ describe('account deletion', () => {
     expect(Object.values(await rowsOf(reader.id)).every(rows => rows === 0), JSON.stringify(await rowsOf(reader.id))).toBe(true)
     expect(await count('SELECT COUNT(*) AS count FROM users WHERE id = ?', reader.id)).toBe(0)
     expect(await count('SELECT COUNT(*) AS count FROM tutor_turns WHERE session_digest = ?', sessionDigest)).toBe(0)
-    expect(await count('SELECT COUNT(*) AS count FROM personal_learning_passages WHERE source_id = ?', source)).toBe(0)
+    expect(await count('SELECT COUNT(*) AS count FROM learner_material_passages WHERE material_id = ?', material)).toBe(0)
     expect(await count('SELECT COUNT(*) AS count FROM learning_session_turns')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS count FROM learnings WHERE id = ?', ownLearning)).toBe(0)
+    expect(await count('SELECT COUNT(*) AS count FROM learnings WHERE id = ?', fixture.learningId)).toBe(1)
     // The search index still matches its passages, so no deleted text stays searchable.
-    await sql("INSERT INTO personal_learning_search (personal_learning_search) VALUES ('integrity-check')")
-    expect(await count("SELECT COUNT(*) AS count FROM personal_learning_search WHERE personal_learning_search MATCH 'notebookwinding'")).toBe(0)
+    await sql("INSERT INTO learner_material_search (learner_material_search) VALUES ('integrity-check')")
+    expect(await count("SELECT COUNT(*) AS count FROM learner_material_search WHERE learner_material_search MATCH 'notebookwinding'")).toBe(0)
     expect(await rowsOf(peer.id)).toEqual(peerRows)
     expect(await account(reader.cookie)).toBeNull()
     expect((await json(await manage(staff.cookie, '/audit'))).events[0]).toMatchObject({ action: 'account.deleted', targetId: reader.id })
@@ -117,39 +115,41 @@ describe('scheduled cleanup', () => {
       env.DB.prepare('INSERT INTO sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)').bind('expired-session', learner.id, now - hour),
       env.DB.prepare('INSERT INTO sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)').bind('lasting-session', learner.id, now + 100 * hour),
       env.DB.prepare("INSERT INTO login_challenges (state_digest, browser_digest, nonce, verifier, expires_at) VALUES ('state', 'browser', 'n', 'v', ?)").bind(now - hour),
-      env.DB.prepare("INSERT INTO tutor_turns (id, session_digest, scope, expires_at, context) VALUES ('old-turn', 'lasting-session', 'search', ?, '{}')").bind(now - hour),
-      env.DB.prepare("INSERT INTO tutor_runs (id, user_id, kind, started_at) VALUES ('old-run', ?, 'search', ?)").bind(learner.id, now - 400 * 24 * hour),
-      env.DB.prepare("INSERT INTO tutor_runs (id, user_id, kind, started_at) VALUES ('recent-run', ?, 'search', ?)").bind(learner.id, now),
+      env.DB.prepare("INSERT INTO tutor_runs (id, user_id, kind, locale, started_at) VALUES ('old-run', ?, 'search', 'en', ?)").bind(learner.id, now - 400 * 24 * hour),
+      env.DB.prepare("INSERT INTO tutor_runs (id, user_id, kind, locale, started_at) VALUES ('recent-run', ?, 'search', 'en', ?)").bind(learner.id, now),
+      env.DB.prepare(`INSERT INTO tutor_turns (id, user_id, kind, session_digest, scope, conversation_id, position, expires_at, context, open)
+        VALUES ('recent-run', ?, 'search', 'lasting-session', 'search', 'recent-run', 0, ?, '{}', 1)`).bind(learner.id, now - hour),
       env.DB.prepare(`INSERT INTO tutor_canvas_outputs (id, user_id, kind, canvas_id, expires_at, evidence, draft, note_items)
-        VALUES ('unsaved', ?1, 'lesson', 'lesson', ?2, '[]', '{}', NULL), ('saved', ?1, 'lesson', 'lesson', ?2, '[]', '{}', '[]')`).bind(learner.id, now - hour),
+        VALUES ('unsaved', ?1, 'lecture', 'lecture', ?2, '[]', '{}', NULL), ('saved', ?1, 'lecture', 'lecture', ?2, '[]', '{}', '[]')`).bind(learner.id, now - hour),
     ])
-    const lesson = newId()
+    const lecture = newId()
     const media = newId()
     await env.DB.batch([
       env.DB.prepare("INSERT INTO collections (id, title, audience) VALUES ('media-collection', 'Media', 'signed_in')"),
-      env.DB.prepare("INSERT INTO learning_spaces (id, collection_id, draft) VALUES ('media-space', 'media-collection', '{}')"),
-      env.DB.prepare("INSERT INTO learning_lessons (id, collection_id, space_id, draft) VALUES (?, 'media-collection', 'media-space', json_object('media', json_object('id', ?)))")
-        .bind(lesson, media),
+      env.DB.prepare("INSERT INTO learnings (id, collection_id, draft) VALUES ('media-learning', 'media-collection', '{}')"),
+      env.DB.prepare("INSERT INTO learning_modules (id, learning_id, draft) VALUES ('media-module', 'media-learning', '{}')"),
+      env.DB.prepare("INSERT INTO learning_lectures (id, learning_id, module_id, draft) VALUES (?, 'media-learning', 'media-module', json_object('media', json_object('id', ?)))")
+        .bind(lecture, media),
     ])
-    await env.LESSON_MEDIA.put(`${lesson}/${media}`, 'used recording')
-    await env.LESSON_MEDIA.put(`${lesson}/${newId()}`, 'abandoned upload')
-    await sql("CREATE TRIGGER keep_tutor_turns BEFORE DELETE ON tutor_turns BEGIN SELECT RAISE(ABORT, 'cleanup failure'); END")
+    await env.LECTURE_RECORDINGS.put(`${lecture}/${media}`, 'used recording')
+    await env.LECTURE_RECORDINGS.put(`${lecture}/${newId()}`, 'abandoned upload')
+    await sql("CREATE TRIGGER keep_canvas_outputs BEFORE DELETE ON tutor_canvas_outputs BEGIN SELECT RAISE(ABORT, 'cleanup failure'); END")
     const failures = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     await runScheduled()
     // Recent uploads wait a day for the draft that claims them.
-    expect((await env.LESSON_MEDIA.list()).objects).toHaveLength(2)
+    expect((await env.LECTURE_RECORDINGS.list()).objects).toHaveLength(2)
     vi.spyOn(Date, 'now').mockReturnValue(now + 25 * hour)
     await runScheduled()
 
-    expect((await env.LESSON_MEDIA.list()).objects.map(object => object.key)).toEqual([`${lesson}/${media}`])
+    expect((await env.LECTURE_RECORDINGS.list()).objects.map(object => object.key)).toEqual([`${lecture}/${media}`])
     expect(await count("SELECT COUNT(*) AS count FROM sessions WHERE token_digest = 'expired-session'")).toBe(0)
     expect(await count('SELECT COUNT(*) AS count FROM login_challenges')).toBe(0)
     expect((await env.DB.prepare('SELECT id FROM tutor_runs').all()).results).toEqual([{ id: 'recent-run' }])
-    expect((await env.DB.prepare('SELECT id FROM tutor_canvas_outputs').all()).results).toEqual([{ id: 'saved' }])
-    expect(await count('SELECT COUNT(*) AS count FROM tutor_turns')).toBe(1)
-    expect(failures).toHaveBeenCalledWith('TestReady cleanup failed', expect.objectContaining({ task: 'tutorTurns' }))
-    expect(failures.mock.calls.every(([, detail]) => (detail as { task: string }).task === 'tutorTurns')).toBe(true)
+    expect(await count('SELECT COUNT(*) AS count FROM tutor_turns')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS count FROM tutor_canvas_outputs')).toBe(2)
+    expect(failures).toHaveBeenCalledWith('TestReady cleanup failed', expect.objectContaining({ task: 'canvasOutputs' }))
+    expect(failures.mock.calls.every(([, detail]) => (detail as { task: string }).task === 'canvasOutputs')).toBe(true)
   })
 })
 
@@ -165,16 +165,18 @@ describe('query plans', () => {
     expect(cited.join('\n')).not.toMatch(/SCAN/)
     const assigned = await plan(`SELECT MIN(position) FROM study_material_passages WHERE material_id = 'm' AND revision = 0 AND section_id = 's'`)
     expect(assigned.join('\n')).toMatch(/USING (COVERING )?INDEX study_material_passages_section/)
-    const notebook = await plan(`SELECT s.body FROM personal_learning_sources m JOIN personal_learning_passages s ON s.source_id = m.id
-      ${personalPassageSearchJoin} WHERE m.id = 'source' AND personal_learning_search MATCH 'winding'`)
-    expect(notebook.join('\n')).not.toMatch(/SCAN (?!personal_learning_search VIRTUAL TABLE)/)
+    const own = await plan(`SELECT s.body FROM learner_materials m JOIN learner_material_passages s ON s.material_id = m.id
+      ${learnerPassageSearchJoin} WHERE m.id = 'material' AND learner_material_search MATCH 'winding'`)
+    expect(own.join('\n')).not.toMatch(/SCAN (?!learner_material_search VIRTUAL TABLE)/)
   })
 
   it('use an index for every lookup by a referencing column', async () => {
     const lookups = [
-      ['learning_sessions', 'canvas_id'], ['learning_sessions', 'lesson_id'], ['learning_canvases', 'lesson_id'],
-      ['learning_progress', 'lesson_id'], ['personal_learning_topics', 'topic_id'], ['collection_groups', 'group_id'],
-      ['tutor_runs', 'user_id'], ['practice_tutor_runs', 'user_id'], ['practice_tutor_turns', 'expires_at'],
+      ['learning_sessions', 'board_id'], ['learning_sessions', 'lecture_id'], ['learning_sessions', 'learning_id'], ['lecture_boards', 'lecture_id'],
+      ['lecture_progress', 'lecture_id'], ['learning_boards', 'learning_id'], ['learner_materials', 'learning_id'], ['learnings', 'owner_id'],
+      ['learnings', 'collection_id'], ['learning_lectures', 'module_id'], ['learning_lectures', 'learning_id'], ['practice_attempts', 'lecture_id'],
+      ['collection_groups', 'group_id'],
+      ['tutor_runs', 'user_id'], ['tutor_turns', 'user_id'], ['tutor_turns', 'expires_at'], ['tutor_turns', 'session_digest'],
     ]
     for (const [table, column] of lookups) {
       expect((await plan(`SELECT 1 FROM ${table} WHERE ${column} = 'value'`)).join('\n'), `${table}.${column}`).toMatch(/USING (COVERING )?INDEX/)

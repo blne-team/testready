@@ -1,17 +1,16 @@
-import { getCookie } from 'hono/cookie'
 import { searchLimits, type QuestionMatch } from '@testready/shared'
 import type { RequestContext } from '../platform/http'
-import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
-import { digest } from '../platform/digest'
-import { SESSION_COOKIE } from '../platform/identity'
-import { latestRelease } from './repository'
+import { learningAccess, liveAccount } from '../platform/access-sql'
+
+import { sessionDigest } from '../platform/identity'
+import { visibleQuestion } from './repository'
 
 export type CatalogReference = { releaseId: number; questionId: string }
 
 export async function findQuestions(c: RequestContext, query: string, limit: number, operation: 'catalog.search' | 'ai.explain',
   observeReferences?: (references: CatalogReference[]) => void) {
   const actorId = c.get('actor').id
-  const session = await digest(getCookie(c, SESSION_COOKIE)!)
+  const session = await sessionDigest(c)
   const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(0, searchLimits.catalogTerms)
   const { results } = await c.env.DB.prepare(`
     WITH published AS (
@@ -20,9 +19,7 @@ export async function findQuestions(c: RequestContext, query: string, limit: num
         lower(q.stem || ' ' || r.title || ' ' || c.title || ' ' || q.options) AS keywords
       FROM catalog_questions q
       JOIN catalog_releases r ON r.id = q.release_id JOIN collections c ON c.id = r.collection_id
-      WHERE c.archived_at IS NULL AND ${liveAccount('?1', learningAccess(operation))}
-        AND ${collectionAccess('?1')}
-        AND ${latestRelease('r')}
+      WHERE ${liveAccount('?1', learningAccess(operation))} AND ${visibleQuestion('?1')}
     ), ranked AS (
       SELECT *, instr(keywords, lower(?3)) AS phrase,
         (SELECT COUNT(*) FROM json_each(?4) WHERE instr(keywords, value) > 0) AS termCount

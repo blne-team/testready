@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { RouteLocationNormalized } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { ArrowLeft } from '@lucide/vue'
 import { canManageContent, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
@@ -16,42 +16,34 @@ import { manager } from './api'
 import { audienceSummary, collectionForm, collectionFormChanged, collectionFormValid } from './collectionAudience'
 import CollectionSettingsForm from './CollectionSettingsForm.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
-import ConfirmAction from './ConfirmAction.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
-import LearningTab from './LearningTab.vue'
 import MaterialsTab from './MaterialsTab.vue'
 import PracticeSetsTab from './PracticeSetsTab.vue'
-import TutorGuideTab from './TutorGuideTab.vue'
-import { useLessonWorkspace } from './useLessonWorkspace'
-import { useManagerRoute } from './useManagerRoute'
 
 /**
  * One collection: its publication state and actions, and tabs for what learners study in it (practice sets, study
- * materials, guided learning, the tutor guide) and its settings. The tab and the selected record live in the URL.
+ * materials and learnings) and its settings. The tab and the selected record live in the URL.
  */
 const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace; collection: ManagedCollection; refresh: (signal: AbortSignal) => Promise<void> }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
-const { param, open } = useManagerRoute()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const route = useRoute()
+const router = useRouter()
+const { busy, message, run } = useRequestTask()
 const tabs = [
   { id: 'practice', label: 'managerResources' },
   { id: 'materials', label: 'materialLibrary' },
-  { id: 'learning', label: 'learningTitle' },
-  { id: 'guide', label: 'lessonGuide' },
+  { id: 'learnings', label: 'learningPlural' },
   { id: 'settings', label: 'collectionSettings' },
 ] as const
 type Tab = typeof tabs[number]['id']
-const tabParam = param('tab')
-const tab = computed<Tab>(() => tabs.find(item => item.id === tabParam.value)?.id ?? 'practice')
-const selectionKeys = { resource: undefined, material: undefined, space: undefined, lesson: undefined, parent: undefined }
+const tab = computed<Tab>(() => tabs.find(item => item.id === route.params.tab)?.id ?? 'practice')
 
 const id = computed(() => props.collection.id)
 const canWrite = computed(() => canManageContent(props.actor, 'content.write', id.value))
 const canPublish = computed(() => canManageContent(props.actor, 'content.publish', id.value))
 const canEditAudience = computed(() => canWrite.value && props.collection.groupIds !== null &&
   canManageContent(props.actor, 'content.audience.write', id.value))
-const canTest = computed(() => canManageContent(props.actor, 'content.tutor.preview', id.value))
 const audience = computed(() => audienceSummary(props.collection, props.workspace.groups, i18n.t))
 
 const form = ref(collectionForm(props.collection))
@@ -64,21 +56,16 @@ watch(() => props.collection, (next, previous) => {
 const publishBlocker = computed(() => settingsDirty.value ? 'collectionSaveSettingsFirst'
   : !props.collection.hasPublishedContent ? 'collectionPublishNeedsContent' : null)
 
-const lessons = useLessonWorkspace(() => id.value, () => emit('denied'))
-watch(tab, value => {
-  if (value === 'learning' || value === 'guide') void lessons.ensure()
-}, { immediate: true })
-
 /** Switching tabs or records keeps this collection open, so its settings draft survives. */
 const sameCollection = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
-  to.query.collection === from.query.collection && to.query.section === from.query.section
+  to.params.id === from.params.id && to.meta.managerSection === from.meta.managerSection
 
 function selectTab(value: string | number) {
-  void open({ tab: value === 'practice' ? undefined : String(value), ...selectionKeys })
+  void router.push({ name: 'manager-collection', params: { id: props.collection.id, tab: value === 'practice' ? '' : String(value) } })
 }
 
 function back() {
-  void open({ collection: undefined, tab: undefined, ...selectionKeys })
+  void router.push({ name: 'manager', query: { section: 'collections' } })
 }
 
 function saveSettings() {
@@ -107,9 +94,8 @@ function setStatus(action: 'publish' | 'archive', done?: () => void) {
   })
 }
 
-/** Publishing or withdrawing content can make the collection publishable, and changes what lessons can link to. */
+/** Publishing or withdrawing content can make the collection publishable, and changes what lectures can link to. */
 function contentChanged() {
-  lessons.invalidate()
   void run(props.refresh)
 }
 </script>
@@ -146,18 +132,13 @@ function contentChanged() {
         </TabsList>
       </div>
       <TabsContent value="practice" class="min-w-0">
-        <PracticeSetsTab :collection-id="collection.id" :can-write="canWrite" :can-publish="canPublish" @published="contentChanged" @denied="emit('denied')" />
+        <PracticeSetsTab :collection-id="collection.id" :can-write="canWrite" :can-publish="canPublish" @published="contentChanged" />
       </TabsContent>
       <TabsContent value="materials" class="min-w-0">
-        <MaterialsTab :collection-id="collection.id" :can-write="canWrite" :can-publish="canPublish" @published="contentChanged" @denied="emit('denied')" />
+        <MaterialsTab :collection-id="collection.id" :can-write="canWrite" :can-publish="canPublish" @published="contentChanged" />
       </TabsContent>
-      <TabsContent value="learning" class="min-w-0">
-        <LearningTab :collection-id="collection.id" :lessons="lessons" :can-write="canWrite" :can-publish="canPublish"
-          @published="contentChanged" @denied="emit('denied')" />
-      </TabsContent>
-      <TabsContent value="guide" class="min-w-0">
-        <TutorGuideTab :collection-id="collection.id" :lessons="lessons" :can-write="canWrite" :can-publish="canPublish" :can-test="canTest"
-          @denied="emit('denied')" />
+      <TabsContent value="learnings" class="min-w-0">
+        <RouterView name="learnings" :key="collection.id" :collection="collection" :can-write="canWrite" />
       </TabsContent>
       <TabsContent value="settings" class="min-w-0">
         <Card class="max-w-3xl">

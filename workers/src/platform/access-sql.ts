@@ -1,9 +1,8 @@
-import { learningOperations, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '@testready/shared'
-import { staffGrants } from './policy'
+import { dayMs, learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '@testready/shared'
 
 export const activeAccount = (account: string) => `${account}.disabled_at IS NULL`
 export const activeSession = (session: string) =>
-  `${session}.expires_at > CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`
+  `${session}.expires_at > CAST((julianday('now') - 2440587.5) * ${dayMs} AS INTEGER)`
 
 export function learningGrantRows(account: string) {
   return `SELECT permission FROM account_permissions WHERE user_id = ${account}
@@ -29,13 +28,13 @@ function staffAccess(grants: string) {
 }
 
 export function siteStaffAccess(permission: ManagerPermission) {
-  return staffAccess(staffGrants(permission).map(grant =>
+  return staffAccess(requiredGrants(permission).map(grant =>
     `EXISTS (SELECT 1 FROM management_grants WHERE user_id = actor.id AND group_id IS NULL AND permission = '${grant}')`,
   ).join(' AND '))
 }
 
 export function collectionStaffAccess(permission: CollectionManagementPermission, collectionId: string) {
-  const assigned = staffGrants(permission).map(grant =>
+  const assigned = requiredGrants(permission).map(grant =>
     `EXISTS (SELECT 1 FROM collection_management_grants scoped WHERE scoped.user_id = actor.id
       AND scoped.collection_id = ${collectionId} AND scoped.permission = '${grant}')`).join(' AND ')
   return `(${siteStaffAccess(permission)} OR (actor.role = 'manager' AND ${assigned}))`

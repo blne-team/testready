@@ -1,25 +1,52 @@
 import { Hono } from 'hono'
+import { z } from 'zod'
 import {
-  canvasLimits, findLocale, learningSessionLimits, learningToolLimits, lessonLimits, personalLearningLimits, tutorLimits, type LearningSessionInput,
+  canvasLimits, learningLimits, learningSessionLimits, learningToolLimits, tutorLimits,
   type LearningSessionPage, type LearningSessionSource, type LearningSessionSources, type LearningSessionSummary, type LearningSessionTurn,
-  type LearningSessionTurnResult, type LessonReference,
+  type LearningSessionTurnResult, type LearningSessionList, type MaterialReference,
 } from '@testready/shared'
-import { hostedRoute, reauthorize } from '../platform/authorization'
-import { CanvasTutorRepository } from './canvas-tutor'
+import { hostedRoute } from '../platform/authorization'
 import { digest } from '../platform/digest'
-import { hostedTutor, storedTutorReply, tutorRequestLimit } from '../tutor/run'
-import { badRequest, fields, integer, payload, textField, trimmedText, uuid, type App, type RequestContext } from '../platform/http'
-import { mediaPassages, readMediaMoment } from './lesson-media'
-import { LearningRepository } from './repository'
-import { LearningSessionRepository, sessionOperations, type SessionSpaceKind, type StoredSessionTurn } from './session-repository'
-import { PersonalLearningRepository } from './personal-repository'
+import { badRequest, pageOf, uuid, type App, type RequestContext } from '../platform/http'
 import { contextText } from '../tutor/history'
-import { uniqueVersions } from '../tutor/materials'
+import { pagePassages, uniqueVersions } from '../tutor/materials'
+import { hostedTutor, storedTutorReply, tutorRequestLimit } from '../tutor/run'
+import { BoardImages } from './board-images'
+import { boardKinds, type BoardRef } from './board-kinds'
+import { CanvasTutorRepository } from './canvas-tutor'
+import { documentPage, documentRef } from '../tutor/canvas'
+import { mediaPassages, recordingMomentInput } from './lecture-recording'
+import { LearnerMaterialRepository } from './learner-materials'
+import { LearningBoardRepository } from './boards'
+import { LearningRepository } from './repository'
+import { LearningSessionRepository, type StoredSessionTurn } from './session-repository'
+import { cursorOf, idField, idParam, idsField, keysetCursor, localeField, notFound, numberParam, optionalTrimmedField, parsed, parseValue, trimmedField } from '../platform/request'
 
-const sourceKey = (ref: LessonReference) => ref.materialId + ':' + ref.sectionId
+const sourceKey = (ref: MaterialReference) => ref.materialId + ':' + ref.sectionId
 const referenceId = new RegExp(uuid.source.slice(0, -1) + ':' + uuid.source.slice(1))
+
+/**
+ * `POST /learnings/:id/sessions/:sessionId/turns`: a question in a chat. The first question of a new chat carries the
+ * chat's `session` details (it may be about one lecture or one of the learner's boards), and `previous` is 0. A chat about
+ * a lecture or board sends its board selection (`items`, possibly empty); a lecture chat may ask about a moment of the
+ * recording (`media`) or a slides page (`slide`), not both. Without `citedSections` or `ownMaterials` the question uses
+ * every source the chat can use.
+ */
+const turnBody = z.strictObject({
+  session: z.strictObject({ goal: optionalTrimmedField(learningSessionLimits.goal), lectureId: idField.optional(), boardId: idField.optional() })
+    .refine(session => !(session.lectureId && session.boardId), 'A chat is about one lecture or one board').optional(),
+  locale: localeField,
+  previous: z.number().int().min(0),
+  submissionId: idField,
+  question: trimmedField(learningToolLimits.queryChars),
+  citedSections: z.array(z.string().regex(referenceId)).max(learningLimits.references).refine(keys => new Set(keys).size === keys.length).optional(),
+  ownMaterials: idsField(learningLimits.materials).optional(),
+  items: idsField(canvasLimits.selected).optional(),
+  media: recordingMomentInput.optional(),
+  slide: documentRef.extend({ page: documentPage }).strict().optional(),
+  image: z.string().optional(),
+}).refine(body => !(body.media && body.slide), 'A question is about a moment or a slide, not both')
 const lastTurn = Number.MAX_SAFE_INTEGER
-const notFound = (c: RequestContext) => c.json({ error: 'not_found' }, 404)
 const changed = (c: RequestContext) => c.json({ error: 'conversation_changed' }, 409)
 const sourcesChanged = (c: RequestContext) => c.json({ error: 'learning_sources_changed' }, 409)
 
@@ -31,65 +58,50 @@ function sessionTitle(question: string) {
   return `${cut.slice(0, cut.lastIndexOf(' ') > learningSessionLimits.title / 2 ? cut.lastIndexOf(' ') : cut.length)}…`
 }
 
-
-function ids(value: unknown, limit: number, pattern = uuid) {
-  if (!Array.isArray(value) || value.length > limit || new Set(value).size !== value.length) return badRequest()
-  return value.map(id => textField(id, pattern))
-}
-
+/**
+ * What a chat teaches from: the lecture it is about (its cited sections and revision) or else the learning's cited
+ * sections, the learning's guide, and the learner's own materials in the learning. `labels` adds the titles the learner
+ * chooses sources by.
+ */
 async function studyContext(c: RequestContext, repo: LearningSessionRepository, session: LearningSessionSummary, labels = false) {
   const learning = new LearningRepository(c)
-  if (repo.kind === 'personal') {
-    const personal = new PersonalLearningRepository(c)
-    const [references, sources] = await Promise.all([personal.references(repo.spaceId), personal.sourceVersions(repo.spaceId)])
-    return { references, sources, revision: null, guideRevision: null, instructions: null, title: session.title, description: '', lesson: null,
-      choices: labels ? [
-        ...references.map(ref => ({ key: sourceKey(ref), title: ref.title, locator: ref.locator })),
-        ...sources.map(source => ({ key: source.id, title: source.title, private: true as const })),
-      ] : [] }
-  }
-  const lessonId = session.lessonId
-  const [lesson, space, labelsForAnchor] = await Promise.all([
-    lessonId ? learning.lessonTeaching(lessonId, 'learning.read') : null,
-    lessonId ? null : learning.spaceTeaching(repo.spaceId, 'learning.read'),
-    labels ? (lessonId ? learning.read(lessonId) : learning.space(repo.spaceId)) : null,
+  const lectureId = session.lectureId
+  const [teaching, lecture, sources, curatedLabels] = await Promise.all([
+    learning.learningTeaching(repo.learningId, 'learning.read'),
+    lectureId ? learning.lectureTeaching(repo.learningId, lectureId, 'learning.read') : null,
+    new LearnerMaterialRepository(c, repo.learningId).list(),
+    labels ? (lectureId ? learning.lectureSections(repo.learningId, lectureId) : learning.sections(repo.learningId)) : [],
   ])
-  const teaching = lesson ?? space
-  if (!teaching) return null
-  return { references: lesson?.publication.references ?? space!.references, sources: [], revision: teaching.revision,
-    guideRevision: teaching.guideRevision, instructions: teaching.instructions,
-    title: lesson?.publication.title ?? space!.title, description: space?.description ?? '', lesson,
-    choices: labelsForAnchor?.materials.map(source => ({ key: source.materialId + ':' + source.id, title: source.title, locator: source.locator })) ?? [] }
+  if (!teaching || (lectureId && !lecture)) return null
+  return {
+    references: lecture?.publication.references ?? teaching.references, sources,
+    revision: lecture?.revision ?? null, guideRevision: teaching.guideRevision, instructions: teaching.instructions,
+    title: lecture?.publication.title ?? teaching.title, learningTitle: teaching.title, description: teaching.description, lecture,
+    choices: [
+      ...curatedLabels.map(source => ({ key: source.materialId + ':' + source.id, title: source.title, locator: source.locator })),
+      ...(labels ? sources.map(source => ({ key: source.id, title: source.title, ownMaterial: true as const })) : []),
+    ] satisfies LearningSessionSource[],
+  }
 }
 
 type StudyContext = NonNullable<Awaited<ReturnType<typeof studyContext>>>
 
 function sourcesIn(context: StudyContext | null, selection?: LearningSessionSources): LearningSessionSources {
   return {
-    curatedSources: context?.references.map(sourceKey).filter(key => !selection || selection.curatedSources.includes(key)) ?? [],
-    privateSources: context?.sources.map(source => source.id).filter(id => selection?.privateSources.includes(id)) ?? [],
+    citedSections: context?.references.map(sourceKey).filter(key => !selection || selection.citedSections.includes(key)) ?? [],
+    ownMaterials: context?.sources.map(source => source.id).filter(id => selection?.ownMaterials.includes(id)) ?? [],
   }
 }
 
-function project(turn: StoredSessionTurn, context: StudyContext | null, selection = sourcesIn(context)): LearningSessionTurn {
-  const accessible = context && turn.revision === context.revision && turn.guideRevision === context.guideRevision &&
-    turn.evidence.every(version => version.personal
-      ? context.sources.some(source => source.id === version.id && source.version === version.personal)
-      : context.references.some(ref => ref.materialId === version.id && ref.sectionId === version.sectionId &&
-        ref.revision === version.revision && selection.curatedSources.includes(sourceKey(ref))))
+/**
+ * A turn as the learner sees it: its reply only while it still rests on what it was taught from (decided in SQL, see
+ * `StoredSessionTurn.readable`) and, given the learner's `selection`, on sections they selected.
+ */
+function project(turn: StoredSessionTurn, selection?: LearningSessionSources): LearningSessionTurn {
+  const visible = turn.readable && (!selection || turn.evidence.every(version =>
+    version.ownMaterial || selection.citedSections.includes(`${version.id}:${version.sectionId}`)))
   const { index, question } = turn
-  return accessible ? { index, question, reply: turn.reply, objects: turn.objects } : { index, question, reply: null, objects: [] }
-}
-
-/** The details of a chat its first question creates; a guided chat may be about a lesson, a personal one about a board. */
-function readNewSession(kind: SessionSpaceKind, value: unknown): LearningSessionInput {
-  const input = fields(value)
-  if (kind === 'guided' ? input.canvasId !== undefined : input.lessonId !== undefined) return badRequest()
-  return {
-    goal: trimmedText(input.goal, learningSessionLimits.goal, true),
-    lessonId: input.lessonId === undefined ? undefined : textField(input.lessonId, uuid),
-    canvasId: input.canvasId === undefined ? undefined : textField(input.canvasId, uuid),
-  }
+  return visible ? { index, question, reply: turn.reply, objects: turn.objects } : { index, question, reply: null, objects: [] }
 }
 
 /** Keeps the latest earlier turns whose combined evidence stays within the session limit, dropping the oldest first. */
@@ -111,33 +123,21 @@ async function sessionPage(c: RequestContext, repo: LearningSessionRepository, s
  * a question that fails leaves no chat behind.
  */
 async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id: string) {
-  const input = await payload(c)
+  const input = await parsed(c, turnBody)
+  const { session: details, locale: language, previous, submissionId, question, items: selected, media: moment, slide } = input
   const existing = await repo.find(id)
-  const details = input.session === undefined ? undefined : readNewSession(repo.kind, input.session)
   if (!existing && !details) return notFound(c)
-  const language = findLocale(input.locale)
-  if (!language) return badRequest()
-  const previous = integer(input.previous, 0)
   if (details && previous !== 0) return changed(c)
   const session: LearningSessionSummary = existing ?? {
-    id, spaceId: repo.spaceId, title: '', goal: details!.goal, lessonId: details!.lessonId ?? null, canvasId: details!.canvasId ?? null, updatedAt: Date.now(),
+    id, learningId: repo.learningId, title: '', goal: details!.goal, lectureId: details!.lectureId ?? null, boardId: details!.boardId ?? null,
+    updatedAt: Date.now(),
   }
-  const submissionId = textField(input.submissionId, uuid)
-  const question = trimmedText(input.question, learningToolLimits.queryChars)
-  // A question without a selection, such as a new chat's first, uses every source the chat can use.
-  const requested = {
-    curatedSources: input.curatedSources === undefined ? undefined
-      : ids(input.curatedSources, lessonLimits.references * (repo.kind === 'personal' ? personalLearningLimits.topics : 1), referenceId),
-    privateSources: input.privateSources === undefined ? undefined
-      : ids(input.privateSources, repo.kind === 'personal' ? personalLearningLimits.materials : 0),
-  }
-  // A chat about a lesson or board always sends its board selection, which may be empty; the tutor can then draw.
-  const selected = input.items === undefined ? undefined : ids(input.items, canvasLimits.selected)
-  const boardId = session.canvasId ?? session.lessonId
+  const requested = { citedSections: input.citedSections, ownMaterials: input.ownMaterials }
+  // The board a selection, a moment or a slide belongs to: the chat's lecture or board.
+  const boardId = session.boardId ?? session.lectureId
   if (selected && !boardId) return badRequest()
-  const moment = input.media === undefined ? undefined : readMediaMoment(input.media)
-  if (moment && !session.lessonId) return badRequest()
-  const requestDigest = await digest(JSON.stringify({ previous, question, locale: language.code, details, ...requested, selected, moment, image: input.image }))
+  if (moment && !session.lectureId) return badRequest()
+  const requestDigest = await digest(JSON.stringify({ previous, question, locale: language.code, details, ...requested, selected, moment, slide, image: input.image }))
   const turnResult = async (turn: LearningSessionTurn, sources: LearningSessionSources, active?: LearningSessionSummary) => {
     const result: LearningSessionTurnResult = { turn }
     if (details && turn.index === 1) {
@@ -153,12 +153,7 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
     if (saved.requestDigest !== requestDigest) return changed(c)
     const active = await repo.find(id)
     if (!active) return notFound(c)
-    const context = await studyContext(c, repo, active)
-    const access = await reauthorize(c, repo.operations.send)
-    if (access.response) return access.response
-    const current = await repo.find(id)
-    if (!current) return notFound(c)
-    return c.json(await turnResult(project(saved, context), saved.sources, current))
+    return c.json(await turnResult(project(saved), saved.sources, active))
   }
 
   const alreadySaved = existing && await replay()
@@ -167,140 +162,148 @@ async function appendTurn(c: RequestContext, repo: LearningSessionRepository, id
   const current = await studyContext(c, repo, session)
   if (!current) return sourcesChanged(c)
   const selection: LearningSessionSources = {
-    curatedSources: requested.curatedSources ?? current.references.map(sourceKey),
-    privateSources: requested.privateSources ?? current.sources.map(source => source.id),
+    citedSections: requested.citedSections ?? current.references.map(sourceKey),
+    ownMaterials: requested.ownMaterials ?? current.sources.map(source => source.id),
   }
-  const managed = boardId && selected ? new CanvasTutorRepository(c, repo.kind === 'guided' ? 'lesson' : 'personal', boardId) : undefined
+  const board: BoardRef | undefined = boardId && selected
+    ? { kind: session.lectureId ? 'lecture' : 'board', learningId: repo.learningId, id: boardId } : undefined
+  const managed = board && new CanvasTutorRepository(c, board)
   const learning = new LearningRepository(c)
-  const personal = new PersonalLearningRepository(c)
+  /** The board the tutor works on; a board that is gone or out of reach has nothing on it, and its chat's sources changed. */
   async function readBoard() {
-    if (!managed || !boardId) return { items: [], evidence: [] }
-    const canvas = session.lessonId ? await learning.canvas(boardId) : (await personal.canvas(boardId))?.canvas
-    return managed.workingBoard(canvas ?? null)
+    const canvas = board && await boardKinds[board.kind].read(c, board)
+    return managed && canvas ? managed.workingBoard(canvas) : { items: [], evidence: [] }
   }
-  const [recent, board] = await Promise.all([existing ? repo.history(id, lastTurn, tutorLimits.sessionTurns) : [], readBoard()])
+  // Quiz cards the learner selected and has answered: the tutor discusses their answer with its grade and reference.
+  const quizAnswers = () => session.lectureId && selected?.length ? learning.quizResults(repo.learningId, session.lectureId, selected) : Promise.resolve([])
+  // The learner's board a board chat is about, as the tutor's context names it.
+  const boardDetails = () => session.boardId ? new LearningBoardRepository(c).tutorDetails(repo.learningId, session.boardId) : Promise.resolve(null)
+  const [recent, working, quizzes, boardContext] = await Promise.all([
+    existing ? repo.history(id, lastTurn, tutorLimits.sessionTurns) : [], readBoard(), quizAnswers(), boardDetails(),
+  ])
   if ((recent[0]?.index ?? 0) !== previous) return await replay() ?? changed(c)
-  const refs = current.references.filter(ref => selection.curatedSources.includes(sourceKey(ref)))
-  const privateSources = current.sources.filter(source => selection.privateSources.includes(source.id))
-  if (refs.length !== selection.curatedSources.length || privateSources.length !== selection.privateSources.length ||
-    selected?.some(id => !board.items.some(item => item.id === id))) return sourcesChanged(c)
-  const recording = current.lesson?.publication.media
+  const refs = current.references.filter(ref => selection.citedSections.includes(sourceKey(ref)))
+  const ownMaterials = current.sources.filter(source => selection.ownMaterials.includes(source.id))
+  if (refs.length !== selection.citedSections.length || ownMaterials.length !== selection.ownMaterials.length ||
+    selected?.some(id => !working.items.some(item => item.id === id))) return sourcesChanged(c)
+  const lecture = current.lecture
+  const recording = lecture?.publication.media
+  /** The lecture recording that board clips play, with its chapters to choose a moment from. */
+  const clipSource = managed && recording ? { id: recording.id, durationMs: recording.durationMs,
+    chapters: recording.cues.flatMap(cue => cue.chapter ? [{ title: cue.chapter, startMs: cue.startMs }] : []) } : undefined
   if (moment && (!recording || recording.id !== moment.id || current.revision !== moment.revision || moment.timeMs > recording.durationMs)) {
     return sourcesChanged(c)
   }
-  const eligible = recent.filter(turn => project(turn, current, selection).reply &&
-    turn.evidence.every(version => !version.personal || selection.privateSources.includes(version.id))).reverse()
+  // A slides page the learner asks about must come from sections the chat cites and the learner selected.
+  const slidePassages = slide ? await pagePassages(c.env.DB, slide,
+    refs.filter(ref => ref.materialId === slide.materialId && ref.revision === slide.revision).map(ref => ref.sectionId)) : []
+  if (slide && !slidePassages.length) return sourcesChanged(c)
+  const eligible = recent.filter(turn => project(turn, selection).reply &&
+    turn.evidence.every(version => !version.ownMaterial || selection.ownMaterials.includes(version.id))).reverse()
   const history = recentWithinEvidence(eligible)
   const evidenceFromHistory = uniqueVersions(history.flatMap(turn => turn.evidence))
-  const publication = current.lesson?.publication
-  const selectedSnapshot = JSON.stringify(board)
-  const target = session.lessonId ? { kind: 'lesson' as const, id: session.lessonId, references: refs }
-    : repo.kind === 'guided' ? { kind: 'space' as const, id: repo.spaceId, references: refs }
-    : { kind: 'personal' as const, spaceId: repo.spaceId, privateIds: selection.privateSources, references: refs }
+  const selectedSnapshot = JSON.stringify(working)
   return hostedTutor(c, {
-    source: target, sessionId: existing?.id, board: managed ? { items: board.items, selection: selected! } : undefined, locale: language.code,
+    source: { kind: 'learning', learningId: repo.learningId, lectureId: session.lectureId, ownMaterialIds: selection.ownMaterials, references: refs },
+    sessionId: existing?.id, locale: language,
+    board: board ? {
+      items: working.items, selection: selected!, recording: clipSource,
+      storeImage: async (image, bytes) => await new BoardImages(c, board.kind, board).store(image, bytes) === 'stored',
+    } : undefined,
     opening: question, topic: session.goal || current.title, image: input.image, searchCatalog: false,
     contextChanged: 'learning_sources_changed', recordConflict: 'conversation_changed',
     teachingGuide: current.instructions,
     context: {
       ...(session.goal && { goal: session.goal }),
-      ...(publication ? { lesson: publication.title, objectives: publication.objectives, lessonText: publication.body }
-        : { learningSpace: current.title, ...(current.description && { description: current.description }) }),
+      ...boardContext,
+      ...(clipSource && { recording: clipSource }),
+      learning: current.learningTitle,
+      ...(current.description && { description: current.description }),
+      ...(lecture && { lecture: lecture.publication.title, objectives: lecture.publication.objectives }),
     },
     turnData: {
       ...(moment && { playbackTimeMs: moment.timeMs }),
-      ...(managed && { selectedCanvasItems: board.items.filter(item => selected!.includes(item.id)) }),
+      ...(slide && { slidePage: { title: slidePassages[0]!.title, page: slide.page } }),
+      ...(managed && { selectedCanvasItems: working.items.filter(item => selected!.includes(item.id)) }),
+      ...(quizzes.length && { quizAnswers: quizzes.map(({ itemId, question, result }) => ({ itemId, question, ...result })) }),
     },
-    media: moment && recording && publication ? mediaPassages(session.lessonId!, publication.title, recording, moment) : undefined,
+    focus: moment && recording && lecture ? mediaPassages(lecture, lecture.publication.title, recording, moment) : slidePassages,
     canvasOutput: managed ? {
-      selectedEvidence: board.evidence,
-      stage: (reply, versions) => managed.stage(reply, board.items, versions, current.revision === null ? undefined
+      selectedEvidence: working.evidence,
+      stage: (reply, versions) => managed.stage(reply, working.items, versions, current.revision === null ? undefined
         : { revision: current.revision, guideRevision: current.guideRevision }),
     } : undefined,
     stillAvailable: async () => {
-      const [fresh, selectedBoard, active] = await Promise.all([studyContext(c, repo, session), readBoard(), existing ? repo.find(id) : session])
+      const [fresh, selectedBoard, active, answers] = await Promise.all([studyContext(c, repo, session), readBoard(), existing ? repo.find(id) : session, quizAnswers()])
       if (!fresh || !active || fresh.revision !== current.revision || fresh.guideRevision !== current.guideRevision) return false
-      return JSON.stringify(fresh.references.filter(ref => selection.curatedSources.includes(sourceKey(ref)))) === JSON.stringify(refs) &&
-        JSON.stringify(fresh.sources.filter(source => selection.privateSources.includes(source.id))) === JSON.stringify(privateSources) &&
+      if (JSON.stringify(answers) !== JSON.stringify(quizzes)) return false
+      return JSON.stringify(fresh.references.filter(ref => selection.citedSections.includes(sourceKey(ref)))) === JSON.stringify(refs) &&
+        JSON.stringify(fresh.sources.filter(source => selection.ownMaterials.includes(source.id))) === JSON.stringify(ownMaterials) &&
         JSON.stringify(selectedBoard) === selectedSnapshot
     },
     conversation: async () => ({
-      prompt: history.length ? { message: question, initialExplanation: '', recentTurns: history.map(turn => ({
+      prompt: history.length ? { message: question, history: history.map(turn => ({
         message: turn.question, steers: turn.reply!.steers, explanation: contextText(turn.reply!),
       })) } : undefined,
       previous: { materials: evidenceFromHistory, catalog: [] },
       async record({ reply, materials }) {
-        const savedReply = storedTutorReply({ ...reply, explanation: reply.explanation.slice(0, tutorLimits.storedReplyChars) })
-        const turn = { index: previous + 1, question, reply: savedReply, objects: reply.canvas?.updates.length ? board.items.filter(item => selected!.includes(item.id)) : [],
+        const savedReply = storedTutorReply(reply)
+        const turn = { index: previous + 1, question, reply: savedReply, objects: reply.canvas?.updates.length ? working.items.filter(item => selected!.includes(item.id)) : [],
           evidence: uniqueVersions([...evidenceFromHistory, ...materials]), sources: selection,
-          revision: current.revision, guideRevision: current.guideRevision, requestDigest }
+          revision: current.revision, guideRevision: current.guideRevision, requestDigest, readable: true }
         const start = !existing && details ? { details, title: sessionTitle(question) } : undefined
         if (await repo.record(id, previous, submissionId, turn, start)) {
-          const recorded = project({ ...turn, reply: { ...reply, explanation: savedReply.explanation, omittedInlineImages: undefined } }, current)
+          const recorded = project({ ...turn, reply: { ...reply, explanation: savedReply.explanation, omittedInlineImages: undefined } })
           return turnResult(recorded, selection)
         }
         const saved = await repo.submission(id, submissionId)
         if (saved?.requestDigest !== requestDigest) return null
         const active = await repo.find(id)
         if (!active) return null
-        const refreshed = await studyContext(c, repo, active)
-        return turnResult(project(saved, refreshed), saved.sources, active)
+        return turnResult(project(saved), saved.sources, active)
       },
     }),
   })
 }
 
-export function learningSessionRoutes(kind: SessionSpaceKind) {
-  const router = new Hono<App>()
-  const route = hostedRoute(router)
-  const access = sessionOperations[kind]
-  const repo = (c: RequestContext) => new LearningSessionRepository(c, kind, textField(c.req.param('id'), uuid))
+/** A learner's study chats in one learning: `/learnings/:id/sessions`. */
+export const learningSessionRoutes = new Hono<App>()
+const route = hostedRoute(learningSessionRoutes)
+const repo = (c: RequestContext) => new LearningSessionRepository(c, idParam(c, 'id'))
 
-  route('GET', '/spaces/:id/sessions', access.read, async c => {
-    const value = c.req.query('after')
-    const cursor = value === undefined ? undefined : (() => {
-      const match = /^(\d+):(.+)$/.exec(value)
-      if (!match) return badRequest()
-      return { updatedAt: integer(Number(match[1]), 0), id: textField(match[2], uuid) }
-    })()
-    const anchor = c.req.query('anchor')
-    const sessions = repo(c)
-    const rows = await sessions.list(anchor === undefined ? null : textField(anchor, uuid), cursor)
-    if (!rows.length && !await sessions.canReadSpace()) return notFound(c)
-    const page = rows.slice(0, learningSessionLimits.listPage)
-    const last = page.at(-1)
-    return c.json({ sessions: page, next: last && rows.length > page.length ? last.updatedAt + ':' + last.id : undefined })
-  })
+route('GET', '/learnings/:id/sessions', 'learning.read', async c => {
+  const cursor = keysetCursor(c.req.query('after'))
+  const anchor = c.req.query('anchor')
+  const sessions = repo(c)
+  const rows = await sessions.list(anchor === undefined ? null : parseValue(idField, anchor), cursor)
+  if (!rows.length && !await sessions.canReadLearning()) return notFound(c)
+  const { page, last } = pageOf(rows, learningSessionLimits.listPage)
+  return c.json({ sessions: page, next: last && cursorOf(last.updatedAt, last.id) } satisfies LearningSessionList)
+})
 
-  route('GET', '/spaces/:id/sessions/:sessionId', access.read, async c => {
-    const repository = repo(c)
-    const id = textField(c.req.param('sessionId'), uuid)
-    const start = c.req.query('before')
-    const before = start === undefined ? lastTurn : integer(Number(textField(start, /^\d+$/)), 1)
-    const session = await repository.find(id)
-    if (!session) return notFound(c)
-    const pageSize = learningSessionLimits.transcriptPage
-    const [rows, recent] = await Promise.all([repository.history(id, before, pageSize + 1),
-      start === undefined ? undefined : repository.history(id, lastTurn, 1)])
-    const context = await studyContext(c, repository, session, true)
-    if (!await repository.find(id)) return notFound(c)
-    const sources: LearningSessionSource[] = context?.choices ?? []
-    const turns = rows.slice(0, pageSize).reverse().map(turn => project(turn, context))
-    const page: LearningSessionPage = {
-      session, turns, sources, selection: sourcesIn(context, (recent ?? rows)[0]?.sources),
-      contextAvailable: !!context,
-      before: rows.length > pageSize ? turns[0]?.index : undefined,
-    }
-    return c.json(page)
-  })
+route('GET', '/learnings/:id/sessions/:sessionId', 'learning.read', async c => {
+  const repository = repo(c)
+  const id = idParam(c, 'sessionId')
+  const start = c.req.query('before')
+  const before = start === undefined ? lastTurn : numberParam(start, 1)
+  const session = await repository.find(id)
+  if (!session) return notFound(c)
+  const pageSize = learningSessionLimits.transcriptPage
+  const [rows, recent, context] = await Promise.all([repository.history(id, before, pageSize + 1),
+    start === undefined ? undefined : repository.history(id, lastTurn, 1), studyContext(c, repository, session, true)])
+  // Newest first: the page's last row is its earliest turn, before which the next page starts.
+  const { page, last } = pageOf(rows, pageSize)
+  return c.json({
+    session, turns: page.reverse().map(turn => project(turn)), sources: context?.choices ?? [],
+    selection: sourcesIn(context, (recent ?? rows)[0]?.sources), contextAvailable: !!context, before: last?.index,
+  } satisfies LearningSessionPage)
+})
 
-  route('POST', '/spaces/:id/sessions/:sessionId/turns', access.send, tutorRequestLimit,
-    c => appendTurn(c, repo(c), textField(c.req.param('sessionId'), uuid)))
+route('POST', '/learnings/:id/sessions/:sessionId/turns', 'ai.learning_explain', tutorRequestLimit,
+  c => appendTurn(c, repo(c), idParam(c, 'sessionId')))
 
-  // A learner may delete their own chat even after losing access to its space; the repository checks ownership.
-  route('DELETE', '/spaces/:id/sessions/:sessionId', 'session', async c => {
-    const removed = await repo(c).remove(textField(c.req.param('sessionId'), uuid))
-    return removed ? c.body(null, 204) : notFound(c)
-  })
-  return router
-}
+// A learner may delete their own chat even after losing access to its learning; the repository checks ownership.
+route('DELETE', '/learnings/:id/sessions/:sessionId', 'session', async c => {
+  const removed = await repo(c).remove(idParam(c, 'sessionId'))
+  return removed ? c.body(null, 204) : notFound(c)
+})

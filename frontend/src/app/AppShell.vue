@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { cn } from 'cn'
 import 'vue-sonner/style.css'
+import { toast } from 'vue-sonner'
 import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Toaster } from '@/ui/components/sonner'
@@ -12,7 +13,6 @@ import { useHostedSession } from './session'
 
 const i18n = useI18nStore()
 const route = useRoute()
-const router = useRouter()
 const session = useHostedSession()
 const layout = computed(() => route.meta.layout ?? 'page')
 
@@ -27,17 +27,15 @@ const mainLayout = {
   study: 'flex min-h-0 flex-col',
   area: '',
 } as const
+onMounted(() => watch(() => session.signInFailed, failed => {
+  if (!failed) return
+  toast.error(i18n.t('savedSignInFailed'))
+  session.signInFailed = false
+}, { immediate: true }))
+
 const framed = computed(() => layout.value === 'page' || layout.value === 'tool')
 
-// The session response carries the account and the site's languages; read it once at start-up. Re-read it when the
-// learner enters an area whose access may have changed since, so a new grant or revocation shows without reloading.
 void session.read().catch(() => {})
-const refreshOn = ['/mine', '/my-practice', '/learning', '/manager']
-const areaOf = (path: string) => refreshOn.find(prefix => path === prefix || path.startsWith(prefix + '/'))
-void router.isReady().then(() => watch(() => route.path, (path, previous) => {
-  const area = areaOf(path)
-  if (area && area !== areaOf(previous) && session.account) void session.refresh().catch(() => {})
-}, { flush: 'sync' }))
 </script>
 
 <template>

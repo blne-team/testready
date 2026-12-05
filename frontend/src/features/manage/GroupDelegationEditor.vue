@@ -15,9 +15,9 @@ import { enrollmentPreset, groupPermissionLabels } from './permissionLabels'
 
 /** A manager's grants for one learner group at a time. Every group grant requires viewing the group. */
 const props = defineProps<{ account: ManagedAccount; groups: LearnerGroup[]; locked: boolean; readOnly?: boolean }>()
-const emit = defineEmits<{ change: [delegations: GroupDelegation[], accessRevision: number]; 'busy-change': [busy: boolean]; denied: [] }>()
+const emit = defineEmits<{ change: [delegations: GroupDelegation[], accessRevision: number]; 'busy-change': [busy: boolean] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 const id = useId()
 const groupId = ref('')

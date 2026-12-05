@@ -13,17 +13,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import MaterialEditor from './MaterialEditor.vue'
-import PublicationBadge from './PublicationBadge.vue'
+import PublicationBadge from '@/ui/PublicationBadge.vue'
 import { useManagerRoute } from './useManagerRoute'
 
 /** A collection's study materials, or the material selected in the URL (`material`). */
 const props = defineProps<{ collectionId: string; canWrite: boolean; canPublish: boolean }>()
-const emit = defineEmits<{ denied: []; published: [] }>()
+const emit = defineEmits<{ published: [] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const { param } = useManagerRoute()
 const selected = param('material')
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const materials = ref<StudyMaterialSummary[]>()
 const banks = ref<StudyMaterialBank[]>([])
 /** A material created in this view keeps its editor mounted when the URL changes from `new` to the saved id. */
@@ -43,7 +43,7 @@ const link = (id: string) => ({ query: { ...route.query, material: id } })
 <template>
   <MaterialEditor v-if="selected && materials && (selected !== 'new' || canWrite)" :key="selected === created ? 'new' : selected"
     :collection-id="collectionId" :material-id="selected" :banks="banks" :can-write="canWrite" :can-publish="canPublish"
-    @saved="id => { if (selected === 'new') created = id; run(load) }" @published="run(load); emit('published')" @denied="emit('denied')" />
+    @saved="id => { if (selected === 'new') created = id; run(load) }" @published="run(load); emit('published')" />
   <Card v-else>
     <CardHeader>
       <CardTitle>{{ i18n.t('materialLibrary') }}</CardTitle>

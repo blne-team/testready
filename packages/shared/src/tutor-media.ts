@@ -26,7 +26,11 @@ export interface TutorReply {
 }
 
 export const practiceTutorTurnLimit = 50
+/** A Practice Tutor conversation can be resumed for this many days after it starts. */
+export const practiceTutorConversationDays = 30
 export const tutorImageDataLimit = 2_800_000
+/** The longest HTTPS image link a tutor reply may carry. */
+export const tutorImageLinkChars = 2048
 
 export type TutorConversationReply = TutorReply & { turnId: string }
 
@@ -60,6 +64,21 @@ export interface PracticeTutorReport extends Omit<PracticeTutorReportSummary, 'b
   status: number | null
 }
 
+const rasterImageTypes = ['png', 'jpeg', 'gif', 'webp'] as const
+type RasterImageType = typeof rasterImageTypes[number]
+
+const imageSignatures: Record<RasterImageType, (head: string) => boolean> = {
+  png: head => head.startsWith('\x89PNG\r\n\x1a\n'),
+  jpeg: head => head.startsWith('\xff\xd8\xff'),
+  gif: head => head.startsWith('GIF8'),
+  webp: head => head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP',
+}
+
+/** The raster image format that the given bytes start with, read as a binary string of at least 12 characters. */
+export function rasterImageType(head: string): RasterImageType | undefined {
+  return rasterImageTypes.find(type => imageSignatures[type](head))
+}
+
 export function tutorImageSource(value: unknown): TutorImageSource | undefined {
   if (typeof value !== 'string') return
   if (value.startsWith('data:')) {
@@ -67,16 +86,10 @@ export function tutorImageSource(value: unknown): TutorImageSource | undefined {
     if (value.length > tutorImageDataLimit) return
     const [, mime, encoded] = /^data:image\/(png|jpeg|gif|webp);base64,([a-z0-9+/]+={0,2})$/i.exec(value) ?? []
     if (!mime || !encoded || encoded.length < 16 || encoded.length % 4 !== 0) return
-    const bytes = atob(encoded.slice(0, 16))
-    const signatures = { png: '\x89PNG\r\n\x1a\n', jpeg: '\xff\xd8\xff', gif: 'GIF8' }
-    const format = mime.toLowerCase()
-    const valid = format === 'webp'
-      ? bytes.startsWith('RIFF') && bytes.endsWith('WEBP')
-      : bytes.startsWith(signatures[format as keyof typeof signatures])
-    if (valid) return { kind: 'inline', src: value }
+    if (rasterImageType(atob(encoded.slice(0, 16))) === mime.toLowerCase()) return { kind: 'inline', src: value }
     return
   }
-  if (value.length > 2048) return
+  if (value.length > tutorImageLinkChars) return
   try {
     const url = new URL(value)
     if (url.protocol === 'https:' && !url.username && !url.password) return { kind: 'link', src: url.href }
@@ -91,3 +104,35 @@ export function tutorImageSource(value: unknown): TutorImageSource | undefined {
  */
 export type TutorStreamEvent = { delta: string } | { reset: true } | { canvas: CanvasProposal }
 export type TutorStreamError = { status: number; error: HostedErrorCode }
+
+/** Voice questions are 16-bit mono PCM WAV with the canonical 44-byte header. */
+export const tutorRecordingFormat = { headerBytes: 44, bytesPerSample: 2 } as const
+
+const recordingDurationMs = 30_000
+const recordingSampleRate = 16_000
+/** A learner's spoken question to the tutor: at most `durationMs` of audio at `sampleRate`, `bytes` as a whole WAV file. */
+export const tutorRecordingLimits = {
+  durationMs: recordingDurationMs,
+  sampleRate: recordingSampleRate,
+  bytes: tutorRecordingFormat.headerBytes + recordingDurationMs / 1000 * recordingSampleRate * tutorRecordingFormat.bytesPerSample,
+} as const
+
+export function tutorRecordingHeader(samples: number, sampleRate: number = tutorRecordingLimits.sampleRate) {
+  const { headerBytes, bytesPerSample } = tutorRecordingFormat
+  const dataBytes = samples * bytesPerSample
+  const header = new Uint8Array(headerBytes)
+  header.set(new TextEncoder().encode('RIFF'), 0)
+  header.set(new TextEncoder().encode('WAVEfmt '), 8)
+  header.set(new TextEncoder().encode('data'), 36)
+  const view = new DataView(header.buffer)
+  view.setUint32(4, headerBytes - 8 + dataBytes, true)
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true) // PCM
+  view.setUint16(22, 1, true) // Mono
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * bytesPerSample, true)
+  view.setUint16(32, bytesPerSample, true)
+  view.setUint16(34, bytesPerSample * 8, true)
+  view.setUint32(40, dataBytes, true)
+  return header
+}

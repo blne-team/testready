@@ -1,123 +1,196 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BookOpen, CirclePlay, House, LayoutDashboard, NotebookPen, Plus } from '@lucide/vue'
-import type { LearningHome, PersonalSpace, PersonalSpaceSummary } from '@testready/shared'
-import type { HostedRequestError } from '@/app/http'
+import { useRoute, useRouter } from 'vue-router'
+import { BookOpen, Check, ChevronDown, ClipboardList, FileText, LayoutTemplate, LibraryBig, MessagesSquare, Pencil, Plus, SquarePen } from '@lucide/vue'
+import { newId, type LearnerMaterialSummary, type LearningOverview } from '@testready/shared'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import {
-  SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuBadge, SidebarMenuButton,
-  SidebarMenuItem, SidebarMenuSkeleton, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
-} from '@/ui/components/sidebar'
-import NewNotebookDialog from './NewNotebookDialog.vue'
-import OutlineTree from './OutlineTree.vue'
-import { courseOf, coursesOf, resumeLesson } from './outline'
-import { boardRoute, lessonRoute, notebookRoute, spaceRoute } from './routes'
+import { Button } from '@/ui/components/button'
+import { SidebarGroup, SidebarGroupAction, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/ui/components/sidebar'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import AddMaterialDialog from './AddMaterialDialog.vue'
+import ChatList from './ChatList.vue'
+import RenameDialog from './RenameDialog.vue'
+import { learning } from './api'
+import { inSyllabusOrder } from './outline'
+import { materialKey } from './materialKey'
+import { useLearningStore } from './store'
+import { boardRoute, chatPageRoute, editorRoute, lectureRoute, materialRoute, ownMaterialRoute, overviewRoute, recordsRoute } from './routes'
 
-/**
- * Learning's navigation: where to pick up, the learner's courses (the current one open down to its lessons, with
- * completion ticks) and their notebooks (the open one listing its boards).
- */
 const props = defineProps<{
-  home?: LearningHome
-  canReadGuided: boolean
-  canUsePersonal: boolean
-  /** The open lesson, or the open course or topic (for a lesson, its topic). */
-  lessonId?: string
-  spaceId?: string
-  /** The open notebook with its boards, and the open board. */
-  notebook?: PersonalSpace
-  boardId?: string
+  learningId: string; overview?: LearningOverview; lectureId?: string; boardId?: string
+  canUseBoards: boolean; canAsk: boolean
 }>()
-const emit = defineEmits<{ created: [notebook: PersonalSpaceSummary]; denied: [error: HostedRequestError] }>()
 const i18n = useI18nStore()
-const creating = ref(false)
+const sidebar = useSidebar()
+const route = useRoute()
+const router = useRouter()
+const overviews = useLearningStore()
+const saving = useRequestTask()
+const chatList = useRequestTask()
+const naming = ref(false)
+const addingMaterial = ref(false)
+const chatsOpen = ref(false)
+const chatPage = computed(() => overviews.chatList(props.learningId))
+const nextChat = computed(() => chatPage.value?.next)
+const loadedChats = ref(false)
+const loadingMore = ref(false)
+let newBoardId: string | undefined
 
-const courses = computed(() => props.home && props.canReadGuided ? coursesOf(props.home.collections) : [])
-const resume = computed(() => props.home && props.canReadGuided ? resumeLesson(props.home, courses.value) : undefined)
-const currentCourse = computed(() => props.home && props.spaceId ? courseOf(props.home.collections, props.spaceId) : undefined)
-const onHome = computed(() => !props.lessonId && !props.spaceId && !props.notebook)
-const coarse = 'pointer-coarse:h-11'
+const modules = computed(() => inSyllabusOrder(props.overview?.modules ?? []).map(module => ({
+  ...module, lectures: inSyllabusOrder(props.overview?.lectures.filter(lecture => lecture.moduleId === module.id) ?? []),
+})))
+const lectureNames = computed(() => new Map(props.overview?.lectures.map(lecture => [lecture.id, lecture.title])))
+const sidebarHome = computed(() => route.name === 'learning-overview')
+
+function saveBoard(title: string) {
+  void saving.run(async signal => {
+    newBoardId ??= newId()
+    const { board } = await learning.createBoard(props.learningId, newBoardId, title, signal)
+    if (!signal.aborted) {
+      overviews.saveBoard(props.learningId, board)
+      newBoardId = undefined
+      naming.value = false
+      await router.push(boardRoute(props.learningId, board.id))
+    }
+  }, undefined, 'boardCreateError')
+}
+
+function loadChats(more = false) {
+  loadingMore.value = more
+  void chatList.run(async signal => {
+    await overviews.loadChats(props.learningId, more ? nextChat.value : undefined, signal)
+    if (!signal.aborted) loadedChats.value = true
+  })
+}
+
+function toggleChats() {
+  chatsOpen.value = !chatsOpen.value
+  if (chatsOpen.value && !loadedChats.value) loadChats()
+}
+
+
+/** A material the learner just added opens, and the phone's sidebar sheet makes way for it. */
+function openAdded(material: LearnerMaterialSummary) {
+  overviews.saveMaterial(props.learningId, material)
+  sidebar.setOpenMobile(false)
+  void router.push(ownMaterialRoute(props.learningId, material.id))
+}
 </script>
 
 <template>
   <SidebarGroup>
-    <SidebarGroupContent>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton as-child :tooltip="i18n.t('learningTitle')">
+          <RouterLink :to="{ name: 'learning' }">
+            <LibraryBig aria-hidden="true" /><span>{{ i18n.t('learningTitle') }}</span>
+          </RouterLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      <SidebarMenuItem v-if="overview">
+        <SidebarMenuButton as-child :is-active="sidebarHome" :tooltip="overview.title">
+          <RouterLink :to="overviewRoute(overview.id)" :aria-current-value="sidebarHome ? 'page' : 'false'" v-bind="i18n.content"><BookOpen aria-hidden="true" /><span>{{ overview.title }}</span></RouterLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      <SidebarMenuItem v-if="overview?.canEdit">
+        <SidebarMenuButton as-child :tooltip="i18n.t('learningEdit')">
+          <RouterLink :to="editorRoute(learningId, !overview.owned)"><Pencil aria-hidden="true" /><span>{{ i18n.t('learningEdit') }}</span></RouterLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      <SidebarMenuItem v-if="overview">
+        <SidebarMenuButton as-child :is-active="route.name === 'learning-records'" :tooltip="i18n.t('learningCheckpointResults')">
+          <RouterLink :to="recordsRoute(learningId)"><ClipboardList aria-hidden="true" /><span>{{ i18n.t('learningCheckpointResults') }}</span></RouterLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  </SidebarGroup>
+
+  <template v-if="overview">
+    <SidebarGroup v-if="modules.length" :aria-label="i18n.t('learningOutline')">
+      <SidebarGroupLabel>{{ i18n.t('learningOutline') }}</SidebarGroupLabel>
+      <div v-for="module in modules" :key="module.id">
+        <h3 class="px-2 py-1 text-xs font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden"
+          v-bind="i18n.content">{{ module.title }}</h3>
+        <SidebarMenu>
+          <SidebarMenuItem v-for="lecture in module.lectures" :key="lecture.id">
+            <SidebarMenuButton as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title">
+              <RouterLink :to="lectureRoute(overview.id, lecture.id)" :aria-current="lectureId === lecture.id ? 'page' : undefined">
+                <Check v-if="lecture.completed" class="text-primary" role="img" :aria-label="i18n.t('lectureCompleted')" />
+                <FileText v-else aria-hidden="true" />
+                <span class="min-w-0 flex-1 truncate" v-bind="i18n.content">{{ lecture.title }}</span>
+                <span v-if="lecture.quizzes" class="shrink-0 text-xs tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
+                  <span aria-hidden="true">{{ lecture.quizzesCorrect }}/{{ lecture.quizzes }}</span>
+                  <span class="sr-only">{{ i18n.t('learningQuizzesCorrect', { done: lecture.quizzesCorrect, total: lecture.quizzes }) }}</span>
+                </span>
+              </RouterLink>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </div>
+    </SidebarGroup>
+
+    <SidebarGroup v-if="canUseBoards">
+      <SidebarGroupLabel>{{ i18n.t('learningBoards') }}</SidebarGroupLabel>
+      <SidebarGroupAction as="button" type="button" :aria-label="i18n.t('boardNew')" :title="i18n.t('boardNew')" @click="saving.message.value = null; naming = true"><Plus aria-hidden="true" /></SidebarGroupAction>
       <SidebarMenu>
+        <SidebarMenuItem v-for="board in overview.boards" :key="board.id">
+          <SidebarMenuButton as-child :is-active="boardId === board.id" :tooltip="board.title">
+            <RouterLink :to="boardRoute(overview.id, board.id)"><LayoutTemplate aria-hidden="true" /><span dir="auto">{{ board.title }}</span></RouterLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+      <p v-if="!overview.boards.length" class="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">{{ i18n.t('boardEmpty') }}</p>
+    </SidebarGroup>
+
+    <SidebarGroup v-if="canUseBoards || overview.sections.length || overview.materials.length">
+      <SidebarGroupLabel>{{ i18n.t('canvasMaterials') }}</SidebarGroupLabel>
+      <SidebarGroupAction v-if="canUseBoards" as="button" type="button" :aria-label="i18n.t('learningMaterialAdd')" :title="i18n.t('learningMaterialAdd')" @click="addingMaterial = true"><Plus aria-hidden="true" /></SidebarGroupAction>
+      <SidebarMenu>
+        <SidebarMenuItem v-for="item in overview.sections" :key="materialKey(item)">
+          <SidebarMenuButton as-child :is-active="route.params.key === materialKey(item)" :tooltip="[item.title, item.locator].filter(Boolean).join(' · ')">
+            <RouterLink :to="materialRoute(learningId, materialKey(item))" v-bind="i18n.content">
+              <BookOpen aria-hidden="true" /><span>{{ item.locator || item.title }}</span>
+            </RouterLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <SidebarMenuItem v-for="source in overview.materials" :key="source.id">
+          <SidebarMenuButton as-child :is-active="route.name === 'learning-own-material' && route.params.id === source.id" :tooltip="source.title">
+            <RouterLink :to="ownMaterialRoute(learningId, source.id)"><FileText aria-hidden="true" /><span dir="auto">{{ source.title }}</span></RouterLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+      <p v-if="!overview.sections.length && !overview.materials.length" class="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">{{ i18n.t('learningNoSources') }}</p>
+    </SidebarGroup>
+
+    <SidebarGroup>
+      <SidebarGroupLabel as-child>
+        <button type="button" class="justify-between pe-8 hover:bg-sidebar-accent focus-visible:ring-2" :aria-expanded="chatsOpen" @click="toggleChats">
+          {{ i18n.t('learningChats') }}<ChevronDown class="size-4 transition-transform motion-reduce:transition-none" :class="{ 'rotate-180': chatsOpen }" aria-hidden="true" />
+        </button>
+      </SidebarGroupLabel>
+      <SidebarGroupAction v-if="canAsk" as-child :title="i18n.t('workspaceTutorNewChat')">
+        <RouterLink :to="chatPageRoute(learningId)" :aria-label="i18n.t('workspaceTutorNewChat')"><SquarePen aria-hidden="true" /></RouterLink>
+      </SidebarGroupAction>
+      <SidebarMenu class="hidden group-data-[collapsible=icon]:block">
         <SidebarMenuItem>
-          <SidebarMenuButton as-child :is-active="onHome" :tooltip="i18n.t('learningTitle')" :class="coarse">
-            <RouterLink :to="{ name: 'learning' }" :aria-current="onHome ? 'page' : undefined">
-              <House aria-hidden="true" /><span>{{ i18n.t('learningTitle') }}</span>
-            </RouterLink>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <SidebarMenuItem v-if="resume">
-          <SidebarMenuButton as-child size="lg" :is-active="resume.lesson.id === lessonId"
-            :tooltip="i18n.t('learningContinueNamed', { title: resume.lesson.title })">
-            <RouterLink :to="lessonRoute(resume.lesson.id)">
-              <CirclePlay aria-hidden="true" />
-              <span class="grid min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
-                <span class="font-medium">{{ i18n.t('learningContinue') }}</span>
-                <span class="truncate text-xs text-muted-foreground" v-bind="i18n.content">{{ resume.lesson.title }}</span>
-              </span>
-            </RouterLink>
+          <SidebarMenuButton :tooltip="i18n.t('learningChats')" @click="sidebar.setOpen(true); if (!chatsOpen) toggleChats()">
+            <MessagesSquare aria-hidden="true" /><span>{{ i18n.t('learningChats') }}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
+      <div v-if="chatsOpen" class="grid gap-1 px-2 group-data-[collapsible=icon]:hidden">
+        <WorkspaceNotice v-if="chatList.message.value" :text="i18n.t(chatList.message.value)" tone="error">
+          <Button size="sm" variant="outline" @click="loadChats(loadingMore)">{{ i18n.t('savedRetry') }}</Button>
+        </WorkspaceNotice>
+        <ChatList v-else :chats="chatPage?.sessions" :busy="chatList.busy.value" :more="!!nextChat" :active="route.params.chatId as string | undefined"
+          :describe="item => item.lectureId ? lectureNames.get(item.lectureId) : overview?.boards.find(board => board.id === item.boardId)?.title" @more="loadChats(true)" />
+      </div>
+    </SidebarGroup>
 
-  <SidebarGroup v-if="canReadGuided">
-    <SidebarGroupLabel>{{ i18n.t('learningCourses') }}</SidebarGroupLabel>
-    <SidebarGroupContent>
-      <SidebarMenu>
-        <template v-if="!home">
-          <SidebarMenuItem v-for="index in 3" :key="index"><SidebarMenuSkeleton show-icon /></SidebarMenuItem>
-        </template>
-        <SidebarMenuItem v-for="course in courses" :key="course.outline.space.id">
-          <SidebarMenuButton as-child :is-active="course.outline.space.id === spaceId && !lessonId" :tooltip="course.outline.space.title" :class="coarse">
-            <RouterLink :to="spaceRoute(course.outline.space.id)" :aria-current="course.outline.space.id === spaceId && !lessonId ? 'page' : undefined">
-              <BookOpen aria-hidden="true" /><span v-bind="i18n.content">{{ course.outline.space.title }}</span>
-            </RouterLink>
-          </SidebarMenuButton>
-          <SidebarMenuBadge class="tabular-nums pointer-coarse:top-3">{{ course.outline.completed }}/{{ course.outline.total }}</SidebarMenuBadge>
-          <OutlineTree v-if="course.outline.space.id === currentCourse" :topic="course.outline" :current-lesson="lessonId"
-            :current-space="lessonId ? undefined : spaceId" />
-        </SidebarMenuItem>
-        <SidebarMenuItem v-if="home && !courses.length">
-          <p class="px-2 text-sm text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">{{ i18n.t('learningNoCourses') }}</p>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
-
-  <SidebarGroup v-if="canUsePersonal">
-    <SidebarGroupLabel>{{ i18n.t('learningNotebooks') }}</SidebarGroupLabel>
-    <SidebarGroupContent>
-      <SidebarMenu>
-        <SidebarMenuItem v-for="entry in home?.personalSpaces ?? []" :key="entry.id">
-          <SidebarMenuButton as-child :is-active="entry.id === notebook?.id && !boardId" :tooltip="entry.title" :class="coarse">
-            <RouterLink :to="notebookRoute(entry.id)" :aria-current="entry.id === notebook?.id && !boardId ? 'page' : undefined">
-              <NotebookPen aria-hidden="true" /><span dir="auto">{{ entry.title }}</span>
-            </RouterLink>
-          </SidebarMenuButton>
-          <SidebarMenuSub v-if="entry.id === notebook?.id && notebook.canvases.length">
-            <SidebarMenuSubItem v-for="board in notebook.canvases" :key="board.id">
-              <SidebarMenuSubButton as-child :is-active="board.id === boardId" class="pointer-coarse:h-11">
-                <RouterLink :to="boardRoute(entry.id, board.id)" :aria-current="board.id === boardId ? 'page' : undefined">
-                  <LayoutDashboard aria-hidden="true" /><span dir="auto">{{ board.title }}</span>
-                </RouterLink>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          </SidebarMenuSub>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <SidebarMenuButton :tooltip="i18n.t('learningNewNotebook')" class="text-sidebar-foreground/70" :class="coarse" @click="creating = true">
-            <Plus aria-hidden="true" /><span>{{ i18n.t('learningNewNotebook') }}</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
-
-  <NewNotebookDialog v-model:open="creating" @created="emit('created', $event)" @denied="emit('denied', $event)" />
+    <RenameDialog v-model:open="naming" title="boardNew" label="boardTitle" value="" :busy="saving.busy.value" :error="saving.message.value" @save="saveBoard" />
+    <AddMaterialDialog v-if="canUseBoards" v-model:open="addingMaterial" :learning-id="overview.id" :count="overview.materials.length"
+      @added="openAdded" />
+    <WorkspaceNotice v-if="saving.message.value && !naming" :text="i18n.t(saving.message.value)" tone="error" />
+  </template>
 </template>

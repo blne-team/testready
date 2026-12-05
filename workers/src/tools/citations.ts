@@ -1,11 +1,8 @@
-import { getCookie } from 'hono/cookie'
-import type { LessonReference } from '@testready/shared'
+import type { MaterialReference } from '@testready/shared'
 import { LearningRepository } from '../learning/repository'
-import { PersonalLearningRepository } from '../learning/personal-repository'
 import { citedPassage } from '../catalog/materials'
-import { digest } from '../platform/digest'
-import { identifier, uuid, type RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
+import { uuid, type RequestContext } from '../platform/http'
+import { sessionDigest } from '../platform/identity'
 import { PracticeRepository } from '../practice/repository'
 import { tutorOperations } from '../tutor/materials'
 
@@ -16,30 +13,26 @@ export async function citedMaterial(c: RequestContext, id: string, revision: num
   const kind = scope as keyof typeof tutorOperations
   const scopeId = c.req.query('id') ?? ''
   const questionId = c.req.query('question') ?? ''
-  const actor = c.get('actor').id
-  const cookie = getCookie(c, SESSION_COOKIE)!
   const learning = new LearningRepository(c)
-  async function resolve(): Promise<{ references?: LessonReference[]; bank?: string } | null> {
+  const lectureId = c.req.query('lecture')
+  async function resolve(): Promise<{ references?: MaterialReference[]; bank?: string } | null> {
     if (kind === 'search') return {}
     if (!uuid.test(scopeId)) return null
-    if (kind === 'lesson') {
-      const lesson = await learning.lessonTeaching(scopeId)
-      return lesson && { references: lesson.publication.references }
+    if (kind === 'learning') {
+      if (lectureId === undefined) return await learning.learningTeaching(scopeId).then(teaching => teaching && { references: teaching.references })
+      if (!uuid.test(lectureId)) return null
+      const lecture = await learning.lectureTeaching(scopeId, lectureId)
+      return lecture && { references: lecture.publication.references }
     }
-    if (kind === 'space') {
-      const space = await learning.spaceTeaching(scopeId)
-      return space && { references: space.references }
-    }
-    if (kind === 'personal') return { references: await new PersonalLearningRepository(c).references(scopeId) }
-    if (!identifier.test(questionId)) return null
-    const reviewed = await new PracticeRepository(c.env.DB, actor, cookie).reviewedQuestion(scopeId, questionId)
+    if (!uuid.test(questionId)) return null
+    const reviewed = await new PracticeRepository(c).reviewedQuestion(scopeId, questionId)
     if (!reviewed) return null
-    const { references } = await learning.practiceTeaching(reviewed.collectionId, { slug: reviewed.bankSlug, version: reviewed.bankVersion }, questionId)
+    const { references } = await learning.practiceTeaching({ slug: reviewed.bankSlug, version: reviewed.bankVersion }, questionId, reviewed.lectureId)
     return references.length ? { references } : { bank: reviewed.bankSlug }
   }
   const authorization = await resolve()
   if (!authorization) return null
-  const result = await citedPassage(c.env.DB, actor, await digest(cookie), {
+  const result = await citedPassage(c.env.DB, c.get('actor').id, await sessionDigest(c), {
     operation: tutorOperations[kind], references: authorization.references ?? null, bank: authorization.bank ?? null,
   }, { id, revision, position })
   if (result && kind !== 'search' && JSON.stringify(authorization) !== JSON.stringify(await resolve())) return null

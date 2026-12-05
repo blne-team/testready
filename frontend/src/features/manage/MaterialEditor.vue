@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
-import { ArrowLeft, Plus, Trash2 } from '@lucide/vue'
-import { newId, studyMaterialLimits, type StudyMaterialBank, type StudyMaterialSection } from '@testready/shared'
+import { ArrowLeft, ExternalLink, Plus, Trash2 } from '@lucide/vue'
+import { materialDocumentLimits, newId, studyMaterialLimits, type StudyMaterialBank, type StudyMaterialSection } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -16,30 +16,33 @@ import { Skeleton } from '@/ui/components/skeleton'
 import { Spinner } from '@/ui/components/spinner'
 import { Textarea } from '@/ui/components/textarea'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager, type StudyMaterialForm } from './api'
-import ConfirmAction from './ConfirmAction.vue'
-import PublicationBadge from './PublicationBadge.vue'
+import { draftMaterialDocument, manager, type StudyMaterialForm } from './api'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
+import PublicationActions from '@/ui/PublicationActions.vue'
+import PublicationBadge from '@/ui/PublicationBadge.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import { draftStatus } from './draftStatus'
 import { useManagerRoute } from './useManagerRoute'
 
 /**
  * Edits a study material: its citation details, the practice sets that may cite it, and its text in sections (pages or
- * chapters). Imported documents are read in the browser; only their text is saved.
+ * chapters). PDF imports can also keep the original document so it can play on a canvas.
  */
 const props = defineProps<{ collectionId: string; materialId: string; banks: readonly StudyMaterialBank[]; canWrite: boolean; canPublish: boolean }>()
-const emit = defineEmits<{ denied: []; saved: [id: string]; published: [] }>()
+const emit = defineEmits<{ saved: [id: string]; published: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const { open } = useManagerRoute()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const draft = ref<StudyMaterialForm>()
+const pendingPdf = ref<{ file: File; pages: number }>()
 const saved = ref('')
 const sectionIndex = ref(0)
-const confirming = ref<'withdraw' | 'section' | null>(null)
+const confirming = ref<'section' | null>(null)
 const section = computed(() => draft.value?.sections[sectionIndex.value])
 const textLength = computed(() => draft.value?.sections.reduce((sum, item) => sum + item.text.trim().length, 0) ?? 0)
-const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== saved.value)
+const textDirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== saved.value)
+const dirty = computed(() => textDirty.value || !!pendingPdf.value)
 const valid = computed(() => !!draft.value && !!draft.value.title.trim() && draft.value.sections.every(item => item.text.trim()) &&
   textLength.value <= studyMaterialLimits.text && draft.value.bankSlugs.length <= studyMaterialLimits.banks)
 const publishable = computed(() => !!draft.value && draft.value.revision !== null && draft.value.revision !== draft.value.publishedRevision && !dirty.value)
@@ -57,22 +60,35 @@ onMounted(() => {
   if (props.materialId !== 'new') return void run(load, undefined, 'materialUnavailable')
   draft.value = {
     id: newId(), collectionId: props.collectionId, title: '', edition: '',
-    sourceUrl: '', bankSlugs: [], sections: [{ id: newId(), locator: '', text: '' }], revision: null, publishedRevision: null,
+    sourceUrl: '', bankSlugs: [], document: null, sections: [{ id: newId(), locator: '', text: '' }], revision: null, publishedRevision: null,
   }
   saved.value = JSON.stringify(draft.value)
 })
 
 function save() {
   const material = draft.value
-  if (!material || !valid.value || !props.canWrite) return
+  if (!material || !valid.value || !props.canWrite || !dirty.value) return
+  const uploading = !!pendingPdf.value
   return run(async signal => {
-    await manager(signal).saveMaterial(material)
-    await load(signal, material.id)
-    if (signal.aborted) return
-    emit('saved', material.id)
+    const api = manager(signal)
+    if (textDirty.value) {
+      await api.saveMaterial(material)
+      await load(signal, material.id)
+    }
+    const current = draft.value
+    if (signal.aborted || !current || current.revision === null) return
+    const original = pendingPdf.value
+    if (original) {
+      const { material } = await api.uploadMaterialDocument(current.id, current.revision, original.pages, original.file)
+      if (signal.aborted) return
+      draft.value = { ...current, ...material }
+      saved.value = JSON.stringify(draft.value)
+      pendingPdf.value = undefined
+    }
+    emit('saved', current.id)
     toast.success(i18n.t('materialSaved'))
-    if (props.materialId === 'new') await open({ material: material.id }, { replace: true })
-  })
+    if (props.materialId === 'new') await open({ material: current.id }, { replace: true })
+  }, undefined, uploading ? 'materialDocumentUploadError' : 'savedLoadError')
 }
 
 function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
@@ -119,29 +135,35 @@ function importFile(event: Event) {
   input.value = ''
   const material = draft.value
   if (!file || !material || !props.canWrite) return
-  if (file.size > studyMaterialLimits.importBytes) {
-    message.value = 'workspaceFileLarge'
-    return
-  }
   return run(async signal => {
-    let imported: StudyMaterialSection[]
-    if (/\.pdf$/i.test(file.name)) {
-      const { extractPdfPages } = await import('@/ui/pdfText')
-      imported = (await extractPdfPages(file, signal)).map(page => ({ id: newId(), locator: i18n.t('materialPage', { n: page.number }), text: page.text }))
-    } else {
-      const { parseBrowserFile } = await import('@/ui/documentText')
-      imported = [{ id: newId(), locator: '', text: (await parseBrowserFile(file)).trim() }]
-    }
+    const { importSections } = await import('@/ui/documentText')
+    const result = await importSections(file, signal, n => i18n.t('materialPage', { n }), true)
     if (signal.aborted) return
-    imported = imported.filter(item => item.text)
-    if (!imported.length) throw new Error('The document has no readable text')
-    const sections = [...material.sections.filter(item => item.text.trim()), ...imported]
+    if (result.error) {
+      message.value = result.error
+      return
+    }
+    const { pageCount } = result
+    const pdf = pageCount !== null && pageCount <= materialDocumentLimits.pages ? { file, pages: pageCount } : undefined
+    const imported: StudyMaterialSection[] = result.sections.map(section => ({ ...section, id: newId() }))
+    if (!imported.length && !pdf) {
+      message.value = 'workspaceFileUnreadable'
+      return
+    }
+    const prior = imported.length ? material.sections.filter(item => item.text.trim()) : material.sections
+    const withoutPage = ({ page: _page, ...item }: StudyMaterialSection) => item
+    const sections = [...(pdf ? prior.map(withoutPage) : prior), ...(pageCount !== null && !pdf ? imported.map(withoutPage) : imported)]
     if (sections.length > studyMaterialLimits.sections || sections.reduce((sum, item) => sum + item.text.trim().length, 0) > studyMaterialLimits.text) {
       message.value = 'materialTooLong'
       return
     }
+    if (pageCount !== null) {
+      if (pdf) pendingPdf.value = pdf
+      if (!pdf) message.value = 'materialDocumentLimit'
+      else if (!imported.length) message.value = 'materialDocumentNoText'
+    }
     material.sections = sections
-    sectionIndex.value = sections.length - imported.length
+    if (imported.length) sectionIndex.value = sections.length - imported.length
     if (!material.title.trim()) material.title = file.name.replace(/\.[^.]+$/, '').slice(0, studyMaterialLimits.title)
   }, undefined, 'workspaceFileUnreadable')
 }
@@ -222,8 +244,25 @@ function importFile(event: Event) {
                 <FieldLabel :for="id + '-import'">{{ i18n.t('materialImport') }}</FieldLabel>
                 <Input :id="id + '-import'" type="file" accept=".pdf,.txt,.md,.html,.htm,.docx,.xlsx,.xls,.csv,.pptx,.epub,.odt,.ods"
                   :aria-describedby="id + '-import-hint'" @change="importFile" />
-                <FieldDescription :id="id + '-import-hint'">{{ i18n.t('workspaceUploadFormats') }}</FieldDescription>
+                <FieldDescription :id="id + '-import-hint'">{{ i18n.t('workspaceUploadFormats') }} {{ draft.document ? i18n.t('materialDocumentReplaceHint') : '' }}</FieldDescription>
               </Field>
+              <div v-if="draft.document" class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2">
+                <span class="me-auto text-sm text-muted-foreground">
+                  {{ i18n.t('materialDocumentDetails', { pages: draft.document.pages, size: i18n.formatFileSize(draft.document.bytes) }) }}
+                </span>
+                <Button as-child variant="outline" size="sm">
+                  <a :href="draftMaterialDocument(draft.id)" target="_blank" rel="noopener">
+                    {{ i18n.t('materialDocumentPreview') }}<ExternalLink aria-hidden="true" />
+                  </a>
+                </Button>
+                <Button v-if="canWrite && !pendingPdf" variant="ghost" size="sm" type="button" @click="draft.document = null">
+                  <Trash2 aria-hidden="true" />{{ i18n.t('materialDocumentRemove') }}
+                </Button>
+              </div>
+              <div v-if="pendingPdf" class="rounded-md border px-3 py-2 text-sm">
+                <p class="font-medium wrap-anywhere" dir="auto">{{ pendingPdf.file.name }}</p>
+                <p class="text-muted-foreground">{{ i18n.t('materialDocumentPending') }}</p>
+              </div>
               <div class="flex flex-wrap items-end gap-2">
                 <Field class="min-w-48 flex-1">
                   <FieldLabel :for="id + '-section'">{{ i18n.t('materialSection') }}</FieldLabel>
@@ -254,7 +293,7 @@ function importFile(event: Event) {
                   <FieldLabel :for="id + '-text'">{{ i18n.t('materialText') }}</FieldLabel>
                   <Textarea :id="id + '-text'" v-model="section.text" :readonly="!canWrite" rows="12" class="max-h-[60svh]" :maxlength="studyMaterialLimits.text"
                     :aria-invalid="textLength > studyMaterialLimits.text" />
-                  <FieldDescription v-if="textLength > studyMaterialLimits.text">{{ i18n.t('materialTooLong') }}</FieldDescription>
+                  <FieldDescription v-if="textLength > studyMaterialLimits.text">{{ i18n.t('materialTooLong', { characters: i18n.formatNumber(studyMaterialLimits.text), sections: i18n.formatNumber(studyMaterialLimits.sections) }) }}</FieldDescription>
                 </Field>
               </template>
             </FieldGroup>
@@ -262,16 +301,14 @@ function importFile(event: Event) {
         </Card>
       </fieldset>
 
-      <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+      <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message, { size: i18n.formatFileSize(message === 'workspaceFileLarge' ? studyMaterialLimits.importBytes : materialDocumentLimits.bytes),
+        pages: materialDocumentLimits.pages, characters: i18n.formatNumber(studyMaterialLimits.text), sections: i18n.formatNumber(studyMaterialLimits.sections) })" />
       <div v-if="canWrite || canPublish" class="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 md:sticky md:bottom-4 md:z-10 md:shadow-sm">
         <Button v-if="canWrite" type="submit" :disabled="busy || !valid || !dirty"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerSaveDraft') }}</Button>
-        <Button v-if="canPublish && draft.revision !== null && draft.revision !== draft.publishedRevision" variant="outline" type="button"
-          :disabled="busy || !publishable" @click="setStatus('publish')">{{ i18n.t('materialPublish') }}</Button>
-        <ConfirmAction v-if="canPublish && draft.publishedRevision !== null" :open="confirming === 'withdraw'" :title="i18n.t('materialWithdraw')"
-          :target="draft.title" :description="i18n.t('materialWithdrawEffect')" :confirm-label="i18n.t('materialWithdraw')" destructive :busy="busy"
-          :error="message && i18n.t(message)" @update:open="value => confirming = value ? 'withdraw' : null" @confirm="done => setStatus('withdraw', done)">
-          <Button variant="ghost" type="button" :disabled="busy">{{ i18n.t('materialWithdraw') }}</Button>
-        </ConfirmAction>
+        <PublicationActions :revision="draft.revision" :published-revision="draft.publishedRevision"
+          :can-publish="canPublish" :busy="busy" :publish-disabled="!publishable" publish-label="materialPublish" hide-badge
+          :withdrawal="{ label: 'materialWithdraw', description: 'materialWithdrawEffect', target: draft.title, destructive: true }"
+          :error="message && i18n.t(message)" @status="setStatus" />
         <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(draftStatus(draft.revision, dirty)) }}</span>
       </div>
     </form>

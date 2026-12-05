@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { aiUsageLimits, newId, tutorSkillLimits } from '@testready/shared'
+import { aiUsageLimits, newId, tutorSkillLimits, dayMs } from '@testready/shared'
 import { useModelProvider } from './helpers/ai'
 import { call, expectStatus, json, manage } from './helpers/api'
-import { usageDay } from '../src/ai/access'
+import { usageDay } from '../src/ai/learner-model'
+import { skillMarkdownField } from '../src/tutor/skills'
 import { systemPrompt, userInput } from './helpers/completion'
 import { command, mixedQuestions, owner, publishedPractice, signedIn, sql, startAttempt } from './helpers/fixtures'
 import { modelProvider } from './helpers/model-provider'
@@ -18,6 +19,8 @@ const draft = {
   revision: null as number | null,
 }
 const skills = (cookie: string) => manage(cookie, '/ai/skills')
+/** The skills `schema.sql` seeds, in the order they are listed. */
+const seededSkills = ['check-my-working', 'find-the-rule', 'key-concepts', 'self-check', 'teach-it-back', 'work-through-mistakes', 'worked-solution']
 function markdown({ name, description, instructions }: { name: string; description: string; instructions: string }) {
   return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n---\n\n${instructions}`
 }
@@ -43,8 +46,10 @@ describe('tutor skills', () => {
     expect((await skills(learner.cookie)).status).toBe(403)
     const seeded = (await json(await skills(reader.cookie))).skills
     expect(seeded.map((skill: { name: string; enabled: boolean; revision: number }) => [skill.name, skill.enabled, skill.revision]))
-      .toEqual([['key-concepts', true, 0], ['self-check', true, 0], ['study-guide', true, 0]])
-    expect(named(seeded, 'self-check').markdown).toMatch(/one round at a time[^]*without the answers[^]*mark each answer/)
+      .toEqual(seededSkills.map(name => [name, true, 0]))
+    expect(named(seeded, 'self-check').markdown).toMatch(/one question at a time[^]*without its answer[^]*right and why/)
+    expect(named(seeded, 'work-through-mistakes').markdown).toMatch(/quizAnswers[^]*mistakeBoard[^]*fresh case[^]*Retried correctly on a new case/)
+    expect(named(seeded, 'check-my-working').markdown).toMatch(/first wrong step[^]*Do not give the corrected value/)
 
     const id = newId()
     expect((await save(reader.cookie, id, draft)).status).toBe(403)
@@ -66,6 +71,20 @@ describe('tutor skills', () => {
       .filter((event: { action: string; targetId: string }) => event.action === 'ai.tutor_skill_saved' && event.targetId === id)
     expect(audit).toHaveLength(2)
     expect(JSON.parse(audit[0].detail)).toEqual({ name: 'worked-example', enabled: true })
+  })
+
+  it('seed skills that parse within the limits and are listed with their descriptions', async () => {
+    const { reader } = await staffAccounts()
+    const { results } = await env.DB.prepare('SELECT id, name, markdown FROM tutor_skills ORDER BY name').all<{ id: string; name: string; markdown: string }>()
+    expect(results.map(row => row.name)).toEqual(seededSkills)
+    const listed = (await json(await skills(reader.cookie))).skills as ListedSkill[]
+    for (const row of results) {
+      const parsed = skillMarkdownField.safeParse(row.markdown)
+      expect(parsed.success, row.name).toBe(true)
+      expect(parsed.data).toMatchObject({ name: row.name })
+      expect(row.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(named(listed, row.name)).toMatchObject({ id: row.id, description: parsed.data!.description, markdown: row.markdown })
+    }
   })
 
   it('round-trips an imported SKILL.md and accepts a new file for the same skill', async () => {
@@ -106,16 +125,16 @@ describe('tutor skills', () => {
     const { staff, reader, editor, learner } = await staffAccounts()
     await useModelProvider(staff.cookie)
     const seeded = (await json(await skills(reader.cookie))).skills
-    const studyGuide = named(seeded, 'study-guide')
-    await json(await save(editor.cookie, studyGuide.id, { ...studyGuide, enabled: false, revision: 0 }))
+    const teachBack = named(seeded, 'teach-it-back')
+    await json(await save(editor.cookie, teachBack.id, { ...teachBack, enabled: false, revision: 0 }))
 
     scriptTool(request => userInput(request).question === 'Quiz me on series circuits', 'use_skill', { name: 'self-check' },
-      result => ({ content: result.instructions.includes('one round at a time') ? 'Question 1: what flows?' : 'Missing instructions.' }))
+      result => ({ content: result.instructions.includes('one question at a time') ? 'Question 1: what flows?' : 'Missing instructions.' }))
     expect((await askSearchTutor(learner.cookie, { query: 'Quiz me on series circuits', locale: 'en' })).explanation).toBe('Question 1: what flows?')
     const offered = modelProvider.calls.find(entry => entry.body?.tools?.some(tool => tool.function.name === 'use_skill'))!.body!
     expect(systemPrompt(offered)).toMatch(/- self-check: /)
-    expect(systemPrompt(offered)).not.toMatch(/study-guide/)
-    expect(JSON.stringify(offered.tools)).not.toMatch(/study-guide/)
+    expect(systemPrompt(offered)).not.toMatch(/teach-it-back/)
+    expect(JSON.stringify(offered.tools)).not.toMatch(/teach-it-back/)
 
     // A Practice Tutor reply that used the skill and that the learner reported counts against it.
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
@@ -140,7 +159,7 @@ describe('tutor skills', () => {
     const replacement = newId()
     const afterReuse = await json(await save(editor.cookie, replacement, { ...draft, name: 'self-check' }))
     expect(named(afterReuse.skills, 'self-check')).toMatchObject({ id: replacement, uses: 0, reports: 0 })
-    await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE user_id = ?", (tutorSkillLimits.usageDays + 1) * 86_400_000, learner.id)
+    await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE user_id = ?", (tutorSkillLimits.usageDays + 1) * dayMs, learner.id)
     expect(named((await json(await skills(reader.cookie))).skills, renamed)).toMatchObject({ uses: 1, reports: 1 })
   })
 
@@ -161,8 +180,6 @@ describe('tutor skills', () => {
     expect(await env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(editor.id).first('tokens')).toBe(dailyTokens)
     expect(await json(await manage(editor.cookie, '/ai/skills/trial', 'POST', trial), 429)).toEqual({ error: 'ai_daily_limit' })
     expect(modelProvider.calls).toHaveLength(calls + 1)
-    for (const table of ['tutor_runs', 'practice_tutor_runs']) {
-      expect(await env.DB.prepare(`SELECT 1 FROM ${table} WHERE user_id = ?`).bind(editor.id).first()).toBeNull()
-    }
+    expect(await env.DB.prepare('SELECT 1 FROM tutor_runs WHERE user_id = ?').bind(editor.id).first()).toBeNull()
   })
 })

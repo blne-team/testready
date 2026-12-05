@@ -1,4 +1,4 @@
-import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount } from '@testready/shared'
+import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount, type HostedSession } from '@testready/shared'
 import { Clock, Cpu, Flag, Languages, Library, Route, ScrollText, Sparkles, Users, UsersRound } from '@lucide/vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
@@ -49,12 +49,17 @@ export const learningPages = [
   { label: 'navSearch', permission: 'search.view', to: { name: 'search' } },
 ] as const
 
+export function canOpenLearningPage(account: NonNullable<HostedSession['account']>, page: typeof learningPages[number]) {
+  return hasPermission(account, page.permission) && (page.to.name !== 'generate' || !!account.tutorModel)
+}
+
 export function currentManagerSection(requested: unknown, actor: HostedAccount) {
   return workspaceSections.find(section => section.id === requested)?.id ??
     workspaceSections.find(section => section.visible(actor))?.id ?? 'collections'
 }
 
 export function managerSectionForRoute(route: RouteLocationNormalizedLoaded, actor: HostedAccount) {
+  if (route.meta.managerSection) return route.meta.managerSection
   if (route.name === 'manager') return currentManagerSection(route.query.section, actor)
   return managerSections.find(section => section.to.name === route.name)?.id
 }

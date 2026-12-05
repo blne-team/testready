@@ -10,10 +10,14 @@
   },
   "dependencies": {
     "@11ty/gray-matter": "3.0.0",
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@earendil-works/pi-agent-core": "1.8.0",
     "@earendil-works/pi-ai": "1.8.0",
+    "@hono/mcp": "^0.4.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@testready/shared": "workspace:*",
     "hono": "^4.13.23",
+    "markdown-it": "^14.3.3",
     "openid-client": "^6.9.1",
     "stopword": "^3.1.5",
     "zod": "^4.6.7"
@@ -22,6 +26,7 @@
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20260710.0",
     "@msw/cloudflare": "^0.2.0",
+    "@types/markdown-it": "^14.2.0",
     "@types/stopword": "^2.0.3",
     "esbuild": "0.28.2",
     "eventsource-parser": "^4.1.3",

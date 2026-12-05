@@ -6,6 +6,7 @@ import { hasPermission, learningToolLimits, type HostedAccount, type QuestionMat
 import { searchApi } from './api'
 import SearchComposer from './SearchComposer.vue'
 import SearchHitCard from './SearchHitCard.vue'
+import { useHostedSession } from '@/app/session'
 import TutorChat from '@/tutor/TutorChat.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
@@ -20,9 +21,8 @@ import { useI18nStore } from '@/i18n/store'
  * (`explainFirst`) submitting asks the tutor and searching is the secondary action.
  */
 const props = defineProps<{ account: HostedAccount; explainFirst?: boolean }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const query = defineModel<string>('query', { default: '' })
 const state = ref<{ accountId: string; query: string; matches: QuestionMatch[] } | null>(null)
 const tutorId = useId()
@@ -30,7 +30,8 @@ const resultsId = useId()
 const tutor = ref<InstanceType<typeof TutorChat>>()
 const tutorTrigger = ref<InstanceType<typeof Button>>()
 let tutorQuery = ''
-const canExplain = computed(() => hasPermission(props.account, 'search.view') && hasPermission(props.account, 'search.explain'))
+const session = useHostedSession()
+const canExplain = computed(() => !!session.account?.tutorModel && hasPermission(props.account, 'search.view') && hasPermission(props.account, 'search.explain'))
 const explainFirst = computed(() => props.explainFirst && canExplain.value)
 const matchingState = computed(() => state.value?.accountId === props.account.id && state.value.query === query.value.trim() ? state.value : null)
 
@@ -99,6 +100,6 @@ function showTutor() {
       </section>
     </div>
     <TutorChat v-if="canExplain" :id="tutorId" ref="tutor" compose-first
-      :key="`${account.id}:${i18n.locale}`" :request="requestTutor" @denied="emit('denied')" />
+      :key="`${account.id}:${i18n.locale}`" :request="requestTutor" />
   </section>
 </template>

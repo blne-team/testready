@@ -19,12 +19,11 @@ import AuditHistory from './AuditHistory.vue'
  * loaded once and refreshed after changes that affect it; audit history loads its own events and names them from it.
  */
 const props = defineProps<{ account: HostedAccount }>()
-const emit = defineEmits<{ denied: [] }>()
 const route = useRoute()
 const i18n = useI18nStore()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const workspace = ref<ManagerWorkspace>()
-const section = computed(() => currentManagerSection(route.query.section, props.account))
+const section = computed(() => route.meta.managerSection ?? currentManagerSection(route.query.section, props.account))
 
 async function refresh(signal: AbortSignal) {
   const result = await manager(signal).workspace()
@@ -55,9 +54,8 @@ watch(section, () => {
     <Skeleton class="h-4 w-80 max-w-full" />
     <Skeleton class="h-64 w-full" />
   </div>
-  <AuditHistory v-else-if="section === 'audit'" :workspace="workspace" @denied="emit('denied')" />
-  <ManagerCollections v-else-if="section === 'collections'" :actor="account" :workspace="workspace" :refresh="refresh" @denied="emit('denied')" />
-  <ManagerAccountDirectory v-else-if="section === 'users'" :actor="account" :groups="workspace.groups" :collections="workspace.collections"
-    @denied="emit('denied')" />
-  <ManagerGroupDirectory v-else :actor="account" :groups="workspace.groups" :refresh="refresh" @change="updateGroup" @denied="emit('denied')" />
+  <AuditHistory v-else-if="section === 'audit'" :workspace="workspace" />
+  <ManagerCollections v-else-if="section === 'collections'" :actor="account" :workspace="workspace" :refresh="refresh" />
+  <ManagerAccountDirectory v-else-if="section === 'users'" :actor="account" :groups="workspace.groups" :collections="workspace.collections" />
+  <ManagerGroupDirectory v-else :actor="account" :groups="workspace.groups" :refresh="refresh" @change="updateGroup" />
 </template>

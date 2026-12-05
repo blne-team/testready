@@ -1,39 +1,66 @@
+import type { SlideLocation } from './canvas/slide-decks'
 import type { TutorStreamUpdate } from '@/app/http'
 import type {
-  CatalogVersion, LearningCanvas, LearningHome, LearningLesson, LearningSessionInput, LearningSessionList, LearningSessionPage, LearningSessionSources,
-  LearningSessionTurnResult, LearningSpace, LessonMediaMoment, Locale, PersonalCanvasSummary, PersonalSource, PersonalSpace,
-  PersonalSpaceSummary, SavedAttempt, StudyMaterialSection, TutorCanvasAction, TutorCanvasChange,
+  LearnerMaterial, LearnerMaterialSummary, LearningBoard, LearningBoardSummary, LearningCanvas, LearningHome,
+  LearningLecture, LearningOverview, LearningSessionInput, LearningSessionList, LearningSessionPage,
+  LearningSessionSources, LearningSessionTurnResult, RecordingMoment, Locale, QuizResult, StudyMaterialSection,
 } from '@testready/shared'
-import { hostedRequest, hostedStream } from '@/app/http'
+import { apiUrl, hostedRequest, hostedStream } from '@/app/http'
+import type { CanvasConnection } from './useLearningCanvas'
 
-const lessonPath = (id: string) => `/learning/lessons/${encodeURIComponent(id)}`
+const learningPath = (id: string) => `/learning/learnings/${encodeURIComponent(id)}`
+const lecturePath = (learningId: string, id: string) => `${learningPath(learningId)}/lectures/${encodeURIComponent(id)}`
+const boardPath = (learningId: string, id: string) => `${learningPath(learningId)}/boards/${encodeURIComponent(id)}`
+const materialPath = (id: string, materialId: string) => `${learningPath(id)}/materials/${encodeURIComponent(materialId)}`
 
 export const learning = {
   home: (signal: AbortSignal) => hostedRequest<LearningHome>('/learning', signal),
-  space: (id: string, signal: AbortSignal) => hostedRequest<{ space: LearningSpace }>(`/learning/spaces/${encodeURIComponent(id)}`, signal),
-  canvas: (id: string, signal: AbortSignal) =>
-    hostedRequest<{ canvas: LearningCanvas }>(`${lessonPath(id)}/canvas`, signal),
-  saveCanvas: (id: string, canvas: LearningCanvas, signal: AbortSignal) =>
-    hostedRequest<{ canvas: LearningCanvas }>(`${lessonPath(id)}/canvas`, signal, 'PUT', canvas),
-  changeTutorOutput: (id: string, output: string, action: TutorCanvasAction, revision: number | null, change: TutorCanvasChange, signal: AbortSignal) =>
-    hostedRequest<{ canvas: LearningCanvas }>(`${lessonPath(id)}/canvas/tutor/${output}/${action}`,
-      signal, change ? ('item' in change ? 'PATCH' : 'PUT') : 'DELETE', { revision, ...(change && !('keep' in change) && change) }),
-
-  lesson: (id: string, signal: AbortSignal) => hostedRequest<{ lesson: LearningLesson }>(lessonPath(id), signal),
-  progress: (id: string, revision: number, completed: boolean, signal: AbortSignal) =>
-    hostedRequest<void>(`${lessonPath(id)}/progress`, signal, 'PUT', { revision, completed }),
-  media: (id: string, media: string, revision: number) => `/api/v1${lessonPath(id)}/media/${encodeURIComponent(media)}?revision=${revision}`,
-  transcribe: (id: string, locale: Locale, audio: Blob, signal: AbortSignal) =>
-    hostedRequest<{ text: string }>(`${lessonPath(id)}/transcribe?locale=${encodeURIComponent(locale)}`, signal, 'POST', audio),
-  /** Starts the practice set linked to a lesson. */
-  startPractice: (id: string, set: CatalogVersion, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
-    `/practice/attempts/${encodeURIComponent(id)}`, signal, 'PUT', { slug: set.slug, version: set.version },
-  ),
+  overview: (id: string, signal: AbortSignal) => hostedRequest<{ learning: LearningOverview }>(learningPath(id), signal),
+  lecture: (learningId: string, id: string, signal: AbortSignal) => hostedRequest<{ lecture: LearningLecture; canvas: LearningCanvas }>(lecturePath(learningId, id), signal),
+  answerQuiz: (learningId: string, id: string, itemId: string, selected: string, signal: AbortSignal) =>
+    hostedRequest<{ result: QuizResult }>(`${lecturePath(learningId, id)}/quizzes/${encodeURIComponent(itemId)}`, signal, 'PUT', { selected }),
+  progress: (learningId: string, id: string, revision: number, completed: boolean, signal: AbortSignal) =>
+    hostedRequest<void>(`${lecturePath(learningId, id)}/progress`, signal, 'PUT', { revision, completed }),
+  media: (learningId: string, id: string, media: string, revision: number) =>
+    apiUrl(`${lecturePath(learningId, id)}/media/${encodeURIComponent(media)}?revision=${revision}`),
+  document: ({ materialId, revision }: Omit<SlideLocation, 'page'>) => apiUrl(`/learning/documents/${encodeURIComponent(materialId)}/${revision}`),
+  createBoard: (id: string, board: string, title: string, signal: AbortSignal) =>
+    hostedRequest<{ board: LearningBoardSummary }>(boardPath(id, board), signal, 'PUT', { title }),
+  mistakeBoard: (learningId: string, boardId: string, attemptId: string, title: string, signal: AbortSignal) =>
+    hostedRequest<{ board: LearningBoardSummary }>(`${boardPath(learningId, boardId)}/mistakes/${encodeURIComponent(attemptId)}`, signal, 'PUT', { title }),
+  board: (learningId: string, id: string, signal: AbortSignal) => hostedRequest<{ details: LearningBoard; canvas: LearningCanvas }>(boardPath(learningId, id), signal),
+  saveBoard: (learningId: string, id: string, { title, goal, detailsRevision }: LearningBoardSummary, signal: AbortSignal) =>
+    hostedRequest<{ board: LearningBoardSummary }>(boardPath(learningId, id), signal, 'PATCH', { title, goal, detailsRevision }),
+  removeBoard: (learningId: string, id: string, signal: AbortSignal) => hostedRequest<void>(boardPath(learningId, id), signal, 'DELETE'),
+  addMaterial: (id: string, materialId: string, title: string, sections: Pick<StudyMaterialSection, 'locator' | 'text'>[], signal: AbortSignal) =>
+    hostedRequest<{ material: LearnerMaterialSummary }>(materialPath(id, materialId), signal, 'PUT', { title, sections }),
+  material: (id: string, materialId: string, signal: AbortSignal) => hostedRequest<{ material: LearnerMaterial }>(materialPath(id, materialId), signal),
+  removeMaterial: (id: string, materialId: string, signal: AbortSignal) => hostedRequest<void>(materialPath(id, materialId), signal, 'DELETE'),
 }
 
-export type LearningSessionSpace = { kind: 'guided' | 'personal'; id: string }
+export function studyCanvas(kind: 'lecture' | 'board', learningId: string, id: string, initial: LearningCanvas) {
+  const base = kind === 'lecture' ? lecturePath(learningId, id) : boardPath(learningId, id)
+  const path = `${base}/canvas`
+  return {
+    initial,
+    load: signal => hostedRequest<{ canvas: LearningCanvas }>(path, signal),
+    save: ({ revision, items }, signal) => hostedRequest<{ canvas: LearningCanvas }>(path, signal, 'PUT', { revision, items }),
+    removeTutorItems: (ids, revision, signal) =>
+      hostedRequest<{ canvas: LearningCanvas }>(`${path}/tutor`, signal, 'DELETE', { revision, remove: ids }),
+    changeTutorOutput: (output, action, revision, change, signal) => {
+      const method = !change ? 'DELETE' : 'item' in change ? 'PATCH' : 'PUT'
+      return hostedRequest<{ canvas: LearningCanvas }>(
+        `${path}/tutor/${encodeURIComponent(output)}/${action}`, signal, method, { revision, ...(change && !('keep' in change) && change) },
+      )
+    },
+    imageUrl: image => apiUrl(`${path}/images/${encodeURIComponent(image)}`),
+    documentUrl: learning.document,
+    uploadImage: (image, blob, signal) => hostedRequest<void>(`${path}/images/${encodeURIComponent(image)}`, signal, 'PUT', blob),
+    transcribe: (locale: Locale, audio: Blob, signal: AbortSignal) =>
+      hostedRequest<{ text: string }>(`${base}/transcribe?locale=${encodeURIComponent(locale)}`, signal, 'POST', audio),
+  } satisfies CanvasConnection & { transcribe: (locale: Locale, audio: Blob, signal: AbortSignal) => Promise<{ text: string }> }
+}
 
-/** A question to a chat. The first question of a new chat carries the chat's details in `session` and creates it. */
 export interface LearningSessionSubmission extends Partial<LearningSessionSources> {
   question: string
   previous: number
@@ -41,59 +68,21 @@ export interface LearningSessionSubmission extends Partial<LearningSessionSource
   locale: Locale
   session?: LearningSessionInput
   image?: string
-  /** The board selection of a chat about a lesson or board, possibly empty. */
   items?: string[]
-  media?: LessonMediaMoment
+  media?: RecordingMoment
+  slide?: SlideLocation
 }
 
-const sessionsRoot = (space: LearningSessionSpace) => `/learning${space.kind === 'personal' ? '/personal' : ''}/spaces/${encodeURIComponent(space.id)}/sessions`
-const sessionPath = (space: LearningSessionSpace, id: string) => `${sessionsRoot(space)}/${encodeURIComponent(id)}`
+const sessionsRoot = (id: string) => `${learningPath(id)}/sessions`
+const sessionPath = (learningId: string, id: string) => `${sessionsRoot(learningId)}/${encodeURIComponent(id)}`
 
 export const learningSessions = {
-  list(space: LearningSessionSpace, signal: AbortSignal, anchor?: string, after?: string) {
-    const query = new URLSearchParams()
-    if (anchor) query.set('anchor', anchor)
-    if (after) query.set('after', after)
-    return hostedRequest<LearningSessionList>(`${sessionsRoot(space)}?${query}`, signal)
-  },
-  open: (space: LearningSessionSpace, id: string, signal: AbortSignal, before?: number) =>
-    hostedRequest<LearningSessionPage>(sessionPath(space, id) + (before === undefined ? '' : `?before=${before}`), signal),
-  send: (space: LearningSessionSpace, id: string, input: LearningSessionSubmission, signal: AbortSignal, onText: (event: TutorStreamUpdate) => void) =>
-    hostedStream<LearningSessionTurnResult>(sessionPath(space, id) + '/turns', signal, input, onText),
-  remove: (space: LearningSessionSpace, id: string, signal: AbortSignal) =>
-    hostedRequest<void>(sessionPath(space, id), signal, 'DELETE'),
-}
-
-const personalRoot = '/learning/personal'
-const spacePath = (id: string) => `${personalRoot}/spaces/${encodeURIComponent(id)}`
-const canvasPath = (id: string) => `${personalRoot}/canvases/${encodeURIComponent(id)}`
-const sourcePath = (space: string, id: string) => `${spacePath(space)}/sources/${encodeURIComponent(id)}`
-
-export type PersonalCanvasDetails = PersonalCanvasSummary & { spaceId: string; spaceTitle: string }
-
-export const personalLearning = {
-  createSpace: (id: string, title: string, signal: AbortSignal) =>
-    hostedRequest<{ space: PersonalSpaceSummary }>(spacePath(id), signal, 'PUT', { title }),
-  space: (id: string, signal: AbortSignal) => hostedRequest<{ space: PersonalSpace }>(spacePath(id), signal),
-  renameSpace: (id: string, title: string, signal: AbortSignal) =>
-    hostedRequest<{ space: PersonalSpaceSummary }>(spacePath(id), signal, 'PATCH', { title }),
-  removeSpace: (id: string, signal: AbortSignal) => hostedRequest<void>(spacePath(id), signal, 'DELETE'),
-  linkTopic: (space: string, topic: string, linked: boolean, signal: AbortSignal) =>
-    hostedRequest<void>(`${spacePath(space)}/topics/${encodeURIComponent(topic)}`, signal, linked ? 'PUT' : 'DELETE'),
-  addSource: (space: string, id: string, title: string, sections: Pick<StudyMaterialSection, 'locator' | 'text'>[], signal: AbortSignal) =>
-    hostedRequest<void>(sourcePath(space, id), signal, 'PUT', { title, sections }),
-  removeSource: (space: string, id: string, signal: AbortSignal) => hostedRequest<void>(sourcePath(space, id), signal, 'DELETE'),
-  source: (space: string, id: string, signal: AbortSignal) => hostedRequest<{ source: PersonalSource }>(sourcePath(space, id), signal),
-  createCanvas: (space: string, id: string, title: string, signal: AbortSignal) =>
-    hostedRequest<{ details: PersonalCanvasSummary }>(`${spacePath(space)}/canvases/${encodeURIComponent(id)}`, signal, 'PUT', { title }),
-  canvas: (id: string, signal: AbortSignal) => hostedRequest<{ details: PersonalCanvasDetails; canvas: LearningCanvas }>(canvasPath(id), signal),
-  removeCanvas: (id: string, signal: AbortSignal) => hostedRequest<void>(canvasPath(id), signal, 'DELETE'),
-  transcribe: (id: string, locale: string, audio: Blob, signal: AbortSignal) =>
-    hostedRequest<{ text: string }>(`${canvasPath(id)}/transcribe?locale=${encodeURIComponent(locale)}`, signal, 'POST', audio),
-  saveCanvas: (id: string, canvas: LearningCanvas, signal: AbortSignal) =>
-    hostedRequest<{ canvas: LearningCanvas }>(canvasPath(id), signal, 'PUT', canvas),
-  changeTutorOutput: (id: string, output: string, action: TutorCanvasAction, revision: number | null, change: TutorCanvasChange, signal: AbortSignal) =>
-    hostedRequest<{ canvas: LearningCanvas }>(`${canvasPath(id)}/tutor/${output}/${action}`, signal, change ? ('item' in change ? 'PATCH' : 'PUT') : 'DELETE', { revision, ...(change && !('keep' in change) && change) }),
-  saveDetails: (id: string, details: PersonalCanvasSummary, signal: AbortSignal) =>
-    hostedRequest<{ details: PersonalCanvasSummary }>(canvasPath(id), signal, 'PATCH', details),
+  list: (id: string, after: string | undefined, signal: AbortSignal) =>
+    hostedRequest<LearningSessionList>(sessionsRoot(id) + (after ? `?after=${encodeURIComponent(after)}` : ''), signal),
+  open: (learningId: string, id: string, signal: AbortSignal, before?: number) =>
+    hostedRequest<LearningSessionPage>(sessionPath(learningId, id) + (before === undefined ? '' : `?before=${before}`), signal),
+  send: (learningId: string, id: string, input: LearningSessionSubmission, signal: AbortSignal, onText: (event: TutorStreamUpdate) => void) =>
+    hostedStream<LearningSessionTurnResult>(sessionPath(learningId, id) + '/turns', signal, input, onText),
+  remove: (learningId: string, id: string, signal: AbortSignal) =>
+    hostedRequest<void>(sessionPath(learningId, id), signal, 'DELETE'),
 }

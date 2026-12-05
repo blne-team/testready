@@ -1,114 +1,92 @@
 import { Hono } from 'hono'
-import { getCookie } from 'hono/cookie'
-import { findLocale, hasPermission, requestBodyLimits, tutorLimits } from '@testready/shared'
+import { z } from 'zod'
+import { canLearn, dayMs, practiceTutorConversationDays, practiceTutorTurnLimit } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { conversationReply, hostedTutor, storedTutorReply, tutorRequestLimit } from '../tutor/run'
-import { badRequest, identifier, payload, textField, uuid, type App, requestBodyLimit, type RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
+import { conversationReply, hostedTutor, storedTutorReply, toolsRequestLimit, tutorRequestLimit } from '../tutor/run'
+import type { App, RequestContext } from '../platform/http'
+import { idField, localeField, notFound, parsed, parseValue } from '../platform/request'
 import { LearningRepository } from '../learning/repository'
-import { PracticeRepository } from './repository'
-import { PracticeTutorHistory, reviewPracticeTutorReport, practiceTutorReports } from './tutor-history'
+import { PracticeRepository, practiceTutorAccess } from './repository'
 import { tutorCatalog } from '../tutor/agent'
-import { readTutorFollowUp, type TutorContext } from '../tutor/history'
+import { tutorFollowUpField, TutorTurns, type TutorContext } from '../tutor/history'
 import { tutorMaterials } from '../tutor/materials'
 
 export const practiceTutorRoutes = new Hono<App>()
 const route = hostedRoute(practiceTutorRoutes)
 const path = '/practice/attempts/:id/explain'
 const operation = 'ai.practice_explain'
-const tutorPayloadLimit = requestBodyLimit(requestBodyLimits.tools)
-const notFound = (c: RequestContext) => c.json({ error: 'attempt_not_found' }, 404)
+const attemptNotFound = (c: RequestContext) => c.json({ error: 'attempt_not_found' }, 404)
 const practiceExplanationRequest = 'Explain my answer to this question.'
 
-async function practiceTutorQuestion(c: RequestContext, rawId: unknown, rawQuestionId: unknown) {
-  const id = textField(rawId, uuid)
-  const questionId = textField(rawQuestionId, identifier)
+const explainBody = z.strictObject({
+  questionId: idField, locale: localeField, followUp: tutorFollowUpField.optional(), image: z.string().optional(),
+})
+const reportBody = z.strictObject({ questionId: idField, turnId: idField, share: z.literal(true) })
 
-  const attempts = new PracticeRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
+/** The answered question a Practice Tutor conversation is about, its teaching guide and the conversation's turns. */
+async function practiceTutorQuestion(c: RequestContext, questionId: string) {
+  const id = parseValue(idField, c.req.param('id'))
+  const attempts = new PracticeRepository(c)
   const reviewed = await attempts.reviewedQuestion(id, questionId)
   if (!reviewed) return null
-  const { bankSlug, bankVersion, collectionId, ...question } = reviewed
+  const { bankSlug, bankVersion, lectureId, ...question } = reviewed
   const learning = new LearningRepository(c)
-  const teaching = () => learning.practiceTeaching(collectionId, { slug: bankSlug, version: bankVersion }, questionId)
+  const teaching = () => learning.practiceTeaching({ slug: bankSlug, version: bankVersion }, questionId, lectureId)
   const guide = await teaching()
-  const scope = [id, questionId, String(guide.guideRevision), guide.id ?? '', String(guide.lessonRevision)]
+  const scope = [id, questionId, String(guide.guideRevision), guide.id ?? '', String(guide.lectureRevision)]
   const source = { kind: 'practice' as const, attemptId: id, questionId, bankSlug, references: guide.references }
-  const searchCatalog = hasPermission(c.get('actor'), 'search.view')
-  const history = new PracticeTutorHistory(c, id, questionId, scope)
+  const searchCatalog = canLearn(c.get('actor'), 'ai.explain')
+  const turns = new TutorTurns(c, {
+    kind: 'practice', attemptId: id, questionId, access: practiceTutorAccess('?1', '?5', '?6', '?2'),
+    ttlMs: practiceTutorConversationDays * dayMs, turnLimit: practiceTutorTurnLimit,
+  }, scope, practiceExplanationRequest)
   const stillAvailable = async () => JSON.stringify(reviewed) === JSON.stringify(await attempts.reviewedQuestion(id, questionId)) &&
     JSON.stringify(guide) === JSON.stringify(await teaching())
 
   async function accessible(context: TutorContext) {
-    if (context.catalog.length > tutorLimits.contextCatalog || context.materials.length > tutorLimits.contextMaterials) return false
     return await tutorMaterials(c, source).stillAccessible(context.materials) &&
       (!context.catalog.length || searchCatalog && await tutorCatalog(c).stillAccessible(context.catalog)) && await stillAvailable()
   }
 
-  /** The tutor run for a learner asking in `locale`, the interface language the reply is written in. */
-  const input = (locale: string) => ({
-    source, teachingGuide: guide.instructions, locale, searchCatalog, stillAvailable,
+  const input = {
+    source, teachingGuide: guide.instructions, searchCatalog, stillAvailable,
     // The first explanation answers this request; follow-ups continue from it.
     opening: practiceExplanationRequest, topic: question.stem, context: question,
-    trace: {
-      id: history.runId,
-      start: (capture: () => object) => history.start(locale, () => ({ ...capture(), questionVersion: { bankSlug, bankVersion, questionId } })),
-      finish: (status: number) => history.finish(status),
-    },
-  })
-  return { history, accessible, input }
+    traceDetail: { questionVersion: { bankSlug, bankVersion, questionId } },
+  }
+  return { turns, accessible, input }
 }
 
 route('GET', path, operation, async c => {
-  const question = await practiceTutorQuestion(c, c.req.param('id'), c.req.query('questionId'))
-  if (!question) return notFound(c)
-  const conversation = await question.history.read(question.accessible)
-  const auth = await reauthorize(c, operation)
-  return auth.response ?? c.json(conversation)
+  const question = await practiceTutorQuestion(c, parseValue(idField, c.req.query('questionId')))
+  if (!question) return attemptNotFound(c)
+  return c.json(await question.turns.read(question.accessible))
 })
 
 route('POST', path, operation, tutorRequestLimit, async c => {
-  const body = await payload(c)
-  const language = findLocale(body.locale)
-  if (!language) return badRequest()
-  const question = await practiceTutorQuestion(c, c.req.param('id'), body.questionId)
-  if (!question) return notFound(c)
-  const followUp = readTutorFollowUp(body.followUp)
+  const { questionId, locale, followUp, image } = await parsed(c, explainBody)
+  const question = await practiceTutorQuestion(c, questionId)
+  if (!question) return attemptNotFound(c)
   return hostedTutor(c, {
-    ...question.input(language.code), image: body.image,
-    async conversation() {
-      const history = await question.history.history(followUp)
-      if (!history) return null
+    ...question.input, locale, image,
+    async conversation(run) {
+      const conversation = await question.turns.conversation(run, followUp)
+      if (!conversation) return null
       return {
-        ...history,
+        ...conversation,
         async record({ reply, materials, catalog }) {
-          const bounded = { ...reply, explanation: reply.explanation.slice(0, tutorLimits.storedReplyChars) }
-          const id = await history.record(storedTutorReply(bounded), materials, catalog)
-          return id ? conversationReply(bounded, id) : null
+          if (!await conversation.record(reply, materials, catalog)) return null
+          return conversationReply({ ...reply, explanation: storedTutorReply(reply).explanation }, run.id)
         },
       }
     },
   })
 })
 
-route('POST', `${path}/report`, operation, tutorPayloadLimit, async c => {
-  const body = await payload(c)
-  if (body.share !== true) return badRequest()
-  const turnId = textField(body.turnId, uuid)
-  const question = await practiceTutorQuestion(c, c.req.param('id'), body.questionId)
-  if (!question) return notFound(c)
-  if (await question.history.report(turnId, question.accessible)) return c.body(null, 204)
-  return (await reauthorize(c, operation)).response ?? c.json({ error: 'not_found' }, 404)
-})
-
-route('GET', '/manager/data/tutor-reports', 'owner', async c => {
-  const after = c.req.query('after')
-  const cursor = after && /^(\d+):([0-9a-f-]+)$/.exec(after)
-  if (after && (!cursor || !uuid.test(cursor[2]) || !Number.isSafeInteger(Number(cursor[1])))) return badRequest()
-  return c.json(await practiceTutorReports(c, cursor ? { time: Number(cursor[1]), id: cursor[2] } : null))
-})
-
-route('GET', '/manager/data/tutor-reports/:id', 'owner', async c => {
-  const report = await reviewPracticeTutorReport(c, textField(c.req.param('id'), uuid))
-  if (report) return c.json(report)
-  return (await reauthorize(c, 'owner')).response ?? c.json({ error: 'not_found' }, 404)
+route('POST', `${path}/report`, operation, toolsRequestLimit, async c => {
+  const { questionId, turnId } = await parsed(c, reportBody)
+  const question = await practiceTutorQuestion(c, questionId)
+  if (!question) return attemptNotFound(c)
+  if (await question.turns.report(turnId, question.accessible)) return c.body(null, 204)
+  return (await reauthorize(c, operation)).response ?? notFound(c)
 })

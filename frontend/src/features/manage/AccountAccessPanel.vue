@@ -18,7 +18,7 @@ import { manager } from './api'
 import AccountActions from './AccountActions.vue'
 import AccountBadges from './AccountBadges.vue'
 import CollectionDelegationEditor from './CollectionDelegationEditor.vue'
-import ConfirmAction from './ConfirmAction.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 import GroupDelegationEditor from './GroupDelegationEditor.vue'
 import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
 import StaffGrantsEditor from './StaffGrantsEditor.vue'
@@ -29,10 +29,10 @@ import StaffGrantsEditor from './StaffGrantsEditor.vue'
  * actor cannot read arrive as null and their sections are omitted.
  */
 const props = defineProps<{ row: ManagedAccount; actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[]; loading: boolean }>()
-const emit = defineEmits<{ change: [account: ManagedAccount]; remove: [id: string]; 'busy-change': [busy: boolean]; denied: [] }>()
+const emit = defineEmits<{ change: [account: ManagedAccount]; remove: [id: string]; 'busy-change': [busy: boolean] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 const delegating = ref(false)
 const locked = computed(() => busy.value || props.loading || delegating.value)
@@ -207,9 +207,9 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
 
     <GroupDelegationEditor v-if="row.role === 'manager' && row.groupDelegations !== null" :account="row" :groups="groups" :locked="locked" :read-only="!isOwner"
       @change="(groupDelegations, accessRevision) => emit('change', { ...row, groupDelegations, accessRevision })"
-      @busy-change="delegating = $event; emit('busy-change', $event)" @denied="emit('denied')" />
+      @busy-change="delegating = $event; emit('busy-change', $event)" />
     <CollectionDelegationEditor v-if="row.role === 'manager' && isOwner && collections.length" :account="row" :collections="collections" :locked="locked"
       @change="(collectionDelegations, accessRevision) => emit('change', { ...row, collectionDelegations, accessRevision })"
-      @busy-change="delegating = $event; emit('busy-change', $event)" @denied="emit('denied')" />
+      @busy-change="delegating = $event; emit('busy-change', $event)" />
   </article>
 </template>

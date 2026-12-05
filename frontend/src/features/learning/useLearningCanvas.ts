@@ -1,15 +1,11 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { canvasLimits, type CanvasItem, type LearningCanvas, type TutorCanvasAction, type TutorCanvasChange } from '@testready/shared'
+import equal from 'fast-deep-equal'
+import { useHostedSession } from '@/app/session'
 import { HostedRequestError } from '@/app/http'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
-
-function sameCanvasItem(a?: CanvasItem, b?: CanvasItem) {
-  if (!a || !b) return a === b
-  return a.id === b.id && a.kind === b.kind && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height &&
-    a.text === b.text && a.color === b.color && JSON.stringify(a.points) === JSON.stringify(b.points)
-}
 
 function merge(base: CanvasItem[], local: CanvasItem[], remote: CanvasItem[], keepLocal: boolean) {
   const before = new Map(base.map(item => [item.id, item]))
@@ -20,8 +16,8 @@ function merge(base: CanvasItem[], local: CanvasItem[], remote: CanvasItem[], ke
     const original = before.get(id)
     const a = mine.get(id)
     const b = theirs.get(id)
-    if (sameCanvasItem(a, original)) return b ? [b] : []
-    if (sameCanvasItem(b, original) || sameCanvasItem(a, b)) return a ? [a] : []
+    if (equal(a, original)) return b ? [b] : []
+    if (equal(b, original) || equal(a, b)) return a ? [a] : []
     conflicts++
     const chosen = keepLocal ? a : b
     return chosen ? [chosen] : []
@@ -32,36 +28,67 @@ function merge(base: CanvasItem[], local: CanvasItem[], remote: CanvasItem[], ke
 /** How long the board waits after the learner's last change before saving it. Leaving the page or tab saves at once. */
 const autosaveDelayMs = 2000
 
+export interface BoardRecording { id: string; url: string; contentType: string }
+
 export interface CanvasConnection {
-  initial?: LearningCanvas
+  initial: LearningCanvas
   load: (signal: AbortSignal) => Promise<{ canvas: LearningCanvas }>
   save: (canvas: LearningCanvas, signal: AbortSignal) => Promise<{ canvas: LearningCanvas }>
-  changeTutorOutput: (output: string, action: TutorCanvasAction, revision: number | null, change: TutorCanvasChange,
+  changeTutorOutput?: (output: string, action: TutorCanvasAction, revision: number | null, change: TutorCanvasChange,
     signal: AbortSignal) => Promise<{ canvas: LearningCanvas }>
+  removeTutorItems?: (ids: string[], revision: number | null, signal: AbortSignal) => Promise<{ canvas: LearningCanvas }>
+  /** Where a board image is served from, and how a new image is stored under its id. */
+  imageUrl?: (image: string) => string
+  /** Where a slides player's document is served from: the learner's route, or the authors' while editing a lecture. */
+  documentUrl: (document: { materialId: string; revision: number }) => string
+  uploadImage?: (image: string, file: Blob, signal: AbortSignal) => Promise<void>
 }
 
-export function useLearningCanvas(key: string, accountId: string, connection: CanvasConnection, onDenied: (error: HostedRequestError) => void) {
+export function useLearningCanvas(key: string, accountId: string, connection: CanvasConnection) {
+  const session = useHostedSession()
   const i18n = useI18nStore()
   const saved = shallowRef(connection.initial)
-  const items = shallowRef<CanvasItem[]>(connection.initial?.items ?? [])
+  const items = shallowRef<CanvasItem[]>(connection.initial.items)
   const saving = ref(false)
-  const loading = ref(!connection.initial)
   const error = ref<MessageKey>()
   const conflict = shallowRef<{ base: CanvasItem[]; remote: LearningCanvas }>()
   const aborter = new AbortController()
   const channel = new BroadcastChannel(`testready-learning-canvas:${accountId}:${key}`)
   const dirty = computed(() => {
-    const persisted = saved.value?.items
-    return !!persisted && (persisted.length !== items.value.length ||
-      items.value.some((item, index) => !sameCanvasItem(item, persisted[index])))
+    const persisted = saved.value.items
+    return persisted.length !== items.value.length || items.value.some((item, index) => !equal(item, persisted[index]))
   })
   let inFlight: Promise<boolean> | undefined
   let saveTimer: number | undefined
 
   function handleError(cause: unknown, label: MessageKey) {
     if (aborter.signal.aborted) return
-    if (cause instanceof HostedRequestError && (cause.status === 401 || cause.status === 403 || cause.status === 404)) onDenied(cause)
-    error.value = label
+    session.handleDenied(cause)
+    error.value = cause instanceof HostedRequestError && cause.code === 'learning_sources_changed' ? 'learningSourcesChanged' : label
+  }
+
+  function adoptSaved(canvas: LearningCanvas) {
+    saved.value = canvas
+    items.value = canvas.items
+    error.value = undefined
+  }
+
+  /** Incorporates a canvas returned with refreshed lecture details while preserving local board edits. */
+  async function updateSaved(remote: LearningCanvas) {
+    if (inFlight) await inFlight
+    const base = saved.value
+    if (aborter.signal.aborted || (remote.revision ?? 0) < (base.revision ?? 0)) return
+    if (!dirty.value) {
+      adoptSaved(remote)
+      return
+    }
+    const combined = merge(conflict.value?.base ?? base.items, items.value, remote.items, true)
+    if (combined.conflicts) {
+      conflict.value = { base: conflict.value?.base ?? base.items, remote }
+    } else {
+      conflict.value = undefined
+      if (replace(combined.items)) saved.value = remote
+    }
   }
 
   async function refresh() {
@@ -70,24 +97,22 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     try {
       const result = await connection.load(aborter.signal)
       if (aborter.signal.aborted || dirty.value || saving.value || saved.value !== prior) return
-      saved.value = result.canvas
-      items.value = result.canvas.items
-      error.value = undefined
+      adoptSaved(result.canvas)
     } catch (cause) {
       handleError(cause, 'canvasLoadError')
-    } finally {
-      if (!aborter.signal.aborted) loading.value = false
     }
   }
 
   function replace(next: CanvasItem[]) {
-    if (!saved.value || conflict.value) return false
-    if (next.length > canvasLimits.items || new TextEncoder().encode(JSON.stringify(next)).length > canvasLimits.bytes) {
+    if (conflict.value) return false
+    const serialized = JSON.stringify(next)
+    if (next.length > canvasLimits.items || new TextEncoder().encode(serialized).length > canvasLimits.bytes) {
       error.value = 'canvasLimit'
       return false
     }
     if (error.value === 'canvasLimit') error.value = undefined
-    items.value = next
+    // Compare items in the same JSON representation the server returns.
+    items.value = JSON.parse(serialized) as CanvasItem[]
     return true
   }
 
@@ -95,7 +120,7 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     saving.value = true
     error.value = undefined
     try {
-      while (saved.value && dirty.value && !conflict.value && !aborter.signal.aborted) {
+      while (dirty.value && !conflict.value && !aborter.signal.aborted) {
         const base: LearningCanvas = saved.value
         try {
           const sent = items.value
@@ -105,8 +130,9 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
           if (items.value === sent) items.value = result.canvas.items
           channel.postMessage(result.canvas.revision)
         } catch (cause) {
-          if (!(cause instanceof HostedRequestError) || cause.code !== 'canvas_changed') throw cause
-          const { canvas: remote } = await connection.load(aborter.signal)
+          if (!(cause instanceof HostedRequestError) || cause.code !== 'canvas_changed' || !cause.canvas) throw cause
+          const remote = cause.canvas
+          if (aborter.signal.aborted) return false
           const combined = merge(base.items, items.value, remote.items, true)
           if (combined.conflicts) {
             conflict.value = { base: base.items, remote }
@@ -133,15 +159,16 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     return inFlight
   }
 
-  async function changeTutorOutput(output: string, action: TutorCanvasAction, change: TutorCanvasChange) {
-    if (!await flush() || !saved.value || saving.value || aborter.signal.aborted) return false
+  /** Changes the tutor's items on the saved board, after saving the learner's own changes, and adopts the result. */
+  async function tutorWrite(send: (revision: number | null, signal: AbortSignal) => Promise<{ canvas: LearningCanvas }>) {
+    if (!await flush() || saving.value || aborter.signal.aborted) return false
     const base = saved.value
     const before = items.value
     saving.value = true
     error.value = undefined
     inFlight = (async () => {
       try {
-        const { canvas } = await connection.changeTutorOutput(output, action, base.revision, change, aborter.signal)
+        const { canvas } = await send(base.revision, aborter.signal)
         if (aborter.signal.aborted) return false
         saved.value = canvas
         if (items.value === before) items.value = canvas.items
@@ -151,7 +178,10 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
         handleError(cause, 'canvasSelectionChanged')
         if (!dirty.value && !aborter.signal.aborted && cause instanceof HostedRequestError && cause.code === 'canvas_changed') {
           saving.value = false
-          await refresh()
+          if (cause.canvas) {
+            saved.value = cause.canvas
+            items.value = cause.canvas.items
+          } else await refresh()
           error.value = 'canvasSelectionChanged'
         }
         return false
@@ -163,6 +193,13 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     })()
     return inFlight
   }
+
+  const changeTutorOutput = (output: string, action: TutorCanvasAction, change: TutorCanvasChange) =>
+    connection.changeTutorOutput
+      ? tutorWrite((revision, signal) => connection.changeTutorOutput!(output, action, revision, change, signal)) : Promise.resolve(false)
+  /** Removes kept tutor items from the board, from whichever outputs hold them. */
+  const removeTutorItems = (ids: string[]) => connection.removeTutorItems
+    ? tutorWrite((revision, signal) => connection.removeTutorItems!(ids, revision, signal)) : Promise.resolve(false)
 
   function resolveConflict(keepLocal: boolean) {
     const pending = conflict.value
@@ -196,22 +233,19 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
   // Opening a chat or a tab changes only the query; the board stays.
   onBeforeRouteUpdate((to, from) => to.path === from.path || leave())
   onMounted(() => {
-    window.addEventListener('focus', refresh)
     window.addEventListener('blur', saveNow)
     window.addEventListener('pagehide', saveNow)
     document.addEventListener('visibilitychange', saveWhenHidden)
     channel.addEventListener('message', refresh)
-    if (!saved.value) void refresh()
   })
   onUnmounted(() => {
     window.clearTimeout(saveTimer)
     aborter.abort()
     channel.close()
-    window.removeEventListener('focus', refresh)
     window.removeEventListener('blur', saveNow)
     window.removeEventListener('pagehide', saveNow)
     document.removeEventListener('visibilitychange', saveWhenHidden)
   })
 
-  return { saved, items, saving, loading, dirty, error, conflict, refresh, flush, replace, resolveConflict, changeTutorOutput }
+  return { saved, items, adoptSaved, updateSaved, saving, dirty, error, conflict, refresh, flush, replace, resolveConflict, changeTutorOutput, removeTutorItems }
 }

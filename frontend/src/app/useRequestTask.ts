@@ -1,5 +1,6 @@
 import { onUnmounted, ref } from 'vue'
 import type { HostedErrorCode } from '@testready/shared'
+import { useHostedSession } from './session'
 import { HostedRequestError } from './http'
 import type { MessageKey } from '@/i18n/messages'
 
@@ -20,8 +21,15 @@ const codeMessages: Partial<Record<HostedErrorCode, MessageKey>> = {
   tutor_steer_limit: 'workspaceTutorSteerLimit',
   invalid_tutor_image: 'workspaceTutorImageInvalid',
   tutor_request_too_large: 'workspaceTutorImageInvalid',
-  space_limit: 'requestSpaceLimit',
-  canvas_limit: 'requestCanvasLimit',
+  lecture_changed: 'lectureChanged',
+  learning_limit: 'learningLimit',
+  learning_sources_changed: 'learningSourcesChanged',
+  board_limit: 'boardLimit',
+  syllabus_limit: 'syllabusLimit',
+  material_limit: 'learningMaterialLimit',
+  image_limit: 'requestImageLimit',
+  agent_request_invalid: 'agentConnectInvalid',
+  agent_limit: 'agentConnectLimit',
   session_limit: 'requestSessionLimit',
   ai_daily_limit: 'tutorDailyLimit',
   tutor_skill_name_taken: 'tutorSkillNameTaken',
@@ -31,13 +39,21 @@ const codeMessages: Partial<Record<HostedErrorCode, MessageKey>> = {
 
 const statusMessages: Partial<Record<number, MessageKey>> = { 409: 'managerConflict', 400: 'managerInvalid', 429: 'savedRateLimited' }
 
+export function requestMessage(error: unknown, fallback: MessageKey): MessageKey {
+  if (!(error instanceof HostedRequestError)) return fallback
+  return (error.code && codeMessages[error.code]) ?? statusMessages[error.status] ?? fallback
+}
+
 /**
  * Runs one request at a time for a view and keeps the message to show for its outcome. A denied or expired session goes
  * to `onDenied`; other failures become the message for their error code, then their status, then `fallback`.
  */
-export function useRequestTask(onDenied: (error: HostedRequestError) => void) {
+export function useRequestTask(onDenied?: (error: HostedRequestError) => void) {
+  const session = useHostedSession()
   const busy = ref(false)
+  const failure = ref<{ status: number; code?: HostedErrorCode } | null>(null)
   const message = ref<MessageKey | null>(null)
+  const successMessage = ref<MessageKey | null>(null)
   const controller = new AbortController()
   onUnmounted(() => controller.abort())
 
@@ -45,23 +61,26 @@ export function useRequestTask(onDenied: (error: HostedRequestError) => void) {
     if (busy.value) return
     busy.value = true
     message.value = null
+    failure.value = null
+    successMessage.value = null
     try {
       await task(controller.signal)
-      if (success) message.value = success
+      if (success && !controller.signal.aborted) successMessage.value = success
     } catch (error) {
       if (controller.signal.aborted) return
-      if (!(error instanceof HostedRequestError)) {
-        message.value = fallback
-        return
+      if (error instanceof HostedRequestError) {
+        failure.value = { status: error.status, code: error.code }
+        if (error.status === 401 || error.status === 403) {
+          session.handleDenied(error)
+          message.value = 'workspacePageDenied'
+          onDenied?.(error)
+          return
+        }
       }
-      if (error.status === 401 || error.status === 403) {
-        onDenied(error)
-        return
-      }
-      message.value = (error.code && codeMessages[error.code]) ?? statusMessages[error.status] ?? fallback
+      message.value = requestMessage(error, fallback)
     } finally {
       busy.value = false
     }
   }
-  return { busy, message, run }
+  return { busy, message, failure, successMessage, run }
 }

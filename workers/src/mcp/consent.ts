@@ -1,0 +1,92 @@
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
+import { agentAccessLevels, type AgentAccess, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
+import { agentEndpoints } from '../platform/agent-endpoints'
+import { hostedRoute } from '../platform/authorization'
+import type { App, RequestContext } from '../platform/http'
+import { sessionToken } from '../platform/identity'
+import { parsed } from '../platform/request'
+import { AgentConnections } from './connections'
+
+/** The most access a request asks for: `learning:author` includes reading. */
+function requestedAccess(scopes: string[]): AgentAccess {
+  return [...agentAccessLevels].reverse().find(level => scopes.includes(level)) ?? agentAccessLevels[0]
+}
+
+/** The OAuth scopes a token granted at `access` carries: that level and every level it includes. */
+const grantedScopes = (access: AgentAccess) => agentAccessLevels.slice(0, agentAccessLevels.indexOf(access) + 1)
+
+/** Sends the cookies the OAuth library binds the consent to this browser with. */
+function sendCookies(c: RequestContext, headers: Headers) {
+  for (const cookie of headers.getSetCookie()) c.header('Set-Cookie', cookie, { append: true })
+}
+
+/** Answers a consent request or decision the library refuses: malformed, expired, already used or from another browser. */
+async function validRequest<T>(c: RequestContext, run: () => Promise<T>) {
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof AuthorizationError) return c.json({ error: 'agent_request_invalid' }, 400)
+    throw error
+  }
+}
+
+/**
+ * OAuth consent for agents connecting through the MCP server, asked in the app. The authorization endpoint sends the
+ * person to the app's connect page with the agent's request; the page signs them in if needed, reads what the agent asks
+ * for here, and posts the person's answer back. Allowing creates the agent's session, which the agent then acts in.
+ */
+export const consentRoutes = new Hono<App>()
+const route = hostedRoute(consentRoutes)
+
+route('GET', '/oauth/authorize', 'public', c => {
+  const query = new URL(c.req.url).search.slice(1)
+  return c.redirect(`/#/connect?request=${encodeURIComponent(query)}`, 302)
+})
+
+/** `?<the agent's authorization request>`: who is asking, where access goes, and the one-use handle to answer with. */
+route('GET', '/oauth/consent', 'session', c => validRequest(c, async () => {
+  const oauth = c.env.OAUTH_PROVIDER
+  const authorization = new Request(`${c.env.APP_ORIGIN}${agentEndpoints.authorize}${new URL(c.req.url).search}`, { headers: c.req.raw.headers })
+  const request = await oauth.parseAuthRequest(authorization)
+  const [details, consent] = await Promise.all([oauth.describeConsent(request), oauth.beginConsent(request)])
+  sendCookies(c, consent.headers)
+  return c.json({
+    handle: consent.handle,
+    client: { name: details.clientName, redirectHost: details.redirectHost, loopback: details.redirectIsLoopback },
+    requested: requestedAccess(details.scope),
+  } satisfies AgentConsentRequest)
+}))
+
+/** The person's answer to a consent request: its one-use `handle`, and whether they allow the agent and at what access. */
+const consentBody = z.strictObject({ handle: z.string(), decision: z.enum(['allow', 'deny']), access: z.enum(agentAccessLevels) })
+
+route('POST', '/oauth/consent', 'session', async c => {
+  const { handle, decision, access: level } = await parsed(c, consentBody)
+  const oauth = c.env.OAUTH_PROVIDER
+  return validRequest(c, async () => {
+    if (decision === 'deny') {
+      const denied = await oauth.denyConsent(c.req.raw, handle)
+      sendCookies(c, denied.headers)
+      return c.json({ redirectTo: denied.redirectTo } satisfies AgentConsentOutcome)
+    }
+    const approved = await oauth.approveConsent(c.req.raw, handle, { scope: grantedScopes(level) })
+    sendCookies(c, approved.headers)
+    const details = await oauth.describeConsent(approved.request)
+    const connection = await new AgentConnections(c.env.DB).connect(sessionToken(c), { name: details.clientName, redirectHost: details.redirectHost }, level)
+    if (!connection) return c.json({ error: 'agent_limit' }, 409)
+    const { redirectTo } = await oauth.completeAuthorization({
+      request: approved.request, userId: connection.userId, scope: approved.request.scope,
+      metadata: { agentId: connection.agentId },
+      props: { agentId: connection.agentId, sessionToken: connection.token } satisfies AgentProps,
+    })
+    return c.json({ redirectTo } satisfies AgentConsentOutcome)
+  })
+})
+
+/** What the MCP server receives with each verified token: the agent's connection and the session it acts in. */
+export interface AgentProps {
+  agentId: string
+  sessionToken: string
+}

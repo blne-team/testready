@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { personalLearningLimits } from '@testready/shared'
+import { learningLimits } from '@testready/shared'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
@@ -9,7 +9,7 @@ import { Input } from '@/ui/components/input'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 
-/** Names a notebook or a board. */
+/** Names a learner board. */
 const props = defineProps<{ title: MessageKey; label: MessageKey; value: string; busy: boolean; error?: MessageKey | null }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ save: [title: string] }>()
@@ -28,7 +28,7 @@ watch(open, visible => { if (visible) name.value = props.value })
         </DialogHeader>
         <Field>
           <FieldLabel for="learning-rename">{{ i18n.t(label) }}</FieldLabel>
-          <Input id="learning-rename" v-model="name" dir="auto" required :maxlength="personalLearningLimits.title" :disabled="busy" />
+          <Input id="learning-rename" v-model="name" dir="auto" required :maxlength="learningLimits.title" :disabled="busy" />
         </Field>
         <WorkspaceNotice v-if="error" :text="i18n.t(error)" tone="error" />
         <DialogFooter>

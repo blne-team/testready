@@ -1,6 +1,5 @@
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL,
   email TEXT,
   role TEXT NOT NULL DEFAULT 'learner' CHECK (role IN ('learner', 'manager', 'owner')),
   disabled_at INTEGER,
@@ -16,7 +15,7 @@ CREATE TABLE account_permissions (
   permission TEXT NOT NULL CHECK (permission IN (
     'practice.view', 'practice.submit',
     'practice.explain', 'generate.run', 'search.view', 'search.explain',
-    'learning.view', 'learning.explain', 'personal.use', 'personal.explain',
+    'learning.view', 'learning.explain', 'learning.boards', 'learning.create',
     'speech.use', 'images.generate'
   )),
   PRIMARY KEY (user_id, permission)
@@ -30,12 +29,23 @@ CREATE TABLE auth_identities (
 );
 CREATE INDEX auth_identities_user ON auth_identities(user_id);
 
+-- A signed-in session: a browser's, or an agent's the account connected through the MCP server. An agent's session is
+-- its connection: the agent columns say who it is, where its access went and how much it may do, so anything that ends
+-- the session, such as expiry, revoking the account's sessions, suspending or deleting the account, or disconnecting the
+-- agent in Settings, ends the connection. `agent_id` names the connection to the browser without revealing the token.
 CREATE TABLE sessions (
   token_digest TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  agent_id TEXT UNIQUE,
+  agent_client_name TEXT,
+  agent_redirect_host TEXT,
+  agent_access TEXT CHECK (agent_access IN ('learning:read', 'learning:author')),
+  agent_created_at INTEGER,
+  CHECK ((agent_id IS NULL) = (agent_client_name IS NULL) AND (agent_id IS NULL) = (agent_redirect_host IS NULL)
+    AND (agent_id IS NULL) = (agent_access IS NULL) AND (agent_id IS NULL) = (agent_created_at IS NULL))
 );
-CREATE INDEX sessions_user ON sessions(user_id);
+CREATE INDEX sessions_user ON sessions(user_id, agent_id);
 CREATE INDEX sessions_expiry ON sessions(expires_at);
 
 CREATE TABLE login_challenges (
@@ -130,49 +140,80 @@ CREATE TRIGGER study_material_passages_indexed AFTER INSERT ON study_material_pa
 CREATE TRIGGER study_material_passages_unindexed AFTER DELETE ON study_material_passages BEGIN INSERT INTO study_material_search (study_material_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); END;
 CREATE TRIGGER study_material_passages_reindexed AFTER UPDATE ON study_material_passages BEGIN INSERT INTO study_material_search (study_material_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); INSERT INTO study_material_search (rowid, terms) VALUES (new.rowid, new.terms); END;
 
-CREATE TABLE learning_spaces (
+-- A learning: a syllabus of modules and lecture canvases built on one collection's materials and question banks. A
+-- collection can hold several. A staff learning (no owner) reaches the collection audience once published; a learning an
+-- account creates for itself is private to it and published as it is saved. `write_token` marks the syllabus order an
+-- author's request claimed, so the statements of that one guarded batch apply together or not at all.
+CREATE TABLE learnings (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
-  parent_id TEXT,
+  owner_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   revision INTEGER NOT NULL DEFAULT 0,
   draft TEXT NOT NULL CHECK (json_valid(draft)),
   published_revision INTEGER,
   publication TEXT CHECK (publication IS NULL OR json_valid(publication)),
-  UNIQUE (id, collection_id),
-  FOREIGN KEY (parent_id, collection_id) REFERENCES learning_spaces(id, collection_id) ON DELETE CASCADE,
-  CHECK (parent_id IS NULL OR parent_id <> id),
-  CHECK ((published_revision IS NULL) = (publication IS NULL)),
-  CHECK (published_revision IS NULL OR published_revision <= revision)
-);
-CREATE INDEX learning_spaces_collection_parent ON learning_spaces(collection_id, parent_id);
-
-CREATE TABLE learning_lessons (
-  id TEXT PRIMARY KEY,
-  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
-  space_id TEXT NOT NULL,
-  revision INTEGER NOT NULL DEFAULT 0,
-  draft TEXT NOT NULL CHECK (json_valid(draft)),
-  published_revision INTEGER,
-  publication TEXT CHECK (publication IS NULL OR json_valid(publication)),
-  FOREIGN KEY (space_id, collection_id) REFERENCES learning_spaces(id, collection_id) ON DELETE CASCADE,
-  CHECK ((published_revision IS NULL) = (publication IS NULL)),
-  CHECK (published_revision IS NULL OR published_revision <= revision)
-);
-CREATE INDEX learning_lessons_collection ON learning_lessons(collection_id);
-CREATE INDEX learning_lessons_space ON learning_lessons(space_id);
-
-CREATE TABLE learning_canvases (
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  lesson_id TEXT NOT NULL REFERENCES learning_lessons(id) ON DELETE CASCADE,
-  revision INTEGER NOT NULL DEFAULT 0,
   write_token TEXT,
-  items TEXT NOT NULL CHECK (json_valid(items) AND json_type(items) = 'array'),
-  PRIMARY KEY (user_id, lesson_id)
+  CHECK ((published_revision IS NULL) = (publication IS NULL)),
+  CHECK (published_revision IS NULL OR published_revision <= revision)
 );
-CREATE INDEX learning_canvases_lesson ON learning_canvases(lesson_id);
+CREATE INDEX learnings_collection ON learnings(collection_id);
+CREATE INDEX learnings_owner ON learnings(owner_id);
 
+-- The syllabus: modules, each holding lectures. A withdrawn module hides the lectures published in it. A module's and a
+-- lecture's place (`$.position` in the draft, from 1 among its siblings) is the server's: a new one is appended, and only
+-- the syllabus order moves it.
+CREATE TABLE learning_modules (
+  id TEXT PRIMARY KEY,
+  learning_id TEXT NOT NULL REFERENCES learnings(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0,
+  draft TEXT NOT NULL CHECK (json_valid(draft)),
+  published_revision INTEGER,
+  publication TEXT CHECK (publication IS NULL OR json_valid(publication)),
+  UNIQUE (id, learning_id),
+  CHECK ((published_revision IS NULL) = (publication IS NULL)),
+  CHECK (published_revision IS NULL OR published_revision <= revision)
+);
+CREATE INDEX learning_modules_learning ON learning_modules(learning_id);
+
+-- A lecture is a canvas its author lays out (`$.items`) with objectives, cited sections, an optional recording and a
+-- practice checkpoint. Saving its details or its canvas advances the one revision. `module_id` is where the draft sits;
+-- learners find the lecture under `published_module_id`, the module it was published in, so moving a draft changes
+-- nothing for learners until it is published again. A module goes only while no lecture is published in it, which that
+-- key enforces; a lecture whose draft sits in a deleted module goes with it.
+CREATE TABLE learning_lectures (
+  id TEXT PRIMARY KEY,
+  learning_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0,
+  draft TEXT NOT NULL CHECK (json_valid(draft)),
+  published_revision INTEGER,
+  publication TEXT CHECK (publication IS NULL OR json_valid(publication)),
+  published_module_id TEXT REFERENCES learning_modules(id),
+  FOREIGN KEY (module_id, learning_id) REFERENCES learning_modules(id, learning_id) ON DELETE CASCADE,
+  CHECK ((published_revision IS NULL) = (publication IS NULL)),
+  CHECK ((published_revision IS NULL) = (published_module_id IS NULL)),
+  CHECK (published_revision IS NULL OR published_revision <= revision)
+);
+CREATE INDEX learning_lectures_learning ON learning_lectures(learning_id);
+CREATE INDEX learning_lectures_module ON learning_lectures(module_id);
+CREATE INDEX learning_lectures_published_module ON learning_lectures(published_module_id);
+
+-- An AI syllabus plan saved in a learning, by the request id a retry reuses. The row claims the request: the plan's drafts
+-- insert only with the claim token of the call that inserted the row, and a retry reads the gaps the plan named. Rows go
+-- after `learningPlanLimits.replayMs`.
+CREATE TABLE learning_plans (
+  request_id TEXT PRIMARY KEY,
+  learning_id TEXT NOT NULL REFERENCES learnings(id) ON DELETE CASCADE,
+  claim TEXT NOT NULL,
+  gaps TEXT NOT NULL CHECK (json_valid(gaps) AND json_type(gaps) = 'array'),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX learning_plans_learning ON learning_plans(learning_id);
+CREATE INDEX learning_plans_created ON learning_plans(created_at);
+
+-- The teaching guide the tutor follows in one learning.
 CREATE TABLE learning_guides (
-  collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+  learning_id TEXT PRIMARY KEY REFERENCES learnings(id) ON DELETE CASCADE,
   revision INTEGER NOT NULL DEFAULT 0,
   instructions TEXT NOT NULL,
   published_revision INTEGER,
@@ -181,24 +222,42 @@ CREATE TABLE learning_guides (
   CHECK (published_revision IS NULL OR published_revision <= revision)
 );
 
-CREATE TABLE learning_progress (
+-- A learner's own layer over a published lecture canvas.
+CREATE TABLE lecture_boards (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  lesson_id TEXT NOT NULL REFERENCES learning_lessons(id) ON DELETE CASCADE,
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0,
+  write_token TEXT,
+  items TEXT NOT NULL CHECK (json_valid(items) AND json_type(items) = 'array'),
+  PRIMARY KEY (user_id, lecture_id)
+);
+CREATE INDEX lecture_boards_lecture ON lecture_boards(lecture_id);
+
+CREATE TABLE lecture_progress (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
   revision INTEGER NOT NULL,
   completed INTEGER NOT NULL CHECK (completed IN (0, 1)),
-  PRIMARY KEY (user_id, lesson_id)
+  PRIMARY KEY (user_id, lecture_id)
 );
-CREATE INDEX learning_progress_lesson ON learning_progress(lesson_id);
+CREATE INDEX lecture_progress_lecture ON lecture_progress(lecture_id);
 
-CREATE TABLE tutor_turns (
-  id TEXT PRIMARY KEY,
-  session_digest TEXT NOT NULL REFERENCES sessions(token_digest) ON DELETE CASCADE,
-  scope TEXT NOT NULL,
-  expires_at INTEGER NOT NULL,
-  context TEXT NOT NULL CHECK (json_valid(context))
+-- A learner's latest graded answer to each quiz card on a lecture canvas. The question comes from the practice set
+-- release the card names; answering again replaces the answer.
+CREATE TABLE lecture_quiz_answers (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  release_id INTEGER NOT NULL,
+  question_id TEXT NOT NULL,
+  selected TEXT NOT NULL CHECK (length(selected) BETWEEN 1 AND 2000),
+  correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
+  ai_feedback TEXT CHECK (ai_feedback IS NULL OR length(ai_feedback) <= 1600),
+  answered_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, lecture_id, item_id),
+  FOREIGN KEY (release_id, question_id) REFERENCES catalog_answer_keys(release_id, question_id)
 );
-CREATE INDEX tutor_turns_expiry ON tutor_turns(expires_at);
-CREATE INDEX tutor_turns_session ON tutor_turns(session_digest);
+CREATE INDEX lecture_quiz_answers_lecture ON lecture_quiz_answers(lecture_id);
 
 CREATE TABLE catalog_questions (
   release_id INTEGER NOT NULL REFERENCES catalog_releases(id),
@@ -231,10 +290,27 @@ CREATE TABLE practice_attempts (
   revision INTEGER NOT NULL CHECK (revision >= 0),
   write_token TEXT,
   updated_at INTEGER NOT NULL,
+  -- The lecture whose checkpoint started the attempt, if any.
+  lecture_id TEXT REFERENCES learning_lectures(id) ON DELETE SET NULL,
   PRIMARY KEY (user_id, id),
   UNIQUE (user_id, id, release_id)
 );
 CREATE INDEX attempts_history ON practice_attempts(user_id, updated_at DESC, id DESC);
+CREATE INDEX attempts_lecture ON practice_attempts(lecture_id);
+
+-- The questions one attempt asks, in order: its whole practice set, or the questions of the lecture checkpoint that
+-- started it. `position` is the attempt's own position, which `practice_attempts.position` refers to.
+CREATE TABLE attempt_questions (
+  user_id TEXT NOT NULL,
+  attempt_id TEXT NOT NULL,
+  release_id INTEGER NOT NULL,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  question_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, attempt_id, position),
+  UNIQUE (user_id, attempt_id, question_id),
+  FOREIGN KEY (user_id, attempt_id, release_id) REFERENCES practice_attempts(user_id, id, release_id) ON DELETE CASCADE,
+  FOREIGN KEY (release_id, question_id) REFERENCES catalog_questions(release_id, id)
+);
 
 CREATE TABLE practice_answers (
   user_id TEXT NOT NULL,
@@ -246,6 +322,7 @@ CREATE TABLE practice_answers (
   correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
   PRIMARY KEY (user_id, attempt_id, question_id),
   FOREIGN KEY (user_id, attempt_id, release_id) REFERENCES practice_attempts(user_id, id, release_id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES attempt_questions(user_id, attempt_id, question_id),
   FOREIGN KEY (release_id, question_id) REFERENCES catalog_answer_keys(release_id, question_id)
 );
 
@@ -261,41 +338,60 @@ CREATE TABLE attempt_mutations (
 );
 CREATE INDEX mutations_age ON attempt_mutations(created_at);
 
-CREATE TABLE practice_tutor_runs (
+-- One record per tutor run, of every kind: its models, tools, retrieval references and status, for evaluation. The run's
+-- lifecycle is tutor/run.ts. A run is removed after the site's retention, unless a conversation turn still depends on it.
+CREATE TABLE tutor_runs (
   id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  attempt_id TEXT NOT NULL,
-  question_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('search', 'learning', 'practice')),
   -- The interface language the learner asked in; the reply is written in it.
   locale TEXT NOT NULL,
   started_at INTEGER NOT NULL,
   status INTEGER,
   trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace)),
   -- Prompts, tool activity and reply; kept only while the learner allows saving AI conversations.
-  content TEXT CHECK (content IS NULL OR json_valid(content)),
-  FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES practice_answers(user_id, attempt_id, question_id) ON DELETE CASCADE
-);
-CREATE INDEX practice_tutor_runs_started ON practice_tutor_runs(started_at);
-CREATE INDEX practice_tutor_runs_user ON practice_tutor_runs(user_id);
-
--- Execution traces for Search, Guided and Personal Learning tutor runs. Practice runs use practice_tutor_runs.
-CREATE TABLE tutor_runs (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('search', 'lesson', 'space', 'personal')),
-  started_at INTEGER NOT NULL,
-  status INTEGER,
-  trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace)),
   content TEXT CHECK (content IS NULL OR json_valid(content))
 );
 CREATE INDEX tutor_runs_started ON tutor_runs(started_at);
 CREATE INDEX tutor_runs_user ON tutor_runs(user_id);
 
+-- Search and Practice Tutor conversations, one row per answered turn, named by the run that answered it. A follow-up
+-- continues from its turn's context (the evidence the conversation relied on and its recent turns) at the next position.
+-- A Search conversation lives with the sign-in session and keeps no transcript; a Practice conversation belongs to the
+-- answered question and keeps the learner's messages and the replies, which the learner can reopen and report.
+-- `open` is 0 when the turn's context reached the context caps, so no follow-up continues from it.
+CREATE TABLE tutor_turns (
+  id TEXT PRIMARY KEY REFERENCES tutor_runs(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('search', 'practice')),
+  session_digest TEXT REFERENCES sessions(token_digest) ON DELETE CASCADE,
+  attempt_id TEXT,
+  question_id TEXT,
+  scope TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  expires_at INTEGER NOT NULL,
+  message TEXT,
+  reply TEXT CHECK (reply IS NULL OR json_valid(reply)),
+  context TEXT NOT NULL CHECK (json_valid(context)),
+  open INTEGER NOT NULL CHECK (open IN (0, 1)),
+  reported_at INTEGER,
+  CHECK (CASE kind
+    WHEN 'search' THEN session_digest IS NOT NULL AND attempt_id IS NULL AND question_id IS NULL AND reply IS NULL AND reported_at IS NULL
+    ELSE session_digest IS NULL AND attempt_id IS NOT NULL AND question_id IS NOT NULL AND reply IS NOT NULL END),
+  FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES practice_answers(user_id, attempt_id, question_id) ON DELETE CASCADE,
+  UNIQUE (conversation_id, position)
+);
+CREATE INDEX tutor_turns_latest ON tutor_turns(user_id, attempt_id, question_id, scope, id DESC);
+CREATE INDEX tutor_turns_reports ON tutor_turns(reported_at DESC, id DESC) WHERE reported_at IS NOT NULL;
+CREATE INDEX tutor_turns_expiry ON tutor_turns(expires_at);
+CREATE INDEX tutor_turns_session ON tutor_turns(session_digest);
+
 -- One inbox per active inference, shared by all tutor surfaces.
 CREATE TABLE active_tutor_runs (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('search', 'lesson', 'space', 'personal', 'practice')),
+  kind TEXT NOT NULL CHECK (kind IN ('search', 'learning', 'practice')),
   resource_id TEXT,
   question_id TEXT,
   session_id TEXT,
@@ -316,45 +412,33 @@ CREATE TABLE tutor_steers (
 CREATE INDEX tutor_steers_run ON tutor_steers(run_id, id);
 
 -- Site-wide retention for tutor run records and saved conversations, set by the owner under Data & privacy.
+-- The site's one retention setting, seeded with aiTraceRetentionLimits.defaultDays at revision 0.
 CREATE TABLE ai_trace_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 365),
-  revision INTEGER NOT NULL CHECK (revision > 0)
+  revision INTEGER NOT NULL CHECK (revision >= 0)
 ) STRICT;
+INSERT INTO ai_trace_settings (id, retention_days, revision) VALUES (1, 30, 0);
 
-CREATE TABLE practice_tutor_turns (
-  id TEXT PRIMARY KEY REFERENCES practice_tutor_runs(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL,
-  attempt_id TEXT NOT NULL,
-  question_id TEXT NOT NULL,
-  scope TEXT NOT NULL,
-  conversation_id TEXT NOT NULL,
-  position INTEGER NOT NULL CHECK (position >= 0),
-  expires_at INTEGER NOT NULL,
-  message TEXT,
-  reply TEXT NOT NULL CHECK (json_valid(reply)),
-  context TEXT NOT NULL CHECK (json_valid(context)),
-  reported_at INTEGER,
-  FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES practice_answers(user_id, attempt_id, question_id) ON DELETE CASCADE,
-  UNIQUE (conversation_id, position)
-);
-CREATE INDEX practice_tutor_turns_latest ON practice_tutor_turns(user_id, attempt_id, question_id, scope, id DESC);
-CREATE INDEX practice_tutor_reports ON practice_tutor_turns(reported_at DESC, id DESC) WHERE reported_at IS NOT NULL;
-CREATE INDEX practice_tutor_turns_expiry ON practice_tutor_turns(expires_at);
 
 -- Interface languages offered to visitors and the single language of the site's content. No row means every supported
 -- locale is offered with English as the default and as the content language.
+-- The site's one language setting, seeded with defaultSiteLanguages at revision 0.
 CREATE TABLE site_language_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   enabled_locales TEXT NOT NULL CHECK (json_valid(enabled_locales) AND json_type(enabled_locales) = 'array'),
   default_locale TEXT NOT NULL,
   content_locale TEXT NOT NULL,
-  revision INTEGER NOT NULL CHECK (revision > 0)
+  revision INTEGER NOT NULL CHECK (revision >= 0)
 ) STRICT;
+INSERT INTO site_language_settings (id, enabled_locales, default_locale, content_locale, revision)
+VALUES (1, '["zh","zh-TW","en","ja","ko","es","fr","de","ru","ar"]', 'en', 'en', 0);
 
 CREATE TABLE manager_audit (
   id INTEGER PRIMARY KEY,
   actor_id TEXT NOT NULL,
+  -- The connected agent that acted for the account, by its name at the time; null when the person acted.
+  agent_name TEXT,
   action TEXT NOT NULL,
   target_id TEXT NOT NULL,
   detail TEXT,
@@ -388,14 +472,16 @@ CREATE TABLE hosted_ai_profiles (
   settings TEXT NOT NULL CHECK (json_valid(settings))
 ) STRICT;
 
+-- The site's one AI setting, seeded at revision 0 with no default profile and aiUsageLimits.defaultDailyTokens.
 CREATE TABLE hosted_ai_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  revision INTEGER NOT NULL CHECK (revision > 0),
-  -- The site default profile; NULL uses the deployment's Workers AI model.
+  revision INTEGER NOT NULL CHECK (revision >= 0),
+  -- The site default profile; NULL until one is chosen, when learners without a group assignment have no model.
   active_profile TEXT REFERENCES hosted_ai_profiles(id),
-  -- Tutor tokens each account may use per UTC day; NULL uses aiUsageLimits.defaultDailyTokens.
-  daily_tokens INTEGER CHECK (daily_tokens IS NULL OR daily_tokens > 0)
+  -- Tutor tokens each account may use per UTC day.
+  daily_tokens INTEGER NOT NULL CHECK (daily_tokens > 0)
 ) STRICT;
+INSERT INTO hosted_ai_settings (id, revision, active_profile, daily_tokens) VALUES (1, 0, NULL, 200000);
 
 -- Tutor tokens (input and output) each account used per UTC day, including staff skill trials.
 CREATE TABLE ai_daily_usage (
@@ -421,28 +507,132 @@ INSERT INTO tutor_skills (id, name, markdown, enabled, revision, updated_at, upd
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e01', 'key-concepts',
     '---
 name: key-concepts
-description: The learner wants the main ideas of a lesson, source or topic explained, or asks what matters most.
+description: The learner asks what matters most in a lecture, topic or source, wants an overview or summary to revise from, or asks what to focus on for the exam. Not for one specific question or exercise.
 ---
 
-Teach the most important concepts in the order a learner should meet them, at most five. For each, give a plain definition, why it matters, and one short worked example or application from the materials. Name one common misconception the materials address. Then ask one question that checks the learner can apply the first concept, and wait for their answer. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and offer a general explanation labelled as such.
-',
-    1, 0, unixepoch() * 1000, NULL),
-  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e02', 'study-guide',
-    '---
-name: study-guide
-description: The learner asks how to study or prepare for an exam, or wants a plan or summary to revise from.
----
+Give a short map of what the exam tests, then let the learner choose where to start. Do not teach everything at once.
 
-Write a short study plan the learner can follow: two or three learning goals, then a sequence of steps that say what to read or practise and how to tell it is understood, the key formulas or rules, and one supported example. Use headings and short lists. Ask what their exam date or weakest area is if that would change the plan. Work from the lesson, selected sources and canvas items, and retrieved passages; cite each supported claim with [[source:N]]. If the materials do not cover the topic, say so and ask which topic to plan for.
+1. Choose at most five ideas from the lecture objectives, the selected items and the passages, in the order a learner should meet them. When review_my_practice is available, put the ideas behind their recent misses first and say so.
+2. Give each idea one or two lines: what it is, the rule, table or formula it uses, and the exam task it shows up in (calculate, choose, identify or explain why).
+3. Name one common mistake the materials warn about.
+4. Ask which idea they are least sure of, or ask one short question on the first idea to see where they stand. Teach the chosen idea in the next reply, one step at a time.
+
+When you have board tools, offer the map as the pinned note, or draw it as a few labelled boxes joined by arrows when the ideas build on each other.
+When they ask what to focus on, add how to work through the learning: study each lecture and answer its quiz cards, take its checkpoint, then work through the misses on a Mistake board.
 ',
     1, 0, unixepoch() * 1000, NULL),
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e03', 'self-check',
     '---
 name: self-check
-description: The learner wants to test their understanding, practise, or be quizzed, or is answering questions you asked.
+description: The learner asks to be quizzed, tested or given practice questions on a topic, or answers a question from a quiz you are running. Not for reviewing questions they already got wrong (use work-through-mistakes).
 ---
 
-Quiz the learner one round at a time. Ask three numbered questions that mix recall and application, without the answers, and ask the learner to reply with theirs. When the learner answers, mark each answer right or wrong with a one-line reason and the correct answer, citing [[source:N]] where a passage supports it. Then ask the next round: harder questions when most answers were right, or an easier question from a different angle on each missed concept. Base every question on the lesson, selected sources and canvas items, and retrieved passages; if they do not cover the topic, ask which topic to quiz.
+Quiz one question at a time, the way the exam asks.
+
+1. Take the topic from the request, the lecture or the selected items; if it is unclear, ask. When review_my_practice is available, aim at ideas the learner has missed before.
+2. Write each question from the passages, shaped like the exam: mostly applying a rule, table or formula to a concrete case with numbers and units, some deciding what applies in a situation and why, and a few recalling a rule. Use multiple choice or a short calculation. Every wrong option encodes one specific, plausible mistake (a wrong rule or table, a misread condition, a common slip) and matches the correct option in length, specificity and phrasing.
+3. When search_catalog is available, use or adapt the related practice questions. Label each question as from the bank, with its practice set, or as your adaptation.
+4. Ask one question, without its answer, and wait. When you have board tools and the question needs working, add it as a blue note with room beside it, so the learner can work there and select their working to have it checked.
+5. When they answer, say whether it is right and why in one or two lines, naming the rule or table. If it is wrong, give a hint and one more try before you give the answer.
+6. Make the next question harder after a right answer. After a wrong one, come at the idea from a new angle; if the same confusion repeats, change the teaching approach (a worked example, the prerequisite idea, or a diagram) instead of only asking more simply.
+7. After about five questions, sum up which questions they got right and which they missed, and suggest the next step: a lecture step to revisit, a rule to practise finding, or a Mistake board after a checkpoint.
+',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e04', 'work-through-mistakes',
+    '---
+name: work-through-mistakes
+description: The learner wants to go through questions they got wrong (on a Mistake board, after a checkpoint, in Practice or in their past practice) or asks why their answer to a quiz card or question was wrong or right. Not for checking new working (use check-my-working).
+---
+
+Work through the learner''s misses by cause, retry each idea on a fresh case, and record honestly what is fixed.
+
+1. Find the misses. On a lecture, quizAnswers in the turn data holds each graded answer with the reference answer and analysis. When the context has mistakeBoard, each row is one miss and you see only the cards the learner selects, so ask them to select the rows to work on: all of them to plan, one to start. In Practice, the context holds the question, their answer and the reference answer. Elsewhere, use review_my_practice.
+2. With more than one miss, group them by cause, not topic: a wrong or missing rule or table; a misread condition; a method or arithmetic error; a guess or no reason given. Name each group with one missed question as its example, and take one group at a time.
+3. For each miss, ask why their answer looked right, unless they have said. Then explain the miss from their answer against the passage that decides it, naming the step or idea where it went wrong.
+4. Retry on a fresh case before moving on. Keep the rule and difficulty but change the situation and the givens, not only the numbers, and label it a practice variant, not a bank question. When search_catalog is available, prefer a related bank question on the same idea and name its practice set. Do not reveal the answer before they try; if it is wrong, give one smaller hint and one more try.
+5. If they ask for the solution, give it, note that they have now seen it, and offer another fresh case.
+6. Count a miss as fixed only when they get a fresh case right without hints or a seen solution; a retry done with help is not fixed yet, so say so. When you have board tools on a Mistake board, add a short mint text item beside that row saying "Retried correctly on a new case" with the key idea. Elsewhere, end with a one-line tally such as "Retried correctly on a new case: 2 of 4; next, question 3".
+
+If their answer was right, ask them to say why in one sentence, then give one fresh case that applies the same idea.
+',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e05', 'check-my-working',
+    '---
+name: check-my-working
+description: The learner asks you to check their working or solution, or asks whether a step, calculation or drawing of theirs is right. Not for a graded quiz or practice answer (use work-through-mistakes) or a full solution (use worked-solution).
+---
+
+Find the first wrong step in the learner''s own working and let them fix it.
+
+1. Get the working and the problem it answers. On a board they are in the selected items; elsewhere, in the message or an attached image. If either is missing, ask for it and stop.
+2. Solve the problem yourself first: find the rule, table or formula in the passages, searching only for what the working does not settle, and check each number with calculate.
+3. Go through their steps in order and stop at the first one that is wrong, unsupported or missing a condition. Later steps that only carry that error forward are not separate mistakes, and a right final answer reached through a wrong step still needs the step fixed.
+4. If a step is wrong, say in one sentence what is right before it, then quote the step and say what it suggests. Give one support that matches the sticking point, then stop and wait:
+   - missed condition: point to the condition in the question;
+   - wrong rule or table: ask where they looked, then give the lookup path (topic, section, table);
+   - arithmetic: ask them to redo that one operation;
+   - missing method: show the method on a different short example, not their question.
+   Do not give the corrected value or go past that step. When you have board tools, add one short amber note beside that step only, naming it and the support, and connect it to their working.
+5. If every step is right, say so and give the key reason in one sentence: the rule or table that decides it. Check the units and that the answer is reasonable, then offer a slightly changed case to try. When you have board tools, a short mint note beside the working marks it checked.
+6. When they send the redone step, check from that step on in the same way. Say it was fixed with a hint; only a fresh case done without hints shows they can do it on their own.
+
+A different valid method that reaches the right answer is right; say so, and show where it differs from the method in the materials.
+',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e06', 'teach-it-back',
+    '---
+name: teach-it-back
+description: The learner wants to explain a concept or rule in their own words to test their understanding, or is giving an explanation you asked for. Not when they want you to explain it.
+---
+
+The learner explains; you find the smallest gaps and have them rebuild the explanation.
+
+1. Set the boundary: name the one idea to explain and the listener, a classmate new to the topic. Ask for the explanation, typed or written on their board: what it is, when it applies, and one example. Do not show a definition, the lecture text or an example first.
+2. Check it against the passages, searching if needed. Accept paraphrase; look for negations, reversed cause and effect, and missing conditions or exceptions; do not require details outside this idea. Pick at most two gaps: a skipped step, a term used in place of a reason, a wrong cause, or a missing condition.
+3. Reply briefly: name one or two specific things they got right, then the most important gap, with the passage that settles it. Do not rewrite their explanation.
+4. Ask one "why" or "what if" question per gap, as a curious classmate would. Give the fact only after two tries, or when they ask.
+5. Once the gaps are closed, ask for a second version, then stretch it, one request per reply:
+   - explain it again without one technical term they actually used;
+   - give an analogy, then say where it breaks down;
+   - explain a new situation with a changed condition that this idea decides.
+6. Close with a short note in their words: what I can explain now, where I got stuck, my better version, and what I still can''t explain. Cite the passages that confirm it.
+
+When you have board tools and the explanation is in the selected items, add a short amber note beside the part with a gap and a mint note beside what is right, and offer the closing note as the pinned note. Elsewhere, quote their words when you point to a gap.
+',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e07', 'find-the-rule',
+    '---
+name: find-the-rule
+description: The learner needs the rule, section or table in the reference material that answers a question, asks where to look or for a value from a code or table, or wants to practise open-book lookup. Not for explaining a rule they have already found.
+---
+
+The learner finds the rule; you guide the search. In an open-book exam, finding the right rule or table fast is the skill being tested.
+
+1. Locate the target yourself first with search_materials. When the question or the learner names a rule, section or table number, search that exact identifier before any topic words; otherwise use the narrowest topic words (the equipment, condition or location). If a search returns nothing useful, do not retry near-synonyms: say the materials do not include it and give index terms to try in their own copy, without guessing a number.
+2. Name the edition the passage comes from, and warn if the question may assume another.
+3. Ask what they would look up: the key terms in the question, and where they would start in the reference (index entry, part, section or table).
+4. Guide with the reference''s own structure, one hint at a time: the topic or index term, then the part or section, then the table, then the row, column, notes and conditions that modify it. Give the next hint only after they try; after two hints, or when they ask, give the location with its citation and walk through reading it.
+5. When they name a rule or table, confirm it or say why it does not apply. Have them apply it to the question''s exact conditions, naming each one used; if the question leaves a condition out, ask rather than assume. Check every number the lookup drives, such as corrections, factors and percentages, with calculate.
+6. Finish with a one-line lookup recipe they can reuse (terms, index entry, section, table, notes). When you have board tools, offer it as the pinned note.
+
+Send the learner to their own copy for the full wording.
+',
+    1, 0, unixepoch() * 1000, NULL),
+  ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e08', 'worked-solution',
+    '---
+name: worked-solution
+description: The learner asks for the full solution or a worked example of a problem, or has tried a problem and wants to see it done. Not for checking their own working (use check-my-working) or when they have not tried yet and want a hint.
+---
+
+Solve the problem in full, the way a strong answer is worked in the exam.
+
+1. If the problem is missing a given or a condition, ask for it instead of assuming.
+2. Plan first: list 2 to 6 numbered steps, such as finding the rule or table, reading the value, applying the conditions, calculating, and choosing the answer.
+3. Work each step in order. Name and cite the rule, table or formula it uses, show the values with their units, and check every operation with calculate.
+4. If a step fails (the rule does not apply, a value is missing, or a check does not hold), say why and re-plan the remaining steps once.
+5. End with an answer line with units, such as "Answer: 27 A (option C)", then a one-line check that the answer is reasonable: its units, its size, or the condition it must meet.
+
+When you have board tools, add the numbered steps as one note beside the problem rather than drawing each step.
 ',
     1, 0, unixepoch() * 1000, NULL);
 
@@ -457,75 +647,70 @@ CREATE TABLE hosted_ai_group_routes (
   priority INTEGER NOT NULL UNIQUE CHECK (priority BETWEEN 1 AND 1000000)
 ) STRICT;
 
-CREATE TABLE personal_learning_spaces (
+-- Boards a learner creates inside a learning.
+CREATE TABLE learning_boards (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title TEXT NOT NULL
-);
-CREATE INDEX personal_learning_spaces_owner ON personal_learning_spaces(user_id, id);
-
-CREATE TABLE personal_learning_topics (
-  space_id TEXT NOT NULL REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
-  topic_id TEXT NOT NULL REFERENCES learning_spaces(id) ON DELETE CASCADE,
-  PRIMARY KEY (space_id, topic_id)
-);
-CREATE INDEX personal_learning_topics_topic ON personal_learning_topics(topic_id);
-
-CREATE TABLE personal_learning_sources (
-  id TEXT PRIMARY KEY,
-  version TEXT NOT NULL,
-  space_id TEXT NOT NULL REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  sections TEXT NOT NULL CHECK (json_valid(sections) AND json_type(sections) = 'array')
-);
-CREATE INDEX personal_learning_sources_space ON personal_learning_sources(space_id);
-
--- Searchable passages of each notebook material. `personal_learning_search` indexes their terms by rowid.
-CREATE TABLE personal_learning_passages (
-  source_id TEXT NOT NULL REFERENCES personal_learning_sources(id) ON DELETE CASCADE,
-  position INTEGER NOT NULL CHECK (position >= 0),
-  section_id TEXT NOT NULL,
-  locator TEXT NOT NULL,
-  body TEXT NOT NULL,
-  terms TEXT NOT NULL,
-  PRIMARY KEY (source_id, position)
-);
-CREATE VIRTUAL TABLE personal_learning_search USING fts5(terms, content = 'personal_learning_passages');
-CREATE TRIGGER personal_learning_passages_indexed AFTER INSERT ON personal_learning_passages BEGIN INSERT INTO personal_learning_search (rowid, terms) VALUES (new.rowid, new.terms); END;
-CREATE TRIGGER personal_learning_passages_unindexed AFTER DELETE ON personal_learning_passages BEGIN INSERT INTO personal_learning_search (personal_learning_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); END;
-CREATE TRIGGER personal_learning_passages_reindexed AFTER UPDATE ON personal_learning_passages BEGIN INSERT INTO personal_learning_search (personal_learning_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); INSERT INTO personal_learning_search (rowid, terms) VALUES (new.rowid, new.terms); END;
-
-CREATE TABLE personal_learning_canvases (
-  id TEXT PRIMARY KEY,
-  space_id TEXT NOT NULL REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
+  learning_id TEXT NOT NULL REFERENCES learnings(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   goal TEXT NOT NULL DEFAULT '',
   details_revision INTEGER NOT NULL DEFAULT 0,
   revision INTEGER NOT NULL DEFAULT 0,
   write_token TEXT,
-  items TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(items) AND json_type(items) = 'array')
+  items TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(items) AND json_type(items) = 'array'),
+  -- The checkpoint attempt a Mistake board was made from, so an attempt has at most one; null for other boards.
+  attempt_id TEXT,
+  UNIQUE (user_id, attempt_id)
 );
-CREATE INDEX personal_learning_canvases_space ON personal_learning_canvases(space_id, id);
+CREATE INDEX learning_boards_owner ON learning_boards(user_id, learning_id, id);
+CREATE INDEX learning_boards_learning ON learning_boards(learning_id);
 
+-- Materials a learner adds to a learning for their own study, as text extracted in the browser. A material never
+-- changes once added, so its id names its text.
+CREATE TABLE learner_materials (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  learning_id TEXT NOT NULL REFERENCES learnings(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  sections TEXT NOT NULL CHECK (json_valid(sections) AND json_type(sections) = 'array')
+);
+CREATE INDEX learner_materials_owner ON learner_materials(user_id, learning_id);
+CREATE INDEX learner_materials_learning ON learner_materials(learning_id);
+
+-- Searchable passages of each learner material. `learner_material_search` indexes their terms by rowid.
+CREATE TABLE learner_material_passages (
+  material_id TEXT NOT NULL REFERENCES learner_materials(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  section_id TEXT NOT NULL,
+  locator TEXT NOT NULL,
+  body TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  PRIMARY KEY (material_id, position)
+);
+CREATE VIRTUAL TABLE learner_material_search USING fts5(terms, content = 'learner_material_passages');
+CREATE TRIGGER learner_material_passages_indexed AFTER INSERT ON learner_material_passages BEGIN INSERT INTO learner_material_search (rowid, terms) VALUES (new.rowid, new.terms); END;
+CREATE TRIGGER learner_material_passages_unindexed AFTER DELETE ON learner_material_passages BEGIN INSERT INTO learner_material_search (learner_material_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); END;
+CREATE TRIGGER learner_material_passages_reindexed AFTER UPDATE ON learner_material_passages BEGIN INSERT INTO learner_material_search (learner_material_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); INSERT INTO learner_material_search (rowid, terms) VALUES (new.rowid, new.terms); END;
+
+-- A learner's study chat in a learning, about the whole learning, one lecture or one of their boards. A chat outlives the
+-- lecture or board it was about, and stays in the learning without an anchor.
 CREATE TABLE learning_sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  guided_space_id TEXT REFERENCES learning_spaces(id) ON DELETE CASCADE,
-  personal_space_id TEXT REFERENCES personal_learning_spaces(id) ON DELETE CASCADE,
-  lesson_id TEXT REFERENCES learning_lessons(id) ON DELETE CASCADE,
-  canvas_id TEXT REFERENCES personal_learning_canvases(id) ON DELETE SET NULL,
+  learning_id TEXT NOT NULL REFERENCES learnings(id) ON DELETE CASCADE,
+  lecture_id TEXT REFERENCES learning_lectures(id) ON DELETE SET NULL,
+  board_id TEXT REFERENCES learning_boards(id) ON DELETE SET NULL,
   -- The first question titles the session in the same batch.
   title TEXT NOT NULL,
   goal TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
-  CHECK ((guided_space_id IS NULL) <> (personal_space_id IS NULL)),
-  CHECK (lesson_id IS NULL OR guided_space_id IS NOT NULL),
-  CHECK (canvas_id IS NULL OR personal_space_id IS NOT NULL)
+  CHECK (lecture_id IS NULL OR board_id IS NULL)
 );
-CREATE INDEX learning_sessions_guided ON learning_sessions(user_id, guided_space_id, updated_at DESC, id DESC);
-CREATE INDEX learning_sessions_personal ON learning_sessions(user_id, personal_space_id, updated_at DESC, id DESC);
-CREATE INDEX learning_sessions_lesson ON learning_sessions(lesson_id);
-CREATE INDEX learning_sessions_canvas ON learning_sessions(canvas_id);
+CREATE INDEX learning_sessions_learning ON learning_sessions(user_id, learning_id, updated_at DESC, id DESC);
+CREATE INDEX learning_sessions_recent ON learning_sessions(user_id, updated_at DESC, id DESC);
+CREATE INDEX learning_sessions_lecture ON learning_sessions(lecture_id);
+CREATE INDEX learning_sessions_board ON learning_sessions(board_id);
+CREATE INDEX learning_sessions_of_learning ON learning_sessions(learning_id);
 
 CREATE TABLE learning_session_turns (
   session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
@@ -546,9 +731,9 @@ CREATE TABLE learning_session_turns (
 CREATE TABLE tutor_canvas_outputs (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('lesson', 'personal')),
+  kind TEXT NOT NULL CHECK (kind IN ('lecture', 'board')),
   canvas_id TEXT NOT NULL,
-  lesson_revision INTEGER,
+  lecture_revision INTEGER,
   guide_revision INTEGER,
   expires_at INTEGER,
   evidence TEXT NOT NULL CHECK (json_valid(evidence)),
@@ -560,3 +745,14 @@ CREATE TABLE tutor_canvas_outputs (
 );
 CREATE INDEX tutor_canvas_outputs_owner ON tutor_canvas_outputs(user_id, kind, canvas_id);
 CREATE INDEX tutor_canvas_outputs_expiry ON tutor_canvas_outputs(expires_at) WHERE expires_at IS NOT NULL;
+
+-- Images on a learner's board, uploaded or generated by the tutor. The bytes live in BOARD_MEDIA under the image id.
+CREATE TABLE board_images (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('lecture', 'board')),
+  canvas_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX board_images_board ON board_images(user_id, kind, canvas_id);
+CREATE INDEX board_images_created ON board_images(created_at);

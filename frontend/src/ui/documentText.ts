@@ -1,4 +1,19 @@
 import { unzipSync } from 'fflate'
+import { learningLimits, materialDocumentLimits, studyMaterialLimits } from '@testready/shared'
+
+export async function importSections(file: File, signal: AbortSignal, pageLabel: (page: number) => string, keepPdf = false) {
+  const pdf = /\.pdf$/i.test(file.name)
+  const limit = keepPdf ? (pdf ? materialDocumentLimits.bytes : studyMaterialLimits.importBytes) : learningLimits.uploadBytes
+  if (file.size > limit) return { error: keepPdf && pdf ? 'materialDocumentFileLarge' : 'workspaceFileLarge' } as const
+
+  if (pdf) {
+    const { extractPdfPages } = await import('./pdfText')
+    const { pages, pageCount } = await extractPdfPages(file, signal)
+    return { sections: pages.map(({ number, text }) => ({ page: number, locator: pageLabel(number), text: text.trim() })).filter(item => item.text), pageCount }
+  }
+  const text = (await parseBrowserFile(file)).trim()
+  return { sections: text ? [{ locator: '', text }] : [], pageCount: null }
+}
 
 export async function parseBrowserFile(file: File): Promise<string> {
   const ext = file.name.split('.').pop()?.toLowerCase() || 'txt'

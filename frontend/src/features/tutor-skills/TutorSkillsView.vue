@@ -21,13 +21,12 @@ import { tutorSkillsApi } from './api'
  * of those replies learners reported. Editors turn skills on or off, change them and try them on a sample question.
  */
 const props = defineProps<{ account: HostedAccount }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const skills = shallowRef<TutorSkill[]>()
 /** The skill the dialog edits; `null` for a new one. */
 const editing = shallowRef<TutorSkill | null>()
 const canEdit = computed(() => canWriteHostedAiConfig(props.account))
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const dates = computed(() => new Intl.DateTimeFormat(i18n.locale, { dateStyle: 'medium' }))
 
 function load() {
@@ -110,6 +109,6 @@ onMounted(load)
       </Item>
     </ItemGroup>
 
-    <TutorSkillDialog v-if="editing !== undefined" :skill="editing" @close="editing = undefined" @saved="saved" @denied="emit('denied')" />
+    <TutorSkillDialog v-if="editing !== undefined" :skill="editing" @close="editing = undefined" @saved="saved" />
   </section>
 </template>

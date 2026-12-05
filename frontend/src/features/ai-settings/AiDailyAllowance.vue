@@ -13,10 +13,10 @@ import { aiApi } from './api'
 
 /** The site's daily tutor token allowance per account, which AI configuration editors set. */
 const props = defineProps<{ snapshot: HostedAiSettingsView; canEdit: boolean }>()
-const emit = defineEmits<{ saved: [view: HostedAiSettingsView]; denied: [] }>()
+const emit = defineEmits<{ saved: [view: HostedAiSettingsView] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const tokens = ref(props.snapshot.dailyTokens)
 watch(() => props.snapshot.dailyTokens, value => { tokens.value = value })
 const changed = computed(() => tokens.value !== props.snapshot.dailyTokens)

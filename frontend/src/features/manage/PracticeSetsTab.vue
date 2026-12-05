@@ -13,17 +13,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import PracticeSetEditor from './PracticeSetEditor.vue'
-import PublicationBadge from './PublicationBadge.vue'
+import PublicationBadge from '@/ui/PublicationBadge.vue'
 import { useManagerRoute } from './useManagerRoute'
 
 /** A collection's practice sets, or the set selected in the URL (`resource`). */
 const props = defineProps<{ collectionId: string; canWrite: boolean; canPublish: boolean }>()
-const emit = defineEmits<{ denied: []; published: [] }>()
+const emit = defineEmits<{ published: [] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const { param } = useManagerRoute()
 const selected = param('resource')
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const resources = ref<ResourceSummary[]>()
 /** A set created in this view keeps its editor mounted when the URL changes from `new` to the saved id. */
 const created = ref('')
@@ -39,8 +39,7 @@ const link = (id: string) => ({ query: { ...route.query, resource: id } })
 
 <template>
   <PracticeSetEditor v-if="selected && (selected !== 'new' || canWrite)" :key="selected === created ? 'new' : selected" :collection-id="collectionId"
-    :resource-id="selected" :can-write="canWrite" :can-publish="canPublish" @saved="id => { if (selected === 'new') created = id; run(load) }" @published="run(load); emit('published')"
-    @denied="emit('denied')" />
+    :resource-id="selected" :can-write="canWrite" :can-publish="canPublish" @saved="id => { if (selected === 'new') created = id; run(load) }" @published="run(load); emit('published')" />
   <Card v-else>
     <CardHeader>
       <CardTitle>{{ i18n.t('managerResources') }}</CardTitle>

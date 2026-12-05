@@ -1,9 +1,9 @@
 import { computed, type Component } from 'vue'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
 import { BookOpen, ChartColumn, ClipboardCheck, GraduationCap, LayoutDashboard, Search, Sparkles } from '@lucide/vue'
-import { canOpenLearning, hasPermission } from '@testready/shared'
+import { canLearn, hasPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
-import { learningPages, managerSections } from './navigation'
+import { canOpenLearningPage, learningPages, managerSections } from './navigation'
 import { useHostedSession } from './session'
 
 export interface SiteDestination {
@@ -30,13 +30,13 @@ export function useSiteNavigation() {
     const account = session.account
     const items: SiteDestination[] = [{ id: 'exams', label: 'navCatalog', icon: GraduationCap, to: { name: 'catalog' }, paths: ['/exams'] }]
     if (!account) return items
-    if (canOpenLearning(account)) items.push({ id: 'learning', label: 'learningTitle', icon: BookOpen, to: { name: 'learning' }, paths: ['/learning'] })
+    if (canLearn(account, 'learning.read')) items.push({ id: 'learning', label: 'learningTitle', icon: BookOpen, to: { name: 'learning' }, paths: ['/learning'] })
     if (hasPermission(account, 'practice.view')) {
       items.push({ id: 'practice', label: 'savedPracticeTitle', icon: ClipboardCheck, to: { name: 'my-practice' }, paths: ['/my-practice'] })
     }
     items.push({ id: 'records', label: 'mineRecords', icon: ChartColumn, to: { name: 'practice-records' }, paths: ['/mine/records'] })
     for (const page of learningPages) {
-      if (hasPermission(account, page.permission)) {
+      if (canOpenLearningPage(account, page)) {
         items.push({ id: page.to.name, label: page.label, icon: learningIcons[page.to.name], to: page.to, paths: ['/' + page.to.name] })
       }
     }
@@ -49,8 +49,9 @@ export function useSiteNavigation() {
     return section && { id: 'manage', label: 'navManage', icon: LayoutDashboard, to: section.to, paths: ['/manager'] }
   })
 
-  const isCurrent = (destination: SiteDestination) =>
-    destination.paths.some(path => route.path === path || route.path.startsWith(path + '/'))
+  const isCurrent = (destination: SiteDestination) => {
+    return destination.paths.some(path => route.path === path || route.path.startsWith(path + '/'))
+  }
 
   return { learner, manager, isCurrent }
 }

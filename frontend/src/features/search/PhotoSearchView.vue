@@ -14,7 +14,6 @@ import { useImageSearch } from './useImageSearch'
 
 /** Reads the text of a photographed question in the browser, then searches with it like a typed question. */
 defineProps<{ account: HostedAccount }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const { phase, error, busy, recognize, cancel } = useImageSearch()
 
@@ -100,6 +99,6 @@ onBeforeUnmount(() => {
     </WorkspaceNotice>
     <WorkspaceNotice v-else-if="recognizedEmpty" :text="i18n.t('searchPhotoEmpty')" />
 
-    <SearchPanel v-if="previewUrl && !busy" v-model:query="query" :account="account" @denied="emit('denied')" />
+    <SearchPanel v-if="previewUrl && !busy" v-model:query="query" :account="account" />
   </div>
 </template>

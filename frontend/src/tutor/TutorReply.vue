@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Check, PenTool, StickyNote, Undo2 } from '@lucide/vue'
-import type { LessonMediaMoment, TutorCanvasAction, TutorCitation, TutorReply } from '@testready/shared'
+import type { RecordingMoment, TutorCanvasAction, TutorCitation, TutorReply } from '@testready/shared'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import TutorReadAloud from './TutorReadAloud.vue'
 import { Button } from '@/ui/components/button'
@@ -12,7 +12,7 @@ const props = defineProps<{
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
   speak?: boolean
   discardDrawing?: (output: string) => Promise<boolean>
-  seekMedia?: (moment: LessonMediaMoment) => boolean
+  seekMedia?: (moment: RecordingMoment) => boolean
   pauseMedia?: () => void
 }>()
 const i18n = useI18nStore()

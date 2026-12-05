@@ -1,12 +1,16 @@
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
 import { parseEnv } from 'node:util'
+import { readD1Migrations } from '@cloudflare/vitest-plugin'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare'
-import { newId } from '@testready/shared/ids'
+import { experimental_readRawConfig } from 'wrangler'
+import { newId } from '@testready/shared'
 import { mockOidc } from '../tests/fixtures/oidc.mjs'
+import { slideDeck } from './catalog/electrical-fundamentals.ts'
+import { slideDeckPdf } from './catalog/slide-deck-pdf.ts'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const watch = process.argv.includes('--watch')
@@ -17,6 +21,8 @@ const oidc = mockOidc(origin)
 const accounts = { learner: 'learner@preview.test', owner: 'owner@preview.test' }
 const compatibilityDate = '2026-12-01'
 const rateLimit = namespace_id => ({ namespace_id, simple: { limit: 100, period: 60 } })
+// The site's asset routing as deployed, so the preview sends exactly the same paths to the Worker before the assets.
+const { rawConfig: { assets: siteAssets } } = experimental_readRawConfig({ config: fileURLToPath(new URL('../wrangler.toml', import.meta.url)) })
 const localEnv = parseEnv(await readFile(new URL('../../.env', import.meta.url), 'utf8').catch(error => {
   if (error.code === 'ENOENT') return ''
   throw error
@@ -77,17 +83,18 @@ async function authorize(request) {
 
 async function bundle(entry) {
   const result = await build({
-    absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['node:*'],
+    absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['node:*', 'cloudflare:*'],
   })
   return result.outputFiles[0].text
 }
 
-const [site, app, schema] = await Promise.all([
+// The schema is split into statements the way the test suite reads it, so string literals may hold semicolons.
+const [site, app, [schema]] = await Promise.all([
   bundle('workers/scripts/preview-site.mjs'),
   bundle('workers/src/app.ts'),
-  readFile(new URL('../schema.sql', import.meta.url), 'utf8'),
+  readD1Migrations({ projectPath: fileURLToPath(new URL('..', import.meta.url)), migrationsDir: '.', migrationsPattern: 'schema.sql' }),
 ])
-const catalog = execFileSync(process.execPath, ['workers/scripts/catalog-sql.mjs', '--preview-lessons'], { cwd: root, encoding: 'utf8' })
+const catalog = execFileSync(process.execPath, ['workers/scripts/catalog-sql.mjs', '--preview-learning'], { cwd: root, encoding: 'utf8' })
 const preview = new Miniflare(convertV4MiniflareOptions({
   // Show the Workers' console output (errors and warnings) in the terminal.
   log: new Log(LogLevel.WARN),
@@ -98,9 +105,11 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       name: 'site', modules: true, script: site, compatibilityDate,
       assets: watch ? undefined : {
         directory: fileURLToPath(new URL('../../frontend/dist', import.meta.url)),
-        binding: 'ASSETS', run_worker_first: true,
+        binding: siteAssets.binding,
+        // The mock identity provider's sign-in page is served by the preview site as well.
+        run_worker_first: [...siteAssets.run_worker_first, oidc.authorizationPath],
         routerConfig: { has_user_worker: true },
-        assetConfig: { not_found_handling: 'single-page-application' },
+        assetConfig: { not_found_handling: siteAssets.not_found_handling },
       },
       bindings: { PREVIEW_ORIGIN: origin, PREVIEW_AUTHORIZATION_PATH: oidc.authorizationPath },
       serviceBindings: { APP: 'app', PREVIEW_IDENTITY: authorize },
@@ -109,7 +118,8 @@ const preview = new Miniflare(convertV4MiniflareOptions({
     {
       name: 'app', modules: true, script: app, compatibilityDate, compatibilityFlags: ['nodejs_compat'],
       d1Databases: { DB: 'testready-local-preview' }, outboundService: outbound,
-      r2Buckets: { LESSON_MEDIA: 'testready-local-lesson-media' },
+      r2Buckets: { LECTURE_RECORDINGS: 'testready-local-lecture-recordings', BOARD_MEDIA: 'testready-local-board-media', MATERIAL_DOCUMENTS: 'testready-local-material-documents' },
+      kvNamespaces: { OAUTH_KV: 'testready-local-oauth' },
       bindings: {
         ...oidc.bindings, AI_ALLOWED_ENDPOINTS: aiEndpoints,
         AI_CONFIG_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
@@ -129,23 +139,29 @@ process.once('SIGTERM', stop)
 let closeFrontend
 try {
   const db = await preview.getD1Database('DB', 'app')
-  await db.batch(schema.split(/;[ \t]*(?:\n|$)/).map(query => query.trim()).filter(Boolean).map(query => db.prepare(query)))
+  await db.batch(schema.queries.map(query => db.prepare(query)))
   await db.batch(catalog.trim().split('\n').map(query => db.prepare(query)))
+
+  // The example slide deck's PDF, which its material names as its original document.
+  await (await preview.getR2Bucket('MATERIAL_DOCUMENTS', 'app')).put(`${slideDeck.id}/${slideDeck.documentId}`, slideDeckPdf(slideDeck.slides),
+    { httpMetadata: { contentType: 'application/pdf' } })
 
   const roles = Object.entries(accounts).map(([role, email]) => ({ role, email, id: newId() }))
   await db.batch(roles.flatMap(({ role, email, id }) => [
-    db.prepare('INSERT INTO users (id, created_at, email, role) VALUES (?, ?, ?, ?)').bind(id, Date.now(), email, role),
+    db.prepare('INSERT INTO users (id, email, role) VALUES (?, ?, ?)').bind(id, email, role),
     db.prepare('INSERT INTO auth_identities (issuer, subject, user_id) VALUES (?, ?, ?)').bind(oidc.issuer, role, id),
   ]))
   const learner = roles.find(({ role }) => role === 'learner')
-  await db.prepare("INSERT INTO account_permissions (user_id, permission) VALUES (?1, 'practice.view'), (?1, 'practice.submit'), (?1, 'learning.view'), (?1, 'personal.use')")
-    .bind(learner.id).run()
+  // The preview learner studies, keeps boards and materials, creates learnings of their own, and asks the tutor once an
+  // AI profile is set up.
+  await db.prepare(`INSERT INTO account_permissions (user_id, permission) SELECT ?1, value FROM json_each(?2)`)
+    .bind(learner.id, JSON.stringify(['practice.view', 'practice.submit', 'learning.view', 'learning.explain', 'learning.boards', 'learning.create'])).run()
 
   if (watch) {
     const { startPreviewFrontend } = await import('../../frontend/scripts/preview-dev.mjs')
     closeFrontend = await startPreviewFrontend({ host, port, workerUrl: await preview.ready, authorizationPath: oidc.authorizationPath })
   }
-  console.log(`TestReady local ${watch ? 'development' : 'preview'}: ${origin}/#/my-practice`)
+  console.log(`TestReady local ${watch ? 'development' : 'preview'}: ${origin}/#/learning`)
   await stopped
 } finally {
   process.off('SIGINT', stop)

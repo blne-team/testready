@@ -4,7 +4,7 @@ import type { AccountAction, ManagedAccount } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import ConfirmAction from './ConfirmAction.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 
 /**
  * Role, status and deletion actions the actor may take on the account; each is confirmed in a dialog that names its

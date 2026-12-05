@@ -20,15 +20,14 @@ import { dataApi } from './api'
  * Practice Tutor exchanges that learners shared for review. The list loads once; opening a report (`?report=`) reads it
  * from the Worker, which records the read in the owner-only audit history.
  */
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const reports = ref<PracticeTutorReportSummary[]>()
 const cursor = ref<string | null>(null)
 const selected = ref<PracticeTutorReport>()
 const heading = ref<HTMLElement>()
-const listTask = useRequestTask(() => emit('denied'))
-const reportTask = useRequestTask(() => emit('denied'))
+const listTask = useRequestTask()
+const reportTask = useRequestTask()
 const reportId = computed(() => typeof route.query.report === 'string' ? route.query.report : '')
 
 function load(after?: string) {

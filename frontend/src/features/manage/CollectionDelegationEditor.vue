@@ -18,9 +18,9 @@ import { staffPermissionLabels } from './permissionLabels'
 
 /** Owner-only: a manager's content grants for one collection at a time, in addition to any site-wide grants. */
 const props = defineProps<{ account: ManagedAccount; collections: ManagedCollection[]; locked: boolean }>()
-const emit = defineEmits<{ change: [CollectionDelegation[], number]; 'busy-change': [boolean]; denied: [] }>()
+const emit = defineEmits<{ change: [CollectionDelegation[], number]; 'busy-change': [boolean] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 const id = useId()
 const collectionId = ref('')

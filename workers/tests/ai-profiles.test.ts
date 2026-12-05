@@ -11,7 +11,9 @@ import {
   acceptedShortAnswer, deploymentKeys, modelProvider, otherProviderEndpoint, providerEndpoint, redirectingApiKey, replacementApiKey, staffApiKey,
 } from './helpers/model-provider'
 
-const models = (cookie: string, body: object) => manage(cookie, '/ai/models', 'POST', body)
+/** Lists models with the connection fields of `body`, as the editor does. */
+const models = (cookie: string, { provider, endpoint, revision, credentialId, newCredential }: Record<string, unknown>) =>
+  manage(cookie, '/ai/models', 'POST', { provider, endpoint, revision, credentialId, newCredential })
 const check = (cookie: string, body: object) => manage(cookie, '/ai/test', 'POST', body)
 const tutorQuestion = { query: 'series circuit', locale: 'en' }
 const explain = (cookie: string, body: object = tutorQuestion) => call(`${api}/tools/explain`, { cookie, method: 'POST', body })
@@ -218,6 +220,7 @@ describe('AI profiles', () => {
     const backup = second.profiles.find((profile: { id: string }) => profile.id === backupId)
     expect(backup.assigned).toBe(false)
     expect(second.credentials.find((credential: { id: string }) => credential.id === backup.credentialId).name).toBe('Backup key')
+    const { id: _backupId, assigned: _assigned, ...backupSettings } = backup
 
     const deployment = providerProfile({ revision: 2 }, { name: 'Deployment profile', model: 'deployment-model', newCredential: undefined, credentialId: deployed.credentials[0].id })
     const concurrent = await Promise.all([saveProfile(staff.cookie, deployment), saveProfile(staff.cookie, deployment)])
@@ -226,10 +229,10 @@ describe('AI profiles', () => {
     expect(defaultProfile(switched).model).toBe('deployment-model')
     expect(switched.profiles.find((profile: { id: string }) => profile.id === backupId)).toEqual(backup)
 
-    await json(await saveProfile(staff.cookie, { ...backup, profileId: backupId, makeDefault: true, revision: 3 }))
+    await json(await saveProfile(staff.cookie, { ...backupSettings, profileId: backupId, makeDefault: true, revision: 3 }))
     expect(modelProvider.calls.at(-1)!.key).toBe(`Bearer ${replacementApiKey}`)
     const evaluation = deployed.credentials.find((credential: { name: string }) => credential.name === 'Evaluation').id
-    expect(defaultProfile(await json(await saveProfile(staff.cookie, { ...backup, profileId: backupId, makeDefault: true, revision: 4, credentialId: evaluation }))).credentialId).toBe(evaluation)
+    expect(defaultProfile(await json(await saveProfile(staff.cookie, { ...backupSettings, profileId: backupId, makeDefault: true, revision: 4, credentialId: evaluation }))).credentialId).toBe(evaluation)
     await json(await explain(staff.cookie))
     expect(modelProvider.lastChat()).toMatchObject({ key: `Bearer ${deploymentKeys().Evaluation}`, body: { model: 'backup-model' } })
     const audited = (await json(await manage(staff.cookie, '/audit'))).events.filter((event: { action: string }) => event.action === 'ai.configuration_updated')
@@ -369,8 +372,8 @@ describe('daily AI budget', () => {
     const answer = 'A series circuit has one path. '.repeat(tutorLimits.replyTokens).trim()
     modelProvider.script(() => ({ content: answer, omitUsage: true }))
     await json(await explain(learner.cookie))
-    const attempt = await env.DB.prepare(`SELECT json_extract(trace, '$.modelRounds[0].attempts[0].inputTokens') AS inputTokens,
-        json_extract(trace, '$.modelRounds[0].attempts[0].outputTokens') AS outputTokens
+    const attempt = await env.DB.prepare(`SELECT json_extract(trace, '$.modelRounds[0].inputTokens') AS inputTokens,
+        json_extract(trace, '$.modelRounds[0].outputTokens') AS outputTokens
       FROM tutor_runs WHERE user_id = ?`).bind(learner.id).first<{ inputTokens: number; outputTokens: number }>()
     expect(attempt!.inputTokens).toBeGreaterThan(Math.ceil(tutorQuestion.query.length / aiUsageEstimate.charsPerToken))
     expect(attempt!.inputTokens).toBeLessThanOrEqual(aiUsageEstimate.maxInputTokens)

@@ -9,7 +9,9 @@ declare global {
       APP: Fetcher
       ASSETS: Fetcher
       LOGIN_LIMIT: RateLimit
-      LESSON_MEDIA: R2Bucket
+      LECTURE_RECORDINGS: R2Bucket
+      MATERIAL_DOCUMENTS: R2Bucket
+      BOARD_MEDIA: R2Bucket
       LEARNING_AI_LIMIT: RateLimit
       AI_PROVIDER_KEYS: string
       FISH_API_KEY: string

@@ -14,12 +14,11 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { dataApi } from './api'
 
 /** Owner-only retention for tutor run records and saved conversations. */
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const retention = ref<AiTraceRetention>()
 const days = ref<number>(aiTraceRetentionLimits.defaultDays)
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 
 function load() {
   return run(async signal => {

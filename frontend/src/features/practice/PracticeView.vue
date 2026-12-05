@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, toRef, useId, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import { ChartColumn, ClipboardCheck, Download, Sparkles } from '@lucide/vue'
-import { hasPermission, practiceAnswerLimit, type CatalogSet } from '@testready/shared'
+import { canLearn, hasPermission, practiceAnswerLimit, type CatalogSet } from '@testready/shared'
 import AreaLayout from '@/app/AreaLayout.vue'
 import PageHeader from '@/ui/PageHeader.vue'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/ui/components/breadcrumb'
@@ -15,27 +15,20 @@ import { Button } from '@/ui/components/button'
 import { Spinner } from '@/ui/components/spinner'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import TutorChat from '@/tutor/TutorChat.vue'
+import SignInPrompt from '@/app/SignInPrompt.vue'
 import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import { usePracticeAttempt } from './usePracticeAttempt'
 
 const route = useRoute()
 const props = defineProps<{ historyOnly?: boolean }>()
-const router = useRouter()
 const i18n = useI18nStore()
 const hostedSession = useHostedSession()
-const signInStatus = route.query['sign-in']
-const signInPath = signInStatus ? hostedSession.takeSignInPath() : null
-const signInTarget = signInPath?.startsWith('/') ? router.resolve(signInPath) : null
-const returnToStaff = signInStatus === 'success' && signInTarget?.matched.some(record => record.path === '/staff')
-const returnToLearner = ['my-practice', 'practice-records', 'learning', 'learning-lesson', 'learning-space', 'learning-personal-space', 'learning-personal-canvas']
-  .some(name => name === signInTarget?.name)
 const attemptId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
 const {
   account, canViewPractice, canSubmitPractice, canExplain, sets, history, attempt, current, busy, loading, loadFailed, error, pending, retryStart, reviewPosition,
-  load, handleError, signIn, start, change, answer, review, more, retryLoad, tutor: tutorCommands,
+  load, handleError, start, change, answer, review, more, retryLoad, tutor: tutorCommands,
 } = usePracticeAttempt({ attemptId, historyOnly: toRef(() => !!props.historyOnly) })
-if (signInStatus === 'failed') error.value = 'savedSignInFailed'
 const questionStart = ref<HTMLElement | null>(null)
 const answerInput = ref<string | null>(null)
 const tutorId = useId()
@@ -54,6 +47,7 @@ const offeredSets = computed(() => requestedSet.value ? sets.value.filter(set =>
  */
 const [DefinePage, Page] = createReusableTemplate()
 const practiceNav = computed(() => !!hostedSession.account && hasPermission(hostedSession.account, 'practice.view'))
+const canUseBoards = computed(() => !!hostedSession.account && canLearn(hostedSession.account, 'learning.boards'))
 const inProgress = computed(() => !!attemptId.value && attempt.value?.status === 'in_progress')
 const onList = computed(() => !props.historyOnly && !attemptId.value && !requestedSet.value)
 function setLink(set: CatalogSet) {
@@ -63,19 +57,12 @@ function setLink(set: CatalogSet) {
 const isCurrentSet = (set: CatalogSet) => requestedSet.value === set.slug || (!!attemptId.value && attempt.value?.set.slug === set.slug)
 const pageTitle = computed(() => attempt.value?.set.title ?? i18n.t(props.historyOnly ? 'mineRecords' : 'savedPracticeTitle'))
 
-watch([attemptId, () => props.historyOnly], ([id]) => {
-  if (id && attempt.value?.id === id) return // The start response already loaded this attempt.
-  void load()
-}, { immediate: !returnToStaff })
+watch([attemptId, () => props.historyOnly], () => void load(), { immediate: true })
 watch(() => current.value?.question.id, () => { answerInput.value = null }, { flush: 'sync' })
 watch(() => attempt.value?.position, (position, previous) => {
   if (position !== undefined && previous !== undefined) questionStart.value?.focus()
 }, { flush: 'post' })
 
-if (signInStatus) {
-  if (signInStatus === 'success') hostedSession.notifyChange()
-  void router.replace((returnToStaff || returnToLearner) && signInTarget ? signInTarget.fullPath : { name: 'my-practice' })
-}
 </script>
 
 <template>
@@ -97,8 +84,7 @@ if (signInStatus) {
       </WorkspaceNotice>
 
       <div v-if="!account && !loading && !loadFailed" class="space-y-4 border-t pt-5">
-        <p>{{ i18n.t('savedPracticeGuest') }}</p>
-        <Button :disabled="busy" @click="signIn">{{ i18n.t('savedSignIn') }}</Button>
+        <SignInPrompt prompt="savedPracticeGuest" />
       </div>
 
       <p v-if="account && !historyOnly && !canViewPractice" role="status" class="text-sm">{{ i18n.t('workspacePageDenied') }}</p>
@@ -134,10 +120,15 @@ if (signInStatus) {
                   {{ row.status === 'completed' ? i18n.t('savedScore', { correct: row.correct, total: row.set.questionCount }) : i18n.t('savedAnswered', { answered: row.answered, total: row.set.questionCount }) }}
                 </p>
               </div>
-              <Button v-if="row.canOpen" variant="outline" as-child>
-                <RouterLink :to="{ name: 'my-practice', params: { id: row.id } }">{{ i18n.t(row.status === 'completed' ? 'savedReview' : 'savedResume') }}</RouterLink>
-              </Button>
-              <span v-else class="text-sm text-muted-foreground">{{ i18n.t('savedMissing') }}</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button v-if="row.lecture" variant="ghost" as-child>
+                  <RouterLink :to="{ name: 'learning-lecture', params: { learningId: row.lecture.learningId, lectureId: row.lecture.id } }">{{ i18n.t('lectureBack') }}</RouterLink>
+                </Button>
+                <Button v-if="row.canOpen" variant="outline" as-child>
+                  <RouterLink :to="{ name: 'my-practice', params: { id: row.id } }">{{ i18n.t(row.status === 'completed' ? 'savedReview' : 'savedResume') }}</RouterLink>
+                </Button>
+                <span v-else class="text-sm text-muted-foreground">{{ i18n.t('savedMissing') }}</span>
+              </div>
             </li>
           </ul>
           <Button v-if="history.nextCursor" variant="link" class="px-0" :disabled="busy" @click="more">{{ i18n.t('savedMore') }}</Button>
@@ -145,11 +136,22 @@ if (signInStatus) {
       </template>
 
       <template v-if="attempt && attempt.id === attemptId">
+        <Button v-if="attempt.lecture" variant="link" class="h-auto self-start px-0" as-child>
+          <RouterLink :to="{ name: 'learning-lecture', params: { learningId: attempt.lecture.learningId, lectureId: attempt.lecture.id } }">{{ i18n.t('lectureBack') }}</RouterLink>
+        </Button>
         <template v-if="attempt.status === 'completed'">
           <p class="text-xl font-semibold">{{ i18n.t('savedScore', { correct: attempt.correct, total: attempt.set.questionCount }) }}</p>
-          <Button v-if="reviewPosition === null" variant="outline" :disabled="busy" @click="review(0)">
-            {{ i18n.t('savedReviewQuestions') }}
-          </Button>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button v-if="reviewPosition === null" variant="outline" :disabled="busy" @click="review(0)">
+              {{ i18n.t('savedReviewQuestions') }}
+            </Button>
+            <!-- A checkpoint's Mistake board is made where the learning keeps its checkpoint results. -->
+            <Button v-if="attempt.lecture && canUseBoards && attempt.missedPositions.length" variant="outline" as-child>
+              <RouterLink :to="{ name: 'learning-records', params: { learningId: attempt.lecture.learningId } }">
+                {{ i18n.t('learningCheckpointResults') }}
+              </RouterLink>
+            </Button>
+          </div>
           <div v-if="attempt.missedPositions.length" class="flex flex-wrap items-center gap-2">
             <h2 class="me-2 text-sm font-semibold">{{ i18n.t('savedMissed') }}</h2>
             <Button v-for="position in attempt.missedPositions" :key="position" :variant="reviewPosition === position ? 'secondary' : 'outline'"

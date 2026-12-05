@@ -19,10 +19,9 @@ import AccountBadges from './AccountBadges.vue'
 import { useManagerRoute } from './useManagerRoute'
 
 defineProps<{ actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[] }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const { param, open } = useManagerRoute()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const search = ref('')
 const query = ref('')
 const accounts = ref<ManagedAccount[]>([])
@@ -117,7 +116,7 @@ function removeAccount(id: string) {
       </div>
     </template>
     <AccountAccessPanel v-if="selected" :key="selected.id" :row="selected" :actor="actor" :groups="groups" :collections="collections" :loading="busy"
-      @change="updateAccount" @remove="removeAccount" @busy-change="updating = $event" @denied="emit('denied')" />
+      @change="updateAccount" @remove="removeAccount" @busy-change="updating = $event" />
     <Empty v-else class="border">
       <EmptyHeader>
         <EmptyMedia variant="icon"><UserRound aria-hidden="true" /></EmptyMedia>

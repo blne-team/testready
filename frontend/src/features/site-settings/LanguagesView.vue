@@ -20,12 +20,11 @@ import { siteSettingsApi } from './api'
 /**
  * The site's languages. Each interface language shows how much of the interface its bundle translates, so the owner can
  * decide whether to offer it; untranslated text appears in English, which is therefore always offered. The content
- * language is the one language the site's exams, lessons and materials are written in, whichever interface a visitor uses.
+ * language is the one language the site's exams, lectures and materials are written in, whichever interface a visitor uses.
  */
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, failure, run } = useRequestTask()
 const saved = ref<SiteLanguageSettings>()
 const enabled = ref<Locale[]>([])
 const defaultLocale = ref<Locale>(fallbackLocale)
@@ -76,7 +75,7 @@ onMounted(load)
   <section class="mx-auto w-full max-w-3xl space-y-6">
     <PageHeader :title="i18n.t('siteLanguagesTitle')" :description="i18n.t('siteLanguagesIntro')" />
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-      <Button v-if="!saved || message === 'managerConflict'" variant="outline" size="sm" :disabled="busy" @click="load">
+      <Button v-if="!saved || failure?.status === 409" variant="outline" size="sm" :disabled="busy" @click="load">
         {{ i18n.t(saved ? 'workspaceAiReload' : 'savedRetry') }}
       </Button>
     </WorkspaceNotice>

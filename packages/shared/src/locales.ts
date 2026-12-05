@@ -26,7 +26,7 @@ export const fallbackLocale: Locale = 'en'
 
 /**
  * The site's languages, chosen by an owner on the Languages page. Interface languages are the translated chrome a visitor
- * can pick; the content language is the single language every exam, lesson and study material is written in.
+ * can pick; the content language is the single language every exam, lecture and study material is written in.
  */
 export interface SiteLanguages {
   /** Offered interface locales in `supportedLocales` order; always includes `fallbackLocale`. */

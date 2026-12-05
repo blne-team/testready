@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import type { TextCompletion } from '../ai/model'
+import type { LearnerCompletion } from '../ai/learner-model'
 import { draftQuestionSchema } from './draft-question'
 import { Difficulty, learningToolLimits, QuestionType } from '@testready/shared'
 
 /** A generation request the tools route has already validated against `learningToolLimits`. */
-export interface GenerationRequest {
+interface GenerationRequest {
   source: string
   sourceName: string
   typeCounts: Partial<Record<QuestionType, number>>
@@ -21,9 +21,11 @@ const difficultyText: Record<Difficulty, string> = {
 const systemPrompt = `You are an expert exam question generator. Generate questions based on the provided document content.
 
 ## Critical Rules (MUST follow)
-- EVERY question MUST be unique — do NOT generate two questions that test the same concept, fact, or sentence.
+- EVERY question MUST be unique — no two questions on the same topic, concept, fact, or sentence.
 - Cover DIFFERENT parts of the document for each question. Avoid clustering questions on the same paragraph.
-- Vary question wording, angles, and tested knowledge points.
+- Vary question wording, angles, and tested knowledge points. Prefer applying a rule, table or procedure to a concrete case over recalling a sentence, where the document supports it.
+- When the document contains exam or practice questions, treat them as models, never as text to copy: keep the knowledge each one tests and its difficulty, but change the situation, the givens and the reasoning path, not only the numbers or names.
+- Every wrong option MUST encode one specific, plausible mistake (such as a wrong rule or table, a misread condition, or a common calculation slip) and match the correct option in length, specificity, and phrasing.
 - When the question stem or analysis refers to the document, ALWAYS use the specific document name provided — NEVER use vague phrases like "the document", "the text", "the passage", "the article", or "the material".
 
 ## Output Rules
@@ -44,7 +46,7 @@ const systemPrompt = `You are an expert exam question generator. Generate questi
 
 const generated = z.object({ questions: z.array(draftQuestionSchema).min(1).max(learningToolLimits.questions) })
 
-export async function generateQuestions(complete: TextCompletion, request: GenerationRequest) {
+export async function generateQuestions(complete: LearnerCompletion, request: GenerationRequest) {
   const breakdown = Object.entries(request.typeCounts).map(([type, count]) => `${count} ${type} questions`)
   const total = Object.values(request.typeCounts).reduce((sum, count) => sum + count, 0)
   const prompt = `Generate exactly the following breakdown of ${total} questions:

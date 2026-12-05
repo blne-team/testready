@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { tutorRecordingHeader } from '@testready/shared'
-import { AiProviderError, guardedFetch } from './model'
+import { guardedFetch } from './model'
+import { AiProviderError } from '../platform/http'
 
 export type AudioEndpoint = { baseURL: string; apiKey: string; model: string; voice?: string }
 

@@ -1,8 +1,9 @@
 import { newId, tutorRecordingHeader } from '@testready/shared'
 import { useModelProvider } from './ai'
-import { api, call, expectStatus, manage } from './api'
+import { expect } from 'vitest'
+import { api, call, expectStatus, json, manage } from './api'
 import { systemPrompt, toolCall, toolResults, userInput } from './completion'
-import { group, mixedQuestions, owner, publishedPractice, signedIn } from './fixtures'
+import { group, mixedQuestions, owner, publishedPractice, signedIn, sql } from './fixtures'
 import { modelProvider } from './model-provider'
 
 /** A one-second spoken question, recorded the way the browser encodes it. */
@@ -14,56 +15,77 @@ export const recordedQuestion = (() => {
 })()
 
 export const sourceText = 'guidedsourcexyz explains the approved winding method in this exact passage.'
-export const unlinkedText = 'Unlinked material remains outside lesson scope.'
+export const unlinkedText = 'Unlinked material remains outside lecture scope.'
+
+/** Calls the authoring API under `/api/v1/learning/authoring` as `cookie`. */
+export function author(cookie: string, path: string, method = 'GET', body?: unknown) {
+  return call(`${api}/learning/authoring${path}`, { cookie, method, body })
+}
 
 /**
- * A published learning tree: a practice collection with a root space and a topic, a lesson that cites the first
- * section of a material in a group-restricted source collection, and a reader who belongs to that group.
+ * A staff learning in a group-restricted practice collection, the pool of its materials and practice set: it cites two
+ * sections of the collection's material, and holds one module with one lecture that cites the first section, links a
+ * video, checks the first practice question, and lays out one text item on its canvas. A reader belongs to the
+ * collection's group; a peer does not. Nothing is published until `publishAll`.
  */
 export async function learningFixture() {
   const staff = await owner()
-  const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+  const reader = await signedIn('learning-reader', { permissions: ['learning.view', 'learning.explain'] })
+  const peer = await signedIn('learning-peer', { permissions: ['learning.view', 'learning.explain'] })
+  const readers = await group('Learning readers', [], [reader.id])
+  const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { groupIds: [readers] })
   const { profile } = await useModelProvider(staff.cookie, { provider: 'openrouter', model: 'openai/gpt-4o' })
-  const reader = await signedIn('lesson-reader', { permissions: ['learning.view', 'learning.explain'] })
-  const peer = await signedIn('lesson-peer', { permissions: ['learning.view', 'learning.explain'] })
-  const readers = await group('Lesson source readers', [], [reader.id])
 
-  const sourceCollection = newId()
+  const sourceCollection = practice.collection
   const materialId = newId()
   const sectionId = newId()
   const unlinkedSection = newId()
-  await expectStatus(manage(staff.cookie, `/collections/${sourceCollection}`, 'PUT', { title: 'Restricted lesson materials', audience: 'groups', groupIds: [readers], revision: null }), 204)
   await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PUT', {
     collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', sourceUrl: '', bankSlugs: [], revision: null,
     sections: [{ id: sectionId, locator: 'Page 2', text: sourceText }, { id: unlinkedSection, locator: 'Page 3', text: unlinkedText }],
   }), 204)
   await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
-  await expectStatus(manage(staff.cookie, `/collections/${sourceCollection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
 
-  const rootId = newId()
-  const spaceId = newId()
-  const lessonId = newId()
+  const learningId = newId()
+  const moduleId = newId()
+  const lectureId = newId()
   const reference = { materialId, sectionId, revision: 0 }
-  const rootInput = { collectionId: practice.collection, parentId: null, title: 'Foundations', position: 1, description: '', references: [], revision: null }
-  const space = (id: string, method: string, body?: object) => manage(staff.cookie, `/learning-spaces/${id}`, method, body)
-  await expectStatus(space(rootId, 'PUT', rootInput), 204)
-  await expectStatus(space(spaceId, 'PUT', { ...rootInput, title: 'Topic', parentId: rootId, references: [reference, { ...reference, sectionId: unlinkedSection }] }), 204)
-  const lessonInput = {
-    spaceId, collectionId: practice.collection, title: 'Study and practise', objectives: 'Explain the method.', body: 'Read the method in this lesson.',
-    position: 1, revision: null, links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], references: [reference],
+  const staffAuthor = (path: string, method = 'GET', body?: unknown) => author(staff.cookie, path, method, body)
+  /** The learning's details, as a save sends them with its revision; `learningInput` creates the staff learning. */
+  const learningDetails = {
+    title: 'Foundations', description: 'Winding methods for the exam.', references: [reference, { ...reference, sectionId: unlinkedSection }],
+  }
+  const learningInput = { ...learningDetails, collectionId: practice.collection, revision: null, owned: false }
+  await expectStatus(staffAuthor(`/learnings/${learningId}`, 'PUT', learningInput), 200)
+  const moduleInput = { learningId, title: 'Topic', description: 'The winding topic.', revision: null }
+  await expectStatus(staffAuthor(`/modules/${moduleId}`, 'PUT', moduleInput), 200)
+  /** The lecture's details, as a save sends them with its revision; `lectureInput` creates the lecture in its module. */
+  const lectureDetails = {
+    learningId, title: 'Study and practise', objectives: 'Explain the method.',
+    links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], references: [reference],
     practice: { slug: practice.resource, version: 1, questionIds: [practice.questions[0]!.id] },
   }
-  await expectStatus(manage(staff.cookie, `/lessons/${lessonId}`, 'PUT', lessonInput), 204)
+  const lectureInput = { ...lectureDetails, moduleId, revision: null }
+  expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', lectureInput))).lecture).toMatchObject({ id: lectureId, revision: 0, media: null })
+  const baseItem = { id: newId(), kind: 'text', x: 0, y: -200, width: 400, height: 80, text: 'The approved winding method', color: 'ink' }
+  expect(await json(await staffAuthor(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 0, items: [baseItem] }))).toEqual({ canvas: { revision: 1, items: [baseItem] } })
+  const learningPath = `${api}/learning/learnings/${learningId}`
   return {
-    staff, practice, profile, reader, peer, readers, sourceCollection, materialId, sectionId, unlinkedSection, rootId, spaceId, lessonId,
-    rootInput, lessonInput, space,
+    staff, practice, profile, reader, peer, readers, sourceCollection, materialId, sectionId, unlinkedSection,
+    learningId, moduleId, lectureId, reference, learningInput, learningDetails, moduleInput, lectureInput, lectureDetails, baseItem,
+    author: staffAuthor,
     curated: `${materialId}:${sectionId}`,
-    lessonPath: `${api}/learning/lessons/${lessonId}`,
-    spacePath: `${api}/learning/spaces/${spaceId}`,
+    learningPath,
+    lecturePath: `${learningPath}/lectures/${lectureId}`,
+    sessions: `${learningPath}/sessions`,
+    /** Adds `accounts` to the collection's readers, so they can read the learning once it is published. */
+    async admit(...accounts: { id: string }[]) {
+      for (const { id } of accounts) await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, id)
+    },
     async publishAll() {
-      await expectStatus(space(rootId, 'PATCH', { action: 'publish', revision: 0 }), 204)
-      await expectStatus(space(spaceId, 'PATCH', { action: 'publish', revision: 0 }), 204)
-      await expectStatus(manage(staff.cookie, `/lessons/${lessonId}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+      await expectStatus(staffAuthor(`/learnings/${learningId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+      await expectStatus(staffAuthor(`/modules/${moduleId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+      await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 1 }), 200)
     },
   }
 }
@@ -72,7 +94,7 @@ export type LearningFixture = Awaited<ReturnType<typeof learningFixture>>
 
 /**
  * Sends a question to a study chat; `previous` is the number of turns the client has seen. A first question (`previous`
- * 0) carries the chat's details, which create it; pass `session` for a goal, lesson or board.
+ * 0) carries the chat's details, which create it; pass `session` for a goal, lecture or board.
  */
 export function sendTurn(url: string, cookie: string, question: string, fields: { previous?: number; session?: object; [field: string]: unknown } = {}) {
   const { session, ...rest } = fields
@@ -80,7 +102,7 @@ export function sendTurn(url: string, cookie: string, question: string, fields: 
   return call(`${url}/turns`, {
     cookie, method: 'POST',
     body: {
-      question, locale: 'en', previous: 0, submissionId: newId(), curatedSources: [], privateSources: [],
+      question, locale: 'en', previous: 0, submissionId: newId(), citedSections: [], ownMaterials: [],
       ...(first && { session: { goal: '', ...session } }), ...rest,
     },
   })
@@ -107,5 +129,18 @@ export function scriptCanvasDrawing() {
       toolCall('denied', 'update_items', { items: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', text: 'Must not change' }] }),
     ] }
 
+  })
+}
+
+/**
+ * Orders a learning's syllabus through its route, as an author whose authoring calls `as` makes: `modules` in order, each
+ * with the lectures that are to sit in it in order, at the revisions the editor lists now.
+ */
+export async function orderSyllabus(as: (path: string, method?: string, body?: unknown) => Promise<Response>, learningId: string,
+  modules: [string, string[]][]) {
+  const { workspace } = await json(await as(`/learnings/${learningId}`))
+  const at = (items: { id: string; revision: number }[], id: string) => ({ id, revision: items.find(item => item.id === id)!.revision })
+  return as(`/learnings/${learningId}/syllabus`, 'PUT', {
+    modules: modules.map(([module, lectures]) => ({ ...at(workspace.modules, module), lectures: lectures.map(lecture => at(workspace.lectures, lecture)) })),
   })
 }

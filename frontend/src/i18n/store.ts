@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch, watchEffect } from 'vue'
-import { defaultSiteLanguages, isLocale, supportedLocales, type SiteLanguages } from '@testready/shared/locales'
+import { defaultSiteLanguages, isLocale, supportedLocales, type SiteLanguages } from '@testready/shared'
 import { getMessage, loadMessages, localeDirection, type Locale, type MessageKey } from './messages'
 
 export type { Locale }
@@ -50,7 +50,7 @@ export const useI18nStore = defineStore('i18n', () => {
     return browserLocale(offered) ?? site.value.defaultLocale
   })
   const defaultLocale = computed(() => site.value.defaultLocale)
-  /** The language of exams, lessons and study materials: one per site, set on the Languages page. */
+  /** The language of exams, lectures and study materials: one per site, set on the Languages page. */
   const contentLocale = computed(() => site.value.contentLocale)
   /** `lang` and `dir` for an element that shows site content, so it reads correctly whatever the interface language. */
   const content = computed(() => ({ lang: contentLocale.value, dir: localeDirection(contentLocale.value) }))
@@ -86,5 +86,18 @@ export const useI18nStore = defineStore('i18n', () => {
     })
   }
 
-  return { ready, locale, defaultLocale, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, supportedLocales }
+  function formatNumber(value: number, options?: Intl.NumberFormatOptions) {
+    return new Intl.NumberFormat(locale.value, options).format(value)
+  }
+
+  function formatFileSize(bytes: number) {
+    const kilobyte = 1024
+    const megabyte = kilobyte ** 2
+    const large = bytes >= megabyte
+    return formatNumber(bytes / (large ? megabyte : kilobyte), {
+      style: 'unit', unit: large ? 'megabyte' : 'kilobyte', maximumFractionDigits: 1,
+    })
+  }
+
+  return { ready, locale, defaultLocale, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, formatNumber, formatFileSize, supportedLocales }
 })

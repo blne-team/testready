@@ -2,24 +2,22 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { Square, Volume2 } from '@lucide/vue'
 import { Button } from '@/ui/components/button'
-import { hasPermission, speechLimits } from '@testready/shared'
-import { HostedRequestError, hostedBinary } from '@/app/http'
+import { speechLimits } from '@testready/shared'
+import { HostedRequestError } from '@/app/http'
 import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
+
+import { canReadAloud, createSpeechPlayback, requestSpeech } from './speech'
 
 const props = defineProps<{ text: string }>()
 const emit = defineEmits<{ start: [] }>()
 const i18n = useI18nStore()
 const session = useHostedSession()
-const available = computed(() => {
-  const account = session.account
-  return !!account && account.aiCapabilities.includes('speech') && hasPermission(account, 'speech.use')
-})
+const available = computed(() => canReadAloud(session.account))
 const state = ref<'idle' | 'loading' | 'playing'>('idle')
 const failed = ref<'unavailable' | 'error'>()
 let request: AbortController | undefined
-let player: HTMLAudioElement | undefined
-let source: string | undefined
+let playback: ReturnType<typeof createSpeechPlayback> | undefined
 
 /** Markdown and citation markers are for reading, not listening. */
 function spokenText(markdown: string) {
@@ -30,10 +28,8 @@ function spokenText(markdown: string) {
 function stop() {
   request?.abort()
   request = undefined
-  player?.pause()
-  player = undefined
-  if (source) URL.revokeObjectURL(source)
-  source = undefined
+  playback?.close()
+  playback = undefined
   state.value = 'idle'
 }
 
@@ -45,16 +41,20 @@ async function toggle() {
   state.value = 'loading'
   const controller = request = new AbortController()
   try {
-    const audio = await hostedBinary('/tools/speech', controller.signal, { text, locale: i18n.locale })
+    const player = playback = createSpeechPlayback()
+    const audio = await requestSpeech(text, i18n.locale, controller.signal)
+    const buffer = await player.decode(audio)
     if (controller.signal.aborted) return
-    source = URL.createObjectURL(audio)
-    player = new Audio(source)
-    player.onended = stop
+    if (!player.play(buffer, 0, stop)) {
+      stop()
+      failed.value = 'error'
+      return
+    }
     emit('start')
     state.value = 'playing'
-    await player.play()
   } catch (error) {
     if (controller.signal.aborted) return
+    session.handleDenied(error)
     stop()
     failed.value = error instanceof HostedRequestError && error.status === 503 ? 'unavailable' : 'error'
   }

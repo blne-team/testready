@@ -1,7 +1,7 @@
 import { seedModelProfile } from './helpers/ai'
 import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { env } from 'cloudflare:workers'
-import { supportedLocales } from '@testready/shared'
+import { aiTraceRetentionLimits, aiUsageLimits, defaultSiteLanguages, supportedLocales } from '@testready/shared'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { materialQuery } from '../src/catalog/material-text'
 import { api, call, json, manage } from './helpers/api'
@@ -13,6 +13,19 @@ const setLanguages = (cookie: string, body: object) => manage(cookie, '/site/lan
 const siteLanguages = async (cookie?: string) => (await json(await call(`${api}/auth/session`, { cookie }))).site.languages
 
 beforeEach(() => seedModelProfile())
+
+describe('site settings', () => {
+  it('seeds each singleton setting in the schema with its shared default at revision 0', async () => {
+    const [languages, retention, ai] = await env.DB.batch<Record<string, unknown>>([
+      env.DB.prepare('SELECT enabled_locales AS enabled, default_locale AS defaultLocale, content_locale AS contentLocale, revision FROM site_language_settings'),
+      env.DB.prepare('SELECT retention_days AS days, revision FROM ai_trace_settings'),
+      env.DB.prepare('SELECT daily_tokens AS dailyTokens, active_profile AS activeProfile FROM hosted_ai_settings'),
+    ])
+    expect(languages!.results.map(row => ({ ...row, enabled: JSON.parse(row.enabled as string) }))).toEqual([{ ...defaultSiteLanguages, revision: 0 }])
+    expect(retention!.results).toEqual([{ days: aiTraceRetentionLimits.defaultDays, revision: 0 }])
+    expect(ai!.results.map(row => row.dailyTokens)).toEqual([aiUsageLimits.defaultDailyTokens])
+  })
+})
 
 describe('site languages', () => {
   it('offers every supported locale with English as the default and content language until an owner saves a setting', async () => {

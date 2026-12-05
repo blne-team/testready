@@ -1,92 +1,94 @@
 import { z } from 'zod'
 import { Hono } from 'hono'
-import { getCookie } from 'hono/cookie'
-import { aiTaskLimits, aiUsageLimits, hostedAiMaxTokens, hostedAiReasoningEfforts, isHostedAiProvider, normalizeAiEndpoint, type HostedAiProvider, type HostedAiSettings } from '@testready/shared'
-import { AiProviderError, hostedAiModelId, type TextCompletion } from './model'
+import {
+  aiTaskLimits, aiUsageLimits, hostedAiMaxTokens, hostedAiProfileLimits as profileLimits, hostedAiProviderIds, hostedAiReasoningEfforts,
+  normalizeAiEndpoint,
+} from '@testready/shared'
+import { hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialIdPattern, aiCredentialNamePattern, aiKeyPattern } from './credentials'
 import { HostedAiConfiguration, type AiConfigurationError } from './settings'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, fields, integer, payload, textField, uuid, type App, type RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
+import { AiProviderError, type App, type RequestContext } from '../platform/http'
+import { sessionToken } from '../platform/identity'
+import { idField, idParam, notFound, parsed, parseValue, revisionField } from '../platform/request'
 
 export const aiManagerRoutes = new Hono<App>()
 const route = hostedRoute(aiManagerRoutes)
 
-function readCredential(body: Record<string, unknown>) {
-  const credentialId = body.credentialId == null ? null : textField(body.credentialId, aiCredentialIdPattern)
-  if (body.newCredential === undefined) return { credentialId }
-  if (credentialId !== null) return badRequest()
-  const input = fields(body.newCredential)
-  return { credentialId, newCredential: {
-    name: textField(typeof input.name === 'string' ? input.name.trim() : input.name, aiCredentialNamePattern),
-    apiKey: textField(input.apiKey, aiKeyPattern),
-  } }
+const bounded = ({ min, max }: { min: number; max: number }) => z.number().min(min).max(max)
+const boundedInteger = ({ min, max }: { min: number; max: number }) => z.number().int().min(min).max(max)
+
+/** A public HTTPS API base URL, normalized; the deployment still has to approve it. */
+const endpointField = z.string().transform((value, context) =>
+  normalizeAiEndpoint(value) ?? (context.addIssue({ code: 'custom', message: 'Not a public HTTPS endpoint' }), z.NEVER))
+
+/**
+ * The provider, endpoint and credential a request connects with: a stored or deployment credential by id, or a new key
+ * to store (never both), at the configuration revision the editor read.
+ */
+const connectionShape = {
+  revision: revisionField,
+  provider: z.enum(hostedAiProviderIds),
+  endpoint: endpointField,
+  credentialId: z.string().regex(aiCredentialIdPattern).nullish().transform(id => id ?? null),
+  newCredential: z.strictObject({ name: z.string().trim().regex(aiCredentialNamePattern), apiKey: z.string().regex(aiKeyPattern) }).optional(),
+}
+const oneCredential = (body: { credentialId: string | null; newCredential?: object }) => body.credentialId === null || !body.newCredential
+
+const settingsShape = {
+  ...connectionShape,
+  model: z.string().regex(hostedAiModelId),
+  temperature: bounded(profileLimits.temperature).nullable(),
+  topP: bounded(profileLimits.topP).nullable(),
+  maxTokens: z.number().int().min(1).max(hostedAiMaxTokens).nullable(),
+  reasoningEffort: z.enum(hostedAiReasoningEfforts).nullable(),
+  timeoutSeconds: boundedInteger(profileLimits.timeoutSeconds),
+  retries: boundedInteger(profileLimits.retries),
 }
 
-function readEndpoint(value: unknown) {
-  return normalizeAiEndpoint(value) ?? badRequest()
+const connectionBody = z.strictObject(connectionShape).refine(oneCredential)
+/** A profile as the editor saves it, or tests it before saving. */
+const profileBody = z.strictObject({
+  ...settingsShape, profileId: idField, name: z.string().trim().regex(aiCredentialNamePattern), makeDefault: z.boolean(),
+}).refine(oneCredential)
+const rotationBody = z.strictObject({ revision: revisionField, apiKey: z.string().regex(aiKeyPattern) })
+/** A group's profile and its priority among overlapping groups; both null remove the group's assignment. */
+const groupBody = z.strictObject({
+  revision: revisionField, profileId: idField.nullable(), priority: boundedInteger(profileLimits.priority).nullable(),
+}).refine(body => (body.profileId === null) === (body.priority === null))
+const usageBody = z.strictObject({ revision: revisionField, dailyTokens: boundedInteger({ min: aiUsageLimits.minDailyTokens, max: aiUsageLimits.maxDailyTokens }) })
+
+/** The settings of a profile, from a validated body: the request settings and the credential chosen by id. */
+function profileSettings(body: z.output<typeof profileBody>) {
+  const { provider, endpoint, credentialId, model, temperature, topP, maxTokens, reasoningEffort, timeoutSeconds, retries } = body
+  return { provider, endpoint, credentialId, model, temperature, topP, maxTokens, reasoningEffort, timeoutSeconds, retries }
 }
 
-function boundedInteger(value: unknown, min: number, max: number) {
-  const number = integer(value, min)
-  return number <= max ? number : badRequest()
-}
-
-function optionalNumber(value: unknown, min: number, max: number) {
-  if (value === null || value === undefined) return null
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) return badRequest()
-  return value
-}
-
-function readExternalProvider(value: unknown): HostedAiProvider {
-  return isHostedAiProvider(value) ? value : badRequest()
-}
-
-function readSettings(body: Record<string, unknown>, credentialId: string | null): HostedAiSettings {
-  const { provider, reasoningEffort } = body
-  if (!isHostedAiProvider(provider)) return badRequest()
-  const effort = hostedAiReasoningEfforts.find(level => level === reasoningEffort)
-  if (reasoningEffort !== null && !effort) return badRequest()
-  return {
-    provider, model: textField(body.model, hostedAiModelId),
-    temperature: optionalNumber(body.temperature, 0, 2), topP: optionalNumber(body.topP, 0.001, 1),
-    maxTokens: body.maxTokens === null ? null : boundedInteger(body.maxTokens, 1, hostedAiMaxTokens),
-    endpoint: readEndpoint(body.endpoint),
-    credentialId: credentialId,
-    reasoningEffort: effort ?? null,
-    timeoutSeconds: boundedInteger(body.timeoutSeconds, 5, 60),
-    retries: boundedInteger(body.retries, 0, 2),
-  }
-}
-
-async function requestedConfiguration(c: RequestContext, revision: unknown) {
-  const expected = integer(revision, 0)
+/** The configuration as stored, when it is still at the revision the editor read: checked before any provider call. */
+async function requestedConfiguration(c: RequestContext, revision: number) {
   const configuration = await HostedAiConfiguration.manage(c.env)
-  return configuration.revision === expected ? configuration : null
+  return configuration.revision === revision ? configuration : null
 }
 
-function profileId(configuration: HostedAiConfiguration, value: unknown) {
-  if (typeof value !== 'string' || (!configuration.hasProfile(value) && !uuid.test(value))) return badRequest()
-  return value
+async function view(c: RequestContext) {
+  return c.json(await (await HostedAiConfiguration.manage(c.env)).view(c.get('actor').id, sessionToken(c)))
 }
 
-function view(c: RequestContext, configuration: HostedAiConfiguration) {
-  return configuration.view(c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
+/** The answer when a guarded write changed nothing: the editor lost access, or the configuration moved on. */
+async function conflict(c: RequestContext) {
+  return (await reauthorize(c, 'ai.configure')).response ?? c.json({ error: 'management_conflict' }, 409)
 }
 
 function configurationError(c: RequestContext, error: AiConfigurationError) {
   return c.json({ error }, error === 'ai_unavailable' ? 503 : 400)
 }
 
+/** Calls the provider within the editor's burst limit, then rechecks the editor's access, which the call may have outlasted. */
 async function verifyProvider<T>(c: RequestContext, action: () => Promise<T>): Promise<
   { result: T; response?: never } | { response: Response; result?: never }
 > {
-  const limiter = c.env.LEARNING_AI_LIMIT
-  if (!limiter) return { response: c.json({ error: 'ai_unavailable' }, 503) }
-  const { success } = await limiter.limit({ key: `manager-ai:${c.get('actor').id}` })
+  const { success } = await c.env.LEARNING_AI_LIMIT.limit({ key: `manager-ai:${c.get('actor').id}` })
   if (!success) return { response: c.json({ error: 'rate_limited' }, 429) }
-  const before = await reauthorize(c, 'ai.configure')
-  if (before.response) return { response: before.response }
   try {
     const result = await action()
     const after = await reauthorize(c, 'ai.configure')
@@ -106,92 +108,60 @@ function probe(complete: TextCompletion) {
     prompt: 'Check connection.', maxTokens: aiTaskLimits.probeTokens, schema: z.object({ status: z.literal('READY') }) })
 }
 
-route('GET', '/ai', 'ai.config', async c => c.json(await view(c, await HostedAiConfiguration.manage(c.env))))
+route('GET', '/ai', 'ai.config', c => view(c))
 
 route('PUT', '/ai', 'ai.configure', async c => {
-  const body = await payload(c)
-  const { credentialId, newCredential } = readCredential(body)
-  const settings = readSettings(body, credentialId)
+  const body = await parsed(c, profileBody)
+  const settings = profileSettings(body)
   const configuration = await requestedConfiguration(c, body.revision)
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
-  const id = profileId(configuration, body.profileId)
-  const name = textField(typeof body.name === 'string' ? body.name.trim() : body.name, aiCredentialNamePattern)
-  if (typeof body.makeDefault !== 'boolean') return badRequest()
-  if (configuration.nameInUse(id, name)) return c.json({ error: 'ai_profile_name_taken' }, 400)
-  const connection = await configuration.connect(settings, newCredential)
+  if (configuration.nameInUse(body.profileId, body.name)) return c.json({ error: 'ai_profile_name_taken' }, 400)
+  const connection = await configuration.connect(settings, body.newCredential)
   if (connection.error) return configurationError(c, connection.error)
   const test = await verifyProvider(c, () => probe(connection.complete))
   if (test.response) return test.response
-  const saved = await configuration.saveProfile({ profileId: id, name, makeDefault: body.makeDefault, newCredential },
-    settings, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
-  const authorization = await reauthorize(c, 'ai.configure')
-  if (authorization.response) return authorization.response
-  if (!saved) return c.json({ error: 'management_conflict' }, 409)
-  return c.json(await view(c, await HostedAiConfiguration.manage(c.env)))
+  const saved = await configuration.saveProfile(body, settings, c.get('actor').id, sessionToken(c))
+  return saved ? view(c) : conflict(c)
 })
 
 route('PUT', '/ai/credentials/:credentialId', 'ai.configure', async c => {
-  const id = textField(c.req.param('credentialId'), aiCredentialIdPattern)
-  const body = await payload(c)
-  const apiKey = textField(body.apiKey, aiKeyPattern)
-  const configuration = await requestedConfiguration(c, body.revision)
+  const id = parseValue(z.string().regex(aiCredentialIdPattern), c.req.param('credentialId'))
+  const { apiKey, revision } = await parsed(c, rotationBody)
+  const configuration = await requestedConfiguration(c, revision)
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
   const rotation = await configuration.prepareCredentialRotation(id, apiKey)
-  if (!rotation) return c.json({ error: 'not_found' }, 404)
+  if (!rotation) return notFound(c)
   const test = await verifyProvider(c, () => Promise.all(rotation.completions.map(probe)))
   if (test.response) return test.response
-  const saved = await configuration.rotateCredential(id, rotation, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
-  const authorization = await reauthorize(c, 'ai.configure')
-  if (authorization.response) return authorization.response
-  if (!saved) return c.json({ error: 'management_conflict' }, 409)
-  return c.json(await view(c, await HostedAiConfiguration.manage(c.env)))
+  const saved = await configuration.rotateCredential(id, rotation, c.get('actor').id, sessionToken(c))
+  return saved ? view(c) : conflict(c)
 })
 
 route('PUT', '/ai/groups/:groupId', 'ai.configure', async c => {
-  const groupId = textField(c.req.param('groupId'), uuid)
-  const body = await payload(c)
-  const revision = integer(body.revision, 0)
+  const groupId = idParam(c, 'groupId')
+  const input = await parsed(c, groupBody)
   const actor = c.get('actor').id
-  const session = getCookie(c, SESSION_COOKIE)!
-  const configuration = await HostedAiConfiguration.manage(c.env)
-  if (!(await configuration.canAssignGroup(groupId, actor, session))) {
-    const authorization = await reauthorize(c, 'ai.configure')
-    return authorization.response ?? c.json({ error: 'not_found' }, 404)
-  }
-  if (configuration.revision !== revision) return c.json({ error: 'management_conflict' }, 409)
-  const id = body.profileId === null ? null : profileId(configuration, body.profileId)
-  if (id !== null && !configuration.hasProfile(id)) return badRequest()
-  const priority = id === null ? null : boundedInteger(body.priority, 1, 1_000_000)
-  const saved = await configuration.assignGroup(groupId, { profileId: id, priority, revision: configuration.revision }, actor, session)
+  const session = sessionToken(c)
+  const saved = await (await HostedAiConfiguration.manage(c.env)).assignGroup(groupId, input, actor, session)
+  if (saved) return view(c)
   const authorization = await reauthorize(c, 'ai.configure')
   if (authorization.response) return authorization.response
   const latest = await HostedAiConfiguration.manage(c.env)
-  if (!saved) {
-    if (!(await latest.canAssignGroup(groupId, actor, session))) return c.json({ error: 'not_found' }, 404)
-    if (latest.revision !== configuration.revision) return c.json({ error: 'management_conflict' }, 409)
-    if (id !== null) return c.json({ error: 'ai_priority_taken' }, 400)
-  }
-  return c.json(await view(c, latest))
+  if (!(await latest.canAssignGroup(groupId, actor, session))) return notFound(c)
+  if (latest.revision !== input.revision) return c.json({ error: 'management_conflict' }, 409)
+  if (input.profileId !== null && !latest.hasProfile(input.profileId)) return c.json({ error: 'invalid_request' }, 400)
+  return c.json({ error: 'ai_priority_taken' }, 400)
 })
 
 route('PUT', '/ai/usage', 'ai.configure', async c => {
-  const body = await payload(c)
-  const dailyTokens = boundedInteger(body.dailyTokens, aiUsageLimits.minDailyTokens, aiUsageLimits.maxDailyTokens)
-  const configuration = await requestedConfiguration(c, body.revision)
-  if (!configuration) return c.json({ error: 'management_conflict' }, 409)
-  const saved = await configuration.saveDailyTokens(dailyTokens, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
-  const authorization = await reauthorize(c, 'ai.configure')
-  if (authorization.response) return authorization.response
-  if (!saved) return c.json({ error: 'management_conflict' }, 409)
-  return c.json(await view(c, await HostedAiConfiguration.manage(c.env)))
+  const { dailyTokens, revision } = await parsed(c, usageBody)
+  const saved = await HostedAiConfiguration.saveDailyTokens(c.env.DB, { dailyTokens, revision }, c.get('actor').id, sessionToken(c))
+  return saved ? view(c) : conflict(c)
 })
 
 route('POST', '/ai/models', 'ai.configure', async c => {
-  const body = await payload(c)
-  const provider = readExternalProvider(body.provider)
-  const endpoint = readEndpoint(body.endpoint)
-  const { credentialId, newCredential } = readCredential(body)
-  const configuration = await requestedConfiguration(c, body.revision)
+  const { provider, endpoint, credentialId, newCredential, revision } = await parsed(c, connectionBody)
+  const configuration = await requestedConfiguration(c, revision)
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
   const request = await verifyProvider(c, () => configuration.listModels(provider, endpoint, credentialId, newCredential))
   if (request.response) return request.response
@@ -200,12 +170,10 @@ route('POST', '/ai/models', 'ai.configure', async c => {
 })
 
 route('POST', '/ai/test', 'ai.configure', async c => {
-  const body = await payload(c)
-  const { credentialId, newCredential } = readCredential(body)
-  const settings = readSettings(body, credentialId)
+  const body = await parsed(c, profileBody)
   const configuration = await requestedConfiguration(c, body.revision)
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
-  const connection = await configuration.connect(settings, newCredential)
+  const connection = await configuration.connect(profileSettings(body), body.newCredential)
   if (connection.error) return configurationError(c, connection.error)
   const test = await verifyProvider(c, () => probe(connection.complete))
   return test.response ?? c.json({ ok: true })

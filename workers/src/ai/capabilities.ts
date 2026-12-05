@@ -4,7 +4,8 @@ import { aiCapabilities, aiCapabilityLimits, hostedAiProviders, type AiCapabilit
 import type { Bindings } from '../platform/http'
 import { fishAudio } from './fish-audio'
 import { googleAudio, openAiAudio } from './audio'
-import { AiProviderError, guardedFetch, hostedAiModelId } from './model'
+import { guardedFetch, hostedAiModelId } from './model'
+import { AiProviderError } from '../platform/http'
 
 const fields = {
   model: z.string().regex(hostedAiModelId),
@@ -29,6 +30,12 @@ const configuration = z.strictObject({
   image: z.strictObject({ ...fields, provider: z.literal('pi-image'), baseURL: endpoint }).optional(),
 })
 
+/** The deployment's media providers with their keys, set on each request by the app (`c.get('aiMedia')`). */
+export type AiMedia = ReturnType<typeof configuredMedia>
+declare module 'hono' {
+  interface ContextVariableMap { aiMedia: AiMedia }
+}
+
 export function configuredMedia(env: Bindings) {
   try {
     const config = configuration.parse(JSON.parse(env.AI_CAPABILITIES ?? '{}'))
@@ -44,23 +51,23 @@ export function configuredMedia(env: Bindings) {
   }
 }
 
-export function configuredCapabilities(media: ReturnType<typeof configuredMedia>): AiCapability[] {
+export function configuredCapabilities(media: AiMedia): AiCapability[] {
   return aiCapabilities.filter(capability => media[capability])
 }
 
 const deadline = (milliseconds: number, signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(milliseconds)])
 
-export function synthesizeSpeech(config: NonNullable<ReturnType<typeof configuredMedia>['speech']>,
+export function synthesizeSpeech(config: NonNullable<AiMedia['speech']>,
   input: { text: string; language: string; abortSignal: AbortSignal }) {
   return audioProviders[config.provider].adapter.speech(config, input.text, input.language, deadline(aiCapabilityLimits.speechMs, input.abortSignal))
 }
 
-export function transcribeAudio(config: NonNullable<ReturnType<typeof configuredMedia>['transcription']>,
+export function transcribeAudio(config: NonNullable<AiMedia['transcription']>,
   input: { audio: Uint8Array; language: string; abortSignal: AbortSignal }) {
   return audioProviders[config.provider].adapter.transcription(config, input.audio, input.language, deadline(aiCapabilityLimits.transcriptionMs, input.abortSignal))
 }
 
-export async function createImages(config: NonNullable<ReturnType<typeof configuredMedia>['image']>, prompt: string, signal: AbortSignal) {
+export async function createImages(config: NonNullable<AiMedia['image']>, prompt: string, signal: AbortSignal) {
   const result = await generateImages({
     type: 'image', api: 'pi-image', provider: config.provider, id: config.model, name: config.model, baseUrl: config.baseURL,
     input: ['text'], output: ['image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

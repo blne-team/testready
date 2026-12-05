@@ -1,56 +1,48 @@
 import { Hono } from 'hono'
-import { getCookie } from 'hono/cookie'
-import { findLocale, tutorLimits, tutorSkillLimits, type TutorSkillTrial } from '@testready/shared'
-import { learnerModel, recordDailyUsage, dailyBudget } from '../ai/access'
+import { z } from 'zod'
+import { tutorLimits, tutorSkillLimits, type TutorSkillTrial } from '@testready/shared'
+import { routeCompletion } from '../ai/learner-model'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, integer, payload, textField, trimmedText, uuid, type App, type RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
+import type { App, RequestContext } from '../platform/http'
+
 import { tutorInstructions } from './agent'
-import { readSkill, TutorSkillRepository } from './skills'
+import { skillMarkdownField, TutorSkillRepository } from './skills'
+import { idParam, localeField, parsed, revisionField, trimmedField } from '../platform/request'
 
 /** Tutor skills under AI configuration: readers list them with usage, editors create, change, enable and try them. */
 export const tutorSkillRoutes = new Hono<App>()
 const route = hostedRoute(tutorSkillRoutes)
 
-const repository = (c: RequestContext) => new TutorSkillRepository(c.env.DB, c.get('actor').id, getCookie(c, SESSION_COOKIE)!)
+const repository = (c: RequestContext) => new TutorSkillRepository(c)
+
+const saveBody = z.strictObject({ markdown: skillMarkdownField, enabled: z.boolean(), revision: revisionField.nullable() })
+const trialBody = z.strictObject({ markdown: skillMarkdownField, question: trimmedField(tutorSkillLimits.question), locale: localeField })
 
 route('GET', '/ai/skills', 'ai.config', async c => c.json({ skills: await repository(c).list() }))
 
 route('PUT', '/ai/skills/:id', 'ai.configure', async c => {
-  const id = textField(c.req.param('id'), uuid)
-  const body = await payload(c)
-  if (typeof body.enabled !== 'boolean') return badRequest()
-  const revision = body.revision === null ? null : integer(body.revision, 0)
+  const id = idParam(c, 'id')
+  const { markdown, enabled, revision } = await parsed(c, saveBody)
   const skills = repository(c)
-  const result = await skills.save(id, { ...readSkill(body.markdown), enabled: body.enabled, revision })
+  const result = await skills.save(id, { ...markdown, enabled, revision })
+  if (result === 'saved') return c.json({ skills: await skills.list() })
   const authorization = await reauthorize(c, 'ai.configure')
   if (authorization.response) return authorization.response
-  if (result === 'conflict') return c.json({ error: 'management_conflict' }, 409)
-  if (result !== 'saved') return c.json({ error: result }, 409)
-  return c.json({ skills: await skills.list() })
+  return c.json({ error: result === 'conflict' ? 'management_conflict' : result }, 409)
 })
 
-/** Answers a sample question with a draft skill. Only token usage is recorded. */
+/** Answers a sample question with a draft skill on the editor's model and allowance. Only token usage is recorded. */
 route('POST', '/ai/skills/trial', 'ai.configure', async c => {
-  const body = await payload(c)
-  const skill = readSkill(body.markdown)
-  const question = trimmedText(body.question, tutorSkillLimits.question)
-  const language = findLocale(body.locale)
-  if (!language) return badRequest()
-  const actorId = c.get('actor').id
-  const tokensLeft = await dailyBudget(c.env.DB, actorId)
-  if (tokensLeft <= 0) return c.json({ error: 'ai_daily_limit' }, 429)
-  const { complete, error } = await learnerModel(c.env, actorId)
-  if (error) return c.json({ error }, error === 'rate_limited' ? 429 : 503)
-  const before = await reauthorize(c, 'ai.configure')
-  if (before.response) return before.response
+  const { markdown: skill, question, locale } = await parsed(c, trialBody)
+  const model = await routeCompletion(c)
+  if ('response' in model) return model.response
   const instructions = tutorInstructions({
-    kind: 'search', language: language.name, skills: [], catalog: false, materials: false, practice: false, images: false, drawing: false,
+    kind: 'search', language: locale.name, skills: [], catalog: false, materials: false, practice: false, images: false, drawing: false,
   })
-  const explanation = await complete.text({
+  const explanation = await model.text({
     system: `${instructions}\n\n<skill name="${skill.name}">\nThe learner's request calls for this skill. Follow it.\n${skill.instructions}\n</skill>`,
-    prompt: question, maxTokens: Math.min(tutorLimits.replyTokens, tokensLeft),
-  }, tokens => recordDailyUsage(c.env.DB, actorId, tokens))
+    prompt: question, maxTokens: Math.min(tutorLimits.replyTokens, model.remaining),
+  })
   const after = await reauthorize(c, 'ai.configure')
   if (after.response) return after.response
   const trial: TutorSkillTrial = { explanation }

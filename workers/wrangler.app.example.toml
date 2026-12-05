@@ -29,9 +29,22 @@ binding = "DB"
 database_name = "<testready-d1-name>"
 database_id = "<testready-d1-id>"
 
+# Agents connected through the MCP server: OAuth clients, grants and tokens, stored as hashes with encrypted props.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "<testready-oauth-kv-id>"
+
 [[r2_buckets]]
-binding = "LESSON_MEDIA"
-bucket_name = "<testready-private-lesson-media>"
+binding = "LECTURE_RECORDINGS"
+bucket_name = "<testready-private-lecture-recordings>"
+
+[[r2_buckets]]
+binding = "MATERIAL_DOCUMENTS"
+bucket_name = "<testready-private-material-documents>"
+
+[[r2_buckets]]
+binding = "BOARD_MEDIA"
+bucket_name = "<testready-private-board-media>"
 
 [[ratelimits]]
 name = "ATTEMPT_START_LIMIT"

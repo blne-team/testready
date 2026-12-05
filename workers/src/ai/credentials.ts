@@ -78,7 +78,8 @@ export class HostedAiCredentials {
   }
 
   async resolve(endpoint: string, id: string | null, newCredential?: NewHostedAiCredential) {
-    if (!this.secret || normalizeAiEndpoint(endpoint) !== endpoint || !allowsAiEndpoint(this.policy, endpoint)) return { error: 'ai_endpoint_unavailable' } as const
+    // Without an encryption secret the policy admits no endpoint, so every credential below has a secret to open it.
+    if (!allowsAiEndpoint(this.policy, endpoint)) return { error: 'ai_endpoint_unavailable' } as const
     const stored = this.stored.get(endpoint) ?? []
     if (newCredential) {
       if (stored.some(key => key.name === newCredential.name)) return { error: 'ai_credential_name_taken' } as const
@@ -90,7 +91,7 @@ export class HostedAiCredentials {
       const saved = stored.find(key => key.id === id)
       if (saved) {
         try {
-          return { apiKey: await unseal(await importEncryptionKey(this.secret), encryptionContext(endpoint, saved.id), saved.ciphertext) } as const
+          return { apiKey: await unseal(await this.encryptionKey(), encryptionContext(endpoint, saved.id), saved.ciphertext) } as const
         } catch (error) {
           console.error('Stored AI credential could not be decrypted', { endpoint, credentialId: saved.id, error: error instanceof Error ? error.name : 'unknown' })
           return { error: 'ai_api_key_required' } as const
@@ -100,19 +101,24 @@ export class HostedAiCredentials {
     return { error: 'ai_api_key_required' } as const
   }
 
-  async add(endpoint: string, credential: NewHostedAiCredential) {
+  /** The key that seals stored credentials. Credentials are only offered with an encryption secret (see `resolve`). */
+  private encryptionKey() {
     if (!this.secret) throw new Error('AI credential encryption is unavailable')
+    return importEncryptionKey(this.secret)
+  }
+
+  async add(endpoint: string, credential: NewHostedAiCredential) {
     const id = `stored:${newId()}`
-    const ciphertext = await seal(await importEncryptionKey(this.secret), encryptionContext(endpoint, id), credential.apiKey)
+    const ciphertext = await seal(await this.encryptionKey(), encryptionContext(endpoint, id), credential.apiKey)
     const encryptedKeys = JSON.stringify([...(this.stored.get(endpoint) ?? []), { id, name: credential.name, ciphertext }])
     return { id, encryptedKeys }
   }
 
   async replace(id: string, apiKey: string) {
     const entry = this.options.find(key => key.source === 'stored' && key.id === id)
-    if (!entry || !this.secret) return null
+    if (!entry) return null
     const { endpoint } = entry
-    const ciphertext = await seal(await importEncryptionKey(this.secret), encryptionContext(endpoint, id), apiKey)
+    const ciphertext = await seal(await this.encryptionKey(), encryptionContext(endpoint, id), apiKey)
     const stored = this.stored.get(endpoint)!
     const encryptedKeys = JSON.stringify(stored.map(key => key.id === id ? { ...key, ciphertext } : key))
     return { endpoint, encryptedKeys }

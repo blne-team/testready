@@ -30,8 +30,9 @@ const id = useId()
 const draft = ref<LearnerPermission[]>([])
 
 const presets = [
-  { label: 'personalGuidedTopics', grants: ['learning.view'] },
-  { label: 'personalMySpaces', grants: ['personal.use'] },
+  { label: 'permissionLearningView', grants: ['learning.view'] },
+  { label: 'permissionLearningBoards', grants: ['learning.view', 'learning.boards'] },
+  { label: 'permissionLearningCreate', grants: ['learning.view', 'learning.create'] },
   { label: 'permissionPresetPracticeReview', grants: ['practice.view'] },
   { label: 'permissionPresetPracticeSubmit', grants: ['practice.view', 'practice.submit'] },
 ] as const satisfies readonly { label: MessageKey; grants: readonly LearnerPermission[] }[]

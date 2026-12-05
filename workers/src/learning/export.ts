@@ -1,9 +1,7 @@
-import { getCookie } from 'hono/cookie'
 import { learningExportLimits, type LearningExportPage, type LearningExportRecord } from '@testready/shared'
 import { liveAccount } from '../platform/access-sql'
-import { digest } from '../platform/digest'
-import { badRequest, uuid, type RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
+import { badRequest, pageOf, uuid, type RequestContext } from '../platform/http'
+import { sessionDigest } from '../platform/identity'
 
 interface ExportKind {
   /** Columns that order the kind's records and resume after the last one exported; all text except a trailing `index`. */
@@ -12,26 +10,42 @@ interface ExportKind {
   data: string
 }
 
-const ownedSpaces = 'personal_learning_spaces p ON p.user_id = owned.id'
+const ownedLearnings = 'learnings g ON g.owner_id = owned.id'
 
-// The order of this object is the order of the export, and of `LearningExportRecord`.
+// The order of this object is the order of the export, and of `LearningExportRecord`. Learnings the account created are
+// exported whole, as their drafts with their syllabus, lecture canvases and tutor guide; of staff learnings, only what the
+// learner added.
 const exportKinds = {
-  space: { keys: ['p.id'], from: ownedSpaces, data: "json_object('kind', 'space', 'id', p.id, 'title', p.title)" },
-  topic: {
-    keys: ['t.space_id', 't.topic_id'], from: `${ownedSpaces} JOIN personal_learning_topics t ON t.space_id = p.id`,
-    data: "json_object('kind', 'topic', 'spaceId', t.space_id, 'topicId', t.topic_id)",
+  learning: {
+    keys: ['g.id'], from: `${ownedLearnings} LEFT JOIN learning_guides guide ON guide.learning_id = g.id`,
+    data: `json_object('kind', 'learning', 'id', g.id, 'collectionId', g.collection_id, 'title', json_extract(g.draft, '$.title'),
+      'description', json_extract(g.draft, '$.description'), 'references', json(json_extract(g.draft, '$.references')),
+      'guide', guide.instructions)`,
   },
-  source: {
-    keys: ['s.id'], from: `${ownedSpaces} JOIN personal_learning_sources s ON s.space_id = p.id`,
-    data: "json_object('kind', 'source', 'id', s.id, 'spaceId', s.space_id, 'title', s.title, 'sections', json(s.sections))",
+  module: {
+    keys: ['m.id'], from: `${ownedLearnings} JOIN learning_modules m ON m.learning_id = g.id`,
+    data: `json_object('kind', 'module', 'id', m.id, 'learningId', m.learning_id, 'title', json_extract(m.draft, '$.title'),
+      'position', json_extract(m.draft, '$.position'), 'description', json_extract(m.draft, '$.description'))`,
   },
-  canvas: {
-    keys: ['b.id'], from: `${ownedSpaces} JOIN personal_learning_canvases b ON b.space_id = p.id`,
-    data: "json_object('kind', 'canvas', 'id', b.id, 'spaceId', b.space_id, 'title', b.title, 'goal', b.goal, 'items', json(b.items))",
+  lecture: {
+    keys: ['l.id'], from: `${ownedLearnings} JOIN learning_lectures l ON l.learning_id = g.id`,
+    data: `json_object('kind', 'lecture', 'id', l.id, 'learningId', l.learning_id, 'moduleId', l.module_id,
+      'title', json_extract(l.draft, '$.title'), 'position', json_extract(l.draft, '$.position'),
+      'objectives', json_extract(l.draft, '$.objectives'), 'references', json(json_extract(l.draft, '$.references')),
+      'links', json(json_extract(l.draft, '$.links')), 'practice', json(json_extract(l.draft, '$.practice')),
+      'items', json(json_extract(l.draft, '$.items')))`,
   },
-  lesson_canvas: {
-    keys: ['b.lesson_id'], from: 'learning_canvases b ON b.user_id = owned.id',
-    data: "json_object('kind', 'lesson_canvas', 'lessonId', b.lesson_id, 'items', json(b.items))",
+  material: {
+    keys: ['s.id'], from: 'learner_materials s ON s.user_id = owned.id',
+    data: "json_object('kind', 'material', 'id', s.id, 'learningId', s.learning_id, 'title', s.title, 'sections', json(s.sections))",
+  },
+  board: {
+    keys: ['b.id'], from: 'learning_boards b ON b.user_id = owned.id',
+    data: "json_object('kind', 'board', 'id', b.id, 'learningId', b.learning_id, 'title', b.title, 'goal', b.goal, 'items', json(b.items))",
+  },
+  lecture_board: {
+    keys: ['b.lecture_id'], from: 'lecture_boards b ON b.user_id = owned.id',
+    data: "json_object('kind', 'lecture_board', 'lectureId', b.lecture_id, 'items', json(b.items))",
   },
   tutor_canvas: {
     keys: ['o.id'],
@@ -40,13 +54,19 @@ const exportKinds = {
       'notes', json(o.note_items), 'drawing', json(o.drawing_items))`,
   },
   progress: {
-    keys: ['p.lesson_id'], from: 'learning_progress p ON p.user_id = owned.id',
-    data: `json_object('kind', 'progress', 'lessonId', p.lesson_id, 'revision', p.revision,
+    keys: ['p.lecture_id'], from: 'lecture_progress p ON p.user_id = owned.id',
+    data: `json_object('kind', 'progress', 'lectureId', p.lecture_id, 'revision', p.revision,
       'completed', json(CASE p.completed WHEN 1 THEN 'true' ELSE 'false' END))`,
+  },
+  quiz_answer: {
+    keys: ['a.lecture_id', 'a.item_id'], from: 'lecture_quiz_answers a ON a.user_id = owned.id',
+    data: `json_object('kind', 'quiz_answer', 'lectureId', a.lecture_id, 'itemId', a.item_id, 'questionId', a.question_id,
+      'selected', a.selected, 'correct', json(CASE a.correct WHEN 1 THEN 'true' ELSE 'false' END), 'aiFeedback', a.ai_feedback,
+      'answeredAt', a.answered_at)`,
   },
   session: {
     keys: ['s.id'], from: 'learning_sessions s ON s.user_id = owned.id',
-    data: `json_object('kind', 'session', 'id', s.id, 'spaceId', COALESCE(s.guided_space_id, s.personal_space_id),
+    data: `json_object('kind', 'session', 'id', s.id, 'learningId', s.learning_id,
       'title', s.title, 'goal', s.goal, 'updatedAt', s.updated_at)`,
   },
   session_question: {
@@ -78,12 +98,13 @@ export function readExportCursor(value: string | undefined): { kind: KindName; a
 }
 
 /**
- * One page of the signed-in learner's learning data. Read each kind in key order only while the page has room.
+ * One page of the signed-in learner's learning data: each kind in key order, reading one record past the page so the last
+ * page says it is the last.
  */
 export async function exportLearning(c: RequestContext, cursor: ReturnType<typeof readExportCursor>): Promise<LearningExportPage> {
   const { DB } = c.env
   const accountId = c.get('actor').id
-  const session = await digest(getCookie(c, SESSION_COOKIE)!)
+  const session = await sessionDigest(c)
   const size = learningExportLimits.page
   const kinds = kindNames.slice(kindNames.indexOf(cursor.kind))
   type ExportRow = { data: string } & Record<`key${number}`, string | number>
@@ -95,15 +116,14 @@ export async function exportLearning(c: RequestContext, cursor: ReturnType<typeo
     const { results } = await DB.prepare(`WITH owned AS (SELECT ?1 AS id WHERE ${liveAccount('?1', '1', '?2')})
       SELECT ${keys.map((key, index) => `${key} AS key${index}`).join(', ')}, ${data} AS data
       FROM owned JOIN ${from} WHERE (${keys.join(', ')}) > (${marks.join(', ')})
-      ORDER BY ${keys.join(', ')} LIMIT ?${keys.length + 3}`).bind(accountId, session, ...after, size - rows.length).all<ExportRow>()
+      ORDER BY ${keys.join(', ')} LIMIT ?${keys.length + 3}`).bind(accountId, session, ...after, size + 1 - rows.length).all<ExportRow>()
     for (const row of results) rows.push({ kind, row })
-    if (rows.length === size) break
+    if (rows.length > size) break
   }
-  const last = rows.at(-1)
+  const { page, last } = pageOf(rows, size)
   return {
     accountId,
-    records: rows.map(({ row }) => JSON.parse(row.data) as LearningExportRecord),
-    nextCursor: rows.length === size && last
-      ? [last.kind, ...exportKinds[last.kind].keys.map((_, index) => last.row[`key${index}`])].join(':') : null,
+    records: page.map(({ row }) => JSON.parse(row.data) as LearningExportRecord),
+    nextCursor: last ? [last.kind, ...exportKinds[last.kind].keys.map((_, index) => last.row[`key${index}`])].join(':') : null,
   }
 }

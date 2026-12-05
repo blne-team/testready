@@ -10,20 +10,19 @@ import PageHeader from '@/ui/PageHeader.vue'
 import { audienceSummary } from './collectionAudience'
 import CollectionCreateDialog from './CollectionCreateDialog.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
-import { useManagerRoute } from './useManagerRoute'
+import { useRouter } from 'vue-router'
 
 const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace; refresh: (signal: AbortSignal) => Promise<void> }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
-const { open } = useManagerRoute()
+const router = useRouter()
 const canCreate = computed(() => hasPermission(props.actor, 'content.write'))
-const link = (id: string) => ({ query: { section: 'collections', collection: id } })
+const link = (id: string) => ({ name: 'manager-collection', params: { id } })
 </script>
 
 <template>
   <PageHeader :title="i18n.t('managerCollections')" :description="i18n.t('workspaceCollectionsIntro')">
     <CollectionCreateDialog v-if="canCreate" :actor="actor" :groups="workspace.groups" :refresh="refresh"
-      @created="id => open({ collection: id, tab: undefined })" @denied="emit('denied')" />
+      @created="id => router.push(link(id))" />
   </PageHeader>
   <Card v-if="workspace.collections.length" class="py-0">
     <Table :aria-label="i18n.t('managerCollections')">

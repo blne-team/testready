@@ -6,11 +6,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./fill-blank-answer": "./src/fillBlankAnswer.ts",
-    "./locales": "./src/locales.ts",
-    "./catalog": "./src/catalog/construction-electrician.ts",
-    "./search": "./src/search.ts",
-    "./ids": "./src/ids.ts"
+    "./catalog": "./src/catalog/construction-electrician.ts"
   },
   "dependencies": {
     "uuid": "^14.0.3"

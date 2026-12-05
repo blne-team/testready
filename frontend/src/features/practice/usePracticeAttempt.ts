@@ -1,8 +1,9 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { canLearn, hasPermission, newId, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type SavedAttempt } from '@testready/shared'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
-import { auth, HostedRequestError, type HostedAccount } from '@/app/http'
+import { HostedRequestError } from '@/app/http'
+import { usePracticeHandoff } from '@/app/practiceHandoff'
 import { useHostedSession } from '@/app/session'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
@@ -15,15 +16,15 @@ import { practiceApi } from './api'
  * the server's copy, and 401/403 or session expiry clear private state.
  */
 export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; historyOnly: Readonly<Ref<boolean>> }) {
-  const route = useRoute()
   const router = useRouter()
   const i18n = useI18nStore()
   const hostedSession = useHostedSession()
+  const practiceHandoff = usePracticeHandoff()
 
-  const account = ref<HostedAccount | null>(null)
+  const account = computed(() => hostedSession.account ?? null)
   const canViewPractice = computed(() => account.value && canLearn(account.value, 'practice.read'))
   const canSubmitPractice = computed(() => account.value && canLearn(account.value, 'practice.write'))
-  const canExplain = computed(() => account.value && canLearn(account.value, 'ai.practice_explain'))
+  const canExplain = computed(() => !!hostedSession.account?.tutorModel && account.value && canLearn(account.value, 'ai.practice_explain'))
   const sets = ref<CatalogSet[]>([])
   const history = ref<Pick<AttemptPage, 'attempts' | 'nextCursor'>>({ attempts: [], nextCursor: null })
   const attempt = ref<SavedAttempt | null>(null)
@@ -50,7 +51,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
   }
 
   function clearPrivateState() {
-    account.value = null
     history.value = { attempts: [], nextCursor: null }
     sets.value = []
     listsOwner = undefined
@@ -66,24 +66,13 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
   }
 
   function handleError(cause: unknown, defaultMessage: MessageKey) {
+    hostedSession.handleDenied(cause)
     if (cause instanceof HostedRequestError) {
       if (cause.status === 401) {
-        hostedSession.clear()
         clearPrivateState()
         loadFailed.value = false
         error.value = 'savedExpired'
         return
-      }
-      if (cause.status === 403) {
-        const { signal } = page
-        void hostedSession.refresh().then(actor => {
-          if (signal.aborted) return
-          if (!actor || !hasPermission(actor, 'practice.view')) {
-            clearPrivateState()
-            loadFailed.value = false
-          }
-          account.value = actor
-        }).catch(() => {})
       }
       if (cause.status === 409 && cause.attempt) {
         attempt.value = cause.attempt
@@ -104,6 +93,8 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
         return
       }
       if (cause.code === 'ai_unavailable') {
+        pending.value = null
+        retryStart.value = null
         error.value = 'workspaceAiUnavailable'
         return
       }
@@ -133,12 +124,13 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
       const actor = await (refresh ? hostedSession.refresh() : hostedSession.read())
       if (signal.aborted) return
       if (!actor || actor.id !== listsOwner) clearPrivateState()
-      account.value = actor
       if (!actor) return
       const canRead = hasPermission(actor, 'practice.view')
       const lists = !id || listsOwner !== actor.id
+      const started = practiceHandoff.take(id)
+      const attemptRequest = id && canRead && (!started || refresh) ? practiceApi.attempt(id, signal) : null
       const [opened, catalog, attempts] = await Promise.all([
-        id && canRead ? practiceApi.attempt(id, signal) : null,
+        attemptRequest,
         lists && canRead ? practiceApi.sets(signal) : null,
         lists ? practiceApi.history(signal) : null,
       ])
@@ -149,7 +141,7 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
         history.value = attempts
         listsOwner = actor.id
       }
-      if (opened) attempt.value = opened.attempt
+      if (canRead) attempt.value = opened?.attempt ?? started ?? null
     } catch (cause) {
       if (signal.aborted) return
       loadFailed.value = true
@@ -159,18 +151,12 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     }
   }
 
-  watch(account, (session, _previous, onCleanup) => {
-    if (!session) return
-    const timer = window.setTimeout(() => {
-      page.abort()
-      page = new AbortController()
-      clearPrivateState()
-      busy.value = false
-      loading.value = false
-      error.value = 'savedExpired'
-    }, Math.max(0, session.expiresAt - Date.now()))
-    onCleanup(() => window.clearTimeout(timer))
-  })
+  watch(() => hostedSession.grantsKey, (key, previous) => {
+    if (!previous) return
+    clearPrivateState()
+    if (!key) error.value = 'savedExpired'
+    void load()
+  }, { flush: 'sync' })
   watch(() => hostedSession.changeCount, () => { error.value = null; void load() })
   onUnmounted(() => page.abort())
 
@@ -188,15 +174,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     }
   }
 
-  function signIn() {
-    return perform(async signal => {
-      const { url } = await auth.signIn(signal)
-      if (signal.aborted) return
-      hostedSession.rememberSignInPath(route.fullPath)
-      window.location.assign(url)
-    }, 'savedSignInFailed')
-  }
-
   /** Starts a set, reusing the attempt ID of a failed start so a retry cannot create a second attempt. */
   function start(set: CatalogSet) {
     if (!canSubmitPractice.value) return
@@ -204,9 +181,8 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
       const previous = retryStart.value
       const id = previous?.set === set ? previous.id : newId()
       retryStart.value = { id, set }
-      const result = await practiceApi.start(id, set, signal)
+      await practiceHandoff.start(id, set, signal)
       if (signal.aborted) return
-      attempt.value = result.attempt
       retryStart.value = null
       await router.push({ name: 'my-practice', params: { id } })
     }, 'savedSaveError')
@@ -278,6 +254,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
 
   return {
     account, canViewPractice, canSubmitPractice, canExplain, sets, history, attempt, current, busy, loading, loadFailed, error, pending, retryStart, reviewPosition,
-    load, handleError, signIn, start, change, answer, review, more, retryLoad, tutor,
+    load, handleError, start, change, answer, review, more, retryLoad, tutor,
   }
 }

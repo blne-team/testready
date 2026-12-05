@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowRightIcon, SparklesIcon } from '@heroicons/vue/24/outline'
-import { canUseHostedTutor } from '@testready/shared'
+import { canLearn } from '@testready/shared'
 import { exams } from './catalog'
 import { useI18nStore } from '@/i18n/store'
 import { useHostedSession } from '@/app/session'
 
 const i18n = useI18nStore()
 const session = useHostedSession()
-const canAskAi = computed(() => session.account && canUseHostedTutor(session.account))
+const canAskAi = computed(() => !!session.account?.tutorModel && canLearn(session.account, 'ai.explain'))
 </script>
 
 <template>

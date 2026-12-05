@@ -1,13 +1,12 @@
-import type { DraftGenerationInput, Question, ManagerWorkspace, ResourceDraft } from '@testready/shared'
+import type { DraftGenerationInput, Question, ManagerWorkspace } from '@testready/shared'
 import { hostedRequest } from '@/app/http'
-
-export type GeneratedDraft = Omit<ResourceDraft, 'revision'> & { revision: null }
 
 export const generateApi = {
   generate: (input: DraftGenerationInput, signal: AbortSignal) =>
     hostedRequest<{ questions: Question[] }>('/tools/generate', signal, 'POST', input),
   /** Collections the generated questions can be saved into. */
   workspace: (signal: AbortSignal) => hostedRequest<ManagerWorkspace>('/manager/workspace', signal),
-  saveDraft: (draft: GeneratedDraft, signal: AbortSignal) =>
-    hostedRequest<void>(`/manager/resources/${draft.id}`, signal, 'PUT', draft),
+  /** Saves generated questions as a new practice set draft `id` in a collection. */
+  saveDraft: (id: string, draft: { collectionId: string; title: string; questions: Question[] }, signal: AbortSignal) =>
+    hostedRequest<void>(`/manager/resources/${id}`, signal, 'PUT', { ...draft, revision: null }),
 }

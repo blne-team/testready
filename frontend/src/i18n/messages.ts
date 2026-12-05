@@ -1,9 +1,9 @@
 import { shallowReactive } from 'vue'
-import { supportedLocales, type Locale } from '@testready/shared/locales'
+import { supportedLocales, type Locale } from '@testready/shared'
 import { en, type MessageKey, type Messages } from './en'
 
-export type { Locale } from '@testready/shared/locales'
-export { localeDirection } from '@testready/shared/locales'
+export type { Locale } from '@testready/shared'
+export { localeDirection } from '@testready/shared'
 export type { MessageKey }
 
 /** English ships with the app; every other bundle is a separate chunk, fetched when its locale is first used. */

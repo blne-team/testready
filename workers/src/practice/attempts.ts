@@ -1,39 +1,17 @@
-import { QuestionType, trueFalseOption, type AttemptAction, type AttemptCommand, type SavedAttempt, type SavedQuestion } from '@testready/shared'
-import { matchesFillBlank } from '@testready/shared/fill-blank-answer'
+import type { AttemptAction, AttemptCommand, SavedAttempt } from '@testready/shared'
+import { gradeQuestion, type AnswerKey, type ShortAnswerJudge } from '../catalog/grading'
+import { learnerModelErrorStatus, type LearnerModelError } from '../ai/learner-model'
 import { digest } from '../platform/digest'
 import type { AttemptChange, PracticeRepository } from './repository'
 
-type ShortAnswerError = 'ai_unavailable' | 'rate_limited' | 'sign_in_required' | 'not_allowed'
-type ShortAnswerGrade = { correct: boolean; aiFeedback: string } | ShortAnswerError
-type ShortAnswerGrader = (input: { stem: string; referenceAnswer: string; analysis: string; userAnswer: string }) => Promise<ShortAnswerGrade>
-type AnswerKey = { answer: string; analysis: string }
-
-async function gradeAnswer(question: SavedQuestion['question'], action: Extract<AttemptAction, { type: 'answer' }>, key: AnswerKey, judge: ShortAnswerGrader) {
-  const selected = action.option
-  const result = { questionId: action.questionId, selected }
-  switch (question.type) {
-    case QuestionType.TrueFalse:
-      return /^[AB]$/.test(selected) ? { ...result, correct: selected === trueFalseOption(key.answer) } : null
-    case QuestionType.SingleChoice:
-    case QuestionType.MultiChoice:
-      if (!/^[A-H]+$/.test(selected) || new Set(selected).size !== selected.length ||
-        (question.type === QuestionType.SingleChoice && selected.length !== 1) ||
-        [...selected].some(option => option.charCodeAt(0) - 65 >= question.options.length)) return null
-      return { ...result, correct: [...selected].sort().join('') === key.answer }
-    case QuestionType.FillBlank:
-      return { ...result, correct: matchesFillBlank(selected, key.answer) }
-    case QuestionType.ShortAnswer: {
-      const assessment = await judge({
-        stem: question.stem, referenceAnswer: key.answer, analysis: key.analysis, userAnswer: selected,
-      })
-      return typeof assessment === 'string' ? assessment : { ...result, ...assessment }
-    }
-  }
-}
-
-async function transition(attempt: SavedAttempt, action: AttemptAction, key: AnswerKey | null, judge: ShortAnswerGrader): Promise<AttemptChange | ShortAnswerError | null> {
+/**
+ * The change `action` makes to an attempt in progress, a grading error, or null when the action is not allowed now. An
+ * answer reads its question's key with `answerKey`, which is null once the learner may no longer submit.
+ */
+async function transition(attempt: SavedAttempt, action: AttemptAction, answerKey: (questionId: string) => Promise<AnswerKey | null>,
+  judge: ShortAnswerJudge): Promise<AttemptChange | LearnerModelError | null> {
   const { position, status, currentQuestion, set } = attempt
-  if (status !== 'in_progress' || !currentQuestion) return null
+  if (!currentQuestion) return null
   switch (action.type) {
     case 'move': {
       const next = action.position
@@ -43,16 +21,22 @@ async function transition(attempt: SavedAttempt, action: AttemptAction, key: Ans
     case 'finish':
       return attempt.answered === set.questionCount ? { position, status: 'completed' } : null
     case 'answer': {
-      if (!key || currentQuestion.question.id !== action.questionId || currentQuestion.feedback) return null
-      const answer = await gradeAnswer(currentQuestion.question, action, key, judge)
-      return !answer || typeof answer === 'string' ? answer : { position, status, answer }
+      if (currentQuestion.question.id !== action.questionId || currentQuestion.feedback) return null
+      const key = await answerKey(action.questionId)
+      if (!key) return null
+      const graded = await gradeQuestion(currentQuestion.question, action.option, key, judge)
+      return !graded || typeof graded === 'string' ? graded : { position, status, answer: { questionId: action.questionId, selected: action.option, ...graded } }
     }
   }
 }
 
 type PracticeStore = Pick<PracticeRepository, 'load' | 'receipt' | 'answerKey' | 'commit'>
 
-export async function applyCommand(store: PracticeStore, id: string, command: AttemptCommand, judge: ShortAnswerGrader) {
+/**
+ * Applies a learner's command to an attempt once: a replayed command returns the attempt it produced, a stale or repeated
+ * mutation id is a conflict, and the change commits only if the attempt is still at the expected revision.
+ */
+export async function applyCommand(store: PracticeStore, id: string, command: AttemptCommand, judge: ShortAnswerJudge) {
   const { expectedRevision, mutationId, action } = command
   const [attempt, actionDigest, previous] = await Promise.all([
     store.load(id), digest(JSON.stringify([expectedRevision, action])), store.receipt(id, mutationId),
@@ -65,11 +49,9 @@ export async function applyCommand(store: PracticeStore, id: string, command: At
     return { status: 409 as const, error: 'attempt_conflict', attempt }
   }
 
-  const key = action.type === 'answer' && attempt.currentQuestion?.question.id === action.questionId && !attempt.currentQuestion.feedback
-    ? await store.answerKey(id, action.questionId) : null
-  const change = await transition(attempt, action, key, judge)
+  const change = await transition(attempt, action, questionId => store.answerKey(id, questionId), judge)
   if (!change) return { status: 422 as const, error: 'invalid_action' }
-  if (typeof change === 'string') return { status: change === 'rate_limited' ? 429 as const : change === 'sign_in_required' ? 401 as const : change === 'not_allowed' ? 403 as const : 503 as const, error: change }
+  if (typeof change === 'string') return { status: learnerModelErrorStatus[change], error: change }
 
   const committed = await store.commit(id, expectedRevision, mutationId, actionDigest, change)
   const receipt = committed ? { action_digest: actionDigest, revision: expectedRevision + 1 } : await store.receipt(id, mutationId)

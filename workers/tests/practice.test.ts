@@ -7,21 +7,27 @@ import { newId } from '@testready/shared'
 import { applyCommand } from '../src/practice/attempts'
 import { PracticeRepository } from '../src/practice/repository'
 import { api, call, expectStatus, json, manage } from './helpers/api'
+import { learningFixture } from './helpers/learning'
+import { constructionElectrician } from '@testready/shared/catalog'
+import { electricianQuestions } from '../scripts/catalog/construction-electrician'
 import {
   command, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
 } from './helpers/fixtures'
 
 const practising = ['practice.view', 'practice.submit']
+/** The id of a question of the seeded practice set, by its key. */
+const seeded = (key: string) => electricianQuestions.find(question => question.key === key)!.id
 const learner = (subject = 'alice', permissions = practising) => signedIn(subject, { permissions })
 
 async function sampleSet(cookie: string) {
   const { sets } = await json(await call(`${api}/catalog/sets`, { cookie }))
   // The sample catalog has one practice set in the site's single content language.
   expect(sets).toEqual([{
-    slug: 'red-seal-construction-electrician', version: 1, title: 'Construction Electrician', collectionTitle: 'Construction Electrician',
+    slug: constructionElectrician.slug, version: 1, title: 'Construction Electrician', collectionTitle: 'Construction Electrician',
     questionCount: 4, requiresAiGrading: false,
   }])
-  return sets[0]
+  const { slug, version } = sets[0]
+  return { slug, version }
 }
 
 beforeEach(() => seedModelProfile())
@@ -33,11 +39,11 @@ describe('practice attempts', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     const { attempt } = await json(response)
     expect(attempt).toMatchObject({ revision: 0, currentQuestion: { position: 0, feedback: null } })
-    expect(attempt.set).toEqual({ slug: 'red-seal-construction-electrician', version: 1, title: 'Construction Electrician', questionCount: 4 })
+    expect(attempt.set).toEqual({ slug: constructionElectrician.slug, version: 1, title: 'Construction Electrician', questionCount: 4 })
     expect(attempt).not.toHaveProperty('questions')
     expect(attempt).not.toHaveProperty('reviewQuestions')
     expect(attempt.currentQuestion.question).not.toHaveProperty('answer')
-    expect(JSON.stringify(attempt)).not.toMatch(/parallel-resistance|transformer-ratio/)
+    expect(JSON.stringify(attempt)).not.toMatch(new RegExp(`${seeded('parallel-resistance')}|${seeded('transformer-ratio')}`))
 
     const path = `${api}/practice/attempts/${attempt.id}`
     expect((await call(path, { cookie: bob.cookie })).status).toBe(404)
@@ -59,7 +65,7 @@ describe('practice attempts', () => {
 
     expect((await send(bob.cookie, answer)).status).toBe(404)
     expect((await send(alice.cookie, move(1, 0))).status).toBe(422)
-    expect((await send(alice.cookie, { ...answer, action: { ...answer.action, questionId: 'parallel-resistance' } })).status).toBe(422)
+    expect((await send(alice.cookie, { ...answer, action: { ...answer.action, questionId: seeded('parallel-resistance') } })).status).toBe(422)
 
     const identical = await Promise.all([send(alice.cookie, answer), send(other.cookie, answer)])
     const [first, second] = await Promise.all(identical.map(response => json(response)))
@@ -73,7 +79,7 @@ describe('practice attempts', () => {
     expect(moves.map(response => response.status).sort()).toEqual([200, 409])
     const replay = await json(await send(alice.cookie, answer))
     expect(replay.attempt).toMatchObject({ revision: 2, currentQuestion: { position: 1, feedback: null } })
-    expect(JSON.stringify(replay.attempt)).not.toMatch(/dc-current|transformer-ratio/)
+    expect(JSON.stringify(replay.attempt)).not.toMatch(new RegExp(`${seeded('dc-current')}|${seeded('transformer-ratio')}`))
     expect((await json(await send(alice.cookie, move(0, 2)))).attempt.currentQuestion).toEqual(saved.currentQuestion)
   })
 
@@ -210,7 +216,7 @@ describe('practice writes recheck access when they commit', () => {
     const other = await signedIn('other-account')
     const raceGroup = await group('Write race group', [], [learnerAccount.id])
     const digest = await tokenDigest(learnerAccount.token)
-    const repository = new PracticeRepository(env.DB, learnerAccount.id, learnerAccount.token)
+    const repository = new PracticeRepository({ db: env.DB, actor: learnerAccount.id, session: tokenDigest(learnerAccount.token) })
     const set = await sampleSet((await learner('catalog-reader')).cookie)
     return { ...learnerAccount, other, raceGroup, digest, repository, set }
   }
@@ -234,7 +240,7 @@ describe('practice writes recheck access when they commit', () => {
     const race = await racingLearner()
     await grant(race, direct, groupPolicy)
     const id = newId()
-    await race.repository.start(id, race.set)
+    await race.repository.start(id, race.set, null)
     const attempt = (await race.repository.load(id))!
     const store = {
       load: race.repository.load.bind(race.repository),
@@ -252,7 +258,7 @@ describe('practice writes recheck access when they commit', () => {
     expect(result.status).toBe(readable ? 409 : 404)
     if (!readable) expect(result).not.toHaveProperty('attempt')
     const started = newId()
-    await race.repository.start(started, race.set)
+    await race.repository.start(started, race.set, null)
     expect(await env.DB.prepare('SELECT id FROM practice_attempts WHERE id = ?').bind(started).first()).toBeNull()
     expect(await env.DB.prepare(`SELECT revision,
       (SELECT COUNT(*) FROM practice_answers WHERE attempt_id = ?1) AS answers,
@@ -264,14 +270,14 @@ describe('practice writes recheck access when they commit', () => {
     const race = await racingLearner()
     await grant(race, [], practising)
     const groupOnly = newId()
-    await race.repository.start(groupOnly, race.set)
+    await race.repository.start(groupOnly, race.set, null)
     expect(await race.repository.load(groupOnly)).not.toBeNull()
     expect(await race.repository.commit(groupOnly, 0, newId(), 'digest', { position: 1, status: 'in_progress' })).toBe(true)
 
     await sql("UPDATE learner_groups SET permissions = '[]' WHERE id = ?", race.raceGroup)
     await sql("UPDATE users SET role = 'owner' WHERE id = ?", race.id)
     const owned = newId()
-    await race.repository.start(owned, race.set)
+    await race.repository.start(owned, race.set, null)
     expect(await race.repository.commit(owned, 0, newId(), 'digest', { position: 1, status: 'in_progress' })).toBe(true)
     await sql("UPDATE users SET role = 'learner' WHERE id = ?", race.id)
     expect(await race.repository.commit(owned, 1, newId(), 'digest', { position: 0, status: 'in_progress' })).toBe(false)
@@ -300,5 +306,27 @@ describe('short-answer grading rechecks access after inference', () => {
     expect(await json(response, status)).toEqual({ error: expected })
     expect(await env.DB.prepare('SELECT revision, (SELECT COUNT(*) FROM practice_answers WHERE attempt_id = ?1) AS answers FROM practice_attempts WHERE id = ?1')
       .bind(id).first()).toEqual({ revision, answers: 4 })
+  })
+})
+
+describe('lecture checkpoints in practice', () => {
+  it('start at the release the lecture was published with after a newer release, while other attempts start at the newest', async () => {
+    const { staff, reader, practice, lectureId, publishAll } = await learningFixture()
+    await publishAll()
+    await sql('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)', reader.id, JSON.stringify(practising))
+    const [first, ...rest] = practice.questions
+    const draft = { collectionId: practice.collection, title: 'Practice set', revision: 0, questions: [{ ...first!, stem: 'Revised question' }, ...rest] }
+    await expectStatus(manage(staff.cookie, `/resources/${practice.resource}`, 'PUT', draft), 204)
+    await expectStatus(manage(staff.cookie, `/resources/${practice.resource}/publish`, 'POST', { revision: 1 }), 204)
+
+    const start = (version: number, lecture?: string) => call(`${api}/practice/attempts/${newId()}`,
+      { cookie: reader.cookie, method: 'PUT', body: { slug: practice.resource, version, ...(lecture && { lectureId: lecture }) } })
+    const pinned = (await json(await start(1, lectureId))).attempt
+    expect(pinned).toMatchObject({ set: { version: 1, questionCount: 1 }, lecture: { id: lectureId } })
+    expect(pinned.currentQuestion.question.stem).toBe(first!.stem)
+    // The checkpoint is the lecture's own release: not the newer one, and not the old one without the lecture.
+    expect((await start(2, lectureId)).status).toBe(404)
+    expect((await start(1)).status).toBe(404)
+    expect((await json(await start(2))).attempt.set.version).toBe(2)
   })
 })

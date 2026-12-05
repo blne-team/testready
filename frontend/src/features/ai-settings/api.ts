@@ -1,5 +1,5 @@
 import type {
-  HostedAiConnectionInput, HostedAiCredentialRotationInput, HostedAiGroupRouteInput, HostedAiProfileInput, HostedAiSettingsInput, HostedAiSettingsView,
+  HostedAiConnectionInput, HostedAiCredentialRotationInput, HostedAiGroupRouteInput, HostedAiProfileInput, HostedAiSettingsView,
   HostedAiUsageInput,
 } from '@testready/shared'
 import { hostedRequest } from '@/app/http'
@@ -14,7 +14,7 @@ export function aiApi(signal: AbortSignal) {
     assignProfile: (groupId: string, input: HostedAiGroupRouteInput) =>
       request<HostedAiSettingsView>(`/groups/${encodeURIComponent(groupId)}`, 'PUT', input),
     models: (input: HostedAiConnectionInput) => request<{ models: string[] }>('/models', 'POST', input),
-    test: (input: HostedAiSettingsInput) => request<{ ok: true }>('/test', 'POST', input),
+    test: (input: HostedAiProfileInput) => request<{ ok: true }>('/test', 'POST', input),
     usage: (input: HostedAiUsageInput) => request<HostedAiSettingsView>('/usage', 'PUT', input),
   }
 }

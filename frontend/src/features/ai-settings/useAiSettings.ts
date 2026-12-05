@@ -3,9 +3,9 @@ import type { HostedAiSettingsView } from '@testready/shared'
 import { aiApi } from './api'
 import { useRequestTask } from '@/app/useRequestTask'
 
-export function useAiSettings(onDenied: () => void) {
+export function useAiSettings() {
   const snapshot = shallowRef<HostedAiSettingsView>()
-  const task = useRequestTask(onDenied)
+  const task = useRequestTask()
 
   function load() {
     return task.run(async signal => {

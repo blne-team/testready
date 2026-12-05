@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { newId, tutorLimits, type HostedAiSettings } from '@testready/shared'
+import { newId, tutorLimits, type CanvasItem, type HostedAiSettings } from '@testready/shared'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { seedModelProfile } from './helpers/ai'
@@ -59,7 +59,7 @@ describe('pi agent in a hosted tutor run', () => {
     expect((await settledTutorReply(await search(alice.cookie))).status).toBe(502)
     expect(modelProvider.calls.map(entry => entry.body?.max_tokens)).toEqual([16, 8])
     await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.maxTokens', 100)")
-    const { usageDay } = await import('../src/ai/access')
+    const { usageDay } = await import('../src/ai/learner-model')
     await sql('UPDATE hosted_ai_settings SET daily_tokens = 1000')
     await sql('UPDATE ai_daily_usage SET tokens = 980 WHERE user_id = ? AND day = ?', alice.id, usageDay())
     modelProvider.calls.length = 0
@@ -113,7 +113,7 @@ describe('pi agent in a hosted tutor run', () => {
 
   it('does not transmit an attachment to a text-only profile', async () => {
     const alice = await learner()
-    expect((await account(alice.cookie)).tutorAcceptsImages).toBe(false)
+    expect((await account(alice.cookie)).tutorModel).toEqual({ acceptsImages: false })
     await askSearchTutor(alice.cookie, { query: 'Explain the text.', locale: 'en', image: tutorImage })
     expect(modelProvider.calls).toHaveLength(1)
     expect(JSON.stringify(modelProvider.lastChat().body.messages)).not.toContain('data:image')
@@ -123,8 +123,70 @@ describe('pi agent in a hosted tutor run', () => {
 describe('board tools over the tutor stream', () => {
   beforeEach(() => seedModelProfile())
 
+  it('reports board collisions to the model so it can move an overlapping label', async () => {
+    const { reader, lectureId, lecturePath, sessions, publishAll } = await learningFixture()
+    await publishAll()
+    const left = { ...drawnBox, id: newId(), x: 0, y: 0 }
+    const right = { ...left, id: newId(), x: 360 }
+    const existing = { ...left, id: newId(), kind: 'text', x: 160, y: 52, width: 60, height: 30 }
+    const untouched = { ...existing, id: newId(), x: 155, y: 65, width: 32 }
+    await json(await call(`${lecturePath}/canvas`, {
+      cookie: reader.cookie, method: 'PUT', body: { revision: null, items: [left, right, existing, untouched] },
+    }))
+
+    const crossingLabel = { kind: 'text', color: 'ink', text: 'Across the arrow', x: 190, y: 33, width: 85, height: 32 }
+    const shapeLabel = { ...crossingLabel, text: 'Inside the shape', x: 20, y: 20, width: 60, height: 20 }
+    modelProvider.script(request => {
+      const results = toolResults(request.messages)
+      if (!results.has('read')) return { tool_calls: [toolCall('read', 'read_board')] }
+      expect(results.get('read').collisions).toEqual([])
+      if (!results.has('arrow')) return { tool_calls: [toolCall('arrow', 'connect', { from: left.id, to: right.id, color: 'ink' })] }
+      const connected = results.get('arrow')
+      expect(connected.collisions).toEqual([])
+      if (!results.has('labels')) return { tool_calls: [toolCall('labels', 'add_items', { items: [crossingLabel, shapeLabel] })] }
+
+      const arrow = connected.board.find((item: CanvasItem) => item.kind === 'arrow')
+      const labels = results.get('labels')
+      const label = labels.board.find((item: CanvasItem) => item.text === crossingLabel.text)
+      expect(labels.collisions).toEqual([[existing.id, label.id], [arrow.id, label.id]])
+      if (!results.has('move')) {
+        return { tool_calls: [toolCall('move', 'update_items', { items: [{ id: label.id, y: 105 }] })] }
+      }
+      expect(results.get('move').collisions).toEqual([])
+      return { content: 'The labels are in place.' }
+    })
+
+    const response = await rawCall(`${sessions}/${newId()}/turns`, {
+      cookie: reader.cookie, method: 'POST',
+      body: { locale: 'en', previous: 0, submissionId: newId(), question: 'Label the board.', items: [existing.id], session: { lectureId, goal: '' } },
+    })
+    const { turn } = await json(await settledTutorReply(response))
+    expect(turn.reply.explanation).toBe('The labels are in place.')
+    expect(turn.reply.canvas.shapes).toContainEqual(expect.objectContaining({ text: crossingLabel.text, y: 105 }))
+  })
+
+  it('stops a Learning run on request, and only for the learner who started it', async () => {
+    const { reader, peer, sessions, publishAll } = await learningFixture()
+    await publishAll()
+    let id = ''
+    modelProvider.script(async () => {
+      id = (await env.DB.prepare("SELECT id FROM active_tutor_runs WHERE user_id = ? AND kind = 'learning'").bind(reader.id).first<string>('id'))!
+      await expectStatus(control(peer.cookie, id, 'steers', 'Not mine.'), 404)
+      await expectStatus(control(peer.cookie, id, 'stop'), 404)
+      await expectStatus(control(reader.cookie, id, 'stop'), 204)
+      return { tool_calls: [math('ignored')] }
+    })
+    const chat = `${sessions}/${newId()}`
+    const stream = await rawCall(`${chat}/turns`, {
+      cookie: reader.cookie, method: 'POST', body: { locale: 'en', previous: 0, submissionId: newId(), question: 'Stop me.', session: { goal: '' } },
+    })
+    expect(await json(await settledTutorReply(stream), 409)).toEqual({ error: 'tutor_stopped' })
+    expect((await call(chat, { cookie: reader.cookie })).status).toBe(404)
+    expect(await env.DB.prepare('SELECT kind, status FROM tutor_runs WHERE id = ?').bind(id).first()).toEqual({ kind: 'learning', status: 409 })
+  })
+
   it('records a steer in a Learning exchange and clears it on opt-out', async () => {
-    const { reader, lessonId, spacePath, publishAll } = await learningFixture()
+    const { reader, lectureId, sessions, publishAll } = await learningFixture()
     await publishAll()
     const message = 'Use the classroom example.'
     let id = ''
@@ -133,15 +195,15 @@ describe('board tools over the tutor stream', () => {
         expect(messageText(latestUserMessage(request))).toBe(message)
         return { content: 'Here is the classroom example.' }
       }
-      id = (await env.DB.prepare("SELECT id FROM active_tutor_runs WHERE user_id = ? AND kind = 'lesson'")
+      id = (await env.DB.prepare("SELECT id FROM active_tutor_runs WHERE user_id = ? AND kind = 'learning'")
         .bind(reader.id).first<string>('id'))!
       await expectStatus(control(reader.cookie, id, 'steers', message), 204)
       return { tool_calls: [math('classroom')] }
     })
-    const path = `${spacePath}/sessions/${newId()}`
+    const path = `${sessions}/${newId()}`
     const posted = await json(await call(`${path}/turns`, {
       cookie: reader.cookie, method: 'POST',
-      body: { locale: 'en', previous: 0, submissionId: newId(), question: 'Show an example.', session: { lessonId, goal: '' } },
+      body: { locale: 'en', previous: 0, submissionId: newId(), question: 'Show an example.', session: { lectureId, goal: '' } },
     }))
     const reopened = () => call(path, { cookie: reader.cookie }).then(response => json(response))
     expect(posted.turn.reply.steers).toEqual([message])
@@ -154,11 +216,11 @@ describe('board tools over the tutor stream', () => {
 
   it('streams each board tool, allows exact Keep, and discards a staged drawing with Undo all', async () => {
     const fixture = await learningFixture()
-    const { reader, lessonId, lessonPath, spacePath, publishAll } = fixture
+    const { reader, lectureId, lecturePath, sessions, publishAll, baseItem } = fixture
     await publishAll()
     const first = { ...drawnBox, id: newId(), text: 'Selected rectangle' }
     const second = { ...drawnBox, id: newId(), x: 310, text: 'Unselected rectangle' }
-    const board = `${lessonPath}/canvas`
+    const board = `${lecturePath}/canvas`
     await json(await call(board, { cookie: reader.cookie, method: 'PUT', body: { revision: null, items: [first, second] } }))
 
     modelProvider.script(request => {
@@ -167,7 +229,8 @@ describe('board tools over the tutor stream', () => {
       const results = toolResults(request.messages)
       if (!results.has('read')) return { tool_calls: [toolCall('read', 'read_board')] }
       if (!results.has('add')) {
-        expect(results.get('read').board[1]).not.toHaveProperty('text')
+        expect(results.get('read').board.slice(0, 3).map((item: { id: string }) => item.id)).toEqual([baseItem.id, first.id, second.id])
+        expect(results.get('read').board[2]).not.toHaveProperty('text')
         return { tool_calls: [toolCall('add', 'add_items', { items: [{ ...drawnBox, x: 150, text: 'Temporary' }, { ...drawnBox, x: 280, text: 'Keep this' }] })] }
       }
       const temporary = results.get('add').board.find((item: { text?: string }) => item.text === 'Temporary').id
@@ -184,10 +247,10 @@ describe('board tools over the tutor stream', () => {
     })
 
     async function draw() {
-      const sessionPath = `${spacePath}/sessions/${newId()}`
+      const sessionPath = `${sessions}/${newId()}`
       const stream = await rawCall(`${sessionPath}/turns`, {
         cookie: reader.cookie, method: 'POST',
-        body: { locale: 'en', previous: 0, submissionId: newId(), question: 'Work on the board', items: [first.id], session: { lessonId, goal: '' } },
+        body: { locale: 'en', previous: 0, submissionId: newId(), question: 'Work on the board', items: [first.id], session: { lectureId, goal: '' } },
       })
       const snapshots = []
       let reply
@@ -210,7 +273,7 @@ describe('board tools over the tutor stream', () => {
     const discardPath = `${board}/tutor/${pending.reply.canvasOutputId}/drawing`
     const mutate = (path: string, method: string) => call(path, { cookie: reader.cookie, method, body: { revision: 0 } })
     const discarded = (await json(await mutate(discardPath, 'DELETE'))).canvas
-    expect(discarded).toEqual({ revision: 0, items: [first, second] })
+    expect(discarded).toEqual({ revision: 0, items: [first, second], base: [baseItem] })
     const reopened = await json(await call(pending.sessionPath, { cookie: reader.cookie }))
     expect(reopened.turns[0].reply.canvas).toEqual({ shapes: [], updates: [] })
     await expectStatus(mutate(discardPath, 'PUT'), 409)
@@ -220,6 +283,23 @@ describe('board tools over the tutor stream', () => {
     expect(committed.tutorItems.map((entry: { item: unknown }) => entry.item)).toEqual(expect.arrayContaining([
       ...staged.reply.canvas.shapes, ...staged.reply.canvas.updates,
     ]))
+    // A kept drawing is no longer offered when the chat is reopened.
+    expect((await json(await call(staged.sessionPath, { cookie: reader.cookie }))).turns[0].reply.canvas).toEqual({ shapes: [], updates: [] })
+
+    // The tutor's edit of the selected rectangle is kept in two outputs; removing the item removes every version of it.
+    const again = await draw()
+    const both = (await json(await call(`${board}/tutor/${again.reply.canvasOutputId}/drawing`, {
+      cookie: reader.cookie, method: 'PUT', body: { revision: committed.revision },
+    }))).canvas
+    const keptIds = (canvas: { tutorItems?: { item: { id: string } }[] }) => canvas.tutorItems?.map(entry => entry.item.id) ?? []
+    const removeKept = (remove: string[], revision: number) => call(`${board}/tutor`, { cookie: reader.cookie, method: 'DELETE', body: { revision, remove } })
+    expect((await removeKept([], both.revision)).status).toBe(400)
+    await expectStatus(removeKept([newId()], both.revision), 409)
+    const trimmed = (await json(await removeKept([first.id], both.revision))).canvas
+    expect(keptIds(trimmed)).not.toContain(first.id)
+    expect(keptIds(trimmed)).toHaveLength(keptIds(both).length - 1)
+    const cleared = (await json(await removeKept(keptIds(trimmed), trimmed.revision))).canvas
+    expect(cleared.tutorItems).toBeUndefined()
   })
 })
 
@@ -236,7 +316,7 @@ describe('pi prompt caching', () => {
       const connection = hostedModel(profileModel(settings)!, settings, staffApiKey)
       const prefix = {
         instructions: 'Stable teaching guide.',
-        context: { lesson: 'Stable lesson' },
+        context: { lecture: 'Stable lecture' },
         history: [{ message: 'Previous question', explanation: 'Previous answer' }],
         maxTokens: tutorLimits.replyTokens, dailyTokens: 10_000,
       }
@@ -248,7 +328,7 @@ describe('pi prompt caching', () => {
       expect(first?.system).toEqual(second?.system)
       expect(first?.system[0]).toMatchObject({ text: 'Stable teaching guide.', cache_control: { type: 'ephemeral' } })
       expect(first?.messages.slice(0, -1)).toEqual(second?.messages.slice(0, -1))
-      expect(JSON.stringify(first?.messages.slice(0, -1))).toMatch(/Stable lesson.*Previous question.*Previous answer/)
+      expect(JSON.stringify(first?.messages.slice(0, -1))).toMatch(/Stable lecture.*Previous question.*Previous answer/)
       expect(first?.messages.at(-1).content.at(-1)).toMatchObject({
         text: expect.stringMatching(/Question A$/), cache_control: { type: 'ephemeral' },
       })

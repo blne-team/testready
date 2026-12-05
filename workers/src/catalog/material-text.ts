@@ -1,6 +1,4 @@
-import type { Locale, StudyMaterialInput } from '@testready/shared'
-// A subpath without dependencies, so the seed script can run this module under Node.
-import { searchLimits } from '@testready/shared/search'
+import { searchLimits, type Locale, type StudyMaterialInput } from '@testready/shared'
 import { ara, deu, eng, fra, jpn, kor, rus, spa, zho } from 'stopword'
 
 const segmenter = new Intl.Segmenter('und', { granularity: 'word' })
@@ -26,7 +24,7 @@ const { passageChars, passageOverlap } = searchLimits
 /** A passage ends at the last paragraph or word break past this share of its length, or mid-word when there is none. */
 const breakAfter = 0.72
 
-/** Splits material sections into overlapping searchable passages. Personal sources have no edition. */
+/** Splits material sections into overlapping searchable passages. Learner materials have no edition. */
 export function materialPassages(material: Pick<StudyMaterialInput, 'title' | 'sections'> & { edition?: string }) {
   return material.sections.flatMap(({ id, locator, text }) => {
     const passages: { sectionId: string; locator: string; body: string; terms: string }[] = []

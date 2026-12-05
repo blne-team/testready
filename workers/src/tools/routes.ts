@@ -1,16 +1,18 @@
 import { Hono } from 'hono'
+import { z } from 'zod'
 import { studyPassagePage } from '../tutor/passage-page'
-import { Difficulty, draftQuestionTypes, findLocale, learningToolLimits, newId, requestBodyLimits, searchLimits, speechLimits, type Question } from '@testready/shared'
+import { Difficulty, draftQuestionTypes, learningToolLimits, newId, searchLimits, speechLimits, type Question } from '@testready/shared'
 import { generateQuestions } from '../catalog/generation'
-import { badRequest, fields, integer, payload, textField, trimmedText, uuid, requestBodyLimit, type App } from '../platform/http'
+import { requestBodyLimit, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
-import { learnerModel } from '../ai/access'
+import { routeCompletion } from '../ai/learner-model'
 import { speakText } from '../tutor/speech'
-import { conversationReply, hostedTutor, tutorRequestLimit } from '../tutor/run'
-import { readTutorFollowUp, tutorHistory } from '../tutor/history'
+import { conversationReply, hostedTutor, toolsRequestLimit, tutorRequestLimit } from '../tutor/run'
+import { searchTurns, tutorFollowUpField } from '../tutor/history'
 import { contentLanguage } from '../platform/site-languages'
 import { citedMaterial } from './citations'
+import { idParam, localeField, notFound, numberParam, optionalTrimmedField, parsed, parseValue, trimmedField } from '../platform/request'
 
 /** UTF-8 text of the longest speech request, plus JSON framing. */
 const speechRequestLimit = requestBodyLimit(speechLimits.textChars * 4 + 1024)
@@ -18,54 +20,56 @@ const speechRequestLimit = requestBodyLimit(speechLimits.textChars * 4 + 1024)
 export const learningToolRoutes = new Hono<App>()
 const route = hostedRoute(learningToolRoutes)
 
-const requestLimit = requestBodyLimit(requestBodyLimits.tools)
+/** How many questions of each type to generate from a source document; together at most `learningToolLimits.questions`. */
+const generateBody = z.strictObject({
+  source: trimmedField(learningToolLimits.sourceChars),
+  sourceName: optionalTrimmedField(learningToolLimits.sourceNameChars),
+  typeCounts: z.partialRecord(z.enum(draftQuestionTypes), z.number().int().min(1))
+    .refine(counts => {
+      const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
+      return total > 0 && total <= learningToolLimits.questions
+    }),
+  difficulty: z.enum([Difficulty.Easy, Difficulty.Medium, Difficulty.Hard]),
+})
 
+const explainBody = z.strictObject({
+  query: trimmedField(learningToolLimits.queryChars), locale: localeField, followUp: tutorFollowUpField.optional(), image: z.string().optional(),
+})
 
 route('GET', '/search', 'catalog.search', async c => {
-  const query = trimmedText(c.req.query('q'), learningToolLimits.queryChars)
+  const query = parseValue(trimmedField(learningToolLimits.queryChars), c.req.query('q'))
   if (!(await c.env.SEARCH_LIMIT.limit({ key: c.get('actor').id })).success) return c.json({ error: 'rate_limited' }, 429)
   return c.json({ matches: await findQuestions(c, query, searchLimits.catalogMatches, 'catalog.search') })
 })
 
 route('GET', '/materials/:id/:revision/:position', 'session', async c => {
-  const id = textField(c.req.param('id'), uuid)
-  const revision = integer(Number(textField(c.req.param('revision'), /^\d+$/)), 0)
-  const position = integer(Number(textField(c.req.param('position'), /^\d+$/)), 0)
+  const id = idParam(c, 'id')
+  const revision = numberParam(c.req.param('revision'), 0)
+  const position = numberParam(c.req.param('position'), 0)
   const source = await citedMaterial(c, id, revision, position)
-  if (!source) return c.json({ error: 'not_found' }, 404)
+  if (!source) return notFound(c)
   return c.html(studyPassagePage(source, (await contentLanguage(c.env.DB)).code))
 })
 
 route('POST', '/speech', 'ai.speech', speechRequestLimit, c => speakText(c))
 
-route('POST', '/generate', 'ai.generate', requestLimit, async c => {
-  const body = await payload(c)
-  const source = trimmedText(body.source, learningToolLimits.sourceChars)
-  const sourceName = trimmedText(body.sourceName, learningToolLimits.sourceNameChars, true)
-  const requested = fields(body.typeCounts)
-  const types = draftQuestionTypes.filter(type => Object.hasOwn(requested, type))
-  if (types.length === 0 || types.length !== Object.keys(requested).length) return badRequest()
-  const remaining = new Map(types.map(type => [type, integer(requested[type], 1)]))
-  const count = [...remaining.values()].reduce((total, amount) => total + amount, 0)
-  if (count > learningToolLimits.questions) return badRequest()
-  const { difficulty } = body
-  if (difficulty !== Difficulty.Easy && difficulty !== Difficulty.Medium && difficulty !== Difficulty.Hard) return badRequest()
-  const { complete, error } = await learnerModel(c.env, c.get('actor').id)
-  if (error) return c.json({ error }, error === 'rate_limited' ? 429 : 503)
-  const before = await reauthorize(c, 'ai.generate')
-  if (!before.account) return before.response
-
-  const generated = await generateQuestions(complete, {
-    source, sourceName, typeCounts: Object.fromEntries(remaining), difficulty, language: (await contentLanguage(c.env.DB)).name,
+/** Generates practice questions from a document with the learner's model; the tokens count toward the daily allowance. */
+route('POST', '/generate', 'ai.generate', toolsRequestLimit, async c => {
+  const { source, sourceName, typeCounts, difficulty } = await parsed(c, generateBody)
+  const model = await routeCompletion(c)
+  if ('response' in model) return model.response
+  const generated = await generateQuestions(model, {
+    source, sourceName, typeCounts, difficulty, language: (await contentLanguage(c.env.DB)).name,
   })
   const authorization = await reauthorize(c, 'ai.generate')
   if (!authorization.account) return authorization.response
+  const remaining = new Map(Object.entries(typeCounts))
+  const count = [...remaining.values()].reduce((total, amount) => total + amount, 0)
   const stems = new Set<string>()
   const questions: Question[] = []
   for (const draft of generated) {
-    if (stems.has(draft.stem.toLowerCase())) continue
     const permitted = remaining.get(draft.type) ?? 0
-    if (permitted === 0) continue
+    if (stems.has(draft.stem.toLowerCase()) || permitted === 0) continue
     remaining.set(draft.type, permitted - 1)
     stems.add(draft.stem.toLowerCase())
     questions.push({ id: newId(), ...draft })
@@ -75,21 +79,17 @@ route('POST', '/generate', 'ai.generate', requestLimit, async c => {
 })
 
 route('POST', '/explain', 'ai.explain', tutorRequestLimit, async c => {
-  const body = await payload(c)
-  const query = trimmedText(body.query, learningToolLimits.queryChars)
-  const language = findLocale(body.locale)
-  if (!language) return badRequest()
-  const followUp = readTutorFollowUp(body.followUp)
+  const { query, locale, followUp, image } = await parsed(c, explainBody)
+  const turns = searchTurns(c, query)
   return hostedTutor(c, {
-    source: { kind: 'search' }, locale: language.code, opening: query, topic: query, image: body.image, searchCatalog: true,
-    async conversation() {
-      const history = await tutorHistory(c, ['ai.explain', query], followUp, 'ai.explain')
-      if (!history) return null
+    source: { kind: 'search' }, locale, opening: query, topic: query, image, searchCatalog: true,
+    async conversation(run) {
+      const conversation = await turns.conversation(run, followUp)
+      if (!conversation) return null
       return {
-        ...history,
+        ...conversation,
         async record({ reply, materials, catalog, matches }) {
-          const id = await history.record(reply, materials, catalog)
-          return id ? conversationReply(reply, id, matches) : null
+          return await conversation.record(reply, materials, catalog) ? conversationReply(reply, run.id, matches) : null
         },
       }
     },

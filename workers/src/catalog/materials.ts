@@ -1,4 +1,4 @@
-import type { LearningOperation, LessonReference } from '@testready/shared'
+import type { LearningOperation, MaterialReference } from '@testready/shared'
 import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
 
 /** Published study materials with their collection, aliased `m` and `c`. */
@@ -7,8 +7,8 @@ export const publicationFrom = 'FROM study_materials m JOIN collections c ON c.i
 export const passageJoin = 'JOIN study_material_passages s ON s.material_id = m.id AND s.revision = m.published_revision'
 /** Full-text search over the passages `s`; add `study_material_search MATCH ?` and rank by `bm25(study_material_search)`. */
 export const passageSearchJoin = 'JOIN study_material_search ON study_material_search.rowid = s.rowid'
-/** Full-text search over notebook passages `s`; add `personal_learning_search MATCH ?` and rank by `bm25(personal_learning_search)`. */
-export const personalPassageSearchJoin = 'JOIN personal_learning_search ON personal_learning_search.rowid = s.rowid'
+/** Full-text search over learner material passages `s`; add `learner_material_search MATCH ?` and rank by `bm25(learner_material_search)`. */
+export const learnerPassageSearchJoin = 'JOIN learner_material_search ON learner_material_search.rowid = s.rowid'
 export const published = 'm.published_revision IS NOT NULL AND c.archived_at IS NULL'
 export const referenceMatch = (table: string) => `json_extract(${table}.value, '$.materialId') = m.id
   AND json_extract(${table}.value, '$.revision') = m.published_revision`
@@ -31,9 +31,9 @@ export interface CitedPassage {
 export interface CitationScope {
   /** The learner operation of the tutor that cited the passage. */
   operation: LearningOperation
-  /** The sections the citing lesson, space or notebook may cite; null when any readable material may be cited. */
-  references: LessonReference[] | null
-  /** The practice bank the material must support when no lesson references apply. */
+  /** The sections the citing learning or lecture may cite; null when any readable material may be cited. */
+  references: MaterialReference[] | null
+  /** The practice bank the material must support when no lecture references apply. */
   bank: string | null
 }
 

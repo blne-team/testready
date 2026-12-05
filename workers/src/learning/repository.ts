@@ -1,199 +1,377 @@
-import type { CanvasItem, CatalogVersion, LearningCanvas, LearningCollection, LearningLesson, LearningSpace, LearningSpaceSummary, LessonInput, LessonMaterial, LessonMedia, LessonReference, LessonSummary } from '@testready/shared'
-import { lessonPracticeRelease } from './practice-link'
-import { getCookie } from 'hono/cookie'
-import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
-import { digest } from '../platform/digest'
-import type { RequestContext } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
-import { lessonSpace, publishedSpaceFields, visibleLearningSpace, visibleLearningSpaces, visibleLessonSpace } from '../platform/learning-visibility'
+import type {
+  CanvasItem, CatalogVersion, LearningCanvas, LearningHome, LearningLecture, LearningMaterial, LearningOverview, LearningSummary,
+  LectureAttempt, LectureInput, LectureQuiz, LectureRecording, MaterialReference, QuizResult,
+} from '@testready/shared'
+import { collectionAccess, collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
+import { learningFrom, lectureFrom, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
+import { AccountRepository } from '../platform/request'
 
-const lessonFrom = 'FROM learning_lessons l JOIN collections c ON c.id = l.collection_id'
-const publishedLesson = `l.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${visibleLessonSpace}`
-const summaries = `l.id, l.space_id AS spaceId, l.collection_id AS collectionId, c.title AS collectionTitle, l.published_revision AS revision,
+/**
+ * An own learning's owner (the `actor` of `liveAccount`) may still use it as an author: its collection is live and its
+ * audience still includes them, so losing access to a collection also ends access to its content through the editor.
+ */
+export const ownerAuthor = (g = 'g') => `${g}.owner_id = actor.id AND EXISTS (SELECT 1 FROM collections owned
+  WHERE owned.id = ${g}.collection_id AND owned.archived_at IS NULL AND ${collectionAccess('actor.id', 'owned')})`
+
+/** Who may open a learning's editor: staff with content rights on its collection, or the account that owns it. */
+export const learningEditor = (g = 'g') => `((${g}.owner_id IS NULL AND ${collectionStaffAccess('content.write', `${g}.collection_id`)})
+  OR (${ownerAuthor(g)} AND ${learningAccess('learning.create')}))`
+
+const learningRead = (operation: 'learning.read' | 'ai.learning_explain' = 'learning.read') =>
+  `${readableLearning()} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+const learningFields = `g.id, g.collection_id AS collectionId, c.title AS collectionTitle, g.owner_id IS NOT NULL AS owned,
+  json_extract(g.publication, '$.title') AS title, json_extract(g.publication, '$.description') AS description`
+const lectureFields = `l.id, l.learning_id AS learningId, l.published_module_id AS moduleId, l.published_revision AS revision,
   json_extract(l.publication, '$.title') AS title, json_extract(l.publication, '$.position') AS position,
-  EXISTS (SELECT 1 FROM learning_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = ?1
+  EXISTS (SELECT 1 FROM lecture_progress lp WHERE lp.lecture_id = l.id AND lp.user_id = ?1
     AND lp.revision = l.published_revision AND lp.completed = 1) AS completed`
-const readAccess = `${publishedLesson} AND ${collectionAccess('?1')} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}`
+/** Lecture `l` of learning `g` in collection `c` is published where the learner ?1, signed in with session ?2, can use it for `operation`. */
+export const lectureRead = (operation: 'learning.read' | 'ai.learning_explain' | 'learning.boards' = 'learning.read') =>
+  `${visibleLecture()} AND ${readableLearning()} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+/** The release `r` of the practice set lecture `l`'s published checkpoint uses, in the lecture's collection `c`: the one it was published with. */
+const lecturePracticeRelease = `r.collection_id = c.id
+  AND (r.slug, r.version) = (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version'))`
 
-const spaceFrom = 'FROM visible_learning_spaces v JOIN collections c ON c.id = v.collection_id'
-const spaceAccess = `c.archived_at IS NULL AND ${collectionAccess('?1')}`
-const spaceRead = `${spaceAccess} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}`
 const materialFields = `json_extract(section.value, '$.id') AS id, m.id AS materialId, m.published_revision AS revision,
   json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
-  json_extract(section.value, '$.locator') AS locator, json_extract(section.value, '$.text') AS text`
-export const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JOIN') => `${start} json_each(${publication}, '$.references') ref
+  json_extract(section.value, '$.locator') AS locator, json_extract(section.value, '$.text') AS text, json_extract(section.value, '$.page') AS page,
+  json_extract(m.publication, '$.document') AS document`
+type MaterialRow = Omit<LearningMaterial, 'document' | 'page'> & { document: string | null; page: number | null }
+/** A cited section as a learner reads it, with its page and its material's document when it has them. */
+const learningMaterial = ({ document, page, ...section }: MaterialRow): LearningMaterial =>
+  ({ ...section, ...(page !== null && { page }), document: document ? JSON.parse(document) as LearningMaterial['document'] : null })
+/** The cited sections of `publication`, as materials `m` in collections `source` and their `section`s. */
+const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JOIN') => `${start} json_each(${publication}, '$.references') ref
   JOIN study_materials m ON m.id = json_extract(ref.value, '$.materialId')
     AND m.published_revision = json_extract(ref.value, '$.revision')
   JOIN collections source ON source.id = m.collection_id
   JOIN json_each(m.publication, '$.sections') section ON json_extract(section.value, '$.id') = json_extract(ref.value, '$.sectionId')`
-export const sourceRead = `source.archived_at IS NULL AND ${collectionAccess('?1', 'source')}`
-/** The lesson bound to `?3` and the space it sits in, when visible. */
-const lessonInSpace = visibleLearningSpace(lessonSpace('?3'))
-const requestedSpace = visibleLearningSpace('?3')
+const sourceRead = `source.archived_at IS NULL AND ${collectionAccess('?1', 'source')}`
+const readableReferences = (publication: string) => `(SELECT json_group_array(json(ref.value) ORDER BY ref.key)
+  ${referenceJoins(publication, 'FROM')} WHERE ${sourceRead})`
 
-export interface LessonTeachingContext {
+/**
+ * Every piece of tutor evidence in the JSON array `evidence` still rests on what the learner ?1 can read: a section that
+ * `cited` (a learning's or lecture's publication) cites, in a live collection whose audience includes them, or their own
+ * material in learning `learning`. Chats and the tutor output kept on boards check their evidence with it.
+ */
+export const evidenceReadable = (evidence: string, cited: string, learning: string) => `NOT EXISTS (
+  SELECT 1 FROM json_each(${evidence}) e WHERE NOT (CASE WHEN json_extract(e.value, '$.ownMaterial') THEN EXISTS (
+    SELECT 1 FROM learner_materials own WHERE own.user_id = ?1 AND own.learning_id = ${learning} AND own.id = json_extract(e.value, '$.id')
+  ) ELSE EXISTS (
+    SELECT 1 ${referenceJoins(cited, 'FROM')}
+    WHERE ${sourceRead} AND m.id = json_extract(e.value, '$.id') AND m.published_revision = json_extract(e.value, '$.revision')
+      AND json_extract(section.value, '$.id') = json_extract(e.value, '$.sectionId')
+  ) END))`
+
+interface LectureTeachingContext {
   id: string
+  learningId: string
   revision: number
-  publication: LessonInput
+  publication: LectureInput & { media: LectureRecording | null; items: CanvasItem[] }
   instructions: string | null
   guideRevision: number | null
 }
 
-type SpaceRow = LearningSpaceSummary & { collectionTitle: string }
-type LessonRow = LessonSummary & { collectionTitle: string; completed: number }
+interface LearningTeachingContext {
+  id: string
+  title: string
+  description: string
+  references: MaterialReference[]
+  instructions: string | null
+  guideRevision: number | null
+}
 
-export class LearningRepository {
-  private readonly actor: string
-  private readonly session: Promise<string>
-  private readonly db: D1Database
+/**
+ * The quiz cards `item` on the published canvas of lecture `l` in learning `g`, with each one's question `q` in the
+ * practice set release `r` of the learning's collection that the card names.
+ */
+const quizCards = `JOIN json_each(l.publication, '$.items') item ON json_extract(item.value, '$.kind') = 'quiz'
+  JOIN catalog_releases r ON r.collection_id = g.collection_id
+    AND (r.slug, r.version) = (json_extract(item.value, '$.question.slug'), json_extract(item.value, '$.question.version'))
+  JOIN catalog_questions q ON q.release_id = r.id AND q.id = json_extract(item.value, '$.question.id')`
+const quizFields = "json_extract(item.value, '$.id') AS itemId, r.id AS releaseId, q.id, q.question_type AS type, q.stem, q.options"
 
-  constructor(c: RequestContext) {
-    this.actor = c.get('actor').id
-    this.session = digest(getCookie(c, SESSION_COOKIE)!)
-    this.db = c.env.DB
+type QuizRow = { itemId: string; releaseId: number; id: string; type: LectureQuiz['question']['type']; stem: string; options: string }
+type AnsweredQuizRow = QuizRow & { selected: string | null; correct: number | null; aiFeedback: string | null; answer: string | null; analysis: string | null }
+
+function lectureQuiz(row: AnsweredQuizRow): LectureQuiz {
+  const { itemId, id, type, stem, options, selected, correct, aiFeedback, answer, analysis } = row
+  return {
+    itemId, question: { id, type, stem, options: JSON.parse(options) as string[] },
+    result: selected !== null && answer !== null ? { selected, correct: correct === 1, answer, analysis: analysis!, ...(aiFeedback && { aiFeedback }) } : null,
   }
+}
 
-  async list() {
-    const parameters = [this.actor, await this.session] as const
-    const [spaces, lessons] = await this.db.batch([
-      this.db.prepare(`${visibleLearningSpaces} SELECT ${publishedSpaceFields}, c.title AS collectionTitle ${spaceFrom}
-        WHERE ${spaceRead} ORDER BY c.title COLLATE NOCASE, c.id, position, title COLLATE NOCASE, v.id`).bind(...parameters),
-      this.db.prepare(`${visibleLearningSpaces} SELECT ${summaries} ${lessonFrom}
-        WHERE ${readAccess} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...parameters),
+type SummaryRow = Omit<LearningSummary, 'owned'> & { owned: number }
+type CanvasRow = { revision: number | null; items: string | null; base: string }
+const lectureCanvas = (row: CanvasRow): LearningCanvas =>
+  ({ revision: row.revision, items: row.items ? JSON.parse(row.items) as CanvasItem[] : [], base: JSON.parse(row.base) as CanvasItem[] })
+/** Lecture `l` is lecture ?3 of learning ?4: a learner reaches a lecture only through its learning. */
+const lectureIn = 'l.id = ?3 AND l.learning_id = ?4'
+type LectureRow = Omit<LearningOverview['lectures'][number], 'completed' | 'quizzes' | 'quizzesCorrect'> & { completed: number }
+
+export class LearningRepository extends AccountRepository {
+  /** The learnings the account can open, and the collections it can create a learning of its own from. */
+  async home(): Promise<Omit<LearningHome, 'recentSessions'>> {
+    const [learnings, collections] = await this.db.batch([
+      this.db.prepare(`SELECT ${learningFields} ${learningFrom} WHERE ${learningRead()}
+        ORDER BY c.title COLLATE NOCASE, c.id, g.owner_id IS NOT NULL, title COLLATE NOCASE, g.id`).bind(...await this.args()),
+      this.db.prepare(`SELECT c.id, c.title FROM collections c WHERE c.archived_at IS NULL AND ${collectionAccess('?1')}
+        AND ${liveAccount('?1', learningAccess('learning.create'), '?2')} ORDER BY c.title COLLATE NOCASE, c.id`).bind(...await this.args()),
     ])
-    const collections = new Map<string, LearningCollection>()
-    for (const { collectionTitle, ...space } of spaces.results as SpaceRow[]) {
-      let collection = collections.get(space.collectionId)
-      if (!collection) {
-        collection = { id: space.collectionId, title: collectionTitle, spaces: [], lessons: [] }
-        collections.set(space.collectionId, collection)
-      }
-      collection.spaces.push(space)
+    return {
+      learnings: (learnings.results as SummaryRow[]).map(row => ({ ...row, owned: row.owned === 1 })),
+      collections: collections.results as LearningHome['collections'],
     }
-    for (const { collectionTitle: _, completed, ...lesson } of lessons.results as LessonRow[]) {
-      collections.get(lesson.collectionId)?.lessons.push({ ...lesson, completed: completed === 1 })
-    }
-    return [...collections.values()]
   }
 
-  async space(id: string): Promise<LearningSpace | null> {
-    const parameters = [this.actor, await this.session, id] as const
-    const [details, materials] = await this.db.batch([
-      this.db.prepare(`${requestedSpace} SELECT ${publishedSpaceFields}, c.title AS collectionTitle,
-        json_extract(v.publication, '$.description') AS description ${spaceFrom}
-        WHERE v.id = ?3 AND ${spaceRead}`).bind(...parameters),
-      this.db.prepare(`${requestedSpace} SELECT ${materialFields} ${spaceFrom} ${referenceJoins('v.publication')}
-        WHERE v.id = ?3 AND ${spaceRead} AND ${sourceRead} ORDER BY ref.key`).bind(...parameters),
+  async overview(id: string): Promise<LearningOverview | null> {
+    const args = [...await this.args(), id] as const
+    const where = `g.id = ?3 AND ${learningRead()}`
+    const [details, modules, lectures, sections, boards, materials, attempts] = await this.db.batch([
+      this.db.prepare(`SELECT ${learningFields}, g.published_revision AS revision,
+        ${liveAccount('?1', learningEditor(), '?2')} AS canEdit ${learningFrom} WHERE ${where}`).bind(...args),
+      this.db.prepare(`SELECT m.id, m.learning_id AS learningId,
+        json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.position') AS position,
+        json_extract(m.publication, '$.description') AS description, m.published_revision AS revision
+        FROM learning_modules m JOIN learnings g ON g.id = m.learning_id JOIN collections c ON c.id = g.collection_id
+        WHERE ${where} AND ${visibleModule('m')} ORDER BY position, title COLLATE NOCASE, m.id`).bind(...args),
+      this.db.prepare(`SELECT ${lectureFields},
+        (SELECT COUNT(*) FROM json_each(l.publication, '$.items') item WHERE json_extract(item.value, '$.kind') = 'quiz') AS quizzes,
+        (SELECT COUNT(*) FROM lecture_quiz_answers qa WHERE qa.user_id = ?1 AND qa.lecture_id = l.id AND qa.correct = 1
+          AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.items') item WHERE json_extract(item.value, '$.id') = qa.item_id
+            AND json_extract(item.value, '$.question.id') = qa.question_id)) AS quizzesCorrect
+        ${lectureFrom} WHERE ${where} AND ${visibleLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
+      this.db.prepare(`SELECT ${materialFields} ${learningFrom} ${referenceJoins('g.publication')}
+        WHERE ${where} AND ${sourceRead} ORDER BY ref.key`).bind(...args),
+      this.db.prepare(`SELECT b.id, b.title, b.goal, b.details_revision AS detailsRevision FROM learning_boards b
+        JOIN learnings g ON g.id = b.learning_id JOIN collections c ON c.id = g.collection_id
+        WHERE b.user_id = ?1 AND ${where} ORDER BY b.id DESC`).bind(...args),
+      this.db.prepare(`SELECT s.id, s.title, (SELECT json_group_array(json_extract(section.value, '$.locator') ORDER BY section.key)
+        FROM json_each(s.sections) section) AS locators FROM learner_materials s
+        JOIN learnings g ON g.id = s.learning_id JOIN collections c ON c.id = g.collection_id
+        WHERE s.user_id = ?1 AND ${where} ORDER BY s.title COLLATE NOCASE, s.id`).bind(...args),
+      this.db.prepare(`SELECT a.id, a.lecture_id AS lectureId, a.status, a.updated_at AS updatedAt,
+        (SELECT COUNT(*) FROM practice_answers p WHERE (p.user_id, p.attempt_id) = (a.user_id, a.id)) AS answered,
+        (SELECT COUNT(*) FROM practice_answers p WHERE (p.user_id, p.attempt_id) = (a.user_id, a.id) AND p.correct = 1) AS correct,
+        (SELECT COUNT(*) FROM attempt_questions aq WHERE (aq.user_id, aq.attempt_id) = (a.user_id, a.id)) AS questionCount,
+        (SELECT b.id FROM learning_boards b WHERE b.user_id = a.user_id AND b.attempt_id = a.id) AS mistakeBoardId
+        FROM practice_attempts a JOIN learning_lectures l ON l.id = a.lecture_id
+        JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id
+        WHERE a.user_id = ?1 AND ${where} ORDER BY a.updated_at DESC, a.id DESC`).bind(...args),
     ])
-    const row = details.results[0] as (SpaceRow & { description: string }) | undefined
+    const row = details.results[0] as (SummaryRow & { revision: number; canEdit: number }) | undefined
     if (!row) return null
-    return { ...row, materials: materials.results as LessonMaterial[] }
+    return {
+      ...row, owned: row.owned === 1, canEdit: row.canEdit === 1,
+      modules: modules.results as LearningOverview['modules'],
+      lectures: (lectures.results as (LectureRow & { quizzes: number; quizzesCorrect: number })[])
+        .map(lecture => ({ ...lecture, completed: lecture.completed === 1 })),
+      sections: (sections.results as MaterialRow[]).map(learningMaterial),
+      boards: boards.results as LearningOverview['boards'],
+      materials: (materials.results as { id: string; title: string; locators: string }[]).map(material => ({ ...material, locators: JSON.parse(material.locators) })),
+      attempts: attempts.results as LectureAttempt[],
+    }
   }
 
-  async canvas(id: string): Promise<LearningCanvas | null> {
-    const row = await this.db.prepare(`${lessonInSpace} SELECT board.revision, board.items
-      ${lessonFrom} LEFT JOIN learning_canvases board ON board.lesson_id = l.id AND board.user_id = ?1
-      WHERE l.id = ?3 AND ${readAccess}`).bind(this.actor, await this.session, id)
-      .first<{ revision: number | null; items: string | null }>()
-    if (!row) return null
-    return { revision: row.revision, items: row.items ? JSON.parse(row.items) as CanvasItem[] : [] }
+  /** The sections the learning cites that the learner can still read, with their text. */
+  async sections(id: string) {
+    const { results } = await this.db.prepare(`SELECT ${materialFields} ${learningFrom} ${referenceJoins('g.publication')}
+      WHERE g.id = ?3 AND ${learningRead()} AND ${sourceRead} ORDER BY ref.key`).bind(...await this.args(), id).all<MaterialRow>()
+    return results.map(learningMaterial)
   }
 
-  async saveCanvas(id: string, items: CanvasItem[], revision: number | null): Promise<LearningCanvas | null> {
-    const row = await this.db.prepare(`${lessonInSpace} INSERT INTO learning_canvases (user_id, lesson_id, items)
-      SELECT ?1, l.id, ?4 ${lessonFrom} WHERE l.id = ?3 AND ${readAccess}
-      AND (?5 IS NULL OR EXISTS (SELECT 1 FROM learning_canvases existing WHERE existing.user_id = ?1
-        AND existing.lesson_id = l.id AND existing.revision = ?5))
-      ON CONFLICT(user_id, lesson_id) DO UPDATE SET items = excluded.items, revision = learning_canvases.revision + 1
-        WHERE learning_canvases.revision = ?5
-      RETURNING revision`).bind(this.actor, await this.session, id, JSON.stringify(items), revision).first<{ revision: number }>()
-    return row ? { ...row, items } : null
-  }
-
-  async spaceTeaching(id: string, operation: 'learning.read' | 'ai.lesson_explain' = 'ai.lesson_explain') {
-    const row = await this.db.prepare(`${requestedSpace} SELECT v.published_revision AS revision,
-      json_extract(v.publication, '$.title') AS title, json_extract(v.publication, '$.description') AS description,
-      g.publication AS instructions, g.published_revision AS guideRevision,
-      (SELECT json_group_array(json(ref.value) ORDER BY ref.key) ${referenceJoins('v.publication', 'FROM')}
-        WHERE ${sourceRead}) AS referencesJson
-      ${spaceFrom} LEFT JOIN learning_guides g ON g.collection_id = c.id
-      WHERE v.id = ?3 AND ${spaceAccess} AND ${liveAccount('?1', learningAccess(operation), '?2')}`)
-      .bind(this.actor, await this.session, id)
-      .first<{ revision: number; title: string; description: string; instructions: string | null; guideRevision: number | null; referencesJson: string }>()
-    if (!row) return null
-    const { referencesJson, ...space } = row
-    return { ...space, references: JSON.parse(referencesJson) as LessonReference[] }
-  }
-
-  async read(id: string): Promise<LearningLesson | null> {
-    const parameters = [this.actor, await this.session, id] as const
-    const [details, materials] = await this.db.batch([
-      this.db.prepare(`${lessonInSpace} SELECT ${summaries},
+  /** A published lecture with what the learner made of it: its cited sections, progress and quiz answers, and their layer over its canvas. */
+  async lecture(learningId: string, id: string): Promise<{ lecture: LearningLecture; canvas: LearningCanvas } | null> {
+    const args = [...await this.args(), id, learningId] as const
+    const [details, sections, quizzes, canvas] = await this.db.batch([
+      this.db.prepare(`SELECT ${lectureFields},
         json_extract(l.publication, '$.objectives') AS objectives,
-        json_extract(l.publication, '$.body') AS body,
         json_extract(l.publication, '$.links') AS links,
         json_extract(l.publication, '$.media') AS media,
         (SELECT json_object('slug', r.slug, 'version', r.version, 'title', r.title)
-          FROM catalog_releases r WHERE ${lessonPracticeRelease}
+          FROM catalog_releases r WHERE ${lecturePracticeRelease}
           AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}) AS practice
-        ${lessonFrom} WHERE l.id = ?3 AND ${readAccess}`).bind(...parameters),
-      this.db.prepare(`${lessonInSpace} SELECT ${materialFields} ${lessonFrom} ${referenceJoins('l.publication')}
-        WHERE l.id = ?3 AND ${readAccess} AND ${sourceRead} ORDER BY ref.key`).bind(...parameters),
+        ${lectureFrom} WHERE ${lectureIn} AND ${lectureRead()}`).bind(...args),
+      this.db.prepare(`SELECT ${materialFields} ${lectureFrom} ${referenceJoins('l.publication')}
+        WHERE ${lectureIn} AND ${lectureRead()} AND ${sourceRead} ORDER BY ref.key`).bind(...args),
+      this.db.prepare(`SELECT ${quizFields}, qa.selected, qa.correct, qa.ai_feedback AS aiFeedback, k.answer, k.analysis
+        ${lectureFrom} ${quizCards}
+        LEFT JOIN lecture_quiz_answers qa ON (qa.user_id, qa.lecture_id, qa.item_id) = (?1, l.id, json_extract(item.value, '$.id'))
+          AND (qa.release_id, qa.question_id) = (r.id, q.id)
+        LEFT JOIN catalog_answer_keys k ON qa.user_id IS NOT NULL AND (k.release_id, k.question_id) = (r.id, q.id)
+        WHERE ${lectureIn} AND ${lectureRead()} ORDER BY item.key`).bind(...args),
+      this.canvasStatement(args),
     ])
-    const row = details.results[0] as (LessonRow & { objectives: string; body: string; links: string; media: string | null; practice: string | null }) | undefined
-    if (!row) return null
-    const { completed, links, media, practice, ...lesson } = row
+    const row = details.results[0] as (LectureRow & { objectives: string; links: string; media: string | null; practice: string | null }) | undefined
+    const layer = canvas.results[0] as CanvasRow | undefined
+    if (!row || !layer) return null
+    const { completed, links, media, practice, ...lecture } = row
     return {
-      ...lesson, completed: completed === 1, links: JSON.parse(links),
-      media: media ? JSON.parse(media) as LessonMedia : null, practice: practice && JSON.parse(practice), materials: materials.results as LessonMaterial[],
+      lecture: {
+        ...lecture, completed: completed === 1, links: JSON.parse(links), media: media ? JSON.parse(media) as LectureRecording : null,
+        practice: practice && JSON.parse(practice), sections: (sections.results as MaterialRow[]).map(learningMaterial),
+        quizzes: (quizzes.results as AnsweredQuizRow[]).map(lectureQuiz),
+      },
+      canvas: lectureCanvas(layer),
     }
   }
 
-  async canPlayMedia(id: string, media: string, revision: number) {
-    return !!await this.db.prepare(`${lessonInSpace} SELECT 1 ${lessonFrom}
-      WHERE l.id = ?3 AND l.published_revision = ?4 AND json_extract(l.publication, '$.media.id') = ?5 AND ${readAccess}`)
-      .bind(this.actor, await this.session, id, revision, media).first()
+  /** The sections a published lecture of the learning cites that the learner can still read, with their text. */
+  async lectureSections(learningId: string, id: string) {
+    const { results } = await this.db.prepare(`SELECT ${materialFields} ${lectureFrom} ${referenceJoins('l.publication')}
+      WHERE ${lectureIn} AND ${lectureRead()} AND ${sourceRead} ORDER BY ref.key`).bind(...await this.args(), id, learningId).all<MaterialRow>()
+    return results.map(learningMaterial)
   }
 
-  async progress(id: string, revision: number, completed: boolean) {
-    const result = await this.db.prepare(`${lessonInSpace} INSERT INTO learning_progress (user_id, lesson_id, revision, completed)
-      SELECT ?1, l.id, l.published_revision, ?5 ${lessonFrom}
-      WHERE l.id = ?3 AND l.published_revision = ?4 AND ${readAccess}
-      ON CONFLICT(user_id, lesson_id) DO UPDATE SET revision = excluded.revision, completed = excluded.completed`)
-      .bind(this.actor, await this.session, id, revision, Number(completed)).run()
+  /** The learner's layer over lecture ?3 of learning ?4, with the lecture canvas beneath it. */
+  private canvasStatement(args: readonly unknown[]) {
+    return this.db.prepare(`SELECT board.revision, board.items, json_extract(l.publication, '$.items') AS base
+      ${lectureFrom} LEFT JOIN lecture_boards board ON board.lecture_id = l.id AND board.user_id = ?1
+      WHERE ${lectureIn} AND ${lectureRead()}`).bind(...args.slice(0, 4))
+  }
+
+  /** The learner's layer over a published lecture of the learning, with the lecture canvas beneath it. */
+  async canvas(learningId: string, id: string): Promise<LearningCanvas | null> {
+    const row = await this.canvasStatement([...await this.args(), id, learningId]).first<CanvasRow>()
+    return row && lectureCanvas(row)
+  }
+
+  async saveCanvas(learningId: string, id: string, items: CanvasItem[], revision: number | null): Promise<LearningCanvas | null> {
+    const row = await this.db.prepare(`INSERT INTO lecture_boards (user_id, lecture_id, items)
+      SELECT ?1, l.id, ?5 ${lectureFrom} WHERE ${lectureIn} AND ${lectureRead()}
+      AND (?6 IS NULL OR EXISTS (SELECT 1 FROM lecture_boards existing WHERE existing.user_id = ?1
+        AND existing.lecture_id = l.id AND existing.revision = ?6))
+      ON CONFLICT(user_id, lecture_id) DO UPDATE SET items = excluded.items, revision = lecture_boards.revision + 1
+        WHERE lecture_boards.revision = ?6
+      RETURNING revision, (SELECT json_extract(publication, '$.items') FROM learning_lectures WHERE id = ?3) AS base`)
+      .bind(...await this.args(), id, learningId, JSON.stringify(items), revision).first<{ revision: number; base: string }>()
+    return row ? { revision: row.revision, items, base: JSON.parse(row.base) as CanvasItem[] } : null
+  }
+
+  async canPlayMedia(learningId: string, id: string, media: string, revision: number) {
+    return !!await this.db.prepare(`SELECT 1 ${lectureFrom}
+      WHERE ${lectureIn} AND l.published_revision = ?5 AND json_extract(l.publication, '$.media.id') = ?6 AND ${lectureRead()}`)
+      .bind(...await this.args(), id, learningId, revision, media).first()
+  }
+
+  async progress(learningId: string, id: string, revision: number, completed: boolean) {
+    const result = await this.db.prepare(`INSERT INTO lecture_progress (user_id, lecture_id, revision, completed)
+      SELECT ?1, l.id, l.published_revision, ?6 ${lectureFrom}
+      WHERE ${lectureIn} AND l.published_revision = ?5 AND ${lectureRead()}
+      ON CONFLICT(user_id, lecture_id) DO UPDATE SET revision = excluded.revision, completed = excluded.completed`)
+      .bind(...await this.args(), id, learningId, revision, Number(completed)).run()
     return result.meta.changes === 1
   }
 
-  async lessonTeaching(id: string, operation: 'learning.read' | 'ai.lesson_explain' = 'ai.lesson_explain'): Promise<LessonTeachingContext | null> {
-    const row = await this.db.prepare(`${lessonInSpace} SELECT l.id, l.published_revision AS revision, l.publication,
-      g.publication AS instructions, g.published_revision AS guideRevision,
-      (SELECT json_group_array(json(ref.value) ORDER BY ref.key) ${referenceJoins('l.publication', 'FROM')}
-        WHERE ${sourceRead}) AS referencesJson
-      ${lessonFrom} LEFT JOIN learning_guides g ON g.collection_id = c.id
-      WHERE l.id = ?3 AND ${publishedLesson} AND ${collectionAccess('?1')}
-        AND ${liveAccount('?1', learningAccess(operation), '?2')}`).bind(this.actor, await this.session, id)
-      .first<Omit<LessonTeachingContext, 'publication'> & { publication: string; referencesJson: string }>()
-    if (!row) return null
-    const { referencesJson, ...lesson } = row
-    return { ...lesson, publication: { ...JSON.parse(lesson.publication) as LessonInput, references: JSON.parse(referencesJson) } }
+  /**
+   * The document of published material revision `revision`, when the learner can read the material's collection: what a
+   * slides player shows on a lecture or board.
+   */
+  async document(materialId: string, revision: number) {
+    return this.db.prepare(`SELECT json_extract(m.publication, '$.document.id') AS id FROM study_materials m
+      JOIN collections source ON source.id = m.collection_id
+      WHERE m.id = ?3 AND m.published_revision = ?4 AND json_extract(m.publication, '$.document.id') IS NOT NULL
+        AND ${sourceRead} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}`)
+      .bind(...await this.args(), materialId, revision).first<string>('id')
   }
 
-  async practiceTeaching(collectionId: string, practice: CatalogVersion, questionId: string) {
-    const row = await this.db.prepare(`${visibleLearningSpaces} SELECT g.publication AS instructions, g.published_revision AS guideRevision,
-      l.id, l.published_revision AS lessonRevision, json_extract(l.publication, '$.references') AS referencesJson
-      FROM collections c LEFT JOIN learning_guides g ON g.collection_id = c.id
-      LEFT JOIN learning_lessons l ON l.collection_id = c.id AND l.published_revision IS NOT NULL AND ${visibleLessonSpace}
-        AND (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version')) = (?4, ?5)
-        AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.practice.questionIds') q WHERE q.value = ?6)
-      WHERE c.id = ?3 AND c.archived_at IS NULL AND ${collectionAccess('?1')}
-        AND ${liveAccount('?1', learningAccess('ai.practice_explain'), '?2')}`)
-      .bind(this.actor, await this.session, collectionId, practice.slug, practice.version, questionId)
-      .first<{ instructions: string | null; guideRevision: number | null; id: string | null;
-        lessonRevision: number | null; referencesJson: string | null }>()
+  /**
+   * Quiz card `itemId` on a published lecture the learner can read, with its question, the key to grade it by, and when
+   * the learner last answered it, which guards the answer this grading records.
+   */
+  async quiz(learningId: string, lectureId: string, itemId: string) {
+    const row = await this.db.prepare(`SELECT ${quizFields}, k.answer, k.analysis,
+        (SELECT answered_at FROM lecture_quiz_answers WHERE (user_id, lecture_id, item_id) = (?1, l.id, ?5)) AS answeredAt
+      ${lectureFrom} ${quizCards}
+      JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (r.id, q.id)
+      WHERE ${lectureIn} AND json_extract(item.value, '$.id') = ?5 AND ${lectureRead()}`)
+      .bind(...await this.args(), lectureId, learningId, itemId).first<QuizRow & { answer: string; analysis: string; answeredAt: number | null }>()
+    return row && { ...row, options: JSON.parse(row.options) as string[] }
+  }
+
+  /**
+   * Records the learner's graded answer to a quiz card, replacing the answer they had when grading began (`answeredAt`,
+   * null for none), while the card still asks that question and the learner still holds `operation`. A grading that
+   * finishes after a later answer was recorded changes nothing.
+   */
+  async answerQuiz(learningId: string, lectureId: string, itemId: string, quiz: { releaseId: number; id: string; answeredAt: number | null },
+    result: Pick<QuizResult, 'selected' | 'correct' | 'aiFeedback'>, operation: 'learning.read' | 'ai.learning_explain') {
+    const saved = await this.db.prepare(`INSERT INTO lecture_quiz_answers
+      (user_id, lecture_id, item_id, release_id, question_id, selected, correct, ai_feedback, answered_at)
+      SELECT ?1, l.id, ?5, r.id, q.id, ?8, ?9, ?10, MAX(?11, COALESCE(?12, 0) + 1) ${lectureFrom} ${quizCards}
+      WHERE ${lectureIn} AND json_extract(item.value, '$.id') = ?5 AND r.id = ?6 AND q.id = ?7 AND ${lectureRead(operation)}
+        AND (?12 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM lecture_quiz_answers WHERE (user_id, lecture_id, item_id) = (?1, l.id, ?5)))
+      ON CONFLICT(user_id, lecture_id, item_id) DO UPDATE SET release_id = excluded.release_id, question_id = excluded.question_id,
+        selected = excluded.selected, correct = excluded.correct, ai_feedback = excluded.ai_feedback, answered_at = excluded.answered_at
+        WHERE lecture_quiz_answers.answered_at = ?12`)
+      .bind(...await this.args(), lectureId, learningId, itemId, quiz.releaseId, quiz.id, result.selected, Number(result.correct), result.aiFeedback ?? null,
+        Date.now(), quiz.answeredAt)
+      .run()
+    return saved.meta.changes === 1
+  }
+
+  /**
+   * The learner's graded answers to the quiz cards `itemIds` on a lecture, with their questions and keys, for the tutor to
+   * discuss. Cards the learner has not answered are left out, so the tutor never sees a key before the learner answers.
+   */
+  async quizResults(learningId: string, lectureId: string, itemIds: string[]) {
+    if (!itemIds.length) return []
+    const { results } = await this.db.prepare(`SELECT ${quizFields}, qa.selected, qa.correct, qa.ai_feedback AS aiFeedback,
+        k.answer, k.analysis ${lectureFrom} ${quizCards}
+      JOIN lecture_quiz_answers qa ON (qa.user_id, qa.lecture_id, qa.item_id) = (?1, l.id, json_extract(item.value, '$.id'))
+        AND (qa.release_id, qa.question_id) = (r.id, q.id)
+      JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (r.id, q.id)
+      WHERE ${lectureIn} AND json_extract(item.value, '$.id') IN (SELECT value FROM json_each(?5)) AND ${lectureRead('ai.learning_explain')}
+      ORDER BY item.key`).bind(...await this.args(), lectureId, learningId, JSON.stringify(itemIds)).all<AnsweredQuizRow>()
+    return results.map(lectureQuiz)
+  }
+
+  /** What the tutor teaches from in one learning: its description, its cited sections that are still readable, and its guide. */
+  async learningTeaching(id: string, operation: 'learning.read' | 'ai.learning_explain' = 'ai.learning_explain'): Promise<LearningTeachingContext | null> {
+    const row = await this.db.prepare(`SELECT g.id, json_extract(g.publication, '$.title') AS title,
+      json_extract(g.publication, '$.description') AS description, guide.publication AS instructions,
+      guide.published_revision AS guideRevision, ${readableReferences('g.publication')} AS referencesJson
+      ${learningFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
+      WHERE g.id = ?3 AND ${learningRead(operation)}`).bind(...await this.args(), id)
+      .first<Omit<LearningTeachingContext, 'references'> & { referencesJson: string }>()
+    if (!row) return null
+    const { referencesJson, ...learning } = row
+    return { ...learning, references: JSON.parse(referencesJson) as MaterialReference[] }
+  }
+
+  /** What the tutor teaches from on a published lecture of the learning: its canvas, its readable cited sections and its guide. */
+  async lectureTeaching(learningId: string, id: string, operation: 'learning.read' | 'ai.learning_explain' = 'ai.learning_explain'): Promise<LectureTeachingContext | null> {
+    const row = await this.db.prepare(`SELECT l.id, l.learning_id AS learningId, l.published_revision AS revision, l.publication,
+      guide.publication AS instructions, guide.published_revision AS guideRevision, ${readableReferences('l.publication')} AS referencesJson
+      ${lectureFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
+      WHERE ${lectureIn} AND ${lectureRead(operation)}`).bind(...await this.args(), id, learningId)
+      .first<Omit<LectureTeachingContext, 'publication'> & { publication: string; referencesJson: string }>()
+    if (!row) return null
+    const { referencesJson, ...lecture } = row
+    return { ...lecture, publication: { ...JSON.parse(lecture.publication) as LectureTeachingContext['publication'], references: JSON.parse(referencesJson) } }
+  }
+
+  /**
+   * The teaching a Practice Tutor question gets: the guide and cited sections of the lecture whose checkpoint holds the
+   * question, preferring the lecture that started the attempt, then the earliest such lecture the learner can read.
+   */
+  async practiceTeaching(practice: CatalogVersion, questionId: string, origin: string | null) {
+    const row = await this.db.prepare(`SELECT guide.publication AS instructions, guide.published_revision AS guideRevision,
+      l.id, l.published_revision AS lectureRevision, ${readableReferences('l.publication')} AS referencesJson
+      ${lectureFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
+      WHERE (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version')) = (?3, ?4)
+        AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.practice.questionIds') q WHERE q.value = ?5)
+        AND ${visibleLecture()} AND ${readableLearning()}
+        AND ${liveAccount('?1', learningAccess('ai.practice_explain'), '?2')}
+      ORDER BY l.id IS ?6 DESC, l.id LIMIT 1`)
+      .bind(...await this.args(), practice.slug, practice.version, questionId, origin)
+      .first<{ instructions: string | null; guideRevision: number | null; id: string; lectureRevision: number; referencesJson: string }>()
     return {
-      id: row?.id ?? null, lessonRevision: row?.lessonRevision ?? null, guideRevision: row?.guideRevision ?? null,
+      id: row?.id ?? null, lectureRevision: row?.lectureRevision ?? null, guideRevision: row?.guideRevision ?? null,
       instructions: row?.instructions ?? null,
-      references: row?.referencesJson ? JSON.parse(row.referencesJson) as LessonInput['references'] : [],
+      references: row?.referencesJson ? JSON.parse(row.referencesJson) as MaterialReference[] : [],
     }
   }
 }

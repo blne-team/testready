@@ -15,9 +15,9 @@ import CollectionSettingsForm from './CollectionSettingsForm.vue'
 
 /** Creates a collection from its name and audience, then opens it. New collections are private to their audience by default. */
 const props = defineProps<{ actor: HostedAccount; groups: readonly LearnerGroup[]; refresh: (signal: AbortSignal) => Promise<void> }>()
-const emit = defineEmits<{ denied: []; created: [id: string] }>()
+const emit = defineEmits<{ created: [id: string] }>()
 const i18n = useI18nStore()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const open = ref(false)
 const canEditAudience = computed(() => hasPermission(props.actor, 'content.audience.write'))
 const form = ref<CollectionForm>(blank())

@@ -89,7 +89,7 @@ export async function signIn(subject: string, claims?: IdentityClaims) {
   const response = await call(callbackPath, { cookie: login })
   expect(response.status).toBe(303)
   const cookie = response.headers.getSetCookie().find(value => value.startsWith(sessionCookieName))?.split(';')[0]
-  return { response, cookie, callbackPath, login, succeeded: response.headers.get('Location')!.endsWith('sign-in=success') }
+  return { response, cookie, callbackPath, login, succeeded: response.headers.get('Location')!.endsWith('/#/signed-in?result=success') }
 }
 
 /** Signs in `subject` and returns the session cookie. */

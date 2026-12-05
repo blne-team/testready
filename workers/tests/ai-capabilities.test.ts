@@ -2,7 +2,7 @@ import { configuredMedia, synthesizeSpeech, transcribeAudio } from '../src/ai/ca
 import { audioCalls, googleAudioEndpoint, openAiAudioEndpoint, otherAudioKey } from './helpers/audio-providers'
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { removeExpiredPracticeTutorRecords } from '../src/practice/tutor-history'
+import { practiceTutorConversationDays, dayMs } from '@testready/shared'
 import { removeExpiredTutorRuns } from '../src/tutor/run'
 import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { account, api, call, json, manage } from './helpers/api'
@@ -13,7 +13,6 @@ import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { askSearchTutor, explainPractice, scriptTool, searchQuestion } from './helpers/tutor'
 
 const searching = ['search.view', 'search.explain']
-const day = 24 * 60 * 60 * 1000
 const setPreference = (cookie: string, body: object) => call(`${api}/account/preferences`, { cookie, method: 'PUT', body })
 const savedContent = async (userId: string) =>
   (await env.DB.prepare('SELECT content FROM tutor_runs WHERE user_id = ? ORDER BY started_at').bind(userId).all<{ content: string | null }>()).results
@@ -179,7 +178,8 @@ describe('trace retention', () => {
     await askSearchTutor(learner.cookie)
     await askSearchTutor(learner.cookie)
     const [older] = (await env.DB.prepare('SELECT id FROM tutor_runs ORDER BY started_at').all<{ id: string }>()).results
-    await sql('UPDATE tutor_runs SET started_at = started_at - ? WHERE id = ?', 10 * day, older!.id)
+    await sql('UPDATE tutor_runs SET started_at = started_at - ? WHERE id = ?', 10 * dayMs, older!.id)
+    await sql('UPDATE tutor_turns SET expires_at = expires_at - ? WHERE id = ?', 10 * dayMs, older!.id)
 
     await removeExpiredTutorRuns(env.DB)
     expect((await env.DB.prepare('SELECT COUNT(*) AS runs FROM tutor_runs').first<{ runs: number }>())!.runs).toBe(2)
@@ -199,13 +199,13 @@ describe('trace retention', () => {
     await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: question, option: acceptedShortAnswer }))
     expect((await explainPractice(learner.cookie, path, question)).status).toBe(200)
     await json(await setRetention(staff.cookie, { days: 1, revision: 0 }))
-    await sql('UPDATE practice_tutor_runs SET started_at = started_at - ?', 2 * day)
+    await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE kind = 'practice'", 2 * dayMs)
 
-    await removeExpiredPracticeTutorRecords(env.DB)
-    const run = await env.DB.prepare('SELECT content FROM practice_tutor_runs').first<{ content: string | null }>()
+    await removeExpiredTutorRuns(env.DB)
+    const run = await env.DB.prepare("SELECT content FROM tutor_runs WHERE kind = 'practice'").first<{ content: string | null }>()
     expect(run).toEqual({ content: null })
 
-    await removeExpiredPracticeTutorRecords(env.DB, Date.now() + 31 * day)
-    expect(await env.DB.prepare('SELECT id FROM practice_tutor_runs').first()).toBeNull()
+    await removeExpiredTutorRuns(env.DB, Date.now() + (practiceTutorConversationDays + 1) * dayMs)
+    expect(await env.DB.prepare("SELECT id FROM tutor_runs WHERE kind = 'practice'").first()).toBeNull()
   })
 })

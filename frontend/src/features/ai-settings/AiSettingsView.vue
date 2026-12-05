@@ -23,11 +23,10 @@ import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldSep
 import { Input } from '@/ui/components/input'
 
 const props = defineProps<{ account: HostedAccount }>()
-const emit = defineEmits<{ denied: [] }>()
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
-const { snapshot, busy, message, load, run } = useAiSettings(() => emit('denied'))
+const { snapshot, busy, message, failure, successMessage, load, run } = useAiSettings()
 const canEdit = computed(() => canWriteHostedAiConfig(props.account))
 const canViewGroups = computed(() => canBrowseGroups(props.account))
 const canAssignGroups = computed(() => canEdit.value && canViewGroups.value && snapshot.value?.groups.some(group => group.canAssign))
@@ -59,11 +58,9 @@ const canConnect = computed(() => endpointApproved.value && (addingKey.value
 const hasModel = computed(() => !!form.value?.model.trim())
 const dirty = computed(() => !!form.value && (!!apiKey.value || !!keyName.value || Object.entries(form.value)
   .some(([field, value]) => value !== initialForm.value?.[field as keyof HostedAiProfileInput])))
-const conflicted = computed(() => message.value === 'managerConflict')
-const successMessages = [
-  'workspaceAiProfileSavedDefault', 'workspaceAiProfileSavedGroups', 'workspaceAiProfileSavedUnassigned',
-  'workspaceAiTestOk', 'workspaceAiModelsReady', 'workspaceAiKeyRotated',
-]
+const conflicted = computed(() => failure.value?.status === 409)
+const canReload = computed(() => conflicted.value || !failure.value || failure.value.status >= 500)
+const editorMessage = computed(() => message.value ?? (successMessage.value === 'workspaceAiModelsEmpty' ? null : successMessage.value))
 
 function profileForm(profile: HostedAiProfile, revision: number): HostedAiProfileInput {
   const { id, assigned: _assigned, ...settings } = profile
@@ -121,12 +118,15 @@ function resetForm() {
 watch([snapshot, profileSelection], resetForm, { immediate: true })
 watch(profileSelection, async (_selection, previous) => {
   message.value = null
+  failure.value = null
+  successMessage.value = null
   if (previous === 'new' && busy.value && currentProfile.value) return
   await nextTick()
   editorStart.value?.focus()
 })
 watch([form, apiKey, keyName], () => {
   if (!conflicted.value) message.value = null
+  successMessage.value = null
 }, { deep: true, flush: 'sync' })
 watch(apiKey, () => { models.value = [] }, { flush: 'sync' })
 
@@ -175,13 +175,14 @@ function save() {
     if (isNew.value) await router.replace({ ...aiSettingsRoute, query: { profile: draft.profileId } })
     if (signal.aborted) return
     const profile = result.profiles.find(item => item.id === draft.profileId)
-    message.value = result.defaultProfileId === draft.profileId ? 'workspaceAiProfileSavedDefault'
+    successMessage.value = result.defaultProfileId === draft.profileId ? 'workspaceAiProfileSavedDefault'
       : profile?.assigned ? 'workspaceAiProfileSavedGroups' : 'workspaceAiProfileSavedUnassigned'
   }, undefined, 'workspaceAiSaveError')
 }
 
 async function openRotation() {
   message.value = null
+  successMessage.value = null
   rotating.value = true
   await nextTick()
   ;(rotationInput.value?.$el as HTMLInputElement | undefined)?.focus()
@@ -191,6 +192,7 @@ async function cancelRotation() {
   rotating.value = false
   rotationKey.value = ''
   if (!conflicted.value) message.value = null
+  successMessage.value = null
   await nextTick()
   const trigger = rotationButton.value?.$el as HTMLButtonElement | undefined
   if (trigger && !trigger.disabled) trigger.focus()
@@ -206,7 +208,7 @@ async function rotateKey() {
     if (signal.aborted) return
     snapshot.value = result
   }, 'workspaceAiKeyRotated', 'workspaceAiSaveError')
-  if (message.value === 'workspaceAiKeyRotated') {
+  if (successMessage.value) {
     await nextTick()
     ;(rotationButton.value?.$el as HTMLButtonElement | undefined)?.focus()
   }
@@ -219,21 +221,15 @@ function fetchModels() {
     const result = await aiApi(signal).models({ provider, endpoint, revision, credentialId, newCredential })
     if (signal.aborted) return
     models.value = result.models
-    message.value = result.models.length ? 'workspaceAiModelsReady' : 'workspaceAiModelsEmpty'
+    successMessage.value = result.models.length ? 'workspaceAiModelsReady' : 'workspaceAiModelsEmpty'
   }, undefined, 'workspaceAiProviderError')
 }
 
 function testConnection(event: MouseEvent) {
   if (!form.value || !canEdit.value || !canConnect.value || conflicted.value) return
   const editor = (event.currentTarget as HTMLButtonElement).form
-  if (!editor) return
-  const nameField = editor.elements.namedItem('profile-name') as HTMLInputElement
-  // A profile name is required for saving. The provider test only needs the connection and model.
-  const nameRequired = nameField.required
-  nameField.required = false
-  const valid = editor.reportValidity()
-  nameField.required = nameRequired
-  if (!valid) return
+  // The provider test reads the whole profile, the same body a save sends.
+  if (!editor?.reportValidity()) return
   const draft = input(form.value)
   return run(async signal => {
     await aiApi(signal).test(draft)
@@ -268,7 +264,7 @@ function testConnection(event: MouseEvent) {
 
     <template v-if="snapshot && !profileSelection">
       <AiProfileList :snapshot="snapshot" :can-edit="canEdit" />
-      <AiDailyAllowance :snapshot="snapshot" :can-edit="canEdit" @saved="view => { snapshot = view }" @denied="emit('denied')" />
+      <AiDailyAllowance :snapshot="snapshot" :can-edit="canEdit" @saved="view => { snapshot = view }" />
     </template>
     <WorkspaceNotice v-if="snapshot && profileSelection && !isNew && !currentProfile" :text="i18n.t('workspaceAiProfileMissing')" />
 
@@ -286,7 +282,7 @@ function testConnection(event: MouseEvent) {
               @update:model-value="rotationKey = String($event).trim()" />
           </Field>
           <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-            <Button v-if="conflicted || message === 'workspaceAiSaveError'" variant="outline" size="sm" type="button"
+            <Button v-if="canReload" variant="outline" size="sm" type="button"
               :disabled="busy" @click="load">{{ i18n.t('workspaceAiReload') }}</Button>
           </WorkspaceNotice>
         </CardContent>
@@ -324,13 +320,13 @@ function testConnection(event: MouseEvent) {
                 v-model:key-name="keyName" v-model:api-key="apiKey"
                 @provider="selectProvider" @endpoint="selectConnection(form.provider, $event)" @credential="selectKey" />
               <AiModelFields v-model="form" :models="models" :can-discover="canEdit"
-                :discovery-empty="message === 'workspaceAiModelsEmpty'"
+                :discovery-empty="successMessage === 'workspaceAiModelsEmpty'"
                 :discover-disabled="!canConnect || conflicted" @discover="fetchModels" />
             </div>
           </fieldset>
-          <WorkspaceNotice v-if="canEdit && message && message !== 'workspaceAiModelsEmpty'"
-            :tone="successMessages.includes(message) ? 'info' : 'error'" :text="i18n.t(message)">
-            <Button v-if="conflicted || message === 'workspaceAiSaveError'" variant="outline" size="sm" type="button"
+          <WorkspaceNotice v-if="canEdit && editorMessage"
+            :tone="message ? 'error' : 'info'" :text="i18n.t(editorMessage)">
+            <Button v-if="canReload" variant="outline" size="sm" type="button"
               :disabled="busy" @click="load">{{ i18n.t('workspaceAiReload') }}</Button>
           </WorkspaceNotice>
         </CardContent>

@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { ref, useId, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Check, Download, Monitor, Moon, Sun } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import type { Locale } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
 import { useTheme, type AccentColor, type Theme } from '@/app/useTheme'
 import { useI18nStore } from '@/i18n/store'
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/ui/components/alert-dialog'
-import { Button, buttonVariants } from '@/ui/components/button'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
+import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
 import { Label } from '@/ui/components/label'
 import { NativeSelect } from '@/ui/components/native-select'
@@ -20,15 +18,17 @@ import { Switch } from '@/ui/components/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import ConnectedAgents from './ConnectedAgents.vue'
 import { accountApi } from './api'
 import { useDataExport } from './useDataExport'
 
 /**
- * Preferences of the signed-in account, grouped by what they affect: the account's data, then how the site looks on
- * this device. Signed-out visitors see only Appearance.
+ * The signed-in account's data and connected agents, plus how the site looks on this device.
+ * Signed-out visitors see only Appearance.
  */
 const i18n = useI18nStore()
 const session = useHostedSession()
+const route = useRoute()
 const id = useId()
 const { theme, accent, setTheme, setAccent } = useTheme()
 const learningExport = useDataExport({
@@ -58,6 +58,11 @@ const preferenceFailed = ref(false)
  */
 const confirmingStop = ref(false)
 
+// These sections may appear after the router's initial scroll, once the account has loaded.
+watch(() => !!session.account, signedIn => {
+  if (signedIn && route.hash) document.getElementById(route.hash.slice(1))?.scrollIntoView()
+}, { flush: 'post' })
+
 function requestSaveAiConversations(saveAiConversations: boolean) {
   if (saveAiConversations) void setSaveAiConversations(true)
   else confirmingStop.value = true
@@ -83,8 +88,10 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
   preferenceFailed.value = false
   try {
     await accountApi.updatePreferences({ saveAiConversations }, AbortSignal.timeout(preferenceTimeout))
+    confirmingStop.value = false
     toast.success(i18n.t(saveAiConversations ? 'settingsSavingOn' : 'settingsSavingOff'))
-  } catch {
+  } catch (error) {
+    session.handleDenied(error)
     preferenceFailed.value = true
   } finally {
     // The switch always shows the preference the server holds.
@@ -99,7 +106,7 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
     <PageHeader :title="i18n.t('settingsTitle')" />
     <WorkspaceNotice v-if="!session.account && session.account !== undefined" :text="i18n.t('settingsSignedOut')" />
 
-    <section v-if="session.account" id="privacy-data" class="scroll-mt-20 space-y-3" :aria-labelledby="`${id}-privacy`">
+    <section v-if="session.account" id="privacy-data" class="scroll-mt-[calc(var(--site-header-height)+1rem)] space-y-3" :aria-labelledby="`${id}-privacy`">
       <h2 :id="`${id}-privacy`" class="text-lg font-semibold">{{ i18n.t('settingsPrivacyHeading') }}</h2>
       <Card class="gap-0 py-0">
         <CardContent class="flex items-start justify-between gap-4 py-5">
@@ -131,21 +138,15 @@ async function setSaveAiConversations(saveAiConversations: boolean) {
           </div>
         </CardContent>
       </Card>
-      <AlertDialog v-model:open="confirmingStop">
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{{ i18n.t('settingsStopSavingTitle') }}</AlertDialogTitle>
-            <AlertDialogDescription>{{ i18n.t('settingsStopSavingDescription') }}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{{ i18n.t('practiceCancel') }}</AlertDialogCancel>
-            <AlertDialogAction :class="buttonVariants({ variant: 'destructive' })" @click="setSaveAiConversations(false)">{{ i18n.t('settingsStopSavingConfirm') }}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction v-model:open="confirmingStop" :title="i18n.t('settingsStopSavingTitle')"
+        :description="i18n.t('settingsStopSavingDescription')" :confirm-label="i18n.t('settingsStopSavingConfirm')"
+        :busy="savingPreference" :error="preferenceFailed ? i18n.t('workspaceSessionError') : null"
+        destructive @confirm="setSaveAiConversations(false)" />
     </section>
 
-    <section class="space-y-3" :aria-labelledby="`${id}-appearance`">
+    <ConnectedAgents v-if="session.account" :key="session.account.id" />
+
+    <section id="appearance" class="scroll-mt-[calc(var(--site-header-height)+1rem)] space-y-3" :aria-labelledby="`${id}-appearance`">
       <h2 :id="`${id}-appearance`" class="text-lg font-semibold">{{ i18n.t('settingsAppearanceHeading') }}</h2>
       <Card class="gap-0 py-0">
         <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">

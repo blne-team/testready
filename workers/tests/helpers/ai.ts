@@ -28,8 +28,10 @@ export async function useModelProvider(ownerCookie: string, overrides: object = 
 }
 
 
+/** The default profile's settings and name, as an editor sends them back in a save. */
 export function defaultProfile(configuration: { defaultProfileId: string; profiles: { id: string }[] }): any {
-  return configuration.profiles.find(profile => profile.id === configuration.defaultProfileId)!
+  const { id: _id, assigned: _assigned, ...settings } = configuration.profiles.find(profile => profile.id === configuration.defaultProfileId) as any
+  return settings
 }
 
 /** A configured site fixture for tests that are about other features. */
@@ -42,6 +44,6 @@ export async function seedModelProfile(model = 'classroom-model', provider = 'op
   }
   await env.DB.batch([
     env.DB.prepare('INSERT INTO hosted_ai_profiles (id, settings) VALUES (?, ?)').bind(id, JSON.stringify(settings)),
-    env.DB.prepare('INSERT INTO hosted_ai_settings (id, revision, active_profile) VALUES (1, 1, ?)').bind(id),
+    env.DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = ? WHERE id = 1').bind(id),
   ])
 }

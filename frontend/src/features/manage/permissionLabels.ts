@@ -10,8 +10,8 @@ export const learnerPermissionLabels = {
   'search.explain': 'permissionSearchExplain',
   'learning.view': 'permissionLearningView',
   'learning.explain': 'permissionLearningExplain',
-  'personal.use': 'permissionPersonalUse',
-  'personal.explain': 'permissionPersonalExplain',
+  'learning.boards': 'permissionLearningBoards',
+  'learning.create': 'permissionLearningCreate',
   'speech.use': 'permissionSpeechUse',
   'images.generate': 'permissionImagesGenerate',
 } as const satisfies Record<LearnerPermission, MessageKey>

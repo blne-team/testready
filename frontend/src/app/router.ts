@@ -1,4 +1,5 @@
-import { createRouter, createWebHashHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+import { useHostedSession } from './session'
 
 /**
  * How the application shell frames a page: `page` is a centered reading column, `tool` a wider working column,
@@ -10,23 +11,71 @@ type AppLayout = 'page' | 'tool' | 'study' | 'area'
 
 declare module 'vue-router' {
   interface RouteMeta {
+    authoring?: boolean
+    managerSection?: 'collections'
     layout?: AppLayout
   }
 }
+
+function learningAuthoring(path: string, staff: boolean): RouteRecordRaw {
+  return {
+    path,
+    component: () => import('@/features/learning/authoring/AuthoringView.vue'),
+    props: route => ({ learningId: route.params.learningId, staff }),
+    meta: { layout: 'area', authoring: true, ...(staff && { managerSection: 'collections' }) },
+    children: [
+      { path: '', name: staff ? 'manager-learning-edit' : 'learning-edit', component: () => import('@/features/learning/authoring/LearningEditor.vue') },
+      { path: 'lectures/:lectureId', name: staff ? 'manager-lecture-edit' : 'learning-lecture-edit',
+        component: () => import('@/features/learning/authoring/LectureEditorRoute.vue'), meta: { layout: 'study' } },
+    ],
+  }
+}
+
+const lectureRoute = () => import('@/features/learning/LearningLectureRoute.vue')
+const boardRoute = () => import('@/features/learning/LearningBoardRoute.vue')
 
 const router = createRouter({
   history: createWebHashHistory(),
   // Back and forward restore the scroll position, a link to a section of a page (`#/mine/settings#privacy-data`) scrolls
   // to it, and a new page starts at the top. A change of query only (an open chat, a tab) keeps the scroll position.
-  scrollBehavior: (to, from, saved) => saved ?? (to.hash ? { el: to.hash } : to.path === from.path ? undefined : { top: 0 }),
+  scrollBehavior: (to, from, saved) => {
+    if (saved) return saved
+    const target = document.getElementById(to.hash.slice(1))
+    if (target) return { el: target, top: Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0 }
+    return to.path === from.path ? undefined : { top: 0 }
+  },
   routes: [
     { path: '/', redirect: '/exams' },
+    { path: '/signed-in', component: { render: () => null }, beforeEnter: to => {
+      const target = useHostedSession().finishSignIn(to.query.result)
+      const destination = target ? router.resolve(target) : null
+      if (!destination || destination.path === '/signed-in') return { path: '/exams', replace: true }
+      const { result: _result, ...query } = destination.query
+      return { path: destination.path, query, hash: destination.hash, replace: true }
+    } },
+    { path: '/connect', name: 'connect', component: () => import('@/features/account/ConnectView.vue') },
     { path: '/exams', name: 'catalog', component: () => import('@/features/catalog/CatalogView.vue') },
-    { path: '/learning/personal/:personalSpaceId/canvas/:personalCanvasId', name: 'learning-personal-canvas', component: () => import('@/features/learning/LearningView.vue'), meta: { layout: 'study' } },
-    { path: '/learning/personal/:personalSpaceId', name: 'learning-personal-space', component: () => import('@/features/learning/LearningView.vue'), meta: { layout: 'area' } },
-    { path: '/learning/spaces/:spaceId', name: 'learning-space', component: () => import('@/features/learning/LearningView.vue'), meta: { layout: 'area' } },
-    { path: '/learning', name: 'learning', component: () => import('@/features/learning/LearningView.vue'), meta: { layout: 'area' } },
-    { path: '/learning/:id', name: 'learning-lesson', component: () => import('@/features/learning/LearningView.vue'), meta: { layout: 'study' } },
+    {
+      path: '/learning', component: () => import('@/features/learning/LearningAccess.vue'), meta: { layout: 'area' },
+      children: [
+        { path: '', name: 'learning', component: () => import('@/features/learning/LearningLibrary.vue') },
+        {
+          path: ':learningId', component: () => import('@/features/learning/LearningView.vue'), props: true,
+          children: [
+            { path: '', name: 'learning-overview', component: () => import('@/features/learning/LearningOverviewPage.vue') },
+            { path: 'records', name: 'learning-records', component: () => import('@/features/learning/LearningRecordsPage.vue') },
+            { path: 'chats/:chatId?', name: 'learning-chat', component: () => import('@/features/learning/LearningChatPage.vue') },
+            { path: 'materials/:key', name: 'learning-material', component: () => import('@/features/learning/LearningMaterialPage.vue') },
+            { path: 'own-materials/:id', name: 'learning-own-material', component: () => import('@/features/learning/LearnerMaterialPage.vue') },
+            { path: 'lectures/:lectureId', name: 'learning-lecture', component: lectureRoute, meta: { layout: 'study' } },
+            { path: 'lectures/:lectureId/chats/:chatId', name: 'lecture-chat', component: lectureRoute, meta: { layout: 'study' } },
+            { path: 'boards/:boardId', name: 'learning-board', component: boardRoute, meta: { layout: 'study' } },
+            { path: 'boards/:boardId/chats/:chatId', name: 'board-chat', component: boardRoute, meta: { layout: 'study' } },
+          ],
+        },
+        learningAuthoring(':learningId/edit', false),
+      ],
+    },
     { path: '/my-practice/:id?', name: 'my-practice', component: () => import('@/features/practice/PracticeView.vue'), meta: { layout: 'area' } },
     { path: '/mine', name: 'mine', redirect: { name: 'practice-records' } },
     { path: '/mine/settings', name: 'settings', component: () => import('@/features/account/SettingsView.vue') },
@@ -35,6 +84,15 @@ const router = createRouter({
       path: '/staff', redirect: '/manager', component: () => import('./StaffWorkspace.vue'),
       children: [
         { path: '/manager', name: 'manager', component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'area' } },
+        {
+          // A collection's tab is part of its path; the learning feature supplies the Learnings tab through a named view.
+          path: '/manager/collections/:id/:tab(materials|learnings|settings)?',
+          component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'area', managerSection: 'collections' },
+          children: [
+            { path: '', name: 'manager-collection', components: { learnings: () => import('@/features/learning/CollectionLearnings.vue') } },
+          ],
+        },
+        learningAuthoring('/manager/learnings/:learningId/edit', true),
         { path: '/manager/ai', name: 'manager-ai', component: () => import('@/features/ai-settings/AiSettingsView.vue'), meta: { layout: 'area' } },
         { path: '/manager/ai/groups', name: 'manager-ai-groups', component: () => import('@/features/ai-settings/AiAssignmentsView.vue'), meta: { layout: 'area' } },
         { path: '/manager/ai/skills', name: 'manager-tutor-skills', component: () => import('@/features/tutor-skills/TutorSkillsView.vue'), meta: { layout: 'area' } },

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown } from '@lucide/vue'
 import { ref, useId } from 'vue'
-import { hostedAiMaxTokens, hostedAiReasoningEfforts, type HostedAiProfileInput } from '@testready/shared'
+import { hostedAiMaxTokens, hostedAiProfileLimits as limits, hostedAiReasoningEfforts, type HostedAiProfileInput } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
@@ -68,21 +68,21 @@ const optionalNumber = (value: string | number) => value === '' ? null : Number(
           </Field>
           <Field>
             <FieldLabel :for="titleId + '-temperature'">{{ i18n.t('configTemperature') }}</FieldLabel>
-            <Input :id="titleId + '-temperature'" :model-value="draft.temperature ?? ''" type="number" min="0" max="2" step="any"
+            <Input :id="titleId + '-temperature'" :model-value="draft.temperature ?? ''" type="number" :min="limits.temperature.min" :max="limits.temperature.max" step="any"
               :placeholder="i18n.t('configReasoningDefault')" @update:model-value="draft.temperature = optionalNumber($event)" />
           </Field>
           <Field>
             <FieldLabel :for="titleId + '-top-p'">{{ i18n.t('workspaceAiTopP') }}</FieldLabel>
-            <Input :id="titleId + '-top-p'" :model-value="draft.topP ?? ''" type="number" min="0.001" max="1" step="any"
+            <Input :id="titleId + '-top-p'" :model-value="draft.topP ?? ''" type="number" :min="limits.topP.min" :max="limits.topP.max" step="any"
               :placeholder="i18n.t('configReasoningDefault')" @update:model-value="draft.topP = optionalNumber($event)" />
           </Field>
             <Field>
               <FieldLabel :for="titleId + '-timeout'">{{ i18n.t('configTimeout') }}</FieldLabel>
-              <Input :id="titleId + '-timeout'" v-model="draft.timeoutSeconds" type="number" min="5" max="60" required />
+              <Input :id="titleId + '-timeout'" v-model="draft.timeoutSeconds" type="number" :min="limits.timeoutSeconds.min" :max="limits.timeoutSeconds.max" required />
             </Field>
             <Field>
               <FieldLabel :for="titleId + '-retries'">{{ i18n.t('configRetries') }}</FieldLabel>
-              <Input :id="titleId + '-retries'" v-model="draft.retries" type="number" min="0" max="2" required />
+              <Input :id="titleId + '-retries'" v-model="draft.retries" type="number" :min="limits.retries.min" :max="limits.retries.max" required />
             </Field>
           <FieldDescription class="sm:col-span-2">{{ i18n.t('workspaceAiModelOptions') }}</FieldDescription>
         </CollapsibleContent>

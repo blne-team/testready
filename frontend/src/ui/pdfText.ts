@@ -33,26 +33,29 @@ export async function getPageText(page: pdfjsLib.PDFPageProxy): Promise<string> 
   )
 }
 
+export const openPdf = pdfjsLib.getDocument
+
 export async function extractPdfPages(file: File, signal?: AbortSignal) {
   const arrayBuffer = await file.arrayBuffer()
-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer })
-  const pdf = await loadingTask.promise
+  signal?.throwIfAborted()
+  const loadingTask = openPdf({ data: arrayBuffer })
 
   const pages: { number: number; text: string }[] = []
 
   try {
+    const pdf = await loadingTask.promise
     for (let i = 1; i <= pdf.numPages; i++) {
       signal?.throwIfAborted()
       const page = await pdf.getPage(i)
       const pageText = await getPageText(page)
       if (pageText) pages.push({ number: i, text: pageText })
     }
-    return pages
+    return { pages, pageCount: pdf.numPages }
   } finally {
     await loadingTask.destroy()
   }
 }
 
 export async function extractPdfText(file: File): Promise<string> {
-  return (await extractPdfPages(file)).map(page => page.text).join('\n\n')
+  return (await extractPdfPages(file)).pages.map(page => page.text).join('\n\n')
 }

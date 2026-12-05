@@ -1,18 +1,23 @@
-import type { RouteLocationRaw } from 'vue-router'
-import type { RecentLearningSession } from '@testready/shared'
+import type { LearningSessionSummary } from '@testready/shared'
 
-/** `chat` names the open tutor chat on a lesson, course, notebook or board page. */
-const withChat = (chat?: string) => chat ? { query: { chat } } : {}
+export const overviewRoute = (learningId: string) => ({ name: 'learning-overview', params: { learningId } })
+export const recordsRoute = (learningId: string) => ({ name: 'learning-records', params: { learningId } })
+export const chatPageRoute = (learningId: string, chatId?: string) => ({ name: 'learning-chat', params: { learningId, chatId } })
+export const lectureRoute = (learningId: string, lectureId: string, chatId?: string) =>
+  ({ name: chatId ? 'lecture-chat' : 'learning-lecture', params: { learningId, lectureId, ...(chatId && { chatId }) } })
+export const boardRoute = (learningId: string, boardId: string, chatId?: string) =>
+  ({ name: chatId ? 'board-chat' : 'learning-board', params: { learningId, boardId, ...(chatId && { chatId }) } })
+export const materialRoute = (learningId: string, key: string) => ({ name: 'learning-material', params: { learningId, key } })
+export const ownMaterialRoute = (learningId: string, id: string) => ({ name: 'learning-own-material', params: { learningId, id } })
 
-export const lessonRoute = (id: string, chat?: string) => ({ name: 'learning-lesson', params: { id }, ...withChat(chat) })
-export const spaceRoute = (spaceId: string, chat?: string) => ({ name: 'learning-space', params: { spaceId }, ...withChat(chat) })
-export const notebookRoute = (personalSpaceId: string, chat?: string) =>
-  ({ name: 'learning-personal-space', params: { personalSpaceId }, ...withChat(chat) })
-export const boardRoute = (personalSpaceId: string, personalCanvasId: string, chat?: string) =>
-  ({ name: 'learning-personal-canvas', params: { personalSpaceId, personalCanvasId }, ...withChat(chat) })
+export const managerCollectionRoute = (id: string) => ({ name: 'manager-collection', params: { id, tab: 'learnings' } })
+export const editorRoute = (learningId: string, staff = false) =>
+  ({ name: staff ? 'manager-learning-edit' : 'learning-edit', params: { learningId } })
+export const lectureEditorRoute = (learningId: string, lectureId: string, staff = false) =>
+  ({ name: staff ? 'manager-lecture-edit' : 'learning-lecture-edit', params: { learningId, lectureId } })
 
-/** Where a chat lives: on its lesson or board, otherwise on its course or notebook page. */
-export function chatRoute(chat: Pick<RecentLearningSession, 'id' | 'spaceId' | 'lessonId' | 'canvasId'>, kind: 'guided' | 'personal'): RouteLocationRaw {
-  if (kind === 'guided') return chat.lessonId ? lessonRoute(chat.lessonId, chat.id) : spaceRoute(chat.spaceId, chat.id)
-  return chat.canvasId ? boardRoute(chat.spaceId, chat.canvasId, chat.id) : notebookRoute(chat.spaceId, chat.id)
+export function chatRoute(chat: LearningSessionSummary) {
+  if (chat.lectureId) return lectureRoute(chat.learningId, chat.lectureId, chat.id)
+  if (chat.boardId) return boardRoute(chat.learningId, chat.boardId, chat.id)
+  return chatPageRoute(chat.learningId, chat.id)
 }

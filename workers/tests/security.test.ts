@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { newId, requestBodyLimits } from '@testready/shared'
 import staticHeaders from '../../frontend/public/_headers?raw'
+import site from '../src/site'
 import { uuid } from '../src/platform/http'
 import { api, call, expectStatus, json, session } from './helpers/api'
 import { generation, signedIn } from './helpers/fixtures'
@@ -81,5 +82,17 @@ describe('ids', () => {
     for (const id of ids) expect(id).toMatch(v7)
     expect(await json(await call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: generation })))
       .toSatisfy(({ questions: later }: { questions: { id: string }[] }) => later.every(item => item.id > questions[0].id))
+  })
+})
+
+describe('sign-in rate limits', () => {
+  it('limit starting a sign-in, agent registration and agent token requests per address, each under its own key', async () => {
+    const keys: string[] = []
+    const limited = { ...env, LOGIN_LIMIT: { limit: async ({ key }: { key: string }) => { keys.push(key); return { success: false } } } }
+    for (const path of ['/auth/start', '/oauth/register', '/oauth/token']) {
+      const response = await site.fetch(new Request(`${env.APP_ORIGIN}${api}${path}`, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.9' } }), limited)
+      expect(await json(response, 429)).toEqual({ error: 'rate_limited' })
+    }
+    expect(keys).toEqual(['sign-in:203.0.113.9', 'agent-registration:203.0.113.9', 'agent-token:203.0.113.9'])
   })
 })

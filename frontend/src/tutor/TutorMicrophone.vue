@@ -3,12 +3,13 @@ import { onUnmounted, ref } from 'vue'
 import { Mic, Square } from '@lucide/vue'
 import { InputGroupButton } from '@/ui/components/input-group'
 import { tutorRecordingHeader, tutorRecordingLimits } from '@testready/shared'
-import { HostedRequestError } from '@/app/http'
+import { useHostedSession } from '@/app/session'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 
 const props = defineProps<{ request: (audio: Blob, signal: AbortSignal) => Promise<{ text: string }>; disabled?: boolean }>()
-const emit = defineEmits<{ start: []; text: [text: string]; denied: [error: HostedRequestError] }>()
+const emit = defineEmits<{ start: []; text: [text: string] }>()
+const session = useHostedSession()
 const i18n = useI18nStore()
 const phase = ref<'idle' | 'permission' | 'recording' | 'transcribing'>('idle')
 const error = ref<MessageKey>()
@@ -53,7 +54,7 @@ async function finish(audio: Blob, signal: AbortSignal) {
     else error.value = 'tutorVoiceEmpty'
   } catch (cause) {
     if (signal.aborted) return
-    if (cause instanceof HostedRequestError && (cause.status === 401 || cause.status === 403)) emit('denied', cause)
+    session.handleDenied(cause)
     error.value = 'tutorVoiceError'
   } finally {
     if (!signal.aborted) phase.value = 'idle'

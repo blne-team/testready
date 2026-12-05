@@ -1,9 +1,11 @@
 import matter from '@11ty/gray-matter'
-import { dayMs } from '../ai/access'
-import { tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkill, type TutorSkillInput } from '@testready/shared'
+import { z } from 'zod'
+
+import { tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkill, type TutorSkillInput, dayMs } from '@testready/shared'
 import { liveAccount, siteStaffAccess } from '../platform/access-sql'
-import { digest } from '../platform/digest'
-import { badRequest, trimmedText } from '../platform/http'
+
+import { auditStatement } from '../platform/audit'
+import { AccountRepository } from '../platform/request'
 
 /**
  * Tutor skills follow the Agent Skills pattern: the agent sees each enabled skill's name and description, and loads the
@@ -23,21 +25,23 @@ function decodeSkill(markdown: string) {
   return { name: data.name as unknown, description: data.description as unknown, instructions: content.trim() }
 }
 
-export function readSkill(value: unknown) {
-  const markdown = typeof value === 'string' && value.length <= tutorSkillLimits.markdown ? value : badRequest()
-  let parsed: ReturnType<typeof decodeSkill>
+/** A skill's `SKILL.md` in a route body, read as its name, description and instructions; the name is how the tutor calls it. */
+export const skillMarkdownField = z.string().max(tutorSkillLimits.markdown).transform((markdown, context) => {
+  const invalid = () => (context.addIssue({ code: 'custom', message: 'Not a valid skill' }), z.NEVER)
+  let decoded: ReturnType<typeof decodeSkill>
   try {
-    parsed = decodeSkill(markdown)
+    decoded = decodeSkill(markdown)
   } catch {
-    return badRequest()
+    return invalid()
   }
-  const { name } = parsed
-  if (typeof name !== 'string' || name.length > tutorSkillNameChars || !tutorSkillName.test(name)) return badRequest()
-  return {
-    markdown, name, description: trimmedText(parsed.description, tutorSkillLimits.description),
-    instructions: trimmedText(parsed.instructions, tutorSkillLimits.instructions),
-  }
-}
+  const { name } = decoded
+  const description = typeof decoded.description === 'string' ? decoded.description.trim() : ''
+  const { instructions } = decoded
+  if (typeof name !== 'string' || name.length > tutorSkillNameChars || !tutorSkillName.test(name) ||
+    !description || description.length > tutorSkillLimits.description ||
+    !instructions || instructions.length > tutorSkillLimits.instructions) return invalid()
+  return { markdown, name, description, instructions }
+})
 
 /** The enabled skills, read once per tutor run. */
 export async function enabledTutorSkills(db: D1Database) {
@@ -56,24 +60,19 @@ export function skillCatalog(skills: TutorSkillEntry[]) {
 
 const toolCalls = "json_each(r.trace, '$.toolCalls') call"
 const usedSkill = "json_extract(call.value, '$.name') = 'use_skill' AND json_extract(call.value, '$.skillId') = s.id"
-const skillUses = (table: string) => `(SELECT COUNT(*) FROM ${table} r, ${toolCalls} WHERE r.started_at > ?3 AND ${usedSkill})`
+const skillUses = `(SELECT COUNT(*) FROM tutor_runs r, ${toolCalls} WHERE r.started_at > ?3 AND ${usedSkill})`
 
 type SkillRow = Omit<TutorSkill, 'enabled' | 'description'> & { enabled: number }
-export type SkillSaveResult = 'saved' | 'conflict' | 'tutor_skill_name_taken' | 'tutor_skill_limit'
+type SkillSaveResult = 'saved' | 'conflict' | 'tutor_skill_name_taken' | 'tutor_skill_limit'
 
 /** Skills as AI configuration readers see them, with how often the tutor used each and how many such replies were reported. */
-export class TutorSkillRepository {
-  constructor(private readonly db: D1Database, private readonly actorId: string, private readonly session: string) {}
-
-  private async args() {
-    return [this.actorId, await digest(this.session)] as const
-  }
+export class TutorSkillRepository extends AccountRepository {
 
   async list(): Promise<TutorSkill[]> {
     const since = Date.now() - tutorSkillLimits.usageDays * dayMs
     const { results } = await this.db.prepare(`SELECT s.id, s.name, s.markdown, s.enabled, s.revision,
-        s.updated_at AS updatedAt, ${skillUses('tutor_runs')} + ${skillUses('practice_tutor_runs')} AS uses,
-        (SELECT COUNT(*) FROM practice_tutor_turns t JOIN practice_tutor_runs r ON r.id = t.id
+        s.updated_at AS updatedAt, ${skillUses} AS uses,
+        (SELECT COUNT(*) FROM tutor_turns t JOIN tutor_runs r ON r.id = t.id
           WHERE t.reported_at > ?3 AND EXISTS (SELECT 1 FROM ${toolCalls} WHERE ${usedSkill})) AS reports
       FROM tutor_skills s WHERE ${liveAccount('?1', siteStaffAccess('ai.config.read'), '?2')}
       ORDER BY s.name`).bind(...await this.args(), since).all<SkillRow>()
@@ -95,9 +94,7 @@ export class TutorSkillRepository {
     const [actor, token] = await this.args()
     const [result] = await this.db.batch([
       this.db.prepare(write).bind(id, name, markdown, enabled ? 1 : 0, Date.now(), actor, token, revision),
-      this.db.prepare(`INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
-        SELECT ?, 'ai.tutor_skill_saved', ?, ?, ? WHERE changes() = 1`)
-        .bind(actor, id, JSON.stringify({ name, enabled }), Date.now()),
+      auditStatement(this.db, { actor, session: token, action: 'ai.tutor_skill_saved', target: id, detail: JSON.stringify({ name, enabled }) }),
     ])
     if (result!.meta.changes === 1) return 'saved'
     const state = await this.db.prepare(`SELECT

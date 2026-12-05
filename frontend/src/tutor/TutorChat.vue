@@ -54,7 +54,7 @@ function clearTranscript() {
 }
 
 const {
-  draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, stop, failed, unavailable, busy, message, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed,
+  draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, stop, failed, unavailable, busy, message, failure, run, readDraft, focus, fillDraft, reset, submit, retry, editFailed,
 } = useTutorConversation<Mode>({
   composer, panel, maxLength: () => maxLength.value, clearTranscript,
   onDenied: error => emit('denied', error),
@@ -79,7 +79,7 @@ async function requestTurn(mode: Mode, prompt: TutorPrompt, signal: AbortSignal,
   try {
     if (mode === 'restore' && await restore(signal)) return 'restored'
     if (signal.aborted) return 'restored'
-    const image = session.account?.tutorAcceptsImages ? prompt.attachment : undefined
+    const image = session.account?.tutorModel?.acceptsImages ? prompt.attachment : undefined
     const reply = await props.request({ signal, followUp, prompt: followUp ? undefined : prompt.text, image: image?.dataUrl, onText })
     if (signal.aborted) return 'restored'
     if (!followUp) clearTranscript()
@@ -173,7 +173,7 @@ defineExpose({ show, close, isOpen, busy })
 <template>
   <DefineConversation>
     <TutorPanel :id="id" ref="panel" closable @close="close()">
-      <template v-if="composeFirst && (initial || failed || unavailable)" #actions>
+      <template v-if="session.account?.tutorModel && composeFirst && (initial || failed || unavailable)" #actions>
         <Button variant="ghost" size="sm" :disabled="busy" @click="startNew()"><SquarePen aria-hidden="true" />{{ i18n.t('workspaceTutorNewChat') }}</Button>
       </template>
       <TutorExchange v-for="turn in turns" :key="turn.reply.turnId" :question="turn.message" :image="turn.image" :reply="turn.reply">
@@ -197,7 +197,7 @@ defineExpose({ show, close, isOpen, busy })
       <p v-if="controlError" role="status" class="text-sm text-muted-foreground">{{ i18n.t(controlError) }}</p>
       <WorkspaceNotice v-if="unavailable" :text="i18n.t('workspaceTutorUnavailable')" tone="error" />
       <WorkspaceNotice v-else-if="message && !pending && !failed" :text="i18n.t(message)" tone="error">
-        <Button v-if="!initial && !composeFirst" variant="outline" size="sm" :disabled="busy" @click="request('fresh')">{{ i18n.t('savedRetry') }}</Button>
+        <Button v-if="failure?.code !== 'ai_unavailable' && !initial && !composeFirst" variant="outline" size="sm" :disabled="busy" @click="request('fresh')">{{ i18n.t('savedRetry') }}</Button>
       </WorkspaceNotice>
       <p v-else-if="composeFirst && !initial && !pending && !failed && !unavailable" class="text-sm text-muted-foreground">
         {{ i18n.t('workspaceTutorEmpty') }}

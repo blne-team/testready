@@ -1,6 +1,7 @@
-import { aiUsageLimits, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
+import { normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
 import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
+import { auditStatement } from '../platform/audit'
 import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'
 import { HostedAiCredentials } from './credentials'
@@ -35,29 +36,29 @@ export class HostedAiConfiguration {
     private readonly profiles: SavedProfile[],
     keys: EndpointKeys[],
     private readonly selectedProfileId: string | null = null,
-    /** Tutor tokens each account may use per UTC day. */
-    readonly dailyTokens: number = aiUsageLimits.defaultDailyTokens,
+    /** Tutor tokens each account may use per UTC day; read only by `manage`. */
+    readonly dailyTokens = 0,
   ) {
     const secret = encryptionSecret(env)
-    this.endpointPolicy = secret && env.LEARNING_AI_LIMIT ? endpointPolicy(env) : { any: false, endpoints: [] }
+    this.endpointPolicy = secret ? endpointPolicy(env) : { any: false, endpoints: [] }
     this.credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, secret, this.endpointPolicy, keys)
   }
 
   static async manage(env: Bindings) {
-    const [site, profiles, keys] = await env.DB.batch<StoredProfile & EndpointKeys & { revision: number; activeId: string; dailyTokens: number | null }>([
+    const [site, profiles, keys] = await env.DB.batch<StoredProfile & EndpointKeys & { revision: number; activeId: string | null; dailyTokens: number }>([
       env.DB.prepare('SELECT revision, active_profile AS activeId, daily_tokens AS dailyTokens FROM hosted_ai_settings WHERE id = 1'),
       env.DB.prepare('SELECT id, settings FROM hosted_ai_profiles'),
       env.DB.prepare('SELECT endpoint, encrypted_keys AS encryptedKeys FROM hosted_ai_endpoint_keys'),
     ])
-    const settings = site.results[0]
-    const activeId = settings?.activeId
+    const settings = site.results[0]!
+    const activeId = settings.activeId
     const rows = profiles.results.map(({ id, settings }) => {
       const profile = JSON.parse(settings) as HostedAiSettings & { name: string }
       return { ...profile, id }
     })
     const active = rows.find(profile => profile.id === activeId)
-    return new HostedAiConfiguration(env, settings?.revision ?? 0, active?.id ?? null, active ?? null,
-      rows, keys.results, null, settings?.dailyTokens ?? aiUsageLimits.defaultDailyTokens)
+    return new HostedAiConfiguration(env, settings.revision, active?.id ?? null, active ?? null,
+      rows, keys.results, null, settings.dailyTokens)
   }
 
   static async forLearner(env: Bindings, userId: string) {
@@ -86,7 +87,7 @@ export class HostedAiConfiguration {
   }
 
   get acceptsImages() {
-    return this.current !== null && this.available && profileModel(this.current)?.input.includes('image') === true
+    return this.available && profileModel(this.current!)?.input.includes('image') === true
   }
 
   async view(actorId: string, session: string): Promise<HostedAiSettingsView> {
@@ -142,25 +143,18 @@ export class HostedAiConfiguration {
     if (credential) settings = { ...settings, credentialId: credential.id }
     const { DB } = this.env
     const token = await digest(session)
-    const expected = 'COALESCE((SELECT revision FROM hosted_ai_settings WHERE id = 1), 0)'
     const [updated] = await DB.batch([
       DB.prepare(`
         INSERT INTO hosted_ai_profiles (id, settings)
         SELECT ?1, ?2
-        WHERE ${expected} = ?3 AND ${liveAccount('?4', siteStaffAccess('ai.config.write'))}
+        WHERE (SELECT revision FROM hosted_ai_settings WHERE id = 1) = ?3 AND ${liveAccount('?4', siteStaffAccess('ai.config.write'))}
         ON CONFLICT(id) DO UPDATE SET settings = excluded.settings
       `).bind(profileId, JSON.stringify({ ...settings, name }), this.revision, actorId, token),
-      DB.prepare(`
-        INSERT INTO hosted_ai_settings (id, revision, active_profile)
-        SELECT 1, ?1 + 1, ?2 WHERE changes() = 1
-        ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, active_profile = excluded.active_profile
-      `).bind(this.revision, makeDefault ? profileId : this.defaultProfileId),
-      DB.prepare(`
-        INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
-        SELECT ?, 'ai.configuration_updated', ?, ?, ? WHERE changes() = 1
-      `).bind(actorId, profileId, JSON.stringify({
+      DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = ?1 WHERE id = 1 AND changes() = 1')
+        .bind(makeDefault ? profileId : this.defaultProfileId),
+      auditStatement(DB, { actor: actorId, session: token, action: 'ai.configuration_updated', target: profileId, detail: JSON.stringify({
         provider: settings.provider, endpoint: settings.endpoint, model: settings.model, credentialId: settings.credentialId, makeDefault,
-      }), Date.now()),
+      }) }),
       ...(credential ? [DB.prepare(`
         INSERT INTO hosted_ai_endpoint_keys (endpoint, encrypted_keys)
         SELECT ?, ? WHERE changes() = 1
@@ -170,21 +164,14 @@ export class HostedAiConfiguration {
     return updated.meta.changes === 1
   }
 
-  /** Sets the daily tutor token budget if `revision` is current and the session may edit AI configuration; audited. */
-  async saveDailyTokens(dailyTokens: number, actorId: string, session: string) {
-    const { DB } = this.env
-    const [updated] = await DB.batch([
-      DB.prepare(`
-        INSERT INTO hosted_ai_settings (id, revision, active_profile, daily_tokens)
-        SELECT 1, ?1 + 1, NULL, ?2
-        WHERE COALESCE((SELECT revision FROM hosted_ai_settings WHERE id = 1), 0) = ?1
-          AND ${liveAccount('?3', siteStaffAccess('ai.config.write'), '?4')}
-        ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, daily_tokens = excluded.daily_tokens
-      `).bind(this.revision, dailyTokens, actorId, await digest(session)),
-      DB.prepare(`
-        INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
-        SELECT ?, 'ai.daily_tokens_updated', 'hosted_ai_settings', ?, ? WHERE changes() = 1
-      `).bind(actorId, JSON.stringify({ dailyTokens }), Date.now()),
+  /** Sets the daily AI token allowance if `revision` is current and the session may edit AI configuration; audited. */
+  static async saveDailyTokens(db: D1Database, input: { dailyTokens: number; revision: number }, actorId: string, session: string) {
+    const token = await digest(session)
+    const [updated] = await db.batch([
+      db.prepare(`UPDATE hosted_ai_settings SET revision = revision + 1, daily_tokens = ?2
+        WHERE id = 1 AND revision = ?1 AND ${liveAccount('?3', siteStaffAccess('ai.config.write'), '?4')}`)
+        .bind(input.revision, input.dailyTokens, actorId, token),
+      auditStatement(db, { actor: actorId, session: token, action: 'ai.daily_tokens_updated', target: 'hosted_ai_settings', detail: JSON.stringify({ dailyTokens: input.dailyTokens }) }),
     ])
     return updated!.meta.changes === 1
   }
@@ -199,17 +186,16 @@ export class HostedAiConfiguration {
 
   async rotateCredential(id: string, credential: { endpoint: string; encryptedKeys: string }, actorId: string, session: string) {
     const { DB } = this.env
+    const token = await digest(session)
     const [updated] = await DB.batch([
       DB.prepare(`UPDATE hosted_ai_settings SET revision = revision + 1 WHERE id = 1 AND revision = ?1
         AND ${liveAccount('?2', siteStaffAccess('ai.config.write'))}`)
-        .bind(this.revision, actorId, await digest(session)),
+        .bind(this.revision, actorId, token),
       DB.prepare(`INSERT INTO hosted_ai_endpoint_keys (endpoint, encrypted_keys)
         SELECT ?, ? WHERE changes() = 1
         ON CONFLICT(endpoint) DO UPDATE SET encrypted_keys = excluded.encrypted_keys`)
         .bind(credential.endpoint, credential.encryptedKeys),
-      DB.prepare(`INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
-        SELECT ?, 'ai.credential_rotated', ?, NULL, ? WHERE changes() = 1`)
-        .bind(actorId, id, Date.now()),
+      auditStatement(DB, { actor: actorId, session: token, action: 'ai.credential_rotated', target: id }),
     ])
     return updated.meta.changes === 1
   }
@@ -235,16 +221,15 @@ export class HostedAiConfiguration {
       : DB.prepare(`
         INSERT INTO hosted_ai_group_routes (group_id, profile_id, priority)
         SELECT ?3, ?5, ?6 WHERE ${match} AND EXISTS (SELECT 1 FROM learner_groups WHERE id = ?3)
+          AND EXISTS (SELECT 1 FROM hosted_ai_profiles WHERE id = ?5)
           AND NOT EXISTS (SELECT 1 FROM hosted_ai_group_routes WHERE priority = ?6 AND group_id != ?3)
         ON CONFLICT(group_id) DO UPDATE SET profile_id = excluded.profile_id, priority = excluded.priority
       `).bind(actorId, token, groupId, input.revision, input.profileId, input.priority)
     const [updated] = await DB.batch([
       change,
       DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1 WHERE id = 1 AND changes() = 1'),
-      DB.prepare(`
-        INSERT INTO manager_audit (actor_id, action, target_id, detail, created_at)
-        SELECT ?, 'ai.group_assignment_updated', ?, ?, ? WHERE changes() = 1
-      `).bind(actorId, groupId, input.profileId === null ? null : JSON.stringify({ profileId: input.profileId, priority: input.priority }), Date.now()),
+      auditStatement(DB, { actor: actorId, session: token, action: 'ai.group_assignment_updated', target: groupId,
+        detail: input.profileId === null ? null : JSON.stringify({ profileId: input.profileId, priority: input.priority }) }),
     ])
     return updated.meta.changes === 1
   }

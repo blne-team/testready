@@ -1,43 +1,20 @@
-const columns = (alias: string) => ['id', 'collection_id', 'parent_id', 'publication', 'published_revision']
-  .map(column => `${alias}.${column}`).join(', ')
-const publishedChildren = `SELECT ${columns('child')} FROM learning_spaces child JOIN visible_learning_spaces parent
-    ON child.parent_id = parent.id AND child.collection_id = parent.collection_id
-  WHERE child.published_revision IS NOT NULL`
-
-// A withdrawn space hides its entire branch. Callers still check the collection audience.
-/** Every visible published space, for queries that read the whole outline or several unrelated spaces. */
-export const visibleLearningSpaces = `WITH RECURSIVE visible_learning_spaces AS (
-  SELECT ${columns('s')} FROM learning_spaces s WHERE s.parent_id IS NULL AND s.published_revision IS NOT NULL
-  UNION ALL ${publishedChildren}
-)`
-
-/** The space `start` resolves to and its ancestors up to the top of its outline. */
-const ancestry = (start: string) => `space_ancestry AS (
-  SELECT s.parent_id, s.collection_id, s.published_revision FROM learning_spaces s WHERE s.id = ${start}
-  UNION ALL
-  SELECT parent.parent_id, parent.collection_id, parent.published_revision
-    FROM learning_spaces parent JOIN space_ancestry child ON parent.id = child.parent_id AND parent.collection_id = child.collection_id
-)`
-
-/** The requested space, when it and every ancestor are published, as the single row of `visible_learning_spaces`. */
-const visibleStart = (start: string) => `SELECT ${columns('s')} FROM learning_spaces s
-  WHERE s.id = ${start} AND NOT EXISTS (SELECT 1 FROM space_ancestry WHERE published_revision IS NULL)`
+import { collectionAccess } from './access-sql'
 
 /**
- * `visible_learning_spaces` holding only the space `start` names, an SQL expression such as `?3`, when it is visible.
- * Checking one space walks up its ancestors instead of building the whole published outline.
+ * A learning `g` in collection `c` the account `account` (by default `?1`) may read: the collection is live and its
+ * audience includes the account, and the learning is either a published staff learning or the account's own (an own
+ * learning is published as it is saved). Callers check the account's grants.
  */
-export const visibleLearningSpace = (start: string) => `WITH RECURSIVE ${ancestry(start)},
-  visible_learning_spaces AS (${visibleStart(start)})`
+export const readableLearning = (g = 'g', c = 'c', account = '?1') => `${c}.id = ${g}.collection_id AND ${c}.archived_at IS NULL
+  AND ${collectionAccess(account, c)} AND ${g}.published_revision IS NOT NULL AND (${g}.owner_id IS NULL OR ${g}.owner_id = ${account})`
 
-/** `visible_learning_spaces` holding the space `start` names, when visible, and its visible descendants. */
-export const visibleLearningBranch = (start: string) => `WITH RECURSIVE ${ancestry(start)},
-  visible_learning_spaces AS (${visibleStart(start)} UNION ALL ${publishedChildren})`
+/** Module `m` is published; learners see it and the lectures published in it. */
+export const visibleModule = (m = 'm') => `${m}.published_revision IS NOT NULL`
 
-/** The space of the lesson `lesson` names, for `visibleLearningSpace`. */
-export const lessonSpace = (lesson: string) => `(SELECT space_id FROM learning_lessons WHERE id = ${lesson})`
+/** Lecture `l` is published, and the module it was published in still is. Callers still check that the learning is readable. */
+export const visibleLecture = (l = 'l') => `${l}.published_revision IS NOT NULL
+  AND EXISTS (SELECT 1 FROM learning_modules v WHERE v.id = ${l}.published_module_id AND ${visibleModule('v')})`
 
-export const visibleLessonSpace = 'EXISTS (SELECT 1 FROM visible_learning_spaces v WHERE v.id = l.space_id)'
-
-export const publishedSpaceFields = `v.id, v.collection_id AS collectionId, v.parent_id AS parentId,
-  json_extract(v.publication, '$.title') AS title, json_extract(v.publication, '$.position') AS position, v.published_revision AS revision`
+/** The published lecture `l`, its learning `g` and collection `c`. */
+export const lectureFrom = 'FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id'
+export const learningFrom = 'FROM learnings g JOIN collections c ON c.id = g.collection_id'

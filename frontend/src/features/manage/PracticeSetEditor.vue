@@ -16,18 +16,19 @@ import QuestionCard from '@/ui/question/QuestionCard.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager, type ResourceForm } from './api'
 import PracticeQuestionFields from './PracticeQuestionFields.vue'
-import PublicationBadge from './PublicationBadge.vue'
+import PublicationActions from '@/ui/PublicationActions.vue'
+import PublicationBadge from '@/ui/PublicationBadge.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import { draftStatus } from './draftStatus'
 import { useManagerRoute } from './useManagerRoute'
 
 /** Edits one practice set draft and publishes its saved revision as a release learners can practise. */
 const props = defineProps<{ collectionId: string; resourceId: string; canWrite: boolean; canPublish: boolean }>()
-const emit = defineEmits<{ denied: []; saved: [id: string]; published: [] }>()
+const emit = defineEmits<{ saved: [id: string]; published: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const { open } = useManagerRoute()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, run } = useRequestTask()
 const draft = ref<ResourceForm>()
 const saved = ref('')
 const editor = ref<HTMLFormElement>()
@@ -156,7 +157,9 @@ function back() {
       <div v-if="canWrite || canPublish"
         class="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 md:sticky md:bottom-4 md:z-10 md:shadow-sm">
         <Button v-if="canWrite" type="submit" :disabled="busy || (draft.revision !== null && !dirty)"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerSaveDraft') }}</Button>
-        <Button v-if="canPublish" variant="outline" type="button" :disabled="busy || !publishable" @click="publish">{{ i18n.t('managerPublishResource') }}</Button>
+        <PublicationActions :revision="draft.revision" :published-revision="draft.publishedRevision"
+          :can-publish="canPublish" :busy="busy" :publish-disabled="!publishable" publish-label="managerPublishResource"
+          :withdrawal="false" hide-badge @status="publish" />
         <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(status) }}</span>
       </div>
     </form>

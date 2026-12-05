@@ -1,162 +1,113 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, Ellipsis, MessageCircleQuestion, Pencil, Plus, Target, Trash2 } from '@lucide/vue'
-import { personalLearningLimits, type LearningCanvas, type LearningCollection, type PersonalSource, type PersonalSpace } from '@testready/shared'
+import { ref, shallowRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { Ellipsis, MessageCircleQuestion, Pencil, Target, Trash2 } from '@lucide/vue'
+import { learningLimits, type LearningBoard, type LearningCanvas } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu'
 import { Field, FieldLabel } from '@/ui/components/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/components/popover'
 import { Textarea } from '@/ui/components/textarea'
-import { personalLearning, type PersonalCanvasDetails } from './api'
-import AddMaterialDialog from './AddMaterialDialog.vue'
-import ConfirmDelete from './ConfirmDelete.vue'
-import LearningBreadcrumb from './LearningBreadcrumb.vue'
+import { learning, studyCanvas } from './api'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 import LearningCanvasEditor from './LearningCanvasEditor.vue'
-import MaterialCard from './MaterialCard.vue'
+import StudyMaterialCards from './StudyMaterialCards.vue'
+import BoardMaterialsMenu from './BoardMaterialsMenu.vue'
 import RenameDialog from './RenameDialog.vue'
 import StudyLayout from './StudyLayout.vue'
 import StudyTutor from './StudyTutor.vue'
-import { notebookRoute } from './routes'
-import type { CanvasConnection } from './useLearningCanvas'
-import { useStudyChat } from './useStudyChat'
+import { overviewRoute } from './routes'
+import { useStudyBoard } from './useStudyBoard'
+import { useLearningStore } from './store'
+import { useLearningAccess, useLearningOverview } from './learningContext'
 
-/** A notebook board: the learner's notes and opened materials on one board, with the same tools and tutor as a lesson. */
-const props = defineProps<{
-  details: PersonalCanvasDetails; initialCanvas: LearningCanvas; space: PersonalSpace; catalog: LearningCollection[]
-  canAsk: boolean; reload: (signal: AbortSignal) => Promise<void>
-}>()
-const emit = defineEmits<{ denied: [error: HostedRequestError]; renamed: [id: string, title: string] }>()
+/** A learner’s board with its materials, goals and tutor. */
+const props = defineProps<{ details: LearningBoard; initialCanvas: LearningCanvas }>()
+const overview = useLearningOverview()
+const { canAsk } = useLearningAccess()
 const i18n = useI18nStore()
-const route = useRoute()
 const router = useRouter()
-const { busy, message, run } = useRequestTask(error => emit('denied', error))
-const editor = ref<InstanceType<typeof LearningCanvasEditor>>()
+const overviews = useLearningStore()
+const { busy, message, run } = useRequestTask()
 const details = shallowRef(props.details)
 const goal = ref(props.details.goal)
 const goalOpen = ref(false)
 const renaming = ref(false)
 const deleting = ref(false)
-const adding = ref(false)
-const tutorOpen = ref(typeof route.query.chat === 'string')
-const opened = shallowRef<PersonalSource[]>([])
-const loadingMaterial = ref<string>()
-const selectionCount = computed(() => editor.value?.selectedItems().length ?? 0)
-const connection: CanvasConnection = {
-  initial: props.initialCanvas,
-  load: signal => personalLearning.canvas(props.details.id, signal),
-  save: (canvas, signal) => personalLearning.saveCanvas(props.details.id, canvas, signal),
-  changeTutorOutput: (output, action, revision, change, signal) => personalLearning.changeTutorOutput(props.details.id, output, action, revision, change, signal),
-}
-const trail = computed(() => [
-  { label: i18n.t('learningTitle'), to: { name: 'learning' } },
-  { label: props.space.title, to: notebookRoute(props.space.id) },
-])
-
-const chat = useStudyChat({
-  space: { kind: 'personal', id: props.space.id },
-  anchor: { canvasId: props.details.id },
+const removing = ref(false)
+const connection = studyCanvas('board', props.details.learningId, props.details.id, props.initialCanvas)
+const {
+  editor, tutorOpen, chat, selectionCount, openedKeys, openedSections, openedMaterials, toggleSection, toggleMaterial,
+  showSlides, askSlide, askSelection, saveToCanvas, discardDrawing, transcribe, materialError,
+} = useStudyBoard(connection, () => overview.value.sections, {
+  learningId: overview.value.id,
+  anchor: { boardId: props.details.id },
   defaultGoal: () => details.value.goal,
-  boardSelection: async attachImage => await editor.value?.tutorSelection(attachImage) ?? null,
-  onOpen: id => void router.replace({ query: { ...route.query, chat: id } }),
-  onDenied: error => emit('denied', error),
 })
 
-watch(() => route.query.chat, id => {
-  if (typeof id !== 'string' || id === chat.openId.value) return
-  tutorOpen.value = true
-  chat.open(id)
-}, { immediate: true })
-watch(tutorOpen, open => { if (open) void chat.loadChats(!chat.openId.value) }, { immediate: true })
 watch(goalOpen, open => { if (open) goal.value = details.value.goal })
 
 function saveDetails(changes: { title?: string; goal?: string }, done: () => void) {
   void run(async signal => {
     try {
-      const { details: saved } = await personalLearning.saveDetails(details.value.id, { ...details.value, ...changes }, signal)
+      const { board: saved } = await learning.saveBoard(props.details.learningId, details.value.id, { ...details.value, ...changes }, signal)
       if (signal.aborted) return
       details.value = { ...details.value, ...saved }
-      if (changes.title) emit('renamed', saved.id, saved.title)
+      overviews.saveBoard(overview.value.id, saved)
       done()
     } catch (error) {
       if (!(error instanceof HostedRequestError && error.code === 'details_changed')) throw error
-      details.value = (await personalLearning.canvas(details.value.id, signal)).details
-      message.value = 'personalDetailsChanged'
+      const { details: current } = await learning.board(props.details.learningId, details.value.id, signal)
+      if (signal.aborted) return
+      details.value = current
+      overviews.saveBoard(overview.value.id, current)
+      message.value = 'boardDetailsChanged'
     }
-  }, undefined, 'personalDetailsError')
+  }, undefined, 'boardDetailsError')
 }
 
 function remove() {
+  removing.value = true
   void run(async signal => {
-    await personalLearning.removeCanvas(details.value.id, signal)
-    if (!signal.aborted) await router.push(notebookRoute(props.space.id))
-  }, undefined, 'notebookBoardDeleteError')
-}
-
-function toggleMaterial(id: string, open: boolean) {
-  if (!open) {
-    opened.value = opened.value.filter(source => source.id !== id)
-    return
-  }
-  loadingMaterial.value = id
-  void run(async signal => {
-    const { source } = await personalLearning.source(props.space.id, id, signal)
+    editor.value?.finishEditing()
+    if (editor.value && !await editor.value.flush()) {
+      message.value = 'canvasSaveError'
+      return
+    }
+    await learning.removeBoard(props.details.learningId, details.value.id, signal)
     if (signal.aborted) return
-    opened.value = [...opened.value.filter(entry => entry.id !== id), source]
-  }, undefined, 'personalSourceError').finally(() => { loadingMaterial.value = undefined })
+    overviews.removeBoard(overview.value.id, details.value.id)
+    await router.push(overviewRoute(overview.value.id))
+  }, undefined, 'boardDeleteError').finally(() => { removing.value = false })
 }
 
-function askSelection() {
-  editor.value?.finishEditing()
-  tutorOpen.value = true
-  chat.focus()
-}
-
-function refresh() {
-  void run(signal => props.reload(signal), undefined, 'savedLoadError')
-}
-
-async function saveToCanvas(output: string, action: 'note' | 'drawing') {
-  const kept = !!await editor.value?.keepTutorOutput(output, action)
-  if (kept && action === 'drawing') chat.dismissCanvas(output)
-  return kept
-}
-async function discardDrawing(output: string) {
-  const discarded = !!await editor.value?.discardTutorDrawing(output)
-  if (discarded) chat.dismissCanvas(output, true)
-  return discarded
-}
-
-const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transcribe(details.value.id, i18n.locale, audio, signal)
 </script>
 
 <template>
-  <StudyLayout v-model:tutor="tutorOpen" :can-ask="canAsk" navigation="notebook">
-    <template #breadcrumb>
-      <LearningBreadcrumb :trail="trail" :current="details.title" />
-    </template>
+  <StudyLayout v-model:tutor="tutorOpen" :can-ask="canAsk">
+    <template #title><h1 class="truncate font-medium" dir="auto">{{ details.title }}</h1></template>
     <template #actions>
       <Popover v-model:open="goalOpen">
         <PopoverTrigger as-child>
-          <Button variant="ghost" size="sm" :aria-label="i18n.t('personalStudyGoal')">
-            <Target aria-hidden="true" /><span class="max-w-48 truncate max-md:sr-only">{{ details.goal || i18n.t('personalAddGoal') }}</span>
+          <Button variant="ghost" size="sm" :aria-label="i18n.t('boardStudyGoal')">
+            <Target aria-hidden="true" /><span class="max-w-48 truncate max-md:sr-only">{{ details.goal || i18n.t('boardAddGoal') }}</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" class="w-80 max-w-[calc(100vw-2rem)]">
           <form class="grid gap-3" @submit.prevent="saveDetails({ goal: goal.trim() }, () => { goalOpen = false })">
             <Field>
-              <FieldLabel for="board-goal">{{ i18n.t('personalStudyGoal') }}</FieldLabel>
-              <Textarea id="board-goal" v-model="goal" rows="3" dir="auto" :maxlength="personalLearningLimits.goal" :disabled="busy" />
+              <FieldLabel for="board-goal">{{ i18n.t('boardStudyGoal') }}</FieldLabel>
+              <Textarea id="board-goal" v-model="goal" rows="3" dir="auto" :maxlength="learningLimits.goal" :disabled="busy" />
             </Field>
             <p class="text-xs text-muted-foreground">{{ i18n.t('boardGoalHint') }}</p>
             <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error" />
-            <Button type="submit" size="sm" class="justify-self-end" :disabled="busy">{{ i18n.t('personalSaveDetails') }}</Button>
+            <Button type="submit" size="sm" class="justify-self-end" :disabled="busy">{{ i18n.t('boardSaveDetails') }}</Button>
           </form>
         </PopoverContent>
       </Popover>
@@ -171,29 +122,16 @@ const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transc
       </DropdownMenu>
     </template>
     <template #board>
-      <LearningCanvasEditor ref="editor" :preview="chat.canvasPreview.value" :canvas-key="`personal:${details.id}`" :connection="connection" :documents="opened.length > 0"
-        documents-label="canvasShowMaterials" :external-notice="message ?? undefined" @denied="emit('denied', $event)">
+      <LearningCanvasEditor ref="editor" :preview="chat.canvasPreview.value" :canvas-key="`board:${details.id}`" :connection="connection" :readonly="removing" :documents="openedKeys.length > 0"
+        :slide-sources="overview.sections" :can-ask-about-slides="canAsk" :slide-ask-busy="chat.busy.value" @ask-slide="askSlide"
+        learner-board documents-label="canvasShowMaterials" :external-notice="message ?? materialError ?? undefined">
         <template #materials>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="i18n.t('canvasMaterials')">
-                <BookOpen aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('canvasMaterials') }}</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" class="w-80 max-w-[calc(100vw-2rem)]">
-              <DropdownMenuLabel>{{ i18n.t('canvasMaterialsHint') }}</DropdownMenuLabel>
-              <DropdownMenuItem v-if="!space.sources.length" disabled>{{ i18n.t('personalSourcesEmpty') }}</DropdownMenuItem>
-              <DropdownMenuCheckboxItem v-for="source in space.sources" :key="source.id" :disabled="loadingMaterial === source.id"
-                :model-value="opened.some(entry => entry.id === source.id)" @update:model-value="open => toggleMaterial(source.id, open === true)" @select.prevent>
-                <span class="wrap-anywhere" dir="auto">{{ source.title }}</span>
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem @select="adding = true"><Plus aria-hidden="true" />{{ i18n.t('notebookAddMaterial') }}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <BoardMaterialsMenu :sections="overview.sections" :materials="overview.materials" :opened="openedKeys"
+            :disabled="!editor?.ready" @toggle="toggleSection" @material="toggleMaterial" @slides="showSlides" />
         </template>
         <template #documents>
-          <MaterialCard v-for="source in opened" :key="source.id" :title="source.title" :sections="source.sections" @close="toggleMaterial(source.id, false)" />
+          <StudyMaterialCards :sections="openedSections" :materials="openedMaterials" @close-section="toggleSection($event, false)"
+            @close-material="toggleMaterial($event, false)" />
         </template>
         <template #selection>
           <Button v-if="canAsk" variant="secondary" size="sm" @click="askSelection"><MessageCircleQuestion aria-hidden="true" />{{ i18n.t('canvasAskSelection') }}</Button>
@@ -202,12 +140,11 @@ const transcribe = (audio: Blob, signal: AbortSignal) => personalLearning.transc
     </template>
     <template #tutor>
       <StudyTutor :chat="chat" :can-ask="canAsk" prompt="learningAskBoard" closable :selection-count="selectionCount"
-        :transcribe="transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" @close="tutorOpen = false" @denied="emit('denied', $event)" />
+        :transcribe="transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" @close="tutorOpen = false" />
     </template>
   </StudyLayout>
-  <RenameDialog v-model:open="renaming" title="boardRename" label="personalCanvasTitle" :value="details.title" :busy="busy" :error="message"
+  <RenameDialog v-model:open="renaming" title="boardRename" label="boardTitle" :value="details.title" :busy="busy" :error="message"
     @save="title => saveDetails({ title }, () => { renaming = false })" />
-  <ConfirmDelete v-model:open="deleting" :title="i18n.t('boardDeleteTitle', { title: details.title })" :description="i18n.t('boardDeleteDescription')"
-    :action="i18n.t('boardDelete')" @confirm="remove" />
-  <AddMaterialDialog v-model:open="adding" :space="space" :catalog="catalog" @added="refresh" @denied="emit('denied', $event)" />
+  <ConfirmAction destructive v-model:open="deleting" :title="i18n.t('boardDeleteTitle', { title: details.title })" :description="i18n.t('boardDeleteDescription')"
+    :confirm-label="i18n.t('boardDelete')" :busy="busy" :error="message && i18n.t(message)" @confirm="remove" />
 </template>

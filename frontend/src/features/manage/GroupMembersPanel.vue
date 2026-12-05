@@ -15,14 +15,13 @@ import { Skeleton } from '@/ui/components/skeleton'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import AccountBadges from './AccountBadges.vue'
-import ConfirmAction from './ConfirmAction.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
 
 /** A group's roster (when the actor may read it) and enrollment by exact email or account ID (when they may enroll). */
 const props = defineProps<{ group: LearnerGroup; actor: HostedAccount; canReadRoster: boolean; editable: boolean }>()
-const emit = defineEmits<{ denied: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { busy, message, run } = useRequestTask(() => emit('denied'))
+const { busy, message, failure: requestFailure, run } = useRequestTask()
 const account = ref('')
 const members = ref<ManagedGroupMember[]>([])
 const cursor = ref<string | null>(null)
@@ -31,7 +30,7 @@ const failure = ref<'load' | 'add' | 'remove'>('load')
 /** Enrollment finds no single eligible account for the lookup as a conflict; say so in the lookup's terms. */
 const errorKey = (): MessageKey | null => {
   if (!message.value) return null
-  if (failure.value === 'add' && message.value === 'managerConflict') return 'managerMemberNotFound'
+  if (failure.value === 'add' && requestFailure.value?.status === 409) return 'managerMemberNotFound'
   if (message.value !== 'savedLoadError') return message.value
   return failure.value === 'load' ? 'managerLoadMembersError' : 'managerUpdateError'
 }
