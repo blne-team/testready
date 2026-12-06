@@ -1,16 +1,18 @@
-import { learnerPermissions, managerPermissions, newId, pageLimits, type AccountPermission, type AccountRole, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type MaterialDocument, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary } from '@testready/shared'
+import { learnerPermissions, managerPermissions, newId, pageLimits, type AccountAccessChange, type AccountPermission, type AuditAction, type AuditEvent, type GroupPolicyChange, type ResourceSummary, type SavedExam, type AccountRole, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type MaterialDocument, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type ExamDraft, type ExamInput, type ExamSetChoice, type ExamSummary } from '@testready/shared'
 import { collectionDelegations, grantColumns, groupDelegations, managerGrants } from '../platform/staff-grants'
-import { auditAgentName, auditStatement, type AuditCondition } from '../platform/audit'
+import { auditDetailSql, auditSql, type AuditChange } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { AccountRepository } from '../platform/request'
-import { activeAccount, collectionStaffAccess, groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
+import { activeAccount, collectionStaffAccess, groupStaffAccess, liveAccount, ownerRole, siteStaffAccess } from '../platform/access-sql'
 import { collectionOperations, groupOperations, hasOperation, staffOperations, type CollectionOperation, type GroupOperation, type StaffOperation } from '../platform/policy'
 import { materialPassages } from '../catalog/material-text'
 import { replaceMaterialPassages } from '../catalog/materials'
 import { latestRelease } from '../catalog/repository'
+import { examQuestionCount, examSections } from '../practice/exams'
 
 type CollectionInput = Pick<ManagedCollection, 'title' | 'audience' | 'groupIds'>
-type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title' | 'questions'>
+type ExamRow = Omit<ExamSummary, 'title' | 'minutes' | 'passPercent'> & { draft: string }
+type DraftInput = Pick<ResourceDraft, 'collectionId' | 'title'> & { questions: string }
 type DraftRow = Omit<ResourceDraft, 'questions'> & { questions: string }
 type CollectionRow = Omit<ManagedCollection, 'groupIds' | 'hasPublishedContent'> & { groupIds: string | null; hasPublishedContent: number }
 type AccountRow = Omit<ManagedAccount, 'groupIds' | 'disabled' | 'permissions' | 'groupDelegations' | 'collectionDelegations'> & {
@@ -27,11 +29,56 @@ const publishedContentExists = (collection: string) => `(EXISTS (SELECT 1 FROM c
   OR EXISTS (SELECT 1 FROM learnings WHERE collection_id = ${collection} AND owner_id IS NULL AND published_revision IS NOT NULL))`
 const groupsExist = '(SELECT COUNT(*) FROM learner_groups WHERE id IN (SELECT value FROM json_each(?))) = ?'
 const viewer = `WITH viewer AS (SELECT u.id, u.role FROM users u WHERE u.id = ? AND ${liveAccount('u.id')})`
-const manageableAccount = "target.id <> actor.id AND (target.role = 'learner' OR (actor.role = 'owner' AND target.role = 'manager'))"
+/**
+ * The collections `where` selects that the viewer (bound as the account and its session) may read, as the workspace lists
+ * them: a collection's groups only when the viewer can see every one of them.
+ */
+const managedCollections = (where: string) => `${viewer} SELECT c.id, c.title, c.audience, c.revision,
+  ${publishedContentExists('c.id')} AS hasPublishedContent,
+  CASE WHEN c.archived_at IS NOT NULL THEN 'archived' WHEN c.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status,
+  CASE WHEN NOT EXISTS (SELECT 1 FROM collection_groups cg WHERE cg.collection_id = c.id AND NOT ${groupStaffAccess('groups.read', 'cg.group_id')})
+    THEN (SELECT json_group_array(group_id) FROM collection_groups WHERE collection_id = c.id) ELSE NULL END AS groupIds
+  FROM collections c CROSS JOIN viewer actor
+  WHERE ${collectionStaffAccess('content.read', 'c.id')} AND ${where}
+  ORDER BY c.title COLLATE NOCASE, c.id`
+const managedCollection = (row: CollectionRow): ManagedCollection => ({
+  ...row, groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds), hasPublishedContent: row.hasPublishedContent === 1,
+})
+/**
+ * The current name of the content audit entry `a` changed, by the kind its action names, when the reader (`actor`) may
+ * read the content of its collection: null for other targets and for content since deleted. A guide is named by its
+ * learning, and only staff learnings are audited.
+ */
+const auditTargetName = (a: string) => {
+  const named = (name: string, from: string, collection: string) =>
+    `(SELECT ${name} FROM ${from} WHERE item.id = ${a}.target_id AND ${collectionStaffAccess('content.read', collection)})`
+  const learning = named("json_extract(item.draft, '$.title')", 'learnings item', 'item.collection_id')
+  const inLearning = (table: string) => named("json_extract(item.draft, '$.title')", `${table} item JOIN learnings g ON g.id = item.learning_id`, 'g.collection_id')
+  return `CASE substr(${a}.action, 1, instr(${a}.action, '.') - 1)
+    WHEN 'collection' THEN ${named('item.title', 'collections item', 'item.id')}
+    WHEN 'resource' THEN ${named('item.title', 'resource_drafts item', 'item.collection_id')}
+    WHEN 'material' THEN ${named("json_extract(item.draft, '$.title')", 'study_materials item', 'item.collection_id')}
+    WHEN 'exam' THEN ${named("json_extract(item.draft, '$.title')", 'collection_exams item', 'item.collection_id')}
+    WHEN 'learning' THEN ${learning} WHEN 'guide' THEN ${learning}
+    WHEN 'module' THEN ${inLearning('learning_modules')} WHEN 'lecture' THEN ${inLearning('learning_lectures')} END`
+}
+const materialDraft = ({ draft, ...summary }: StudyMaterialSummary & { draft: string }): StudyMaterialDraft =>
+  ({ ...summary, ...JSON.parse(draft) as StudyMaterialInput })
+const examDraft = ({ draft, ...summary }: ExamRow): SavedExam => ({ ...summary, ...JSON.parse(draft) as ExamInput })
+const examFields = `collection_exams.id, collection_exams.collection_id AS collectionId, collection_exams.draft,
+  collection_exams.revision, collection_exams.published_revision AS publishedRevision,
+  ${examQuestionCount('collection_exams.draft', 'collection_exams.collection_id')} AS questionCount`
+/** Whether every section of exam terms `terms` draws from a released practice set of collection `collection`. */
+const sectionsReleased = (terms: string, collection: string) =>
+  `(SELECT COUNT(*) FROM ${examSections(terms, collection)}) = json_array_length(${terms}, '$.sections')`
+/** Whether the actor may read every practice set that material draft `draft` (a SQL expression) cites as a question bank. */
+const banksReadable = (draft: string) => `NOT EXISTS (SELECT 1 FROM json_each(${draft}, '$.bankSlugs') bank
+  WHERE NOT EXISTS (SELECT 1 FROM catalog_releases r WHERE r.slug = bank.value AND ${collectionStaffAccess('content.read', 'r.collection_id')}))`
+const manageableAccount = `target.id <> actor.id AND (target.role = 'learner' OR (${ownerRole} AND target.role = 'manager'))`
 
 export class ManagementRepository extends AccountRepository {
   private async accessFor(scope: AccessScope, condition = '1', collection?: string) {
-    const access = scope === 'owner' ? "actor.role = 'owner'" : typeof scope === 'string'
+    const access = scope === 'owner' ? ownerRole : typeof scope === 'string'
       ? collection && hasOperation(collectionOperations, scope) ? collectionStaffAccess(collectionOperations[scope], collection) : siteStaffAccess(staffOperations[scope])
       : groupStaffAccess(groupOperations[scope.operation], '?')
     return {
@@ -51,20 +98,11 @@ export class ManagementRepository extends AccountRepository {
         CASE WHEN ${policyVisible} THEN g.permission_revision ELSE NULL END AS permissionRevision
         FROM learner_groups g CROSS JOIN viewer actor
         WHERE ${groupVisible('g.id')} ORDER BY g.name COLLATE NOCASE, g.id`).bind(this.actor, session),
-      this.db.prepare(`${viewer} SELECT c.id, c.title, c.audience, c.revision,
-        ${publishedContentExists('c.id')} AS hasPublishedContent,
-        CASE WHEN c.archived_at IS NOT NULL THEN 'archived' WHEN c.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status,
-        CASE WHEN NOT EXISTS (SELECT 1 FROM collection_groups cg WHERE cg.collection_id = c.id AND NOT ${groupVisible('cg.group_id')})
-          THEN (SELECT json_group_array(group_id) FROM collection_groups WHERE collection_id = c.id) ELSE NULL END AS groupIds
-        FROM collections c CROSS JOIN viewer actor
-        WHERE ${collectionStaffAccess('content.read', 'c.id')}
-        ORDER BY c.title COLLATE NOCASE, c.id`).bind(this.actor, session),
+      this.db.prepare(managedCollections('1')).bind(this.actor, session),
     ])
     return {
       groups: (groups.results as GroupRow[]).map(row => ({ ...row, hasAiAssignment: row.hasAiAssignment === 1, permissions: row.permissions === null ? null : JSON.parse(row.permissions) })),
-      collections: (collections.results as CollectionRow[]).map(row => ({
-        ...row, groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds), hasPublishedContent: row.hasPublishedContent === 1,
-      })),
+      collections: (collections.results as CollectionRow[]).map(managedCollection),
     }
   }
 
@@ -79,7 +117,7 @@ export class ManagementRepository extends AccountRepository {
         CASE WHEN ${grants} THEN (SELECT json_group_array(permission) FROM account_permissions WHERE user_id = u.id) END AS permissions,
         CASE WHEN ${grants} THEN ${grantColumns.global('u.id')} END AS globalGrants,
         CASE WHEN ${grants} THEN ${grantColumns.groups('u.id')} END AS scopedGrants,
-        CASE WHEN actor.role = 'owner' THEN ${grantColumns.collections('u.id')} END AS collectionGrants
+        CASE WHEN ${ownerRole} THEN ${grantColumns.collections('u.id')} END AS collectionGrants
       FROM users u CROSS JOIN viewer actor
       WHERE ${siteStaffAccess(staffOperations['directory.read'])}
         AND u.id > ? AND (instr(u.id, ?) > 0 OR instr(lower(u.email), lower(?)) > 0)
@@ -100,61 +138,68 @@ export class ManagementRepository extends AccountRepository {
         collectionDelegations: collectionGrants === null ? null : collectionDelegations(row.role, collectionGrants),
       }
     })
-    return { accounts, next: last?.id ?? null }
+    return { accounts, nextCursor: last?.id ?? null }
   }
 
   async auditLog() {
-    const access = await this.accessFor('audit.read', "a.action != 'practice_tutor.report_read' OR actor.role = 'owner'")
+    const access = await this.accessFor('audit.read', `a.action != 'practice_tutor.report_read' OR ${ownerRole}`)
+    // An account deleted since is named by the email its deletion recorded.
+    const email = (account: string, row: string) => `COALESCE(${row}.email, (SELECT json_extract(deleted.detail, '$.email')
+      FROM manager_audit deleted WHERE deleted.action = 'account.deleted' AND deleted.target_id = ${account}))`
     const { results } = await this.db.prepare(`
-      SELECT a.id, a.actor_id AS actorId, u.email AS actorEmail, a.agent_name AS agentName, a.action, a.target_id AS targetId,
-        t.email AS targetEmail, a.detail, a.created_at AS createdAt
-      FROM manager_audit a LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN users t ON t.id = a.target_id
+      ${viewer}
+      SELECT a.id, a.actor_id AS actorId, ${email('a.actor_id', 'u')} AS actorEmail, a.agent_name AS agentName, a.action,
+        a.target_id AS targetId, ${email('a.target_id', 't')} AS targetEmail, ${auditTargetName('a')} AS targetName, a.detail,
+        a.created_at AS createdAt
+      FROM manager_audit a CROSS JOIN viewer actor LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN users t ON t.id = a.target_id
       WHERE ${access.sql} ORDER BY a.id DESC LIMIT ?
-    `).bind(...access.args, pageLimits.auditEvents).all()
-    return results
+    `).bind(this.actor, await this.session, ...access.args, pageLimits.auditEvents).all<Omit<AuditEvent, 'detail'> & { detail: string | null }>()
+    return results.map(({ detail, ...event }) => ({ ...event, detail: detail === null ? null : JSON.parse(detail) }) as AuditEvent)
   }
 
-  /** The audit entry for a change by the actor, written when the statement before it changed rows. */
-  private async audit(action: string, target: string, detail: string | null = null, when?: AuditCondition) {
-    return auditStatement(this.db, { actor: this.actor, session: await this.session, action, target, detail }, when)
-  }
-
-  private async write(statement: D1PreparedStatement, action: string, target: string, detail?: string) {
-    const [updated] = await this.db.batch([statement, await this.audit(action, target, detail)])
+  /** Runs `statement` and, when it changed rows, the audit entry for `change`; whether it changed rows. */
+  private async write<A extends AuditAction>(statement: D1PreparedStatement, change: AuditChange<A>) {
+    const [updated] = await this.db.batch([statement, await this.audit(change)])
     return updated.meta.changes > 0
+  }
+
+  /** `write` for a statement that returns the row it changes: that row, or null when it changed none. */
+  private async saved<T, A extends AuditAction>(statement: D1PreparedStatement, change: AuditChange<A>) {
+    const [updated] = await this.db.batch<T>([statement, await this.audit(change)])
+    return updated!.results[0] ?? null
   }
 
   async createGroup(id: string, name: string) {
     const access = await this.accessFor('group.create')
     return this.write(this.db.prepare(`INSERT INTO learner_groups (id, name, permissions)
       SELECT ?, ?, ? WHERE ${access.sql} ON CONFLICT DO NOTHING`)
-      .bind(id, name, '[]', ...access.args), 'group.created', id, name)
+      .bind(id, name, '[]', ...access.args), { action: 'group.created', target: id, detail: { name } })
   }
 
+  /** Replaces a group's learner permissions at `revision`; the group's new permission revision, or null. */
   async setGroupPermissions(id: string, permissions: LearnerPermission[], revision: number) {
     const access = await this.accessFor('owner')
-    return this.write(this.db.prepare(`
+    return this.saved<GroupPolicyChange, 'group.permissions_changed'>(this.db.prepare(`
       UPDATE learner_groups SET permissions = ?, permission_revision = permission_revision + 1
-      WHERE id = ? AND permission_revision = ? AND ${access.sql}
+      WHERE id = ? AND permission_revision = ? AND ${access.sql} RETURNING permission_revision AS permissionRevision
     `).bind(JSON.stringify(permissions), id, revision, ...access.args),
-    'group.permissions_changed', id, JSON.stringify(permissions))
+    { action: 'group.permissions_changed', target: id, detail: { permissions } })
   }
 
   async renameGroup(groupId: string, expectedName: string, name: string) {
-    const scope = await this.accessFor({ operation: 'group.rename', groupId })
+    const scope = await this.accessFor({ operation: 'group.write', groupId })
     return this.write(this.db.prepare(`UPDATE learner_groups SET name = ?
       WHERE id = ? AND name = ? AND name <> ? AND ${scope.sql}
         AND NOT EXISTS (SELECT 1 FROM learner_groups WHERE name = ? COLLATE NOCASE AND id <> ?)`)
-      .bind(name, groupId, expectedName, name, ...scope.args, name, groupId), 'group.renamed', groupId, name)
+      .bind(name, groupId, expectedName, name, ...scope.args, name, groupId), { action: 'group.renamed', target: groupId, detail: { name } })
   }
 
   async deleteGroup(groupId: string) {
-    const scope = await this.accessFor({ operation: 'group.rename', groupId })
+    const scope = await this.accessFor({ operation: 'group.write', groupId })
     // Authorize and capture the current name before the delete cascades to the actor's group delegation.
     const [, deleted] = await this.db.batch([
-      this.db.prepare(`INSERT INTO manager_audit (actor_id, agent_name, action, target_id, detail, created_at)
-        SELECT ?, ${auditAgentName('?')}, 'group.deleted', id, json_object('name', name), ? FROM learner_groups WHERE id = ? AND ${scope.sql}`)
-        .bind(this.actor, await this.session, Date.now(), groupId, ...scope.args),
+      await this.audit({ action: 'group.deleted', target: auditSql('g.id'), detail: auditDetailSql<'group.deleted'>({ name: 'g.name' }) },
+        { from: 'learner_groups g', sql: `g.id = ? AND ${scope.sql}`, args: [groupId, ...scope.args] }),
       this.db.prepare('DELETE FROM learner_groups WHERE id = ? AND changes() = 1 RETURNING id').bind(groupId),
     ])
     return deleted.results.length === 1
@@ -168,7 +213,7 @@ export class ManagementRepository extends AccountRepository {
       ORDER BY u.id LIMIT ?
     `).bind(groupId, after, ...access.args, pageLimits.groupMembers + 1).all<ManagedGroupMember>()
     const { page, last } = pageOf(results, pageLimits.groupMembers)
-    return { members: page, next: last?.id ?? null }
+    return { members: page, nextCursor: last?.id ?? null }
   }
 
   async membership(groupId: string, userId: string, joined: boolean) {
@@ -178,11 +223,11 @@ export class ManagementRepository extends AccountRepository {
     const statement = joined
       ? this.db.prepare(`INSERT INTO group_members (group_id, user_id)
           SELECT g.id, u.id FROM learner_groups g, users u WHERE g.id = ? AND u.id = ?
-            AND u.disabled_at IS NULL AND ${scope.sql}
+            AND ${activeAccount('u')} AND ${scope.sql}
           ON CONFLICT DO NOTHING`).bind(groupId, userId, ...args)
       : this.db.prepare(`DELETE FROM group_members WHERE group_id = ? AND user_id = ?
           AND ${scope.sql}`).bind(groupId, userId, ...args)
-    return this.write(statement, joined ? 'group.member_added' : 'group.member_removed', userId, groupId)
+    return this.write(statement, { action: joined ? 'group.member_added' : 'group.member_removed', target: userId, detail: { groupId } })
   }
 
   /** Adds the one matching account; `member` when it already belongs to the group, `false` when none matches. */
@@ -199,10 +244,8 @@ export class ManagementRepository extends AccountRepository {
         INSERT INTO group_members (group_id, user_id)
         SELECT g.id, selected.id FROM learner_groups g CROSS JOIN selected WHERE g.id = ?
         ON CONFLICT DO NOTHING`).bind(...args, groupId),
-      this.db.prepare(`INSERT INTO manager_audit (actor_id, agent_name, action, target_id, detail, created_at)
-        SELECT ?, ${auditAgentName('?')}, 'group.member_added', user_id, ?, ? FROM group_members
-        WHERE group_id = ? AND changes() = 1 AND rowid = last_insert_rowid()`)
-        .bind(this.actor, await this.session, groupId, Date.now(), groupId),
+      await this.audit({ action: 'group.member_added', target: auditSql('m.user_id'), detail: { groupId } },
+        { from: 'group_members m', sql: 'm.group_id = ?1 AND changes() = 1 AND m.rowid = last_insert_rowid()', args: [groupId] }),
     ])
     if (updated.meta.changes === 1) return 'added'
     const member = await this.db.prepare(`${selection}
@@ -222,7 +265,7 @@ export class ManagementRepository extends AccountRepository {
     const [updated] = await this.db.batch([
       this.db.prepare(`UPDATE users AS target SET disabled_at = ? WHERE id = ?
         AND (disabled_at IS NOT NULL) <> ? AND ${access.sql}`).bind(stamp, id, Number(disabled), ...access.args),
-      await this.audit(disabled ? 'account.suspended' : 'account.reactivated', id),
+      await this.audit({ action: disabled ? 'account.suspended' : 'account.reactivated', target: id }),
       this.db.prepare(`DELETE FROM sessions WHERE user_id = ? AND ? = 1 AND changes() > 0`).bind(id, Number(disabled)),
     ])
     return updated.meta.changes === 1
@@ -232,7 +275,7 @@ export class ManagementRepository extends AccountRepository {
     const access = await this.accessFor('account.revoke',
       `EXISTS (SELECT 1 FROM users target WHERE target.id = sessions.user_id AND ${manageableAccount})`)
     return this.write(this.db.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${access.sql}`)
-      .bind(id, ...access.args), 'account.sessions_revoked', id)
+      .bind(id, ...access.args), { action: 'account.sessions_revoked', target: id })
   }
 
   /**
@@ -241,8 +284,15 @@ export class ManagementRepository extends AccountRepository {
    */
   async deleteAccount(id: string) {
     const access = await this.accessFor('owner', "target.id <> actor.id AND target.role <> 'owner'")
-    return this.write(this.db.prepare(`DELETE FROM users AS target WHERE target.id = ? AND ${access.sql}`).bind(id, ...access.args),
-      'account.deleted', id)
+    // Authorize and record who the account was before the delete removes it.
+    const [, deleted] = await this.db.batch([
+      await this.audit({ action: 'account.deleted', target: auditSql('target.id'),
+        detail: auditDetailSql<'account.deleted'>({ email: 'target.email', role: 'target.role' }) },
+      { from: 'users target', sql: `target.id = ? AND ${access.sql}`, args: [id, ...access.args] }),
+      this.db.prepare('DELETE FROM users WHERE id = ? AND changes() = 1').bind(id),
+    ])
+    // D1 counts the rows the delete cascades to as well.
+    return deleted!.meta.changes > 0
   }
 
   /** Whether the owner can see the account, to tell a protected account from a missing one. */
@@ -251,36 +301,37 @@ export class ManagementRepository extends AccountRepository {
     return !!await this.db.prepare(`SELECT 1 FROM users target WHERE target.id = ? AND ${access.sql}`).bind(id, ...access.args).first()
   }
 
+  /** Makes an account a manager or a learner at access revision `revision`; its new access revision, or null. */
   async accountRole(id: string, role: Exclude<AccountRole, 'owner'>, revision: number) {
     const access = await this.accessFor('owner')
     const token = newId()
     const demoted = `EXISTS (SELECT 1 FROM users WHERE id = ? AND access_write_token = ? AND role = 'learner')`
-    const [updated] = await this.db.batch([
+    const [updated] = await this.db.batch<AccountAccessChange>([
       this.db.prepare(`UPDATE users SET role = ?, access_revision = access_revision + 1, access_write_token = ?
-        WHERE id = ? AND access_revision = ? AND role <> 'owner' AND role <> ? AND ${access.sql}`)
+        WHERE id = ? AND access_revision = ? AND role <> 'owner' AND role <> ? AND ${access.sql} RETURNING access_revision AS accessRevision`)
         .bind(role, token, id, revision, role, ...access.args),
-      await this.audit('account.role_changed', id, role),
+      await this.audit({ action: 'account.role_changed', target: id, detail: { role } }),
       this.db.prepare(`DELETE FROM management_grants WHERE user_id = ? AND ${demoted}`).bind(id, id, token),
       this.db.prepare(`DELETE FROM collection_management_grants WHERE user_id = ? AND ${demoted}`).bind(id, id, token),
     ])
-    return updated.meta.changes === 1
+    return updated!.results[0] ?? null
   }
 
-  private async replaceAccountAccess(
-    id: string, revision: number, action: string, detail: string, condition: string, args: (string | number)[],
+  private async replaceAccountAccess<A extends AuditAction>(
+    id: string, revision: number, change: AuditChange<A>, condition: string, args: (string | number)[],
     statements: (applied: string, args: [string, string]) => D1PreparedStatement[],
   ) {
     const token = newId()
     const applied = 'EXISTS (SELECT 1 FROM users WHERE id = ? AND access_write_token = ?)'
     const appliedArgs: [string, string] = [id, token]
     // Authorize and advance the revision once. Only this batch can match its write token.
-    const [updated] = await this.db.batch([
+    const [updated] = await this.db.batch<AccountAccessChange>([
       this.db.prepare(`UPDATE users SET access_revision = access_revision + 1, access_write_token = ?
-        WHERE id = ? AND access_revision = ? AND ${condition}`).bind(token, id, revision, ...args),
+        WHERE id = ? AND access_revision = ? AND ${condition} RETURNING access_revision AS accessRevision`).bind(token, id, revision, ...args),
       ...statements(applied, appliedArgs),
-      await this.audit(action, id, detail, { sql: applied, args: appliedArgs }),
+      await this.audit(change, { sql: applied, args: appliedArgs }),
     ])
-    return updated.meta.changes === 1
+    return updated!.results[0] ?? null
   }
 
   async setPermissions(id: string, permissions: AccountPermission[], revision: number) {
@@ -288,7 +339,7 @@ export class ManagementRepository extends AccountRepository {
     const learning = learnerPermissions.filter(permission => permissions.includes(permission))
     const access = await this.accessFor('owner')
     const condition = `role <> 'owner' AND (? = 0 OR role = 'manager') AND ${access.sql}`
-    return this.replaceAccountAccess(id, revision, 'account.permissions_changed', JSON.stringify({ permissions }),
+    return this.replaceAccountAccess(id, revision, { action: 'account.permissions_changed', target: id, detail: { permissions } },
       condition, [staff.length, ...access.args], (applied, args) => [
       this.db.prepare(`DELETE FROM account_permissions WHERE user_id = ? AND ${applied}`).bind(id, ...args),
       this.db.prepare(`INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)
@@ -303,8 +354,7 @@ export class ManagementRepository extends AccountRepository {
     const { groupId, permissions } = delegation
     const access = await this.accessFor('owner')
     const condition = `role = 'manager' AND ${access.sql} AND EXISTS (SELECT 1 FROM learner_groups WHERE id = ?)`
-    const detail = JSON.stringify(delegation)
-    return this.replaceAccountAccess(id, revision, 'account.group_delegation_changed', detail, condition,
+    return this.replaceAccountAccess(id, revision, { action: 'account.group_delegation_changed', target: id, detail: delegation }, condition,
       [...access.args, groupId], (applied, args) => [
       this.db.prepare(`DELETE FROM management_grants WHERE user_id = ? AND group_id = ? AND ${applied}`)
         .bind(id, groupId, ...args),
@@ -318,7 +368,7 @@ export class ManagementRepository extends AccountRepository {
     const { collectionId, permissions } = delegation
     const access = await this.accessFor('owner')
     const condition = `role = 'manager' AND ${access.sql} AND EXISTS (SELECT 1 FROM collections WHERE id = ?)`
-    return this.replaceAccountAccess(id, revision, 'account.collection_delegation_changed', JSON.stringify(delegation),
+    return this.replaceAccountAccess(id, revision, { action: 'account.collection_delegation_changed', target: id, detail: delegation },
       condition, [...access.args, collectionId], (applied, args) => [
         this.db.prepare(`DELETE FROM collection_management_grants WHERE user_id = ? AND collection_id = ? AND ${applied}`)
           .bind(id, collectionId, ...args),
@@ -327,7 +377,8 @@ export class ManagementRepository extends AccountRepository {
       ])
   }
 
-  async saveCollection(id: string, input: CollectionInput, revision: number | null) {
+  /** Creates a collection or saves it at `revision`; the collection as the workspace lists it, or null. */
+  async saveCollection(id: string, input: CollectionInput, revision: number | null): Promise<ManagedCollection | null> {
     const token = newId()
     const groups = JSON.stringify(input.groupIds)
     const canEditAudience = revision === null ? siteStaffAccess('content.audience.write') : collectionStaffAccess('content.audience.write', 'collections.id')
@@ -355,27 +406,30 @@ export class ManagementRepository extends AccountRepository {
           groups, input.groupIds?.length ?? 0, ...access.args,
           input.groupIds === null ? null : groups, input.audience, input.groupIds === null ? null : groups,
           input.audience, input.groupIds === null ? null : groups, input.groupIds?.length ?? 0, groups, groups)
-    const [updated] = await this.db.batch([
+    const [updated, , , , collection] = await this.db.batch([
       statement,
-      this.db.prepare(`INSERT INTO manager_audit (actor_id, agent_name, action, target_id, detail, created_at)
-        SELECT ?2, ${auditAgentName('?7')}, ?3, c.id, json_object('audience', c.audience,
-          'addedGroupIds', (SELECT json_group_array(value) FROM json_each(?1) incoming
-            WHERE NOT EXISTS (SELECT 1 FROM collection_groups old WHERE old.collection_id = c.id AND old.group_id = incoming.value)),
-          'removedGroupIds', (SELECT json_group_array(group_id) FROM collection_groups old WHERE old.collection_id = c.id AND ?1 IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM json_each(?1) incoming WHERE incoming.value = old.group_id))), ?4
-        FROM collections c WHERE c.id = ?5 AND c.write_token = ?6`)
-        .bind(input.groupIds === null ? null : groups, this.actor, revision === null ? 'collection.created' : 'collection.updated', Date.now(), id, token,
-          await this.session),
+      await this.audit({ action: revision === null ? 'collection.created' : 'collection.updated', target: id,
+        detail: auditDetailSql<'collection.updated'>({
+          audience: 'c.audience',
+          addedGroupIds: `(SELECT json_group_array(value) FROM json_each(?1) incoming
+            WHERE NOT EXISTS (SELECT 1 FROM collection_groups old WHERE old.collection_id = c.id AND old.group_id = incoming.value))`,
+          removedGroupIds: `(SELECT json_group_array(group_id) FROM collection_groups old WHERE old.collection_id = c.id AND ?1 IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM json_each(?1) incoming WHERE incoming.value = old.group_id))`,
+        }) },
+      { from: 'collections c', sql: 'c.id = ?2 AND c.write_token = ?3', args: [input.groupIds === null ? null : groups, id, token] }),
       this.db.prepare(`DELETE FROM collection_groups WHERE collection_id = ? AND ? IS NOT NULL AND EXISTS
         (SELECT 1 FROM collections WHERE id = ? AND write_token = ?)`).bind(id, input.groupIds === null ? null : groups, id, token),
       this.db.prepare(`INSERT INTO collection_groups (collection_id, group_id)
         SELECT c.id, j.value FROM collections c, json_each(?) j WHERE c.id = ? AND c.write_token = ? AND ? IS NOT NULL`)
         .bind(groups, id, token, input.groupIds === null ? null : groups),
+      this.db.prepare(managedCollections('c.id = ? AND c.write_token = ?')).bind(this.actor, await this.session, id, token),
     ])
-    return updated.meta.changes === 1
+    const saved = updated!.meta.changes === 1 ? collection!.results[0] as CollectionRow | undefined : undefined
+    return saved ? managedCollection(saved) : null
   }
 
-  async collectionStatus(id: string, revision: number, published: boolean) {
+  /** Publishes or archives a collection at `revision`; the collection as the workspace lists it, or null. */
+  async collectionStatus(id: string, revision: number, published: boolean): Promise<ManagedCollection | null> {
     const now = Date.now()
     const access = await this.accessFor('content.publish', '1', 'collections.id')
     const statement = published
@@ -385,7 +439,13 @@ export class ManagementRepository extends AccountRepository {
           AND ${access.sql}`).bind(now, id, revision, ...access.args)
       : this.db.prepare(`UPDATE collections SET archived_at = ?, revision = revision + 1
           WHERE id = ? AND revision = ? AND published_at IS NOT NULL AND archived_at IS NULL AND ${access.sql}`).bind(now, id, revision, ...access.args)
-    return this.write(statement, published ? 'collection.published' : 'collection.archived', id)
+    const [updated, , collection] = await this.db.batch([
+      statement,
+      await this.audit({ action: published ? 'collection.published' : 'collection.archived', target: id }),
+      this.db.prepare(managedCollections('c.id = ?')).bind(this.actor, await this.session, id),
+    ])
+    const saved = updated!.meta.changes === 1 ? collection!.results[0] as CollectionRow | undefined : undefined
+    return saved ? managedCollection(saved) : null
   }
 
   async drafts(collectionId: string) {
@@ -405,44 +465,53 @@ export class ManagementRepository extends AccountRepository {
     return { ...row, questions }
   }
 
-  async saveDraft(id: string, input: DraftInput, revision: number | null) {
-    const questions = JSON.stringify(input.questions)
+  /** Saves a practice set draft whose question images were all uploaded to its collection; the draft as saved, or null. */
+  async saveDraft(id: string, input: DraftInput, revision: number | null): Promise<ResourceDraft | null> {
     const access = await this.accessFor('content.edit', '1', revision === null ? 'collections.id' : 'resource_drafts.collection_id')
+    const imagesUploaded = (collection: string) => `NOT EXISTS (SELECT 1 FROM json_each(?1) j
+      WHERE json_extract(j.value, '$.image.id') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM question_images i
+        WHERE i.id = json_extract(j.value, '$.image.id') AND i.collection_id = ${collection}))`
     const statement = revision === null
       ? this.db.prepare(`INSERT INTO resource_drafts (id, collection_id, title, questions)
-          SELECT ?, id, ?, ? FROM collections WHERE id = ? AND ${access.sql} ON CONFLICT DO NOTHING`)
-        .bind(id, input.title, questions, input.collectionId, ...access.args)
-      : this.db.prepare(`UPDATE resource_drafts SET title = ?, questions = ?, revision = revision + 1
-          WHERE id = ? AND collection_id = ? AND revision = ? AND ${access.sql}`)
-        .bind(input.title, questions, id, input.collectionId, revision, ...access.args)
-    return this.write(statement, revision === null ? 'resource.created' : 'resource.updated', id)
+          SELECT ?2, id, ?, ?1 FROM collections WHERE id = ? AND ${imagesUploaded('collections.id')} AND ${access.sql}
+          ON CONFLICT DO NOTHING RETURNING ${resourceFields}`)
+        .bind(input.questions, id, input.title, input.collectionId, ...access.args)
+      : this.db.prepare(`UPDATE resource_drafts SET questions = ?1, title = ?, revision = revision + 1
+          WHERE id = ? AND collection_id = ? AND revision = ? AND ${imagesUploaded('resource_drafts.collection_id')} AND ${access.sql}
+          RETURNING ${resourceFields}`)
+        .bind(input.questions, input.title, id, input.collectionId, revision, ...access.args)
+    const saved = await this.saved<ResourceSummary, 'resource.created' | 'resource.updated'>(statement,
+      { action: revision === null ? 'resource.created' : 'resource.updated', target: id })
+    return saved && { ...saved, questions: JSON.parse(input.questions) }
   }
 
-  async publishDraft(id: string, revision: number) {
+  /** Publishes a practice set's draft at `revision` as its next release; the draft's summary, or null. */
+  async publishDraft(id: string, revision: number): Promise<ResourceSummary | null> {
     const token = newId()
     const access = await this.accessFor('content.publish', '1', 'd.collection_id')
-    const [published] = await this.db.batch([
+    const [published, , , , summary] = await this.db.batch([
       this.db.prepare(`INSERT INTO catalog_releases (collection_id, slug, version, title, publication_id)
         SELECT d.collection_id, d.id,
           COALESCE((SELECT MAX(r.version) FROM catalog_releases r WHERE r.slug = d.id), 0) + 1,
           d.title, ? FROM resource_drafts d WHERE d.id = ? AND d.revision = ? AND d.published_revision IS NOT d.revision AND ${access.sql}`)
         .bind(token, id, revision, ...access.args),
-      await this.audit('resource.published', id, String(revision)),
-      this.db.prepare(`INSERT INTO catalog_questions (release_id, id, position, question_type, stem, options)
+      await this.audit({ action: 'resource.published', target: id, detail: { revision } }),
+      this.db.prepare(`INSERT INTO catalog_questions (release_id, id, position, question_type, stem, options, image_id, image_description)
         SELECT r.id, json_extract(j.value, '$.id'), j.key, json_extract(j.value, '$.type'),
-          json_extract(j.value, '$.stem'), json_extract(j.value, '$.options')
+          json_extract(j.value, '$.stem'), json_extract(j.value, '$.options'),
+          json_extract(j.value, '$.image.id'), json_extract(j.value, '$.image.description')
         FROM catalog_releases r JOIN resource_drafts d ON d.id = r.slug, json_each(d.questions) j WHERE r.publication_id = ?`).bind(token),
       this.db.prepare(`INSERT INTO catalog_answer_keys (release_id, question_id, answer, analysis)
         SELECT r.id, json_extract(j.value, '$.id'), json_extract(j.value, '$.answer'), json_extract(j.value, '$.analysis')
         FROM catalog_releases r JOIN resource_drafts d ON d.id = r.slug, json_each(d.questions) j WHERE r.publication_id = ?`).bind(token),
       this.db.prepare(`UPDATE resource_drafts SET published_revision = revision WHERE id = ? AND EXISTS
-        (SELECT 1 FROM catalog_releases WHERE publication_id = ?)`).bind(id, token),
+        (SELECT 1 FROM catalog_releases WHERE publication_id = ?) RETURNING ${resourceFields}`).bind(id, token),
     ])
-    return published.meta.changes === 1
+    return published!.meta.changes === 1 ? summary!.results[0] as ResourceSummary : null
   }
 
-  async canAccessContent(id: string, operation: CollectionOperation, kind: 'collection' | 'resource' | 'material' = 'collection') {
-    const tables = { collection: 'collections', resource: 'resource_drafts', material: 'study_materials' }
+  async canAccessContent(id: string, operation: CollectionOperation, kind: 'collection' | 'resource' | 'material' | 'exam' = 'collection') {
+    const tables = { collection: 'collections', resource: 'resource_drafts', material: 'study_materials', exam: 'collection_exams' }
     const access = await this.accessFor(operation, '1', kind === 'collection' ? 'item.id' : 'item.collection_id')
     return !!await this.db.prepare(`SELECT 1 FROM ${tables[kind]} item WHERE item.id = ? AND ${access.sql}`).bind(id, ...access.args).first()
   }
@@ -465,30 +534,29 @@ export class ManagementRepository extends AccountRepository {
     const access = await this.accessFor('content.read', '1', 'study_materials.collection_id')
     const row = await this.db.prepare(`SELECT ${materialFields}, draft FROM study_materials WHERE id = ? AND ${access.sql}`)
       .bind(id, ...access.args).first<StudyMaterialSummary & { draft: string }>()
-    if (!row) return null
-    const { draft, ...summary } = row
-    return { ...summary, ...JSON.parse(draft) as StudyMaterialInput }
+    return row && materialDraft(row)
   }
 
   /**
    * Creates a material or saves its draft at `revision`. Its original document comes only from an upload: a save keeps the
    * document the draft has when `keepDocument` is set and removes it otherwise, and a new material starts without one.
    */
-  async saveMaterial(id: string, collectionId: string, input: Omit<StudyMaterialInput, 'document'>, keepDocument: boolean, revision: number | null) {
+  async saveMaterial(id: string, collectionId: string, input: Omit<StudyMaterialInput, 'document'>, keepDocument: boolean,
+    revision: number | null): Promise<StudyMaterialDraft | null> {
     const draft = JSON.stringify({ ...input, document: null })
-    const banksVisible = `NOT EXISTS (SELECT 1 FROM json_each(?, '$.bankSlugs') bank
-      WHERE NOT EXISTS (SELECT 1 FROM catalog_releases r WHERE r.slug = bank.value AND ${collectionStaffAccess('content.read', 'r.collection_id')}))`
-    const access = await this.accessFor('content.edit', banksVisible, revision === null ? 'collections.id' : 'study_materials.collection_id')
+    const access = await this.accessFor('content.edit', banksReadable('?'), revision === null ? 'collections.id' : 'study_materials.collection_id')
     const statement = revision === null
       ? this.db.prepare(`INSERT INTO study_materials (id, collection_id, draft)
-          SELECT ?, id, ? FROM collections WHERE id = ? AND ${access.sql} ON CONFLICT DO NOTHING`)
+          SELECT ?, id, ? FROM collections WHERE id = ? AND ${access.sql} ON CONFLICT DO NOTHING RETURNING ${materialFields}, draft`)
         .bind(id, draft, collectionId, ...access.args, draft)
       : this.db.prepare(`UPDATE study_materials
           SET draft = json_set(?, '$.document', json(CASE WHEN ? THEN json_extract(draft, '$.document') END)),
             revision = revision + 1
-          WHERE id = ? AND collection_id = ? AND revision = ? AND ${access.sql}`)
+          WHERE id = ? AND collection_id = ? AND revision = ? AND ${access.sql} RETURNING ${materialFields}, draft`)
         .bind(draft, Number(keepDocument), id, collectionId, revision, ...access.args, draft)
-    return this.write(statement, revision === null ? 'material.created' : 'material.updated', id)
+    const saved = await this.saved<StudyMaterialSummary & { draft: string }, 'material.created' | 'material.updated'>(statement,
+      { action: revision === null ? 'material.created' : 'material.updated', target: id })
+    return saved && materialDraft(saved)
   }
 
   /** Attaches an uploaded original document to a material's draft at `revision`; the draft's summary at its new revision. */
@@ -497,32 +565,99 @@ export class ManagementRepository extends AccountRepository {
     const [updated] = await this.db.batch<StudyMaterialSummary>([
       this.db.prepare(`UPDATE study_materials SET draft = json_set(draft, '$.document', json(?)), revision = revision + 1
         WHERE id = ? AND revision = ? AND ${access.sql} RETURNING ${materialFields}`).bind(JSON.stringify(document), id, revision, ...access.args),
-      await this.audit('material.document_attached', id),
+      await this.audit({ action: 'material.document_attached', target: id }),
     ])
     return updated!.results[0] ?? null
   }
 
-  async publishMaterial(id: string, revision: number, withdraw: boolean) {
-    const banksVisible = `NOT EXISTS (SELECT 1 FROM json_each(study_materials.draft, '$.bankSlugs') bank
-      WHERE NOT EXISTS (SELECT 1 FROM catalog_releases r WHERE r.slug = bank.value AND ${collectionStaffAccess('content.read', 'r.collection_id')}))`
-    const access = await this.accessFor('content.publish', withdraw ? '1' : banksVisible, 'study_materials.collection_id')
+  /** Publishes a material's draft at `revision`, or withdraws its publication; the material's summary, or null. */
+  async publishMaterial(id: string, revision: number, withdraw: boolean): Promise<StudyMaterialSummary | null> {
+    const access = await this.accessFor('content.publish', withdraw ? '1' : banksReadable('study_materials.draft'), 'study_materials.collection_id')
     const token = newId()
     // The passages come from the draft read here; the guarded update below publishes it only at `revision`.
     const material = withdraw ? null : await this.material(id)
-    if (!withdraw && !material) return false
+    if (!withdraw && !material) return null
     const update = withdraw
       ? this.db.prepare(`UPDATE study_materials SET publication = NULL, published_revision = NULL, write_token = ?
-          WHERE id = ? AND revision = ? AND published_revision IS NOT NULL AND ${access.sql}`)
+          WHERE id = ? AND revision = ? AND published_revision IS NOT NULL AND ${access.sql} RETURNING ${materialFields}`)
       : this.db.prepare(`UPDATE study_materials SET publication = draft, published_revision = revision, write_token = ?
-          WHERE id = ? AND revision = ? AND published_revision IS NOT revision AND ${access.sql}`)
+          WHERE id = ? AND revision = ? AND published_revision IS NOT revision AND ${access.sql} RETURNING ${materialFields}`)
     const passages = material ? materialPassages(material) : []
-    if (material && !passages.length) return false
-    const [updated] = await this.db.batch([
+    if (material && !passages.length) return null
+    const [updated] = await this.db.batch<StudyMaterialSummary>([
       update.bind(token, id, revision, ...access.args),
-      await this.audit(withdraw ? 'material.withdrawn' : 'material.published', id, String(revision)),
+      await this.audit({ action: withdraw ? 'material.withdrawn' : 'material.published', target: id, detail: { revision } }),
       ...replaceMaterialPassages(this.db, id, material ? revision : null, passages,
         'EXISTS (SELECT 1 FROM study_materials WHERE id = ? AND write_token = ?)', [id, token]),
     ])
-    return updated.meta.changes === 1
+    return updated!.results[0] ?? null
+  }
+
+  /** A collection's exams, and the released practice sets of the collection they can draw from. */
+  async exams(collectionId: string): Promise<{ exams: ExamSummary[]; sets: ExamSetChoice[] }> {
+    const access = await this.accessFor('content.read', '1', 'collection_exams.collection_id')
+    const setsAccess = await this.accessFor('content.read', '1', 'r.collection_id')
+    const [exams, sets] = await this.db.batch<ExamRow | ExamSetChoice>([
+      this.db.prepare(`SELECT ${examFields} FROM collection_exams WHERE collection_exams.collection_id = ? AND ${access.sql}
+        ORDER BY json_extract(collection_exams.draft, '$.title') COLLATE NOCASE, id`).bind(collectionId, ...access.args),
+      this.db.prepare(`SELECT r.slug, r.title, (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id) AS questionCount
+        FROM catalog_releases r WHERE r.collection_id = ? AND ${latestRelease('r')} AND ${setsAccess.sql}
+        ORDER BY r.title COLLATE NOCASE, r.slug`).bind(collectionId, ...setsAccess.args),
+    ])
+    return {
+      exams: (exams.results as ExamRow[]).map(({ draft, ...row }) => {
+        const { title, minutes, passPercent } = JSON.parse(draft) as ExamInput
+        return { ...row, title, minutes, passPercent }
+      }),
+      sets: sets.results as ExamSetChoice[],
+    }
+  }
+
+  async exam(id: string): Promise<ExamDraft | null> {
+    const access = await this.accessFor('content.read', '1', 'collection_exams.collection_id')
+    const row = await this.db.prepare(`SELECT ${examFields} FROM collection_exams WHERE collection_exams.id = ? AND ${access.sql}`)
+      .bind(id, ...access.args).first<ExamRow>()
+    if (!row) return null
+    const { questionCount: _count, ...exam } = examDraft(row)
+    return exam
+  }
+
+  /**
+   * Creates an exam or saves its draft at `revision`, when every section draws from a released practice set of its
+   * collection; the exam as saved, or null.
+   */
+  async saveExam(id: string, collectionId: string, input: ExamInput, revision: number | null): Promise<SavedExam | null> {
+    const draft = JSON.stringify(input)
+    const access = await this.accessFor('content.edit', '1', revision === null ? 'collections.id' : 'collection_exams.collection_id')
+    const statement = revision === null
+      ? this.db.prepare(`INSERT INTO collection_exams (id, collection_id, draft)
+          SELECT ?1, id, ?2 FROM collections WHERE id = ?3 AND ${sectionsReleased('?2', 'collections.id')} AND ${access.sql}
+          ON CONFLICT DO NOTHING RETURNING ${examFields}`)
+      : this.db.prepare(`UPDATE collection_exams SET draft = ?2, revision = revision + 1
+          WHERE id = ?1 AND collection_id = ?3 AND revision = ?4 AND ${sectionsReleased('?2', 'collection_exams.collection_id')}
+            AND ${access.sql} RETURNING ${examFields}`)
+    const args = revision === null ? [id, draft, collectionId] : [id, draft, collectionId, revision]
+    const saved = await this.saved<ExamRow, 'exam.created' | 'exam.updated'>(statement.bind(...args, ...access.args),
+      { action: revision === null ? 'exam.created' : 'exam.updated', target: id })
+    return saved && examDraft(saved)
+  }
+
+  /**
+   * Publishes an exam's draft at `revision` for learners to take, or withdraws it; attempts under way keep their terms.
+   * The exam's summary, or null.
+   */
+  async publishExam(id: string, revision: number, withdraw: boolean): Promise<ExamSummary | null> {
+    const access = await this.accessFor('content.publish', '1', 'collection_exams.collection_id')
+    const statement = withdraw
+      ? this.db.prepare(`UPDATE collection_exams SET publication = NULL, published_revision = NULL
+          WHERE id = ?1 AND revision = ?2 AND published_revision IS NOT NULL AND ${access.sql} RETURNING ${examFields}`)
+      : this.db.prepare(`UPDATE collection_exams SET publication = draft, published_revision = revision
+          WHERE id = ?1 AND revision = ?2 AND published_revision IS NOT revision
+            AND ${sectionsReleased('collection_exams.draft', 'collection_exams.collection_id')} AND ${access.sql} RETURNING ${examFields}`)
+    const saved = await this.saved<ExamRow, 'exam.withdrawn' | 'exam.published'>(statement.bind(id, revision, ...access.args),
+      { action: withdraw ? 'exam.withdrawn' : 'exam.published', target: id, detail: { revision } })
+    if (!saved) return null
+    const { sections: _sections, ...summary } = examDraft(saved)
+    return summary
   }
 }

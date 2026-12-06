@@ -3,14 +3,13 @@ import { computed, ref } from 'vue'
 import { Check, PenTool, StickyNote, Undo2 } from '@lucide/vue'
 import type { RecordingMoment, TutorCanvasAction, TutorCitation, TutorReply } from '@testready/shared'
 import MarkdownText from '@/ui/MarkdownText.vue'
-import TutorReadAloud from './TutorReadAloud.vue'
+import ReadAloud from './ReadAloud.vue'
 import { Button } from '@/ui/components/button'
 import { useI18nStore } from '@/i18n/store'
 
 const props = defineProps<{
   reply: TutorReply
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
-  speak?: boolean
   discardDrawing?: (output: string) => Promise<boolean>
   seekMedia?: (moment: RecordingMoment) => boolean
   pauseMedia?: () => void
@@ -56,7 +55,7 @@ function openSource(event: MouseEvent, source: TutorCitation) {
 <template>
   <div class="max-w-[72ch] min-w-0 leading-relaxed wrap-anywhere">
     <MarkdownText v-if="reply.explanation" :text="reply.explanation" :lang="i18n.locale" tutor />
-    <TutorReadAloud v-if="speak" :text="reply.explanation" @start="pauseMedia?.()" />
+    <ReadAloud :text="reply.explanation" :locale="i18n.locale" @start="pauseMedia?.()" />
     <ul v-if="reply.images?.length" class="space-y-3" :class="{ 'mt-3': reply.explanation }">
       <li v-for="image in reply.images" :key="image.src">
         <figure>

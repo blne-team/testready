@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Library } from '@lucide/vue'
-import { hasPermission, type HostedAccount, type ManagerWorkspace } from '@testready/shared'
+import { hasPermission, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Card } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
@@ -11,18 +10,25 @@ import { audienceSummary } from './collectionAudience'
 import CollectionCreateDialog from './CollectionCreateDialog.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
 import { useRouter } from 'vue-router'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
-const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace; refresh: (signal: AbortSignal) => Promise<void> }>()
+const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace }>()
+const emit = defineEmits<{ change: [collection: ManagedCollection] }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const canCreate = computed(() => hasPermission(props.actor, 'content.write'))
 const link = (id: string) => ({ name: 'manager-collection', params: { id } })
+
+/** A new collection joins the workspace, then opens. */
+function created(collection: ManagedCollection) {
+  emit('change', collection)
+  void router.push(link(collection.id))
+}
 </script>
 
 <template>
   <PageHeader :title="i18n.t('managerCollections')" :description="i18n.t('workspaceCollectionsIntro')">
-    <CollectionCreateDialog v-if="canCreate" :actor="actor" :groups="workspace.groups" :refresh="refresh"
-      @created="id => router.push(link(id))" />
+    <CollectionCreateDialog v-if="canCreate" :actor="actor" :groups="workspace.groups" @created="created" />
   </PageHeader>
   <Card v-if="workspace.collections.length" class="py-0">
     <Table :aria-label="i18n.t('managerCollections')">
@@ -47,7 +53,7 @@ const link = (id: string) => ({ name: 'manager-collection', params: { id } })
   </Card>
   <Empty v-else class="border">
     <EmptyHeader>
-      <EmptyMedia variant="icon"><Library aria-hidden="true" /></EmptyMedia>
+      <EmptyMedia variant="icon"><domain.collection aria-hidden="true" /></EmptyMedia>
       <EmptyTitle>{{ i18n.t('collectionEmptyTitle') }}</EmptyTitle>
       <EmptyDescription>{{ i18n.t(canCreate ? 'collectionEmptyCreate' : 'collectionEmptyReadOnly') }}</EmptyDescription>
     </EmptyHeader>

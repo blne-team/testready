@@ -1,17 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate, version } from 'uuid'
-import { newId } from '../src/ids.ts'
+import { newId, uuidPattern } from '../src/ids.ts'
 
-test('new ids are valid RFC 9562 version 7 UUIDs', () => {
-  const id = newId()
-  assert.ok(validate(id))
-  assert.equal(version(id), 7)
-  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+test('a valid id is a lowercase RFC 9562 UUID of any version and nothing else', () => {
+  for (const id of [newId(), '6ba7b810-9dad-11d1-80b4-00c04fd430c8', '0b5ab5b0-6a5c-4b7a-9a0e-2ef5d0e9b0c1']) assert.match(id, uuidPattern)
+  for (const id of [newId().toUpperCase(), newId().slice(1), '01a23f7f-1d4d-760e-cd11-61c86396eec4', `${newId()}0`]) assert.doesNotMatch(id, uuidPattern)
 })
 
-test('ids created later sort after earlier ones', () => {
-  const ids = Array.from({ length: 200 }, () => newId())
-  assert.deepEqual([...ids].sort(), ids)
-  assert.equal(new Set(ids).size, ids.length)
+test('new ids are UUIDv7s', () => {
+  assert.equal(newId()[14], '7')
 })

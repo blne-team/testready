@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { boardImageLimits, newId } from '@testready/shared'
+import { boardImageLimits, lectureImageLimits, newId } from '@testready/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { removeUnusedBoardImages } from '../src/learning/board-images'
 import { seedModelProfile } from './helpers/ai'
@@ -146,9 +146,9 @@ describe('board images', () => {
     expect((await learnerImage(placed)).status).toBe(404)
 
     const picture = { ...imageItem, id: newId(), media: placed }
-    expect(await json(await fixture.author(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 1, items: [baseItem, picture] }))).toEqual({ canvas: { revision: 2, items: [baseItem, picture] } })
+    expect(await json(await fixture.author(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 2, items: [baseItem, picture] }))).toEqual({ canvas: { revision: 3, items: [baseItem, picture] } })
     expect((await learnerImage(placed)).status).toBe(404)
-    await expectStatus(fixture.author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 2 }), 200)
+    await expectStatus(fixture.author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 3 }), 200)
     expect((await json(await call(`${lecturePath}/canvas`, { cookie: reader.cookie }))).canvas.base).toEqual([baseItem, picture])
     expect(new Uint8Array(await (await learnerImage(placed)).arrayBuffer())).toEqual(png)
     expect((await learnerImage(placed, (await signedIn('no-learning')).cookie)).status).toBe(403)
@@ -156,7 +156,7 @@ describe('board images', () => {
 
     // Cleanup keeps the image the lecture canvas shows and removes the one no canvas uses.
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + boardImageLimits.claimMs + 1)
+    vi.setSystemTime(Date.now() + lectureImageLimits.claimMs + 1)
     await removeUnusedBoardImages(env)
     expect((await learnerImage(placed)).status).toBe(200)
     expect((await author(staff.cookie, `${draftImages}/${unused}`)).status).toBe(404)

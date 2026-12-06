@@ -1,3 +1,4 @@
+import { simpleDeck } from './helpers/decks'
 import { seedModelProfile } from './helpers/ai'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -47,7 +48,7 @@ describe('learnings, modules and lectures', () => {
     await expectStatus(staffAuthor(`/modules/${moduleId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     expect(await overview()).toMatchObject({ modules: [expect.objectContaining({ id: moduleId, description: 'The winding topic.' })], lectures: [] })
     expect((await read(lecturePath)).status).toBe(404)
-    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 1 }), 200)
+    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 2 }), 200)
     expect(ids((await overview()).lectures)).toEqual([lectureId])
     expect((await read(lecturePath)).status).toBe(200)
 
@@ -57,7 +58,7 @@ describe('learnings, modules and lectures', () => {
     expect(await overview()).toMatchObject({ modules: [], lectures: [] })
     await expectStatus(staffAuthor(`/modules/${moduleId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     expect((await read(lecturePath)).status).toBe(200)
-    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 1 }), 200)
+    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 2 }), 200)
     expect((await read(lecturePath)).status).toBe(404)
     expect(await json(await read(`${api}/learning`))).toMatchObject({ learnings: [expect.objectContaining({ id: learningId, owned: false })], collections: [] })
   })
@@ -74,7 +75,7 @@ describe('learnings, modules and lectures', () => {
     const read = page.lecture
     expect(read).toMatchObject({
       id: lectureId, learningId, moduleId, title: 'Study and practise', objectives: 'Explain the method.',
-      revision: 1, practice: null, completed: false, links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], media: null,
+      revision: 2, practice: null, completed: false, links: [{ title: 'Video demonstration', url: 'https://example.test/video' }], media: null,
     })
     expect(read).not.toHaveProperty('learningTitle')
     expect(texts(read.sections)).toEqual([sourceText])
@@ -82,9 +83,9 @@ describe('learnings, modules and lectures', () => {
     expect((await lecture(reader.cookie)).practice).toEqual({ slug: practice.resource, version: 1, title: 'Practice set' })
 
     const progress = (revision: number) => call(`${lecturePath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision, completed: true } })
-    await expectStatus(progress(1), 204)
-    await expectStatus(progress(1), 204)
-    expect(await json(await progress(2), 409)).toEqual({ error: 'lecture_changed' })
+    await expectStatus(progress(2), 204)
+    await expectStatus(progress(2), 204)
+    expect(await json(await progress(3), 409)).toEqual({ error: 'lecture_changed' })
     expect((await lecture(reader.cookie)).completed).toBe(true)
     expect((await lecture(peer.cookie)).completed).toBe(false)
     expect((await json(await call(learningPath, { cookie: reader.cookie }))).learning.lectures)
@@ -98,7 +99,7 @@ describe('learnings, modules and lectures', () => {
       can: { edit: true, plan: true, publish: true, previewGuide: true },
       learning: { id: learningId, owned: false, title: 'Foundations', revision: 0, publishedRevision: null, removable: true },
       modules: [{ id: moduleId, learningId, title: 'Topic', revision: 0, publishedRevision: null, removable: true }],
-      lectures: [{ id: lectureId, learningId, moduleId, title: 'Study and practise', revision: 1, publishedRevision: null, removable: true }], guide: null,
+      lectures: [{ id: lectureId, learningId, moduleId, title: 'Study and practise', revision: 2, publishedRevision: null, removable: true }], guide: null,
     })
     expect(workspace.banks).toEqual([{ slug: practice.resource, version: 1, title: 'Practice set' }])
     const set = new URLSearchParams({ slug: practice.resource, version: '1' })
@@ -114,10 +115,10 @@ describe('learnings, modules and lectures', () => {
       { slug: practice.resource, version: 2, questionIds: [practice.questions[0]!.id] },
       { slug: other.resource, version: 1, questionIds: [practice.questions[0]!.id] },
     ]) {
-      expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 1, practice: checkpoint }), 409))
+      expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 2, practice: checkpoint }), 409))
         .toEqual({ error: 'learning_sources_changed' })
     }
-    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 1, practice: null }))).lecture.revision).toBe(2)
+    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 2, practice: null }))).lecture.revision).toBe(3)
     // A save keeps the lecture canvas, which only the canvas route changes.
     expect((await json(await staffAuthor(`/lectures/${lectureId}`))).lecture.items).toEqual([baseItem])
   })
@@ -141,9 +142,9 @@ describe('learnings, modules and lectures', () => {
 
     // A change to the lecture canvas reaches learners when it is published, under their own items.
     const revised = { ...baseItem, id: newId(), text: 'A revised lecture card' }
-    expect((await json(await fixture.author(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 1, items: [revised] }))).canvas.revision).toBe(2)
+    expect((await json(await fixture.author(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 2, items: [revised] }))).canvas.revision).toBe(3)
     expect((await json(await call(canvasPath, { cookie: reader.cookie }))).canvas.base).toEqual([baseItem])
-    await expectStatus(fixture.author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 2 }), 200)
+    await expectStatus(fixture.author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 3 }), 200)
     expect((await json(await call(canvasPath, { cookie: reader.cookie }))).canvas).toEqual({ revision: 1, items: [...initial.items, note], base: [revised] })
   })
 })
@@ -246,7 +247,7 @@ describe('learning sessions', () => {
     expect(await listed(sessions)).toEqual([learningChat, lectureChat].map(path => path.split('/').at(-1)))
     expect(await listed(`${sessions}?anchor=${lectureId}`)).toEqual([lectureChat.split('/').at(-1)])
 
-    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 1 }), 200)
+    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 2 }), 200)
     expect(await recent(reader.cookie)).toEqual([['Foundations', null]])
   })
 
@@ -277,7 +278,7 @@ describe('learning sessions', () => {
     const selection = { citedSections: [curated], items: [initial.items[0].id] }
     const answer = (await json(await sendTurn(session, reader.cookie, 'What does the reference say?', { ...selection, session: { lectureId } }))).turn.reply
     expect(answer.canvas).toEqual({ note: `${boardNotePrefix}What does the reference say?`, shapes: [], updates: [] })
-    expect(systemPrompt(modelProvider.lastChat().body)).toMatch(/studies the lecture in the context/)
+    expect(systemPrompt(modelProvider.lastChat().body)).toMatch(/studies from the published lecture deck/)
     expect(userInput(modelProvider.lastChat().body)).toMatchObject({ lecture: 'Study and practise', objectives: 'Explain the method.' })
     const diagram = (await json(await sendTurn(session, reader.cookie, 'Draw the winding', { ...selection, previous: 1 }))).turn.reply
     expect(diagram.canvas.shapes).toEqual([expect.objectContaining({ text: 'Primary winding' })])
@@ -421,7 +422,7 @@ describe('learning sessions', () => {
     const response = await sendBeforeTurnBatch(`${sessions}/${id}`, reader.cookie, {
       question: 'How should I wind it?', locale: 'en', previous: 0, submissionId: newId(), citedSections: [curated], session: { goal: '', lectureId },
     }, async () => {
-      await sql('UPDATE learning_lectures SET revision = 2, published_revision = 2 WHERE id = ?', lectureId)
+      await sql('UPDATE learning_lectures SET revision = 3, published_revision = 3 WHERE id = ?', lectureId)
     })
     expect(await json(response, 409)).toEqual({ error: 'conversation_changed' })
     expect(await env.DB.prepare('SELECT 1 FROM learning_sessions WHERE id = ?').bind(id).first()).toBeNull()
@@ -463,8 +464,9 @@ describe('learning sessions', () => {
     await expectStatus(staffAuthor(`/learnings/${second.learning}`, 'PUT', { collectionId: practice.collection, title: 'Crash course', description: '', references: [reference], revision: null, owned: false }), 200)
     await expectStatus(staffAuthor(`/modules/${second.module}`, 'PUT', { learningId: second.learning, title: 'Week 1', description: '', revision: null }), 200)
     await json(await staffAuthor(`/lectures/${second.lecture}`, 'PUT', { ...lectureInput, learningId: second.learning, moduleId: second.module }))
+    await expectStatus(staffAuthor(`/lectures/${second.lecture}/deck`, 'PUT', { revision: 0, deck: simpleDeck() }), 200)
     await expectStatus(staffAuthor(`/learnings/${second.learning}/guide`, 'PUT', { revision: null, instructions: 'Coach with the crash-course method.' }), 200)
-    for (const [path, revision] of [[`/learnings/${second.learning}`, 0], [`/modules/${second.module}`, 0], [`/lectures/${second.lecture}`, 0], [`/learnings/${second.learning}/guide`, 0]] as const) {
+    for (const [path, revision] of [[`/learnings/${second.learning}`, 0], [`/modules/${second.module}`, 0], [`/lectures/${second.lecture}`, 1], [`/learnings/${second.learning}/guide`, 0]] as const) {
       await expectStatus(staffAuthor(path, 'PATCH', { action: 'publish', revision }), 200)
     }
 
@@ -533,16 +535,17 @@ describe('lecture media', () => {
     ]
     expect((await fixture.author(draft, 'PUT', { ...mediaDetails, revision: 1, media: { ...media, id: newId(), cues } })).status).toBe(409)
     expect((await json(await fixture.author(draft, 'PUT', { ...mediaDetails, revision: 1, media: { ...media, cues } }))).lecture.revision).toBe(2)
-    await expectStatus(publish(2), 200)
-    expect(await streamStatus(call(playable(2)))).toBe(401)
-    expect(await streamStatus(call(playable(2), { cookie: outsider.cookie }))).toBe(403)
+    await expectStatus(fixture.author(`${draft}/deck`, 'PUT', { revision: 2, deck: simpleDeck() }), 200)
+    await expectStatus(publish(3), 200)
+    expect(await streamStatus(call(playable(3)))).toBe(401)
+    expect(await streamStatus(call(playable(3), { cookie: outsider.cookie }))).toBe(403)
     expect((await json(await call(readPath, { cookie: watcher.cookie }))).lecture.media).toEqual({ ...media, cues })
-    const part = await call(playable(2), { cookie: watcher.cookie, headers: { Range: 'bytes=4-7' } })
+    const part = await call(playable(3), { cookie: watcher.cookie, headers: { Range: 'bytes=4-7' } })
     expect(part.status).toBe(206)
     expect(Object.fromEntries(['Content-Type', 'Content-Range', 'Cache-Control'].map(name => [name, part.headers.get(name)])))
       .toEqual({ 'Content-Type': 'video/mp4', 'Content-Range': `bytes 4-7/${recording.byteLength}`, 'Cache-Control': 'no-store' })
     expect(new TextDecoder().decode(await part.arrayBuffer())).toBe('ftyp')
-    expect(await streamStatus(call(playable(2), { cookie: watcher.cookie, method: 'HEAD' }))).toBe(200)
+    expect(await streamStatus(call(playable(3), { cookie: watcher.cookie, method: 'HEAD' }))).toBe(200)
 
     const speech = `${readPath}/transcribe?locale=en`
     expect((await upload(speech, watcher.cookie, 'audio/wav', recordedQuestion)).status).toBe(403)
@@ -551,14 +554,14 @@ describe('lecture media', () => {
     expect(await json(await upload(speech, reader.cookie, 'audio/wav', recordedQuestion))).toEqual({ text: transcript })
     expect(fishAudioDouble.calls.at(-1)).toMatchObject({ path: 'asr', model: 'transcribe-2-pro', body: { language: 'en', ignoreTimestamps: 'true' } })
 
-    const moment = { id: media.id, revision: 2, timeMs: 22_000 }
+    const moment = { id: media.id, revision: 3, timeMs: 22_000 }
     const session = `${sessions}/${newId()}`
     const mediaChat = { session: { lectureId: mediaLecture } }
-    expect((await sendTurn(session, reader.cookie, transcript, { ...mediaChat, media: { ...moment, revision: 1 } })).status).toBe(409)
+    expect((await sendTurn(session, reader.cookie, transcript, { ...mediaChat, media: { ...moment, revision: 2 } })).status).toBe(409)
     const reply = (await json(await sendTurn(session, reader.cookie, transcript, { ...mediaChat, media: moment, image: tutorImage }))).turn.reply
     expect(reply.citations[0].media).toEqual({ ...moment, timeMs: 21_000 })
     // The citation links to the recording itself at that moment.
-    expect(reply.citations[0].href).toBe(`/api/v1/learning/learnings/${fixture.learningId}/lectures/${mediaLecture}/media/${media.id}?revision=2#t=21`)
+    expect(reply.citations[0].href).toBe(`/api/v1/learning/learnings/${fixture.learningId}/lectures/${mediaLecture}/media/${media.id}?revision=3#t=21`)
     const parts = contentParts(modelProvider.lastChat().body) as { type: string; text: string }[]
     expect(parts.at(-1)).toEqual({ type: 'image_url', image_url: { url: tutorImage } })
     const input = userInput(modelProvider.lastChat().body)
@@ -568,28 +571,28 @@ describe('lecture media', () => {
     // A lecture withdrawn while a question is transcribed is no longer answered.
     fishAudioDouble.duringNextRequest(() => sql('UPDATE learning_lectures SET publication = NULL, published_revision = NULL, published_module_id = NULL WHERE id = ?', mediaLecture))
     expect((await upload(speech, reader.cookie, 'audio/wav', recordedQuestion)).status).toBe(404)
-    await expectStatus(publish(2), 200)
-
-    expect((await json(await fixture.author(draft, 'PUT', { ...mediaDetails, revision: 2, media: { ...media, cues } }))).lecture.revision).toBe(3)
-    expect(await streamStatus(call(playable(2), { cookie: watcher.cookie }))).toBe(200)
     await expectStatus(publish(3), 200)
-    expect(await streamStatus(call(playable(2), { cookie: watcher.cookie }))).toBe(404)
+
+    expect((await json(await fixture.author(draft, 'PUT', { ...mediaDetails, revision: 3, media: { ...media, cues } }))).lecture.revision).toBe(4)
     expect(await streamStatus(call(playable(3), { cookie: watcher.cookie }))).toBe(200)
+    await expectStatus(publish(4), 200)
+    expect(await streamStatus(call(playable(3), { cookie: watcher.cookie }))).toBe(404)
+    expect(await streamStatus(call(playable(4), { cookie: watcher.cookie }))).toBe(200)
     expect((await sendTurn(session, reader.cookie, transcript, { media: moment, previous: 1 })).status).toBe(409)
 
     // A details save without a recording keeps it, transcript and all.
-    expect((await json(await fixture.author(draft, 'PUT', { ...mediaDetails, title: 'Windings on video', revision: 3 }))).lecture)
-      .toMatchObject({ revision: 4, media: { ...media, cues } })
+    expect((await json(await fixture.author(draft, 'PUT', { ...mediaDetails, title: 'Windings on video', revision: 4 }))).lecture)
+      .toMatchObject({ revision: 5, media: { ...media, cues } })
     // Removing the recording is its own action, for people: the published lecture keeps playing its own until it is
     // published again.
     const remove = (cookie: string, revision: number) => call(`${api}/learning/authoring${draft}/media?revision=${revision}`, { cookie, method: 'DELETE' })
-    expect((await remove(reader.cookie, 4)).status).toBe(403)
-    expect(await json(await remove(staff.cookie, 3), 409)).toEqual({ error: 'management_conflict' })
-    expect((await json(await remove(staff.cookie, 4))).lecture).toMatchObject({ revision: 5, media: null })
-    expect(await json(await remove(staff.cookie, 5), 409)).toEqual({ error: 'learning_sources_changed' })
-    expect(await streamStatus(call(playable(3), { cookie: watcher.cookie }))).toBe(200)
-    await expectStatus(publish(5, 'withdraw'), 200)
-    expect(await streamStatus(call(playable(3), { cookie: watcher.cookie }))).toBe(404)
+    expect((await remove(reader.cookie, 5)).status).toBe(403)
+    expect(await json(await remove(staff.cookie, 4), 409)).toEqual({ error: 'management_conflict' })
+    expect((await json(await remove(staff.cookie, 5))).lecture).toMatchObject({ revision: 6, media: null })
+    expect(await json(await remove(staff.cookie, 6), 409)).toEqual({ error: 'learning_sources_changed' })
+    expect(await streamStatus(call(playable(4), { cookie: watcher.cookie }))).toBe(200)
+    await expectStatus(publish(6, 'withdraw'), 200)
+    expect(await streamStatus(call(playable(4), { cookie: watcher.cookie }))).toBe(404)
   })
 })
 
@@ -638,7 +641,7 @@ describe('learner boards and materials', () => {
       canvas: { revision: 1, items },
     })
     expect((await json(await my(`${secondBoard}/canvas`))).canvas.items).toEqual([])
-    const added = { id: sourceId, title: 'My workbook', locators: ['Page 1'] }
+    const added = { id: sourceId, title: 'My workbook' }
     expect((await json(await my(privateSource, 'PUT', { title: 'My workbook', sections: [{ locator: 'Page 1', text: privateText }] }))).material).toEqual(added)
     expect((await json(await my(privateSource, 'PUT', { title: 'Replayed', sections: [{ locator: 'Page 9', text: 'Other' }] }))).material).toEqual(added)
     expect((await json(await my(privateSource))).material).toEqual({ id: sourceId, title: 'My workbook', sections: [{ locator: 'Page 1', text: privateText }] })
@@ -759,14 +762,14 @@ describe('learner boards and materials', () => {
     await json(await my(`${board}/canvas/tutor/${drawn.reply.canvasOutputId}/drawing`, 'PUT', { revision: 1 }))
 
     // The learning's material is withdrawn: what rested on it no longer shows.
-    await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { revision: 0, action: 'withdraw' }), 204)
+    await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { revision: 0, action: 'withdraw' }), 200)
     expect((await json(await my(transcript))).sources.filter((source: { ownMaterial?: boolean }) => !source.ownMaterial)).toEqual([])
     expect((await ask('Use the old edition', 3, { citedSections: [curated] })).status).toBe(409)
     expect((await json(await my(transcript))).turns.at(-1).reply).toBeNull()
     const revoked = (await json(await my(board))).canvas
     expect(revoked.tutorItems ?? []).not.toContainEqual(expect.objectContaining({ outputId: drawn.reply.canvasOutputId }))
     expect(revoked.items).toEqual(items)
-    await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { revision: 0, action: 'publish' }), 204)
+    await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { revision: 0, action: 'publish' }), 200)
 
     await expectStatus(my(privateSource, 'DELETE'), 204)
     expect((await my(privateTurn.reply.citations[0].href)).status).toBe(404)

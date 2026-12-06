@@ -1,6 +1,5 @@
 export const supportedLocales = [
   { code: 'zh', name: 'Simplified Chinese', nativeName: '简体中文', dir: 'ltr' },
-  { code: 'zh-TW', name: 'Traditional Chinese', nativeName: '繁體中文', dir: 'ltr' },
   { code: 'en', name: 'English', nativeName: 'English', dir: 'ltr' },
   { code: 'ja', name: 'Japanese', nativeName: '日本語', dir: 'ltr' },
   { code: 'ko', name: 'Korean', nativeName: '한국어', dir: 'ltr' },
@@ -21,15 +20,15 @@ export function isLocale(code: unknown): code is Locale {
   return findLocale(code) !== undefined
 }
 
-/** The locale every interface message falls back to. The site always offers it because it is the only complete bundle. */
-export const fallbackLocale: Locale = 'en'
+/** The source locale: interface bundles and policies are translated from it, and the static page before the app starts uses it. */
+export const sourceLocale: Locale = 'en'
 
 /**
  * The site's languages, chosen by an owner on the Languages page. Interface languages are the translated chrome a visitor
  * can pick; the content language is the single language every exam, lecture and study material is written in.
  */
 export interface SiteLanguages {
-  /** Offered interface locales in `supportedLocales` order; always includes `fallbackLocale`. */
+  /** Offered interface locales in `supportedLocales` order; at least one. */
   enabled: Locale[]
   /** The interface locale for visitors without an offered preference; one of `enabled`. */
   defaultLocale: Locale
@@ -43,11 +42,14 @@ export interface SiteLanguageSettings extends SiteLanguages {
   revision: number
 }
 
-/** Until an owner saves the setting, every supported locale is offered and the fallback locale is the default and the content language. */
+/**
+ * Until an owner saves the setting, the site offers every supported interface language, each of which translates the whole
+ * interface, with the source language as the default and content language.
+ */
 export const defaultSiteLanguages: SiteLanguages = {
-  enabled: supportedLocales.map(locale => locale.code),
-  defaultLocale: fallbackLocale,
-  contentLocale: fallbackLocale,
+  enabled: supportedLocales.map(({ code }) => code),
+  defaultLocale: sourceLocale,
+  contentLocale: sourceLocale,
 }
 
 /** Text direction for a supported locale; unknown codes read left to right. */

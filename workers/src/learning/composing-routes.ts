@@ -1,24 +1,21 @@
 import { Hono } from 'hono'
-import { learningLimits, requestBodyLimits, type LectureDraftResult } from '@testready/shared'
+import { learningLimits, requestBodyLimits, type LectureDraftResult, type PreparedNarration } from '@testready/shared'
 import { routeCompletion } from '../ai/learner-model'
 import { hostedRoute, type RouteOptions } from '../platform/authorization'
-import { badRequest, requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { contentLanguage } from '../platform/site-languages'
-import { idField, idParam as param, notFound, numberParam, parsed, parseValue } from '../platform/request'
-import { draftBody, guidePreviewBody, planBody, stepsBody } from './authoring-input'
+import { idParam as param, notFound, parsed, parseValue, validationMessages } from '../platform/request'
+import { draftBody, guidePreviewBody, planBody, deckBody, sectionsQuery } from './authoring-input'
 import { LearningAuthoring } from './authoring'
 import { AuthoringSources } from './authoring-sources'
-import { refused } from './authoring-routes'
+import { atRevision, refused } from './authoring-routes'
+import { LectureNarration, unprepared } from './lecture-narration'
 import { previewGuide } from './guide-preview'
-import { composeLecture, resolveWrittenSteps } from './lecture-composer'
-import { draftedLecture, draftLecture } from './lecture-drafter'
+import { LectureImages } from './lecture-images'
+import { draftedDeck, draftLecture } from './lecture-drafter'
 import { plannedSyllabus, planSyllabus } from './planner'
 
-/**
- * What the AI and an author's written steps compose: a syllabus plan, a drafted lecture, steps laid out on a lecture
- * canvas, a guide preview, and the section text they are grounded in. Each AI use counts in the author's daily allowance.
- * Mounted beside `authoringRoutes`.
- */
+/** Syllabus planning, lecture decks, guide previews and the section text they draw on. */
 export const composingRoutes = new Hono<App>()
 const route = hostedRoute(composingRoutes)
 const read: RouteOptions = { agent: 'learning:read' }
@@ -69,58 +66,61 @@ route('POST', '/learnings/:id/plan', 'learning.author', author, size, async c =>
     ? c.json({ error: 'syllabus_limit' }, 409) : c.json({ error: 'learning_sources_changed' }, 409)
 })
 
-/**
- * The AI writes one lecture as presented steps (narration, explanation, diagram, key points, worked example, a recording
- * clip and a quiz) from its cited sections and the collection's question bank, keeping its outline, and replaces the
- * lecture canvas at the revision the author saw.
- */
+route('PUT', '/lectures/:id/deck', 'learning.author', author, canvasSize, async c => {
+  const id = param(c, 'id')
+  const { revision, deck } = await parsed(c, deckBody, { details: true })
+  const store = sources(c)
+  const lecture = await store.saveDeck(id, revision, deck)
+  return lecture ? c.json({ lecture }) : refused(c, () => store.state('lecture', id), atRevision(revision))
+})
+
 route('POST', '/lectures/:id/draft', 'learning.author', author, size, async c => {
   const id = param(c, 'id')
   const { revision, instructions } = await parsed(c, draftBody)
   const store = sources(c)
   const drafting = await store.draftingSources(id)
   if (!drafting) return notFound(c)
-  // A model call is spent only on the lecture the author saw.
   if (drafting.revision !== revision) return c.json({ error: 'management_conflict' }, 409)
   const complete = await routeCompletion(c)
   if ('response' in complete) return complete.response
-  const request = {
-    learning: drafting.learning, lecture: drafting.lecture, instructions, language: (await contentLanguage(c.env.DB)).name,
-    sections: drafting.sections, questions: drafting.questions,
+  const images = new LectureImages(c, id)
+  const request = { ...drafting, instructions, language: (await contentLanguage(c.env.DB)).name, illustrations: images.canGenerate }
+  const drafted = draftedDeck(await draftLecture(complete, request), request)
+  const checked = ({ deck, references, unknown }: ReturnType<typeof drafted.deck>) => !deck.success
+    ? { response: c.json({ error: 'invalid_ai_output', issues: validationMessages(deck.error), unknown }, 502) }
+    : references.length > learningLimits.references ? { response: c.json({ error: 'invalid_ai_output', unknown }, 502) }
+      : { deck: deck.data, references, unknown }
+  // The deck is checked with every illustration it shows before any image is requested.
+  const shown = new Set(drafted.illustrations.map(illustration => illustration.id))
+  const whole = checked(drafted.deck(shown))
+  if ('response' in whole) return whole.response
+  // The draft cost a model call: an illustration that cannot be made now, because the AI allowance or the image provider
+  // refused it, is left out of the deck and reported rather than losing the draft.
+  const made = new Set<string>()
+  for (const illustration of drafted.illustrations) {
+    if (await images.illustrate(illustration.id, illustration.prompt)) made.add(illustration.id)
   }
-  const { items, references, unknown } = draftedLecture(await draftLecture(complete, request), request, drafting.references)
-  const lecture = await store.applyLectureDraft(id, revision, items, references, 'plan')
-  // Labels the model invented are dropped from the lecture and named to the author, who may want to review those steps.
-  return lecture ? c.json({ lecture, unknown } satisfies LectureDraftResult) : refused(c, () => store.lecture(id), revision)
+  const result = made.size === shown.size ? whole : checked(drafted.deck(made))
+  if ('response' in result) return result.response
+  const lecture = await store.saveDeck(id, revision, result.deck, result.references)
+  return lecture ? c.json({ lecture, unknown: result.unknown } satisfies LectureDraftResult) : refused(c, () => store.state('lecture', id), atRevision(revision))
 })
 
 /**
- * Writes a lecture as steps an author or agent composed: each with its narration, explanation, cited sections, diagram,
- * key points, worked example, an optional recording moment, slide and quiz question. The Worker lays them out on the
- * lecture canvas with the drafter's layout and replaces the canvas at the revision the author saw; sections, questions,
- * moments and slides the lecture may not use are left out and named in `unknown`.
+ * Prepares the narration of the lecture's draft deck: synthesizes the beats that have no clip yet with the site's speech
+ * provider. An author who can read the lecture but may not have its narration synthesized is refused.
  */
-route('PUT', '/lectures/:id/steps', 'learning.author', author, canvasSize, async c => {
+route('POST', '/lectures/:id/narration', 'learning.author', author, async c => {
   const id = param(c, 'id')
-  const { revision, steps } = await parsed(c, stepsBody)
-  const store = sources(c)
-  const named = steps.flatMap(step => [...step.sources, ...step.slide ? [step.slide] : []])
-  const writing = await store.writingSources(id, named, steps.flatMap(step => step.question ? [step.question] : []))
-  if (!writing) return notFound(c)
-  const { steps: resolved, unknown } = resolveWrittenSteps(steps, writing.lecture, writing.sections, writing.questions)
-  const { items, references } = composeLecture(writing.lecture, resolved, writing.references)
-  const saved = await store.applyLectureDraft(id, revision, items, references, 'edit')
-  return saved ? c.json({ lecture: saved, unknown } satisfies LectureDraftResult) : refused(c, () => store.lecture(id), revision)
+  const prepared = await new LectureNarration(c, id).prepare('narrate')
+  if (typeof prepared === 'object') return c.json(prepared satisfies PreparedNarration)
+  if (prepared === 'missing' && await sources(c).learningOf('lecture', id)) return c.json({ error: 'not_allowed' }, 403)
+  return unprepared(c, prepared)
 })
 
 /** The text of material sections of the learning's collection, named `materialId:revision:sectionId`. */
 route('GET', '/learnings/:id/sections', 'learning.author', read, async c => {
-  const named = c.req.queries('section') ?? []
-  if (!named.length || named.length > learningLimits.references) return badRequest()
-  const references = named.map(value => {
-    const [materialId, revision, sectionId] = value.split(':')
-    return { materialId: parseValue(idField, materialId), revision: numberParam(revision, 0), sectionId: parseValue(idField, sectionId) }
-  })
+  const references = parseValue(sectionsQuery, c.req.queries('section') ?? [])
   const store = sources(c)
   const id = param(c, 'id')
   if (!await store.learningOf('learning', id)) return notFound(c)

@@ -1,3 +1,5 @@
+import { storedFileLimits } from './saas.ts'
+
 export const recordingTypes = ['video/mp4', 'audio/mpeg'] as const
 type RecordingType = typeof recordingTypes[number]
 
@@ -6,7 +8,7 @@ type RecordingType = typeof recordingTypes[number]
  * an author can save the lecture that uses it, and then removed.
  */
 export const recordingLimits = {
-  bytes: 24 * 1024 * 1024, durationMs: 30 * 60_000, cues: 240, cueChars: 800, chapterChars: 100, textChars: 20_000, claimMs: 24 * 60 * 60_000,
+  bytes: 24 * 1024 * 1024, durationMs: 30 * 60_000, cues: 240, cueChars: 800, chapterChars: 100, textChars: 20_000, claimMs: storedFileLimits.mediaClaimMs,
 } as const
 /** The tutor reads at most `count` transcript cues within `windowMs` of the moment a learner asks about. */
 export const recordingMomentCues = { windowMs: 15_000, count: 5 } as const

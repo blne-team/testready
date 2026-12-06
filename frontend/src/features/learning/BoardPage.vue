@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Ellipsis, MessageCircleQuestion, Pencil, Target, Trash2 } from '@lucide/vue'
 import { learningLimits, type LearningBoard, type LearningCanvas } from '@testready/shared'
@@ -17,6 +17,7 @@ import { Textarea } from '@/ui/components/textarea'
 import { learning, studyCanvas } from './api'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import LearningCanvasEditor from './LearningCanvasEditor.vue'
+import { useSlideDecks } from './canvas/slide-decks'
 import StudyMaterialCards from './StudyMaterialCards.vue'
 import BoardMaterialsMenu from './BoardMaterialsMenu.vue'
 import RenameDialog from './RenameDialog.vue'
@@ -36,12 +37,14 @@ const router = useRouter()
 const overviews = useLearningStore()
 const { busy, message, run } = useRequestTask()
 const details = shallowRef(props.details)
+const isMistakeBoard = computed(() => overview.value.attempts.some(attempt => attempt.mistakeBoardId === props.details.id))
 const goal = ref(props.details.goal)
 const goalOpen = ref(false)
 const renaming = ref(false)
 const deleting = ref(false)
 const removing = ref(false)
 const connection = studyCanvas('board', props.details.learningId, props.details.id, props.initialCanvas)
+const acquireDeck = useSlideDecks()
 const {
   editor, tutorOpen, chat, selectionCount, openedKeys, openedSections, openedMaterials, toggleSection, toggleMaterial,
   showSlides, askSlide, askSelection, saveToCanvas, discardDrawing, transcribe, materialError,
@@ -69,7 +72,7 @@ function saveDetails(changes: { title?: string; goal?: string }, done: () => voi
       overviews.saveBoard(overview.value.id, current)
       message.value = 'boardDetailsChanged'
     }
-  }, undefined, 'boardDetailsError')
+  }, 'boardDetailsError')
 }
 
 function remove() {
@@ -84,7 +87,7 @@ function remove() {
     if (signal.aborted) return
     overviews.removeBoard(overview.value.id, details.value.id)
     await router.push(overviewRoute(overview.value.id))
-  }, undefined, 'boardDeleteError').finally(() => { removing.value = false })
+  }, 'boardDeleteError').finally(() => { removing.value = false })
 }
 
 </script>
@@ -121,8 +124,11 @@ function remove() {
         </DropdownMenuContent>
       </DropdownMenu>
     </template>
+    <template v-if="isMistakeBoard" #toolbar>
+      <p class="shrink-0 border-b bg-background px-3 py-1.5 text-xs text-muted-foreground">{{ i18n.t('learningMistakeBoardLegend') }}</p>
+    </template>
     <template #board>
-      <LearningCanvasEditor ref="editor" :preview="chat.canvasPreview.value" :canvas-key="`board:${details.id}`" :connection="connection" :readonly="removing" :documents="openedKeys.length > 0"
+      <LearningCanvasEditor ref="editor" :preview="chat.canvasPreview.value" :canvas-key="`board:${details.id}`" :connection="connection" :acquire-deck="acquireDeck" :readonly="removing" :documents="openedKeys.length > 0"
         :slide-sources="overview.sections" :can-ask-about-slides="canAsk" :slide-ask-busy="chat.busy.value" @ask-slide="askSlide"
         learner-board documents-label="canvasShowMaterials" :external-notice="message ?? materialError ?? undefined">
         <template #materials>

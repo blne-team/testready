@@ -1,5 +1,5 @@
 import { pageLimits, type PracticeTutorReport, type PracticeTutorReportSummary, type TutorReply } from '@testready/shared'
-import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
+import { activeAccount, collectionAccess, learningAccess, ownerAccess } from '../platform/access-sql'
 import { pageOf, type RequestContext } from '../platform/http'
 import { cursorOf, type KeysetCursor } from '../platform/request'
 import { auditStatement } from '../platform/audit'
@@ -10,14 +10,13 @@ import { sessionDigest } from '../platform/identity'
  * Practice Tutor replies that learners shared with the site owner, as the owner reviews them: only while the learner
  * can still open the question and every source the conversation relied on. Reading one is audited.
  */
-const ownerAccess = liveAccount('?1', "actor.role = 'owner'", '?2')
 const reportedTurns = `FROM tutor_turns t JOIN tutor_runs run ON t.id = run.id
   JOIN practice_answers p ON (p.user_id, p.attempt_id, p.question_id) = (t.user_id, t.attempt_id, t.question_id)
   JOIN catalog_releases r ON r.id = p.release_id JOIN collections c ON c.id = r.collection_id
   JOIN catalog_questions q ON (q.release_id, q.id) = (p.release_id, p.question_id)
   JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (p.release_id, p.question_id)
-  WHERE ${ownerAccess} AND t.reported_at IS NOT NULL AND t.expires_at > ?3 AND ${collectionAccess('t.user_id')}
-    AND EXISTS (SELECT 1 FROM users actor WHERE actor.id = t.user_id AND actor.disabled_at IS NULL AND ${learningAccess('ai.practice_explain')})
+  WHERE ${ownerAccess('?1', '?2')} AND t.reported_at IS NOT NULL AND t.expires_at > ?3 AND ${collectionAccess('t.user_id')}
+    AND EXISTS (SELECT 1 FROM users actor WHERE actor.id = t.user_id AND ${activeAccount('actor')} AND ${learningAccess('ai.practice_explain')})
     AND NOT EXISTS (SELECT 1 FROM json_each(t.context, '$.materials') v WHERE NOT EXISTS (
       SELECT 1 FROM study_materials m JOIN collections source ON source.id = m.collection_id
       WHERE m.id = json_extract(v.value, '$.id') AND m.published_revision = json_extract(v.value, '$.revision')

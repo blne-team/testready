@@ -1,5 +1,12 @@
+import { rasterImageType } from '@testready/shared'
 import type { RequestContext } from './http'
 import { notFound } from './request'
+
+/** MIME type from the bytes of a supported raster image. The upload route bounds the body. */
+export function rasterImageContentType(bytes: Uint8Array) {
+  const type = rasterImageType(String.fromCharCode(...bytes.subarray(0, 12)))
+  return type ? `image/${type}` : undefined
+}
 
 /**
  * Serves a private R2 object the caller has been authorized for, with HEAD and byte ranges so players can seek and read
@@ -7,15 +14,14 @@ import { notFound } from './request'
  * keeps nothing unless the object can never change under its key, when `immutableForSeconds` lets it keep a copy.
  */
 export async function serveStoredObject(c: RequestContext, bucket: R2Bucket, key: string, { immutableForSeconds }: { immutableForSeconds?: number } = {}) {
-  const missing = () => notFound(c)
   const ranged = c.req.header('Range') && !c.req.header('If-Range')
   const headers = new Headers({
-    'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff',
+    'Accept-Ranges': 'bytes',
     'Cache-Control': immutableForSeconds ? `private, max-age=${immutableForSeconds}, immutable` : 'no-store',
   })
   if (c.req.method === 'HEAD') {
     const object = await bucket.head(key)
-    if (!object) return missing()
+    if (!object) return notFound(c)
     object.writeHttpMetadata(headers)
     headers.set('Content-Length', String(object.size))
     headers.set('ETag', object.httpEtag)
@@ -28,11 +34,11 @@ export async function serveStoredObject(c: RequestContext, bucket: R2Bucket, key
     // R2 reports a range outside the object as error 10039.
     if (!(error instanceof Error) || !error.message.endsWith('(10039)')) throw error
     const head = await bucket.head(key)
-    if (!head) return missing()
+    if (!head) return notFound(c)
     headers.set('Content-Range', `bytes */${head.size}`)
     return new Response(null, { status: 416, headers })
   }
-  if (!object) return missing()
+  if (!object) return notFound(c)
   headers.set('ETag', object.httpEtag)
   object.writeHttpMetadata(headers)
   const range = object.range

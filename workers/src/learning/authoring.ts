@@ -1,20 +1,16 @@
 import type {
-  CanvasItem, CatalogVersion, LearningInput, LearningWorkspace, LectureChange, LectureInput, LectureRecording, ManagedLearning, MaterialDocument,
+  CanvasItem, CatalogVersion, LearningInput, LearningWorkspace, LectureChange, LectureInput, LectureStatusChange, LectureRecording, ManagedLearning, MaterialDocument,
   ModuleInput, SyllabusChange, SyllabusOrder, TutorGuideDraft,
 } from '@testready/shared'
-import { learningLimits } from '@testready/shared'
+import { learningLimits, newId } from '@testready/shared'
 import { collectionAccess, collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { auditStatement } from '../platform/audit'
 import { latestRelease } from '../catalog/repository'
 import {
-  appended, author, AuthoringStore, authoredLecture, authoredLectureMedia, authoredModule, citable, lectureFields, lectureOrder, lectureReady,
-  learningDraft, learningFields, learningOfItem, moduleFields, moduleOrder, ofKind, publication, removable, roles, staffLearning, syllabusLimits, syllabusRoom,
-  tables, type Kind, type LearningRow, type LectureRow, type ModuleRow, type Published, type Role,
+  appended, author, AuthoringStore, authoredLecture, authoredLectureMedia, authoredModule, citable, lectureDraft, lectureFields, lectureOrder, lectureReady,
+  learningDraft, learningFields, learningOfItem, moduleFields, moduleOrder, ofKind, publication, publishedRevision, removable, roles, staffLearning, syllabusLimits, syllabusRoom,
+  tables, type Kind, type LearningRow, type LectureDraftRow, type LectureRow, type ModuleRow, type Published, type Role,
 } from './authoring-store'
-
-/** `board_scope` for images on the canvas of lecture ?3, when its learning's author ?1 may `role` it. */
-export const lectureCanvasScope = (role: 'read' | 'edit') => `WITH board_scope AS (SELECT l.id FROM learning_lectures l
-  JOIN learnings g ON g.id = l.learning_id WHERE l.id = ?3 AND ${author(role)})`
 
 /** The account ?1 keeps fewer own learnings than the limit `limit` binds. */
 const belowOwnLimit = (limit: string) => `(SELECT COUNT(*) FROM learnings WHERE owner_id = ?1) < ${limit}`
@@ -23,13 +19,13 @@ const belowOwnLimit = (limit: string) => `(SELECT COUNT(*) FROM learnings WHERE 
  * Authoring of learnings, their syllabus of modules and lectures, lecture canvases and tutor guides, and publishing. Staff
  * author learnings for their collection's audience: each change is audited, and learners see it once published. A learner
  * with `learning.create` authors learnings of their own, which are private to them and published as they are saved. What
- * the AI or an author's written steps compose is read and applied by `AuthoringSources`.
+ * the AI plans and drafts is read and applied by `AuthoringSources`.
  */
 export class LearningAuthoring extends AuthoringStore {
   /** The staff learnings of a collection, for its managers. */
   async collectionLearnings(collectionId: string): Promise<ManagedLearning[]> {
     const { results } = await this.db.prepare(`SELECT g.id, json_extract(g.draft, '$.title') AS title, g.revision,
-      g.published_revision AS publishedRevision FROM learnings g
+      ${publishedRevision('learning', 'g')} AS publishedRevision FROM learnings g
       WHERE g.collection_id = ?3 AND g.owner_id IS NULL AND ${author('read')} ORDER BY title COLLATE NOCASE, g.id`)
       .bind(...await this.args(), collectionId).all<ManagedLearning>()
     return results
@@ -83,7 +79,7 @@ export class LearningAuthoring extends AuthoringStore {
         WHERE ${readable} AND m.published_revision IS NOT NULL ORDER BY title COLLATE NOCASE, m.id`).bind(...args),
       this.db.prepare(`SELECT r.slug, r.version, r.title FROM catalog_releases r JOIN learnings g ON g.collection_id = r.collection_id
         WHERE ${readable} AND ${latestRelease('r')} ORDER BY r.title COLLATE NOCASE, r.slug`).bind(...args),
-      this.db.prepare(`SELECT guide.instructions, guide.revision, guide.published_revision AS publishedRevision
+      this.db.prepare(`SELECT guide.instructions, guide.revision, ${publishedRevision('guide', 'guide')} AS publishedRevision
         FROM learning_guides guide JOIN learnings g ON g.id = guide.learning_id WHERE ${readable}`).bind(...args),
     ])
     const row = learning.results[0] as (LearningRow & { can: string }) | undefined
@@ -105,8 +101,8 @@ export class LearningAuthoring extends AuthoringStore {
 
   /**
    * Publishes or withdraws one item of a staff learning at `revision`, rechecking on publishing what the item names (see
-   * `publication`). Returns the item as the editor lists it (a lecture with its learning's modules, whose `removable` it
-   * may have changed), or null when nothing changed.
+   * `publication`). Returns the item as the editor lists it (a lecture as its whole draft, with the narration its
+   * publication prepared, and its learning's modules, whose `removable` it may have changed), or null when nothing changed.
    */
   async setPublished(kind: Published, id: string, revision: number, publish: boolean) {
     const key = kind === 'guide' ? 'learning_id' : 'id'
@@ -115,18 +111,19 @@ export class LearningAuthoring extends AuthoringStore {
       WHERE item.${key} = ?3 AND item.revision = ?4 AND published_revision ${publish ? 'IS NOT revision' : 'IS NOT NULL'}
         AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = ${learningOfItem(kind, '?3')} AND ${author('publish')} AND (${publish ? publication[kind].ready : '1'}))`)
       .bind(...await this.args(), id, revision)
-    const action = `${kind}.${publish ? 'published' : 'withdrawn'}`
+    const action = `${kind}.${publish ? 'published' : 'withdrawn'}` as const
     const owner = { kind, id }
-    const detail = String(revision)
+    const detail = { revision }
     if (kind === 'guide') {
       const { changed } = await this.write(statement, owner, action, id, { detail })
       const guide = changed && await this.guide(id)
       return guide ? { guide } : null
     }
     if (kind === 'lecture') {
-      const { changed, row, also: [modules] } = await this.write<LectureRow & { media: string | null }>(statement, owner, action, id,
-        { detail, read: await this.readBack('lecture', id), also: [await this.learningModules(learningOfItem('lecture', '?3'), id)] })
-      return changed && row ? { lecture: authoredLectureMedia(row), modules: (modules as ModuleRow[]).map(authoredModule) } satisfies LectureChange : null
+      const { changed, row, also: [modules] } = await this.write<LectureDraftRow>(statement, owner, action, id,
+        { detail, read: await this.lectureReadBack(id), also: [await this.learningModules(learningOfItem('lecture', '?3'), id)] })
+      return changed && row
+        ? { lecture: await lectureDraft(row, this.speech), modules: (modules as ModuleRow[]).map(authoredModule) } satisfies LectureStatusChange : null
     }
     const { changed, row } = await this.write<LearningRow | ModuleRow>(statement, owner, action, id, { detail, read: await this.readBack(kind, id) })
     if (!changed || !row) return null
@@ -153,7 +150,7 @@ export class LearningAuthoring extends AuthoringStore {
       // still published in it: it is withdrawn, since its module goes.
       ...kind === 'module' ? [this.db.prepare(`UPDATE learning_lectures SET publication = NULL, published_revision = NULL, published_module_id = NULL
         WHERE published_module_id IN (${target}) AND module_id <> published_module_id`).bind(...args)] : [],
-      auditStatement(this.db, { actor: this.actor, session: args[1], action: `${kind}.deleted`, target: id },
+      auditStatement(this.db, { actor: this.actor, session: args[1], action: `${kind}.deleted` as const, target: id },
         { sql: `EXISTS (${target} AND g.owner_id IS NULL)`, args }),
       this.db.prepare(`DELETE FROM ${tables[kind]} WHERE id IN (${target})`).bind(...args),
     ]
@@ -189,20 +186,20 @@ export class LearningAuthoring extends AuthoringStore {
    */
   async saveLecture(id: string, learningId: string, input: LectureInput, place: { moduleId: string } | { media: LectureRecording | undefined; revision: number }) {
     const details = JSON.stringify(input)
+    const edited = `json_set(?5, '$.position', json_extract(l.draft, '$.position'),
+      '$.media', json(COALESCE(?7, json_extract(l.draft, '$.media'))),
+      '$.items', json(json_extract(l.draft, '$.items')), '$.deck', json(json_extract(l.draft, '$.deck')))`
     const statement = 'moduleId' in place
       ? this.db.prepare(`INSERT INTO learning_lectures (id, learning_id, module_id, draft)
-        SELECT ?3, g.id, m.id, json_set(${appended('?6', { module: 'm.id' })}, '$.media', NULL, '$.items', json('[]'))
+        SELECT ?3, g.id, m.id, json_set(${appended('?6', { module: 'm.id' })}, '$.media', NULL, '$.items', json('[]'), '$.deck', NULL)
         FROM learnings g JOIN learning_modules m ON m.learning_id = g.id AND m.id = ?5
-        WHERE g.id = ?4 AND ${author('edit')} AND ${lectureReady('?6', "'[]'")} AND ${syllabusRoom('0', '1', '?7', '?8')}
+        WHERE g.id = ?4 AND ${author('edit')} AND ${lectureReady('?6', '?3')} AND ${syllabusRoom('0', '1', '?7', '?8')}
         ON CONFLICT DO NOTHING`).bind(...await this.args(), id, learningId, place.moduleId, details, ...syllabusLimits)
-      : this.db.prepare(`UPDATE learning_lectures AS l SET revision = revision + 1, draft = json_set(?5,
-          '$.position', json_extract(l.draft, '$.position'),
-          '$.media', CASE WHEN ?7 IS NULL THEN json(json_extract(l.draft, '$.media')) ELSE json(?7) END,
-          '$.items', json(json_extract(l.draft, '$.items')))
+      : this.db.prepare(`UPDATE learning_lectures AS l SET revision = revision + 1, draft = ${edited}
         WHERE l.id = ?3 AND l.learning_id = ?4 AND l.revision = ?6
           AND (?7 IS NULL OR (json_extract(?7, '$.id'), json_extract(?7, '$.contentType'), json_extract(?7, '$.durationMs'))
             = (json_extract(l.draft, '$.media.id'), json_extract(l.draft, '$.media.contentType'), json_extract(l.draft, '$.media.durationMs')))
-          AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = ?4 AND ${author('edit')} AND ${lectureReady('?5', "json_extract(l.draft, '$.items')")})`)
+          AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = ?4 AND ${author('edit')} AND ${lectureReady(edited, 'l.id')})`)
         .bind(...await this.args(), id, learningId, details, place.revision, place.media ? JSON.stringify(place.media) : null)
     const created = 'moduleId' in place
     const { changed, row, also: [modules] } = await this.write<LectureRow & { media: string | null }>(statement, { kind: 'learning', id: learningId },
@@ -221,7 +218,7 @@ export class LearningAuthoring extends AuthoringStore {
    * the whole syllabus as the editor lists it, or null when nothing changed.
    */
   async orderSyllabus(learningId: string, order: SyllabusOrder): Promise<SyllabusChange | null> {
-    const token = crypto.randomUUID()
+    const token = newId()
     const modules = order.modules.map((module, index) => ({ id: module.id, revision: module.revision, position: index + 1 }))
     const lectures = order.modules.flatMap(module => module.lectures.map((lecture, index) =>
       ({ id: lecture.id, revision: lecture.revision, moduleId: module.id, position: index + 1 })))
@@ -259,7 +256,7 @@ export class LearningAuthoring extends AuthoringStore {
   async saveLectureCanvas(id: string, items: CanvasItem[], revision: number) {
     const statement = this.db.prepare(`UPDATE learning_lectures AS l SET draft = json_set(l.draft, '$.items', json(?4)), revision = revision + 1
       WHERE l.id = ?3 AND l.revision = ?5 AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = l.learning_id AND ${author('edit')}
-        AND ${lectureReady('l.draft', '?4')})`)
+        AND ${lectureReady("json_set(l.draft, '$.items', json(?4))", 'l.id')})`)
       .bind(...await this.args(), id, JSON.stringify(items), revision)
     const { changed } = await this.write(statement, { kind: 'lecture', id }, 'lecture.canvas_updated', id)
     return changed ? { revision: revision + 1, items } : null
@@ -275,14 +272,21 @@ export class LearningAuthoring extends AuthoringStore {
     return this.changeMedia(id, revision, null, 'lecture.media_removed')
   }
 
-  private async changeMedia(id: string, revision: number, media: LectureRecording | null, action: string) {
+  private async changeMedia(id: string, revision: number, media: LectureRecording | null, action: 'lecture.media_attached' | 'lecture.media_removed') {
     const statement = this.db.prepare(`UPDATE learning_lectures AS l SET draft = json_set(l.draft, '$.media', json(?4)), revision = revision + 1
       WHERE l.id = ?3 AND l.revision = ?5 AND (?4 IS NOT NULL OR json_type(l.draft, '$.media') = 'object')
-        AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = l.learning_id AND g.owner_id IS NULL AND ${author('edit')})`)
+        AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = l.learning_id AND g.owner_id IS NULL AND ${author('edit')}
+          AND ${lectureReady("json_set(l.draft, '$.media', json(?4))", 'l.id')})`)
       .bind(...await this.args(), id, media && JSON.stringify(media), revision)
     const { changed, row } = await this.write<LectureRow & { media: string | null }>(statement, { kind: 'lecture', id }, action, id,
       { read: await this.readBack('lecture', id) })
     return changed && row ? authoredLectureMedia(row) : null
+  }
+
+  /** Whether recording `media` is the one the lecture's draft holds, when the author may read the lecture. */
+  async playsMedia(id: string, media: string) {
+    return !!await this.db.prepare(`SELECT 1 ${ofKind.lecture.from} WHERE l.id = ?3 AND json_extract(l.draft, '$.media.id') = ?4 AND ${author('read')}`)
+      .bind(...await this.args(), id, media).first()
   }
 
   /** Whether the author may upload a recording to the lecture: staff learnings only. */
@@ -292,7 +296,7 @@ export class LearningAuthoring extends AuthoringStore {
   }
 
   async guide(learningId: string): Promise<TutorGuideDraft | null> {
-    return this.db.prepare(`SELECT guide.instructions, guide.revision, guide.published_revision AS publishedRevision
+    return this.db.prepare(`SELECT guide.instructions, guide.revision, ${publishedRevision('guide', 'guide')} AS publishedRevision
       FROM learning_guides guide JOIN learnings g ON g.id = guide.learning_id WHERE g.id = ?3 AND ${author('read')}`)
       .bind(...await this.args(), learningId).first<TutorGuideDraft>()
   }
@@ -324,10 +328,5 @@ export class LearningAuthoring extends AuthoringStore {
       WHERE g.id = ?3 AND (r.slug, r.version) = (?4, ?5) AND ${author('read')} ORDER BY q.position`)
       .bind(...await this.args(), learningId, slug, version).all<{ id: string; stem: string }>()
     return results
-  }
-
-  /** Whether the author may publish the learning's parts: staff with publishing rights on a staff learning. */
-  async canPublish(learningId: string) {
-    return !!await this.db.prepare(`SELECT 1 FROM learnings g WHERE g.id = ?3 AND ${author('publish')}`).bind(...await this.args(), learningId).first()
   }
 }

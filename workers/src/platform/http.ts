@@ -12,6 +12,7 @@ export interface Bindings extends OidcSettings {
   /** Original documents of study materials, such as slide decks. */
   MATERIAL_DOCUMENTS: R2Bucket
   BOARD_MEDIA: R2Bucket
+  QUESTION_MEDIA: R2Bucket
   ATTEMPT_START_LIMIT: RateLimit
   SEARCH_LIMIT: RateLimit
   AI_ALLOWED_ENDPOINTS?: string
@@ -31,9 +32,6 @@ export type Actor = HostedAccount & { agentAccess: AgentAccess | null }
 /** Request variables; `ai/capabilities.ts` adds the deployment's media providers (`aiMedia`) to Hono's `ContextVariableMap`. */
 export type App = { Bindings: Bindings; Variables: { actor: Actor; operation: Operation; aiCapabilities: AiCapability[] } }
 export type RequestContext = Context<App>
-
-/** A lowercase RFC 9562 UUID of any version. New ids are UUIDv7 (`newId`), but ids are opaque to validation. */
-export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 const bodyLimitMarker = Symbol('request body limit')
 
@@ -58,17 +56,33 @@ export class AiProviderError extends Error {
   }
 }
 
+const aiLimitStatus = { ai_daily_limit: 429, tutor_reply_limit: 502 } as const
+
+/**
+ * An AI request reached a limit before it answered: the learner's daily allowance, or the steps and output budget of one
+ * tutor reply.
+ */
+export class AiLimitError extends Error {
+  readonly status: (typeof aiLimitStatus)[keyof typeof aiLimitStatus]
+  constructor(readonly code: keyof typeof aiLimitStatus) {
+    super(`AI request reached ${code}`)
+    this.status = aiLimitStatus[code]
+  }
+}
+
 // D1 reports these transient conditions in the error message; the request can succeed when retried.
 // https://developers.cloudflare.com/d1/best-practices/retry-queries/
 const retryableStorageErrors = ['Network connection lost', 'storage caused object to be reset', 'reset because its code was updated', 'D1 DB is overloaded']
 
 /**
  * The status and error code that answer an unexpected failure, which is logged here: a malformed request is 400, an AI
- * provider failure 502, a transient storage failure 503 (the client may retry), anything else 500. The app's error
+ * request that reached a limit its own code, an AI provider failure 502, a transient storage failure 503 (the client may
+ * retry), anything else 500. The app's error
  * handler answers with it, and a stream that fails after its response started sends it as its last event.
  */
-export function errorBody(c: RequestContext, error: unknown): { status: 400 | 500 | 502 | 503; error: HostedErrorCode } {
+export function errorBody(c: RequestContext, error: unknown): { status: 400 | 429 | 500 | 502 | 503; error: HostedErrorCode } {
   if (error instanceof HTTPException && error.status === 400) return { status: 400, error: 'invalid_request' }
+  if (error instanceof AiLimitError) return { status: error.status, error: error.code }
   const requestId = c.req.header('CF-Ray')
   if (error instanceof AiProviderError) {
     console.warn('TestReady inference failed', { operation: c.get('operation'), providerStatus: error.status, requestId })

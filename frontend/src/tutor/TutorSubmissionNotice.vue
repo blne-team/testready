@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { tutorCitationMarks } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import type { TutorPrompt } from './useTutorConversation'
 import { useI18nStore } from '@/i18n/store'
@@ -21,7 +22,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ retry: []; edit: [] }>()
 const i18n = useI18nStore()
-const streamedText = computed(() => props.streaming?.replace(/\[\[source:\d+\]\]/g, '') ?? '')
+const streamedText = computed(() => props.streaming?.replace(tutorCitationMarks.sources, '') ?? '')
 const notice = ref<HTMLElement>()
 
 watch(() => props.failed, async failure => {

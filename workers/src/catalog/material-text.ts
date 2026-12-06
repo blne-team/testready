@@ -5,7 +5,7 @@ const segmenter = new Intl.Segmenter('und', { granularity: 'word' })
 /** Common words a material search ignores, from the stopword list of each supported content language. */
 const commonWords: Record<Locale, ReadonlySet<string>> = {
   ar: new Set(ara), de: new Set(deu), en: new Set(eng), es: new Set(spa), fr: new Set(fra),
-  ja: new Set(jpn), ko: new Set(kor), ru: new Set(rus), zh: new Set(zho), 'zh-TW': new Set(zho),
+  ja: new Set(jpn), ko: new Set(kor), ru: new Set(rus), zh: new Set(zho),
 }
 
 function words(text: string) {

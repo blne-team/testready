@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A page's title, optional description and page-level actions (default slot). Every page except the exam catalog opens with it. */
+/** A page's title, optional description and page-level actions (default slot). Pages open with it. */
 defineProps<{ title: string; description?: string }>()
 </script>
 

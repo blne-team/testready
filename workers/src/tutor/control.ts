@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { newId, tutorLimits } from '@testready/shared'
-import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
+import { learningAccess, liveAccount } from '../platform/access-sql'
+import { reviewableAnswer } from '../catalog/repository'
 import { hostedRoute } from '../platform/authorization'
 
 import type { App, RequestContext } from '../platform/http'
@@ -19,11 +20,7 @@ const accessible = `(${tutorGrants}) AND
   (session_id IS NULL OR EXISTS (SELECT 1 FROM learning_sessions s WHERE s.id = session_id AND s.user_id = ?1))
   AND CASE kind
     WHEN 'search' THEN 1
-    WHEN 'practice' THEN EXISTS (
-      SELECT 1 FROM practice_answers p JOIN catalog_releases r ON r.id = p.release_id
-      JOIN collections c ON c.id = r.collection_id
-      WHERE p.user_id = ?1 AND p.attempt_id = resource_id AND p.question_id = active_tutor_runs.question_id AND ${collectionAccess('?1')}
-    )
+    WHEN 'practice' THEN ${reviewableAnswer('?1', 'resource_id', 'active_tutor_runs.question_id')}
     WHEN 'learning' THEN EXISTS (
       SELECT 1 FROM learnings g JOIN collections c ON c.id = g.collection_id WHERE g.id = resource_id AND ${readableLearning()}
     )

@@ -8,7 +8,6 @@ import { api, call, json, manage } from './helpers/api'
 import { messageText, systemPrompt } from './helpers/completion'
 import { command, generation, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
 
-const everyLocale = supportedLocales.map(locale => locale.code)
 const setLanguages = (cookie: string, body: object) => manage(cookie, '/site/languages', 'PUT', body)
 const siteLanguages = async (cookie?: string) => (await json(await call(`${api}/auth/session`, { cookie }))).site.languages
 
@@ -28,9 +27,16 @@ describe('site settings', () => {
 })
 
 describe('site languages', () => {
-  it('offers every supported locale with English as the default and content language until an owner saves a setting', async () => {
-    expect(await siteLanguages()).toEqual({ enabled: everyLocale, defaultLocale: 'en', contentLocale: 'en' })
-    expect(await json(await manage((await owner()).cookie, '/site/languages'))).toEqual({ enabled: everyLocale, defaultLocale: 'en', contentLocale: 'en', revision: 0 })
+  it('offers every supported interface language, with English as the default and content language, until an owner saves a setting', async () => {
+    expect(defaultSiteLanguages).toEqual({ enabled: supportedLocales.map(({ code }) => code), defaultLocale: 'en', contentLocale: 'en' })
+    expect(await siteLanguages()).toEqual(defaultSiteLanguages)
+    expect(await json(await manage((await owner()).cookie, '/site/languages'))).toEqual({ ...defaultSiteLanguages, revision: 0 })
+  })
+
+  it('lets an owner offer a single language other than English', async () => {
+    const staff = await owner()
+    expect(await json(await setLanguages(staff.cookie, { enabled: ['fr'], defaultLocale: 'fr', contentLocale: 'en', revision: 0 })))
+      .toEqual({ enabled: ['fr'], defaultLocale: 'fr', contentLocale: 'en', revision: 1 })
   })
 
   it('lets an owner change the offered languages and the content language, guarded by revision and audited', async () => {
@@ -68,11 +74,11 @@ describe('site languages', () => {
       expect((await setLanguages(cookie, change)).status).toBe(403)
     }
     expect((await call(`${api}/manager/site/languages`, { method: 'PUT', body: change })).status).toBe(401)
-    expect(await siteLanguages()).toEqual({ enabled: everyLocale, defaultLocale: 'en', contentLocale: 'en' })
+    expect(await siteLanguages()).toEqual(defaultSiteLanguages)
   })
 
   it.each([
-    ['English disabled', { enabled: ['fr', 'zh'], defaultLocale: 'fr', contentLocale: 'en' }],
+    ['no offered language', { enabled: [], defaultLocale: 'en', contentLocale: 'en' }],
     ['a default that is not offered', { enabled: ['en', 'fr'], defaultLocale: 'zh', contentLocale: 'en' }],
     ['an unsupported locale', { enabled: ['en', 'pt'], defaultLocale: 'en', contentLocale: 'en' }],
     ['a repeated locale', { enabled: ['en', 'fr', 'fr'], defaultLocale: 'en', contentLocale: 'en' }],

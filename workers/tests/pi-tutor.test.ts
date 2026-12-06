@@ -44,27 +44,62 @@ describe('pi agent in a hosted tutor run', () => {
     expect(modelProvider.calls.every(entry => entry.body?.tools?.some(tool => tool.function.name === 'calculate'))).toBe(true)
   })
 
-  it('caps steps even when a model keeps calling a tool', async () => {
+  it('asks for an answer without tools on the last step, and reports a model that keeps calling them', async () => {
     const alice = await learner()
+    modelProvider.script(request => request.tool_choice === 'none'
+      ? { content: 'The answer after every step.' } : { tool_calls: [math(`calc-${modelProvider.calls.length}`)] })
+    expect(await json(await settledTutorReply(await search(alice.cookie)))).toMatchObject({ explanation: 'The answer after every step.' })
+    expect(modelProvider.calls.map(entry => entry.body?.tool_choice)).toEqual([...Array(tutorLimits.steps - 1).fill('auto'), 'none'])
+
+    modelProvider.calls.length = 0
     modelProvider.script(() => ({ tool_calls: [math(`calc-${modelProvider.calls.length}`)] }))
     const reply = await settledTutorReply(await search(alice.cookie))
-    expect(await json(reply, 502)).toEqual({ error: 'ai_completion_failed' })
+    expect(await json(reply, 502)).toEqual({ error: 'tutor_reply_limit' })
     expect(modelProvider.calls).toHaveLength(tutorLimits.steps)
+    const run = await env.DB.prepare('SELECT status, trace FROM tutor_runs ORDER BY id DESC').first<{ status: number; trace: string }>()
+    expect(run?.status).toBe(502)
+    // The last step's tool call was refused, since no request could follow it.
+    expect(JSON.parse(run!.trace).toolCalls.at(-1)).toMatchObject({ name: 'calculate', ok: false })
   })
 
-  it('stops on the turn output budget and the remaining daily allowance', async () => {
+  it('stops on the turn output budget and the remaining daily allowance, counting each request as it ends', async () => {
     const alice = await learner()
+    const { usageDay } = await import('../src/ai/learner-model')
+    const used = () => env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ? AND day = ?').bind(alice.id, usageDay()).first<number>('tokens')
     await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.maxTokens', 16)")
     modelProvider.script(() => ({ tool_calls: [math(`calc-${modelProvider.calls.length}`)] }))
-    expect((await settledTutorReply(await search(alice.cookie))).status).toBe(502)
+    expect(await json(await settledTutorReply(await search(alice.cookie)), 502)).toEqual({ error: 'tutor_reply_limit' })
     expect(modelProvider.calls.map(entry => entry.body?.max_tokens)).toEqual([16, 8])
+    // The provider double reports 12 input and 8 output tokens per request.
+    expect(await used()).toBe(40)
     await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.maxTokens', 100)")
-    const { usageDay } = await import('../src/ai/learner-model')
     await sql('UPDATE hosted_ai_settings SET daily_tokens = 1000')
     await sql('UPDATE ai_daily_usage SET tokens = 980 WHERE user_id = ? AND day = ?', alice.id, usageDay())
     modelProvider.calls.length = 0
-    expect((await settledTutorReply(await search(alice.cookie))).status).toBe(502)
+    expect(await json(await settledTutorReply(await search(alice.cookie)), 429)).toEqual({ error: 'ai_daily_limit' })
     expect(modelProvider.calls.map(entry => entry.body?.max_tokens)).toEqual([20])
+    expect(await used()).toBe(1000)
+  })
+
+  it('ends a run whose access ends between model requests with the access answer', async () => {
+    const alice = await learner()
+    modelProvider.script(request => toolResults(request.messages).size ? { content: 'Never sent.' } : { tool_calls: [math('first')] })
+    modelProvider.duringNextInference(() => sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'search.explain'", alice.id))
+    expect(await json(await settledTutorReply(await search(alice.cookie)), 403)).toEqual({ error: 'not_allowed' })
+    expect(modelProvider.calls).toHaveLength(1)
+    expect(await env.DB.prepare('SELECT 1 FROM tutor_turns').first()).toBeNull()
+  })
+
+  it('times out a provider that does not respond within the profile timeout', async () => {
+    const alice = await learner()
+    await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.timeoutSeconds', 0.2, '$.retries', 0)")
+    modelProvider.script(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      return { content: 'Too late.' }
+    })
+    expect(await json(await settledTutorReply(await search(alice.cookie)), 502)).toEqual({ error: 'ai_completion_failed' })
+    const run = await env.DB.prepare('SELECT trace FROM tutor_runs ORDER BY id DESC').first<string>('trace')
+    expect(JSON.parse(run!).modelRounds).toMatchObject([{ outcome: 'error' }])
   })
 
   it('claims steers once after the current tool round and rejects another learner’s requests', async () => {
@@ -318,10 +353,11 @@ describe('pi prompt caching', () => {
         instructions: 'Stable teaching guide.',
         context: { lecture: 'Stable lecture' },
         history: [{ message: 'Previous question', explanation: 'Previous answer' }],
-        maxTokens: tutorLimits.replyTokens, dailyTokens: 10_000,
+        maxTokens: tutorLimits.replyTokens,
       }
+      const learnerModel = { hosted: connection, remaining: 10_000, record: async () => 10_000 }
       for (const question of ['Question A', 'Question B']) {
-        expect(await explainWithTutor(connection, { ...prefix, message: question, turnData: { passage: question } }, { skills: [] }))
+        expect(await explainWithTutor(learnerModel, { ...prefix, message: question, turnData: { passage: question } }, { skills: [] }))
           .toEqual({ explanation: 'Cached tutor reply.' })
       }
       const [first, second] = modelProvider.messagesRequests

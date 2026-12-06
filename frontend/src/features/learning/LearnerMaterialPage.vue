@@ -32,7 +32,7 @@ function remove() {
     if (signal.aborted) return
     store.removeMaterial(learningId, id)
     await router.replace(overviewRoute(learningId))
-  }, undefined, 'learningMaterialError')
+  }, 'learningMaterialError')
 }
 </script>
 

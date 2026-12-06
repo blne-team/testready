@@ -1,9 +1,22 @@
-import type { AiCapability, AiEndpointPolicy, HostedAiProvider } from './hosted-ai'
-import { QuestionType, type Question, type ReasoningEffort } from './types.ts'
+import { speechLimits, type AiCapability, type AiEndpointPolicy, type HostedAiProvider } from './hosted-ai.ts'
+import { QuestionType, type Difficulty, type Question } from './types.ts'
+import { tutorImageDataLimit } from './tutor-media.ts'
 import type { SiteLanguages } from './locales'
+import type { PracticeMode } from './practice.ts'
 
+/** Milliseconds in a minute, for limits and terms stated in minutes. */
+export const minuteMs = 60_000
 /** Milliseconds in a day, for day-based limits and retention. */
 export const dayMs = 86_400_000
+/**
+ * Stored files. An upload no saved record names yet is kept for `imageClaimMs` (an image) or `mediaClaimMs` (a document or
+ * recording, which takes longer to upload and describe), so its editor can save the record that uses it. A file whose
+ * bytes never change under its name may stay in a browser's cache for `cacheSeconds`. A stored image is at most
+ * `imageBytes`, as large as an inline tutor image (base64 carries 3 bytes in 4 characters).
+ */
+export const storedFileLimits = {
+  imageBytes: tutorImageDataLimit / 4 * 3, imageClaimMs: 60 * minuteMs, mediaClaimMs: dayMs, cacheSeconds: 7 * dayMs / 1000,
+} as const
 
 export interface CatalogVersion {
   slug: string
@@ -15,6 +28,8 @@ export interface CatalogSet extends CatalogVersion {
   title: string
   questionCount: number
   collectionTitle: string
+  /** Questions of this set whose latest answer by the learner was wrong, which practising mistakes asks. */
+  mistakeCount: number
 }
 
 export type AccountRole = 'learner' | 'manager' | 'owner'
@@ -217,13 +232,16 @@ export function canWriteHostedAiConfig(account: HostedAccount) {
   return canReadHostedAiConfig(account) && hasPermission(account, 'ai.config.write')
 }
 
-export const hostedAiReasoningEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'] as const satisfies readonly ReasoningEffort[]
+export const hostedAiReasoningEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'] as const
+export type ReasoningEffort = typeof hostedAiReasoningEfforts[number]
 export const hostedAiMaxTokens = 65536
 /** Bounds of a model profile's request settings, and of the priority that orders overlapping group assignments. */
 export const hostedAiProfileLimits = {
   temperature: { min: 0, max: 2 }, topP: { min: 0.001, max: 1 }, timeoutSeconds: { min: 5, max: 60 }, retries: { min: 0, max: 2 },
   priority: { min: 1, max: 1_000_000 },
 } as const
+/** The request settings a new model profile starts from, within `hostedAiProfileLimits`. */
+export const hostedAiProfileDefaults = { timeoutSeconds: 30, retries: 0 } as const
 
 export interface HostedAiSettings {
   provider: HostedAiProvider
@@ -320,24 +338,37 @@ export const draftQuestionTypes = Object.values(QuestionType)
 export const draftQuestionLimits = { stem: 1200, option: 300, answer: 1600, analysis: 1600 } as const
 /** Choice questions offer between `min` and `max` options, labelled A–H. */
 export const draftQuestionChoices = { min: 2, max: 8 } as const
-export const practiceSetLimits = { title: 150, questions: 50 } as const
+/** The letters that label a choice question's options: `A` for the first, one for each option up to `draftQuestionChoices.max`. */
+export const optionLetters: readonly string[] = Array.from({ length: draftQuestionChoices.max }, (_, index) => String.fromCharCode(65 + index))
+/** A practice set holds at most `questions` questions, whose stored form is at most `bytes` long. */
+export const practiceSetLimits = { title: 150, questions: 1000, bytes: 1_500_000 } as const
 export const collectionLimits = { title: 150, audienceGroups: 50 } as const
 /** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */
 export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254 } as const
 export const practiceAnswerLimit = 2000
 
-/** `sourceNameChars` caps the document name a generation request cites, such as an uploaded file name. */
-export const learningToolLimits = { sourceChars: 16000, sourceNameChars: 150, questions: 8, queryChars: 500, sourceFileBytes: 8 * 1024 * 1024 } as const
+/**
+ * `sourceNameChars` caps the document name a generation request cites, such as an uploaded file name. A question about a
+ * lecture slide carries up to `slideContextChars` of the slide's text within its `queryChars`.
+ */
+export const learningToolLimits = {
+  sourceChars: 16000, sourceNameChars: 150, questions: 8, queryChars: 500, slideContextChars: 300,
+} as const
 
-/** Rows per page of the staff account directory, a group roster, the audit log, tutor reports and practice history. */
-export const pageLimits = { accounts: 25, groupMembers: 25, auditEvents: 50, tutorReports: 20, practiceAttempts: 20 } as const
+/**
+ * Page sizes for hosted lists. Export includes up to 1,000 full answers per attempt and needs a smaller page.
+ * `practiceSetQuestions` pages the questions of a practice set open in the editor, which loads them all at once.
+ */
+export const pageLimits = {
+  accounts: 25, groupMembers: 25, auditEvents: 50, tutorReports: 20, practiceAttempts: 20, practiceExport: 2, practiceSetQuestions: 50,
+} as const
 
 const defaultBodyBytes = 16 * 1024
 const canvasBodyBytes = 256 * 1024
 /**
  * Largest JSON request body, in bytes, by kind of request. Routes without their own limit use `default`; uploads and
  * recordings have their own limits next to their media contracts. `mcp` is one MCP request: the largest body a tool sends,
- * a lecture's steps, with room for the JSON-RPC envelope.
+ * a lecture's deck, with room for the JSON-RPC envelope. `speech` is the longest text to read aloud in UTF-8, with framing.
  */
 export const requestBodyLimits = {
   default: defaultBodyBytes,
@@ -346,23 +377,35 @@ export const requestBodyLimits = {
   learnerMaterial: 1024 * 1024,
   learning: 64 * 1024,
   canvas: canvasBodyBytes,
-  practice: 16 * 1024,
+  practiceSet: practiceSetLimits.bytes + 64 * 1024,
   tools: 96 * 1024,
   mcp: canvasBodyBytes + defaultBodyBytes,
+  speech: speechLimits.textChars * 4 + 1024,
 } as const
 /**
  * Tutor bounds. `replyTokens` budgets one reply and `drawingReplyTokens` a board reply that also proposes a drawing; a
  * profile's token cap lowers either. `sessionTurns` earlier study-chat turns go with a question, oldest dropped first so
  * that they depend on at most `sessionEvidence` source versions. A continued or reopened conversation may depend on at
  * most `contextCatalog` catalog searches and `contextMaterials` material versions. A search conversation stays open for
- * `contextTtlMs`. The practice-record tool reads `practiceMistakes` recent mistakes with `mistakeAnalysisChars` of
- * analysis each. A model may return `modelImages` images with an answer; the image tool adds up to `imagesPerReply`.
+ * `contextTtlMs`. A run makes at most `steps` model requests, the last without tools, and a catalog search gives it
+ * `searchQuestions` questions. The practice-record tool reads `practiceMistakes` recent mistakes with
+ * `mistakeAnalysisChars` of analysis each. The image tool adds up to `imagesPerReply` images, each described in
+ * `imageAltChars`. A run's saved content keeps within `storedContentChars`, below D1's row size.
  */
 export const tutorLimits = {
   messageChars: 1000, explanationChars: 3000, recentTurns: 2, sessionTurns: 6, sessionEvidence: 48, replyTokens: 1500,
   drawingReplyTokens: 3600, steps: 8, steers: 8, steerChars: 1000, activeMs: 10 * 60_000, stopCheckMs: 1500, storedReplyChars: 30_000, contextCatalog: 15, contextMaterials: 68, contextTtlMs: 30 * 60_000,
-  practiceMistakes: 8, mistakeAnalysisChars: 600, imagesPerReply: 2, imagePromptChars: 1000,
+  practiceMistakes: 8, mistakeAnalysisChars: 600, imagesPerReply: 2, imagePromptChars: 1000, imageAltChars: 240, searchQuestions: 4,
+  storedContentChars: 1_000_000,
 } as const
+/**
+ * Study-material passages in one tutor turn. A reply cites at most `total`: `initial` retrieved before the model runs and
+ * `search` for each material search, which ranks `searchCandidates` times as many so each material's best passage can
+ * come first. A question can start from up to `assigned` passages of a whole learning's cited sections
+ * (`assignedFocused` for a lecture or practice question) and as many of the learner's own materials, and from at most
+ * `slide` passages of a slide page in view.
+ */
+export const tutorPassageLimits = { total: 8, initial: 4, search: 3, searchCandidates: 3, assigned: 4, assignedFocused: 2, slide: 3 } as const
 
 export interface TutorTurn {
   message: string
@@ -379,7 +422,7 @@ export interface DraftGenerationInput {
   source: string
   sourceName: string
   typeCounts: Partial<Record<QuestionType, number>>
-  difficulty: 'easy' | 'medium' | 'hard'
+  difficulty: Difficulty
 }
 
 export interface QuestionMatch extends Pick<Question, 'id' | 'type' | 'stem' | 'options'> {
@@ -398,35 +441,60 @@ export interface ResourceDraft {
 }
 
 export interface ManagerWorkspace { groups: LearnerGroup[]; collections: ManagedCollection[] }
+/** What a change to an account's role, permissions or delegations answers: the access revision the account is now at. */
+export interface AccountAccessChange { accessRevision: number }
+/** What a change to a group's learner permissions answers: the permission revision the group is now at. */
+export interface GroupPolicyChange { permissionRevision: number }
 export type ResourceSummary = Omit<ResourceDraft, 'questions'>
 export type AccountAction = 'suspend' | 'reactivate' | 'revoke_sessions' | 'grant_manager' | 'remove_manager'
 
-export interface AuditEvent {
-  id: number
-  actorId: string
-  actorEmail: string | null
-  /** The connected agent that acted for the account, by the name it had then; null when the person acted. */
-  agentName: string | null
-  action: string
-  targetId: string
-  /** The target account's email when the target is an account. */
-  targetEmail: string | null
-  detail: string | null
-  createdAt: number
+/** How an attempt picked its questions: a practice mode, or an exam's draw. */
+export type AttemptMode = PracticeMode | 'exam'
+
+/** The exam an attempt takes, under the terms it started with. */
+export interface AttemptExam {
+  id: string
+  passPercent: number
+  /** When the attempt started, in epoch milliseconds. */
+  startedAt: number
+  /** When the attempt ends by itself, in epoch milliseconds; the Worker refuses answers from then on. */
+  deadlineAt: number
+  /** When the attempt ended: when it was submitted, or its deadline; null while in progress. */
+  finishedAt: number | null
+  /** Milliseconds left when the Worker answered, 0 once the attempt is over; count down from it, not the device clock. */
+  remainingMs: number
+  /** Whether the score reached the pass mark, once the attempt is over; unanswered questions count as wrong. */
+  passed: boolean | null
 }
 
-export interface AttemptSummary {
+/**
+ * What an attempt asks from: a practice attempt pins one practice set release; an exam attempt draws from the sets of its
+ * exam's sections, with a deadline, and shows no verdicts until it is over.
+ */
+export type AttemptSource =
+  | { mode: PracticeMode; set: CatalogVersion; exam: null }
+  | { mode: 'exam'; set: null; exam: AttemptExam }
+
+interface AttemptFields {
   id: string
-  set: Omit<CatalogSet, 'collectionTitle' | 'requiresAiGrading'>
+  /** The practice set's title, or the exam's. */
+  title: string
+  questionCount: number
+  /** Whether a lecture checkpoint started the attempt; a checkpoint finishes only once every question is answered. */
+  checkpoint: boolean
+  /** An exam attempt is completed once submitted or once its deadline passes. */
   status: 'in_progress' | 'completed'
   position: number
   answered: number
+  /** Correct answers; 0 while an exam is in progress, which shows no verdicts. */
   correct: number
   updatedAt: number
   canOpen: boolean
   /** The lecture whose checkpoint started the attempt, while the learner can still open it. */
   lecture: { id: string; learningId: string; title: string } | null
 }
+
+export type AttemptSummary = AttemptFields & AttemptSource
 
 /**
  * A graded answer to a practice question or a lecture quiz, with the reference answer and analysis, which are shown only
@@ -442,14 +510,24 @@ export interface QuizResult {
 
 export interface SavedQuestion {
   position: number
-  question: Pick<Question, 'id' | 'type' | 'stem' | 'options'>
-  feedback: QuizResult | null
+  question: Pick<Question, 'id' | 'type' | 'stem' | 'options' | 'image'>
+  /** The learner's answer, null until they give one. */
+  selected: string | null
+  /**
+   * The verdict with the reference answer and analysis: in practice once the question is answered; in an exam once the
+   * attempt is over, for unanswered questions too (as wrong).
+   */
+  feedback: Omit<QuizResult, 'selected'> | null
 }
 
-export interface SavedAttempt extends AttemptSummary {
+export type SavedAttempt = AttemptSummary & {
   revision: number
   currentQuestion: SavedQuestion | null
+  /** Positions the learner has answered, for an exam's question navigator. */
+  answeredPositions: number[]
+  /** Positions answered wrongly or, in an exam, not at all; known once the attempt is over. */
   missedPositions: number[]
+  /** Every answered question of a finished practice attempt; every question of a finished exam. */
   reviewQuestions?: SavedQuestion[]
 }
 
@@ -461,9 +539,13 @@ export interface AttemptPage {
 
 export interface PracticeExportPage {
   accountId: string
-  attempts: (AttemptSummary['set'] & Pick<AttemptSummary, 'id' | 'status' | 'position' | 'updatedAt'> & {
+  attempts: (Pick<AttemptFields, 'id' | 'title' | 'questionCount' | 'status' | 'position' | 'updatedAt'> & {
+    mode: AttemptMode
+    set: CatalogVersion | null
+    examId: string | null
     revision: number
-    answers: { questionId: string; selected: string; correct: 0 | 1 }[]
+    /** `correct` is null while an exam is in progress. */
+    answers: { questionId: string; selected: string; correct: 0 | 1 | null }[]
   })[]
   nextCursor: string | null
 }

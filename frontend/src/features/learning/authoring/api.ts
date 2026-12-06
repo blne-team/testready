@@ -1,8 +1,9 @@
 import { apiUrl, hostedRequest } from '@/app/http'
 import type {
   AuthoredLectureMedia, AuthoredModule, CanvasItem, CatalogVersion, LearningCanvas, LearningDraft, LearningInput,
-  LearningPlanRequest, LearningWorkspace, LectureChange, LectureDraft, LectureDraftResult, LectureSave, LectureInput, SyllabusOrder, SyllabusChange, Locale, ManagedLearning, ModuleInput, TutorGuideDraft,
+  LearningPlanRequest, LearningWorkspace, LectureChange, LectureDeck, LectureDraft, LectureDraftResult, LectureSave, LectureInput, LectureStatusChange, PreparedNarration, SyllabusOrder, SyllabusChange, Locale, ManagedLearning, ModuleInput, TutorGuideDraft,
 } from '@testready/shared'
+import { lectureNarrationPath } from '../api'
 
 type Action = 'publish' | 'withdraw'
 type Entity = 'learnings' | 'modules' | 'lectures'
@@ -36,7 +37,13 @@ export const authoring = {
   saveLecture: (id: string, input: { learningId: string } & ((LectureInput & { moduleId: string; revision: null }) | (LectureSave & { revision: number })), signal: AbortSignal) =>
     hostedRequest<LectureChange>(path('lectures', id), signal, 'PUT', input),
   lectureStatus: (id: string, revision: number, action: Action, signal: AbortSignal) =>
-    hostedRequest<LectureChange>(path('lectures', id), signal, 'PATCH', { revision, action }),
+    hostedRequest<LectureStatusChange>(path('lectures', id), signal, 'PATCH', { revision, action }),
+  saveDeck: (id: string, revision: number, deck: LectureDeck, signal: AbortSignal) =>
+    hostedRequest<{ lecture: LectureDraft }>(`${path('lectures', id)}/deck`, signal, 'PUT', { revision, deck }),
+  prepareNarration: (id: string, signal: AbortSignal) =>
+    hostedRequest<PreparedNarration>(lectureNarrationPath(id), signal, 'POST'),
+  generateImage: (id: string, prompt: string, signal: AbortSignal) =>
+    hostedRequest<{ id: string }>(`${path('lectures', id)}/images`, signal, 'POST', { prompt }),
   draftLecture: (id: string, instructions: string, revision: number, signal: AbortSignal) =>
     hostedRequest<LectureDraftResult>(`${path('lectures', id)}/draft`, signal, 'POST', { instructions, revision }),
   saveCanvas: (id: string, revision: number, items: CanvasItem[], signal: AbortSignal) =>

@@ -7,8 +7,8 @@ export function dataApi(signal: AbortSignal) {
   return {
     retention: () => request<AiTraceRetention>('/retention'),
     saveRetention: (input: AiTraceRetention) => request<AiTraceRetention>('/retention', 'PUT', input),
-    tutorReports: (after?: string) => request<{ reports: PracticeTutorReportSummary[]; nextCursor: string | null }>(
-      `/tutor-reports${after ? '?' + new URLSearchParams({ after }) : ''}`,
+    tutorReports: (cursor?: string) => request<{ reports: PracticeTutorReportSummary[]; nextCursor: string | null }>(
+      `/tutor-reports${cursor ? '?' + new URLSearchParams({ cursor }) : ''}`,
     ),
     tutorReport: (id: string) => request<PracticeTutorReport>(`/tutor-reports/${encodeURIComponent(id)}`),
   }

@@ -4,13 +4,14 @@ import { useRoute } from 'vue-router'
 import AreaLayout from '@/app/AreaLayout.vue'
 import { useI18nStore } from '@/i18n/store'
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/ui/components/sidebar'
-import { LibraryBig, Pencil } from '@lucide/vue'
+import { Pencil } from '@lucide/vue'
 import LearningBreadcrumb from '../LearningBreadcrumb.vue'
 import LearningLoadNotice from '../LearningLoadNotice.vue'
 import { editorRoute } from '../routes'
 import { useLearningResource } from '../useLearningResource'
 import { provideAuthoringWorkspace, useAuthoringTrail } from './context'
 import { authoring } from './api'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{ learningId: string; staff: boolean }>()
 const route = useRoute()
@@ -31,7 +32,7 @@ const study = computed(() => route.meta.layout === 'study')
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton as-child :tooltip="home.label">
-              <RouterLink :to="home.to"><LibraryBig aria-hidden="true" /><span>{{ home.label }}</span></RouterLink>
+              <RouterLink :to="home.to"><domain.learnings aria-hidden="true" /><span>{{ home.label }}</span></RouterLink>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>

@@ -24,9 +24,9 @@ export const useLearningStore = defineStore('learning', () => {
     if (current) overviews.set(id, { ...current, ...update(current) })
   }
 
-  async function loadChats(id: string, after: string | undefined, signal: AbortSignal) {
+  async function loadChats(id: string, cursor: string | undefined, signal: AbortSignal) {
     const current = chats.get(id)
-    const result = await learningSessions.list(id, after, signal)
+    const result = await learningSessions.list(id, cursor, signal)
     if (signal.aborted) return
     const latest = chats.get(id)?.sessions ?? []
     const known = new Set(latest.map(chat => chat.id))
@@ -37,7 +37,7 @@ export const useLearningStore = defineStore('learning', () => {
   function updateChat(id: string, chatId: string, summary?: LearningSessionSummary) {
     const current = chats.get(id)
     const rest = current?.sessions.filter(chat => chat.id !== chatId) ?? []
-    chats.set(id, { next: current?.next, sessions: summary ? [summary, ...rest] : rest })
+    chats.set(id, { nextCursor: current?.nextCursor ?? null, sessions: summary ? [summary, ...rest] : rest })
   }
 
   return {
@@ -49,7 +49,10 @@ export const useLearningStore = defineStore('learning', () => {
       boards: upsert(overview.boards, board, 0),
       attempts: overview.attempts.map(attempt => attempt.id === attemptId ? { ...attempt, mistakeBoardId: board.id } : attempt),
     })),
-    removeBoard: (id: string, boardId: string) => patch(id, overview => ({ boards: overview.boards.filter(board => board.id !== boardId) })),
+    removeBoard: (id: string, boardId: string) => patch(id, overview => ({
+      boards: overview.boards.filter(board => board.id !== boardId),
+      attempts: overview.attempts.map(attempt => attempt.mistakeBoardId === boardId ? { ...attempt, mistakeBoardId: null } : attempt),
+    })),
     saveMaterial: (id: string, material: LearnerMaterialSummary) => patch(id, overview => ({ materials: upsert(overview.materials, material, 0) })),
     removeMaterial: (id: string, materialId: string) => patch(id, overview => ({ materials: overview.materials.filter(material => material.id !== materialId) })),
   }

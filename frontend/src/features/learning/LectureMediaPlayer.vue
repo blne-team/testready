@@ -13,7 +13,8 @@ const emit = defineEmits<{ ask: [timeMs: number]; play: [] }>()
 const i18n = useI18nStore()
 const player = ref<HTMLMediaElement>()
 const captions = ref('')
-const { ready, failed, seek, metadata, playbackError, moment } = useMediaSeek(player, () => props.src)
+// The recording loads when the learner plays it or jumps into it, not on every visit to the lecture.
+const { ready, failed, seek, metadata, playbackError, moment } = useMediaSeek(player, () => props.src, true)
 const chapters = computed(() => props.media.cues.filter(cue => cue.chapter || cue.checkpoint))
 const video = computed(() => isVideo(props.media.contentType))
 
@@ -37,8 +38,8 @@ defineExpose({ seek: (timeMs: number) => seek(timeMs, true), pause })
 
 <template>
   <section class="my-4 grid gap-3" v-bind="i18n.content">
-    <component :is="video ? 'video' : 'audio'" ref="player" :src="src" controls playsinline preload="metadata"
-      :aria-label="title" class="block w-full max-w-full" :class="{ 'aspect-video rounded-lg bg-black': video }"
+    <component :is="video ? 'video' : 'audio'" ref="player" :src="src" controls playsinline preload="none"
+      :aria-label="title" class="block w-full max-w-full" :class="{ 'aspect-video rounded-lg bg-muted': video }"
       @loadedmetadata="metadata" @play="emit('play')" @error="playbackError">
       <track v-if="captions" kind="captions" :src="captions" :srclang="i18n.contentLocale" :label="i18n.t('lectureTranscript')" />
     </component>

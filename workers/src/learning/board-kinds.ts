@@ -43,7 +43,7 @@ const lectureEvidence = evidenceReadable('o.evidence', 'root.publication', 'root
 export const boardKinds: Record<BoardKind, BoardKindRules> = {
   lecture: {
     operation: 'learning.read',
-    canvasBody: z.strictObject({ revision: revisionField.nullable(), items: canvasItemsInput.learner }),
+    canvasBody: z.strictObject({ revision: revisionField.nullable(), items: canvasItemsInput.items }),
     scope: inference => `WITH board_scope AS (
       SELECT l.id, l.learning_id, l.publication, l.published_revision, guide.published_revision AS guide_revision
       FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id
@@ -56,7 +56,7 @@ export const boardKinds: Record<BoardKind, BoardKindRules> = {
   },
   board: {
     operation: 'learning.boards',
-    canvasBody: z.strictObject({ revision: revisionField, items: canvasItemsInput.learner }),
+    canvasBody: z.strictObject({ revision: revisionField, items: canvasItemsInput.items }),
     scope: inference => `WITH board_scope AS (
       SELECT b.id, b.learning_id FROM learning_boards b JOIN learnings g ON g.id = b.learning_id JOIN collections c ON c.id = g.collection_id
       WHERE b.id = ?3 AND b.learning_id = ?4

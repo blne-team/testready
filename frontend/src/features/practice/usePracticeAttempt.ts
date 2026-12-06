@@ -1,21 +1,26 @@
-import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { canLearn, hasPermission, newId, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type SavedAttempt } from '@testready/shared'
+import { canLearn, hasPermission, newId, type AttemptAction, type AttemptCommand, type AttemptPage, type CatalogSet, type PracticeMode, type SavedAttempt } from '@testready/shared'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
+import { attemptsApi } from '@/app/attempts'
 import { HostedRequestError } from '@/app/http'
 import { usePracticeHandoff } from '@/app/practiceHandoff'
 import { useHostedSession } from '@/app/session'
+import { useRequestTask } from '@/app/useRequestTask'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { practiceApi } from './api'
+
+/** How a learner chose to practise a set: a mode, and how many questions a random draw takes (all when absent). */
+export interface PracticeChoice { mode: PracticeMode; count?: number }
 
 /**
  * Owns the learner's practice state: catalog sets, attempt history and the open attempt.
  * Commands keep the last confirmed attempt while a request is in flight. A failed answer, move or
  * finish keeps its mutation ID so a retry replays the same command; a 409 replaces the attempt with
- * the server's copy, and 401/403 or session expiry clear private state.
+ * the server's copy, and an expired session clears private state.
  */
-export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; historyOnly: Readonly<Ref<boolean>> }) {
+export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>> }) {
   const router = useRouter()
   const i18n = useI18nStore()
   const hostedSession = useHostedSession()
@@ -28,18 +33,20 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
   const sets = ref<CatalogSet[]>([])
   const history = ref<Pick<AttemptPage, 'attempts' | 'nextCursor'>>({ attempts: [], nextCursor: null })
   const attempt = ref<SavedAttempt | null>(null)
-  const busy = ref(false)
   const loading = ref(true)
   const loadFailed = ref(false)
-  const error = ref<MessageKey | null>(null)
+  const { busy, message: error, run, fail, cancel } = useRequestTask(denied => {
+    if (denied.status !== 401) return
+    clearPrivateState()
+    loadFailed.value = false
+  })
   const pending = ref<AttemptCommand | null>(null)
-  const retryStart = ref<{ id: string; set: CatalogSet } | null>(null)
+  const retryStart = ref<{ id: string; set: CatalogSet; choice: PracticeChoice } | null>(null)
   const reviewPosition = ref<number | null>(null)
   const current = computed(() => reviewPosition.value === null
     ? attempt.value?.currentQuestion
     : attempt.value?.reviewQuestions?.find(question => question.position === reviewPosition.value))
 
-  let page = new AbortController()
   /** The account the sets and history were loaded for; an open attempt keeps them for the practice sidebar. */
   let listsOwner: string | undefined
 
@@ -65,127 +72,104 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     return false
   }
 
-  function handleError(cause: unknown, defaultMessage: MessageKey) {
-    hostedSession.handleDenied(cause)
-    if (cause instanceof HostedRequestError) {
-      if (cause.status === 401) {
-        clearPrivateState()
-        loadFailed.value = false
-        error.value = 'savedExpired'
-        return
+  /** Runs a command on the open attempt: a 409 brings the server's copy of the attempt, and a 404 means it is gone. */
+  function command(work: (signal: AbortSignal) => Promise<void>, fallback: MessageKey = 'savedSaveError') {
+    return run(async signal => {
+      try {
+        await work(signal)
+      } catch (cause) {
+        if (signal.aborted || !(cause instanceof HostedRequestError)) throw cause
+        if (cause.status === 409 && cause.attempt) {
+          attempt.value = cause.attempt
+          pending.value = null
+          error.value = 'savedConflict'
+          return
+        }
+        if (cause.status === 404) {
+          clearAttempt()
+          error.value = 'savedMissing'
+          return
+        }
+        if (cause.code === 'ai_unavailable' || cause.code === 'no_mistakes') retryStart.value = null
+        if (cause.code === 'ai_unavailable' || (cause.status < 500 && cause.status !== 429)) pending.value = null
+        throw cause
       }
-      if (cause.status === 409 && cause.attempt) {
-        attempt.value = cause.attempt
-        pending.value = null
-        error.value = 'savedConflict'
-        return
-      }
-      if (cause.status === 404) {
-        attempt.value = null
-        pending.value = null
-        retryStart.value = null
-        reviewPosition.value = null
-        error.value = 'savedMissing'
-        return
-      }
-      if (cause.status === 429) {
-        error.value = 'savedRateLimited'
-        return
-      }
-      if (cause.code === 'ai_unavailable') {
-        pending.value = null
-        retryStart.value = null
-        error.value = 'workspaceAiUnavailable'
-        return
-      }
-      if (cause.code === 'ai_completion_failed') {
-        error.value = 'workspaceAiCompletionFailed'
-        return
-      }
-      if (cause.status < 500) pending.value = null
-    }
-    error.value = defaultMessage
+    }, fallback)
   }
 
   /**
    * Loads what the page shows: the open attempt, or the sets and history. The sets and the first page of history also
-   * fill the practice sidebar, so an attempt opened directly loads them once as well.
+   * fill the practice sidebar, so an attempt opened directly loads them once as well. A load replaces any request in
+   * flight, since the page has moved on.
    */
-  async function load(refresh = false) {
-    page.abort()
-    page = new AbortController()
-    const { signal } = page
+  function load(refresh = false) {
+    cancel()
     const id = options.attemptId.value
     clearAttempt()
-    busy.value = false
     loading.value = true
     loadFailed.value = false
-    try {
-      const actor = await (refresh ? hostedSession.refresh() : hostedSession.read())
-      if (signal.aborted) return
-      if (!actor || actor.id !== listsOwner) clearPrivateState()
-      if (!actor) return
-      const canRead = hasPermission(actor, 'practice.view')
-      const lists = !id || listsOwner !== actor.id
-      const started = practiceHandoff.take(id)
-      const attemptRequest = id && canRead && (!started || refresh) ? practiceApi.attempt(id, signal) : null
-      const [opened, catalog, attempts] = await Promise.all([
-        attemptRequest,
-        lists && canRead ? practiceApi.sets(signal) : null,
-        lists ? practiceApi.history(signal) : null,
-      ])
-      if (signal.aborted) return
-      if (attempts) {
-        if (!sameAccount(actor.id, attempts.accountId)) return
-        sets.value = catalog?.sets ?? []
-        history.value = attempts
-        listsOwner = actor.id
+    return run(async signal => {
+      try {
+        const actor = await (refresh ? hostedSession.refresh() : hostedSession.read())
+        if (signal.aborted) return
+        if (!actor || actor.id !== listsOwner) clearPrivateState()
+        if (!actor) return
+        const canRead = hasPermission(actor, 'practice.view')
+        const lists = !id || listsOwner !== actor.id
+        const started = practiceHandoff.take(id)?.attempt
+        const attemptRequest = id && canRead && (!started || refresh) ? attemptsApi.attempt(id, signal) : null
+        const [opened, catalog, attempts] = await Promise.all([
+          attemptRequest,
+          lists && canRead ? practiceApi.sets(signal) : null,
+          lists ? practiceApi.history(signal) : null,
+        ])
+        if (signal.aborted) return
+        if (attempts) {
+          if (!sameAccount(actor.id, attempts.accountId)) return
+          sets.value = catalog?.sets ?? []
+          history.value = attempts
+          listsOwner = actor.id
+        }
+        const saved = opened?.attempt ?? started
+        if (canRead && saved?.mode === 'exam') {
+          await router.replace({ name: 'exam-attempt', params: { examId: saved.exam.id, attemptId: saved.id } })
+        } else if (canRead) {
+          attempt.value = saved ?? null
+        }
+      } catch (cause) {
+        if (!signal.aborted) loadFailed.value = true
+        throw cause
+      } finally {
+        if (!signal.aborted) loading.value = false
       }
-      if (canRead) attempt.value = opened?.attempt ?? started ?? null
-    } catch (cause) {
-      if (signal.aborted) return
-      loadFailed.value = true
-      handleError(cause, 'savedLoadError')
-    } finally {
-      if (!signal.aborted) loading.value = false
-    }
+    }, 'savedLoadError')
   }
 
   watch(() => hostedSession.grantsKey, (key, previous) => {
     if (!previous) return
     clearPrivateState()
-    if (!key) error.value = 'savedExpired'
     void load()
+    // After `load` starts, which clears the previous message.
+    if (!key) error.value = 'savedExpired'
   }, { flush: 'sync' })
-  watch(() => hostedSession.changeCount, () => { error.value = null; void load() })
-  onUnmounted(() => page.abort())
+  watch(() => hostedSession.changeCount, () => void load())
 
-  async function perform(work: (signal: AbortSignal) => Promise<void>, message: MessageKey) {
-    if (busy.value) return
-    const { signal } = page
-    busy.value = true
-    error.value = null
-    try {
-      await work(signal)
-    } catch (cause) {
-      if (!signal.aborted) handleError(cause, message)
-    } finally {
-      if (!signal.aborted) busy.value = false
-    }
-  }
-
-  /** Starts a set, reusing the attempt ID of a failed start so a retry cannot create a second attempt. */
-  function start(set: CatalogSet) {
+  /**
+   * Starts a set in the chosen mode, reusing the attempt ID of a failed start of the same choice so a retry cannot create a
+   * second attempt.
+   */
+  function start(set: CatalogSet, choice: PracticeChoice) {
     if (!canSubmitPractice.value) return
-    return perform(async signal => {
+    return command(async signal => {
       const previous = retryStart.value
-      const id = previous?.set === set ? previous.id : newId()
-      retryStart.value = { id, set }
-      await practiceHandoff.start(id, set, signal)
+      const same = previous?.set === set && previous.choice.mode === choice.mode && previous.choice.count === choice.count
+      const id = same ? previous.id : newId()
+      retryStart.value = { id, set, choice }
+      await practiceHandoff.start(id, { slug: set.slug, version: set.version, ...choice }, signal)
       if (signal.aborted) return
       retryStart.value = null
       await router.push({ name: 'my-practice', params: { id } })
-    }, 'savedSaveError')
+    })
   }
 
   /** Sends a new command against the confirmed revision, or retries the pending one when called without an action. */
@@ -193,14 +177,14 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     const saved = attempt.value
     if (!saved || busy.value || !canSubmitPractice.value) return
     if (action) pending.value = { action, expectedRevision: saved.revision, mutationId: newId() }
-    const command = pending.value
-    if (!command) return
-    return perform(async signal => {
-      const result = await practiceApi.change(saved.id, command, signal)
+    const next = pending.value
+    if (!next) return
+    return command(async signal => {
+      const result = await attemptsApi.change(saved.id, next, signal)
       if (signal.aborted) return
       attempt.value = result.attempt
       pending.value = null
-    }, 'savedSaveError')
+    })
   }
 
   function answer(option: string | null) {
@@ -214,8 +198,8 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
       reviewPosition.value = position
       return
     }
-    return perform(async signal => {
-      const result = await practiceApi.attempt(saved.id, signal)
+    return command(async signal => {
+      const result = await attemptsApi.attempt(saved.id, signal)
       if (signal.aborted) return
       attempt.value = result.attempt
       reviewPosition.value = position
@@ -226,7 +210,7 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
     const cursor = history.value.nextCursor
     const userId = account.value?.id
     if (!cursor || !userId) return
-    return perform(async signal => {
+    return run(async signal => {
       const page = await practiceApi.history(signal, cursor)
       if (signal.aborted || !sameAccount(userId, page.accountId)) return
       const seen = new Set(history.value.attempts.map(row => row.id))
@@ -235,7 +219,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
   }
 
   function retryLoad() {
-    error.value = null
     void load(true)
   }
 
@@ -254,6 +237,6 @@ export function usePracticeAttempt(options: { attemptId: Readonly<Ref<string>>; 
 
   return {
     account, canViewPractice, canSubmitPractice, canExplain, sets, history, attempt, current, busy, loading, loadFailed, error, pending, retryStart, reviewPosition,
-    load, handleError, start, change, answer, review, more, retryLoad, tutor,
+    load, fail, start, change, answer, review, more, retryLoad, tutor,
   }
 }

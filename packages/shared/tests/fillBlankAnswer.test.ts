@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { matchesFillBlank, normalizeFillBlank } from '../src/fillBlankAnswer.ts'
 
 // A blank is typed, so the same correct answer arrives with presentation noise.
-// These cases must match `workers/src/relay.ts` and `packages/server/src/relay.rs`.
 
 test('presentation noise does not change the answer', () => {
   assert.equal(matchesFillBlank('北京', '北京'), true)
@@ -33,7 +32,6 @@ test('author alternatives are accepted, slashes inside an answer are not', () =>
 })
 
 test('an empty answer is never correct', () => {
-  assert.equal(matchesFillBlank(null, '北京'), false)
   assert.equal(matchesFillBlank('', '北京'), false)
   assert.equal(matchesFillBlank('   ', '北京'), false)
   assert.equal(matchesFillBlank('。', '北京'), false)

@@ -1,0 +1,368 @@
+{
+ "learnings": [
+  {
+   "id": "01a25000-0000-7000-8000-000000000040",
+   "collection_id": "01a25000-0000-7000-8000-000000000001",
+   "owner_id": null,
+   "revision": 0,
+   "draft": {
+    "title": "Circuit basics",
+    "description": "Predict the current through a resistor and the power a load uses.",
+    "references": [
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000021"
+     },
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000022"
+     }
+    ]
+   },
+   "published_revision": 0,
+   "publication": {
+    "title": "Circuit basics",
+    "description": "Predict the current through a resistor and the power a load uses.",
+    "references": [
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000021"
+     },
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000022"
+     }
+    ]
+   }
+  }
+ ],
+ "guides": [
+  {
+   "learning_id": "01a25000-0000-7000-8000-000000000040",
+   "revision": 0,
+   "instructions": "Ask the learner to estimate before calculating.",
+   "published_revision": 0,
+   "publication": "Ask the learner to estimate before calculating."
+  }
+ ],
+ "modules": [
+  {
+   "id": "01a25000-0000-7000-8000-000000000041",
+   "learning_id": "01a25000-0000-7000-8000-000000000040",
+   "revision": 0,
+   "draft": {
+    "title": "Current and power",
+    "description": "Ohm’s law and the power a resistive load uses.",
+    "position": 1
+   },
+   "published_revision": 0,
+   "publication": {
+    "title": "Current and power",
+    "description": "Ohm’s law and the power a resistive load uses.",
+    "position": 1
+   }
+  }
+ ],
+ "lectures": [
+  {
+   "id": "01a25000-0000-7000-8000-000000000042",
+   "learning_id": "01a25000-0000-7000-8000-000000000040",
+   "module_id": "01a25000-0000-7000-8000-000000000041",
+   "revision": 0,
+   "draft": {
+    "title": "Current and power",
+    "objectives": "- Find the current through a resistor.\n- Find the power a resistive load uses.",
+    "references": [
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000021"
+     },
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000022"
+     }
+    ],
+    "links": [],
+    "practice": {
+     "slug": "01a25000-0000-7000-8000-000000000010",
+     "version": 1,
+     "questionIds": [
+      "01a25000-0000-7000-8000-000000000011"
+     ]
+    },
+    "position": 1,
+    "media": null,
+    "items": [],
+    "deck": {
+     "slides": [
+      {
+       "id": "01a25000-0000-7000-8000-000000000050",
+       "title": "Current and power",
+       "narration": [
+        {
+         "say": "This lecture connects three quantities you will meet in every circuit: voltage, current and resistance. By the end you will predict the current through a resistor and the power a load uses.",
+         "focus": "title"
+        },
+        {
+         "say": "Keep both goals in mind as we work through the examples.",
+         "focus": "objective:0"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        }
+       ],
+       "layout": "title",
+       "subtitle": "Ohm’s law and resistive power",
+       "objectives": [
+        "Find the current through a resistor.",
+        "Find the power a resistive load uses."
+       ]
+      },
+      {
+       "id": "01a25000-0000-7000-8000-000000000051",
+       "title": "Ohm’s law",
+       "narration": [
+        {
+         "say": "Current is the rate at which charge flows through the resistor. Ohm’s law says it equals the voltage across the resistor divided by its resistance, so a larger resistance means a smaller current.",
+         "focus": "point:0"
+        },
+        {
+         "say": "Power follows from the same two readings: multiply the voltage by the current.",
+         "focus": "point:1"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        },
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000022"
+        }
+       ],
+       "layout": "concept",
+       "points": [
+        "Current equals voltage divided by resistance.",
+        "Power equals voltage times current."
+       ],
+       "visual": {
+        "kind": "formula",
+        "tex": "I = \\frac{V}{R}"
+       },
+       "callout": null
+      },
+      {
+       "id": "01a25000-0000-7000-8000-000000000052",
+       "title": "Check the current",
+       "narration": [
+        {
+         "say": "Try this question before moving on. Divide the source voltage by the resistance, and compare your answer with each option before you choose one of them.",
+         "focus": "title"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        }
+       ],
+       "layout": "quiz",
+       "question": {
+        "slug": "01a25000-0000-7000-8000-000000000010",
+        "version": 1,
+        "id": "01a25000-0000-7000-8000-000000000011"
+       }
+      },
+      {
+       "id": "01a25000-0000-7000-8000-000000000053",
+       "title": "What to remember",
+       "narration": [
+        {
+         "say": "Two rules carry you a long way. Divide voltage by resistance to find current, and multiply voltage by current to find the power a resistive load uses in the circuit.",
+         "focus": "point:0"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        },
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000022"
+        }
+       ],
+       "layout": "summary",
+       "points": [
+        "I = V ÷ R",
+        "P = V × I"
+       ]
+      }
+     ]
+    }
+   },
+   "published_revision": 0,
+   "publication": {
+    "title": "Current and power",
+    "objectives": "- Find the current through a resistor.\n- Find the power a resistive load uses.",
+    "references": [
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000021"
+     },
+     {
+      "materialId": "01a25000-0000-7000-8000-000000000020",
+      "revision": 0,
+      "sectionId": "01a25000-0000-7000-8000-000000000022"
+     }
+    ],
+    "links": [],
+    "practice": {
+     "slug": "01a25000-0000-7000-8000-000000000010",
+     "version": 1,
+     "questionIds": [
+      "01a25000-0000-7000-8000-000000000011"
+     ]
+    },
+    "position": 1,
+    "media": null,
+    "items": [],
+    "deck": {
+     "slides": [
+      {
+       "id": "01a25000-0000-7000-8000-000000000050",
+       "title": "Current and power",
+       "narration": [
+        {
+         "say": "This lecture connects three quantities you will meet in every circuit: voltage, current and resistance. By the end you will predict the current through a resistor and the power a load uses.",
+         "focus": "title"
+        },
+        {
+         "say": "Keep both goals in mind as we work through the examples.",
+         "focus": "objective:0"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        }
+       ],
+       "layout": "title",
+       "subtitle": "Ohm’s law and resistive power",
+       "objectives": [
+        "Find the current through a resistor.",
+        "Find the power a resistive load uses."
+       ]
+      },
+      {
+       "id": "01a25000-0000-7000-8000-000000000051",
+       "title": "Ohm’s law",
+       "narration": [
+        {
+         "say": "Current is the rate at which charge flows through the resistor. Ohm’s law says it equals the voltage across the resistor divided by its resistance, so a larger resistance means a smaller current.",
+         "focus": "point:0"
+        },
+        {
+         "say": "Power follows from the same two readings: multiply the voltage by the current.",
+         "focus": "point:1"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        },
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000022"
+        }
+       ],
+       "layout": "concept",
+       "points": [
+        "Current equals voltage divided by resistance.",
+        "Power equals voltage times current."
+       ],
+       "visual": {
+        "kind": "formula",
+        "tex": "I = \\frac{V}{R}"
+       },
+       "callout": null
+      },
+      {
+       "id": "01a25000-0000-7000-8000-000000000052",
+       "title": "Check the current",
+       "narration": [
+        {
+         "say": "Try this question before moving on. Divide the source voltage by the resistance, and compare your answer with each option before you choose one of them.",
+         "focus": "title"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        }
+       ],
+       "layout": "quiz",
+       "question": {
+        "slug": "01a25000-0000-7000-8000-000000000010",
+        "version": 1,
+        "id": "01a25000-0000-7000-8000-000000000011"
+       }
+      },
+      {
+       "id": "01a25000-0000-7000-8000-000000000053",
+       "title": "What to remember",
+       "narration": [
+        {
+         "say": "Two rules carry you a long way. Divide voltage by resistance to find current, and multiply voltage by current to find the power a resistive load uses in the circuit.",
+         "focus": "point:0"
+        }
+       ],
+       "sources": [
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000021"
+        },
+        {
+         "materialId": "01a25000-0000-7000-8000-000000000020",
+         "revision": 0,
+         "sectionId": "01a25000-0000-7000-8000-000000000022"
+        }
+       ],
+       "layout": "summary",
+       "points": [
+        "I = V ÷ R",
+        "P = V × I"
+       ]
+      }
+     ]
+    }
+   },
+   "published_module_id": "01a25000-0000-7000-8000-000000000041"
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 import { generateImages } from '@earendil-works/pi-ai/api/pi-image'
 import { z } from 'zod'
-import { aiCapabilities, aiCapabilityLimits, hostedAiProviders, type AiCapability } from '@testready/shared'
+import { aiCapabilities, aiCapabilityLimits, hostedAiProviders, inlineTutorImage, type AiCapability } from '@testready/shared'
 import type { Bindings } from '../platform/http'
 import { fishAudio } from './fish-audio'
 import { googleAudio, openAiAudio } from './audio'
@@ -31,24 +31,43 @@ const configuration = z.strictObject({
 })
 
 /** The deployment's media providers with their keys, set on each request by the app (`c.get('aiMedia')`). */
-export type AiMedia = ReturnType<typeof configuredMedia>
+export type AiMedia = ReturnType<typeof parseMedia>
 declare module 'hono' {
   interface ContextVariableMap { aiMedia: AiMedia }
 }
 
-export function configuredMedia(env: Bindings) {
+function parseMedia(env: Bindings) {
+  let value: unknown
   try {
-    const config = configuration.parse(JSON.parse(env.AI_CAPABILITIES ?? '{}'))
-    const bindings = env as unknown as Record<string, unknown>
-    function withKey<T extends { apiKeySecret: string }>(setting: T | undefined) {
-      const key = setting && bindings[setting.apiKeySecret]
-      return setting && typeof key === 'string' && key ? { ...setting, apiKey: key } : undefined
-    }
-    return { speech: withKey(config.speech), transcription: withKey(config.transcription), image: withKey(config.image) }
+    value = JSON.parse(env.AI_CAPABILITIES ?? '{}')
   } catch {
-    console.error('TestReady AI capabilities configuration is invalid')
-    return { speech: undefined, transcription: undefined, image: undefined }
+    throw new Error('AI_CAPABILITIES is not JSON')
   }
+  const parsed = configuration.safeParse(value)
+  if (!parsed.success) throw new Error(`AI_CAPABILITIES is invalid at ${parsed.error.issues.map(issue => issue.path.join(' / ') || '(top level)').join(', ')}`)
+  const bindings = env as unknown as Record<string, unknown>
+  function withKey<T extends { apiKeySecret: string }>(capability: string, setting: T | undefined) {
+    if (!setting) return undefined
+    const key = bindings[setting.apiKeySecret]
+    if (typeof key !== 'string' || !key) throw new Error(`AI_CAPABILITIES ${capability} names the secret ${setting.apiKeySecret}, which is not set`)
+    return { ...setting, apiKey: key }
+  }
+  const config = parsed.data
+  return {
+    speech: withKey('speech', config.speech), transcription: withKey('transcription', config.transcription), image: withKey('image', config.image),
+  }
+}
+
+const parsedMedia = new WeakMap<Bindings, AiMedia>()
+
+/**
+ * The media capabilities `AI_CAPABILITIES` configures, read once per set of bindings. An invalid value, or a capability
+ * whose key secret is missing, is a deployment error: every request fails with it logged until the configuration is fixed.
+ */
+export function configuredMedia(env: Bindings): AiMedia {
+  let media = parsedMedia.get(env)
+  if (!media) parsedMedia.set(env, media = parseMedia(env))
+  return media
 }
 
 export function configuredCapabilities(media: AiMedia): AiCapability[] {
@@ -67,7 +86,8 @@ export function transcribeAudio(config: NonNullable<AiMedia['transcription']>,
   return audioProviders[config.provider].adapter.transcription(config, input.audio, input.language, deadline(aiCapabilityLimits.transcriptionMs, input.abortSignal))
 }
 
-export async function createImages(config: NonNullable<AiMedia['image']>, prompt: string, signal: AbortSignal) {
+/** Creates one image from a prompt: a raster image within the tutor's inline image size, as a data URL and as bytes. */
+export async function createImage(config: NonNullable<AiMedia['image']>, prompt: string, signal: AbortSignal) {
   const result = await generateImages({
     type: 'image', api: 'pi-image', provider: config.provider, id: config.model, name: config.model, baseUrl: config.baseURL,
     input: ['text'], output: ['image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -75,5 +95,11 @@ export async function createImages(config: NonNullable<AiMedia['image']>, prompt
     apiKey: config.apiKey, fetch: guardedFetch, signal: deadline(aiCapabilityLimits.imageMs, signal),
   })
   if (result.stopReason !== 'stop') throw new AiProviderError()
-  return result.output.filter(part => part.type === 'image')
+  const image = result.output.find(part => part.type === 'image')
+  const inline = image && inlineTutorImage(`data:${image.mimeType};base64,${image.data}`)
+  if (!inline) throw new AiProviderError()
+  return {
+    src: `data:${inline.mimeType};base64,${inline.data}`,
+    bytes: Uint8Array.from(atob(inline.data), character => character.charCodeAt(0)),
+  }
 }

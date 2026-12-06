@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
-import type { HostedAiGroupRouteInput, HostedAiSettingsView } from '@testready/shared'
+import { hostedAiProfileLimits, type HostedAiGroupRouteInput, type HostedAiSettingsView } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useI18nStore } from '@/i18n/store'
@@ -21,7 +21,6 @@ const props = defineProps<{
   canEdit: boolean
   busy: boolean
   conflicted: boolean; canReload: boolean; message: MessageKey | null
-  successMessage: MessageKey | null
 }>()
 const emit = defineEmits<{
   save: [groupId: string, input: HostedAiGroupRouteInput]
@@ -41,7 +40,7 @@ const groups = computed(() => [...props.snapshot.groups].sort((a, b) =>
   (a.priority ?? Infinity) - (b.priority ?? Infinity) || a.name.localeCompare(b.name, i18n.locale)))
 const editable = computed(() => props.canEdit && !!group.value?.canAssign)
 const validPriority = computed(() => typeof priority.value === 'number' && Number.isInteger(priority.value) &&
-  priority.value >= 1 && priority.value <= 1_000_000)
+  priority.value >= hostedAiProfileLimits.priority.min && priority.value <= hostedAiProfileLimits.priority.max)
 const changed = computed(() => !!group.value && (profileId.value !== (group.value.profileId ?? '') ||
   (!!profileId.value && priority.value !== (group.value.priority ?? ''))))
 const dirty = computed(() => changed.value && (profileId.value !== initialProfileId || priority.value !== initialPriority))
@@ -138,12 +137,12 @@ function save() {
                 </Field>
                 <Field v-if="profileId">
                   <FieldLabel :for="prefix + '-priority'">{{ i18n.t('workspaceAiPriority') }}</FieldLabel>
-                  <Input :id="prefix + '-priority'" v-model="priority" type="number" required min="1" max="1000000"
+                  <Input :id="prefix + '-priority'" v-model="priority" type="number" required :min="hostedAiProfileLimits.priority.min" :max="hostedAiProfileLimits.priority.max"
                     :aria-describedby="prefix + '-priority-help'" @input="emit('clearMessage')" />
                 </Field>
               </FieldGroup>
             </fieldset>
-            <WorkspaceNotice v-if="message || successMessage" :tone="message ? 'error' : 'info'" :text="i18n.t((message ?? successMessage)!)">
+            <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
               <Button v-if="message && canReload" variant="outline" size="sm" type="button"
                 :disabled="busy" @click="emit('reload')">{{ i18n.t('workspaceAiReload') }}</Button>
             </WorkspaceNotice>

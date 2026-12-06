@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/compon
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
+import { downloadFile } from '@/ui/download'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -30,12 +31,12 @@ const listTask = useRequestTask()
 const reportTask = useRequestTask()
 const reportId = computed(() => typeof route.query.report === 'string' ? route.query.report : '')
 
-function load(after?: string) {
+function load(from?: string) {
   return listTask.run(async signal => {
-    const page = await dataApi(signal).tutorReports(after)
-    reports.value = after ? [...(reports.value ?? []), ...page.reports] : page.reports
+    const page = await dataApi(signal).tutorReports(from)
+    reports.value = from ? [...(reports.value ?? []), ...page.reports] : page.reports
     cursor.value = page.nextCursor
-  })
+  }, 'requestLoadFailed')
 }
 
 function openReport(id: string) {
@@ -46,20 +47,13 @@ function openReport(id: string) {
     selected.value = report
     await nextTick()
     heading.value?.focus()
-  }, undefined, 'workspaceTutorReportLoadError')
+  }, 'workspaceTutorReportLoadError')
 }
 
 function download(report: PracticeTutorReport) {
-  const file = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(file)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `practice-tutor-report-${report.id}.json`
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  downloadFile(`practice-tutor-report-${report.id}.json`, new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
 }
 
-const time = (value: number) => new Date(value).toLocaleString(i18n.locale, { dateStyle: 'medium', timeStyle: 'short' })
 const reportLink = (id?: string) => ({ query: { ...route.query, report: id } })
 
 watch(reportId, id => {
@@ -85,7 +79,7 @@ watch(reportId, id => {
         <header class="flex flex-wrap items-end justify-between gap-3">
           <div class="grid gap-1">
             <h1 ref="heading" tabindex="-1" class="text-2xl font-semibold tracking-tight outline-none">{{ i18n.t('workspaceTutorReportDetail') }}</h1>
-            <p class="text-sm text-muted-foreground">{{ selected.locale }} · {{ time(selected.reportedAt) }}</p>
+            <p class="text-sm text-muted-foreground">{{ selected.locale }} · {{ i18n.formatDateTime(selected.reportedAt) }}</p>
           </div>
           <Button variant="outline" type="button" @click="download(selected)"><Download aria-hidden="true" />{{ i18n.t('workspaceTutorDownloadReport') }}</Button>
         </header>
@@ -170,7 +164,7 @@ watch(reportId, id => {
                 <RouterLink :to="reportLink(item.id)" class="underline-offset-4 hover:underline">{{ item.bankSlug }}</RouterLink>
               </TableCell>
               <TableCell>{{ item.locale }}</TableCell>
-              <TableCell class="pe-4 text-muted-foreground tabular-nums">{{ time(item.reportedAt) }}</TableCell>
+              <TableCell class="pe-4 text-muted-foreground tabular-nums">{{ i18n.formatDateTime(item.reportedAt) }}</TableCell>
             </TableRow>
           </TableBody>
         </Table>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, Check, ChevronDown, ClipboardList, FileText, LayoutTemplate, LibraryBig, MessagesSquare, Pencil, Plus, SquarePen } from '@lucide/vue'
-import { newId, type LearnerMaterialSummary, type LearningOverview } from '@testready/shared'
+import { Check, ChevronDown, Pencil, Plus, SquarePen } from '@lucide/vue'
+import type { LearnerMaterialSummary, LearningOverview } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -10,12 +10,14 @@ import { SidebarGroup, SidebarGroupAction, SidebarGroupLabel, SidebarMenu, Sideb
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import AddMaterialDialog from './AddMaterialDialog.vue'
 import ChatList from './ChatList.vue'
-import RenameDialog from './RenameDialog.vue'
-import { learning } from './api'
-import { inSyllabusOrder } from './outline'
+import LectureSyllabusStatus from './LectureSyllabusStatus.vue'
+import NewBoardDialog from './NewBoardDialog.vue'
+import { latestCompletedCheckpoints } from './checkpointResults'
+import { syllabusModules } from './outline'
 import { materialKey } from './materialKey'
 import { useLearningStore } from './store'
 import { boardRoute, chatPageRoute, editorRoute, lectureRoute, materialRoute, ownMaterialRoute, overviewRoute, recordsRoute } from './routes'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{
   learningId: string; overview?: LearningOverview; lectureId?: string; boardId?: string
@@ -26,35 +28,19 @@ const sidebar = useSidebar()
 const route = useRoute()
 const router = useRouter()
 const overviews = useLearningStore()
-const saving = useRequestTask()
 const chatList = useRequestTask()
 const naming = ref(false)
 const addingMaterial = ref(false)
 const chatsOpen = ref(false)
 const chatPage = computed(() => overviews.chatList(props.learningId))
-const nextChat = computed(() => chatPage.value?.next)
+const nextChat = computed(() => chatPage.value?.nextCursor ?? undefined)
 const loadedChats = ref(false)
 const loadingMore = ref(false)
-let newBoardId: string | undefined
 
-const modules = computed(() => inSyllabusOrder(props.overview?.modules ?? []).map(module => ({
-  ...module, lectures: inSyllabusOrder(props.overview?.lectures.filter(lecture => lecture.moduleId === module.id) ?? []),
-})))
+const modules = computed(() => props.overview ? syllabusModules(props.overview.modules, props.overview.lectures) : [])
+const checkpoints = computed(() => latestCompletedCheckpoints(props.overview?.attempts ?? []))
 const lectureNames = computed(() => new Map(props.overview?.lectures.map(lecture => [lecture.id, lecture.title])))
 const sidebarHome = computed(() => route.name === 'learning-overview')
-
-function saveBoard(title: string) {
-  void saving.run(async signal => {
-    newBoardId ??= newId()
-    const { board } = await learning.createBoard(props.learningId, newBoardId, title, signal)
-    if (!signal.aborted) {
-      overviews.saveBoard(props.learningId, board)
-      newBoardId = undefined
-      naming.value = false
-      await router.push(boardRoute(props.learningId, board.id))
-    }
-  }, undefined, 'boardCreateError')
-}
 
 function loadChats(more = false) {
   loadingMore.value = more
@@ -84,13 +70,13 @@ function openAdded(material: LearnerMaterialSummary) {
       <SidebarMenuItem>
         <SidebarMenuButton as-child :tooltip="i18n.t('learningTitle')">
           <RouterLink :to="{ name: 'learning' }">
-            <LibraryBig aria-hidden="true" /><span>{{ i18n.t('learningTitle') }}</span>
+            <domain.learnings aria-hidden="true" /><span>{{ i18n.t('learningTitle') }}</span>
           </RouterLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
       <SidebarMenuItem v-if="overview">
         <SidebarMenuButton as-child :is-active="sidebarHome" :tooltip="overview.title">
-          <RouterLink :to="overviewRoute(overview.id)" :aria-current-value="sidebarHome ? 'page' : 'false'" v-bind="i18n.content"><BookOpen aria-hidden="true" /><span>{{ overview.title }}</span></RouterLink>
+          <RouterLink :to="overviewRoute(overview.id)" :aria-current-value="sidebarHome ? 'page' : 'false'" v-bind="i18n.content"><domain.learning aria-hidden="true" /><span>{{ overview.title }}</span></RouterLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
       <SidebarMenuItem v-if="overview?.canEdit">
@@ -100,7 +86,7 @@ function openAdded(material: LearnerMaterialSummary) {
       </SidebarMenuItem>
       <SidebarMenuItem v-if="overview">
         <SidebarMenuButton as-child :is-active="route.name === 'learning-records'" :tooltip="i18n.t('learningCheckpointResults')">
-          <RouterLink :to="recordsRoute(learningId)"><ClipboardList aria-hidden="true" /><span>{{ i18n.t('learningCheckpointResults') }}</span></RouterLink>
+          <RouterLink :to="recordsRoute(learningId)"><domain.checkpointResults aria-hidden="true" /><span>{{ i18n.t('learningCheckpointResults') }}</span></RouterLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
@@ -114,14 +100,14 @@ function openAdded(material: LearnerMaterialSummary) {
           v-bind="i18n.content">{{ module.title }}</h3>
         <SidebarMenu>
           <SidebarMenuItem v-for="lecture in module.lectures" :key="lecture.id">
-            <SidebarMenuButton as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title">
+            <SidebarMenuButton as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title"
+              class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center">
               <RouterLink :to="lectureRoute(overview.id, lecture.id)" :aria-current="lectureId === lecture.id ? 'page' : undefined">
                 <Check v-if="lecture.completed" class="text-primary" role="img" :aria-label="i18n.t('lectureCompleted')" />
-                <FileText v-else aria-hidden="true" />
-                <span class="min-w-0 flex-1 truncate" v-bind="i18n.content">{{ lecture.title }}</span>
-                <span v-if="lecture.quizzes" class="shrink-0 text-xs tabular-nums text-muted-foreground group-data-[collapsible=icon]:hidden">
-                  <span aria-hidden="true">{{ lecture.quizzesCorrect }}/{{ lecture.quizzes }}</span>
-                  <span class="sr-only">{{ i18n.t('learningQuizzesCorrect', { done: lecture.quizzesCorrect, total: lecture.quizzes }) }}</span>
+                <domain.lecture v-else aria-hidden="true" />
+                <span class="min-w-0 flex-1 group-data-[collapsible=icon]:sr-only">
+                  <span class="block truncate" v-bind="i18n.content">{{ lecture.title }}</span>
+                  <LectureSyllabusStatus :lecture="lecture" :checkpoint="checkpoints.get(lecture.id)" />
                 </span>
               </RouterLink>
             </SidebarMenuButton>
@@ -132,11 +118,11 @@ function openAdded(material: LearnerMaterialSummary) {
 
     <SidebarGroup v-if="canUseBoards">
       <SidebarGroupLabel>{{ i18n.t('learningBoards') }}</SidebarGroupLabel>
-      <SidebarGroupAction as="button" type="button" :aria-label="i18n.t('boardNew')" :title="i18n.t('boardNew')" @click="saving.message.value = null; naming = true"><Plus aria-hidden="true" /></SidebarGroupAction>
+      <SidebarGroupAction as="button" type="button" :aria-label="i18n.t('boardNew')" :title="i18n.t('boardNew')" @click="naming = true"><Plus aria-hidden="true" /></SidebarGroupAction>
       <SidebarMenu>
         <SidebarMenuItem v-for="board in overview.boards" :key="board.id">
           <SidebarMenuButton as-child :is-active="boardId === board.id" :tooltip="board.title">
-            <RouterLink :to="boardRoute(overview.id, board.id)"><LayoutTemplate aria-hidden="true" /><span dir="auto">{{ board.title }}</span></RouterLink>
+            <RouterLink :to="boardRoute(overview.id, board.id)"><domain.board aria-hidden="true" /><span dir="auto">{{ board.title }}</span></RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -150,13 +136,13 @@ function openAdded(material: LearnerMaterialSummary) {
         <SidebarMenuItem v-for="item in overview.sections" :key="materialKey(item)">
           <SidebarMenuButton as-child :is-active="route.params.key === materialKey(item)" :tooltip="[item.title, item.locator].filter(Boolean).join(' · ')">
             <RouterLink :to="materialRoute(learningId, materialKey(item))" v-bind="i18n.content">
-              <BookOpen aria-hidden="true" /><span>{{ item.locator || item.title }}</span>
+              <domain.material aria-hidden="true" /><span>{{ item.locator || item.title }}</span>
             </RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem v-for="source in overview.materials" :key="source.id">
           <SidebarMenuButton as-child :is-active="route.name === 'learning-own-material' && route.params.id === source.id" :tooltip="source.title">
-            <RouterLink :to="ownMaterialRoute(learningId, source.id)"><FileText aria-hidden="true" /><span dir="auto">{{ source.title }}</span></RouterLink>
+            <RouterLink :to="ownMaterialRoute(learningId, source.id)"><domain.material aria-hidden="true" /><span dir="auto">{{ source.title }}</span></RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -175,7 +161,7 @@ function openAdded(material: LearnerMaterialSummary) {
       <SidebarMenu class="hidden group-data-[collapsible=icon]:block">
         <SidebarMenuItem>
           <SidebarMenuButton :tooltip="i18n.t('learningChats')" @click="sidebar.setOpen(true); if (!chatsOpen) toggleChats()">
-            <MessagesSquare aria-hidden="true" /><span>{{ i18n.t('learningChats') }}</span>
+            <domain.chats aria-hidden="true" /><span>{{ i18n.t('learningChats') }}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -188,9 +174,8 @@ function openAdded(material: LearnerMaterialSummary) {
       </div>
     </SidebarGroup>
 
-    <RenameDialog v-model:open="naming" title="boardNew" label="boardTitle" value="" :busy="saving.busy.value" :error="saving.message.value" @save="saveBoard" />
+    <NewBoardDialog v-if="canUseBoards" v-model:open="naming" :learning-id="overview.id" />
     <AddMaterialDialog v-if="canUseBoards" v-model:open="addingMaterial" :learning-id="overview.id" :count="overview.materials.length"
       @added="openAdded" />
-    <WorkspaceNotice v-if="saving.message.value && !naming" :text="i18n.t(saving.message.value)" tone="error" />
   </template>
 </template>

@@ -5,8 +5,10 @@ import { agentLimits, newId, type AgentAccess, dayMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
 import { account, api, call, expectStatus, json, manage, origin, rawCall } from './helpers/api'
 import { messageText, systemPrompt, toolCall } from './helpers/completion'
-import { owner, signedIn, sql, tokenDigest, type TestAccount } from './helpers/fixtures'
+import { grant, owner, signedIn, sql, tokenDigest, type TestAccount } from './helpers/fixtures'
 import { learningFixture, sourceText } from './helpers/learning'
+import { labelledDeck, simpleDeck, slideFields } from './helpers/decks'
+import { imageProvider } from './helpers/image-provider'
 import { modelProvider } from './helpers/model-provider'
 import {
   answerConsent, authorizePath, callTool, connectAgent, connectRequest, exchangeCode, initialize, mcp, openConsent, pkce, redirectUri, registerClient,
@@ -15,7 +17,7 @@ import {
 beforeEach(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
 const readTools = ['list_learnings', 'list_collection_learnings', 'get_learning', 'read_sections', 'list_questions', 'get_lecture']
-const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lecture_steps', 'plan_syllabus', 'draft_lecture']
+const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lecture_deck', 'generate_slide_image', 'prepare_narration', 'plan_syllabus', 'draft_lecture']
 
 /**
  * An agent session for `who`, recorded directly, with a token the test knows. Agents only ever get this token inside the
@@ -140,16 +142,13 @@ describe('agents authoring through MCP', () => {
     modelProvider.script(request => {
       if (systemPrompt(request).startsWith('You design the syllabus')) {
         return { tool_calls: [toolCall('plan', 'submit_result', {
-          modules: [{ title: 'Agent module', description: '', lectures: [{ title: 'Agent lecture', objectives: 'Explain the method.', sources: ['S1'], questions: [],
-            steps: [{ title: 'Idea', keyPoints: ['One idea.'] }, { title: 'Check', keyPoints: ['Check it.'] }] }] }],
+          modules: [{ title: 'Agent module', description: '', lectures: [{ title: 'Agent lecture', objectives: 'Explain the method.', sources: ['S1'], questions: [] }] }],
           gaps: ['Grounding'],
         })] }
       }
       if (systemPrompt(request).startsWith('You are an expert teacher')) {
         expect(messageText(request.messages[1])).toContain('Lecture: Study and practise')
-        const step = { purpose: 'explain', title: 'Drafted', narration: 'Narrated.', explanation: 'Explained.', keyPoints: [], example: '',
-          diagram: { nodes: [], edges: [] }, sources: ['S1'], clip: '', slide: '', quiz: '' }
-        return { tool_calls: [toolCall('draft', 'submit_result', { steps: [step, { ...step, purpose: 'check', title: 'Checked', quiz: 'Q1' }] })] }
+        return { tool_calls: [toolCall('draft', 'submit_result', labelledDeck())] }
       }
       return undefined
     })
@@ -166,15 +165,15 @@ describe('agents authoring through MCP', () => {
   })
 
   it('reads the account\'s learnings and sources, and proposes drafts with the account\'s own permissions', async () => {
-    const { staff, practice, learningId, lectureId, reference, unlinkedSection } = await learningFixture()
+    const { staff, practice, learningId, lectureId, reference } = await learningFixture()
     scriptAgents()
     const { token } = await connectAgent(staff.cookie, 'learning:author')
     const init = await initialize(token)
     expect(init.data.result.serverInfo.name).toBe('TestReady')
     const tools = (await mcp(token, 'tools/list')).data.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[]
     expect(tools.map(tool => tool.name).sort()).toEqual([...readTools, ...authorTools].sort())
-    // Tools that replace a lecture's canvas say so.
-    expect(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort()).toEqual(['draft_lecture', 'write_lecture_steps'])
+    // Tools that replace a lecture's deck say so.
+    expect(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort()).toEqual(['draft_lecture', 'write_lecture_deck'])
     expect(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort()).toEqual([...readTools].sort())
 
     expect((await callTool(token, 'list_learnings', {})).body).toMatchObject({ learnings: expect.any(Array), collections: expect.any(Array) })
@@ -212,30 +211,51 @@ describe('agents authoring through MCP', () => {
     expect(ordered.body.lectures).toEqual([expect.objectContaining({ id: lecture.body.lecture.id, moduleId: second.id, position: 1, revision: 1 })])
     expect(ordered.body.modules.map((entry: { id: string }) => entry.id)).toEqual([second.id, module.id])
 
-    // Steps the agent writes are laid out with the drafter's layout; what the lecture may not use is named.
     const { lecture: draft } = (await callTool(token, 'get_lecture', { lectureId })).body
-    const step = { title: 'The method', narration: 'Here is the method.', explanation: 'Wind evenly.', keyPoints: ['Count turns.'], example: '2 × 3 = 6 turns.',
-      diagram: { nodes: [{ id: 'a', label: 'In' }, { id: 'b', label: 'Out' }], edges: [{ from: 'a', to: 'b', label: 'flows' }] },
-      sources: [reference, { ...reference, sectionId: unlinkedSection }], question: { slug: practice.resource, version: 1, id: practice.questions[0]!.id }, clipAtMs: 1000 }
-    const written = await callTool(token, 'write_lecture_steps', { lectureId, revision: draft.revision, steps: [step] })
-    expect(written).toMatchObject({ isError: false })
-    expect(written.body.lecture.revision).toBe(draft.revision + 1)
-    expect(written.body.unknown).toEqual(['moment:1000'])
-    const laidOut = written.body.lecture.items as { kind: string; text: string; narration?: string; question?: object }[]
-    expect(laidOut.find(item => item.kind === 'step')).toMatchObject({ text: 'The method', narration: 'Here is the method.' })
-    expect(laidOut.find(item => item.kind === 'quiz')).toMatchObject({ question: { slug: practice.resource, version: 1, id: practice.questions[0]!.id } })
-    expect(laidOut.filter(item => item.kind === 'arrow')).toHaveLength(1)
+    expect(draft.deck.slides).toHaveLength(4)
+    await grant(staff.id, 'images.generate')
+    const art = await callTool(token, 'generate_slide_image', { lectureId, prompt: 'Draw a single labelled winding.' })
+    expect(art.isError).toBe(false)
+    expect(imageProvider.prompts).toEqual(['Draw a single labelled winding.'])
+    const deck = simpleDeck(
+      { ...slideFields('A winding'), layout: 'visual', caption: '', sources: [reference], visual: { kind: 'image', media: art.body.id, alt: 'One winding.' } },
+      { ...slideFields('Check'), layout: 'quiz', question: { slug: practice.resource, version: 1, id: practice.questions[1]!.id } },
+    )
+    const invalid = structuredClone(deck)
+    invalid.slides[3]!.narration = [{ say: 'Too short.', focus: 'visual' }]
+    const invalidTool = await mcp(token, 'tools/call', { name: 'write_lecture_deck', arguments: { lectureId, revision: draft.revision, deck: invalid } })
+    expect(invalidTool.data.result.isError).toBe(true)
+    expect(invalidTool.data.result.content[0].text).toContain('deck.slides[3].narration')
+    expect(invalidTool.data.result.content[0].text).toContain('The narration is shorter than 25 words')
+    const written = await callTool(token, 'write_lecture_deck', { lectureId, revision: draft.revision, deck })
+    expect(written).toMatchObject({ isError: false, body: { lecture: { revision: draft.revision + 1, deck } } })
+    expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.deck).toEqual(deck)
+    const listedDeck = tools.find(tool => tool.name === 'write_lecture_deck')
+    expect(JSON.stringify(listedDeck)).toContain('"slides"')
+    expect(JSON.stringify(listedDeck)).toContain('"maxLength":70')
 
     // The agents run TestReady's own planner and drafter for it.
     const planned = await callTool(token, 'plan_syllabus', { learningId, instructions: '' })
     expect(planned.body.gaps).toEqual(['Grounding'])
     expect(planned.body.workspace.modules.map((entry: { title: string }) => entry.title)).toContain('Agent module')
     const drafted = await callTool(token, 'draft_lecture', { lectureId, revision: written.body.lecture.revision, instructions: '' })
-    expect(drafted.body.lecture.items.filter((item: { kind: string }) => item.kind === 'step').map((item: { text: string }) => item.text)).toEqual(['Drafted', 'Checked'])
+    expect(drafted.body.lecture.deck.slides[0]).toMatchObject({ layout: 'title', title: 'The winding method' })
 
     // A refused request comes back as a tool error carrying the API's error.
     expect(await callTool(token, 'get_learning', { learningId: newId() })).toEqual({ isError: true, body: { error: 'not_found' } })
     expect(await callTool(token, 'draft_lecture', { lectureId, revision: 0, instructions: '' })).toEqual({ isError: true, body: { error: 'management_conflict' } })
+  })
+
+  it('prepares a lecture\'s narration for an authoring agent', async () => {
+    const { staff, lectureId, revision, deck } = await learningFixture()
+    const { token } = await connectAgent(staff.cookie, 'learning:author')
+    await initialize(token)
+    const prepared = await callTool(token, 'prepare_narration', { lectureId })
+    expect(prepared.isError).toBe(false)
+    expect(prepared.body).toEqual({ revision, narration: Object.fromEntries(deck.slides.map(slide => [slide.id, [expect.stringMatching(/^[0-9a-f]{64}$/)]])) })
+    expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.narration).toEqual(prepared.body.narration)
+    expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.narration_prepared' AND target_id = ?").bind(lectureId).first('agent_name'))
+      .toBe('Study Agent')
   })
 
   it('keeps a lecture\'s recording when an agent saves its details', async () => {
@@ -292,6 +312,8 @@ describe('agents propose, people publish', () => {
 
     // Reading access reads and writes nothing.
     const reader = await agentSession(staff, 'learning:read')
+    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/deck`, 'PUT', { revision: 2, deck: simpleDeck() })).status).toBe(403)
+    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/images`, 'POST', { prompt: 'A diagram' })).status).toBe(403)
     expect((await asAgent(reader.token, `/learning/authoring/learnings/${learningId}`)).status).toBe(200)
     expect((await asAgent(reader.token, `/learning/authoring/learnings/${learningId}`, 'PUT',
       { title: 'Renamed', description: '', references: [], revision: 0 })).status).toBe(403)
@@ -345,6 +367,9 @@ describe('agent connections over time', () => {
     const { challenge } = await pkce()
     const page = await openConsent(busy.cookie, authorizePath(await registerClient('One too many'), challenge, 'learning:read'))
     expect(await json(await answerConsent(page.cookie, page.handle, 'allow'), 409)).toEqual({ error: 'agent_limit' })
+    // The refusal leaves the request open: denying it then tells the agent.
+    const denied = new URL((await json(await answerConsent(page.cookie, page.handle, 'deny'))).redirectTo)
+    expect([denied.searchParams.get('error'), denied.searchParams.get('state')]).toEqual(['access_denied', 'agent-state'])
   })
 })
 

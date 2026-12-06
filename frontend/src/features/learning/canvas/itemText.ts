@@ -3,13 +3,19 @@ export const itemText = { font: 'system-ui', note: 16, label: 15, caption: 12, m
 /** The gap between a shape's edge and its text. */
 export const textInset = 6
 const measure = document.createElement('canvas').getContext('2d')!
+/** Fitted sizes kept for the texts and boxes measured most recently: enough for a full board, bounded as items are edited. */
+const fittedSizeCache = 1000
 const fittedSizes = new Map<string, number>()
 
 /** The largest size at which the text, wrapped at words, fits the box without breaking a word. */
 export function fittedSize(text: string, width: number, height: number, size: number) {
   const key = `${size}|${width}|${height}|${text}`
   const known = fittedSizes.get(key)
-  if (known) return known
+  if (known) {
+    fittedSizes.delete(key)
+    fittedSizes.set(key, known)
+    return known
+  }
   const words = text.split(/\s+/).filter(Boolean)
   let fitted: number = itemText.min
   for (let candidate = size; candidate > itemText.min; candidate--) {
@@ -32,5 +38,6 @@ export function fittedSize(text: string, width: number, height: number, size: nu
     }
   }
   fittedSizes.set(key, fitted)
+  if (fittedSizes.size > fittedSizeCache) fittedSizes.delete(fittedSizes.keys().next().value!)
   return fitted
 }

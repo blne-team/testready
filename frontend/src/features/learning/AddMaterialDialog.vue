@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { FileUp } from '@lucide/vue'
-import { newId, learningLimits, studyMaterialLimits, type LearnerMaterialSummary } from '@testready/shared'
+import { documentReadBytes, newId, learningLimits, studyMaterialLimits, type LearnerMaterialSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import { documentAccept, importSections } from '@/ui/documentText'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
@@ -38,7 +39,7 @@ function chooseFile(event: Event) {
   const input = event.target as HTMLInputElement
   file.value = input.files?.[0]
   pendingFile = undefined
-  message.value = file.value && file.value.size > learningLimits.uploadBytes ? 'workspaceFileLarge' : null
+  message.value = file.value && file.value.size > documentReadBytes ? 'workspaceFileLarge' : null
 }
 
 async function store(id: string, title: string, sections: { locator: string; text: string }[], signal: AbortSignal) {
@@ -61,7 +62,6 @@ function upload() {
   const chosen = file.value
   if (!chosen) return
   void run(async signal => {
-    const { importSections } = await import('@/ui/documentText')
     const imported = await importSections(chosen, signal, n => i18n.t('materialPage', { n })).catch(() => ({ error: 'workspaceFileUnreadable' } as const))
     if (imported.error) {
       if (!signal.aborted) message.value = imported.error
@@ -71,7 +71,7 @@ function upload() {
     const title = (chosen.name.replace(/\.[^.]+$/, '').trim() || chosen.name).slice(0, studyMaterialLimits.title)
     pendingFile ??= newId()
     await store(pendingFile, title, imported.sections.map(({ locator, text }) => ({ locator, text })), signal)
-  }, undefined, 'learningMaterialError')
+  }, 'learningMaterialError')
 }
 
 function paste() {
@@ -85,7 +85,7 @@ function paste() {
     pasteTitle.value = ''
     pasted.value = ''
     pendingPaste = undefined
-  }, undefined, 'learningMaterialError')
+  }, 'learningMaterialError')
 }
 
 </script>
@@ -106,12 +106,12 @@ function paste() {
           <form class="grid gap-4 pt-2" @submit.prevent="upload">
             <Field>
               <FieldLabel for="learning-material-file">{{ i18n.t('learningMaterialFile') }}</FieldLabel>
-              <Input id="learning-material-file" type="file" accept=".pdf,.txt,.md,.csv,.html,.htm,.docx,.pptx,.xlsx,.xls,.ods,.odt,.epub"
+              <Input id="learning-material-file" type="file" :accept="documentAccept"
                 :disabled="busy || full" @change="chooseFile" />
-              <FieldDescription>{{ i18n.t('learningMaterialFileHint', { size: i18n.formatFileSize(learningLimits.uploadBytes) }) }}</FieldDescription>
+              <FieldDescription>{{ i18n.t('learningMaterialFileHint', { size: i18n.formatFileSize(documentReadBytes) }) }}</FieldDescription>
             </Field>
             <DialogFooter>
-              <Button type="submit" :disabled="busy || full || !file || file.size > learningLimits.uploadBytes">
+              <Button type="submit" :disabled="busy || full || !file || file.size > documentReadBytes">
                 <FileUp aria-hidden="true" />{{ i18n.t('learningMaterialAdd') }}
               </Button>
             </DialogFooter>
@@ -136,7 +136,7 @@ function paste() {
         </TabsContent>
       </Tabs>
       <WorkspaceNotice v-if="full" :text="i18n.t('learningMaterialLimit')" />
-      <WorkspaceNotice v-if="message" :text="i18n.t(message, { size: i18n.formatFileSize(learningLimits.uploadBytes),
+      <WorkspaceNotice v-if="message" :text="i18n.t(message, { size: i18n.formatFileSize(documentReadBytes),
         characters: i18n.formatNumber(studyMaterialLimits.text), sections: i18n.formatNumber(studyMaterialLimits.sections) })" tone="error" />
     </DialogContent>
   </Dialog>

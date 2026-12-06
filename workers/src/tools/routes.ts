@@ -1,21 +1,20 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { studyPassagePage } from '../tutor/passage-page'
-import { Difficulty, draftQuestionTypes, learningToolLimits, newId, searchLimits, speechLimits, type Question } from '@testready/shared'
+import { Difficulty, draftQuestionTypes, learningToolLimits, newId, requestBodyLimits, searchLimits, type Question } from '@testready/shared'
 import { generateQuestions } from '../catalog/generation'
 import { requestBodyLimit, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { findQuestions } from '../catalog/search'
 import { routeCompletion } from '../ai/learner-model'
 import { speakText } from '../tutor/speech'
-import { conversationReply, hostedTutor, toolsRequestLimit, tutorRequestLimit } from '../tutor/run'
+import { conversationReply, hostedTutor, toolsRequestLimit, tutorImageField, tutorRequestLimit } from '../tutor/run'
 import { searchTurns, tutorFollowUpField } from '../tutor/history'
 import { contentLanguage } from '../platform/site-languages'
 import { citedMaterial } from './citations'
 import { idParam, localeField, notFound, numberParam, optionalTrimmedField, parsed, parseValue, trimmedField } from '../platform/request'
 
-/** UTF-8 text of the longest speech request, plus JSON framing. */
-const speechRequestLimit = requestBodyLimit(speechLimits.textChars * 4 + 1024)
+const speechRequestLimit = requestBodyLimit(requestBodyLimits.speech)
 
 export const learningToolRoutes = new Hono<App>()
 const route = hostedRoute(learningToolRoutes)
@@ -33,7 +32,7 @@ const generateBody = z.strictObject({
 })
 
 const explainBody = z.strictObject({
-  query: trimmedField(learningToolLimits.queryChars), locale: localeField, followUp: tutorFollowUpField.optional(), image: z.string().optional(),
+  query: trimmedField(learningToolLimits.queryChars), locale: localeField, followUp: tutorFollowUpField.optional(), image: tutorImageField.optional(),
 })
 
 route('GET', '/search', 'catalog.search', async c => {

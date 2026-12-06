@@ -48,11 +48,11 @@ function save() {
   if (!target || !dirty.value || disabled.value || revision === null) return
   const permissions = groupManagementPermissions.filter(permission => draft.value.includes(permission))
   return run(async signal => {
-    await manager(signal).delegateGroup(account.id, target, permissions, revision)
+    const { accessRevision } = await manager(signal).delegateGroup(account.id, target, permissions, revision)
     const otherGroups = (account.groupDelegations ?? []).filter(entry => entry.groupId !== target)
-    emit('change', permissions.length ? [...otherGroups, { groupId: target, permissions }] : otherGroups, revision + 1)
+    emit('change', permissions.length ? [...otherGroups, { groupId: target, permissions }] : otherGroups, accessRevision)
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 </script>
 

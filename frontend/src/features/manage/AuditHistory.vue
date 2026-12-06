@@ -20,18 +20,16 @@ const props = defineProps<{ workspace: ManagerWorkspace }>()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask()
 const events = ref<AuditEvent[]>()
-const entries = computed(() => events.value && auditEntries(events.value, props.workspace, i18n.t))
+const entries = computed(() => events.value && auditEntries(events.value, props.workspace, i18n))
 
 function load() {
   return run(async signal => {
     const result = await manager(signal).audit()
     if (!signal.aborted) events.value = result.events
-  })
+  }, 'requestLoadFailed')
 }
 onMounted(load)
 
-const actionLabel = (action: string) => action.replace('.', ' · ').replaceAll('_', ' ')
-const time = (value: number) => new Date(value).toLocaleString(i18n.locale, { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>
@@ -59,14 +57,14 @@ const time = (value: number) => new Date(value).toLocaleString(i18n.locale, { da
         </TableRow>
       </TableHeader>
       <TableBody>
-        <TableRow v-for="{ event, target, details } in entries" :key="event.id" class="align-top">
+        <TableRow v-for="{ event, action, target, targetId, details } in entries" :key="event.id" class="align-top">
           <TableCell class="ps-4 text-muted-foreground tabular-nums">
-            <time :datetime="new Date(event.createdAt).toISOString()">{{ time(event.createdAt) }}</time>
+            <time :datetime="new Date(event.createdAt).toISOString()">{{ i18n.formatDateTime(event.createdAt) }}</time>
           </TableCell>
           <TableCell class="min-w-64 whitespace-normal">
-            <div class="font-medium first-letter:uppercase">{{ actionLabel(event.action) }}</div>
+            <div class="font-medium">{{ action }}</div>
             <bdi v-if="target" class="block wrap-break-word">{{ target }}</bdi>
-            <div v-else class="font-mono text-xs break-all text-muted-foreground">{{ event.targetId }}</div>
+            <div v-else-if="targetId" class="font-mono text-xs break-all text-muted-foreground">{{ targetId }}</div>
             <dl v-if="details.length" class="mt-2 grid gap-1 text-xs">
               <div v-for="(detail, index) in details" :key="index" class="flex flex-wrap items-baseline gap-1">
                 <dt v-if="detail.label" class="text-muted-foreground">{{ detail.label }}:</dt>

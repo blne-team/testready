@@ -7,6 +7,7 @@ import { Button } from '@/ui/components/button'
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from '@/ui/components/item'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
+import { referenceLabel } from '../sourceLabel'
 
 /** Links sections of published study materials to a learning or lecture, pinned to the material's published revision. */
 const props = defineProps<{ materials: LearningWorkspace['materials']; readonly?: boolean }>()
@@ -20,16 +21,7 @@ const canAdd = computed(() => !!material.value?.sections.some(section => section
   references.value.length < learningLimits.references &&
   !references.value.some(ref => ref.materialId === materialId.value && ref.sectionId === sectionId.value))
 
-function source(ref: MaterialReference) {
-  return props.materials.find(item => item.id === ref.materialId && item.revision === ref.revision)
-}
-
-function referenceLabel(ref: MaterialReference) {
-  const item = source(ref)
-  if (!item) return i18n.t('lectureReferenceChanged')
-  const locator = item.sections.find(section => section.id === ref.sectionId)?.locator
-  return [item.title, item.edition, locator].filter(Boolean).join(' · ')
-}
+const label = (reference: MaterialReference) => referenceLabel(props.materials, reference) ?? i18n.t('lectureReferenceChanged')
 
 function addReference() {
   if (!material.value || !canAdd.value) return
@@ -45,10 +37,10 @@ function addReference() {
     <ItemGroup v-if="references.length" class="rounded-md border">
       <Item v-for="(reference, index) in references" :key="reference.materialId + reference.sectionId" size="sm">
         <ItemContent class="min-w-0">
-          <ItemTitle v-bind="i18n.content" class="w-full wrap-break-word font-normal" :class="{ 'text-destructive': !source(reference) }">{{ referenceLabel(reference) }}</ItemTitle>
+          <ItemTitle v-bind="i18n.content" class="w-full wrap-break-word font-normal" :class="{ 'text-destructive': !referenceLabel(materials, reference) }">{{ label(reference) }}</ItemTitle>
         </ItemContent>
         <ItemActions v-if="!readonly">
-          <Button variant="ghost" size="icon-sm" type="button" :aria-label="i18n.t('lectureRemoveReference', { source: referenceLabel(reference) })"
+          <Button variant="ghost" size="icon-sm" type="button" :aria-label="i18n.t('lectureRemoveReference', { source: label(reference) })"
             @click="references = references.filter((_, position) => position !== index)">
             <X aria-hidden="true" />
           </Button>

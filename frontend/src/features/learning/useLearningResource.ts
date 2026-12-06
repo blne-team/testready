@@ -10,7 +10,7 @@ export function useLearningResource<T>(request: (signal: AbortSignal) => Promise
     return run(async signal => {
       const result = await request(signal)
       if (!signal.aborted) data.value = result
-    }, undefined, fallback)
+    }, fallback)
   }
 
   onBeforeMount(load)

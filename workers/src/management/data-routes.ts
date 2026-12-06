@@ -27,7 +27,7 @@ route('PUT', '/data/retention', 'owner', async c => {
   return c.json(await readTraceRetention(c.env.DB))
 })
 
-route('GET', '/data/tutor-reports', 'owner', async c => c.json(await practiceTutorReports(c, keysetCursor(c.req.query('after')))))
+route('GET', '/data/tutor-reports', 'owner', async c => c.json(await practiceTutorReports(c, keysetCursor(c.req.query('cursor')))))
 
 route('GET', '/data/tutor-reports/:id', 'owner', async c => {
   const report = await reviewPracticeTutorReport(c, idParam(c, 'id'))

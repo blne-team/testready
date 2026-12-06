@@ -1,9 +1,9 @@
 import { learningLimits, type LearnerMaterial, type LearnerMaterialSummary, type StudyMaterialInput } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import type { RequestContext } from '../platform/http'
-import { readableLearning } from '../platform/learning-visibility'
+import { learningFrom, readableLearning } from '../platform/learning-visibility'
 import { materialPassages } from '../catalog/material-text'
-import { boardLearning } from './boards'
+import { boardLearning, boardsAllowed } from './boards'
 import { AccountRepository } from '../platform/request'
 
 const fromMaterial = 'FROM learner_materials s JOIN learnings g ON g.id = s.learning_id JOIN collections c ON c.id = g.collection_id'
@@ -40,15 +40,13 @@ export class LearnerMaterialRepository extends AccountRepository {
 
   /** The material as the learning's overview lists it. */
   async summary(id: string) {
-    const row = await this.db.prepare(`SELECT s.id, s.title, (SELECT json_group_array(json_extract(section.value, '$.locator') ORDER BY section.key)
-      FROM json_each(s.sections) section) AS locators ${fromMaterial} WHERE s.id = ?5 AND ${ownMaterial()}`)
-      .bind(...await this.scope(), id).first<Omit<LearnerMaterialSummary, 'locators'> & { locators: string }>()
-    return row && { ...row, locators: JSON.parse(row.locators) as string[] }
+    return this.db.prepare(`SELECT s.id, s.title ${fromMaterial} WHERE s.id = ?5 AND ${ownMaterial()}`)
+      .bind(...await this.scope(), id).first<LearnerMaterialSummary>()
   }
 
   /** Whether the learner may add no more materials to the learning. */
   async atLimit() {
-    return !!await this.db.prepare(`${boardLearning.replace('SELECT g.id', 'SELECT 1')} AND NOT ${belowLimit}`).bind(...await this.scope()).first()
+    return !!await this.db.prepare(`SELECT 1 ${learningFrom} WHERE ${boardsAllowed} AND NOT ${belowLimit}`).bind(...await this.scope()).first()
   }
 
   async remove(id: string) {

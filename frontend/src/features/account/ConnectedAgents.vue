@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from 'vue'
+import { shallowRef, useId } from 'vue'
 import { Copy } from '@lucide/vue'
 import type { AgentConnection } from '@testready/shared'
 import { toast } from 'vue-sonner'
@@ -18,14 +18,13 @@ const i18n = useI18nStore()
 const id = useId()
 const address = `${location.origin}${apiUrl('/mcp')}`
 const agents = shallowRef<AgentConnection[]>()
-const dateFormat = computed(() => new Intl.DateTimeFormat(i18n.locale, { dateStyle: 'medium', timeStyle: 'short' }))
 const { busy, message, run } = useRequestTask()
 
 function load() {
   return run(async signal => {
     const response = await accountApi.agents(signal)
     if (!signal.aborted) agents.value = response.agents
-  }, undefined, 'settingsAgentsLoadError')
+  }, 'settingsAgentsLoadError')
 }
 
 function disconnect(agent: AgentConnection, done: () => void) {
@@ -35,7 +34,7 @@ function disconnect(agent: AgentConnection, done: () => void) {
     done()
     agents.value = agents.value?.filter(connection => connection.id !== agent.id)
     toast.success(i18n.t('settingsAgentDisconnected'))
-  }, undefined, 'settingsAgentDisconnectError')
+  }, 'settingsAgentDisconnectError')
 }
 
 async function copyAddress() {
@@ -83,7 +82,7 @@ void load()
                 <dt class="text-muted-foreground">{{ i18n.t('settingsAgentRedirectHost') }}</dt>
                 <dd class="wrap-anywhere"><bdi>{{ agent.redirectHost }}</bdi></dd>
                 <dt class="text-muted-foreground">{{ i18n.t('settingsAgentConnectedAt') }}</dt>
-                <dd><time :datetime="new Date(agent.createdAt).toISOString()">{{ dateFormat.format(agent.createdAt) }}</time></dd>
+                <dd><time :datetime="new Date(agent.createdAt).toISOString()">{{ i18n.formatDateTime(agent.createdAt) }}</time></dd>
                 <dt class="text-muted-foreground">{{ i18n.t('agentAccess') }}</dt>
                 <dd>{{ i18n.t(agentAccessLabels[agent.access]) }}</dd>
               </dl>

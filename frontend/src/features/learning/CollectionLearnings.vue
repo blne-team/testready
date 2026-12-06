@@ -10,8 +10,11 @@ import NewLearningDialog from './NewLearningDialog.vue'
 import PublicationBadge from '@/ui/PublicationBadge.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import { Item, ItemContent, ItemGroup, ItemTitle } from '@/ui/components/item'
-import { Spinner } from '@/ui/components/spinner'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
+import { Skeleton } from '@/ui/components/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{ collection: { id: string; title: string }; canWrite: boolean }>()
 const i18n = useI18nStore()
@@ -30,24 +33,44 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="grid gap-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-lg font-semibold">{{ i18n.t('learningPlural') }}</h2>
-      <Button v-if="canWrite" size="sm" @click="creating = true"><Plus aria-hidden="true" />{{ i18n.t('learningNew') }}</Button>
-    </div>
-    <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error">
-      <Button variant="outline" size="sm" @click="load">{{ i18n.t('savedRetry') }}</Button>
-    </WorkspaceNotice>
-    <p v-else-if="busy" class="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Spinner />{{ i18n.t('learningLoading') }}</p>
-    <p v-else-if="!learnings?.length" class="text-sm text-muted-foreground">{{ i18n.t('learningNoStaffLearnings') }}</p>
-    <ItemGroup v-if="learnings?.length" class="divide-y rounded-lg border">
-      <Item v-for="entry in learnings" :key="entry.id" as-child>
-        <RouterLink :to="editorRoute(entry.id, true)">
-          <ItemContent><ItemTitle class="wrap-anywhere" v-bind="i18n.content">{{ entry.title }}</ItemTitle></ItemContent>
-          <PublicationBadge :revision="entry.revision" :published-revision="entry.publishedRevision" />
-        </RouterLink>
-      </Item>
-    </ItemGroup>
+  <Card>
+    <CardHeader>
+      <CardTitle>{{ i18n.t('learningPlural') }}</CardTitle>
+      <CardDescription>{{ i18n.t('collectionLearningsHint') }}</CardDescription>
+      <div v-if="canWrite" class="pt-1">
+        <Button @click="creating = true"><Plus aria-hidden="true" />{{ i18n.t('learningNew') }}</Button>
+      </div>
+    </CardHeader>
+    <CardContent>
+      <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error">
+        <Button variant="outline" size="sm" @click="load">{{ i18n.t('savedRetry') }}</Button>
+      </WorkspaceNotice>
+      <div v-else-if="busy && !learnings" class="grid gap-2" role="status" :aria-label="i18n.t('learningLoading')">
+        <Skeleton v-for="n in 3" :key="n" class="h-10 w-full" />
+      </div>
+      <Table v-else-if="learnings?.length" :aria-label="i18n.t('learningPlural')">
+        <TableHeader>
+          <TableRow>
+            <TableHead>{{ i18n.t('learningTitle') }}</TableHead>
+            <TableHead class="text-end">{{ i18n.t('collectionStatusColumn') }}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-for="entry in learnings" :key="entry.id">
+            <TableCell class="font-medium whitespace-normal">
+              <RouterLink :to="editorRoute(entry.id, true)" class="underline-offset-4 hover:underline"><bdi v-bind="i18n.content">{{ entry.title }}</bdi></RouterLink>
+            </TableCell>
+            <TableCell class="text-end"><PublicationBadge :revision="entry.revision" :published-revision="entry.publishedRevision" /></TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <Empty v-else-if="learnings">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><domain.learning aria-hidden="true" /></EmptyMedia>
+          <EmptyTitle>{{ i18n.t('learningNoStaffLearnings') }}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    </CardContent>
     <NewLearningDialog v-if="canWrite" v-model:open="creating" :collections="[collection]" :owned="false" />
-  </section>
+  </Card>
 </template>

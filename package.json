@@ -1,6 +1,7 @@
 {
   "name": "testready",
   "private": true,
+  "packageManager": "pnpm@12.18.0",
   "type": "module",
   "scripts": {
     "dev": "cd frontend && pnpm dev",

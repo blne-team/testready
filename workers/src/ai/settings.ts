@@ -6,16 +6,26 @@ import { digest } from '../platform/digest'
 import type { Bindings } from '../platform/http'
 import { HostedAiCredentials } from './credentials'
 
-/** `AI_ALLOWED_ENDPOINTS`: `*` lets managers enter any public HTTPS endpoint; otherwise a comma-separated list of base URLs. */
+/**
+ * `AI_ALLOWED_ENDPOINTS`: `*` lets managers enter any public HTTPS endpoint; otherwise a comma-separated list of base URLs.
+ * An entry that is not a public HTTPS base URL is a deployment error, reported on every request that reads it.
+ */
 function endpointPolicy(env: Bindings): AiEndpointPolicy {
   const entries = (env.AI_ALLOWED_ENDPOINTS ?? '').split(',').map(value => value.trim()).filter(Boolean)
-  const endpoints = entries.flatMap(value => normalizeAiEndpoint(value) ?? [])
+  const endpoints = entries.filter(value => value !== '*').map(value => {
+    const endpoint = normalizeAiEndpoint(value)
+    if (!endpoint) throw new Error('AI_ALLOWED_ENDPOINTS lists an entry that is not a public HTTPS base URL')
+    return endpoint
+  })
   return { any: entries.includes('*'), endpoints: [...new Set(endpoints)] }
 }
 
+/** `AI_CONFIG_ENCRYPTION_KEY`: 32 random bytes in base64. Without it, no provider endpoint is available. */
 function encryptionSecret(env: Bindings) {
   const secret = env.AI_CONFIG_ENCRYPTION_KEY
-  return secret && /^[a-z0-9+/]{43}=$/i.test(secret) ? secret : null
+  if (!secret) return null
+  if (!/^[a-z0-9+/]{43}=$/i.test(secret)) throw new Error('AI_CONFIG_ENCRYPTION_KEY is not 32 bytes in base64')
+  return secret
 }
 
 type StoredProfile = { id: string; settings: string }
@@ -82,8 +92,9 @@ export class HostedAiConfiguration {
     return { profileId: this.selectedProfileId, model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries }
   }
 
+  /** Whether learners can use the profile: its model is still in pi's catalogue and its credential is configured. */
   get available() {
-    return !!this.current && this.credentials.has(this.current.endpoint, this.current.credentialId)
+    return !!this.current && !!profileModel(this.current) && this.credentials.has(this.current.endpoint, this.current.credentialId)
   }
 
   get acceptsImages() {
@@ -147,14 +158,14 @@ export class HostedAiConfiguration {
       DB.prepare(`
         INSERT INTO hosted_ai_profiles (id, settings)
         SELECT ?1, ?2
-        WHERE (SELECT revision FROM hosted_ai_settings WHERE id = 1) = ?3 AND ${liveAccount('?4', siteStaffAccess('ai.config.write'))}
+        WHERE (SELECT revision FROM hosted_ai_settings WHERE id = 1) = ?3 AND ${liveAccount('?4', siteStaffAccess('ai.config.write'), '?5')}
         ON CONFLICT(id) DO UPDATE SET settings = excluded.settings
       `).bind(profileId, JSON.stringify({ ...settings, name }), this.revision, actorId, token),
       DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = ?1 WHERE id = 1 AND changes() = 1')
         .bind(makeDefault ? profileId : this.defaultProfileId),
-      auditStatement(DB, { actor: actorId, session: token, action: 'ai.configuration_updated', target: profileId, detail: JSON.stringify({
+      auditStatement(DB, { actor: actorId, session: token, action: 'ai.configuration_updated', target: profileId, detail: {
         provider: settings.provider, endpoint: settings.endpoint, model: settings.model, credentialId: settings.credentialId, makeDefault,
-      }) }),
+      } }),
       ...(credential ? [DB.prepare(`
         INSERT INTO hosted_ai_endpoint_keys (endpoint, encrypted_keys)
         SELECT ?, ? WHERE changes() = 1
@@ -171,17 +182,27 @@ export class HostedAiConfiguration {
       db.prepare(`UPDATE hosted_ai_settings SET revision = revision + 1, daily_tokens = ?2
         WHERE id = 1 AND revision = ?1 AND ${liveAccount('?3', siteStaffAccess('ai.config.write'), '?4')}`)
         .bind(input.revision, input.dailyTokens, actorId, token),
-      auditStatement(db, { actor: actorId, session: token, action: 'ai.daily_tokens_updated', target: 'hosted_ai_settings', detail: JSON.stringify({ dailyTokens: input.dailyTokens }) }),
+      auditStatement(db, { actor: actorId, session: token, action: 'ai.daily_tokens_updated', target: 'hosted_ai_settings', detail: { dailyTokens: input.dailyTokens } }),
     ])
     return updated!.meta.changes === 1
   }
 
+  /**
+   * The re-encrypted credential and a completion for each profile that uses it, to test the new key with; null when no
+   * profile uses the stored credential, or `ai_provider_settings` when one names a model pi no longer lists.
+   */
   async prepareCredentialRotation(id: string, apiKey: string) {
     const credential = await this.credentials.replace(id, apiKey)
     if (!credential) return null
     const profiles = this.profiles.filter(profile => profile.credentialId === id && profile.endpoint === credential.endpoint)
     if (!profiles.length) return null
-    return { ...credential, completions: profiles.map(profile => textCompletion(hostedModel(profileModel(profile)!, profile, apiKey))) }
+    const completions: TextCompletion[] = []
+    for (const profile of profiles) {
+      const model = profileModel(profile)
+      if (!model) return { error: 'ai_provider_settings' } as const
+      completions.push(textCompletion(hostedModel(model, profile, apiKey)))
+    }
+    return { ...credential, completions }
   }
 
   async rotateCredential(id: string, credential: { endpoint: string; encryptedKeys: string }, actorId: string, session: string) {
@@ -189,7 +210,7 @@ export class HostedAiConfiguration {
     const token = await digest(session)
     const [updated] = await DB.batch([
       DB.prepare(`UPDATE hosted_ai_settings SET revision = revision + 1 WHERE id = 1 AND revision = ?1
-        AND ${liveAccount('?2', siteStaffAccess('ai.config.write'))}`)
+        AND ${liveAccount('?2', siteStaffAccess('ai.config.write'), '?3')}`)
         .bind(this.revision, actorId, token),
       DB.prepare(`INSERT INTO hosted_ai_endpoint_keys (endpoint, encrypted_keys)
         SELECT ?, ? WHERE changes() = 1
@@ -229,7 +250,7 @@ export class HostedAiConfiguration {
       change,
       DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1 WHERE id = 1 AND changes() = 1'),
       auditStatement(DB, { actor: actorId, session: token, action: 'ai.group_assignment_updated', target: groupId,
-        detail: input.profileId === null ? null : JSON.stringify({ profileId: input.profileId, priority: input.priority }) }),
+        detail: { profileId: input.profileId, priority: input.priority } }),
     ])
     return updated.meta.changes === 1
   }

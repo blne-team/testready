@@ -1,6 +1,8 @@
 import { dayMs, learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '@testready/shared'
 
 export const activeAccount = (account: string) => `${account}.disabled_at IS NULL`
+/** Whether account `account` (a SQL expression) lets the site keep its tutor conversations (its Settings preference). */
+export const savesConversations = (account: string) => `(SELECT save_ai_conversations FROM users WHERE id = ${account}) = 1`
 export const activeSession = (session: string) =>
   `${session}.expires_at > CAST((julianday('now') - 2440587.5) * ${dayMs} AS INTEGER)`
 
@@ -11,6 +13,16 @@ export function learningGrantRows(account: string) {
     WHERE m.user_id = ${account}`
 }
 
+/** Whether the acting account, `actor` in `liveAccount` conditions and the access predicates below, is an owner. */
+export const ownerRole = "actor.role = 'owner'"
+
+/** Whether session `session` (a row alias) is one a person signed in to in a browser, rather than one an agent acts in. */
+export const browserSession = (session: string) => `${session}.agent_id IS NULL`
+
+/** The account of browser session `token` (a SQL expression for its digest) while the session is live and the account active. */
+export const browserAccount = (token: string) => `(SELECT actor.id FROM sessions session JOIN users actor ON actor.id = session.user_id
+  WHERE session.token_digest = ${token} AND ${browserSession('session')} AND ${activeSession('session')} AND ${activeAccount('actor')})`
+
 export function liveAccount(account: string, condition = '1', token = '?') {
   return `EXISTS (SELECT 1 FROM users actor JOIN sessions session ON session.user_id = actor.id
     WHERE actor.id = ${account} AND session.token_digest = ${token}
@@ -19,13 +31,16 @@ export function liveAccount(account: string, condition = '1', token = '?') {
 
 export function learningAccess(operation: LearningOperation) {
   const permissions = learningOperations[operation]
-  return `(actor.role = 'owner' OR (SELECT COUNT(DISTINCT permission) FROM (${learningGrantRows('actor.id')})
+  return `(${ownerRole} OR (SELECT COUNT(DISTINCT permission) FROM (${learningGrantRows('actor.id')})
     WHERE permission IN (${permissions.map(permission => `'${permission}'`).join(', ')})) = ${permissions.length})`
 }
 
 function staffAccess(grants: string) {
-  return `(actor.role = 'owner' OR (actor.role = 'manager' AND ${grants}))`
+  return `(${ownerRole} OR (actor.role = 'manager' AND ${grants}))`
 }
+
+/** Whether session `token` of account `account` (SQL expressions) is live and belongs to an owner. */
+export const ownerAccess = (account: string, token: string) => liveAccount(account, ownerRole, token)
 
 export function siteStaffAccess(permission: ManagerPermission) {
   return staffAccess(requiredGrants(permission).map(grant =>

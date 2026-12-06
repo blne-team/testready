@@ -1,11 +1,11 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { tutorLimits, tutorSkillLimits, type TutorSkillTrial } from '@testready/shared'
+import { newId, tutorLimits, tutorSkillLimits, type TutorSkillTrial } from '@testready/shared'
 import { routeCompletion } from '../ai/learner-model'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import type { App, RequestContext } from '../platform/http'
 
-import { tutorInstructions } from './agent'
+import { explainWithTutor, tutorInstructions } from './agent'
 import { skillMarkdownField, TutorSkillRepository } from './skills'
 import { idParam, localeField, parsed, revisionField, trimmedField } from '../platform/request'
 
@@ -31,18 +31,21 @@ route('PUT', '/ai/skills/:id', 'ai.configure', async c => {
   return c.json({ error: result === 'conflict' ? 'management_conflict' : result }, 409)
 })
 
-/** Answers a sample question with a draft skill on the editor's model and allowance. Only token usage is recorded. */
+/**
+ * Answers a sample question as a tutor run would with the draft as the only enabled skill, on the editor's model and
+ * allowance. Only token usage is recorded.
+ */
 route('POST', '/ai/skills/trial', 'ai.configure', async c => {
-  const { markdown: skill, question, locale } = await parsed(c, trialBody)
+  const { markdown: { name, description, instructions }, question, locale } = await parsed(c, trialBody)
   const model = await routeCompletion(c)
   if ('response' in model) return model.response
-  const instructions = tutorInstructions({
-    kind: 'search', language: locale.name, skills: [], catalog: false, materials: false, practice: false, images: false, drawing: false,
-  })
-  const explanation = await model.text({
-    system: `${instructions}\n\n<skill name="${skill.name}">\nThe learner's request calls for this skill. Follow it.\n${skill.instructions}\n</skill>`,
-    prompt: question, maxTokens: Math.min(tutorLimits.replyTokens, model.remaining),
-  })
+  const skills = [{ id: newId(), name, description, instructions }]
+  const { explanation } = await explainWithTutor(model, {
+    instructions: tutorInstructions({
+      kind: 'search', language: locale.name, skills, catalog: false, materials: false, practice: false, images: false, drawing: false,
+    }),
+    history: [], message: question, maxTokens: tutorLimits.replyTokens,
+  }, { skills })
   const after = await reauthorize(c, 'ai.configure')
   if (after.response) return after.response
   const trial: TutorSkillTrial = { explanation }

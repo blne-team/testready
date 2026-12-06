@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18nStore } from '@/i18n/store'
 import { renderInlineMarkdown, renderMarkdown } from './markdown'
-import { decodeDiagramSource, renderMermaid } from './mermaid'
+import { renderMermaid } from './mermaid'
+import { useTheme } from './theme'
 
 /**
  * Renders AI-authored Markdown (GFM + KaTeX + Mermaid) as sanitized HTML.
@@ -32,8 +33,7 @@ const html = computed(() => {
 })
 
 let diagramGeneration = 0
-let themeTimer: number | null = null
-let themeObserver: MutationObserver | null = null
+const { isDark } = useTheme()
 
 /** Mermaid is async and heavy: render only the placeholders added by this pass. */
 async function renderDiagrams() {
@@ -45,11 +45,11 @@ async function renderDiagrams() {
   if (blocks.length === 0) return
   const generation = ++diagramGeneration
   for (const block of blocks) {
-    const encoded = block.dataset.mermaid
-    if (!encoded) continue
+    const source = block.dataset.mermaid
+    if (!source) continue
     block.dataset.state = 'pending'
     try {
-      const svg = await renderMermaid(decodeDiagramSource(encoded))
+      const svg = await renderMermaid(source)
       if (generation !== diagramGeneration) return
       block.innerHTML = svg
       block.dataset.state = 'ready'
@@ -62,7 +62,7 @@ async function renderDiagrams() {
       message.textContent = i18n.t('mdDiagramFailed')
       const pre = document.createElement('pre')
       const code = document.createElement('code')
-      code.textContent = decodeDiagramSource(encoded)
+      code.textContent = source
       pre.appendChild(code)
       block.append(message, pre)
     }
@@ -98,7 +98,7 @@ async function handleClick(event: MouseEvent) {
     try {
       await navigator.clipboard.writeText(code)
       const original = copyButton.textContent
-      copyButton.textContent = copyButton.dataset.copyLabel ?? i18n.t('mdCopied')
+      copyButton.textContent = copyButton.dataset.copyLabel!
       window.setTimeout(() => {
         copyButton.textContent = original
       }, 1600)
@@ -117,28 +117,11 @@ async function handleClick(event: MouseEvent) {
 }
 
 watch(html, scheduleRenderDiagrams, { flush: 'post' })
+// Diagrams use Mermaid's light or dark theme, so they render again when the display theme changes.
+watch(isDark, rerenderForTheme, { flush: 'post' })
 
-onMounted(() => {
-  scheduleRenderDiagrams()
-  themeObserver = new MutationObserver(() => {
-    if (themeTimer !== null) window.clearTimeout(themeTimer)
-    themeTimer = window.setTimeout(() => {
-      themeTimer = null
-      rerenderForTheme()
-    }, 150)
-  })
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['class', 'data-accent'],
-  })
-})
-
-onBeforeUnmount(() => {
-  diagramGeneration += 1
-  if (themeTimer !== null) window.clearTimeout(themeTimer)
-  themeObserver?.disconnect()
-  themeObserver = null
-})
+onMounted(scheduleRenderDiagrams)
+onBeforeUnmount(() => { diagramGeneration += 1 })
 </script>
 
 <template>

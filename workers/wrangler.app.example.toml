@@ -17,11 +17,13 @@ OIDC_CLIENT_ID = "<access-oidc-client-id>"
 # Media capabilities: provider and model per capability. `apiKeySecret` names the Wrangler secret holding that provider's key.
 # Speech and transcription accept fish-audio, openai and google. Image generation uses pi-image and requires baseURL.
 # Omit a capability to leave it unavailable. Learners still need the speech.use or images.generate grant.
-AI_CAPABILITIES = '''{
-  "speech": { "provider": "fish-audio", "model": "s2.1-pro", "apiKeySecret": "FISH_API_KEY" },
-  "transcription": { "provider": "fish-audio", "model": "transcribe-2-pro", "apiKeySecret": "FISH_API_KEY" }
-}'''
-# wrangler secret put FISH_API_KEY
+# Optional: an invalid value, or a capability whose key secret is missing, fails every request with an error naming the
+# variable. To offer speech and transcription with Fish Audio, uncomment this and store the key with
+# `wrangler secret put FISH_API_KEY`.
+# AI_CAPABILITIES = '''{
+#   "speech": { "provider": "fish-audio", "model": "s2.1-pro", "apiKeySecret": "FISH_API_KEY" },
+#   "transcription": { "provider": "fish-audio", "model": "transcribe-2-pro", "apiKeySecret": "FISH_API_KEY" }
+# }'''
 
 
 [[d1_databases]]
@@ -45,6 +47,10 @@ bucket_name = "<testready-private-material-documents>"
 [[r2_buckets]]
 binding = "BOARD_MEDIA"
 bucket_name = "<testready-private-board-media>"
+
+[[r2_buckets]]
+binding = "QUESTION_MEDIA"
+bucket_name = "<testready-private-question-media>"
 
 [[ratelimits]]
 name = "ATTEMPT_START_LIMIT"

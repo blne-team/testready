@@ -1,6 +1,7 @@
 import { computed, type Component } from 'vue'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
-import { BookOpen, ChartColumn, ClipboardCheck, GraduationCap, LayoutDashboard, Search, Sparkles } from '@lucide/vue'
+import { LayoutDashboard } from '@lucide/vue'
+import { domainIcons } from '@/ui/domainIcons'
 import { canLearn, hasPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { canOpenLearningPage, learningPages, managerSections } from './navigation'
@@ -15,7 +16,7 @@ export interface SiteDestination {
   paths: readonly string[]
 }
 
-const learningIcons = { generate: Sparkles, search: Search } as const
+const learningIcons = { generate: domainIcons.generate, search: domainIcons.search } as const
 
 /**
  * The site's top-level destinations for the signed-in account. Learner areas come first; staff reach the manager
@@ -28,13 +29,13 @@ export function useSiteNavigation() {
 
   const learner = computed(() => {
     const account = session.account
-    const items: SiteDestination[] = [{ id: 'exams', label: 'navCatalog', icon: GraduationCap, to: { name: 'catalog' }, paths: ['/exams'] }]
+    const items: SiteDestination[] = [{ id: 'exams', label: 'navExams', icon: domainIcons.exam, to: { name: 'exams' }, paths: ['/exams'] }]
     if (!account) return items
-    if (canLearn(account, 'learning.read')) items.push({ id: 'learning', label: 'learningTitle', icon: BookOpen, to: { name: 'learning' }, paths: ['/learning'] })
+    if (canLearn(account, 'learning.read')) items.push({ id: 'learning', label: 'learningTitle', icon: domainIcons.learnings, to: { name: 'learning' }, paths: ['/learning'] })
     if (hasPermission(account, 'practice.view')) {
-      items.push({ id: 'practice', label: 'savedPracticeTitle', icon: ClipboardCheck, to: { name: 'my-practice' }, paths: ['/my-practice'] })
+      items.push({ id: 'practice', label: 'savedPracticeTitle', icon: domainIcons.myPractice, to: { name: 'my-practice' }, paths: ['/my-practice'] })
     }
-    items.push({ id: 'records', label: 'mineRecords', icon: ChartColumn, to: { name: 'practice-records' }, paths: ['/mine/records'] })
+    items.push({ id: 'records', label: 'mineRecords', icon: domainIcons.practiceRecords, to: { name: 'practice-records' }, paths: ['/mine/records'] })
     for (const page of learningPages) {
       if (canOpenLearningPage(account, page)) {
         items.push({ id: page.to.name, label: page.label, icon: learningIcons[page.to.name], to: page.to, paths: ['/' + page.to.name] })

@@ -1,8 +1,7 @@
-import { onUnmounted, ref } from 'vue'
 import { useHostedSession } from '@/app/session'
-
-/** How long the download link stays valid; browsers start the download asynchronously after the click. */
-const downloadLinkLifetime = 1000
+import { useRequestTask } from '@/app/useRequestTask'
+import type { MessageKey } from '@/i18n/messages'
+import { downloadFile } from '@/ui/download'
 
 /** One page of an account's own records, as the Worker's export routes return them. */
 interface ExportPage<Row> { accountId: string; rows: Row[]; nextCursor: string | null }
@@ -15,20 +14,15 @@ export function useDataExport<Row>(options: {
   page: (cursor: string | null, signal: AbortSignal) => Promise<ExportPage<Row>>
   file: string
   document: (accountId: string, rows: Row[]) => unknown
+  error: MessageKey
 }) {
   const session = useHostedSession()
-  const controller = new AbortController()
-  const exporting = ref(false)
-  const failed = ref(false)
-  onUnmounted(() => controller.abort())
+  const { busy, message, run } = useRequestTask()
 
-  async function download() {
+  function download() {
     const owner = session.account?.id
-    if (!owner || exporting.value) return
-    exporting.value = true
-    failed.value = false
-    const { signal } = controller
-    try {
+    if (!owner) return
+    return run(async signal => {
       const rows: Row[] = []
       let cursor: string | null = null
       do {
@@ -39,18 +33,9 @@ export function useDataExport<Row>(options: {
         cursor = page.nextCursor
       } while (cursor)
       const data = JSON.stringify(options.document(owner, rows), null, 2)
-      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = options.file
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), downloadLinkLifetime)
-    } catch {
-      if (!signal.aborted) failed.value = true
-    } finally {
-      exporting.value = false
-    }
+      downloadFile(options.file, new Blob([data], { type: 'application/json' }))
+    }, options.error)
   }
 
-  return { exporting, failed, download }
+  return { busy, message, download }
 }

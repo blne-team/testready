@@ -1,7 +1,7 @@
 import type { z } from 'zod'
 import { dayMs, type TutorModel } from '@testready/shared'
 import type { Bindings, RequestContext } from '../platform/http'
-import type { HostedModel, TextRequest } from './model'
+import { textCompletion, type CompletionAllowance, type HostedModel, type TextRequest } from './model'
 import { HostedAiConfiguration } from './settings'
 
 /**
@@ -20,16 +20,17 @@ export interface LearnerCompletion {
   object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T>
 }
 
-/** The learner's model for one AI request. */
-export interface LearnerModel extends LearnerCompletion {
-  /** The model itself, for the tutor's agent loop, which counts its own usage and records it with `record`. */
+/**
+ * The learner's model for one AI request. `text` and `object` keep their output within the allowance left and record
+ * their tokens, also when the completion fails.
+ */
+export interface LearnerModel extends LearnerCompletion, CompletionAllowance {
+  /** The model itself, for the tutor's agent loop, which records each model request's tokens with `record`. */
   hosted: HostedModel
-  /** Tokens left in the learner's allowance today; always positive. */
+  /** Tokens left in the learner's allowance when the request started; always positive. */
   remaining: number
   /** The profile and request settings, for run traces. */
   trace: HostedAiConfiguration['traceConfiguration']
-  /** Adds tokens used outside `text` and `object` to the learner's count for today. */
-  record(tokens: number): Promise<void>
 }
 
 /** The model the account's AI help runs on, as the session reports it, or null when it has none to run on. */
@@ -41,23 +42,25 @@ export async function tutorModelOf(c: RequestContext, userId: string): Promise<T
 /** The UTC day the daily AI allowance counts in, as days since the Unix epoch. */
 export const usageDay = (now = Date.now()) => Math.floor(now / dayMs)
 
+const remainingTokens = `SELECT (SELECT daily_tokens FROM hosted_ai_settings WHERE id = 1)
+  - COALESCE((SELECT tokens FROM ai_daily_usage WHERE user_id = ?1 AND day = ?2), 0) AS remaining`
+
 /** Remaining tokens for the learner's UTC day. */
 async function dailyBudget(db: D1Database, userId: string) {
-  const row = await db.prepare(`SELECT (SELECT daily_tokens FROM hosted_ai_settings WHERE id = 1)
-      - COALESCE((SELECT tokens FROM ai_daily_usage WHERE user_id = ?1 AND day = ?2), 0) AS remaining`)
-    .bind(userId, usageDay()).first<{ remaining: number }>()
+  const row = await db.prepare(remainingTokens).bind(userId, usageDay()).first<{ remaining: number }>()
   return row!.remaining
 }
 
-/** Adds tokens to the account's count for today and forgets earlier days. */
+/** Adds tokens to the account's count for today, forgets earlier days, and returns the tokens left today. */
 async function recordDailyUsage(db: D1Database, userId: string, tokens: number) {
-  if (!tokens) return
   const day = usageDay()
-  await db.batch([
-    db.prepare(`INSERT INTO ai_daily_usage (user_id, day, tokens) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
+  const [, , left] = await db.batch<{ remaining: number }>([
+    db.prepare(`INSERT INTO ai_daily_usage (user_id, day, tokens) SELECT ?1, ?2, ?3 WHERE ?3 > 0 AND EXISTS (SELECT 1 FROM users WHERE id = ?1)
       ON CONFLICT(user_id, day) DO UPDATE SET tokens = tokens + excluded.tokens`).bind(userId, day, tokens),
     db.prepare('DELETE FROM ai_daily_usage WHERE user_id = ? AND day < ?').bind(userId, day),
+    db.prepare(remainingTokens).bind(userId, day),
   ])
+  return left!.results[0]!.remaining
 }
 
 /** The learner's assigned model, when the learner has allowance left today and is within the burst limit. */
@@ -70,12 +73,9 @@ export async function learnerModel(env: Bindings, userId: string): Promise<Learn
   if (!success) return { error: 'rate_limited' }
   const connection = await configuration.connect()
   if (connection.error) return { error: 'ai_unavailable' }
-  const record = (tokens: number) => recordDailyUsage(env.DB, userId, tokens)
-  return {
-    hosted: connection.model, remaining, trace: configuration.traceConfiguration, record,
-    text: request => connection.complete.text(request, record),
-    object: request => connection.complete.object(request, record),
-  }
+  const allowance = { remaining, record: (tokens: number) => recordDailyUsage(env.DB, userId, tokens) }
+  const complete = textCompletion(connection.model, allowance)
+  return { ...allowance, ...complete, hosted: connection.model, trace: configuration.traceConfiguration }
 }
 
 /** The signed-in account's model for a route, or the error response that says why it is unavailable. */

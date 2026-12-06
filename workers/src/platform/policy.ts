@@ -6,7 +6,6 @@ import {
 export const collectionOperations = {
   'content.read': 'content.read',
   'content.edit': 'content.write',
-  'content.audience': 'content.audience.write',
   'content.publish': 'content.publish',
 } as const satisfies Record<string, CollectionManagementPermission>
 
@@ -22,7 +21,7 @@ export const staffOperations = {
 } as const satisfies Record<string, ManagerPermission>
 
 export const groupOperations = {
-  'group.rename': 'groups.write',
+  'group.write': 'groups.write',
   'group.roster': 'groups.members.read',
   'group.enroll': 'groups.members.write',
 } as const satisfies Record<string, GroupManagementPermission>

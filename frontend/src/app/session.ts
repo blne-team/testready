@@ -65,11 +65,7 @@ export const useHostedSession = defineStore('hosted-session', () => {
   async function signIn(path: string, signal: AbortSignal) {
     const { url } = await auth.signIn(signal)
     if (signal.aborted) return
-    try {
-      sessionStorage.setItem(signInPath, path)
-    } catch {
-      // Sign-in can continue when browser storage is unavailable.
-    }
+    sessionStorage.setItem(signInPath, path)
     window.location.assign(url)
   }
 
@@ -83,13 +79,9 @@ export const useHostedSession = defineStore('hosted-session', () => {
   function finishSignIn(result: unknown) {
     signInFailed.value = result !== 'success'
     if (!signInFailed.value) notifyChange()
-    try {
-      const path = sessionStorage.getItem(signInPath)
-      sessionStorage.removeItem(signInPath)
-      return path
-    } catch {
-      return null
-    }
+    const path = sessionStorage.getItem(signInPath)
+    sessionStorage.removeItem(signInPath)
+    return path
   }
 
   channel.addEventListener('message', () => {
@@ -109,5 +101,5 @@ export const useHostedSession = defineStore('hosted-session', () => {
     channel.close()
   })
 
-  return { account, grantsKey, handleDenied, changeCount, read, refresh, clear, notifyChange, signIn, signOut, finishSignIn, signInFailed }
+  return { account, grantsKey, handleDenied, changeCount, read, refresh, clear, signIn, signOut, finishSignIn, signInFailed }
 })

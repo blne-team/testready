@@ -57,7 +57,7 @@ describe('deployment AI configuration', () => {
     const lab = await group('AI lab')
     expect((await manage(staff.cookie, `/accounts/${reader.id}/group-delegations/${lab}`, 'PUT', { permissions: ['ai.config.read'], revision: 0 })).status).toBe(400)
     await expect(sql("INSERT INTO management_grants (user_id, group_id, permission) VALUES (?, ?, 'ai.config.read')", reader.id, lab)).rejects.toThrow()
-    await expectStatus(permissions(['ai.config.read', 'ai.config.write']), 204)
+    await expectStatus(permissions(['ai.config.read', 'ai.config.write']), 200)
     expect((await saveProfile(reader.cookie, profile)).status).toBe(200)
   })
 
@@ -67,7 +67,7 @@ describe('deployment AI configuration', () => {
     const lab = await group('AI lab')
     await group('Hidden group')
     expect((await aiConfiguration(reader.cookie)).groups).toEqual([])
-    await expectStatus(manage(staff.cookie, `/accounts/${reader.id}/group-delegations/${lab}`, 'PUT', { permissions: ['groups.read'], revision: await accessRevision(reader.id) }), 204)
+    await expectStatus(manage(staff.cookie, `/accounts/${reader.id}/group-delegations/${lab}`, 'PUT', { permissions: ['groups.read'], revision: await accessRevision(reader.id) }), 200)
     expect((await aiConfiguration(reader.cookie)).groups.map((row: { id: string; canAssign: boolean }) => [row.id, row.canAssign])).toEqual([[lab, false]])
   })
 })
@@ -165,12 +165,29 @@ describe('AI profiles', () => {
     const learner = await signedIn('alice', { permissions: ['generate.run', 'practice.view', 'practice.submit'] })
     modelProvider.script(request => request.tools?.some(tool => tool.function.name === 'submit_result') ? { tool_calls: [{ ...toolCall('result', 'submit_result'), function: { name: 'submit_result', arguments: '{"questions": [{"type": "single' } }], finish_reason: 'length' } : undefined)
     expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
+    // A cut-off completion still counts the 20 tokens the provider double reports toward the daily allowance.
+    const used = () => env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(learner.id).first<number>('tokens')
+    expect(await used()).toBe(20)
     const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
     const grading = await command(learner.cookie, path, revision, { type: 'answer', questionId: practice.questions[4]!.id, option: acceptedShortAnswer })
     expect(await json(grading, 502)).toEqual({ error: 'ai_completion_failed' })
+    expect(await used()).toBe(40)
     modelProvider.script(request => request.tools?.some(tool => tool.function.name === 'submit_result') ? { tool_calls: [toolCall('result', 'submit_result', { questions: 'invalid' })] } : undefined)
     expect(await json(await generate(learner.cookie), 502)).toEqual({ error: 'ai_completion_failed' })
+  })
+
+  it('keeps a completion within the allowance left, and reports output cut off there as the daily limit', async () => {
+    const staff = await owner()
+    const { configuration } = await useModelProvider(staff.cookie)
+    const learner = await signedIn('alice', { permissions: ['generate.run'] })
+    const { usageDay } = await import('../src/ai/learner-model')
+    await sql('INSERT INTO ai_daily_usage (user_id, day, tokens) VALUES (?, ?, ?)', learner.id, usageDay(), configuration.dailyTokens - 100)
+    expect(await json(await generate(learner.cookie))).toMatchObject({ questions: expect.any(Array) })
+    expect(modelProvider.lastChat().body.max_tokens).toBe(100)
+    modelProvider.script(() => ({ tool_calls: [toolCall('result', 'submit_result', { questions: [] })], finish_reason: 'length' }))
+    expect(await json(await generate(learner.cookie), 429)).toEqual({ error: 'ai_daily_limit' })
+    expect(modelProvider.lastChat().body.max_tokens).toBe(80)
   })
 
   it('requires the result tool and rejects invalid grading and generation arguments', async () => {
@@ -236,7 +253,7 @@ describe('AI profiles', () => {
     await json(await explain(staff.cookie))
     expect(modelProvider.lastChat()).toMatchObject({ key: `Bearer ${deploymentKeys().Evaluation}`, body: { model: 'backup-model' } })
     const audited = (await json(await manage(staff.cookie, '/audit'))).events.filter((event: { action: string }) => event.action === 'ai.configuration_updated')
-    const details = audited.map((event: { detail: string }) => JSON.parse(event.detail))
+    const details = audited.map((event: { detail: object }) => event.detail)
     expect(details.map((detail: { provider: string }) => detail.provider)).toEqual(['openai-compatible', 'openai-compatible', 'openai-compatible', 'openai-compatible', 'openai-compatible'])
     // Profile saves record where and what the profile runs, never a key.
     expect(details[0]).toEqual({ provider: 'openai-compatible', endpoint: providerEndpoint, model: 'backup-model', credentialId: evaluation, makeDefault: true })
@@ -335,6 +352,14 @@ describe('credential rotation', () => {
     expect((await rotate(staff.cookie, deployment)).status).toBe(404)
   })
 
+  it('treats a profile whose model pi no longer lists as unavailable, and refuses to rotate its key', async () => {
+    const { staff, before, rotate, credential } = await rotationFixture()
+    await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.provider', 'openai', '$.model', 'retired-model') WHERE id = ?", before.defaultProfileId)
+    expect((await aiConfiguration(staff.cookie)).available).toBe(false)
+    expect(await json(await explain(staff.cookie), 503)).toEqual({ error: 'ai_unavailable' })
+    expect(await json(await rotate(staff.cookie, credential), 400)).toEqual({ error: 'ai_provider_settings' })
+  })
+
   it('keeps the old key when a profile that uses it rejects the new key', async () => {
     const { staff, before, sharedModel, rotate, credential } = await rotationFixture()
     modelProvider.script((request, key) => key === replacementApiKey && request.model === sharedModel ? new Response(null, { status: 403 }) : undefined)
@@ -400,7 +425,7 @@ describe('daily AI budget', () => {
     expect(await json(await budget(staff.cookie, 5000))).toMatchObject({ dailyTokens: 5000, revision: initial.revision + 1 })
     expect((await budget(staff.cookie, 6000)).status).toBe(409)
     const audited = (await json(await manage(staff.cookie, '/audit'))).events.find((event: { action: string }) => event.action === 'ai.daily_tokens_updated')
-    expect(JSON.parse(audited.detail)).toEqual({ dailyTokens: 5000 })
+    expect(audited.detail).toEqual({ dailyTokens: 5000 })
 
     const { configuration } = await useModelProvider(staff.cookie)
     expect(configuration.dailyTokens).toBe(5000)

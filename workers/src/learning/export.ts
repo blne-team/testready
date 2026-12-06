@@ -1,6 +1,6 @@
-import { learningExportLimits, type LearningExportPage, type LearningExportRecord } from '@testready/shared'
+import { learningExportLimits, uuidPattern, type LearningExportPage, type LearningExportRecord } from '@testready/shared'
 import { liveAccount } from '../platform/access-sql'
-import { badRequest, pageOf, uuid, type RequestContext } from '../platform/http'
+import { badRequest, pageOf, type RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
 
 interface ExportKind {
@@ -33,7 +33,7 @@ const exportKinds = {
       'title', json_extract(l.draft, '$.title'), 'position', json_extract(l.draft, '$.position'),
       'objectives', json_extract(l.draft, '$.objectives'), 'references', json(json_extract(l.draft, '$.references')),
       'links', json(json_extract(l.draft, '$.links')), 'practice', json(json_extract(l.draft, '$.practice')),
-      'items', json(json_extract(l.draft, '$.items')))`,
+      'items', json(json_extract(l.draft, '$.items')), 'deck', json(json_extract(l.draft, '$.deck')))`,
   },
   material: {
     keys: ['s.id'], from: 'learner_materials s ON s.user_id = owned.id',
@@ -59,8 +59,8 @@ const exportKinds = {
       'completed', json(CASE p.completed WHEN 1 THEN 'true' ELSE 'false' END))`,
   },
   quiz_answer: {
-    keys: ['a.lecture_id', 'a.item_id'], from: 'lecture_quiz_answers a ON a.user_id = owned.id',
-    data: `json_object('kind', 'quiz_answer', 'lectureId', a.lecture_id, 'itemId', a.item_id, 'questionId', a.question_id,
+    keys: ['a.lecture_id', 'a.slide_id'], from: 'lecture_quiz_answers a ON a.user_id = owned.id',
+    data: `json_object('kind', 'quiz_answer', 'lectureId', a.lecture_id, 'slideId', a.slide_id, 'questionId', a.question_id,
       'selected', a.selected, 'correct', json(CASE a.correct WHEN 1 THEN 'true' ELSE 'false' END), 'aiFeedback', a.ai_feedback,
       'answeredAt', a.answered_at)`,
   },
@@ -92,7 +92,7 @@ export function readExportCursor(value: string | undefined): { kind: KindName; a
   const after = keys.map((key, index) => {
     const part = parts[index]!
     if (key.endsWith('turn_index')) return /^\d{1,9}$/.test(part) ? Number(part) : badRequest()
-    return uuid.test(part) ? part : badRequest()
+    return uuidPattern.test(part) ? part : badRequest()
   })
   return { kind: kind as KindName, after }
 }

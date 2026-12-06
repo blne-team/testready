@@ -1,11 +1,14 @@
 import type {
-  AuthoredLecture, AuthoredLectureMedia, AuthoredModule, CanvasItem, LearningDraft, LearningInput, LectureDraft, LectureInput, LectureRecording,
+  AuthoredLecture, AuthoredLectureMedia, AuthoredModule, CanvasItem, LearningDraft, LearningInput, LectureDeck, LectureDraft, LectureInput, LectureRecording,
   ModuleInput,
 } from '@testready/shared'
-import { learningLimits } from '@testready/shared'
+import { deckLimits, learningLimits, type AuditAction, type AuditDetails } from '@testready/shared'
 import { collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
+import type { AiMedia } from '../ai/capabilities'
 import { auditStatement } from '../platform/audit'
+import type { RequestContext } from '../platform/http'
 import { AccountRepository } from '../platform/request'
+import { narrationColumns, narrationOf, type NarrationColumns } from './narration-clips'
 import { learningEditor, ownerAuthor } from './repository'
 
 /**
@@ -22,9 +25,14 @@ const learningPublisher = (g = 'g') => `(${g}.owner_id IS NULL AND ${collectionS
 /** An author who may ask the AI to plan the syllabus: staff who edit it, or its owner with the tutor granted. */
 const learningPlanner = (g = 'g') => `((${g}.owner_id IS NULL AND ${collectionStaffAccess('content.write', `${g}.collection_id`)})
   OR (${ownerAuthor(g)} AND ${learningAccess('ai.learning_plan')}))`
+/** An author who may have the deck's narration synthesized: staff who edit it, or its owner with read-aloud granted. */
+const learningNarrator = (g = 'g') => `((${g}.owner_id IS NULL AND ${collectionStaffAccess('content.write', `${g}.collection_id`)})
+  OR (${ownerAuthor(g)} AND ${learningAccess('learning.create')} AND ${learningAccess('ai.speech')}))`
 /** Staff who may try a staff learning's draft guide with the tutor. */
 const guidePreviewer = (g = 'g') => `(${g}.owner_id IS NULL AND ${collectionStaffAccess('content.tutor.preview', `${g}.collection_id`)})`
-export const roles = { read: learningReader, edit: learningEditor, publish: learningPublisher, plan: learningPlanner, previewGuide: guidePreviewer }
+export const roles = {
+  read: learningReader, edit: learningEditor, publish: learningPublisher, plan: learningPlanner, narrate: learningNarrator, previewGuide: guidePreviewer,
+}
 export type Role = keyof typeof roles
 
 /** Learning `g` as the author ?1, signed in with session ?2, may use it for `role`. */
@@ -50,37 +58,67 @@ const checkpoint = (details: string, collection = 'g.collection_id') => `(json_t
     AND NOT EXISTS (SELECT 1 FROM json_each(${details}, '$.practice.questionIds') choice WHERE NOT EXISTS (
       SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND q.id = choice.value))))`
 
-/** Every quiz card in the canvas `items` asks a question of the practice set release it names in the collection of learning `g`. */
-const quizzesAsk = (items: string, collection = 'g.collection_id') => `NOT EXISTS (
-  SELECT 1 FROM json_each(${items}) item WHERE json_extract(item.value, '$.kind') = 'quiz' AND NOT EXISTS (
-    SELECT 1 FROM catalog_releases r JOIN catalog_questions q ON q.release_id = r.id
-    WHERE r.collection_id = ${collection} AND q.id = json_extract(item.value, '$.question.id')
-      AND (r.slug, r.version) = (json_extract(item.value, '$.question.slug'), json_extract(item.value, '$.question.version'))))`
+/** The slides in a lecture snapshot. Deck structure is validated by lectureDeck before a deck can be stored. */
+const deckSlides = (details: string) => `json_each(${details}, '$.deck.slides')`
+
+/**
+ * Question `q` of practice set release `r` is one the checkpoint in `details` asks. A question keeps its id across its set's
+ * releases, so it is the same question in any release of the checkpoint's set.
+ */
+export const checkpointAsks = (details: string, r = 'r', q = 'q') => `(${r}.slug IS json_extract(${details}, '$.practice.slug')
+  AND ${q}.id IN (SELECT value FROM json_each(${details}, '$.practice.questionIds')))`
+
+/** The slide's question belongs to the learning's collection and is not one the lecture's checkpoint asks. */
+const quizReady = (details: string) => `EXISTS (
+  SELECT 1 FROM catalog_releases r JOIN catalog_questions q ON q.release_id = r.id
+  WHERE r.collection_id = g.collection_id AND q.id = json_extract(slide.value, '$.question.id')
+    AND (r.slug, r.version) = (json_extract(slide.value, '$.question.slug'), json_extract(slide.value, '$.question.version'))
+    AND NOT ${checkpointAsks(details)})`
+
+/**
+ * `page` of the document of revision `revision` of material `material` (SQL expressions) can be shown: the revision is
+ * published in the collection of learning `g`, and its document has that page.
+ */
+const documentPage = (material: string, revision: string, page: string) => `EXISTS (
+  SELECT 1 FROM study_materials m WHERE m.id = ${material} AND m.collection_id = g.collection_id AND m.published_revision = ${revision}
+    AND json_extract(m.publication, '$.document.id') IS NOT NULL AND ${page} <= json_extract(m.publication, '$.document.pages'))`
+
+/** Every slide uses only the lecture's own sources and media, and its collection's published content. */
+const deckReady = (details: string, lectureId: string) => `NOT EXISTS (
+  SELECT 1 FROM ${deckSlides(details)} slide WHERE
+    (json_extract(slide.value, '$.layout') = 'quiz' AND NOT ${quizReady(details)})
+    OR NOT CASE json_extract(slide.value, '$.visual.kind')
+      WHEN 'page' THEN ${documentPage("json_extract(slide.value, '$.visual.materialId')", "json_extract(slide.value, '$.visual.revision')",
+        "json_extract(slide.value, '$.visual.page')")}
+      WHEN 'clip' THEN COALESCE(json_extract(slide.value, '$.visual.startMs') < json_extract(${details}, '$.media.durationMs'), 0)
+      WHEN 'image' THEN EXISTS (SELECT 1 FROM lecture_images i
+        WHERE i.lecture_id = ${lectureId} AND i.id = json_extract(slide.value, '$.visual.media'))
+      ELSE 1 END
+    OR EXISTS (SELECT 1 FROM json_each(slide.value, '$.sources') source WHERE NOT EXISTS (
+      SELECT 1 FROM json_each(${details}, '$.references') ref
+      WHERE (json_extract(ref.value, '$.materialId'), json_extract(ref.value, '$.revision'), json_extract(ref.value, '$.sectionId'))
+        = (json_extract(source.value, '$.materialId'), json_extract(source.value, '$.revision'), json_extract(source.value, '$.sectionId')))))`
 
 /**
  * Every slides player in the canvas `items` shows the document of a published material revision in the collection of
  * learning `g`, at a page the document has.
  */
-const documentsShown = (items: string, collection = 'g.collection_id') => `NOT EXISTS (
-  SELECT 1 FROM json_each(${items}) item WHERE json_extract(item.value, '$.kind') = 'slides' AND NOT EXISTS (
-    SELECT 1 FROM study_materials m
-    WHERE m.id = json_extract(item.value, '$.document.materialId') AND m.collection_id = ${collection}
-      AND m.published_revision = json_extract(item.value, '$.document.revision')
-      AND json_extract(item.value, '$.page') <= json_extract(m.publication, '$.document.pages')))`
+const documentsShown = (items: string) => `NOT EXISTS (
+  SELECT 1 FROM json_each(${items}) item WHERE json_extract(item.value, '$.kind') = 'slides' AND NOT ${documentPage(
+    "json_extract(item.value, '$.document.materialId')", "json_extract(item.value, '$.document.revision')", "json_extract(item.value, '$.page')")})`
 
 /** Its recording, when `details` has one, has a transcript; only staff learnings (`g`) carry recordings. */
 const mediaReady = (details: string) => `(json_type(${details}, '$.media') = 'null'
   OR (g.owner_id IS NULL AND json_array_length(${details}, '$.media.cues') > 0))`
 
 /**
- * The one readiness rule of a lecture of learning `g`, with `details` (its references, checkpoint and recording) and canvas
- * `items`: everything it cites, asks and shows is in the learning's collection at the revision and release it names, and
- * on publishing its recording has a transcript. Saving a lecture in any way checks it, and so does publishing, since what
- * the lecture names may have changed since it was saved. A recording is uploaded before its transcript is written, so a
- * draft may carry one without a transcript until it is published.
+ * The lecture readiness rule for a complete candidate snapshot of learning `g`. Saves recheck the collection's sources
+ * and the lecture's media. Publishing also requires a deck and a transcript for any recording.
  */
-export const lectureReady = (details: string, items: string, { publishing = false } = {}) =>
-  `${citable(details)} AND ${checkpoint(details)} AND ${quizzesAsk(items)} AND ${documentsShown(items)}${publishing ? ` AND ${mediaReady(details)}` : ''}`
+export const lectureReady = (details: string, lectureId: string, { publishing = false } = {}) =>
+  `${citable(details)} AND ${checkpoint(details)} AND ${documentsShown(`json_extract(${details}, '$.items')`)}
+    AND ${deckReady(details, lectureId)}${publishing ? ` AND ${mediaReady(details)}
+      AND json_array_length(${details}, '$.deck.slides') BETWEEN ${deckLimits.minSlides} AND ${deckLimits.slides}` : ''}`
 
 export type Kind = 'learning' | 'module' | 'lecture'
 export type Published = Kind | 'guide'
@@ -106,10 +144,36 @@ export const publication = {
   module: { set: 'publication = draft, published_revision = revision', ready: '1' },
   lecture: {
     set: 'publication = draft, published_revision = revision, published_module_id = module_id',
-    ready: lectureReady('item.draft', "json_extract(item.draft, '$.items')", { publishing: true }),
+    ready: lectureReady('item.draft', 'item.id', { publishing: true }),
   },
   guide: { set: 'publication = instructions, published_revision = revision', ready: '1' },
 } as const satisfies Record<Published, { set: string; ready: string }>
+
+/** JSON documents `a` and `b` are the same; a publication is a verbatim copy of its draft, written the same way. */
+const sameJson = (a: string, b: string) => `${a} = ${b}`
+
+/** The draft of item `x` of `kind` is what publishing it would make its publication (see `publication`). */
+const draftMatches = {
+  learning: (x: string) => sameJson(`${x}.draft`, `${x}.publication`),
+  module: (x: string) => sameJson(`${x}.draft`, `${x}.publication`),
+  lecture: (x: string) => `${x}.module_id IS ${x}.published_module_id AND ${sameJson(`${x}.draft`, `${x}.publication`)}`,
+  guide: (x: string) => `${x}.instructions = ${x}.publication`,
+} as const satisfies Record<Published, (x: string) => string>
+
+/**
+ * Item `x` of `kind` is published and its draft, though saved since, is again exactly what learners see, as when an author
+ * reverts an edit. Such a draft is not published again: a new publication would restart learners' progress on it and end
+ * their chats about it for no change.
+ */
+const draftIsPublished = (kind: Published, x: string) =>
+  `(${x}.published_revision IS NOT NULL AND ${x}.published_revision IS NOT ${x}.revision AND ${draftMatches[kind](x)})`
+
+/**
+ * The revision of item `x` of `kind` that learners see, as authors read it: its draft's own revision when the draft is again
+ * what learners see, so it reads as published rather than as changed.
+ */
+export const publishedRevision = (kind: Published, x: string) =>
+  `CASE WHEN ${draftIsPublished(kind, x)} THEN ${x}.revision ELSE ${x}.published_revision END`
 
 /**
  * Whether the author may delete the item now: an own learning's items at any time; a staff learning while it is not
@@ -144,14 +208,14 @@ export const appended = (draft: string, siblings: { learning: string } | { modul
     ? `learning_modules sibling WHERE sibling.learning_id = ${siblings.learning}`
     : `learning_lectures sibling WHERE sibling.module_id = ${siblings.module}`}))`
 
-export const learningFields = `g.id, g.collection_id AS collectionId, g.owner_id IS NOT NULL AS owned, g.revision, g.published_revision AS publishedRevision,
+export const learningFields = `g.id, g.collection_id AS collectionId, g.owner_id IS NOT NULL AS owned, g.revision, ${publishedRevision('learning', 'g')} AS publishedRevision,
   g.draft, ${removable('learning')} AS removable`
 // The editor lists modules and lectures with their editable details (`details`, the draft without the canvas and
 // recording), so a details edit saves without reading the item first.
-export const moduleFields = `m.id, m.learning_id AS learningId, m.revision, m.published_revision AS publishedRevision,
+export const moduleFields = `m.id, m.learning_id AS learningId, m.revision, ${publishedRevision('module', 'm')} AS publishedRevision,
   m.draft AS details, ${removable('module')} AS removable`
-export const lectureFields = `l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision, l.published_revision AS publishedRevision,
-  json_remove(l.draft, '$.items', '$.media') AS details, ${removable('lecture')} AS removable`
+export const lectureFields = `l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision, ${publishedRevision('lecture', 'l')} AS publishedRevision,
+  json_remove(l.draft, '$.items', '$.media', '$.deck') AS details, ${removable('lecture')} AS removable`
 /** The syllabus order the editor lists modules and lectures in. */
 export const moduleOrder = `json_extract(m.draft, '$.position'), json_extract(m.draft, '$.title') COLLATE NOCASE, m.id`
 export const lectureOrder = `json_extract(l.draft, '$.position'), json_extract(l.draft, '$.title') COLLATE NOCASE, l.id`
@@ -170,19 +234,34 @@ export const authoredLectureMedia = ({ media, ...row }: LectureRow & { media: st
   ({ ...authoredLecture(row), media: media ? JSON.parse(media) as LectureRecording : null })
 
 /** A lecture draft as its author reads it: the editor's fields with its canvas and recording. */
-export type LectureContent = LectureInput & { position: number; media: LectureRecording | null; items: CanvasItem[] }
+export type LectureContent = LectureInput & { position: number; media: LectureRecording | null; items: CanvasItem[]; deck: LectureDeck | null }
+
+export type LectureDraftRow = LectureRow & NarrationColumns & { draft: string }
+/** A lecture draft with the narration prepared for its deck with the deployment's `speech` provider. */
+export async function lectureDraft({ draft, clips, contentLocale, ...summary }: LectureDraftRow, speech: AiMedia['speech']): Promise<LectureDraft> {
+  const content = JSON.parse(draft) as LectureContent
+  return { ...authoredLecture(summary), ...content, narration: await narrationOf(speech, content.deck, { clips, contentLocale }) }
+}
 
 /** Who and what a change belongs to: the learning (a SQL expression over ?1, bound to `id`) that `id` of `kind` is in. */
 interface ChangeOwner { kind: Published; id: string }
 
 export abstract class AuthoringStore extends AccountRepository {
+  /** The deployment's speech provider, which a lecture draft's narration is read with. */
+  protected readonly speech: AiMedia['speech']
+
+  constructor(c: RequestContext) {
+    super(c)
+    this.speech = c.get('aiMedia').speech
+  }
+
   /**
    * Runs `statement` with what follows every authoring change: an audit entry when it changed a staff learning (naming the
    * connected agent that made it, if one did), publication of an own learning's changed drafts, then `read`, which reads
    * back what changed, and `also`. `owner` names the item whose learning the change belongs to.
    */
-  protected async write<T>(statement: D1PreparedStatement, owner: ChangeOwner, action: string, target: string,
-    { detail = null, read, also = [] }: { detail?: string | null; read?: D1PreparedStatement; also?: D1PreparedStatement[] } = {}) {
+  protected async write<T>(statement: D1PreparedStatement, owner: ChangeOwner, action: AuditAction, target: string,
+    { detail = null, read, also = [] }: { detail?: AuditDetails[AuditAction]; read?: D1PreparedStatement; also?: D1PreparedStatement[] } = {}) {
     const learning = learningOfItem(owner.kind, '?1')
     const [changed, ...rest] = await this.db.batch([
       statement,
@@ -203,8 +282,22 @@ export abstract class AuthoringStore extends AccountRepository {
   protected publishOwn(learning: string, id: string) {
     return (['learning', 'module', 'lecture', 'guide'] as const).map(kind => this.db.prepare(`UPDATE ${tables[kind]} AS item
       SET ${publication[kind].set} WHERE item.${learningColumn[kind]} = ${learning} AND item.published_revision IS NOT item.revision
-        AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = ${learning} AND g.owner_id = ?2 AND ${publication[kind].ready})`)
+        AND NOT ${draftIsPublished(kind, 'item')} AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = ${learning} AND g.owner_id = ?2 AND ${publication[kind].ready})`)
       .bind(id, this.actor))
+  }
+
+  /**
+   * Where item `id` of `kind` stands, when the author may read it (a guide named by its learning, which may have none
+   * yet): its revision, the revision learners see, and whether the author may publish it.
+   */
+  async state(kind: Published, id: string) {
+    const { from, alias } = kind === 'guide'
+      ? { from: 'FROM learnings g LEFT JOIN learning_guides guide ON guide.learning_id = g.id', alias: 'g' } : ofKind[kind]
+    const item = kind === 'guide' ? 'guide' : alias
+    const row = await this.db.prepare(`SELECT ${item}.revision, ${publishedRevision(kind, item)} AS publishedRevision,
+        ${author('publish')} AS canPublish ${from} WHERE ${alias}.id = ?3 AND ${author('read')}`)
+      .bind(...await this.args(), id).first<{ revision: number | null; publishedRevision: number | null; canPublish: number }>()
+    return row && { ...row, canPublish: row.canPublish === 1 }
   }
 
   /** The learning an item belongs to, when the author may read it. */
@@ -226,11 +319,13 @@ export abstract class AuthoringStore extends AccountRepository {
   }
 
   async lecture(id: string): Promise<LectureDraft | null> {
-    const row = await this.db.prepare(`SELECT ${lectureFields}, l.draft ${ofKind.lecture.from} WHERE l.id = ?3 AND ${author('read')}`)
-      .bind(...await this.args(), id).first<LectureRow & { draft: string }>()
-    if (!row) return null
-    const { draft, ...summary } = row
-    return { ...authoredLecture(summary), ...JSON.parse(draft) as LectureContent }
+    const row = await (await this.lectureReadBack(id)).first<LectureDraftRow>()
+    return row ? lectureDraft(row, this.speech) : null
+  }
+
+  protected async lectureReadBack(id: string) {
+    return this.db.prepare(`SELECT ${lectureFields}, l.draft, ${narrationColumns('l.id')} ${ofKind.lecture.from} WHERE l.id = ?3 AND ${author('read')}`)
+      .bind(...await this.args(), id)
   }
 
   /** A statement that reads item `id` of `kind` back as the editor lists it, after a change. */

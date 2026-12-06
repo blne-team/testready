@@ -4,13 +4,12 @@ import type { HLJSApi } from 'highlight.js'
 import type Katex from 'katex'
 import type KatexPlugin from '@vscode/markdown-it-katex'
 import { tutorImageSource } from '@testready/shared'
-import MarkdownIt from 'markdown-it'
+import MarkdownIt, { type Token } from 'markdown-it'
 import footnote from 'markdown-it-footnote'
 import taskLists from 'markdown-it-task-lists'
 import mark from 'markdown-it-mark'
 import sub from 'markdown-it-sub'
 import sup from 'markdown-it-sup'
-import { encodeDiagramSource } from './mermaid'
 
 /**
  * Markdown → sanitized HTML for every AI-authored surface (chat replies,
@@ -19,8 +18,7 @@ import { encodeDiagramSource } from './mermaid'
  * The feature set mirrors what a model actually emits: GFM (tables, task
  * lists, strikethrough, linkified bare URLs, footnotes), TeX math through
  * KaTeX, and highlighted code fences. Raw HTML stays literal (`html: false`),
- * exactly like the harness this app is developed against, so untrusted model
- * output never enters the DOM before DOMPurify sees it.
+ * so untrusted model output never enters the DOM before DOMPurify sees it.
  *
  * Math is rendered to a placeholder first and swapped in after sanitizing:
  * DOMPurify's MathML hardening strips `<semantics>`/`<annotation>` and would
@@ -36,8 +34,8 @@ export interface MarkdownRenderOptions {
   /** While a reply streams, math is left literal so half-finished TeX never flashes KaTeX errors. */
   streaming?: boolean
   /** Localized copy-button chrome. */
-  copyLabel?: string
-  copiedLabel?: string
+  copyLabel: string
+  copiedLabel: string
   tutorImages?: { imageLabel: string; linkLabel: string }
 }
 
@@ -45,9 +43,6 @@ interface PendingMath {
   tex: string
   display: boolean
 }
-
-const DEFAULT_COPY_LABEL = 'Copy code'
-const DEFAULT_COPIED_LABEL = 'Copied'
 
 /** Languages whose fence content is a display-math formula rather than code. */
 const MATH_FENCE_LANGS = new Set(['math', 'latex', 'tex', 'katex'])
@@ -61,6 +56,7 @@ interface MathSupport {
 }
 
 const highlighter = shallowRef<HLJSApi>()
+const mathSupport = shallowRef<MathSupport>()
 const mathEngines = shallowRef<{ settled: MarkdownEngine; inline: MarkdownEngine }>()
 let highlighterLoading: Promise<void> | undefined
 let mathLoading: Promise<void> | undefined
@@ -77,20 +73,24 @@ function loadMath() {
     import('katex'), import('@vscode/markdown-it-katex'), import('katex/contrib/mhchem'), import('katex/dist/katex.min.css'),
   ])
     .then(([katex, plugin]) => {
-      const math = { katex: katex.default, plugin: pluginOf(plugin.default) }
+      const math = { katex: katex.default, plugin: katexPlugin(plugin.default) }
       mathEngines.value = { settled: createEngine(math, true), inline: createEngine(math, false) }
+      mathSupport.value = math
     })
     .catch(() => { mathLoading = undefined })
+}
+
+/**
+ * `@vscode/markdown-it-katex` is CommonJS that sets `exports.default`. The production build imports CommonJS the way Node
+ * does, so its `default` is that exports object and the plugin is its `default`; the dev server hands over the plugin.
+ */
+function katexPlugin(module: typeof KatexPlugin): typeof KatexPlugin {
+  return (module as unknown as { default?: typeof KatexPlugin }).default ?? module
 }
 
 const PURIFY_OPTIONS = {
   USE_PROFILES: { html: true },
   ADD_ATTR: ['target', 'rel', 'loading', 'decoding', 'aria-label'],
-}
-
-/** CJS/ESM interop: some bundlers hand back `{ default: plugin }`. */
-function pluginOf<T>(module: T): T {
-  return (module as unknown as { default?: T }).default ?? module
 }
 
 interface MarkdownEngine {
@@ -111,11 +111,11 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
     typographer: false,
   })
 
-  md.use(pluginOf(footnote))
-  md.use(pluginOf(taskLists), { enabled: false, label: true, labelAfter: true })
-  md.use(pluginOf(mark))
-  md.use(pluginOf(sub))
-  md.use(pluginOf(sup))
+  md.use(footnote)
+  md.use(taskLists, { enabled: false, label: true, labelAfter: true })
+  md.use(mark)
+  md.use(sub)
+  md.use(sup)
 
   const pending: PendingMath[] = []
 
@@ -177,7 +177,7 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
   md.renderer.rules.table_open = () => '<div class="md-table-wrap"><table>\n'
   md.renderer.rules.table_close = () => '</table></div>\n'
 
-  md.renderer.rules.fence = (tokens, idx) => {
+  md.renderer.rules.fence = (tokens, idx, _options, env: MarkdownRenderOptions) => {
     const token = tokens[idx]
     if (!token) return ''
     const info = (token.info || '').trim()
@@ -186,7 +186,7 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
 
     if (math && MATH_FENCE_LANGS.has(lang)) return `${mathPlaceholder(source.trim(), true)}\n`
     if (withDiagrams && lang === 'mermaid') {
-      return `<div class="md-mermaid" data-mermaid="${encodeDiagramSource(source.trim())}"></div>\n`
+      return `<div class="md-mermaid" data-mermaid="${md.utils.escapeHtml(source.trim())}"></div>\n`
     }
 
     const escapedLang = lang.replace(/[^\w-]/g, '')
@@ -194,14 +194,9 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
     const hljs = highlights ? highlighter.value : undefined
     if (highlights && !hljs) loadHighlighter()
     const grammar = hljs?.getLanguage(escapedLang) ? escapedLang : ''
-    let body: string
-    try {
-      body = hljs && grammar
-        ? hljs.highlight(source, { language: grammar, ignoreIllegals: true }).value
-        : md.utils.escapeHtml(source)
-    } catch {
-      body = md.utils.escapeHtml(source)
-    }
+    const body = hljs && grammar
+      ? hljs.highlight(source, { language: grammar, ignoreIllegals: true }).value
+      : md.utils.escapeHtml(source)
 
     const langBadge = escapedLang
       ? `<span class="md-code-lang">${md.utils.escapeHtml(escapedLang)}</span>`
@@ -209,16 +204,16 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
     return (
       '<div class="md-code-block">' +
       `<div class="md-code-head">${langBadge}` +
-      '<button type="button" class="md-code-copy" data-code-copy>Copy code</button>' +
+      `<button type="button" class="md-code-copy" data-code-copy data-copy-label="${md.utils.escapeHtml(env.copiedLabel)}">` +
+      `${md.utils.escapeHtml(env.copyLabel)}</button>` +
       '</div>' +
       `<pre class="md-pre"><code class="hljs${grammar ? ` language-${grammar}` : ''}">${body}</code></pre>` +
       '</div>\n'
     )
   }
 
-  const finalize = (html: string, options: MarkdownRenderOptions): string => {
-    const labelled = localizeCopyButtons(html, options)
-    const sanitized = DOMPurify.sanitize(labelled, PURIFY_OPTIONS)
+  const finalize = (html: string): string => {
+    const sanitized = DOMPurify.sanitize(html, PURIFY_OPTIONS)
     return sanitized.replace(
       /<span data-md-math="(\d+)"(?: data-md-display="1")?><\/span>/g,
       (_match, rawIndex: string) => {
@@ -233,35 +228,19 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
   return {
     render(text, options) {
       pending.length = 0
-      return finalize(md.render(normalizeMathDelimiters(text), options), options)
+      return finalize(md.render(normalizeMathDelimiters(text), options))
     },
     renderInline(text, options) {
       pending.length = 0
-      return finalize(md.renderInline(normalizeMathDelimiters(text), options), options)
+      return finalize(md.renderInline(normalizeMathDelimiters(text), options))
     },
   }
 }
 
+/** KaTeX shows TeX it cannot parse as written, in its error colour, rather than throwing. */
 function renderTex(katex: typeof Katex, source: string, displayMode: boolean): string {
   if (!source.trim()) return ''
-  try {
-    return katex.renderToString(source, {
-      displayMode,
-      throwOnError: false,
-      strict: 'ignore',
-      trust: false,
-    })
-  } catch {
-    return `<span class="katex-error">${escapeHtml(source)}</span>`
-  }
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  return katex.renderToString(source, { displayMode, throwOnError: false, strict: 'ignore', trust: false })
 }
 
 const plain = { settled: createEngine(undefined, true), inline: createEngine(undefined, false) }
@@ -274,26 +253,44 @@ function settledEngines(text: string) {
 }
 
 /** Render model-authored Markdown to sanitized HTML for `v-html`. */
-export function renderMarkdown(text: string, options: MarkdownRenderOptions = {}): string {
+export function renderMarkdown(text: string, options: MarkdownRenderOptions): string {
   if (!text) return ''
   // Streaming text skips math and diagrams so half-finished TeX or diagram source never flashes errors.
   return options.streaming ? plain.inline.render(text, options) : settledEngines(text).settled.render(text, options)
 }
 
-/** Render a single line (option text, short answer) without block wrappers. */
-export function renderInlineMarkdown(text: string, options: MarkdownRenderOptions = {}): string {
-  if (!text) return ''
-  return settledEngines(text).inline.renderInline(text, options)
+/**
+ * Render one display formula, such as a slide's, as Markdown renders `$$…$$`. Undefined until KaTeX has loaded, which
+ * the first call starts; the caller renders again when it arrives.
+ */
+export function renderDisplayMath(tex: string): string | undefined {
+  if (!mathSupport.value) loadMath()
+  return mathSupport.value && renderTex(mathSupport.value.katex, tex, true)
 }
 
-function localizeCopyButtons(html: string, options: MarkdownRenderOptions): string {
-  if (!html.includes('data-code-copy')) return html
-  const copy = escapeHtml(options.copyLabel ?? DEFAULT_COPY_LABEL)
-  const copied = escapeHtml(options.copiedLabel ?? DEFAULT_COPIED_LABEL)
-  return html.replace(
-    /<button type="button" class="md-code-copy" data-code-copy(?: data-copy-label="[^"]*")?>[^<]*<\/button>/g,
-    `<button type="button" class="md-code-copy" data-code-copy data-copy-label="${copied}">${copy}</button>`,
-  )
+const wordsParser = new MarkdownIt()
+
+/**
+ * Markdown as the words it reads as, for listening: its text and code as written, without markup, link targets or
+ * images, each block on its own line.
+ */
+export function markdownWords(markdown: string): string {
+  const words: string[] = []
+  const collect = (tokens: Token[]) => {
+    for (const token of tokens) {
+      if (token.type === 'inline') collect(token.children ?? [])
+      else if (['text', 'code_inline', 'fence', 'code_block'].includes(token.type)) words.push(token.content)
+      else if (token.type === 'softbreak' || token.type === 'hardbreak' || token.block) words.push('\n')
+    }
+  }
+  collect(wordsParser.parse(markdown, {}))
+  return words.join('')
+}
+
+/** Render a single line (option text, short answer) without block wrappers. */
+export function renderInlineMarkdown(text: string, options: MarkdownRenderOptions): string {
+  if (!text) return ''
+  return settledEngines(text).inline.renderInline(text, options)
 }
 
 /* ------------------------------------------------------------------ *

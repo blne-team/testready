@@ -67,17 +67,20 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
   const steers = ref<string[]>([])
   const steering = ref(false)
   const stopping = ref(false)
-  const controlError = ref<MessageKey>()
 
   const failed = shallowRef<{ prompt: TutorPrompt; message: MessageKey; retryable: boolean }>()
   const unavailable = ref(false)
   let conversation = new AbortController()
   let retrySubmission: Submission<Command> | undefined
 
-  const { busy, message, failure, run } = useRequestTask(error => {
+  const denied = (error: HostedRequestError) => {
     loseAccess()
     options.onDenied?.(error)
-  })
+  }
+  const { busy, message, failure, run } = useRequestTask(denied)
+  /** Steering and stopping run beside the reply's request; their outcome is a message of its own. */
+  const control = useRequestTask(denied)
+  const controlError = control.message
 
   function reset() {
     conversation.abort()
@@ -92,7 +95,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     steers.value = []
     steering.value = false
     stopping.value = false
-    controlError.value = undefined
+    controlError.value = null
     options.onCanvas?.(undefined)
     failed.value = undefined
     retrySubmission = undefined
@@ -137,7 +140,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     if (!id || !text || steering.value || stopping.value) return
     const signal = conversation.signal
     steering.value = true
-    controlError.value = undefined
+    controlError.value = null
     try {
       await hostedRequest(`/tutor/runs/${id}/steers`, signal, 'POST', { text })
       if (signal.aborted) return
@@ -147,8 +150,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
         void options.panel.value?.jumpToLatest()
       }
     } catch (error) {
-      if (!signal.aborted && runId.value === id) controlError.value = error instanceof HostedRequestError && error.code === 'tutor_steer_limit'
-        ? 'workspaceTutorSteerLimit' : 'workspaceTutorSteerError'
+      if (!signal.aborted && runId.value === id) control.fail(error, 'workspaceTutorSteerError')
     } finally {
       if (!signal.aborted) steering.value = false
     }
@@ -159,12 +161,12 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
     if (!id || stopping.value) return
     const signal = conversation.signal
     stopping.value = true
-    controlError.value = undefined
+    controlError.value = null
     try {
       await hostedRequest(`/tutor/runs/${id}/stop`, signal, 'POST')
-    } catch {
+    } catch (error) {
       if (!signal.aborted && runId.value === id) {
-        controlError.value = 'workspaceTutorStopError'
+        control.fail(error, 'workspaceTutorStopError')
         stopping.value = false
       }
     }
@@ -176,7 +178,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
       if (submission.consumeDraft) void steer(submission.prompt.text)
       return
     }
-    controlError.value = undefined
+    controlError.value = null
     options.onCanvas?.(undefined)
     if (failed.value) options.panel.value?.transcript?.focus({ preventScroll: true })
     failed.value = undefined
@@ -215,7 +217,7 @@ export function useTutorConversation<Command>(options: TutorConversationOptions<
         } else if (cause instanceof HostedRequestError && cause.status === 404) loseAccess()
         else throw cause
       }
-    }, undefined, error)
+    }, error)
     if (owner.aborted) return
     pending.value = undefined
     streaming.value = ''

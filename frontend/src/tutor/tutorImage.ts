@@ -1,24 +1,15 @@
 import { tutorImageDataLimit } from '@testready/shared'
-import { canvasToJpegDataUrl, fileToCanvas } from '@/ui/image'
+import { canvasToJpegDataUrl, imageSides, opaqueCanvas } from '@/ui/image'
 
 export interface TutorAttachment {
   dataUrl: string
   preview: string
 }
 
+/** A photo or screenshot for the tutor as a JPEG data URL, with a thumbnail; a file the browser cannot decode is an error. */
 export async function readTutorImage(file: File): Promise<TutorAttachment> {
-  const supported = file.type
-    ? ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
-    : /\.(?:jpe?g|png|webp)$/i.test(file.name)
-  if (!supported || file.size > 20 * 1024 * 1024) throw new Error('Invalid image')
-
-  const canvas = await fileToCanvas(file, 1600)
-  const context = canvas.getContext('2d')!
-  context.globalCompositeOperation = 'destination-over'
-  context.fillStyle = '#fff'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-
-  const dataUrl = canvasToJpegDataUrl(canvas)
-  if (dataUrl === 'data:,' || dataUrl.length > tutorImageDataLimit) throw new Error('Image exceeds upload limit')
-  return { dataUrl, preview: canvasToJpegDataUrl(canvas, 448) }
+  const canvas = await opaqueCanvas(file, imageSides.full)
+  const dataUrl = canvasToJpegDataUrl(canvas, imageSides.full)
+  if (dataUrl.length > tutorImageDataLimit) throw new Error('Image exceeds upload limit')
+  return { dataUrl, preview: canvasToJpegDataUrl(canvas, imageSides.thumbnail) }
 }

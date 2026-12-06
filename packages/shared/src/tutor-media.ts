@@ -9,7 +9,7 @@ export interface TutorImage {
 }
 
 /** Where a Markdown image in a tutor reply points: inline raster data, or an HTTPS link that opens externally. */
-export interface TutorImageSource {
+interface TutorImageSource {
   kind: 'inline' | 'link'
   src: string
 }
@@ -30,7 +30,7 @@ export const practiceTutorTurnLimit = 50
 export const practiceTutorConversationDays = 30
 export const tutorImageDataLimit = 2_800_000
 /** The longest HTTPS image link a tutor reply may carry. */
-export const tutorImageLinkChars = 2048
+const tutorImageLinkChars = 2048
 
 export type TutorConversationReply = TutorReply & { turnId: string }
 
@@ -79,16 +79,25 @@ export function rasterImageType(head: string): RasterImageType | undefined {
   return rasterImageTypes.find(type => imageSignatures[type](head))
 }
 
+/**
+ * The media type and base64 data of a raster image `data:` URL: padded base64 whose bytes start with the raster format
+ * the URL names.
+ */
+export function rasterDataUrl(value: string): { mimeType: string; data: string } | undefined {
+  const [, mime, data] = /^data:image\/(png|jpeg|gif|webp);base64,([a-z0-9+/]+={0,2})$/i.exec(value) ?? []
+  if (!mime || !data || data.length < 16 || data.length % 4 !== 0) return
+  const type = mime.toLowerCase()
+  if (rasterImageType(atob(data.slice(0, 16))) === type) return { mimeType: `image/${type}`, data }
+}
+
+/** The media type and base64 data of an inline tutor image: a raster image `data:` URL within `tutorImageDataLimit`. */
+export function inlineTutorImage(value: string) {
+  return value.length <= tutorImageDataLimit ? rasterDataUrl(value) : undefined
+}
+
 export function tutorImageSource(value: unknown): TutorImageSource | undefined {
   if (typeof value !== 'string') return
-  if (value.startsWith('data:')) {
-    // Cap the encoded size and allow only raster formats supported by the tutor.
-    if (value.length > tutorImageDataLimit) return
-    const [, mime, encoded] = /^data:image\/(png|jpeg|gif|webp);base64,([a-z0-9+/]+={0,2})$/i.exec(value) ?? []
-    if (!mime || !encoded || encoded.length < 16 || encoded.length % 4 !== 0) return
-    if (rasterImageType(atob(encoded.slice(0, 16))) === mime.toLowerCase()) return { kind: 'inline', src: value }
-    return
-  }
+  if (value.startsWith('data:')) return inlineTutorImage(value) && { kind: 'inline', src: value }
   if (value.length > tutorImageLinkChars) return
   try {
     const url = new URL(value)

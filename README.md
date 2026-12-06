@@ -2,28 +2,33 @@
 
 # TestReady
 
-TestReady is a responsive exam preparation website built on [Exameow](https://github.com/heshengtao/exameow). Open it in your phone, tablet, or desktop browser. Browse the catalog under **Exams**. Sign in under **My practice** to try the Red Seal Construction Electrician set, save attempts, and resume on another browser.
+TestReady is a responsive exam preparation website. Open it in your phone, tablet, or desktop browser and sign in to study learnings with the tutor, practise question sets, take timed mock exams under **Exams**, and resume on another browser. Staff build the content in the manager workspace: a new site starts empty.
 
 ## Run locally
 
+From the repo root:
+
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev --host 0.0.0.0
-```
-
-Open the Vite URL on port 5273 for the public catalog.
-
-To review sign-in, saved practice, and the manager workspace locally, run from the repo root:
-
-```sh
 pnpm preview:local
 ```
 
-For live frontend updates with the same local sign-in and practice features, run `pnpm dev:local` from the repo root. Vite watches frontend changes and updates the browser while the preview Worker and its in-memory data stay running. Restart the command to apply Worker or database schema changes. Both commands use port 8790, so stop one with Ctrl+C before starting the other.
+For live frontend updates with the same local sign-in, run `pnpm dev:local` from the repo root instead. Vite watches frontend changes and updates the browser while the preview Worker and its in-memory data stay running. Restart the command to apply Worker or database schema changes. Both commands use port 8790, so stop one with Ctrl+C before starting the other.
 
 Open [My practice](http://localhost:8790/#/my-practice) and select **Sign in**. Choose **Continue as learner** to save and resume practice, or **Continue as owner** to open **Manager workspace**. Sign out to switch accounts. In a dev container, forward port 8790 to the same port on your machine and use the localhost URL.
 
-Both commands run the preview Workers against a seeded, in-memory D1 database. Restarting clears changes. The preview uses a local sign-in provider. To test AI locally, sign in as the preview owner and open **AI → Models** in the manager workspace. The preview lets you enter any HTTPS endpoint by default. Add a key on that page, or set `AI_PROVIDER_KEYS` in the root `.env` (same shape as the deployment secret below) to use server-side credentials. AI is unavailable until a model profile is saved as the site default or assigned to the learner’s group.
+Both commands run the preview Workers against an in-memory D1 database seeded with the test fixture: a **Construction Electrician** collection with a four-question practice set. Restarting clears changes; `--persist <dir>` keeps the database and stored files in `dir` between runs. The preview uses a local sign-in provider. To test AI locally, sign in as the preview owner and open **AI → Models** in the manager workspace. The preview lets you enter any HTTPS endpoint by default. Add a key on that page, or set `AI_PROVIDER_KEYS` in the root `.env` (same shape as the deployment secret below) to use server-side credentials. AI is unavailable until a model profile is saved as the site default or assigned to the learner’s group.
+
+### Develop with a course pack
+
+To work with a full course locally, keep a course pack outside the repository, for example in the git-ignored `.kb/course-309a/`, and pass its folder to either command:
+
+```sh
+pnpm preview:local --course .kb/course-309a
+pnpm dev:local --course .kb/course-309a
+```
+
+A course pack holds one collection. Its `index.ts` exports `coursePack`: the collection, its practice sets, study materials and exams, in the shape [learning-pack.ts](workers/scripts/catalog/learning-pack.ts) defines. Its `learning.json` holds a learning authored on a site. To export one, run the preview with `--persist <dir>`, author and publish the learning, then run `node workers/scripts/export-learning.mjs <d1 sqlite file> <learning id> <pack>/learning.json`. The database file is the `.sqlite` file under `<dir>/d1/miniflare-D1DatabaseObject/` other than `metadata.sqlite`. The script refuses stored images, recordings and documents, which stay on the site that stored them. Deployments never load a course pack.
 
 ## Deploy TestReady on Cloudflare
 
@@ -72,6 +77,21 @@ and [Hand over or recover the owner](DEPLOYMENT.md#hand-over-or-recover-the-owne
 
 1. Invite the learner through Cloudflare Access and have them sign in once to create the TestReady account. As an owner, open **People → Users** in the manager workspace to grant learning permissions directly, or **People → Learner groups** to add the account to a group with those permissions. In Cloudflare Access, include the OIDC `email` scope so staff can find accounts by email. Use the TestReady account ID if more than one account matches. A site owner can also grant or remove the manager role.
 2. Under **Collections**, create a collection, choose its audience, and save it. Create a practice set, preview its questions, save its draft, and publish the saved version. Publish the collection to make its sets available to the chosen audience.
+
+   A practice set holds up to 1,000 questions. A question can show an image, stored privately, with a short description that screen readers and the tutor read instead. To bring in an existing bank, choose **Import from file** and select a JSON file:
+
+   ```json
+   {
+     "title": "Bank 1",
+     "questions": [
+       { "type": "single_choice", "stem": "Refer to the image. What does point X show?", "options": ["Wet insulation", "Dry insulation"],
+         "answer": "B", "analysis": "Why B is right.", "image": { "data": "data:image/png;base64,iVBORw0…", "description": "Insulation resistance rising over 10 minutes" } },
+       { "type": "true_false", "stem": "A fuse protects against overcurrent.", "answer": "True" }
+     ]
+   }
+   ```
+
+   `type` is `single_choice`, `multi_choice`, `true_false`, `fill_blank` or `short_answer`. Choice answers are option letters (`A`, or `AC` for several), and option labels such as `a.` are removed. Options keep their order. The browser checks every question before anything is saved and names the question number of each problem. The import saves a draft to review before publishing.
 3. Use **Audit history** to review changes. Archiving a collection removes it from the learner catalog. Existing attempts keep their original question versions and remain available to learners who still have access.
 
 Under a collection, open **Study materials** and select **Add study material**. Importing a slide deck or other PDF also keeps the file as the material's original document when it is within the page limit; saving the draft attaches it, and **Remove PDF** takes it off. Lectures and boards then show it in a slides player at a page, and each page's text stays searchable and citable. Import document text or paste a section, enter the source title and any edition or original HTTPS link, and choose the practice sets that should use it. PDF import keeps the page numbers of extracted text. Review the text, save the draft, and publish the material. The parent collection must also be published for learners to find the material. A collection may contain study materials without practice sets.
@@ -82,22 +102,20 @@ A collection holds the resources for an exam: its study materials and practice s
 
 In the collection's **Learnings** tab, choose **New learning**, then open it in the learning editor. Write the syllabus by hand, or let the agents draft it:
 
-1. **Plan with AI** drafts modules and lectures from the collection's published materials and question bank: objectives, cited sections, a checkpoint, and an outline of each lecture's steps on its canvas.
-2. **Draft lecture with AI** (or **Draft all lectures**) writes each lecture as presented steps: a narration script, an explanation with its sources, a diagram, key points, a worked example, a moment of the lecture recording when there is one, and a quiz from the question bank. It keeps the outline and replaces the canvas only after you confirm.
+1. **Plan with AI** drafts modules and lectures from the collection's published materials and question bank: each lecture's objectives, cited sections and checkpoint.
+2. **Draft lecture with AI** (or **Draft all lectures**) writes each lecture's slide deck from its cited sections: a title slide with the objectives, concepts, formulas, worked examples, diagrams, a page of a material's document or a moment of the lecture recording where they help, quizzes from the question bank and a summary, each slide with its narration. It replaces the deck only after you confirm.
 
-Everything the agents create is a draft. Edit each lecture on its canvas the way learners will see it: add or move step frames and quiz cards, set the order in which a step's items appear, and edit its narration. In the side panel, set the objectives, cited sections, links and checkpoint. Staff can upload an MP4 or MP3 recording (up to 24 MB and 30 minutes) with a timed WebVTT transcript; a cue identifier such as `Chapter: Transformer turns ratio` creates a chapter link. Saving the lecture details without touching the recording keeps it; removing it is a separate action. Lectures cite, show and ask only the collection's own materials and practice sets, and a lecture keeps the practice set release it was written with. Write the learning's tutor guide in the editor; staff with **Test draft tutor guides** can try it on a sample question. Publish the learning, each module and each lecture to show them to the collection audience. Withdrawing a module hides its lectures. A published learning or lecture cannot be deleted, nor a module that is published or holds a published lecture; withdraw them first. Learners keep their chats about a deleted lecture.
+Everything the agents create is a draft. Edit each lecture's slides in the deck editor: add, reorder or duplicate slides, choose each slide's layout and visual (a diagram, a formula, an uploaded or generated image, a material page or a recording clip), and write its narration as beats, each naming the element it reveals. **Prepare narration** voices the beats with the site's speech provider so you can listen before publishing; publishing a lecture voices any beats still unvoiced. The lecture canvas around the deck holds your own items. In the side panel, set the objectives, cited sections, links and checkpoint. Staff can upload an MP4 or MP3 recording (up to 24 MB and 30 minutes) with a timed WebVTT transcript; a cue identifier such as `Chapter: Transformer turns ratio` creates a chapter link. Saving the lecture details without touching the recording keeps it; removing it is a separate action. Lectures cite, show and ask only the collection's own materials and practice sets, and a lecture keeps the practice set release it was written with. Write the learning's tutor guide in the editor; staff with **Test draft tutor guides** can try it on a sample question. Publish the learning, each module and each lecture to show them to the collection audience. Withdrawing a module hides its lectures. A published learning or lecture cannot be deleted, nor a module that is published or holds a published lecture; withdraw them first. Learners keep their chats about a deleted lecture.
 
 On a board, **Show slides** from the Materials menu places a slides player for any material with a document. Notes added while a player is selected are anchored to the slide or moment on screen, and **Ask about this slide** sends that page to the tutor.
 
-Grant **Open learnings and study lectures** to show **Learning** to a learner or group. A learner opens a lecture as a full-page canvas and presses **Present**. The canvas moves from step to step, the narration is read aloud when the site offers speech (otherwise captioned), and each step's items appear in order. Playback pauses at each quiz card until the learner answers. The Worker grades the answer, shows the reference answer and analysis, and **Discuss with tutor** opens the tutor on that answer. The learner can pause at any moment to ask about the step on screen, and outside Present mode they annotate the lecture on their own layer above it. The lecture card shows the objectives, recording, links, sources, a **Practise checkpoint** action and **Mark complete**. A checkpoint attempt asks the lecture's checkpoint questions and returns to its lecture. The learning's page shows **Lecture progress**, quiz results and recent checkpoint results, and **Checkpoint results** in its sidebar lists every checkpoint attempt. **Make a Mistake board** turns the questions missed in a checkpoint into a board in the same learning, with each question, the learner's answer and the reference answer laid out to work through with the tutor.
+Grant **Open learnings and study lectures** to show **Learning** to a learner or group. A learner opens a lecture and presses **Present**. Each slide plays its narration from clips voiced once when the lecture was published (captioned when the site offers no speech), revealing each element as its beat begins. Playback pauses at each quiz slide until the learner answers. The Worker grades the answer, shows the reference answer and analysis, and **Discuss with tutor** opens the tutor on that answer. The learner can pause at any moment to ask about the slide on screen, and outside Present mode they annotate the lecture canvas on their own layer and anchor notes to a slide. The lecture card shows the objectives, recording, links, sources, a **Practise checkpoint** action and **Mark complete**. A checkpoint attempt asks the lecture's checkpoint questions and returns to its lecture. The learning's page shows **Lecture progress**, quiz results and recent checkpoint results, and **Checkpoint results** in its sidebar lists every checkpoint attempt. **Make a Mistake board** turns the questions missed in a checkpoint into a board in the same learning, with each question, the learner's answer and the reference answer laid out to work through with the tutor.
 
 **Ask the Learning tutor** enables cited questions and drawing proposals on lectures and boards. Select canvas items, including cards of the lecture canvas, and source excerpts before asking. Drawing changes appear as the tutor works. Choose **Keep** to save them at their previewed positions or **Undo all** to discard them. A short plain-text note can be pinned from the reply. Saved tutor output follows the current access to its sources. Ask the tutor to check your working, quiz you, hear you teach a concept back, work through your mistakes, find the rule in the reference, give the key concepts or show a worked solution; it loads the matching skill. When a recording is open, **Ask about this moment** pauses it and attaches the playback time to the next question. The tutor accepts spoken questions of up to 30 seconds when the site configures transcription, and **Read aloud** uses the configured voice.
 
 In **Search**, the tutor can use all published materials the learner can access. In **Learning** it uses the sections the lecture cites, or the sections the learning cites in a chat about the learning or a board, plus the learner's own materials in that learning. For Practice questions in a lecture checkpoint, the Practice Tutor uses that lecture's sections and its learning's guide; other Practice questions use the published materials linked to the bank. Withdrawing a material removes it from the reader, tutor retrieval and citation links.
 
-The local preview seeds the Construction Electrician collection with a study guide, a checkpoint question bank and two learnings. **Electrical fundamentals** has three modules of presented lectures with narration, diagrams, worked examples and quizzes. **Exam-week sprint** has a formula sheet and a timed run through the original practice set.
-
-The public **Exams** page shows curated exam descriptions. Its sample links carry the selected exam through sign-in to the current published edition in **My practice**. All sets a learner can access are available under **All practice sets**.
+**Exams** lists the published mock exams of the collections a signed-in learner can open, with their time limit, pass mark and the learner's latest result; it needs **practice** access, and starting an exam also needs the grant to submit answers. **My practice** lists every set the learner can access under **All practice sets**. A learner practises a set in order, as a shuffled draw of 10 to 100 questions, or as **My mistakes**: the questions they last answered wrongly, each cleared by a right answer. They can end a session at any point after answering a question, and **Read aloud** speaks a question and its options when the site configures speech.
 
 Under **People → Learner groups** and **People → Users**, a site owner can edit a group's learning permissions or assign learning permissions directly to an account. Access combines direct grants and grants from every group the account belongs to. New accounts start without protected learning permissions. Signed-in users can open and export their own practice records. Owners can use staff presets or individual grants to give managers site-wide access, group assignments, or collection assignments. The account editor shows direct and inherited learner grants.
 
@@ -118,7 +136,7 @@ Grant **Create and edit own learnings** to let a learner build learnings of thei
 Agents such as Claude or Codex can work with TestReady through its MCP server. Copy the address from **Settings → Connected agents** (`https://<your-site>/api/v1/mcp`, or `http://localhost:8790/api/v1/mcp` in the local preview) and add it as a remote MCP server in the agent. The agent opens TestReady's **Connect an agent** page, where you sign in, check the agent's name and where its access goes, and choose its access:
 
 - **Read**: learnings, collections, materials and question banks available to your account;
-- **Read and draft**: also create learnings and write drafts of their syllabus and lectures, by hand as structured steps or with TestReady's planner and drafter.
+- **Read and draft**: also create learnings and write drafts of their syllabus and lectures, by hand as slide decks or with TestReady's planner and drafter.
 
 The agent can do only what your account can do, and never publishes or deletes: a person reviews its drafts in the learning editor and publishes them. A learning you own is live as the agent saves it. **Settings → Connected agents** lists your agents; **Disconnect** ends an agent's access at once. [How agents connect](SAAS_DESIGN.md#agents-through-mcp)
 
@@ -129,14 +147,11 @@ The agent can do only what your account can do, and never publishes or deletes: 
 | App name, logo path, and repository link | [product.ts](frontend/src/app/product.ts) |
 | Interface languages offered to visitors, the default language and the content language | Manager workspace → **Site → Languages** (owner) |
 | Interface text, one module per language (English defines the keys) | [i18n](frontend/src/i18n) |
-| Catalog entries on the Exams page | [Shared catalog](packages/shared/src/catalog/construction-electrician.ts) · [Exams page list](frontend/src/features/catalog/catalog.ts) |
-| Construction Electrician titles and descriptions | [Catalog metadata](packages/shared/src/catalog/construction-electrician.ts) |
-| Preview and initial deployment questions, choices, answers, and explanations | [Server-side seed questions](workers/scripts/catalog/construction-electrician.ts) |
+| The test fixture the Worker tests and the local preview seed | [Fixture practice set](workers/scripts/catalog/construction-electrician.ts) |
 | Privacy and terms templates | [policies](frontend/src/features/account/policies) |
 
 - Edit the [TestReady logo source](assets/brand/testready.svg) and update the browser logo and favicons in [frontend/public](frontend/public).
-- Visitors change the interface language from the header or **Settings** in the account menu. The owner chooses which languages are offered and the default under **Site → Languages** in the manager workspace. The page shows how much of the interface each language translates; English is always offered because untranslated text falls back to it. A visitor whose saved language is turned off sees the default; visitors without a saved choice get their browser language when it is offered. The setting is stored in D1, audited, and delivered with the session response, so it applies before sign-in. Study content is not translated: the same page also sets the site's single **content language**, the language every exam, lecture, practice set and study material is written in. Content elements carry its `lang` and direction whatever interface language a visitor picks; question generation, short-answer grading and material search use it, while tutor replies, read aloud and transcription follow the visitor's interface language. To change a label, edit its key in the language module under `frontend/src/i18n`; English (`en.ts`) defines every key and other languages fall back to it. Keep placeholders such as `{n}` in translated values.
-- Each shared catalog set has a slug, version, and at least an English edition. Increment the version when changing a published question so saved attempts continue to reference the original edition.
+- Visitors change the interface language from the header or **Settings** in the account menu. Every supported language translates the whole interface and all are offered until the owner narrows them: the owner chooses which languages are offered and the default under **Site → Languages** in the manager workspace. A visitor whose saved language is turned off sees the default; visitors without a saved choice get their browser language when it is offered. The setting is stored in D1, audited, and delivered with the session response, so it applies before sign-in. Study content is not translated: the same page also sets the site's single **content language**, the language every exam, lecture, practice set and study material is written in. Content elements carry its `lang` and direction whatever interface language a visitor picks; question generation, short-answer grading and material search use it, while tutor replies, read aloud and transcription follow the visitor's interface language. To change a label, edit its key in every language module under `frontend/src/i18n`: English (`en.ts`) defines the keys, and each other module is typed `Messages`, so the type check fails until every language translates a new or renamed key. Keep placeholders such as `{n}` in translated values. The privacy policy and terms are likewise translated for every language, one folder per locale under `frontend/src/features/account/policies`, listed in its `index.ts`.
 - Review the policy templates for your deployment.
 
 Edit these files in the repository and rebuild to ship changes.
@@ -149,7 +164,7 @@ See the [contribution guide](CONTRIBUTING.md) and [Contributor License Agreement
 
 ## Acknowledgements
 
-TestReady began as a fork of [Exameow](https://github.com/heshengtao/exameow) (Apache-2.0) and thanks its contributors.
+TestReady began as a fork of Exameow (Apache-2.0) and thanks its contributors.
 
 ## License
 

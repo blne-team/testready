@@ -94,9 +94,10 @@ async function verifyProvider<T>(c: RequestContext, action: () => Promise<T>): P
     const after = await reauthorize(c, 'ai.configure')
     return after.response ? { response: after.response } : { result }
   } catch (error) {
+    if (!(error instanceof AiProviderError)) throw error
     const after = await reauthorize(c, 'ai.configure')
     if (after.response) return { response: after.response }
-    const status = error instanceof AiProviderError ? error.status : undefined
+    const { status } = error
     if (status === 401 || status === 403) return { response: c.json({ error: 'ai_provider_auth' }, 502) }
     if (status === 400 || status === 422) return { response: c.json({ error: 'ai_provider_settings' }, 502) }
     return { response: c.json({ error: 'ai_provider_failed' }, 502) }
@@ -131,6 +132,7 @@ route('PUT', '/ai/credentials/:credentialId', 'ai.configure', async c => {
   if (!configuration) return c.json({ error: 'management_conflict' }, 409)
   const rotation = await configuration.prepareCredentialRotation(id, apiKey)
   if (!rotation) return notFound(c)
+  if (rotation.error) return configurationError(c, rotation.error)
   const test = await verifyProvider(c, () => Promise.all(rotation.completions.map(probe)))
   if (test.response) return test.response
   const saved = await configuration.rotateCredential(id, rotation, c.get('actor').id, sessionToken(c))

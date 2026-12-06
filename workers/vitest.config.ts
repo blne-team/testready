@@ -10,12 +10,15 @@ export default defineConfig(async () => {
   const schema = await readD1Migrations({ projectPath: workers, migrationsDir: '.', migrationsPattern: 'schema.sql' })
   const seed = execFileSync(process.execPath, ['scripts/catalog-sql.mjs'], { cwd: workers, encoding: 'utf8' })
   const migrations = [...schema, { name: 'catalog-seed.sql', queries: seed.trim().split('\n') }]
+  // A small course pack as `catalog-sql.mjs --course` loads one into a fresh schema.
+  const course = execFileSync(process.execPath, ['scripts/catalog-sql.mjs', '--course', 'tests/fixtures/course-pack'], { cwd: workers, encoding: 'utf8' })
+  const courseMigrations = [...schema, { name: 'course-pack.sql', queries: course.trim().split('\n') }]
 
   return {
     plugins: [cloudflareTest({
       remoteBindings: false,
       wrangler: { configPath: './tests/wrangler.jsonc' },
-      miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+      miniflare: { bindings: { TEST_MIGRATIONS: migrations, COURSE_MIGRATIONS: courseMigrations } },
     })],
     test: {
       include: ['tests/**/*.test.ts'],

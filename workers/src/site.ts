@@ -1,7 +1,6 @@
 import { AGENT_SESSION_HEADER, agentEndpoints } from './platform/agent-endpoints'
 
 interface Bindings {
-  ASSETS: Fetcher
   APP: Fetcher
   LOGIN_LIMIT: RateLimit
 }
@@ -16,12 +15,19 @@ const signInRequests: Record<string, string> = {
   [agentEndpoints.token]: 'agent-token',
 }
 
+/**
+ * The site runs before its static assets only for the paths `run_worker_first` names in wrangler.toml: the API, and the
+ * well-known paths where agents discover the OAuth authorization server and the MCP resource. Assets carry their own
+ * headers (`frontend/public/_headers`).
+ */
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname
     const limited = request.method === 'POST' ? signInRequests[path] : undefined
     if (limited) {
-      const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+      // Cloudflare sets the client's address on every request it delivers; without one, there is no address to limit.
+      const ip = request.headers.get('CF-Connecting-IP')
+      if (!ip) return Response.json({ error: 'invalid_request' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
       if (!(await env.LOGIN_LIMIT.limit({ key: `${limited}:${ip}` })).success) {
         return Response.json({ error: 'rate_limited' }, { status: 429, headers: { 'Cache-Control': 'no-store' } })
       }
@@ -30,10 +36,8 @@ export default {
     const headers = new Headers(request.headers)
     headers.delete(AGENT_SESSION_HEADER)
     const forwarded = new Request(request, { headers })
-    // Agents discover the OAuth authorization server and the MCP resource at the origin's well-known paths.
     const response = path.startsWith('/api/v1/') || agentEndpoints.discovery.some(prefix => path.startsWith(prefix)) ? await env.APP.fetch(forwarded)
-      : path === '/api' || path.startsWith('/api/') ? Response.json({ error: 'not_found' }, { status: 404 })
-      : await env.ASSETS.fetch(request)
+      : Response.json({ error: 'not_found' }, { status: 404 })
     const secured = new Response(response.body, response)
     secured.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     return secured

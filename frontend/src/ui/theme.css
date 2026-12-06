@@ -40,6 +40,8 @@
 }
 
 @theme inline {
+  /* The source colour of the accent named by the nearest `data-accent`, for showing an accent itself. */
+  --color-accent-source: rgb(var(--md-source));
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

@@ -4,6 +4,7 @@ import { expect } from 'vitest'
 import { api, call, expectStatus, json, manage } from './api'
 import { systemPrompt, toolCall, toolResults, userInput } from './completion'
 import { group, mixedQuestions, owner, publishedPractice, signedIn, sql } from './fixtures'
+import { simpleDeck } from './decks'
 import { modelProvider } from './model-provider'
 
 /** A one-second spoken question, recorded the way the browser encodes it. */
@@ -43,8 +44,8 @@ export async function learningFixture() {
   await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PUT', {
     collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', sourceUrl: '', bankSlugs: [], revision: null,
     sections: [{ id: sectionId, locator: 'Page 2', text: sourceText }, { id: unlinkedSection, locator: 'Page 3', text: unlinkedText }],
-  }), 204)
-  await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+  }), 200)
+  await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
 
   const learningId = newId()
   const moduleId = newId()
@@ -69,10 +70,13 @@ export async function learningFixture() {
   expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', lectureInput))).lecture).toMatchObject({ id: lectureId, revision: 0, media: null })
   const baseItem = { id: newId(), kind: 'text', x: 0, y: -200, width: 400, height: 80, text: 'The approved winding method', color: 'ink' }
   expect(await json(await staffAuthor(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 0, items: [baseItem] }))).toEqual({ canvas: { revision: 1, items: [baseItem] } })
+  const deck = simpleDeck()
+  const revision = 2
+  expect((await json(await staffAuthor(`/lectures/${lectureId}/deck`, 'PUT', { revision: 1, deck }))).lecture.revision).toBe(revision)
   const learningPath = `${api}/learning/learnings/${learningId}`
   return {
     staff, practice, profile, reader, peer, readers, sourceCollection, materialId, sectionId, unlinkedSection,
-    learningId, moduleId, lectureId, reference, learningInput, learningDetails, moduleInput, lectureInput, lectureDetails, baseItem,
+    learningId, moduleId, lectureId, reference, learningInput, learningDetails, moduleInput, lectureInput, lectureDetails, baseItem, deck, revision,
     author: staffAuthor,
     curated: `${materialId}:${sectionId}`,
     learningPath,
@@ -85,7 +89,7 @@ export async function learningFixture() {
     async publishAll() {
       await expectStatus(staffAuthor(`/learnings/${learningId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
       await expectStatus(staffAuthor(`/modules/${moduleId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
-      await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 1 }), 200)
+      await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision }), 200)
     },
   }
 }

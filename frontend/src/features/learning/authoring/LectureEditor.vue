@@ -1,89 +1,110 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
-import { studyBreakpoints } from '../breakpoints'
-import { SlidersHorizontal, Sparkles } from '@lucide/vue'
-import { canvasLimits, lectureDraftLimits, learningLimits, type LectureDraft, type QuizQuestionRef } from '@testready/shared'
+import { computed, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
+import { Pencil, Play, Plus, SlidersHorizontal, Sparkles } from '@lucide/vue'
+import { deckLimits, lectureDeck, type LectureDraft, type QuizQuestionRef } from '@testready/shared'
 import SidebarToggle from '@/app/SidebarToggle.vue'
 import { useHostedSession } from '@/app/session'
 import { Separator } from '@/ui/components/separator'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import type { MessageKey } from '@/i18n/messages'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { domainIcons as domain } from '@/ui/domainIcons'
 import { Button } from '@/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
-import { Field, FieldLabel } from '@/ui/components/field'
-import { Input } from '@/ui/components/input'
-import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/ui/components/sheet'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { Spinner } from '@/ui/components/spinner'
-import { Textarea } from '@/ui/components/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
+import { lectureSlideImage } from '../api'
 import LearningBreadcrumb from '../LearningBreadcrumb.vue'
 import LearningCanvasEditor from '../LearningCanvasEditor.vue'
-import CanvasItemProperties from './CanvasItemProperties.vue'
+import { referenceLabel } from '../sourceLabel'
+import LecturePresentationControls from '../LecturePresentationControls.vue'
+import { useSlideDecks, type SlideLocation } from '../canvas/slide-decks'
+import LectureDeckPlayer from '../deck/LectureDeckPlayer.vue'
+import type { SlideMedia } from '../deck/slideContext'
+import { authoringDocument } from './api'
 import { useAuthoringTrail, useAuthoringWorkspace } from './context'
-import { inSyllabusOrder } from '../outline'
+import DeckEditor from './deck/DeckEditor.vue'
+import QuizSlidePreview from './deck/QuizSlidePreview.vue'
+import { makeSlide } from './deck/deckFields'
+import { useBankQuestions } from './useBankQuestions'
 import { syllabusOrder, updateSyllabusLecture } from './syllabus'
-import LectureLinkFields from './LectureLinkFields.vue'
-import LectureMediaFields from './LectureMediaFields.vue'
-import LectureQuizPicker from './LectureQuizPicker.vue'
-import LecturePracticeFields from './LecturePracticeFields.vue'
-import LearningSourcePicker from './LearningSourcePicker.vue'
+import LectureDetailsSheet from './LectureDetailsSheet.vue'
+import LectureDraftDialog from './LectureDraftDialog.vue'
+import LectureSlidesDialog from './LectureSlidesDialog.vue'
 import PublicationActions from '@/ui/PublicationActions.vue'
 import { useLectureWorkspace } from './useLectureWorkspace'
+import { useNarrationPreview } from './useNarrationPreview'
 
+/**
+ * A lecture's editor: its slide deck, the canvas around the deck where the author adds their own items, and the
+ * lecture's details. The deck, the canvas and the details save at the lecture's one revision.
+ */
 const props = defineProps<{ lecture: LectureDraft }>()
 const workspace = useAuthoringWorkspace()
 const session = useHostedSession()
 const i18n = useI18nStore()
-const { busy, message, successMessage, run } = useRequestTask()
-const outcome = computed(() => message.value ?? successMessage.value)
+const { busy, message, run } = useRequestTask()
+/** The last drafting or narration outcome. A new request clears it. */
+const draftNotice = ref<MessageKey | null>(null)
+watch(busy, started => { if (started) draftNotice.value = null })
+const outcome = computed(() => message.value ?? draftNotice.value)
+const notice = computed(() => outcome.value ? { text: outcome.value, tone: message.value ? 'error' as const : 'info' as const } : undefined)
 const author = useLectureWorkspace(props.lecture, (lecture, modules) => {
   workspace.value = updateSyllabusLecture(workspace.value, lecture, modules)
 })
-const { draft, captions, cues, dirty, stale, revision, publishedRevision, recording } = author
+const { draft, captions, cues, dirty, stale, revision, publishedRevision, recording, deck, deckDirty, deckStale } = author
 const { editorTrail: trail } = useAuthoringTrail(workspace)
 const canWrite = computed(() => workspace.value.can.edit)
 const canDraft = computed(() => workspace.value.can.plan && !!session.account?.tutorModel)
+const speechAvailable = computed(() => !!session.account?.aiCapabilities.includes('speech'))
+const view = ref<'slides' | 'canvas'>('slides')
+const selectedSlide = ref<string>()
+const previewIndex = ref(0)
+const previewFull = ref(false)
 const detailsOpen = ref(false)
 const drafting = ref(false)
-const pickingQuiz = ref(false)
+const preparingNarration = ref(false)
 const pickingSlides = ref(false)
-const slideMaterials = computed(() => workspace.value.materials.filter(material => material.document))
-const slideMaterialId = ref('')
-const materialTitle = (id: string, revision: number) => slideMaterials.value.find(material => material.id === id && material.revision === revision)?.title
-const slideMaterial = computed(() => slideMaterials.value.find(material => material.id === slideMaterialId.value))
-const slidePage = ref<number>(1)
-const validSlide = computed(() => Number.isInteger(slidePage.value) && slidePage.value >= 1 &&
-  slidePage.value <= (slideMaterial.value?.document?.pages ?? 0))
+/** Validation messages show once the author tries to save, and stay until the deck saves. */
+const validateDeck = ref(false)
+const materialTitle = (id: string, revision: number) =>
+  workspace.value.materials.find(material => material.id === id && material.revision === revision)?.title
+const acquire = useSlideDecks()
+const bank = useBankQuestions(props.lecture.learningId)
+const media = computed<SlideMedia>(() => ({
+  image: image => lectureSlideImage(props.lecture.id, image),
+  document: reference => authoringDocument(props.lecture.learningId, reference),
+  sourceLabel: reference => referenceLabel(workspace.value.materials, reference),
+  recording: recording.value ?? undefined,
+}))
+const previewSlide = computed(() => deck.value.slides[Math.min(previewIndex.value, deck.value.slides.length - 1)])
+const { narration, preview } = useNarrationPreview(props.lecture.id, deck, { deck: author.savedDeck, narration: author.savedNarration }, selectedSlide)
+const { active: previewActive, playing: previewPlaying, loading: previewLoading, failed: previewFailed,
+  visibleBeat: previewBeat, rate: previewRate, captions: previewCaptions, caption: previewCaption } = preview
+watch(view, preview.exit)
 
-function pickSlides() {
-  slideMaterialId.value = slideMaterials.value[0]?.id ?? ''
-  slidePage.value = 1
-  pickingSlides.value = true
-}
-
-function addSlides() {
-  const material = slideMaterial.value
-  if (!material || !validSlide.value) return
-  if (editor.value?.showSlides({ materialId: material.id, revision: material.revision, page: slidePage.value }, material.title)) pickingSlides.value = false
+function addSlides(location: SlideLocation, title: string) {
+  if (editor.value?.showSlides(location, title)) pickingSlides.value = false
 }
 const instructions = ref('')
-const wide = useMediaQuery(studyBreakpoints.boardWide)
 const editor = ref<InstanceType<typeof LearningCanvasEditor>>()
-const currentQuiz = computed(() => {
-  const item = editor.value?.edit
-  return item?.question ? { question: item.question, stem: item.text } : undefined
-})
-const hasCanvas = computed(() => !!editor.value?.items.length)
+const hasDeck = computed(() => deck.value.slides.length > 0)
+/** The questions the deck's quiz slides ask, so its checkpoint can test others. */
+const quizQuestions = computed<QuizQuestionRef[]>(() => deck.value.slides.flatMap(slide => slide.layout === 'quiz' && slide.question.id ? [slide.question] : []))
 const mediaBusy = ref(false)
-const locked = computed(() => busy.value || mediaBusy.value)
+const imageBusy = ref(false)
+const locked = computed(() => busy.value || mediaBusy.value || imageBusy.value)
+const unsaved = computed(() => dirty.value || deckDirty.value)
 const canSave = computed(() => canWrite.value && dirty.value && !stale.value && draft.value.title.trim() && cues.value !== null)
+const publishBlocker = computed<MessageKey | undefined>(() => !author.savedDeck.value ? 'lecturePublishNeedsDeck'
+  : draft.value.media && !draft.value.media.cues.length ? 'lecturePublishNeedsTranscript' : undefined)
 const moduleId = computed(() => workspace.value.lectures.find(lecture => lecture.id === props.lecture.id)!.moduleId)
-function moveToModule(targetId: string) {
+async function moveToModule(targetId: string) {
   if (targetId === moduleId.value || locked.value || dirty.value) return
-  return run(async signal => {
+  await run(async signal => {
     if (!await flushCanvas()) return
     const order = syllabusOrder(workspace.value)
     const source = order.modules.find(module => module.id === moduleId.value)!
@@ -93,7 +114,7 @@ function moveToModule(targetId: string) {
     target.lectures.push(moving!)
     const result = await updateCanvasAfter(() => author.move(order, signal))
     if (!signal.aborted) workspace.value = { ...workspace.value, ...result }
-  }, undefined, 'learningOrderError')
+  }, 'learningOrderError')
 }
 
 async function flushCanvas() {
@@ -113,45 +134,89 @@ function save() {
   return run(async signal => {
     if (await flushCanvas()) {
       await updateCanvasAfter(() => author.saveDetails(input, signal))
-      successMessage.value = 'managerSaved'
+      toast.success(i18n.t('managerSaved'))
     }
   })
 }
 
+function saveDeck() {
+  if (!canWrite.value || !deckDirty.value || deckStale.value || locked.value) return
+  validateDeck.value = true
+  const parsed = lectureDeck.safeParse(deck.value)
+  if (!parsed.success) {
+    message.value = 'deckInvalid'
+    return
+  }
+  return run(async signal => {
+    if (!await flushCanvas()) return
+    await updateCanvasAfter(() => author.saveDeck(parsed.data, signal))
+    validateDeck.value = false
+    toast.success(i18n.t('managerSaved'))
+  }, 'deckSaveError')
+}
+
+function prepareNarration() {
+  if (!workspace.value.can.narrate || !speechAvailable.value || locked.value || deckDirty.value) return
+  return run(async signal => {
+    preparingNarration.value = true
+    try {
+      if (!await flushCanvas()) return
+      await updateCanvasAfter(() => author.prepareNarration(signal))
+      if (!signal.aborted) draftNotice.value = 'lectureNarrationReady'
+    } finally {
+      preparingNarration.value = false
+    }
+  }, 'lectureNarrationFailed')
+}
+
+function listenToNarration() {
+  editor.value?.pauseClips()
+  preview.play()
+}
+
+function discardDeck() {
+  author.discardDeck()
+  validateDeck.value = false
+  message.value = null
+}
+
+function addTitleSlide() {
+  const slide = makeSlide('title')
+  slide.title = [...draft.value.title.trim()].slice(0, deckLimits.titleChars).join('')
+  deck.value.slides.push(slide)
+  selectedSlide.value = slide.id
+}
+
+function editSlide(id: string) {
+  selectedSlide.value = id
+  previewFull.value = false
+  view.value = 'slides'
+}
+
 function status(action: 'publish' | 'withdraw', done?: () => void) {
-  if (dirty.value || locked.value) return
+  if (unsaved.value || locked.value) return
   return run(async signal => {
     if (await flushCanvas()) {
       await updateCanvasAfter(() => author.status(action, signal))
-      successMessage.value = 'managerSaved'
+      toast.success(i18n.t('managerSaved'))
       if (!signal.aborted) done?.()
     }
   })
 }
 
-function chooseQuiz(question: QuizQuestionRef, stem: string) {
-  const canvas = editor.value
-  if (!canvas?.ready) return
-  const fields = { question, text: stem.slice(0, canvasLimits.text) }
-  if (canvas.edit?.kind === 'quiz') canvas.update(canvas.edit.id, fields)
-  else if (!canvas.add('quiz', fields.text, { question })) return
-  pickingQuiz.value = false
-}
-
-function draftLecture() {
-  if (!canDraft.value || locked.value || dirty.value) return
+function draftDeck() {
+  if (!canDraft.value || locked.value || unsaved.value) return
   return run(async signal => {
     if (!await flushCanvas()) return
-    const { canvas, unknown } = await author.draftCanvas(instructions.value.trim(), signal).catch(async error => {
-      await editor.value?.updateSaved(author.currentCanvas())
-      throw error
-    })
+    const unknown = await updateCanvasAfter(() => author.draftDeck(instructions.value.trim(), signal))
     if (!signal.aborted) {
-      editor.value?.adoptSaved(canvas)
       drafting.value = false
-      successMessage.value = unknown.length ? 'lectureDraftReview' : 'lectureDraftReady'
+      validateDeck.value = false
+      selectedSlide.value = deck.value.slides[0]?.id
+      view.value = 'slides'
+      draftNotice.value = unknown.length ? 'lectureDraftReview' : 'lectureDraftReady'
     }
-  }, undefined, 'lectureDraftError')
+  }, 'lectureDraftError')
 }
 
 async function updateCanvasAfter<T>(mutation: () => Promise<T>) {
@@ -167,8 +232,8 @@ function removeMedia() {
   void run(async signal => {
     if (!await flushCanvas()) return
     await updateCanvasAfter(() => author.removeMedia(signal))
-    successMessage.value = 'managerSaved'
-  }, undefined, 'lectureMediaRemoveError')
+    toast.success(i18n.t('managerSaved'))
+  }, 'lectureMediaRemoveError')
 }
 
 async function uploadMedia(file: File, duration: number, signal: AbortSignal) {
@@ -184,7 +249,7 @@ async function uploadMedia(file: File, duration: number, signal: AbortSignal) {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <DiscardChangesGuard :dirty="dirty" />
+    <DiscardChangesGuard :dirty="unsaved" />
     <header class="flex shrink-0 flex-wrap items-center gap-x-2 border-b bg-background px-4">
       <div class="flex h-12 min-w-0 flex-1 items-center gap-2 max-sm:basis-full">
         <SidebarToggle class="-ms-1" />
@@ -192,9 +257,15 @@ async function uploadMedia(file: File, duration: number, signal: AbortSignal) {
         <div class="min-w-0 flex-1"><LearningBreadcrumb :trail="trail" :current="draft.title" :current-lang="i18n.contentLocale" /></div>
       </div>
       <div class="flex flex-wrap items-center gap-2 py-1 max-sm:w-full max-sm:border-t">
+        <ToggleGroup type="single" variant="outline" size="sm" :model-value="view" :aria-label="i18n.t('lectureEditorView')"
+          @update:model-value="value => { if (value === 'slides' || value === 'canvas') view = value }">
+          <ToggleGroupItem value="slides" class="px-2.5"><domain.deck aria-hidden="true" />{{ i18n.t('deckTitle') }}</ToggleGroupItem>
+          <ToggleGroupItem value="canvas" class="px-2.5"><domain.board aria-hidden="true" />{{ i18n.t('lectureCanvas') }}</ToggleGroupItem>
+        </ToggleGroup>
         <PublicationActions :revision="revision" :published-revision="publishedRevision" :can-publish="workspace.can.publish"
-          :busy="locked" :publish-disabled="dirty" :withdraw-disabled="dirty" :publish-blocker="draft.media && !draft.media.cues.length ? 'lecturePublishNeedsTranscript' : undefined" :error="message && i18n.t(message)" @status="status" />
-        <Button v-if="canDraft" variant="outline" size="sm" :disabled="locked || dirty" @click="message = null; successMessage = null; drafting = true">
+          :busy="locked" :publish-disabled="unsaved" :withdraw-disabled="unsaved" :publish-blocker="publishBlocker"
+          :error="message && i18n.t(message)" @status="status" />
+        <Button v-if="canDraft" variant="outline" size="sm" :disabled="locked || unsaved" @click="message = null; draftNotice = null; drafting = true">
           <Sparkles aria-hidden="true" />{{ i18n.t('lectureDraftWithAi') }}
         </Button>
         <Button variant="outline" size="sm" :aria-expanded="detailsOpen" @click="detailsOpen = true">
@@ -202,96 +273,88 @@ async function uploadMedia(file: File, duration: number, signal: AbortSignal) {
         </Button>
       </div>
     </header>
-    <WorkspaceNotice v-if="outcome && !detailsOpen && !drafting" :text="i18n.t(outcome)" :tone="message ? 'error' : 'info'" />
-    <LearningCanvasEditor ref="editor" :canvas-key="`author:${lecture.id}`" :connection="author.connection" :recording="recording ?? undefined"
-      :readonly="!canWrite || locked" :material-title="materialTitle" authoring @pick-quiz="pickingQuiz = true" @pick-slides="pickSlides">
-      <template #properties="{ item, update }">
-        <CanvasItemProperties :item="item" @change="update" @pick-quiz="pickingQuiz = true" />
-      </template>
-    </LearningCanvasEditor>
-    <LectureQuizPicker v-model:open="pickingQuiz" :learning-id="lecture.learningId" :banks="workspace.banks" :current="currentQuiz" @select="chooseQuiz" />
-    <Dialog v-model:open="pickingSlides">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{{ i18n.t('canvasShowSlides') }}</DialogTitle>
-          <DialogDescription>{{ i18n.t(slideMaterials.length ? 'lectureSlidesPick' : 'lectureSlidesEmpty') }}</DialogDescription>
-        </DialogHeader>
-        <form v-if="slideMaterials.length" class="grid gap-4" @submit.prevent="addSlides">
-          <Field>
-            <FieldLabel for="lecture-slides-material">{{ i18n.t('lectureChooseMaterial') }}</FieldLabel>
-            <NativeSelect id="lecture-slides-material" v-model="slideMaterialId" @change="slidePage = 1" v-bind="i18n.content">
-              <NativeSelectOption v-for="material in slideMaterials" :key="material.id" :value="material.id">{{ material.title }}</NativeSelectOption>
-            </NativeSelect>
-          </Field>
-          <Field>
-            <FieldLabel for="lecture-slides-page">{{ i18n.t('lectureSlidesOpeningPage') }}</FieldLabel>
-            <Input id="lecture-slides-page" v-model.number="slidePage" type="number" required min="1" :max="slideMaterial?.document?.pages" />
-          </Field>
-          <DialogFooter><Button type="submit" :disabled="!validSlide">{{ i18n.t('canvasShowSlides') }}</Button></DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-    <Dialog :open="drafting" @update:open="open => { if (!busy) drafting = open }">
-      <DialogContent @escape-key-down="event => { if (busy) event.preventDefault() }" @interact-outside="event => { if (busy) event.preventDefault() }">
-        <DialogHeader>
-          <DialogTitle>{{ i18n.t('lectureDraftWithAi') }}</DialogTitle>
-          <DialogDescription>{{ i18n.t(hasCanvas ? 'lectureDraftReplace' : 'lectureDraftDescription') }}</DialogDescription>
-        </DialogHeader>
-        <form class="grid gap-4" @submit.prevent="draftLecture">
-          <Field>
-            <FieldLabel for="lecture-draft-instructions">{{ i18n.t('lectureDraftInstructions') }}</FieldLabel>
-            <Textarea id="lecture-draft-instructions" v-model="instructions" :disabled="busy" :maxlength="lectureDraftLimits.instructionsChars" rows="4" v-bind="i18n.content" />
-          </Field>
-          <p v-if="busy" class="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Spinner />{{ i18n.t('lectureDraftRunning') }}</p>
-          <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error" />
-          <DialogFooter>
-            <Button type="button" variant="outline" :disabled="busy" @click="drafting = false">{{ i18n.t('lectureDraftCancel') }}</Button>
-            <Button type="submit" :disabled="busy">{{ i18n.t(hasCanvas ? 'lectureDraftReplaceAction' : 'lectureDraftWithAi') }}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-    <Sheet v-model:open="detailsOpen">
-      <SheetContent :side="wide ? 'right' : 'bottom'" class="gap-0 p-0" :class="wide ? 'w-full sm:max-w-xl' : 'h-[90dvh] rounded-t-xl'">
-        <SheetHeader class="border-b pe-12">
-          <SheetTitle>{{ i18n.t('lectureDetails') }}</SheetTitle>
-          <SheetDescription class="sr-only">{{ draft.title }}</SheetDescription>
-        </SheetHeader>
-        <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="save">
-          <div class="min-h-0 flex-1 overflow-y-auto p-4">
-            <WorkspaceNotice v-if="stale" class="mb-4" :text="i18n.t('managerConflict')" tone="error">
-              <Button type="button" size="sm" variant="outline" @click="author.discardDetails()">{{ i18n.t('canvasUseSaved') }}</Button>
-            </WorkspaceNotice>
-            <fieldset class="grid min-w-0 gap-5" :disabled="locked || stale || !canWrite">
-              <Field>
-                <FieldLabel for="lecture-title">{{ i18n.t('lectureTitleField') }}</FieldLabel>
-                <Input id="lecture-title" v-model="draft.title" :maxlength="learningLimits.title" required v-bind="i18n.content" />
-              </Field>
-              <Field>
-                <FieldLabel for="lecture-module">{{ i18n.t('lectureModule') }}</FieldLabel>
-                <NativeSelect id="lecture-module" :model-value="moduleId" :disabled="dirty || locked" v-bind="i18n.content"
-                  @update:model-value="moveToModule(String($event))">
-                  <NativeSelectOption v-for="module in inSyllabusOrder(workspace.modules)" :key="module.id" :value="module.id">{{ module.title }}</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel for="lecture-objectives">{{ i18n.t('lectureObjectives') }}</FieldLabel>
-                <Textarea id="lecture-objectives" v-model="draft.objectives" rows="4" :maxlength="learningLimits.objectives" v-bind="i18n.content" />
-              </Field>
-              <LearningSourcePicker v-model="draft.references" :materials="workspace.materials" :readonly="!canWrite || locked || stale" />
-              <LectureLinkFields v-model="draft.links" :readonly="!canWrite || locked || stale" />
-              <LecturePracticeFields v-model="draft.practice" :learning-id="lecture.learningId" :editions="workspace.banks" :readonly="!canWrite || locked || stale" />
-              <LectureMediaFields v-if="!workspace.learning.owned" v-model:captions="captions" :lecture-id="lecture.id" :title="draft.title" :revision="revision"
-                :media="draft.media" :locked="dirty || locked" :captions-invalid="cues === null" :readonly="!canWrite || stale" :upload-media="uploadMedia" @remove="removeMedia" />
-            </fieldset>
-            <WorkspaceNotice v-if="outcome" class="mt-4" :text="i18n.t(outcome)" :tone="message ? 'error' : 'info'" />
+    <WorkspaceNotice v-if="notice && !detailsOpen && !drafting" :text="i18n.t(notice.text)" :tone="notice.tone" />
+    <template v-if="view === 'slides'">
+      <div v-if="hasDeck || deckDirty" class="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-1.5" role="group" :aria-label="i18n.t('deckTitle')">
+        <p class="me-auto text-xs text-muted-foreground" aria-live="polite">
+          {{ i18n.t(deckStale ? 'managerConflict' : deckDirty ? 'canvasPending' : 'canvasSaved') }}
+        </p>
+        <Button v-if="deckDirty" variant="ghost" size="sm" :disabled="locked" @click="discardDeck">{{ i18n.t(deckStale ? 'canvasUseSaved' : 'contentDiscard') }}</Button>
+        <template v-if="workspace.can.narrate && hasDeck">
+          <span v-if="!speechAvailable" id="lecture-narration-unavailable" class="text-xs text-muted-foreground">{{ i18n.t('lectureNarrationUnavailable') }}</span>
+          <Button variant="outline" size="sm" :disabled="locked || deckDirty || !speechAvailable" :aria-busy="preparingNarration"
+            :aria-describedby="!speechAvailable ? 'lecture-narration-unavailable' : undefined" @click="prepareNarration">
+            <Spinner v-if="preparingNarration" />{{ i18n.t(preparingNarration ? 'lectureNarrationPreparing' : 'lectureNarrationPrepare') }}
+          </Button>
+        </template>
+        <Button v-if="canWrite" size="sm" :disabled="locked || !deckDirty || deckStale" @click="saveDeck">
+          <Spinner v-if="busy && !preparingNarration" />{{ i18n.t('deckSave') }}
+        </Button>
+      </div>
+      <DeckEditor v-if="hasDeck" v-model:selected="selectedSlide" :deck="deck" :media="media" :acquire="acquire" :bank="bank"
+        :lecture-id="lecture.id" :materials="workspace.materials" :banks="workspace.banks"
+        :references="draft.references" :duration="draft.media?.durationMs" :readonly="!canWrite || busy || mediaBusy"
+        :validate="validateDeck" :narration="narration" :beat="previewBeat" @busy="imageBusy = $event" @play-media="preview.pause()">
+        <template #narration="{ slide }">
+          <div v-if="narration?.[slide.id]" class="flex items-center justify-end border-t px-2 py-1">
+            <LecturePresentationControls v-if="previewActive" v-model:captions="previewCaptions" v-model:rate="previewRate"
+              :playing="previewPlaying" :loading="previewLoading"
+              @toggle="previewPlaying ? preview.pause() : listenToNarration()" @replay="preview.replay()" @exit="preview.exit()" />
+            <Button v-else variant="outline" size="sm" class="pointer-coarse:h-10" @click="listenToNarration">
+              <Play aria-hidden="true" />{{ i18n.t('lectureNarrationListen') }}
+            </Button>
           </div>
-          <footer v-if="canWrite" class="flex shrink-0 justify-end gap-2 border-t p-4">
-            <Button v-if="dirty" type="button" variant="ghost" :disabled="locked" @click="author.discardDetails()">{{ i18n.t('contentDiscard') }}</Button>
-            <Button type="submit" :disabled="locked || !canSave"><Spinner v-if="busy" />{{ i18n.t('learningSave') }}</Button>
-          </footer>
-        </form>
-      </SheetContent>
-    </Sheet>
+          <p v-if="previewFailed" class="px-3 py-1 text-center text-sm text-destructive" role="alert">{{ i18n.t('lectureNarrationPlaybackError') }}</p>
+          <p v-else-if="previewActive && previewCaptions && previewCaption" class="mx-auto max-w-prose px-3 py-1 text-center text-sm leading-snug wrap-anywhere"
+            v-bind="i18n.content">{{ previewCaption }}</p>
+        </template>
+      </DeckEditor>
+      <div v-else class="grid min-h-0 flex-1 place-items-center overflow-y-auto bg-muted/40 p-4">
+        <Empty class="max-w-md border bg-background">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><domain.deck aria-hidden="true" /></EmptyMedia>
+            <EmptyTitle>{{ i18n.t('deckEmptyTitle') }}</EmptyTitle>
+            <EmptyDescription>{{ i18n.t(canWrite ? 'deckEmpty' : 'deckEmptyReadonly') }}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent v-if="canWrite" class="flex-row flex-wrap justify-center">
+            <Button v-if="canDraft" :disabled="locked || unsaved" @click="message = null; draftNotice = null; drafting = true">
+              <Sparkles aria-hidden="true" />{{ i18n.t('lectureDraftWithAi') }}
+            </Button>
+            <Button variant="outline" :disabled="locked" @click="addTitleSlide"><Plus aria-hidden="true" />{{ i18n.t('deckStartTitle') }}</Button>
+          </EmptyContent>
+        </Empty>
+      </div>
+    </template>
+    <div v-show="view === 'canvas'" class="flex min-h-0 flex-1 flex-col">
+      <LearningCanvasEditor ref="editor" :canvas-key="`author:${lecture.id}`" :connection="author.connection" :acquire-deck="acquire" :recording="recording ?? undefined"
+        :readonly="!canWrite || locked" :material-title="materialTitle" authoring deck @pick-slides="pickingSlides = true">
+        <template #deck>
+          <LectureDeckPlayer v-if="previewSlide" v-model:full="previewFull" :title="draft.title" :slide="previewSlide"
+            :index="deck.slides.indexOf(previewSlide)" :total="deck.slides.length" :media="media" :acquire="acquire" :notes="0"
+            @page="previewIndex = $event">
+            <template #controls>
+              <Button variant="ghost" size="sm" class="pointer-coarse:h-10" @click="editSlide(previewSlide.id)">
+                <Pencil aria-hidden="true" />{{ i18n.t('deckEditSlide') }}
+              </Button>
+            </template>
+            <template #quiz><QuizSlidePreview v-if="previewSlide.layout === 'quiz'" :question="previewSlide.question" :bank="bank" /></template>
+          </LectureDeckPlayer>
+          <Empty v-else class="size-full bg-background">
+            <EmptyHeader>
+              <EmptyMedia variant="icon"><domain.deck aria-hidden="true" /></EmptyMedia>
+              <EmptyTitle>{{ i18n.t('deckEmptyTitle') }}</EmptyTitle>
+              <EmptyDescription>{{ i18n.t('deckCanvasHint') }}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent><Button variant="outline" @click="view = 'slides'"><domain.deck aria-hidden="true" />{{ i18n.t('deckOpenEditor') }}</Button></EmptyContent>
+          </Empty>
+        </template>
+      </LearningCanvasEditor>
+    </div>
+    <LectureSlidesDialog v-model:open="pickingSlides" :materials="workspace.materials" @show="addSlides" />
+    <LectureDraftDialog v-model:open="drafting" v-model:instructions="instructions" :busy="busy" :replaces="hasDeck" :error="message" @draft="draftDeck" />
+    <LectureDetailsSheet v-model:open="detailsOpen" v-model:captions="captions" :lecture-id="lecture.id" :draft="draft" :revision="revision"
+      :module-id="moduleId" :quizzes="quizQuestions" :bank="bank" :dirty="dirty" :stale="stale" :locked="locked" :busy="busy" :can-save="!!canSave"
+      :captions-invalid="cues === null" :notice="notice" :move="moveToModule" :upload-media="uploadMedia"
+      @save="save" @discard="author.discardDetails()" @remove-media="removeMedia" />
   </div>
 </template>

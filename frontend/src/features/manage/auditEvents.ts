@@ -1,100 +1,208 @@
-import type { AuditEvent, ManagerWorkspace } from '@testready/shared'
+import { hostedAiProviders, type AgentAccess, type AuditAction, type AuditEvent, type Locale, type ManagerWorkspace } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { learnerPermissionLabels, staffPermissionLabels } from './permissionLabels'
 
-type Translate = (key: MessageKey, params?: Record<string, string | number>) => string
+/** What audit entries are worded with: the interface language's messages, numbers and language names. */
+export interface AuditWords {
+  t: (key: MessageKey, params?: Record<string, string | number>) => string
+  formatNumber: (value: number) => string
+  languageName: (code: Locale) => string
+}
 
 /** One labelled fact about an audit event, such as the permissions it granted or the groups it added. */
 interface AuditDetail { label: string; values: string[] }
 
-/** An audit event as staff read it: what it changed (a name when one is known) and its details in words. */
-export interface AuditEntry { event: AuditEvent; target: string | null; details: AuditDetail[] }
+/**
+ * An audit event as staff read it: what happened, the record it changed (a name when one is known, else its id; neither
+ * for site settings) and its details in words.
+ */
+export interface AuditEntry { event: AuditEvent; action: string; target: string | null; targetId: string | null; details: AuditDetail[] }
+
+const actionLabels = {
+  'group.created': 'auditActionGroupCreated',
+  'group.renamed': 'auditActionGroupRenamed',
+  'group.deleted': 'auditActionGroupDeleted',
+  'group.permissions_changed': 'auditActionGroupPermissionsChanged',
+  'group.member_added': 'auditActionGroupMemberAdded',
+  'group.member_removed': 'auditActionGroupMemberRemoved',
+  'account.suspended': 'auditActionAccountSuspended',
+  'account.reactivated': 'auditActionAccountReactivated',
+  'account.sessions_revoked': 'auditActionAccountSessionsRevoked',
+  'account.deleted': 'auditActionAccountDeleted',
+  'account.role_changed': 'auditActionAccountRoleChanged',
+  'account.permissions_changed': 'auditActionAccountPermissionsChanged',
+  'account.group_delegation_changed': 'auditActionAccountGroupDelegationChanged',
+  'account.collection_delegation_changed': 'auditActionAccountCollectionDelegationChanged',
+  'collection.created': 'auditActionCollectionCreated',
+  'collection.updated': 'auditActionCollectionUpdated',
+  'collection.published': 'auditActionCollectionPublished',
+  'collection.archived': 'auditActionCollectionArchived',
+  'resource.created': 'auditActionResourceCreated',
+  'resource.updated': 'auditActionResourceUpdated',
+  'resource.published': 'auditActionResourcePublished',
+  'resource.withdrawn': 'auditActionResourceWithdrawn',
+  'material.created': 'auditActionMaterialCreated',
+  'material.updated': 'auditActionMaterialUpdated',
+  'material.published': 'auditActionMaterialPublished',
+  'material.withdrawn': 'auditActionMaterialWithdrawn',
+  'material.document_attached': 'auditActionMaterialDocumentAttached',
+  'exam.created': 'auditActionExamCreated',
+  'exam.updated': 'auditActionExamUpdated',
+  'exam.published': 'auditActionExamPublished',
+  'exam.withdrawn': 'auditActionExamWithdrawn',
+  'learning.created': 'auditActionLearningCreated',
+  'learning.updated': 'auditActionLearningUpdated',
+  'learning.published': 'auditActionLearningPublished',
+  'learning.withdrawn': 'auditActionLearningWithdrawn',
+  'learning.deleted': 'auditActionLearningDeleted',
+  'learning.syllabus_ordered': 'auditActionLearningSyllabusOrdered',
+  'learning.planned': 'auditActionLearningPlanned',
+  'module.created': 'auditActionModuleCreated',
+  'module.updated': 'auditActionModuleUpdated',
+  'module.published': 'auditActionModulePublished',
+  'module.withdrawn': 'auditActionModuleWithdrawn',
+  'module.deleted': 'auditActionModuleDeleted',
+  'lecture.created': 'auditActionLectureCreated',
+  'lecture.updated': 'auditActionLectureUpdated',
+  'lecture.published': 'auditActionLecturePublished',
+  'lecture.withdrawn': 'auditActionLectureWithdrawn',
+  'lecture.deleted': 'auditActionLectureDeleted',
+  'lecture.canvas_updated': 'auditActionLectureCanvasUpdated',
+  'lecture.drafted': 'auditActionLectureDrafted',
+  'lecture.deck_written': 'auditActionLectureDeckWritten',
+  'lecture.media_attached': 'auditActionLectureMediaAttached',
+  'lecture.media_removed': 'auditActionLectureMediaRemoved',
+  'lecture.narration_prepared': 'auditActionLectureNarrationPrepared',
+  'lecture.image_generated': 'auditActionLectureImageGenerated',
+  'lecture.image_uploaded': 'auditActionLectureImageUploaded',
+  'guide.created': 'auditActionGuideCreated',
+  'guide.updated': 'auditActionGuideUpdated',
+  'guide.published': 'auditActionGuidePublished',
+  'guide.withdrawn': 'auditActionGuideWithdrawn',
+  'agent.connected': 'auditActionAgentConnected',
+  'agent.disconnected': 'auditActionAgentDisconnected',
+  'site.languages_updated': 'auditActionSiteLanguagesUpdated',
+  'ai.trace_retention_updated': 'auditActionAiTraceRetentionUpdated',
+  'ai.configuration_updated': 'auditActionAiConfigurationUpdated',
+  'ai.daily_tokens_updated': 'auditActionAiDailyTokensUpdated',
+  'ai.credential_rotated': 'auditActionAiCredentialRotated',
+  'ai.group_assignment_updated': 'auditActionAiGroupAssignmentUpdated',
+  'ai.tutor_skill_saved': 'auditActionAiTutorSkillSaved',
+  'practice_tutor.report_read': 'auditActionPracticeTutorReportRead',
+} as const satisfies Record<AuditAction, MessageKey>
 
 const permissionLabels: Record<string, MessageKey> = { ...staffPermissionLabels, ...learnerPermissionLabels }
-const roleLabels: Record<string, MessageKey> = { learner: 'managerLearner', manager: 'managerStaff', owner: 'managerOwner' }
-const audienceLabels: Record<string, MessageKey> = { signed_in: 'managerEveryone', groups: 'managerGroupsOnly' }
-const accountTargets = new Set(['group.member_added', 'group.member_removed'])
-
-function parse(detail: string | null): unknown {
-  if (detail === null) return null
-  try {
-    return JSON.parse(detail)
-  } catch {
-    return detail
-  }
-}
-
-const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-const text = (value: unknown) => typeof value === 'string' ? value : null
+const roleLabels = { learner: 'managerLearner', manager: 'managerStaff' } as const satisfies Record<'learner' | 'manager', MessageKey>
+const audienceLabels = { signed_in: 'managerEveryone', groups: 'managerGroupsOnly' } as const satisfies Record<string, MessageKey>
+const agentAccessLabels = { 'learning:read': 'agentAccessRead', 'learning:author': 'agentAccessAuthor' } as const satisfies Record<AgentAccess, MessageKey>
+/** Actions on site settings and AI configuration, whose target ids mean nothing to staff. */
+const settings = new Set<AuditAction>(['site.languages_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.configuration_updated', 'ai.credential_rotated'])
 
 /**
- * Names for the accounts, groups and collections an audit log mentions: current group and collection names from the
- * manager workspace, the email of each account that acted, and the names group events recorded (newest first), which
- * still name groups that were deleted since.
+ * Names for the accounts, groups and collections an audit log mentions (content events carry their target's name):
+ * current group and collection names from the manager workspace, the email of each account that acted, and the names group
+ * events recorded (newest first), which still name groups that were deleted since.
  */
 function auditNames(events: readonly AuditEvent[], workspace: ManagerWorkspace) {
   const accounts = new Map<string, string>()
   const groups = new Map<string, string>()
   for (const event of events) {
     if (event.actorEmail && !accounts.has(event.actorId)) accounts.set(event.actorId, event.actorEmail)
-    const name = event.action === 'group.deleted' ? text(record(parse(event.detail)).name)
-      : event.action === 'group.created' || event.action === 'group.renamed' ? event.detail : null
-    if (name && !groups.has(event.targetId)) groups.set(event.targetId, name)
+    if ((event.action === 'group.created' || event.action === 'group.renamed' || event.action === 'group.deleted') && !groups.has(event.targetId)) {
+      groups.set(event.targetId, event.detail.name)
+    }
   }
   for (const group of workspace.groups) groups.set(group.id, group.name)
   const collections = new Map(workspace.collections.map(collection => [collection.id, collection.title]))
   return { accounts, groups, collections }
 }
 
-/** Describes each event with the names and permission labels staff recognise in place of record IDs and stored JSON. */
-export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWorkspace, t: Translate): AuditEntry[] {
+/** Describes each event with the names and labels staff recognise in place of record IDs and stored values. */
+export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWorkspace, words: AuditWords): AuditEntry[] {
+  const { t } = words
   const names = auditNames(events, workspace)
   const group = (id: string) => names.groups.get(id) ?? t('auditGroupUnavailable')
   const collection = (id: string) => names.collections.get(id) ?? t('auditCollectionUnavailable')
-  const permissions = (values: unknown): AuditDetail => {
-    const labels = strings(values).map(permission => permissionLabels[permission] ? t(permissionLabels[permission]) : permission)
+  const account = (event: AuditEvent) => names.accounts.get(event.targetId) ?? event.targetEmail
+  const permissions = (values: readonly string[]): AuditDetail => {
+    const labels = values.map(permission => permissionLabels[permission] ? t(permissionLabels[permission]) : permission)
     return { label: t('auditPermissions'), values: labels.length ? labels : [t('auditNone')] }
+  }
+  const fact = (label: MessageKey | '', ...values: string[]): AuditDetail => ({ label: label && t(label), values })
+
+  function described(event: AuditEvent): Pick<AuditEntry, 'target' | 'details'> {
+    switch (event.action) {
+      case 'group.created': case 'group.deleted':
+        return { target: group(event.targetId), details: [] }
+      case 'group.renamed':
+        return { target: group(event.targetId), details: [fact('auditNewName', event.detail.name)] }
+      case 'group.permissions_changed':
+        return { target: group(event.targetId), details: [permissions(event.detail.permissions)] }
+      case 'group.member_added': case 'group.member_removed':
+        return { target: account(event), details: [fact('auditGroup', group(event.detail.groupId))] }
+      case 'account.suspended': case 'account.reactivated': case 'account.sessions_revoked':
+        return { target: account(event), details: [] }
+      case 'account.deleted': case 'account.role_changed':
+        return { target: account(event), details: [fact('auditRole', t(roleLabels[event.detail.role]))] }
+      case 'account.permissions_changed':
+        return { target: account(event), details: [permissions(event.detail.permissions)] }
+      case 'account.group_delegation_changed':
+        return { target: account(event), details: [fact('auditGroup', group(event.detail.groupId)), permissions(event.detail.permissions)] }
+      case 'account.collection_delegation_changed':
+        return { target: account(event), details: [fact('auditCollection', collection(event.detail.collectionId)), permissions(event.detail.permissions)] }
+      case 'collection.created': case 'collection.updated': {
+        const { audience, addedGroupIds, removedGroupIds } = event.detail
+        return {
+          target: event.targetName ?? t('auditCollectionUnavailable'),
+          details: [
+            fact('auditAudience', t(audienceLabels[audience])),
+            ...addedGroupIds.length ? [fact('auditGroupsAdded', ...addedGroupIds.map(group))] : [],
+            ...removedGroupIds.length ? [fact('auditGroupsRemoved', ...removedGroupIds.map(group))] : [],
+          ],
+        }
+      }
+      case 'collection.published': case 'collection.archived':
+        return { target: event.targetName ?? t('auditCollectionUnavailable'), details: [] }
+      case 'learning.planned':
+        return { target: event.targetName, details: [
+          fact('auditPlannedModules', words.formatNumber(event.detail.modules)), fact('auditPlannedLectures', words.formatNumber(event.detail.lectures)),
+        ] }
+      case 'agent.connected': case 'agent.disconnected':
+        return { target: event.detail.clientName, details: [
+          fact('auditAgentRedirect', event.detail.redirectHost), fact('agentAccess', t(agentAccessLabels[event.detail.access])),
+        ] }
+      case 'site.languages_updated':
+        return { target: null, details: [
+          fact('siteLanguagesOffered', ...event.detail.enabled.map(words.languageName)),
+          fact('siteLanguagesDefault', words.languageName(event.detail.defaultLocale)),
+          fact('siteContentLanguage', words.languageName(event.detail.contentLocale)),
+        ] }
+      case 'ai.trace_retention_updated':
+        return { target: null, details: [fact('dataRetentionConversations', t('auditDays', { n: event.detail.days }))] }
+      case 'ai.daily_tokens_updated':
+        return { target: null, details: [fact('aiDailyTokensLabel', words.formatNumber(event.detail.dailyTokens))] }
+      case 'ai.configuration_updated': {
+        const { provider, endpoint, model, makeDefault } = event.detail
+        return { target: null, details: [
+          fact('workspaceAiProvider', hostedAiProviders[provider].name), fact('configSectionEndpoint', endpoint), fact('configSectionModel', model),
+          ...makeDefault ? [fact('', t('workspaceAiSiteDefault'))] : [],
+        ] }
+      }
+      case 'ai.group_assignment_updated': {
+        const { priority } = event.detail
+        return { target: group(event.targetId), details: [priority === null ? fact('', t('workspaceAiUsesDefault')) : fact('workspaceAiPriority', words.formatNumber(priority))] }
+      }
+      case 'ai.tutor_skill_saved':
+        return { target: event.detail.name, details: [fact('', t(event.detail.enabled ? 'auditSkillOn' : 'tutorSkillOff'))] }
+      default:
+        // Content changes name their record; a publication, a withdrawal and prepared narration record the draft revision,
+        // counted from 0, where staff count saved versions from 1.
+        return { target: event.targetName, details: event.detail && 'revision' in event.detail ? [fact('', t('auditVersion', { n: event.detail.revision + 1 }))] : [] }
+    }
   }
 
   return events.map(event => {
-    const { action, targetId } = event
-    const detail = parse(event.detail)
-    const fields = record(detail)
-    const target = action.startsWith('account.') || accountTargets.has(action) ? names.accounts.get(targetId) ?? event.targetEmail
-      : action.startsWith('group.') || action === 'ai.group_assignment_updated' ? group(targetId)
-        : action.startsWith('collection.') ? collection(targetId)
-          : null
-    const details: AuditDetail[] = []
-    if (action === 'group.renamed' && event.detail) details.push({ label: t('auditNewName'), values: [event.detail] })
-    else if (accountTargets.has(action) && event.detail) details.push({ label: t('auditGroup'), values: [group(event.detail)] })
-    else if (action === 'group.permissions_changed') details.push(permissions(detail))
-    else if (action === 'account.permissions_changed') details.push(permissions(fields.permissions))
-    else if (action === 'account.role_changed' && event.detail) {
-      const role = event.detail
-      details.push({ label: t('auditRole'), values: [roleLabels[role] ? t(roleLabels[role]) : role] })
-    } else if (action === 'account.group_delegation_changed') {
-      details.push({ label: t('auditGroup'), values: [group(text(fields.groupId) ?? '')] }, permissions(fields.permissions))
-    } else if (action === 'account.collection_delegation_changed') {
-      details.push({ label: t('auditCollection'), values: [collection(text(fields.collectionId) ?? '')] }, permissions(fields.permissions))
-    } else if (action === 'collection.created' || action === 'collection.updated') {
-      const audience = text(fields.audience)
-      if (audience) details.push({ label: t('auditAudience'), values: [audienceLabels[audience] ? t(audienceLabels[audience]) : audience] })
-      const added = strings(fields.addedGroupIds)
-      const removed = strings(fields.removedGroupIds)
-      if (added.length) details.push({ label: t('auditGroupsAdded'), values: added.map(group) })
-      if (removed.length) details.push({ label: t('auditGroupsRemoved'), values: removed.map(group) })
-    } else if (action !== 'group.created' && action !== 'group.deleted') details.push(...otherDetails(detail))
-    return { event, target, details }
+    const { target, details } = described(event)
+    return { event, action: t(actionLabels[event.action]), target, targetId: target || settings.has(event.action) ? null : event.targetId, details }
   })
-}
-
-/** Details of other events, such as AI settings and content revisions, listed field by field. */
-function otherDetails(detail: unknown): AuditDetail[] {
-  if (detail === null || detail === '') return []
-  if (typeof detail !== 'object') return [{ label: '', values: [String(detail)] }]
-  if (Array.isArray(detail)) return [{ label: '', values: detail.map(String) }]
-  return Object.entries(detail as Record<string, unknown>)
-    .filter(([, value]) => value !== null && value !== '')
-    .map(([label, value]) => ({ label, values: Array.isArray(value) ? value.map(String) : [String(value)] }))
 }

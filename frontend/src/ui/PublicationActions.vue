@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import PublicationBadge from './PublicationBadge.vue'
@@ -6,7 +7,12 @@ import ConfirmAction from './ConfirmAction.vue'
 import { Button } from './components/button'
 
 type Withdrawal = { label: MessageKey; description: MessageKey; target?: string; destructive?: boolean }
-withDefaults(defineProps<{
+/**
+ * The publication state of a draft-and-publish record with its Publish and Withdraw actions. Publish is the primary action
+ * while a saved draft is ready to go live. With `publishConfirmation`, publishing first asks for confirmation with that
+ * summary of what learners will see; Withdraw always asks.
+ */
+const props = withDefaults(defineProps<{
   revision: number | null
   publishedRevision: number | null
   canPublish: boolean
@@ -14,6 +20,7 @@ withDefaults(defineProps<{
   publishDisabled?: boolean
   withdrawDisabled?: boolean
   publishLabel?: MessageKey
+  publishConfirmation?: string
   withdrawal?: Withdrawal | false
   publishBlocker?: MessageKey
   error?: string | null
@@ -24,13 +31,19 @@ withDefaults(defineProps<{
 })
 const emit = defineEmits<{ status: [action: 'publish' | 'withdraw', done?: () => void] }>()
 const i18n = useI18nStore()
+const unpublished = computed(() => props.revision !== null && props.publishedRevision !== props.revision)
+const ready = computed(() => !props.publishDisabled && !props.publishBlocker)
 </script>
 
 <template>
   <div v-if="canPublish" class="flex flex-wrap items-center gap-2">
     <PublicationBadge v-if="!hideBadge" :revision="revision" :published-revision="publishedRevision" />
-    <Button v-if="revision !== null && publishedRevision !== revision" type="button" variant="outline" size="sm"
-      :disabled="busy || publishDisabled || !!publishBlocker" @click="emit('status', 'publish')">
+    <ConfirmAction v-if="unpublished && publishConfirmation" :title="i18n.t(publishLabel)" :description="publishConfirmation"
+      :confirm-label="i18n.t(publishLabel)" :busy="busy" :error="error" @confirm="done => emit('status', 'publish', done)">
+      <Button type="button" :variant="ready ? 'default' : 'outline'" size="sm" :disabled="busy || !ready">{{ i18n.t(publishLabel) }}</Button>
+    </ConfirmAction>
+    <Button v-else-if="unpublished" type="button" :variant="ready ? 'default' : 'outline'" size="sm" :disabled="busy || !ready"
+      @click="emit('status', 'publish')">
       {{ i18n.t(publishLabel) }}
     </Button>
     <ConfirmAction v-if="withdrawal && publishedRevision !== null" :title="i18n.t(withdrawal.label)" :target="withdrawal.target"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { Sparkles, SquarePen, Trash2 } from '@lucide/vue'
-import { formatMediaTime, learningToolLimits, type RecordingMoment, type TutorCanvasAction } from '@testready/shared'
+import { formatMediaTime, type RecordingMoment, type TutorCanvasAction } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import type { MessageKey } from '@/i18n/messages'
@@ -60,7 +60,7 @@ function remove(done: () => void) {
         :aria-label="i18n.t('learningDeleteChat')" :title="i18n.t('learningDeleteChat')" @click="confirmDelete = true">
         <Trash2 aria-hidden="true" />
       </Button>
-      <Button v-if="canAsk && (chat.openId.value || chat.moment.value || chat.slide.value)" variant="ghost" size="icon-sm" :disabled="chat.busy.value"
+      <Button v-if="canAsk && (chat.openId.value || chat.moment.value || chat.slide.value || chat.deckSlide.value)" variant="ghost" size="icon-sm" :disabled="chat.busy.value"
         :aria-label="i18n.t('workspaceTutorNewChat')" :title="i18n.t('workspaceTutorNewChat')" @click="chat.startNew()">
         <SquarePen aria-hidden="true" />
       </Button>
@@ -70,7 +70,7 @@ function remove(done: () => void) {
       <EmptyHeader>
         <EmptyMedia variant="icon"><Sparkles aria-hidden="true" /></EmptyMedia>
         <EmptyTitle>{{ i18n.t('learningTutorOffTitle') }}</EmptyTitle>
-        <EmptyDescription>{{ i18n.t('learningStudyDenied') }}</EmptyDescription>
+        <EmptyDescription>{{ i18n.t(session.account?.tutorModel ? 'learningStudyDenied' : 'tutorNoModel') }}</EmptyDescription>
       </EmptyHeader>
     </Empty>
     <template v-else>
@@ -79,7 +79,7 @@ function remove(done: () => void) {
         {{ i18n.t('learningEarlierTurns') }}
       </Button>
       <TutorExchange v-for="turn in chat.turns.value" :key="turn.index" :question="turn.question" :image="chat.previews.get(turn.index)" :reply="turn.reply"
-        :speak="!!transcribe" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" :seek-media="seekMedia" :pause-media="pauseMedia" />
+        :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing" :seek-media="seekMedia" :pause-media="pauseMedia" />
       <p v-if="chat.openId.value && !chat.page.value && chat.busy.value" class="text-sm text-muted-foreground" role="status">
         {{ i18n.t('learningChatLoading') }}
       </p>
@@ -99,10 +99,11 @@ function remove(done: () => void) {
     <template v-if="canAsk && chat.contextAvailable.value" #footer>
       <TutorComposer :ref="element => { chat.composer.value = (element ?? undefined) as typeof chat.composer.value }"
         v-model="chat.draft.value" v-model:image="chat.attachment.value" :label="i18n.t(chat.turns.value.length ? 'learnPlaceholderAsk' : prompt)"
-        :max-length="learningToolLimits.queryChars" :busy="chat.busy.value" :running="!!chat.runId.value" :steering="chat.steering.value" :stopping="chat.stopping.value"
+        :max-length="chat.maxLength.value" :busy="chat.busy.value" :running="!!chat.runId.value" :steering="chat.steering.value" :stopping="chat.stopping.value"
         :disabled="!canSend || !!chat.failed.value" @send="chat.ask()" @stop="chat.stop()">
-        <template v-if="selectionCount || chat.moment.value || chat.slide.value" #context>
+        <template v-if="selectionCount || chat.moment.value || chat.slide.value || chat.deckSlide.value" #context>
           <span v-if="selectionCount">{{ i18n.t('canvasItemsSelected', { n: selectionCount }) }}</span>
+          <span v-if="chat.deckSlide.value">{{ i18n.t('canvasSlideNumber', { n: chat.deckSlide.value.number }) }}</span>
           <span v-if="chat.slide.value">{{ i18n.t('canvasSlideNumber', { n: chat.slide.value.page }) }}</span>
           <span v-if="chat.moment.value">{{ i18n.t('lectureMomentAt', { time: formatMediaTime(chat.moment.value.timeMs) }) }}</span>
         </template>

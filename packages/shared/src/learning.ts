@@ -1,5 +1,6 @@
 import type { CanvasItem } from './learning-canvas'
-import type { QuestionType } from './types'
+import type { LectureDeck, LectureNarration } from './lecture-deck'
+import type { QuestionImage, QuestionType } from './types'
 import type { TutorReply } from './tutor-media'
 import { dayMs, type CatalogVersion, type QuizResult } from './saas.ts'
 import type { MaterialDocument, StudyMaterialSection } from './study-material'
@@ -8,11 +9,11 @@ import type { LectureRecording } from './lecture-recording'
 /**
  * Learning bounds. A syllabus has two levels: modules, each holding lectures. `modules` and `lectures` cap one learning,
  * `owned` the learnings an account creates for itself, `boards` and `materials` what a learner adds to one learning, and
- * `uploadBytes` a file read in the browser before its text becomes a learner material.
+ * `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists.
  */
 export const learningLimits = {
   title: 150, description: 4000, objectives: 2000, goal: 2000, references: 16, links: 12, questions: 50, guide: 4000, url: 2000,
-  modules: 40, lectures: 240, owned: 20, boards: 50, materials: 24, uploadBytes: 8 * 1024 * 1024,
+  modules: 40, lectures: 240, owned: 20, boards: 50, materials: 24, checkpointAttempts: 100,
 } as const
 
 /** One section of a published study material, at the revision a learning or lecture cites. */
@@ -115,7 +116,6 @@ export interface LearningBoard extends LearningBoardSummary {
 export interface LearnerMaterialSummary {
   id: string
   title: string
-  locators: string[]
 }
 
 /** A learner material with its section text, read in the app. */
@@ -149,6 +149,7 @@ export interface LearningOverview extends LearningSummary {
   boards: LearningBoardSummary[]
   /** The learner's own materials in the learning. */
   materials: LearnerMaterialSummary[]
+  /** The learner's checkpoint attempts in the learning, newest first: at most `learningLimits.checkpointAttempts`. */
   attempts: LectureAttempt[]
   /** Whether the account can open the learning's editor. */
   canEdit: boolean
@@ -160,14 +161,18 @@ export interface LearningLecture extends Omit<LectureInput, 'references' | 'prac
   sections: LearningMaterial[]
   practice: (CatalogVersion & { title: string }) | null
   completed: boolean
-  /** The quiz cards on the lecture canvas, each with the learner's latest graded answer. */
+  /** The published deck the lecture teaches from. */
+  deck: LectureDeck
+  /** The published deck's prepared narration; null when the site has no speech provider or none is prepared. */
+  narration: LectureNarration | null
+  /** The deck's quiz slides, each with the learner's latest graded answer. */
   quizzes: LectureQuiz[]
 }
 
 export interface LectureQuiz {
-  /** The quiz card's canvas item. */
-  itemId: string
-  question: { id: string; type: QuestionType; stem: string; options: string[] }
+  /** The quiz slide of the deck. */
+  slideId: string
+  question: { id: string; type: QuestionType; stem: string; options: string[]; image?: QuestionImage }
   result: QuizResult | null
 }
 
@@ -206,10 +211,7 @@ export interface AuthoredLectureMedia extends AuthoredLecture {
   media: LectureRecording | null
 }
 
-/**
- * What a lecture save, publish or withdrawal returns: the lecture, and every module of its learning, whose `removable` a
- * publication or withdrawal may change.
- */
+/** What a lecture save returns: the lecture, and every module of its learning. */
 export interface LectureChange {
   lecture: AuthoredLectureMedia
   modules: AuthoredModule[]
@@ -231,13 +233,35 @@ export interface SyllabusChange {
 }
 
 export interface LectureDraft extends LectureInput, AuthoredLectureMedia {
+  /** The author's items on the lecture canvas, around the deck. */
   items: CanvasItem[]
+  /** The deck the lecture teaches from; a lecture is published only with one. */
+  deck: LectureDeck | null
+  /** The draft deck's narration prepared so far; null when none is (or the site has no speech provider). */
+  narration: LectureNarration | null
 }
 
 /**
- * What the AI drafter or an author's written steps made of a lecture: the saved draft, and what the request named that the
- * lecture may not use and was left out (the drafter's invented labels, or the sections, questions, moments and slides an
- * author named, as `kind:id` keys).
+ * What a lecture's publication or withdrawal returns: its whole draft, with the narration publishing prepared, and every
+ * module of its learning, whose `removable` it may change.
+ */
+export interface LectureStatusChange {
+  lecture: LectureDraft
+  modules: AuthoredModule[]
+}
+
+/**
+ * `POST /learning/authoring/lectures/:id/narration`: the narration of the draft deck at `revision`, once the clips it
+ * lacked are synthesized. Each clip is served at `/learning/authoring/lectures/:id/narration/:clip`.
+ */
+export interface PreparedNarration {
+  revision: number
+  narration: LectureNarration | null
+}
+
+/**
+ * What the AI drafter made of a lecture's deck: the saved draft, and what the drafter named that the lecture may not use
+ * and was left out (the source, question and recording labels the model supplied).
  */
 export interface LectureDraftResult {
   lecture: LectureDraft
@@ -265,14 +289,15 @@ export interface LearningWorkspace {
   guide: TutorGuideDraft | null
   /**
    * What the author may do: edit drafts; ask the AI to plan and draft; publish and withdraw (staff with publishing rights;
-   * a learner's own learning is live as saved); and preview the guide with the tutor.
+   * a learner's own learning is live as saved); prepare lecture narration with the site's speech provider (staff editors,
+   * or the owner with read-aloud granted); and preview the guide with the tutor.
    */
-  can: { edit: boolean; plan: boolean; publish: boolean; previewGuide: boolean }
+  can: { edit: boolean; plan: boolean; publish: boolean; narrate: boolean; previewGuide: boolean }
 }
 
 /**
- * Bounds of an AI syllabus plan: its modules, the lectures in each, and the gaps it names. Each lecture's steps follow
- * `lectureDraftLimits`. The planner reads at most `materialChars` of the collection's material text, `sectionChars` of any
+ * Bounds of an AI syllabus plan: its modules, the lectures in each, and the gaps it names. A planned lecture is saved
+ * without a deck, which the drafter writes within `lectureDraftLimits`. The planner reads at most `materialChars` of the collection's material text, `sectionChars` of any
  * one section (at least `minSectionChars` when many share the budget) and `questions` question stems of `stemChars`, and
  * answers within `outputTokens`. A saved plan's request is kept for `replayMs`, while a retry of it returns the same plan.
  */
@@ -283,15 +308,13 @@ export const learningPlanLimits = {
 } as const
 
 /**
- * Bounds of a drafted lecture: its steps; each step's narration (spoken, `minNarrationWords` to `maxNarrationWords`
- * words), explanation, key points (one row of cards), worked example and diagram of labelled boxes and arrows; and the
- * material and question bank text the drafting agent reads, at least `minPassageChars` of each section. The bounds keep
- * the largest step within one frame of `canvasLimits.dimension`.
+ * Bounds of the AI lecture drafter, whose deck follows `deckLimits`: the author's instructions, the material and question
+ * bank text it reads (at least `minPassageChars` of each section), its answer's tokens, and how many illustrations it may
+ * have the site's image provider draw for one deck.
  */
 export const lectureDraftLimits = {
-  steps: 6, minSteps: 2, narrationChars: 1500, minNarrationWords: 60, maxNarrationWords: 180, explanationChars: 1200,
-  keyPoints: 3, keyPointChars: 300, exampleChars: 900, minDiagramNodes: 2, diagramNodes: 6, diagramEdges: 8, diagramNodeIdChars: 20, diagramLabelChars: 80,
-  instructionsChars: 2000, passageChars: 16_000, minPassageChars: 300, questions: 80, stemChars: 240, outputTokens: 16_000,
+  instructionsChars: 2000, passageChars: 16_000, minPassageChars: 300, questions: 80, stemChars: 240, outputTokens: 24_000,
+  illustrations: 3, illustrationPromptChars: 600,
 } as const
 
 /** A staff test of a draft tutor guide answers within `outputTokens`. */
@@ -366,7 +389,7 @@ export interface LearningSessionTurnResult {
 
 export interface LearningSessionList {
   sessions: LearningSessionSummary[]
-  next?: string
+  nextCursor: string | null
 }
 
 /** A titled session from any of the learner's learnings, with the names the learner recognises it by. */
@@ -393,15 +416,15 @@ export const learningExportLimits = { page: 8 } as const
 export type LearningExportRecord =
   | { kind: 'learning'; id: string; collectionId: string; title: string; description: string; references: MaterialReference[]; guide: string | null }
   | { kind: 'module'; id: string; learningId: string; title: string; position: number; description: string }
-  | ({ kind: 'lecture'; id: string; learningId: string; moduleId: string; position: number; items: CanvasItem[] } & LectureInput)
+  | ({ kind: 'lecture'; id: string; learningId: string; moduleId: string; position: number; items: CanvasItem[]; deck: LectureDeck | null } & LectureInput)
   | { kind: 'material'; id: string; learningId: string; title: string; sections: { id: string; locator: string; text: string }[] }
   | { kind: 'board'; id: string; learningId: string; title: string; goal: string; items: CanvasItem[] }
   | { kind: 'lecture_board'; lectureId: string; items: CanvasItem[] }
   /** Tutor notes and drawings the learner kept on a lecture or one of their boards, as last edited. */
   | { kind: 'tutor_canvas'; id: string; canvas: 'lecture' | 'board'; canvasId: string; notes: CanvasItem[] | null; drawing: CanvasItem[] | null }
   | { kind: 'progress'; lectureId: string; revision: number; completed: boolean }
-  /** The learner's latest graded answer to a quiz card on a lecture. */
-  | { kind: 'quiz_answer'; lectureId: string; itemId: string; questionId: string; selected: string; correct: boolean; aiFeedback: string | null; answeredAt: number }
+  /** The learner's latest graded answer to a quiz slide on a lecture. */
+  | { kind: 'quiz_answer'; lectureId: string; slideId: string; questionId: string; selected: string; correct: boolean; aiFeedback: string | null; answeredAt: number }
   | { kind: 'session'; id: string; learningId: string; title: string; goal: string; updatedAt: number }
   | { kind: 'session_question'; sessionId: string; index: number; question: string }
 

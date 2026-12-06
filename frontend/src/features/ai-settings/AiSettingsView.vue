@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useSignedInAccount } from '@/app/signedInAccount'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import type { ComponentPublicInstance } from 'vue'
-import { ArrowLeft } from '@lucide/vue'
-import { allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, hostedAiProviderIds, hostedAiProviders, newId, type HostedAccount, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView } from '@testready/shared'
+import { ArrowLeft, CircleOff } from '@lucide/vue'
+import type { MessageKey } from '@/i18n/messages'
+import { allowsAiEndpoint, canBrowseGroups, canWriteHostedAiConfig, defaultAiEndpoint, hostedAiProfileDefaults, hostedAiProviderIds, hostedAiProviders, newId, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView } from '@testready/shared'
 import { aiApi } from './api'
 import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
 import { useAiSettings } from './useAiSettings'
@@ -15,6 +17,7 @@ import AiModelFields from './AiModelFields.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/components/alert'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
@@ -22,13 +25,16 @@ import { Checkbox } from '@/ui/components/checkbox'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 
-const props = defineProps<{ account: HostedAccount }>()
+const account = useSignedInAccount()
 const route = useRoute()
 const router = useRouter()
 const i18n = useI18nStore()
-const { snapshot, busy, message, failure, successMessage, load, run } = useAiSettings()
-const canEdit = computed(() => canWriteHostedAiConfig(props.account))
-const canViewGroups = computed(() => canBrowseGroups(props.account))
+const { snapshot, busy, message, failure, load, run } = useAiSettings()
+/** The outcome of the last save, key rotation, model list or connection test, shown beside the editor. */
+const notice = ref<MessageKey | null>(null)
+watch(busy, started => { if (started) notice.value = null })
+const canEdit = computed(() => canWriteHostedAiConfig(account.value))
+const canViewGroups = computed(() => canBrowseGroups(account.value))
 const canAssignGroups = computed(() => canEdit.value && canViewGroups.value && snapshot.value?.groups.some(group => group.canAssign))
 const profileSelection = computed(() => typeof route.query.profile === 'string' ? route.query.profile : '')
 const currentProfile = computed(() => snapshot.value?.profiles.find(profile => profile.id === profileSelection.value))
@@ -60,7 +66,11 @@ const dirty = computed(() => !!form.value && (!!apiKey.value || !!keyName.value 
   .some(([field, value]) => value !== initialForm.value?.[field as keyof HostedAiProfileInput])))
 const conflicted = computed(() => failure.value?.status === 409)
 const canReload = computed(() => conflicted.value || !failure.value || failure.value.status >= 500)
-const editorMessage = computed(() => message.value ?? (successMessage.value === 'workspaceAiModelsEmpty' ? null : successMessage.value))
+/** With no site default, AI works only for learners whose groups are assigned a model, or for no one. */
+const aiOff = computed<[MessageKey, MessageKey] | null>(() => !snapshot.value || snapshot.value.defaultProfileId ? null
+  : snapshot.value.profiles.some(profile => profile.assigned) ? ['workspaceAiOffOutsideGroupsTitle', 'workspaceAiOffOutsideGroups']
+    : ['workspaceAiOffTitle', 'workspaceAiOffForEveryone'])
+const editorMessage = computed(() => message.value ?? (notice.value === 'workspaceAiModelsEmpty' ? null : notice.value))
 
 function profileForm(profile: HostedAiProfile, revision: number): HostedAiProfileInput {
   const { id, assigned: _assigned, ...settings } = profile
@@ -68,7 +78,8 @@ function profileForm(profile: HostedAiProfile, revision: number): HostedAiProfil
 }
 
 /**
- * Prefer an approved catalogue endpoint when opening a new profile.
+ * Prefer an approved catalogue endpoint when opening a new profile. With none approved, the form opens on the
+ * OpenAI-compatible provider, whose endpoint the manager enters and the deployment must approve.
  */
 function firstAvailableProvider(settings: HostedAiSettingsView): HostedAiSettings['provider'] {
   const { endpointPolicy: policy } = settings
@@ -83,7 +94,7 @@ function connectionDefaults(provider: HostedAiSettings['provider'], endpoint: st
   return {
     provider, endpoint: endpoint ?? '', credentialId: matching.length === 1 ? matching[0]!.id : null,
     model: '',
-    maxTokens: null, reasoningEffort: null, temperature: null, topP: null, timeoutSeconds: 30, retries: 0,
+    maxTokens: null, reasoningEffort: null, temperature: null, topP: null, ...hostedAiProfileDefaults,
   }
 }
 
@@ -119,14 +130,14 @@ watch([snapshot, profileSelection], resetForm, { immediate: true })
 watch(profileSelection, async (_selection, previous) => {
   message.value = null
   failure.value = null
-  successMessage.value = null
+  notice.value = null
   if (previous === 'new' && busy.value && currentProfile.value) return
   await nextTick()
   editorStart.value?.focus()
 })
 watch([form, apiKey, keyName], () => {
   if (!conflicted.value) message.value = null
-  successMessage.value = null
+  notice.value = null
 }, { deep: true, flush: 'sync' })
 watch(apiKey, () => { models.value = [] }, { flush: 'sync' })
 
@@ -146,7 +157,7 @@ function selectConnection(provider: HostedAiSettings['provider'], endpoint: stri
 }
 
 function selectProvider(provider: HostedAiSettings['provider']) {
-  selectConnection(provider, defaultAiEndpoint(provider, snapshot.value?.endpointPolicy ?? { any: false, endpoints: [] }))
+  if (snapshot.value) selectConnection(provider, defaultAiEndpoint(provider, snapshot.value.endpointPolicy))
 }
 
 function selectKey(id: string) {
@@ -175,14 +186,14 @@ function save() {
     if (isNew.value) await router.replace({ ...aiSettingsRoute, query: { profile: draft.profileId } })
     if (signal.aborted) return
     const profile = result.profiles.find(item => item.id === draft.profileId)
-    successMessage.value = result.defaultProfileId === draft.profileId ? 'workspaceAiProfileSavedDefault'
+    notice.value = result.defaultProfileId === draft.profileId ? 'workspaceAiProfileSavedDefault'
       : profile?.assigned ? 'workspaceAiProfileSavedGroups' : 'workspaceAiProfileSavedUnassigned'
-  }, undefined, 'workspaceAiSaveError')
+  }, 'workspaceAiSaveError')
 }
 
 async function openRotation() {
   message.value = null
-  successMessage.value = null
+  notice.value = null
   rotating.value = true
   await nextTick()
   ;(rotationInput.value?.$el as HTMLInputElement | undefined)?.focus()
@@ -192,7 +203,7 @@ async function cancelRotation() {
   rotating.value = false
   rotationKey.value = ''
   if (!conflicted.value) message.value = null
-  successMessage.value = null
+  notice.value = null
   await nextTick()
   const trigger = rotationButton.value?.$el as HTMLButtonElement | undefined
   if (trigger && !trigger.disabled) trigger.focus()
@@ -207,8 +218,9 @@ async function rotateKey() {
     const result = await aiApi(signal).rotateCredential(id, input)
     if (signal.aborted) return
     snapshot.value = result
-  }, 'workspaceAiKeyRotated', 'workspaceAiSaveError')
-  if (successMessage.value) {
+    notice.value = 'workspaceAiKeyRotated'
+  }, 'workspaceAiSaveError')
+  if (notice.value) {
     await nextTick()
     ;(rotationButton.value?.$el as HTMLButtonElement | undefined)?.focus()
   }
@@ -221,8 +233,8 @@ function fetchModels() {
     const result = await aiApi(signal).models({ provider, endpoint, revision, credentialId, newCredential })
     if (signal.aborted) return
     models.value = result.models
-    successMessage.value = result.models.length ? 'workspaceAiModelsReady' : 'workspaceAiModelsEmpty'
-  }, undefined, 'workspaceAiProviderError')
+    notice.value = result.models.length ? 'workspaceAiModelsReady' : 'workspaceAiModelsEmpty'
+  }, 'workspaceAiProviderError')
 }
 
 function testConnection(event: MouseEvent) {
@@ -233,7 +245,8 @@ function testConnection(event: MouseEvent) {
   const draft = input(form.value)
   return run(async signal => {
     await aiApi(signal).test(draft)
-  }, 'workspaceAiTestOk', 'workspaceAiProviderError')
+    if (!signal.aborted) notice.value = 'workspaceAiTestOk'
+  }, 'workspaceAiProviderError')
 }
 
 </script>
@@ -263,6 +276,11 @@ function testConnection(event: MouseEvent) {
     </WorkspaceNotice>
 
     <template v-if="snapshot && !profileSelection">
+      <Alert v-if="aiOff" role="status">
+        <CircleOff aria-hidden="true" />
+        <AlertTitle>{{ i18n.t(aiOff[0]) }}</AlertTitle>
+        <AlertDescription>{{ i18n.t(aiOff[1]) }}</AlertDescription>
+      </Alert>
       <AiProfileList :snapshot="snapshot" :can-edit="canEdit" />
       <AiDailyAllowance :snapshot="snapshot" :can-edit="canEdit" @saved="view => { snapshot = view }" />
     </template>
@@ -320,7 +338,7 @@ function testConnection(event: MouseEvent) {
                 v-model:key-name="keyName" v-model:api-key="apiKey"
                 @provider="selectProvider" @endpoint="selectConnection(form.provider, $event)" @credential="selectKey" />
               <AiModelFields v-model="form" :models="models" :can-discover="canEdit"
-                :discovery-empty="successMessage === 'workspaceAiModelsEmpty'"
+                :discovery-empty="notice === 'workspaceAiModelsEmpty'"
                 :discover-disabled="!canConnect || conflicted" @discover="fetchModels" />
             </div>
           </fieldset>

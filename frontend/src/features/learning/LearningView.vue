@@ -17,8 +17,9 @@ const route = useRoute()
 const i18n = useI18nStore()
 const store = useLearningStore()
 const { canUseBoards, canAsk } = useLearningAccess()
-const { busy, failure, message, load } = useLearningResource(signal => store.loadOverview(props.learningId, signal))
-const overview = computed(() => store.overview(props.learningId))
+// A learning opened before shows at once while it reloads; a failed reload replaces it with the reason.
+const { failure, message, load } = useLearningResource(signal => store.loadOverview(props.learningId, signal))
+const overview = computed(() => message.value ? undefined : store.overview(props.learningId))
 provideLearningOverview(overview)
 
 const study = computed(() => route.meta.layout === 'study')
@@ -40,14 +41,14 @@ const childKey = computed(() => lectureId.value ?? boardId.value ??
 <template>
   <AreaLayout :label="i18n.t('learningTitle')" :collapsed="study" :fill="study">
     <template #sidebar>
-      <LearningSidebar :overview="busy || message ? undefined : overview" :learning-id="learningId" :lecture-id="lectureId" :board-id="boardId"
+      <LearningSidebar :overview="overview" :learning-id="learningId" :lecture-id="lectureId" :board-id="boardId"
         :can-use-boards="canUseBoards" :can-ask="canAsk" />
     </template>
     <template v-if="!study" #toolbar>
       <LearningBreadcrumb :trail="trail" :current="subpage ?? overview?.title ?? i18n.t('learningTitle')"
         :current-lang="route.name === 'learning-records' ? undefined : i18n.contentLocale" />
     </template>
-    <LearningLoadNotice v-if="busy || message || !overview"
+    <LearningLoadNotice v-if="!overview"
       :unavailable="failure?.status === 404" :message="message" @retry="load" />
     <div v-else :class="study ? 'flex min-h-0 flex-1 flex-col' : 'mx-auto w-full max-w-6xl'">
       <RouterView :key="childKey" />

@@ -1,7 +1,8 @@
+import { simpleDeck, slideFields } from './helpers/decks'
 import { seedModelProfile } from './helpers/ai'
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { canvasSizes, learningLimits, newId } from '@testready/shared'
+import { learningLimits, newId } from '@testready/shared'
 import { api, call, expectStatus, json, manage } from './helpers/api'
 import { messageText, systemPrompt, toolCall } from './helpers/completion'
 import { group, publishedPractice, question, signedIn, sql, grant, count, ids } from './helpers/fixtures'
@@ -24,8 +25,8 @@ describe('own learnings', () => {
     const hidden = await publishedPractice(staff.cookie, [question()], { groupIds: [await group('Hidden readers')] })
     const hiddenMaterial = { id: newId(), section: newId() }
     await expectStatus(manage(staff.cookie, `/materials/${hiddenMaterial.id}`, 'PUT', { collectionId: hidden.collection, title: 'Hidden', edition: '',
-      sourceUrl: '', bankSlugs: [], revision: null, sections: [{ id: hiddenMaterial.section, locator: '', text: 'Hidden text' }] }), 204)
-    await expectStatus(manage(staff.cookie, `/materials/${hiddenMaterial.id}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+      sourceUrl: '', bankSlugs: [], revision: null, sections: [{ id: hiddenMaterial.section, locator: '', text: 'Hidden text' }] }), 200)
+    await expectStatus(manage(staff.cookie, `/materials/${hiddenMaterial.id}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     const mine = (path: string, method?: string, body?: unknown) => author(creator.cookie, path, method, body)
     const own = newId()
     const learningPath = `${api}/learning/learnings/${own}`
@@ -76,15 +77,16 @@ describe('own learnings', () => {
       practice: { slug: practice.resource, version: 1, questionIds: [practice.questions[1]!.id] } }
     // Writes answer with the item as the editor lists it, editable details included, so the editor saves without rereading.
     expect((await json(await mine(`/lectures/${lecture}`, 'PUT', { learningId: own, moduleId: module, ...lectureDetails, revision: null }))).lecture)
-      .toEqual({ id: lecture, learningId: own, moduleId: module, position: 1, ...lectureDetails, revision: 0, publishedRevision: 0, removable: true, media: null })
+      .toEqual({ id: lecture, learningId: own, moduleId: module, position: 1, ...lectureDetails, revision: 0, publishedRevision: null, removable: true, media: null })
     const card = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 100, text: 'My card', color: 'blue' }
     expect(await json(await mine(`/lectures/${lecture}/canvas`, 'PUT', { revision: 0, items: [card] }))).toEqual({ canvas: { revision: 1, items: [card] } })
+    await expectStatus(mine(`/lectures/${lecture}/deck`, 'PUT', { revision: 1, deck: simpleDeck() }), 200)
     const details = { title: input.title, description: input.description, references: input.references }
     await expectStatus(mine(`/learnings/${own}`, 'PUT', { ...details, title: 'My exam plan', revision: 0 }), 200)
     // A save names only the learning's details: its collection and ownership are set once.
     expect((await mine(`/learnings/${own}`, 'PUT', { ...input, revision: 1 })).status).toBe(400)
     const overview = (await json(await call(learningPath, { cookie: creator.cookie }))).learning
-    expect(overview).toMatchObject({ title: 'My exam plan', modules: [expect.objectContaining({ id: module })], lectures: [expect.objectContaining({ id: lecture, revision: 1 })] })
+    expect(overview).toMatchObject({ title: 'My exam plan', modules: [expect.objectContaining({ id: module })], lectures: [expect.objectContaining({ id: lecture, revision: 2 })] })
     expect((await json(await call(`${learningPath}/lectures/${lecture}/canvas`, { cookie: creator.cookie }))).canvas.base).toEqual([card])
     expect((await json(await call(`${api}/learning`, { cookie: creator.cookie }))).learnings)
       .toEqual(expect.arrayContaining([expect.objectContaining({ id: own, owned: true }), expect.objectContaining({ id: fixture.learningId, owned: false })]))
@@ -151,11 +153,11 @@ describe('authoring rules', () => {
     expect(ordered.modules.map((module: { id: string; position: number; revision: number }) => [module.id, module.position, module.revision]))
       .toEqual([[second, 1, 1], [moduleId, 2, 1]])
     expect(ordered.lectures.map((item: { id: string; moduleId: string; position: number; revision: number }) => [item.id, item.moduleId, item.position, item.revision]))
-      .toEqual([[lecture, second, 1, 2], [lectureId, moduleId, 1, 1]])
+      .toEqual([[lecture, second, 1, 2], [lectureId, moduleId, 1, 2]])
     expect((await json(await staffAuthor(`/lectures/${lecture}`))).lecture).toMatchObject({ moduleId: second, position: 1, title: 'Renamed' })
     // A list that leaves out an item, adds another learning's module or names a stale revision changes nothing.
     const order = (modules: object[]) => staffAuthor(`/learnings/${learningId}/syllabus`, 'PUT', { modules })
-    const current = [{ id: second, revision: 1, lectures: [{ id: lecture, revision: 2 }] }, { id: moduleId, revision: 1, lectures: [{ id: lectureId, revision: 1 }] }]
+    const current = [{ id: second, revision: 1, lectures: [{ id: lecture, revision: 2 }] }, { id: moduleId, revision: 1, lectures: [{ id: lectureId, revision: 2 }] }]
     expect(await json(await order(current.slice(0, 1)), 409)).toEqual({ error: 'management_conflict' })
     expect(await json(await order([...current, { id: other.module, revision: 0, lectures: [] }]), 409)).toEqual({ error: 'management_conflict' })
     expect(await json(await order([{ ...current[0]!, revision: 0 }, current[1]!]), 409)).toEqual({ error: 'management_conflict' })
@@ -176,23 +178,72 @@ describe('authoring rules', () => {
     const elsewhere = await publishedPractice(staff.cookie, [question()])
     const material = { id: newId(), section: newId() }
     await expectStatus(manage(staff.cookie, `/materials/${material.id}`, 'PUT', { collectionId: elsewhere.collection, title: 'Elsewhere', edition: '',
-      sourceUrl: '', bankSlugs: [], revision: null, sections: [{ id: material.section, locator: '', text: 'Readable elsewhere' }] }), 204)
-    await expectStatus(manage(staff.cookie, `/materials/${material.id}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+      sourceUrl: '', bankSlugs: [], revision: null, sections: [{ id: material.section, locator: '', text: 'Readable elsewhere' }] }), 200)
+    await expectStatus(manage(staff.cookie, `/materials/${material.id}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     const foreign = { materialId: material.id, revision: 0, sectionId: material.section }
     // A staff author who can read the other collection still cannot cite it: the learning's learners may not read it.
     expect(await json(await staffAuthor(`/learnings/${learningId}`, 'PUT', { ...learningDetails, references: [foreign], revision: 0 }), 409))
       .toEqual({ error: 'learning_sources_changed' })
-    expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, references: [foreign], revision: 1 }), 409))
+    expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, references: [foreign], revision: 2 }), 409))
       .toEqual({ error: 'learning_sources_changed' })
     expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', {
-      ...lectureDetails, practice: { slug: elsewhere.resource, version: 1, questionIds: [elsewhere.questions[0]!.id] }, revision: 1,
+      ...lectureDetails, practice: { slug: elsewhere.resource, version: 1, questionIds: [elsewhere.questions[0]!.id] }, revision: 2,
     }), 409)).toEqual({ error: 'learning_sources_changed' })
-    const quiz = { id: newId(), kind: 'quiz', x: 0, y: 0, width: 744, height: 260, text: 'Q', color: 'violet', question: { slug: elsewhere.resource, version: 1, id: elsewhere.questions[0]!.id } }
-    expect(await json(await staffAuthor(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 1, items: [quiz] }), 409)).toEqual({ error: 'learning_sources_changed' })
+    const quiz = { ...slideFields('Check'), layout: 'quiz' as const, question: { slug: elsewhere.resource, version: 1, id: elsewhere.questions[0]!.id } }
+    expect(await json(await staffAuthor(`/lectures/${lectureId}/deck`, 'PUT', { revision: 2, deck: simpleDeck(quiz) }), 409)).toEqual({ error: 'learning_sources_changed' })
     // The editor lists only the collection's own materials and practice sets.
     const { workspace } = await json(await staffAuthor(`/learnings/${learningId}`))
     expect(ids(workspace.materials)).not.toContain(material.id)
     expect(workspace.banks.map((bank: { slug: string }) => bank.slug)).toEqual([practice.resource])
+  })
+
+  it('read a draft saved back to what learners see as published, without publishing it again', async () => {
+    const fixture = await learningFixture()
+    await fixture.publishAll()
+    const { author: staffAuthor, reader, learningId, moduleId, lectureId, lecturePath, learningDetails, moduleInput, lectureDetails, baseItem } = fixture
+    const lecture = async () => (await json(await staffAuthor(`/lectures/${lectureId}`))).lecture
+    const progress = (revision: number) => call(`${lecturePath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision, completed: true } })
+    await expectStatus(progress(2), 204)
+
+    // Details: an edit is a draft change until it is reverted.
+    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, title: 'Edited', revision: 2 }))).lecture)
+      .toMatchObject({ revision: 3, publishedRevision: 2 })
+    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 3 }))).lecture)
+      .toMatchObject({ revision: 4, publishedRevision: 4 })
+    // Canvas: the same, and the workspace lists the lecture the same way.
+    const moved = { ...baseItem, x: 40 }
+    expect((await json(await staffAuthor(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 4, items: [moved] }))).canvas.revision).toBe(5)
+    expect(await lecture()).toMatchObject({ revision: 5, publishedRevision: 2 })
+    expect((await json(await staffAuthor(`/lectures/${lectureId}/canvas`, 'PUT', { revision: 5, items: [baseItem] }))).canvas.revision).toBe(6)
+    expect(await lecture()).toMatchObject({ revision: 6, publishedRevision: 6 })
+    // Learners still see the publication they had, so their progress on it holds.
+    expect((await json(await call(lecturePath, { cookie: reader.cookie }))).lecture).toMatchObject({ revision: 2, completed: true })
+
+    // Modules and learnings read the same way.
+    expect((await json(await staffAuthor(`/modules/${moduleId}`, 'PUT', { ...moduleInput, title: 'Edited', revision: 0 }))).module)
+      .toMatchObject({ revision: 1, publishedRevision: 0 })
+    expect((await json(await staffAuthor(`/modules/${moduleId}`, 'PUT', { ...moduleInput, revision: 1 }))).module)
+      .toMatchObject({ revision: 2, publishedRevision: 2 })
+    expect((await json(await staffAuthor(`/learnings/${learningId}`, 'PUT', { ...learningDetails, description: 'Edited', revision: 0 }))).learning)
+      .toMatchObject({ revision: 1, publishedRevision: 0 })
+    expect((await json(await staffAuthor(`/learnings/${learningId}`, 'PUT', { ...learningDetails, revision: 1 }))).learning)
+      .toMatchObject({ revision: 2, publishedRevision: 2 })
+    const { workspace } = await json(await staffAuthor(`/learnings/${learningId}`))
+    expect(workspace.learning).toMatchObject({ revision: 2, publishedRevision: 2 })
+    expect(workspace.modules[0]).toMatchObject({ revision: 2, publishedRevision: 2 })
+    expect(workspace.lectures[0]).toMatchObject({ revision: 6, publishedRevision: 6 })
+
+    // A later edit is a draft change again, and revisions still guard every write.
+    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, title: 'Edited again', revision: 6 }))).lecture)
+      .toMatchObject({ revision: 7, publishedRevision: 2 })
+    expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 6 }), 409)).toEqual({ error: 'management_conflict' })
+    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 7 }), 200)
+    expect(await lecture()).toMatchObject({ revision: 7, publishedRevision: 7, title: 'Edited again' })
+    // The audit history names what each change was made to, by its current name.
+    const named = (await json(await manage(fixture.staff.cookie, '/audit'))).events
+      .map((event: { action: string; targetName: string | null }) => [event.action, event.targetName])
+    expect(named).toEqual(expect.arrayContaining([['lecture.published', 'Edited again'], ['lecture.canvas_updated', 'Edited again'],
+      ['module.updated', 'Topic'], ['learning.updated', 'Foundations']]))
   })
 
   it('delete only what is not published, with what learners kept on it, and audit staff changes', async () => {
@@ -216,14 +267,16 @@ describe('authoring rules', () => {
     const fresh = newId()
     await expectStatus(staffAuthor(`/modules/${fresh}`, 'PUT', { learningId, title: 'New', description: '', revision: null }), 200)
     const moved = await json(await orderSyllabus(staffAuthor, learningId, [[moduleId, []], [fresh, [lectureId]]]))
-    expect(moved.lectures).toEqual([expect.objectContaining({ id: lectureId, moduleId: fresh, revision: 2, publishedRevision: 1, removable: false })])
-    expect((await json(await staffAuthor(`/modules/${fresh}`))).module.removable).toBe(false)
+    expect(moved.lectures).toEqual([expect.objectContaining({ id: lectureId, moduleId: fresh, revision: 3, publishedRevision: 2, removable: false })])
+    const afterMove = (await json(await staffAuthor(`/learnings/${learningId}`))).workspace
+    expect(afterMove.modules).toContainEqual(expect.objectContaining({ id: fresh, removable: false }))
     expect(await json(await staffAuthor(`/modules/${fresh}`, 'DELETE'), 409)).toEqual({ error: 'management_conflict' })
     expect(await json(await staffAuthor(`/modules/${moduleId}`, 'DELETE'), 409)).toEqual({ error: 'management_conflict' })
     expect((await call(lecturePath, { cookie: reader.cookie })).status).toBe(200)
-    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 2 }))).lecture)
+    expect((await json(await staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 3 }))).lecture)
       .toMatchObject({ publishedRevision: null, removable: true })
-    expect((await json(await staffAuthor(`/modules/${moduleId}`))).module.removable).toBe(false)
+    const afterWithdraw = (await json(await staffAuthor(`/learnings/${learningId}`))).workspace
+    expect(afterWithdraw.modules).toContainEqual(expect.objectContaining({ id: moduleId, removable: false }))
     await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'DELETE'), 204)
     expect((await staffAuthor(`/lectures/${lectureId}`, 'DELETE')).status).toBe(404)
     expect(await count('SELECT COUNT(*) AS count FROM lecture_boards WHERE lecture_id = ?', lectureId)).toBe(0)
@@ -250,11 +303,9 @@ describe('AI syllabus planning', () => {
       lectures: [
         {
           title: 'Series circuits', objectives: 'Explain current in a series circuit.', sources: ['S2', 'S9', 'bogus'], questions: ['Q1', 'Q2', 'Q42'],
-          steps: [{ title: 'One path', keyPoints: ['One path for current.', 'The same current everywhere.'] }, { title: 'Checking', keyPoints: ['Currents match.'] }],
         },
         {
           title: 'Parallel circuits', objectives: 'Find the total resistance of parallel branches.', sources: ['[S4]'], questions: [],
-          steps: [{ title: 'Branches', keyPoints: ['Current splits between branches.'] }, { title: 'Total', keyPoints: ['Below the smallest branch.'] }],
         },
       ],
     }],
@@ -269,8 +320,8 @@ describe('AI syllabus planning', () => {
       collectionId: fixture.practice.collection, title: 'Wiring guide', edition: '', sourceUrl: '', bankSlugs: [], revision: null,
       sections: [{ id: material.sections[0], locator: 'Chapter 1', text: 'Series circuits share one current.' },
         { id: material.sections[1], locator: 'Chapter 2', text: 'Parallel circuits split the current.' }],
-    }), 204)
-    await expectStatus(manage(fixture.staff.cookie, `/materials/${material.id}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    }), 200)
+    await expectStatus(manage(fixture.staff.cookie, `/materials/${material.id}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     let prompt = ''
     modelProvider.script(request => {
       if (!systemPrompt(request).startsWith('You design the syllabus')) return undefined
@@ -303,28 +354,14 @@ describe('AI syllabus planning', () => {
       references: [{ materialId: material.id, revision: 0, sectionId: material.sections[0] }],
       practice: { slug: practice.resource, version: 1, questionIds: [practice.questions[0]!.id, practice.questions[1]!.id] },
     })
-    // Each lecture's outline becomes its canvas: the objectives, then a step frame per stage holding its key points, which
-    // appear in order when the step is presented. The lecture drafter later fills the steps in.
-    expect(series.items.map((item: { kind: string; text: string; cue?: number }) => [item.kind, item.text, item.cue])).toEqual([
-      ['text', 'Series circuits', undefined], ['note', 'Explain current in a series circuit.', undefined],
-      ['step', 'One path', undefined], ['note', 'One path for current.', 1], ['note', 'The same current everywhere.', 2],
-      ['step', 'Checking', undefined], ['note', 'Currents match.', 1],
-    ])
-    const [, , onePath, firstPoint, , checking] = series.items
-    // Key-point cards are a card wide and as tall as the longest point in their row needs, with no empty card height.
-    expect(firstPoint.width).toBe(canvasSizes.card.width)
-    expect(firstPoint.height).toBeLessThan(canvasSizes.card.height)
-    expect(series.items[4].height).toBe(firstPoint.height)
-    expect(onePath.narration).toBeUndefined()
-    // The key points sit inside their frame, and the next frame starts below it.
-    expect(firstPoint.x).toBeGreaterThan(onePath.x)
-    expect(firstPoint.y + firstPoint.height).toBeLessThanOrEqual(onePath.y + onePath.height)
-    expect(checking.y).toBeGreaterThanOrEqual(onePath.y + onePath.height)
+    expect(series.items).toEqual([])
+    expect(series.deck).toBeNull()
     const parallel = (await json(await staffAuthor(`/lectures/${lectures[1].id}`))).lecture
     expect(parallel).toMatchObject({ objectives: 'Find the total resistance of parallel branches.', practice: null,
       references: [{ materialId: material.id, revision: 0, sectionId: material.sections[1] }] })
-    // Drafts can be published like any other once reviewed.
-    await expectStatus(staffAuthor(`/lectures/${lectures[0].id}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+    await expectStatus(staffAuthor(`/lectures/${lectures[0].id}`, 'PATCH', { action: 'publish', revision: 0 }), 409)
+    await expectStatus(staffAuthor(`/lectures/${lectures[0].id}/deck`, 'PUT', { revision: 0, deck: simpleDeck() }), 200)
+    await expectStatus(staffAuthor(`/lectures/${lectures[0].id}`, 'PATCH', { action: 'publish', revision: 1 }), 200)
     expect(await count('SELECT tokens AS count FROM ai_daily_usage WHERE user_id = ?', staff.id)).toBeGreaterThan(0)
     expect((await json(await manage(staff.cookie, '/audit'))).events.map((event: { action: string }) => event.action)).toContain('learning.planned')
   })
@@ -369,10 +406,10 @@ describe('AI syllabus planning', () => {
     expect(await count('SELECT COUNT(*) AS count FROM learning_modules WHERE learning_id = ?', own)).toBe(0)
   })
 
-  it('refuses a plan whose lectures have too few steps and saves nothing', async () => {
+  it('refuses a plan with an empty lecture list and saves nothing', async () => {
     const { learningId, author: staffAuthor } = await planningFixture()
     modelProvider.script(request => systemPrompt(request).startsWith('You design the syllabus')
-      ? { tool_calls: [toolCall('plan', 'submit_result', { modules: [{ ...plan.modules[0], lectures: [{ ...plan.modules[0]!.lectures[0], steps: [plan.modules[0]!.lectures[0]!.steps[0]] }] }] })] }
+      ? { tool_calls: [toolCall('plan', 'submit_result', { modules: [{ ...plan.modules[0], lectures: [] }] })] }
       : undefined)
     expect(await json(await staffAuthor(`/learnings/${learningId}/plan`, 'POST', planBody()), 502)).toEqual({ error: 'ai_completion_failed' })
     expect(await count('SELECT COUNT(*) AS count FROM learning_modules WHERE learning_id = ?', learningId)).toBe(1)
@@ -387,9 +424,9 @@ describe('AI syllabus planning', () => {
     expect((await author(creator.cookie, `/learnings/${own}/plan`, 'POST', planBody())).status).toBe(404)
     await sql("INSERT INTO account_permissions (user_id, permission) VALUES (?, 'learning.explain')", creator.id)
     const { workspace } = await json(await author(creator.cookie, `/learnings/${own}/plan`, 'POST', planBody()))
-    expect(workspace.lectures.map((lecture: { publishedRevision: number | null }) => lecture.publishedRevision)).toEqual([0, 0])
-    // An own learning's plan is live at once.
-    expect((await json(await call(`${api}/learning/learnings/${own}`, { cookie: creator.cookie }))).learning.lectures).toHaveLength(2)
+    expect(workspace.lectures.map((lecture: { publishedRevision: number | null }) => lecture.publishedRevision)).toEqual([null, null])
+    // A planned lecture is available to study once its deck is saved.
+    expect((await json(await call(`${api}/learning/learnings/${own}`, { cookie: creator.cookie }))).learning.lectures).toHaveLength(0)
 
     await env.DB.batch(Array.from({ length: learningLimits.modules - 1 }, () =>
       env.DB.prepare("INSERT INTO learning_modules (id, learning_id, draft) VALUES (?, ?, '{}')").bind(newId(), learningId)))

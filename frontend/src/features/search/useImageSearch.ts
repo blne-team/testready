@@ -1,31 +1,31 @@
 import { ref, computed } from 'vue'
-import { fileToCanvas } from '@/ui/image'
+import { fileToCanvas, imageSides } from '@/ui/image'
 import { recognizeImage } from './ocr'
 
 export type RecognizePhase = 'idle' | 'loading-model' | 'recognizing'
 
 export function useImageSearch() {
   const phase = ref<RecognizePhase>('idle')
-  const error = ref('')
+  const failed = ref(false)
   const busy = computed(() => phase.value !== 'idle')
 
   let generation = 0
 
   async function recognize(file: Blob): Promise<string | null> {
     const gen = ++generation
-    error.value = ''
+    failed.value = false
 
     try {
       phase.value = 'loading-model'
-      const canvas = await fileToCanvas(file)
+      const canvas = await fileToCanvas(file, imageSides.ocr)
       phase.value = 'recognizing'
       const text = await recognizeImage(canvas)
 
       if (gen !== generation) return null
       return text.trim()
-    } catch (e: any) {
+    } catch {
       if (gen !== generation) return null
-      error.value = e?.message || String(e)
+      failed.value = true
       return null
     } finally {
       if (gen === generation) phase.value = 'idle'
@@ -37,5 +37,5 @@ export function useImageSearch() {
     phase.value = 'idle'
   }
 
-  return { phase, error, busy, recognize, cancel }
+  return { phase, failed, busy, recognize, cancel }
 }

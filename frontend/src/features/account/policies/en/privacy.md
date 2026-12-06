@@ -1,6 +1,6 @@
 ## Browser preferences
 
-{appName} stores preferences such as display language in your browser. Clearing this site’s browser data resets those preferences.
+{appName} keeps your display language, theme and accent colour in this browser’s local storage, so they apply before you sign in. While you sign in, the browser keeps the page to return to in session storage and removes it when sign-in finishes. Clearing this site’s browser data resets your preferences.
 
 ## Signed-in practice
 
@@ -22,7 +22,7 @@ Voice is optional. When this site offers voice questions and you record one in L
 
 If you are allowed to use tutor images, the tutor may ask the site’s configured image provider to create an illustration from a description it writes. In Practice and Search, a generated image appears with that reply and is not saved. On a Learning board or lecture, the tutor’s image is stored with that canvas like an image you upload; if you discard the drawing it belongs to, scheduled cleanup deletes it.
 
-The site uses an HTTP-only cookie to complete sign-in and keep your account session active. Signing out ends your current TestReady session. Your saved attempts stay with your account.
+The site uses HTTP-only cookies to complete sign-in, keep your account session active and, when you connect an agent, tie your decision to this browser. It sets no other cookies. Signing out ends your current TestReady session. Your saved attempts stay with your account.
 
 ## Connected agents
 

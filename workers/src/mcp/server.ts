@@ -3,13 +3,13 @@ import { StreamableHTTPTransport } from '@hono/mcp'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider'
 import { z } from 'zod'
-import { agentMay, learningLimits, newId, requestBodyLimits, type AgentAccess } from '@testready/shared'
+import { agentMay, deckLimits, learningLimits, newId, requestBodyLimits, slideFocusSummary, type AgentAccess } from '@testready/shared'
 import { requestBodyLimit, type Bindings } from '../platform/http'
 import { idField } from '../platform/request'
 import { AGENT_SESSION_HEADER, agentEndpoints } from '../platform/agent-endpoints'
 import { IdentityRepository } from '../platform/identity'
 import {
-  draftBody, learningCreateBody, lectureCreateBody, lectureSaveBody, materialReferenceInput, moduleBody, planBody, stepsBody, syllabusBody,
+  draftBody, learningCreateBody, lectureCreateBody, lectureSaveBody, materialReferenceInput, moduleBody, planBody, deckBody, lectureImageBody, syllabusBody,
 } from '../learning/authoring-input'
 import type { AgentProps } from './consent'
 
@@ -77,7 +77,7 @@ const tools: AgentTool[] = [
   }),
   tool({
     name: 'get_lecture', access: 'learning:read', readOnly: true,
-    description: 'A lecture draft: its details, checkpoint, revision and canvas.',
+    description: 'A lecture draft: its details, checkpoint, revision, deck, canvas and narration (for each slide whose beats all have prepared audio, the clip of each beat).',
     input: z.object({ lectureId: id }), request: ({ lectureId }) => ({ method: 'GET', path: `/learning/authoring/lectures/${lectureId}` }),
   }),
   tool({
@@ -111,10 +111,23 @@ const tools: AgentTool[] = [
     request: ({ learningId, modules }) => ({ method: 'PUT', path: `/learning/authoring/learnings/${learningId}/syllabus`, body: { modules } }),
   }),
   tool({
-    name: 'write_lecture_steps', access: 'learning:author', destructive: true,
-    description: 'Writes a lecture as the steps it is presented in, replacing its whole canvas at the revision get_lecture gave. Each step has a spoken narration, an explanation, the sections it teaches from, an optional diagram of labelled boxes and arrows, key points, a worked example with every step and a check, an optional quiz question from the learning\'s practice sets, and an optional moment of the lecture recording. Every fact must come from the cited sections (read them with read_sections). Returns the lecture and anything it could not use.',
-    input: stepsBody.extend({ lectureId: id }),
-    request: ({ lectureId, revision, steps }) => ({ method: 'PUT', path: `/learning/authoring/lectures/${lectureId}/steps`, body: { revision, steps } }),
+    name: 'write_lecture_deck', access: 'learning:author', destructive: true,
+    description: `Replaces the lecture deck at the revision from get_lecture. Keep ids of slides that carry over and use UUIDv7 for new slides.
+Write ${deckLimits.minSlides}–${deckLimits.slides} slides, title first and summary last. Use title for objectives, concept for one idea, formula for TeX with a symbol legend, example for a worked case, compare for two columns, table for lookups, visual for a diagram, formula, image, material page or recording clip, and quiz for one question from the collection. Cite only references already saved on the lecture. Read them first. Budget ${deckLimits.titleChars} characters per title, ${deckLimits.pointChars} per point, ${deckLimits.paragraphChars} per paragraph and ${deckLimits.cellChars} per cell. Use ${deckLimits.minNarrationWords}–${deckLimits.maxNarrationWords} spoken words per slide, up to ${deckLimits.beats} beats. Focus each beat on an element the slide has: ${slideFocusSummary}. Use null for the whole slide. Returns the saved lecture.`,
+    input: deckBody.extend({ lectureId: id }),
+    request: ({ lectureId, ...deck }) => ({ method: 'PUT', path: `/learning/authoring/lectures/${lectureId}/deck`, body: deck }),
+  }),
+  tool({
+    name: 'generate_slide_image', access: 'learning:author',
+    description: 'Generates a slide illustration for the lecture from a drawing prompt. Use the returned id as media in an image visual, with meaningful alt text.',
+    input: lectureImageBody.extend({ lectureId: id }),
+    request: ({ lectureId, ...image }) => ({ method: 'POST', path: `/learning/authoring/lectures/${lectureId}/images`, body: image }),
+  }),
+  tool({
+    name: 'prepare_narration', access: 'learning:author',
+    description: 'Prepares the spoken narration of a lecture\'s draft deck with the site\'s speech provider: each beat not yet voiced is synthesized once. Call it after the deck is final. Returns the draft revision and the narration map.',
+    input: z.object({ lectureId: id }),
+    request: ({ lectureId }) => ({ method: 'POST', path: `/learning/authoring/lectures/${lectureId}/narration` }),
   }),
   tool({
     name: 'plan_syllabus', access: 'learning:author',
@@ -125,7 +138,7 @@ const tools: AgentTool[] = [
   }),
   tool({
     name: 'draft_lecture', access: 'learning:author', destructive: true,
-    description: 'Asks TestReady\'s drafter to write one lecture as presented steps from its cited sections and the question bank, replacing its whole canvas at the given revision. Returns the lecture and anything it could not use.',
+    description: 'Asks TestReady\'s drafter to write one lecture deck from its cited sections and the question bank, replacing its deck at the given revision. Returns the lecture and anything it could not use.',
     input: draftBody.extend({ lectureId: id }),
     request: ({ lectureId, revision, instructions }) => ({ method: 'POST', path: `/learning/authoring/lectures/${lectureId}/draft`, body: { revision, instructions } }),
   }),
@@ -134,7 +147,7 @@ const tools: AgentTool[] = [
 /** One MCP server per request: the agent's tools within the access it was granted. */
 function agentServer(call: (request: ApiCall) => Promise<{ status: number; body: unknown }>, access: AgentAccess) {
   const server = new McpServer({ name: 'TestReady', version: '1.0.0' }, {
-    instructions: 'TestReady prepares learners for exams. Collections hold study materials and question banks; learnings turn them into a syllabus of modules and lectures, each a canvas of presented steps with quizzes. You act for one signed-in account with its own permissions. Read the materials before writing, cite them, and leave publishing to people.',
+    instructions: 'TestReady prepares learners for exams. Collections hold study materials and question banks; learnings turn them into a syllabus of modules and lectures, each taught from a slide deck. You act for one signed-in account with its own permissions. Read the materials before writing, cite them, and leave publishing to people.',
   })
   for (const tool of tools) {
     if (!agentMay(access, tool.access)) continue
@@ -172,7 +185,7 @@ export function mcpHandler(app: AppFetch) {
         method, headers: { Origin: c.env.APP_ORIGIN, 'Content-Type': 'application/json', [AGENT_SESSION_HEADER]: ctx.props.sessionToken },
         body: body === undefined ? undefined : JSON.stringify(body),
       }), c.env, ctx)
-      return { status: response.status, body: response.status === 204 ? null : await response.json().catch(() => null) }
+      return { status: response.status, body: response.status === 204 ? null : await response.json() }
     }
     const transport = new StreamableHTTPTransport()
     await agentServer(call, agent.agentAccess).connect(transport)

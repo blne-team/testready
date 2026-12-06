@@ -37,7 +37,7 @@ function create() {
     learningId = undefined
     open.value = false
     await router.push(editorRoute(learning.id, !props.owned))
-  }, undefined, 'learningCreateError')
+  }, 'learningCreateError')
 }
 </script>
 
@@ -46,10 +46,12 @@ function create() {
     <DialogContent>
       <form class="grid gap-4" @submit.prevent="create">
         <DialogHeader>
-          <DialogTitle>{{ i18n.t('learningNew') }}</DialogTitle>
-          <DialogDescription v-if="collections.length === 1" v-bind="i18n.content">{{ collections[0]?.title }}</DialogDescription>
+          <DialogTitle>{{ i18n.t(owned ? 'learningCreateOwn' : 'learningNew') }}</DialogTitle>
+          <DialogDescription v-if="owned">{{ i18n.t('learningCreateOwnDescription') }}</DialogDescription>
+          <DialogDescription v-else-if="collections.length === 1" v-bind="i18n.content">{{ collections[0]?.title }}</DialogDescription>
           <DialogDescription v-else class="sr-only">{{ i18n.t('learningChooseCollection') }}</DialogDescription>
         </DialogHeader>
+        <p v-if="owned && collections.length === 1" class="text-sm font-medium" v-bind="i18n.content">{{ collections[0]?.title }}</p>
         <Field v-if="collections.length > 1">
           <FieldLabel :for="fieldId + '-collection'">{{ i18n.t('learningCollection') }}</FieldLabel>
           <NativeSelect :id="fieldId + '-collection'" v-model="chosen" :disabled="busy" required>
@@ -63,7 +65,7 @@ function create() {
         </Field>
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
         <DialogFooter>
-          <Button type="submit" :disabled="busy || !collectionId || !title.trim()"><Spinner v-if="busy" />{{ i18n.t('learningNew') }}</Button>
+          <Button type="submit" :disabled="busy || !collectionId || !title.trim()"><Spinner v-if="busy" />{{ i18n.t(owned ? 'learningCreateOwn' : 'learningNew') }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
-import { ArrowLeft, Plus } from '@lucide/vue'
-import { draftQuestionChoices, newId, practiceSetLimits, QuestionType, type Question } from '@testready/shared'
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronLeft, ChevronRight, CircleAlert, Image, Plus, Trash2 } from '@lucide/vue'
+import { draftQuestionChoices, newId, pageLimits, practiceSetBytes, practiceSetLimits, QuestionType, type Question, type ResourceSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -11,87 +12,215 @@ import { Field, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Spinner } from '@/ui/components/spinner'
-import { Tabs, TabsList, TabsTrigger } from '@/ui/components/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs'
 import QuestionCard from '@/ui/question/QuestionCard.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager, type ResourceForm } from './api'
-import PracticeQuestionFields from './PracticeQuestionFields.vue'
+import { questionTypeLabels } from '@/ui/question/questionTypes'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import PublicationActions from '@/ui/PublicationActions.vue'
 import PublicationBadge from '@/ui/PublicationBadge.vue'
-import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { manager, questionImageUrl, type ResourceForm } from './api'
+import PracticeQuestionFields from './PracticeQuestionFields.vue'
 import { draftStatus } from './draftStatus'
 import { useManagerRoute } from './useManagerRoute'
 
-/** Edits one practice set draft and publishes its saved revision as a release learners can practise. */
 const props = defineProps<{ collectionId: string; resourceId: string; canWrite: boolean; canPublish: boolean }>()
-const emit = defineEmits<{ saved: [id: string]; published: [] }>()
+const emit = defineEmits<{ saved: [resource: ResourceSummary]; published: [resource: ResourceSummary] }>()
 const i18n = useI18nStore()
 const id = useId()
 const { open } = useManagerRoute()
 const { busy, message, run } = useRequestTask()
+
+const pageSize = pageLimits.practiceSetQuestions
+const desktop = useMediaQuery('(min-width: 64rem)')
 const draft = ref<ResourceForm>()
-const saved = ref('')
-const editor = ref<HTMLFormElement>()
+const dirty = ref(false)
+const uploading = ref(false)
+const titleField = ref<HTMLElement>()
+const list = ref<HTMLOListElement>()
+const detail = ref<HTMLElement>()
+const detailHeading = ref<HTMLHeadingElement>()
 const showErrors = ref(false)
+const tooLarge = ref(false)
 const mode = ref<'edit' | 'preview'>(props.canWrite ? 'edit' : 'preview')
-const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== saved.value)
-const valid = computed(() => !!draft.value?.title.trim() && draft.value.questions.every(question => question.stem.trim() && question.answer.trim() &&
-  question.options.every(option => option.trim())))
+
+const selectedId = ref('')
+const mobileDetail = ref(false)
+const filter = ref('')
+const page = ref(1)
+const questions = computed(() => draft.value?.questions ?? [])
+const selectedIndex = computed(() => questions.value.findIndex(question => question.id === selectedId.value))
+const selectedQuestion = computed(() => questions.value[selectedIndex.value])
+const filteredQuestions = computed(() => {
+  const query = filter.value.trim().toLocaleLowerCase(i18n.contentLocale)
+  return questions.value.map((question, index) => ({ question, index }))
+    .filter(({ question }) => !query || question.stem.toLocaleLowerCase(i18n.contentLocale).includes(query))
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredQuestions.value.length / pageSize)))
+const pageRows = computed(() => filteredQuestions.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+watch(filter, () => {
+  if (list.value) list.value.scrollTop = 0
+})
+watch(pageCount, count => { page.value = Math.min(page.value, count) })
+watch(page, () => {
+  if (list.value) list.value.scrollTop = 0
+})
+
+function incomplete(question: Question) {
+  return !question.stem.trim() || !question.answer.trim() || question.options.some(option => !option.trim())
+}
+
+const firstInvalid = computed(() => questions.value.find(incomplete))
+const missingTitle = computed(() => !draft.value?.title.trim())
+const titleInvalid = computed(() => showErrors.value && missingTitle.value)
+const locked = computed(() => busy.value || uploading.value)
 const publishable = computed(() => !!draft.value && draft.value.revision !== null && draft.value.revision !== draft.value.publishedRevision && !dirty.value)
-const titleInvalid = computed(() => showErrors.value && !draft.value?.title.trim())
 const status = computed(() => publishable.value ? 'practiceSetReadyToPublish' : draftStatus(draft.value?.revision ?? null, dirty.value))
 
+function markChanged() {
+  dirty.value = true
+  tooLarge.value = false
+}
 
 function blankQuestion(): Question {
   return { id: newId(), type: QuestionType.SingleChoice, stem: '', options: Array.from({ length: draftQuestionChoices.min }, () => ''), answer: 'A', analysis: '' }
 }
 
-async function load(signal: AbortSignal, id = props.resourceId) {
-  const { resource } = await manager(signal).resource(id)
+async function load(signal: AbortSignal, resourceId = props.resourceId) {
+  const { resource } = await manager(signal).resource(resourceId)
   if (signal.aborted) return
   draft.value = resource
-  saved.value = JSON.stringify(resource)
+  if (!selectedQuestion.value) selectedId.value = resource.questions[0]?.id ?? ''
+  dirty.value = false
 }
 
 onMounted(() => {
-  if (props.resourceId !== 'new') return void run(load, undefined, 'practiceSetUnavailable')
-  draft.value = { id: newId(), collectionId: props.collectionId, title: '', questions: [blankQuestion()], revision: null, publishedRevision: null }
-  saved.value = JSON.stringify(draft.value)
+  if (props.resourceId !== 'new') return void run(load, 'practiceSetUnavailable')
+  const question = blankQuestion()
+  draft.value = { id: newId(), collectionId: props.collectionId, title: '', questions: [question], revision: null, publishedRevision: null }
+  selectedId.value = question.id
 })
 
-/** Marks the empty required fields and moves focus to the first, in the editor where they are shown. */
+function revealInList(questionId: string) {
+  let index = filteredQuestions.value.findIndex(({ question }) => question.id === questionId)
+  if (index < 0) {
+    filter.value = ''
+    index = filteredQuestions.value.findIndex(({ question }) => question.id === questionId)
+  }
+  if (index >= 0) page.value = Math.floor(index / pageSize) + 1
+}
+
+function scrollToSelectedRow() {
+  const container = list.value
+  const row = container?.querySelector<HTMLElement>('[aria-current="true"]')
+  if (!container?.clientHeight || !row) return
+  const bottom = row.offsetTop + row.offsetHeight
+  if (row.offsetTop < container.scrollTop) container.scrollTop = row.offsetTop
+  if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight
+}
+
+async function selectQuestion(question: Question, focus = true) {
+  selectedId.value = question.id
+  mobileDetail.value = true
+  revealInList(question.id)
+  await nextTick()
+  scrollToSelectedRow()
+  if (focus) detailHeading.value?.focus()
+}
+
+async function backToQuestions() {
+  mobileDetail.value = false
+  revealInList(selectedId.value)
+  await nextTick()
+  list.value?.querySelector<HTMLElement>('[aria-current="true"]')?.focus()
+}
+
+function filterQuestions() {
+  page.value = 1
+}
+
+function navigateQuestion(offset: number) {
+  const question = questions.value[selectedIndex.value + offset]
+  if (question) void selectQuestion(question, !desktop.value)
+}
+
+function addQuestion() {
+  const question = blankQuestion()
+  draft.value?.questions.push(question)
+  markChanged()
+  mode.value = 'edit'
+  void selectQuestion(question)
+}
+
+function removeQuestion(done: () => void) {
+  const index = selectedIndex.value
+  draft.value?.questions.splice(index, 1)
+  markChanged()
+  done()
+  const next = questions.value[index] ?? questions.value[index - 1]
+  if (next) void selectQuestion(next)
+}
+
+async function moveQuestion(offset: number) {
+  const items = draft.value?.questions
+  const index = selectedIndex.value
+  if (!items || index < 0 || !items[index + offset]) return
+  const [question] = items.splice(index, 1)
+  items.splice(index + offset, 0, question!)
+  markChanged()
+  revealInList(selectedId.value)
+  await nextTick()
+  scrollToSelectedRow()
+}
+
+/** Reveal the offending panel before moving focus to its first invalid field. */
 async function showInvalid() {
   showErrors.value = true
   mode.value = 'edit'
-  await nextTick()
-  editor.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  const question = firstInvalid.value
+  if (question) {
+    await selectQuestion(question, false)
+    detail.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  } else {
+    await nextTick()
+    titleField.value?.querySelector('input')?.focus()
+  }
 }
 
 function save() {
   const resource = draft.value
-  if (!resource || !props.canWrite) return
-  if (!valid.value) return void showInvalid()
+  if (!resource || !props.canWrite || locked.value) return
+  if (missingTitle.value || firstInvalid.value) return void showInvalid()
+  tooLarge.value = practiceSetBytes(resource.questions) > practiceSetLimits.bytes
+  if (tooLarge.value) return
   return run(async signal => {
-    await manager(signal).saveResource(resource)
-    await load(signal, resource.id)
+    const { resource: saved } = await manager(signal).saveResource(resource)
     if (signal.aborted) return
-    emit('saved', resource.id)
+    // The saved set is the stored form of the questions, such as trimmed options.
+    draft.value = saved
+    dirty.value = false
+    showErrors.value = false
+    const { questions: _questions, ...summary } = saved
+    emit('saved', summary)
     toast.success(i18n.t('practiceSetSaved'))
     if (props.resourceId === 'new') await open({ resource: resource.id }, { replace: true })
-  })
+  }, 'managerUpdateError')
 }
 
-function publish() {
+function publish(_action: 'publish' | 'withdraw', done?: () => void) {
   const resource = draft.value
-  if (!resource || resource.revision === null || !publishable.value || !props.canPublish) return
+  if (!resource || resource.revision === null || !publishable.value || !props.canPublish || locked.value) return
   const revision = resource.revision
   return run(async signal => {
-    await manager(signal).publishResource(resource.id, revision)
-    await load(signal)
+    const { resource: summary } = await manager(signal).publishResource(resource.id, revision)
     if (signal.aborted) return
-    emit('published')
+    resource.revision = summary.revision
+    resource.publishedRevision = summary.publishedRevision
+    done?.()
+    emit('published', summary)
     toast.success(i18n.t('practiceSetPublished'))
-  })
+  }, 'managerUpdateError')
 }
 
 function back() {
@@ -109,57 +238,165 @@ function back() {
       <Skeleton class="h-40 w-full" />
       <Skeleton class="h-64 w-full" />
     </div>
-    <form v-else ref="editor" class="grid min-w-0 gap-4" novalidate @submit.prevent="save">
+    <form v-else class="grid min-w-0 gap-4" novalidate @submit.prevent="save">
       <DiscardChangesGuard :dirty="canWrite && dirty" />
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-lg wrap-break-word">{{ draft.title.trim() || i18n.t('managerNewResource') }}</CardTitle>
+      <Card class="gap-3 py-3 sm:gap-4 sm:py-4">
+        <CardHeader class="px-4 sm:px-6">
+          <CardTitle class="text-lg wrap-break-word">
+            <bdi v-if="draft.title.trim()" v-bind="i18n.content">{{ draft.title.trim() }}</bdi>
+            <template v-else>{{ i18n.t('managerNewResource') }}</template>
+          </CardTitle>
           <CardDescription>{{ i18n.t('practiceSetQuestionCount', { n: draft.questions.length }) }}</CardDescription>
           <CardAction><PublicationBadge :revision="draft.revision" :published-revision="draft.publishedRevision" /></CardAction>
         </CardHeader>
-        <CardContent>
-          <fieldset class="grid min-w-0 gap-4" :disabled="busy || !canWrite">
+        <CardContent class="px-4 sm:px-6">
+          <fieldset ref="titleField" class="min-w-0" :disabled="busy || !canWrite">
             <Field :data-invalid="titleInvalid || undefined">
               <FieldLabel :for="id + '-title'">{{ i18n.t('managerResourceTitle') }}</FieldLabel>
-              <Input :id="id + '-title'" v-model="draft.title" :maxlength="practiceSetLimits.title" required
-                :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? id + '-title-error' : undefined" />
+              <Input :id="id + '-title'" v-model="draft.title" v-bind="i18n.content" :maxlength="practiceSetLimits.title" required
+                :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? id + '-title-error' : undefined"
+                @update:model-value="markChanged" />
               <FieldError v-if="titleInvalid" :id="id + '-title-error'">{{ i18n.t('contentFieldRequired') }}</FieldError>
             </Field>
           </fieldset>
         </CardContent>
       </Card>
 
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <Tabs v-if="canWrite" v-model="mode">
-          <TabsList>
-            <TabsTrigger value="edit" class="px-3">{{ i18n.t('managerEdit') }}</TabsTrigger>
-            <TabsTrigger value="preview" class="px-3">{{ i18n.t('managerPreview') }}</TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <Button v-if="canWrite && mode === 'edit'" variant="outline" type="button" :disabled="busy || draft.questions.length >= practiceSetLimits.questions"
-          @click="draft.questions.push(blankQuestion())">
-          <Plus aria-hidden="true" />{{ i18n.t('managerAddQuestion') }}
-        </Button>
+      <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]">
+        <section :class="mobileDetail ? 'hidden lg:block' : ''" :aria-labelledby="id + '-questions'">
+          <Card class="gap-4 py-4">
+            <CardHeader class="gap-3 px-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle :id="id + '-questions'" class="text-base">{{ i18n.t('practiceSetQuestions') }}</CardTitle>
+                <Button v-if="canWrite" variant="outline" size="sm" type="button"
+                  :disabled="locked || questions.length >= practiceSetLimits.questions" @click="addQuestion">
+                  <Plus aria-hidden="true" />{{ i18n.t('managerAddQuestion') }}
+                </Button>
+              </div>
+              <Input v-model="filter" type="search" :aria-label="i18n.t('practiceSetFilter')"
+                :placeholder="i18n.t('practiceSetFilter')" @update:model-value="filterQuestions" />
+            </CardHeader>
+            <CardContent class="grid min-w-0 gap-3 px-4">
+              <ol v-if="pageRows.length" ref="list" class="relative max-h-[min(55dvh,36rem)] space-y-1 overflow-y-auto overscroll-contain p-1">
+                <li v-for="{ question, index } in pageRows" :key="question.id">
+                  <Button variant="ghost" type="button" :disabled="locked"
+                    :aria-current="question.id === selectedId ? 'true' : undefined"
+                    class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-start aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground"
+                    @click="selectQuestion(question)">
+                    <span class="w-8 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{{ index + 1 }}</span>
+                    <span class="grid min-w-0 flex-1 gap-0.5">
+                      <span class="truncate text-xs text-muted-foreground">{{ i18n.t(questionTypeLabels[question.type]) }}</span>
+                      <span v-if="question.stem.trim()" class="truncate" v-bind="i18n.content">{{ question.stem }}</span>
+                      <span v-else class="truncate">{{ i18n.t('practiceSetBlankQuestion') }}</span>
+                    </span>
+                    <span v-if="question.image" :title="i18n.t('practiceSetQuestionHasImage')">
+                      <Image class="text-muted-foreground" aria-hidden="true" />
+                      <span class="sr-only">{{ i18n.t('practiceSetQuestionHasImage') }}</span>
+                    </span>
+                    <span v-if="incomplete(question)" :title="i18n.t('practiceSetIncompleteQuestion')">
+                      <CircleAlert class="text-destructive" aria-hidden="true" />
+                      <span class="sr-only">{{ i18n.t('practiceSetIncompleteQuestion') }}</span>
+                    </span>
+                  </Button>
+                </li>
+              </ol>
+              <p v-else class="py-2 text-sm text-muted-foreground" role="status">{{ i18n.t('practiceSetNoMatches') }}</p>
+              <nav v-if="pageCount > 1" class="flex items-center justify-between gap-1 border-t pt-3" :aria-label="i18n.t('practiceSetQuestions')">
+                <Button variant="outline" size="icon-sm" type="button" :disabled="page <= 1"
+                  :aria-label="i18n.t('practiceSetPreviousPage')" @click="page--">
+                  <ChevronLeft class="rtl:rotate-180" aria-hidden="true" />
+                </Button>
+                <span class="text-center text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                  {{ i18n.t('practiceSetPage', { page, total: pageCount }) }}
+                </span>
+                <Button variant="outline" size="icon-sm" type="button" :disabled="page >= pageCount"
+                  :aria-label="i18n.t('practiceSetNextPage')" @click="page++">
+                  <ChevronRight class="rtl:rotate-180" aria-hidden="true" />
+                </Button>
+              </nav>
+            </CardContent>
+          </Card>
+        </section>
+
+        <section v-if="selectedQuestion" ref="detail" class="min-w-0 space-y-3" :class="!mobileDetail ? 'hidden lg:block' : ''"
+          :aria-labelledby="id + '-detail'">
+          <Button variant="ghost" size="sm" type="button" class="-ms-2 lg:hidden" :disabled="locked" @click="backToQuestions">
+            <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('practiceSetBackToQuestions') }}
+          </Button>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 :id="id + '-detail'" ref="detailHeading" tabindex="-1" class="text-base font-semibold">
+              {{ i18n.t('practiceQuestionNumber', { position: selectedIndex + 1, total: questions.length }) }}
+            </h2>
+            <div class="flex items-center gap-1">
+              <Button variant="outline" size="icon-sm" type="button" :disabled="locked || selectedIndex <= 0"
+                :aria-label="i18n.t('practiceSetPreviousQuestion')" :title="i18n.t('practiceSetPreviousQuestion')" @click="navigateQuestion(-1)">
+                <ChevronLeft class="rtl:rotate-180" aria-hidden="true" />
+              </Button>
+              <Button variant="outline" size="icon-sm" type="button" :disabled="locked || selectedIndex >= questions.length - 1"
+                :aria-label="i18n.t('practiceSetNextQuestion')" :title="i18n.t('practiceSetNextQuestion')" @click="navigateQuestion(1)">
+                <ChevronRight class="rtl:rotate-180" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+          <Tabs v-model="mode" class="min-w-0 gap-3">
+            <div v-if="canWrite" class="flex flex-wrap items-center justify-between gap-2">
+              <TabsList>
+                <TabsTrigger value="edit" class="px-3" :disabled="locked">{{ i18n.t('managerEdit') }}</TabsTrigger>
+                <TabsTrigger value="preview" class="px-3" :disabled="locked">{{ i18n.t('managerPreview') }}</TabsTrigger>
+              </TabsList>
+              <div v-if="mode === 'edit'" class="flex items-center gap-1">
+                <Button variant="ghost" size="icon-sm" type="button" :disabled="locked || selectedIndex <= 0"
+                  :aria-label="i18n.t('practiceSetMoveUp')" :title="i18n.t('practiceSetMoveUp')" @click="moveQuestion(-1)">
+                  <ArrowUp aria-hidden="true" />
+                </Button>
+                <Button variant="ghost" size="icon-sm" type="button" :disabled="locked || selectedIndex >= questions.length - 1"
+                  :aria-label="i18n.t('practiceSetMoveDown')" :title="i18n.t('practiceSetMoveDown')" @click="moveQuestion(1)">
+                  <ArrowDown aria-hidden="true" />
+                </Button>
+                <ConfirmAction v-if="questions.length > 1" :title="i18n.t('practiceRemoveQuestionNumber', { position: selectedIndex + 1 })"
+                  :description="i18n.t('practiceSetRemoveQuestionHint')" :confirm-label="i18n.t('practiceRemoveQuestionNumber', { position: selectedIndex + 1 })"
+                  destructive @confirm="removeQuestion">
+                  <Button variant="ghost" size="icon-sm" type="button" :disabled="locked"
+                    :aria-label="i18n.t('practiceRemoveQuestionNumber', { position: selectedIndex + 1 })">
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </ConfirmAction>
+              </div>
+            </div>
+            <TabsContent v-if="canWrite && mode === 'edit'" value="edit" class="min-w-0">
+              <Card class="py-4">
+                <CardContent class="px-4 sm:px-6">
+                  <fieldset class="min-w-0" :disabled="busy">
+                    <PracticeQuestionFields :key="selectedQuestion.id" :question="selectedQuestion" :collection-id="collectionId"
+                      :disabled="busy" :show-errors="showErrors" @changed="markChanged" @uploading="uploading = $event" />
+                  </fieldset>
+                </CardContent>
+              </Card>
+            </TabsContent>
+            <TabsContent v-if="mode === 'preview'" value="preview" class="min-w-0">
+              <QuestionCard :key="selectedQuestion.id" :question="selectedQuestion" :question-number="selectedIndex + 1"
+                :image-src="selectedQuestion.image ? questionImageUrl(selectedQuestion.image.id) : undefined"
+                :user-answer="null" :is-correct="null" submitted />
+            </TabsContent>
+          </Tabs>
+        </section>
+        <p v-else class="hidden text-sm text-muted-foreground lg:block">{{ i18n.t('practiceSetNoSelection') }}</p>
       </div>
 
-      <div v-if="mode === 'preview'" class="grid min-w-0 gap-3">
-        <QuestionCard v-for="(question, index) in draft.questions" :key="question.id" :question="question" :question-number="index + 1"
-          :user-answer="null" :is-correct="null" submitted />
-      </div>
-      <fieldset v-else class="grid min-w-0 gap-4" :disabled="busy">
-        <PracticeQuestionFields v-for="(question, index) in draft.questions" :key="question.id" v-model="draft.questions[index]!"
-          :position="index + 1" :total="draft.questions.length" :removable="draft.questions.length > 1" :disabled="busy" :show-errors="showErrors"
-          @remove="draft.questions.splice(index, 1)" />
-      </fieldset>
-
-      <WorkspaceNotice v-if="showErrors && !valid" tone="error" :text="i18n.t('managerInvalid')" />
+      <WorkspaceNotice v-if="showErrors && (missingTitle || firstInvalid)" tone="error" :text="i18n.t('managerInvalid')" />
+      <WorkspaceNotice v-else-if="tooLarge" tone="error"
+        :text="i18n.t('practiceSetTooLarge', { limit: i18n.formatFileSize(practiceSetLimits.bytes) })" />
       <WorkspaceNotice v-else-if="message" tone="error" :text="i18n.t(message)" />
       <div v-if="canWrite || canPublish"
-        class="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 md:sticky md:bottom-4 md:z-10 md:shadow-sm">
-        <Button v-if="canWrite" type="submit" :disabled="busy || (draft.revision !== null && !dirty)"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerSaveDraft') }}</Button>
+        class="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 md:sticky md:bottom-4 md:z-10">
+        <Button v-if="canWrite" type="submit" :variant="draft.revision === null || dirty ? 'default' : 'outline'"
+          :disabled="locked || (draft.revision !== null && !dirty)">
+          <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerSaveDraft') }}
+        </Button>
         <PublicationActions :revision="draft.revision" :published-revision="draft.publishedRevision"
-          :can-publish="canPublish" :busy="busy" :publish-disabled="!publishable" publish-label="managerPublishResource"
-          :withdrawal="false" hide-badge @status="publish" />
+          :can-publish="canPublish" :busy="busy" :publish-disabled="locked || !publishable" publish-label="managerPublishResource"
+          :publish-confirmation="i18n.t('practiceSetPublishConfirm', { n: draft.questions.length })"
+          :withdrawal="false" hide-badge :error="message && i18n.t(message)" @status="publish" />
         <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(status) }}</span>
       </div>
     </form>

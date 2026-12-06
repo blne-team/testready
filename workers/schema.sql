@@ -93,7 +93,7 @@ CREATE TABLE resource_drafts (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id),
   title TEXT NOT NULL,
-  questions TEXT NOT NULL CHECK (json_valid(questions) AND json_array_length(questions) BETWEEN 1 AND 50),
+  questions TEXT NOT NULL CHECK (json_valid(questions) AND json_array_length(questions) BETWEEN 1 AND 1000),
   revision INTEGER NOT NULL DEFAULT 0,
   published_revision INTEGER
 );
@@ -176,7 +176,7 @@ CREATE TABLE learning_modules (
 CREATE INDEX learning_modules_learning ON learning_modules(learning_id);
 
 -- A lecture is a canvas its author lays out (`$.items`) with objectives, cited sections, an optional recording and a
--- practice checkpoint. Saving its details or its canvas advances the one revision. `module_id` is where the draft sits;
+-- practice checkpoint. Saving its details, deck or canvas advances the one revision. `module_id` is where the draft sits;
 -- learners find the lecture under `published_module_id`, the module it was published in, so moving a draft changes
 -- nothing for learners until it is published again. A module goes only while no lecture is published in it, which that
 -- key enforces; a lecture whose draft sits in a deleted module goes with it.
@@ -197,6 +197,33 @@ CREATE TABLE learning_lectures (
 CREATE INDEX learning_lectures_learning ON learning_lectures(learning_id);
 CREATE INDEX learning_lectures_module ON learning_lectures(module_id);
 CREATE INDEX learning_lectures_published_module ON learning_lectures(published_module_id);
+
+-- The images authors add to a lecture's canvas and deck. Their bytes live in BOARD_MEDIA under `object_key`, a fresh key
+-- for each upload, stored before the row that claims it; the first upload of an id fixes its bytes. Rows past their claim
+-- window that neither snapshot of the lecture uses are removed, then the objects no row names.
+CREATE TABLE lecture_images (
+  id TEXT NOT NULL,
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  object_key TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (lecture_id, id)
+) STRICT;
+CREATE INDEX lecture_images_created ON lecture_images(created_at);
+
+-- The narration clips a lecture's decks use. A clip is named by the SHA-256 of the speech provider, model, voice, content
+-- language and the beat's text (`said`), so lectures share identical clips. Its audio is stored in LECTURE_RECORDINGS
+-- under `object_key`, a fresh `narration/<id>` for each synthesis. A row claims the clip once the bytes exist, with the key
+-- just stored or the key another row still claims; rows whose text neither the draft nor the publication of their lecture
+-- says any longer are removed, then the objects no row names.
+CREATE TABLE lecture_narration (
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
+  clip TEXT NOT NULL,
+  said TEXT NOT NULL,
+  object_key TEXT NOT NULL,
+  PRIMARY KEY (lecture_id, clip)
+) STRICT;
+CREATE INDEX lecture_narration_clip ON lecture_narration(clip);
+CREATE INDEX lecture_narration_object ON lecture_narration(object_key);
 
 -- An AI syllabus plan saved in a learning, by the request id a retry reuses. The row claims the request: the plan's drafts
 -- insert only with the claim token of the call that inserted the row, and a retry reads the gaps the plan named. Rows go
@@ -242,19 +269,19 @@ CREATE TABLE lecture_progress (
 );
 CREATE INDEX lecture_progress_lecture ON lecture_progress(lecture_id);
 
--- A learner's latest graded answer to each quiz card on a lecture canvas. The question comes from the practice set
+-- A learner's latest graded answer to each quiz slide in a lecture deck. The question comes from the practice set
 -- release the card names; answering again replaces the answer.
 CREATE TABLE lecture_quiz_answers (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
-  item_id TEXT NOT NULL,
+  slide_id TEXT NOT NULL,
   release_id INTEGER NOT NULL,
   question_id TEXT NOT NULL,
   selected TEXT NOT NULL CHECK (length(selected) BETWEEN 1 AND 2000),
   correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
   ai_feedback TEXT CHECK (ai_feedback IS NULL OR length(ai_feedback) <= 1600),
   answered_at INTEGER NOT NULL,
-  PRIMARY KEY (user_id, lecture_id, item_id),
+  PRIMARY KEY (user_id, lecture_id, slide_id),
   FOREIGN KEY (release_id, question_id) REFERENCES catalog_answer_keys(release_id, question_id)
 );
 CREATE INDEX lecture_quiz_answers_lecture ON lecture_quiz_answers(lecture_id);
@@ -268,9 +295,25 @@ CREATE TABLE catalog_questions (
   options TEXT NOT NULL CHECK (json_valid(options) AND json_type(options) = 'array' AND
     CASE WHEN question_type IN ('single_choice', 'multi_choice') THEN json_array_length(options) BETWEEN 2 AND 8
       ELSE json_array_length(options) = 0 END),
+  -- The question's image in QUESTION_MEDIA and the description read in its place.
+  image_id TEXT,
+  image_description TEXT CHECK (image_description IS NULL OR length(image_description) <= 600),
+  CHECK ((image_id IS NULL) = (image_description IS NULL)),
   PRIMARY KEY (release_id, id),
   UNIQUE (release_id, position)
 );
+
+CREATE INDEX catalog_questions_image ON catalog_questions(image_id) WHERE image_id IS NOT NULL;
+
+-- Practice question images, uploaded by staff to a collection before a draft names them. The bytes live in QUESTION_MEDIA
+-- under the image id. An image no draft or release names is removed once its claim window passes.
+CREATE TABLE question_images (
+  id TEXT PRIMARY KEY,
+  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX question_images_collection ON question_images(collection_id);
+CREATE INDEX question_images_created ON question_images(created_at);
 
 CREATE TABLE catalog_answer_keys (
   release_id INTEGER NOT NULL,
@@ -281,25 +324,56 @@ CREATE TABLE catalog_answer_keys (
   FOREIGN KEY (release_id, question_id) REFERENCES catalog_questions(release_id, id)
 );
 
+-- Mock exams staff define on a collection. `draft` and `publication` hold the exam's terms: title, minutes, pass mark and
+-- sections, each drawing a number of questions from one of the collection's practice sets by slug.
+CREATE TABLE collection_exams (
+  id TEXT PRIMARY KEY,
+  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0,
+  draft TEXT NOT NULL CHECK (json_valid(draft)),
+  published_revision INTEGER,
+  publication TEXT CHECK (publication IS NULL OR json_valid(publication)),
+  CHECK ((published_revision IS NULL) = (publication IS NULL)),
+  CHECK (published_revision IS NULL OR published_revision <= revision)
+);
+CREATE INDEX collection_exams_collection ON collection_exams(collection_id);
+
+-- A learner's attempt at a practice set release or at an exam, in the collection that governs access to it. A practice
+-- attempt pins its release; an exam attempt draws from several releases, keeps the exam's terms as they were when it
+-- started, and is over at `deadline_at` even if never submitted.
 CREATE TABLE practice_attempts (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   id TEXT NOT NULL,
-  release_id INTEGER NOT NULL REFERENCES catalog_releases(id),
+  collection_id TEXT NOT NULL REFERENCES collections(id),
+  release_id INTEGER REFERENCES catalog_releases(id),
+  exam_id TEXT REFERENCES collection_exams(id),
   status TEXT NOT NULL CHECK (status IN ('in_progress', 'completed')),
+  -- How the attempt picked its questions; a lecture checkpoint asks its questions in order.
+  mode TEXT NOT NULL CHECK (mode IN ('sequential', 'random', 'mistakes', 'exam')),
   position INTEGER NOT NULL CHECK (position >= 0),
   revision INTEGER NOT NULL CHECK (revision >= 0),
   write_token TEXT,
   updated_at INTEGER NOT NULL,
-  -- The lecture whose checkpoint started the attempt, if any.
+  -- Checkpoint completion rules outlive the lecture link.
+  checkpoint INTEGER NOT NULL CHECK (checkpoint IN (0, 1)),
   lecture_id TEXT REFERENCES learning_lectures(id) ON DELETE SET NULL,
-  PRIMARY KEY (user_id, id),
-  UNIQUE (user_id, id, release_id)
+  -- The exam's title and pass mark when the attempt started, when it started and when it ends; null for practice.
+  exam_title TEXT,
+  pass_percent INTEGER CHECK (pass_percent BETWEEN 1 AND 100),
+  started_at INTEGER,
+  deadline_at INTEGER CHECK (deadline_at > started_at),
+  CHECK ((mode = 'exam') = (release_id IS NULL)),
+  CHECK ((mode = 'exam') = (exam_id IS NOT NULL AND started_at IS NOT NULL AND deadline_at IS NOT NULL AND pass_percent IS NOT NULL
+    AND exam_title IS NOT NULL)),
+  CHECK (mode != 'exam' OR (checkpoint = 0 AND lecture_id IS NULL)),
+  PRIMARY KEY (user_id, id)
 );
 CREATE INDEX attempts_history ON practice_attempts(user_id, updated_at DESC, id DESC);
 CREATE INDEX attempts_lecture ON practice_attempts(lecture_id);
+CREATE INDEX attempts_exam ON practice_attempts(exam_id);
 
--- The questions one attempt asks, in order: its whole practice set, or the questions of the lecture checkpoint that
--- started it. `position` is the attempt's own position, which `practice_attempts.position` refers to.
+-- The questions one attempt asks, in order: its whole practice set, the questions of the lecture checkpoint that started
+-- it, or an exam's draw. `position` is the attempt's own position, which `practice_attempts.position` refers to.
 CREATE TABLE attempt_questions (
   user_id TEXT NOT NULL,
   attempt_id TEXT NOT NULL,
@@ -308,11 +382,15 @@ CREATE TABLE attempt_questions (
   question_id TEXT NOT NULL,
   PRIMARY KEY (user_id, attempt_id, position),
   UNIQUE (user_id, attempt_id, question_id),
-  FOREIGN KEY (user_id, attempt_id, release_id) REFERENCES practice_attempts(user_id, id, release_id) ON DELETE CASCADE,
+  UNIQUE (user_id, attempt_id, release_id, question_id),
+  FOREIGN KEY (user_id, attempt_id) REFERENCES practice_attempts(user_id, id) ON DELETE CASCADE,
   FOREIGN KEY (release_id, question_id) REFERENCES catalog_questions(release_id, id)
 );
 
+-- A learner's answer to one question of an attempt. An exam answer may be replaced until the exam is over, which gives
+-- it a new `submission_order`.
 CREATE TABLE practice_answers (
+  submission_order INTEGER PRIMARY KEY,
   user_id TEXT NOT NULL,
   attempt_id TEXT NOT NULL,
   release_id INTEGER NOT NULL,
@@ -320,11 +398,13 @@ CREATE TABLE practice_answers (
   selected TEXT NOT NULL CHECK (length(selected) BETWEEN 1 AND 2000),
   ai_feedback TEXT CHECK (ai_feedback IS NULL OR length(ai_feedback) <= 1600),
   correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
-  PRIMARY KEY (user_id, attempt_id, question_id),
-  FOREIGN KEY (user_id, attempt_id, release_id) REFERENCES practice_attempts(user_id, id, release_id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id, attempt_id, question_id) REFERENCES attempt_questions(user_id, attempt_id, question_id),
+  UNIQUE (user_id, attempt_id, question_id),
+  FOREIGN KEY (user_id, attempt_id, release_id, question_id)
+    REFERENCES attempt_questions(user_id, attempt_id, release_id, question_id) ON DELETE CASCADE,
   FOREIGN KEY (release_id, question_id) REFERENCES catalog_answer_keys(release_id, question_id)
 );
+-- A learner's answers to one question across attempts, newest submission last, for practising mistakes.
+CREATE INDEX practice_answers_question ON practice_answers(user_id, question_id);
 
 CREATE TABLE attempt_mutations (
   user_id TEXT NOT NULL,
@@ -421,9 +501,8 @@ CREATE TABLE ai_trace_settings (
 INSERT INTO ai_trace_settings (id, retention_days, revision) VALUES (1, 30, 0);
 
 
--- Interface languages offered to visitors and the single language of the site's content. No row means every supported
--- locale is offered with English as the default and as the content language.
--- The site's one language setting, seeded with defaultSiteLanguages at revision 0.
+-- Interface languages offered to visitors and the single language of the site's content: one row, seeded with
+-- defaultSiteLanguages (every supported locale offered, English as default and content language) at revision 0.
 CREATE TABLE site_language_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   enabled_locales TEXT NOT NULL CHECK (json_valid(enabled_locales) AND json_type(enabled_locales) = 'array'),
@@ -432,7 +511,7 @@ CREATE TABLE site_language_settings (
   revision INTEGER NOT NULL CHECK (revision >= 0)
 ) STRICT;
 INSERT INTO site_language_settings (id, enabled_locales, default_locale, content_locale, revision)
-VALUES (1, '["zh","zh-TW","en","ja","ko","es","fr","de","ru","ar"]', 'en', 'en', 0);
+VALUES (1, '["zh","en","ja","ko","es","fr","de","ru","ar"]', 'en', 'en', 0);
 
 CREATE TABLE manager_audit (
   id INTEGER PRIMARY KEY,
@@ -444,6 +523,8 @@ CREATE TABLE manager_audit (
   detail TEXT,
   created_at INTEGER NOT NULL
 );
+-- The audit log names a deleted account by the email its deletion recorded.
+CREATE INDEX manager_audit_deleted_accounts ON manager_audit(target_id) WHERE action = 'account.deleted';
 CREATE TABLE management_grants (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   group_id TEXT REFERENCES learner_groups(id) ON DELETE CASCADE,
@@ -518,7 +599,7 @@ Give a short map of what the exam tests, then let the learner choose where to st
 4. Ask which idea they are least sure of, or ask one short question on the first idea to see where they stand. Teach the chosen idea in the next reply, one step at a time.
 
 When you have board tools, offer the map as the pinned note, or draw it as a few labelled boxes joined by arrows when the ideas build on each other.
-When they ask what to focus on, add how to work through the learning: study each lecture and answer its quiz cards, take its checkpoint, then work through the misses on a Mistake board.
+When they ask what to focus on, add how to work through the learning: study each lecture and answer its quiz slides, take its checkpoint, then work through the misses on a Mistake board.
 ',
     1, 0, unixepoch() * 1000, NULL),
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e03', 'self-check',
@@ -541,7 +622,7 @@ Quiz one question at a time, the way the exam asks.
   ('5d0c6a52-41f4-4d0b-9a55-3c1b8f0a7e04', 'work-through-mistakes',
     '---
 name: work-through-mistakes
-description: The learner wants to go through questions they got wrong (on a Mistake board, after a checkpoint, in Practice or in their past practice) or asks why their answer to a quiz card or question was wrong or right. Not for checking new working (use check-my-working).
+description: The learner wants to go through questions they got wrong (on a Mistake board, after a checkpoint, in Practice or in their past practice) or asks why their answer to a quiz slide or question was wrong or right. Not for checking new working (use check-my-working).
 ---
 
 Work through the learner''s misses by cause, retry each idea on a fresh case, and record honestly what is fixed.

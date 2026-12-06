@@ -1,9 +1,9 @@
 import { seedModelProfile } from './helpers/ai'
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { canvasSizes, newId, type Question } from '@testready/shared'
+import { canvasSizes, learningLimits, newId, type Question } from '@testready/shared'
 import { api, call, expectStatus, json, manage } from './helpers/api'
-import { command, publishedPractice, question, signedIn, type TestAccount, grant } from './helpers/fixtures'
+import { command, publishedPractice, question, signedIn, sql, type TestAccount, grant } from './helpers/fixtures'
 import { learningFixture } from './helpers/learning'
 import { acceptedShortAnswer } from './helpers/model-provider'
 
@@ -54,34 +54,49 @@ describe('lecture checkpoints', () => {
     }
 
     // A checkpoint attempt asks only the lecture's checkpoint questions; an attempt from the catalog asks the whole set.
-    expect(attempt.set.questionCount).toBe(1)
+    expect(attempt.questionCount).toBe(1)
     expect(attempt.currentQuestion.question.id).toBe(practice.questions[0]!.id)
-    expect((await json(await call(plain.path, { cookie: reader.cookie }))).attempt.set.questionCount).toBe(practice.questions.length)
+    expect((await json(await call(plain.path, { cookie: reader.cookie }))).attempt.questionCount).toBe(practice.questions.length)
     expect((await json(await call(learningPath, { cookie: reader.cookie }))).learning.attempts)
       .toEqual([{ id: started.id, lectureId, status: 'in_progress', answered: 0, correct: 0, questionCount: 1, updatedAt: expect.any(Number), mistakeBoardId: null }])
     // The lecture link and the records follow the lecture: withdrawn, it is no longer offered.
-    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 1 }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 2 }), 200)
     expect((await json(await call(started.path, { cookie: reader.cookie }))).attempt.lecture).toBeNull()
     expect((await json(await call(learningPath, { cookie: reader.cookie }))).learning.attempts).toHaveLength(1)
     expect(await env.DB.prepare('SELECT lecture_id FROM practice_attempts WHERE id = ?').bind(started.id).first('lecture_id')).toBe(lectureId)
   })
 
+  it('list the learner\'s most recent checkpoint attempts in the learning\'s overview, up to the limit', async () => {
+    const { reader, set, lectureId, learningPath } = await checkpointFixture()
+    const started = start(reader, set, lectureId)
+    await json(await started.response)
+    // Earlier finished attempts at the same checkpoint, more than the overview lists.
+    await sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3)
+      INSERT INTO practice_attempts (user_id, id, collection_id, release_id, mode, status, position, revision, updated_at, checkpoint, lecture_id)
+      SELECT a.user_id, a.id || '-' || n.i, a.collection_id, a.release_id, a.mode, 'completed', 0, 0, a.updated_at - n.i, 1, a.lecture_id
+      FROM practice_attempts a, n WHERE a.user_id = ?1 AND a.id = ?2`, reader.id, started.id, learningLimits.checkpointAttempts)
+    const { attempts } = (await json(await call(learningPath, { cookie: reader.cookie }))).learning
+    expect(attempts).toHaveLength(learningLimits.checkpointAttempts)
+    expect(attempts[0]).toMatchObject({ id: started.id, status: 'in_progress', answered: 0, correct: 0, questionCount: 1 })
+    expect(attempts.at(-1)).toMatchObject({ id: `${started.id}-${learningLimits.checkpointAttempts - 1}`, status: 'completed' })
+  })
+
   it('ask only the lecture\'s checkpoint questions, pinned when the attempt starts', async () => {
     const { reader, set, lectureId, practice, author, lectureDetails } = await checkpointFixture()
     const [first, second, , , last] = practice.questions
-    await expectStatus(author(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 1, practice: { ...set, questionIds: [last!.id, first!.id] } }), 200)
-    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 2 }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 2, practice: { ...set, questionIds: [last!.id, first!.id] } }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 3 }), 200)
     const started = start(reader, set, lectureId)
     const { attempt } = await json(await started.response)
     // Asked in set order, whatever order the checkpoint lists them in.
-    expect(attempt).toMatchObject({ position: 0, set: { questionCount: 2 }, currentQuestion: { position: 0, question: { id: first!.id } } })
+    expect(attempt).toMatchObject({ position: 0, questionCount: 2, currentQuestion: { position: 0, question: { id: first!.id } } })
     // A replayed start pins nothing more.
-    expect((await json(await call(started.path, { cookie: reader.cookie, method: 'PUT', body: { ...set, lectureId } }))).attempt.set.questionCount).toBe(2)
+    expect((await json(await call(started.path, { cookie: reader.cookie, method: 'PUT', body: { ...set, lectureId } }))).attempt.questionCount).toBe(2)
     expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM attempt_questions WHERE attempt_id = ?').bind(started.id).first('count')).toBe(2)
 
     // The checkpoint changes after the start; the attempt keeps the questions it began with.
-    await expectStatus(author(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 2, practice: { ...set, questionIds: [second!.id] } }), 200)
-    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 3 }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 3, practice: { ...set, questionIds: [second!.id] } }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 4 }), 200)
     // A question outside the attempt is refused, and so is moving past its last question.
     expect((await command(reader.cookie, started.path, 0, { type: 'answer', questionId: second!.id, option: 'A' })).status).toBe(422)
     let revision = (await json(await command(reader.cookie, started.path, 0, { type: 'answer', questionId: first!.id, option: 'A' }))).attempt.revision
@@ -89,15 +104,19 @@ describe('lecture checkpoints', () => {
     const atLast = (await json(await call(started.path, { cookie: reader.cookie }))).attempt
     expect(atLast.currentQuestion).toMatchObject({ position: 1, question: { id: last!.id } })
     expect((await command(reader.cookie, started.path, revision, { type: 'finish' })).status).toBe(422)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'withdraw', revision: 4 }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'DELETE'), 204)
+    expect((await json(await call(started.path, { cookie: reader.cookie }))).attempt).toMatchObject({ checkpoint: true, lecture: null })
+    expect((await command(reader.cookie, started.path, revision, { type: 'finish' })).status).toBe(422)
     revision = (await json(await command(reader.cookie, started.path, revision, { type: 'answer', questionId: last!.id, option: 'Not sure' }))).attempt.revision
     expect((await command(reader.cookie, started.path, revision, { type: 'move', position: 2 })).status).toBe(422)
     const finished = (await json(await command(reader.cookie, started.path, revision, { type: 'finish' }))).attempt
-    expect(finished).toMatchObject({ status: 'completed', answered: 2, correct: 1, missedPositions: [1], set: { questionCount: 2 } })
+    expect(finished).toMatchObject({ status: 'completed', answered: 2, correct: 1, missedPositions: [1], questionCount: 2 })
     const reviewed = (await json(await call(started.path, { cookie: reader.cookie }))).attempt
     expect(reviewed.reviewQuestions.map((entry: { position: number; question: { id: string } }) => [entry.position, entry.question.id]))
       .toEqual([[0, first!.id], [1, last!.id]])
     const history = (await json(await call(`${api}/practice/attempts`, { cookie: reader.cookie }))).attempts
-    expect(history.find((entry: { id: string }) => entry.id === started.id)).toMatchObject({ answered: 2, correct: 1, set: { questionCount: 2 } })
+    expect(history.find((entry: { id: string }) => entry.id === started.id)).toMatchObject({ answered: 2, correct: 1, questionCount: 2 })
     const exported = (await json(await call(`${api}/practice/export`, { cookie: reader.cookie }))).attempts
     expect(exported.find((entry: { id: string }) => entry.id === started.id)).toMatchObject({ questionCount: 2 })
   })
@@ -106,8 +125,8 @@ describe('lecture checkpoints', () => {
     const { staff, reader, set, practice, lecturePath } = await checkpointFixture()
     const [first, ...rest] = practice.questions
     await expectStatus(manage(staff.cookie, `/resources/${practice.resource}`, 'PUT',
-      { collectionId: practice.collection, title: 'Practice set', revision: 0, questions: [{ ...first!, stem: 'Revised question' }, ...rest] }), 204)
-    await expectStatus(manage(staff.cookie, `/resources/${practice.resource}/publish`, 'POST', { revision: 1 }), 204)
+      { collectionId: practice.collection, title: 'Practice set', revision: 0, questions: [{ ...first!, stem: 'Revised question' }, ...rest] }), 200)
+    await expectStatus(manage(staff.cookie, `/resources/${practice.resource}/publish`, 'POST', { revision: 1 }), 200)
     // The lecture still offers its checkpoint at the release it was written against, and an attempt from it starts there.
     expect((await json(await call(lecturePath, { cookie: reader.cookie }))).lecture.practice).toEqual({ ...set, title: 'Practice set' })
     const { attempt } = await json(await start(reader, set, (await json(await call(lecturePath, { cookie: reader.cookie }))).lecture.id).response)
@@ -125,9 +144,9 @@ describe('lecture checkpoints', () => {
     // A checkpoint of the set's first and last questions, asked in set order.
     const [single, , , , short] = practice.questions
     const checkpoint = [single!, short!]
-    await expectStatus(author(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 1,
+    await expectStatus(author(`/lectures/${lectureId}`, 'PUT', { ...lectureDetails, revision: 2,
       practice: { ...set, questionIds: [short!.id, single!.id] } }), 200)
-    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 2 }), 200)
+    await expectStatus(author(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 3 }), 200)
     const { path, id: attemptId, response } = start(reader, set, lectureId)
     await json(await response)
     const boardId = newId()
@@ -138,7 +157,10 @@ describe('lecture checkpoints', () => {
     expect((await mistakes(reader)).status).toBe(404)
     const finished = (await json(await command(reader.cookie, path, 3, { type: 'finish' }))).attempt
     expect(finished).toMatchObject({ status: 'completed', missedPositions: [0, 1] })
-    expect(finished.set.questionCount).toBe(2)
+    expect(finished.questionCount).toBe(2)
+    // Finishing the checkpoint completes its lecture, whatever the score.
+    expect((await json(await call(learningPath, { cookie: reader.cookie }))).learning.lectures)
+      .toEqual([expect.objectContaining({ id: lectureId, completed: true })])
 
     const created = (await json(await mistakes(reader))).board
     expect(created).toEqual({ id: boardId, title: 'My mistakes', goal: '', detailsRevision: 0 })

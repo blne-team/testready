@@ -1,7 +1,6 @@
 import { z } from 'zod'
-import { learningLimits, learningPlanLimits, lectureDraftLimits, newId, type LectureInput, type MaterialReference, type ModuleInput } from '@testready/shared'
+import { learningLimits, learningPlanLimits, newId, type LectureInput, type MaterialReference, type ModuleInput } from '@testready/shared'
 import type { LearnerCompletion } from '../ai/learner-model'
-import { lectureCanvas } from './card-layout'
 
 /** A section of the collection's published materials the planner may cite, by its prompt label. */
 export interface PlanningSection extends MaterialReference {
@@ -34,7 +33,7 @@ interface PlanningRequest {
 export interface PlannedModule {
   id: string
   input: ModuleInput
-  lectures: { id: string; input: LectureInput; items: ReturnType<typeof lectureCanvas> }[]
+  lectures: { id: string; input: LectureInput }[]
 }
 
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -45,10 +44,6 @@ const plan = z.object({
     lectures: z.array(z.object({
       title: text(learningLimits.title),
       objectives: text(learningLimits.objectives).describe('What the learner can do after the lecture, as observable actions'),
-      steps: z.array(z.object({
-        title: text(learningLimits.title),
-        keyPoints: z.array(text(lectureDraftLimits.keyPointChars)).min(1).max(lectureDraftLimits.keyPoints),
-      })).min(lectureDraftLimits.minSteps).max(lectureDraftLimits.steps),
       sources: z.array(z.string()).max(learningLimits.references),
       questions: z.array(z.string()).max(learningLimits.questions),
     })).min(1).max(learningPlanLimits.lectures),
@@ -62,11 +57,10 @@ const system = `You design the syllabus of a course that prepares learners for a
 
 Plan modules that each hold a few lectures, organised around what the exam tests rather than the chapter order of a book, and ordered so that each lecture builds on the ones before it. Give each module a description that states, in one sentence, the ability the learner gains from it. Give the topics the question bank tests the most room, and where its questions ask the learner to apply a procedure, rule or table to a case, teach how to find and apply it, not only what it says. For each lecture:
 - give a short, specific title and objectives written as observable actions (calculate, identify, look up, explain why), each one taught by the cited sections and checked by a question where the bank has one;
-- outline its steps: ${lectureDraftLimits.minSteps} to ${lectureDraftLimits.steps} steps a learner goes through in order, one idea each (for a procedure: the idea and where its rule or table is found, a worked case, a guided attempt that names the common mistake, and a check on a new case). Give each step a short title and the key points it must leave the learner with, one idea per point in plain sentences a learner can read without the source;
 - cite the material sections it teaches from by their [S…] labels, and only sections that support it;
 - choose checkpoint questions by their [Q…] labels that test exactly what the lecture teaches, from one practice set, or none, preferring questions that apply the idea to a new case over recall.
 Account for every section that teaches something the question bank tests: cite it in at least one lecture.
-Every key point must be supported by the lecture's cited sections; give section, rule and table numbers and values only as those sections state them, and do not invent content they do not support. List under gaps each topic the question bank tests or the author asked for that the materials cannot teach, so the author can add material.
+Every objective must be supported by the lecture's cited sections; give section, rule and table numbers and values only as those sections state them, and do not invent content they do not support. List under gaps each topic the question bank tests or the author asked for that the materials cannot teach, so the author can add material.
 Follow the author's instructions where they are given. Submit the plan with the result tool.`
 
 /** The labelled materials and questions the planner reads, within the plan limits. */
@@ -105,7 +99,7 @@ export function labelledSources(request: { sections: PlanningSection[]; question
 }
 
 /** The entry of `from` that a label such as `[S3]` names with `prefix`, or undefined when it names none. */
-export function labelled<T>(prefix: 'S' | 'Q' | 'T', value: string, from: readonly T[]) {
+export function labelled<T>(prefix: 'S' | 'Q' | 'T' | 'I', value: string, from: readonly T[]) {
   const index = Number(new RegExp(`^\\[?${prefix}(\\d+)\\]?$`).exec(value.trim())?.[1] ?? 0) - 1
   return index >= 0 && index < from.length ? from[index] : undefined
 }
@@ -117,8 +111,7 @@ export async function planSyllabus(complete: LearnerCompletion, request: Plannin
 
 /**
  * The plan as module and lecture drafts: cited labels become the sections they name, checkpoint labels the questions of
- * the first labelled question's practice set, and each lecture's outline its canvas: a step frame per stage holding its
- * key points. Labels the request did not offer are dropped.
+ * the first labelled question's practice set. A planned lecture is saved with no deck. Labels the request did not offer are dropped.
  */
 export function plannedSyllabus(result: Plan, request: PlanningRequest): PlannedModule[] {
   const pick = <T>(labels: string[], prefix: 'S' | 'Q', from: T[]) => [...new Set(labels.flatMap(value => labelled(prefix, value, from) ?? []))]
@@ -137,9 +130,6 @@ export function plannedSyllabus(result: Plan, request: PlanningRequest): Planned
           title: lecture.title, objectives: lecture.objectives, references, links: [],
           practice: set ? { slug: set.slug, version: set.version, questionIds: checkpoint.map(question => question.id) } : null,
         },
-        // The outline of its steps; the lecture drafter fills each with an explanation, a worked example and a quiz.
-        items: lectureCanvas(lecture.title, lecture.objectives,
-          lecture.steps.map(step => ({ title: step.title, narration: '', explanation: '', keyPoints: step.keyPoints, example: '', sources: [] }))),
       }
     }),
   }))

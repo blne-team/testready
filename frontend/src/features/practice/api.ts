@@ -1,20 +1,14 @@
-import type {
-  AttemptCommand, AttemptPage, CatalogSet, Locale, SavedAttempt, SavedPracticeTutorTurn, TutorConversationReply,
-} from '@testready/shared'
+import type { AttemptPage, CatalogSet, Locale, SavedPracticeTutorTurn, TutorConversationReply } from '@testready/shared'
+import { attemptPath } from '@/app/attempts'
 import { hostedRequest, hostedStream } from '@/app/http'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
 
-const attemptPath = (id: string) => `/practice/attempts/${encodeURIComponent(id)}`
 const tutorPath = (attemptId: string) => `${attemptPath(attemptId)}/explain`
 
 export const practiceApi = {
   sets: (signal: AbortSignal) => hostedRequest<{ sets: CatalogSet[] }>('/catalog/sets', signal),
   history: (signal: AbortSignal, cursor?: string) => hostedRequest<AttemptPage>(
     cursor ? `/practice/attempts?cursor=${encodeURIComponent(cursor)}` : '/practice/attempts', signal,
-  ),
-  attempt: (id: string, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal),
-  change: (id: string, command: AttemptCommand, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(
-    attemptPath(id), signal, 'PATCH', command,
   ),
   /** Asks the Practice Tutor; `locale` is the learner's interface language, which the reply is written in. */
   explain: (attemptId: string, questionId: string, locale: Locale, { signal, followUp, image, onText }: TutorRequest) =>

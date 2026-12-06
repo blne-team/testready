@@ -16,10 +16,6 @@ export type HostedAiProvider = keyof typeof hostedAiProviders
 
 export const hostedAiProviderIds = Object.keys(hostedAiProviders) as HostedAiProvider[]
 
-export function isHostedAiProvider(value: unknown): value is HostedAiProvider {
-  return typeof value === 'string' && Object.hasOwn(hostedAiProviders, value)
-}
-
 /**
  * Which endpoints managers may use. `any` comes from `AI_ALLOWED_ENDPOINTS=*`; otherwise only the listed base URLs.
  * With neither, external providers are unavailable.
@@ -29,7 +25,7 @@ export interface AiEndpointPolicy {
   endpoints: string[]
 }
 
-export const aiEndpointLimits = { chars: 500 } as const
+const aiEndpointLimits = { chars: 500 } as const
 
 /**
  * Normalizes an API base URL, or returns null when it is not a public HTTPS endpoint: no credentials, query or fragment,
@@ -92,7 +88,7 @@ export const aiTaskLimits = { completionTokens: 8192, probeTokens: 2048, customC
 /** Per-call estimates when the model omits usage. Estimated output also respects the request's token cap. */
 export const aiUsageEstimate = { charsPerToken: 4, maxInputTokens: 100_000 } as const
 
-/** Provider timeouts in milliseconds and retries for media capabilities and model listing. */
+/** Provider timeouts in milliseconds for media capabilities and model listing, and the most models a listing returns. */
 export const aiCapabilityLimits = { speechMs: 30_000, transcriptionMs: 30_000, imageMs: 60_000, modelListMs: 15_000, modelListCount: 250 } as const
 
 export interface AiTraceRetention {

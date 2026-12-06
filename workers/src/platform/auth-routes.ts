@@ -7,7 +7,7 @@ import { IdentityRepository, LOGIN_COOKIE, LOGIN_TTL, SESSION_COOKIE, SESSION_TT
 import { OidcProvider, randomToken } from './oidc'
 import { readSiteLanguages } from './site-languages'
 
-/** The model an account's AI help runs on, or null when it has none; the AI layer provides it (`ai/access.ts`). */
+/** The model an account's AI help runs on, or null when it has none; the AI layer provides it (`ai/learner-model.ts`). */
 export type TutorModelOf = (c: RequestContext, userId: string) => Promise<TutorModel | null>
 
 /** Sign-in, sign-out and the session, which reports the account's tutor model as `tutorModelOf` resolves it. */

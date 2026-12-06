@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { useSignedInAccount } from '@/app/signedInAccount'
 import { computed, onMounted, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { Sparkles } from '@lucide/vue'
-import { canManageContent, Difficulty, hasPermission, learningToolLimits, newId, practiceSetLimits, QuestionType, type DraftGenerationInput, type HostedAccount, type ManagedCollection, type Question } from '@testready/shared'
+import { canManageContent, Difficulty, documentReadBytes, hasPermission, learningToolLimits, newId, practiceSetLimits, QuestionType, type DraftGenerationInput, type ManagedCollection, type Question } from '@testready/shared'
 import { generateApi } from './api'
 import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
 import GenerationDifficulty from './GenerationDifficulty.vue'
 import GenerationSource from './GenerationSource.vue'
+import { parseBrowserFile } from '@/ui/documentText'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -24,7 +26,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
  * Generates practice questions from a document or pasted text, then lets content editors save them as a draft in a
  * collection they can edit. Documents are read in the browser; only the extracted text is sent.
  */
-const props = defineProps<{ account: HostedAccount }>()
+const account = useSignedInAccount()
 const i18n = useI18nStore()
 const router = useRouter()
 const id = useId()
@@ -40,29 +42,28 @@ const collections = ref<ManagedCollection[]>([])
 const collectionId = ref('')
 const draftTitle = ref('')
 const phase = ref<'reading' | 'generating' | 'saving' | null>(null)
-const canGenerate = computed(() => hasPermission(props.account, 'generate.run'))
-const canSave = computed(() => canManageContent(props.account, 'content.write'))
+const canGenerate = computed(() => hasPermission(account.value, 'generate.run'))
+const canSave = computed(() => canManageContent(account.value, 'content.write'))
 const validInput = computed(() => source.value.trim().length > 0 && source.value.length <= learningToolLimits.sourceChars &&
   totalQuestions.value >= 1 && totalQuestions.value <= learningToolLimits.questions &&
   Object.values(typeCounts.value).every(count => Number.isSafeInteger(count) && count > 0))
 
 function loadCollections() {
   if (canSave.value) return run(async signal => {
-    collections.value = (await generateApi.workspace(signal)).collections.filter(collection => canManageContent(props.account, 'content.write', collection.id))
-  })
+    collections.value = (await generateApi.workspace(signal)).collections.filter(collection => canManageContent(account.value, 'content.write', collection.id))
+  }, 'requestLoadFailed')
 }
 onMounted(loadCollections)
 
 function importFile(file: File) {
   if (busy.value) return
-  if (file.size > learningToolLimits.sourceFileBytes) {
+  if (file.size > documentReadBytes) {
     message.value = 'workspaceFileLarge'
     return
   }
   phase.value = 'reading'
   void run(async signal => {
-    const { parseBrowserFile } = await import('@/ui/documentText')
-    const contents = await parseBrowserFile(file).catch(() => '')
+    const contents = await parseBrowserFile(file)
     if (signal.aborted) return
     if (!contents.trim() || contents.length > learningToolLimits.sourceChars) {
       message.value = contents.trim() ? 'workspaceSourceTooLong' : 'workspaceFileUnreadable'
@@ -71,7 +72,7 @@ function importFile(file: File) {
     source.value = contents
     sourceName.value = file.name.slice(0, learningToolLimits.sourceNameChars)
     editingSource.value = false
-  }).finally(() => { phase.value = null })
+  }, 'workspaceFileUnreadable').finally(() => { phase.value = null })
 }
 
 function generate() {
@@ -84,7 +85,7 @@ function generate() {
     if (signal.aborted) return
     generation.value = { requested, questions: result.questions }
     draftTitle.value = request.sourceName.replace(/\.[^.]+$/, '')
-  }).finally(() => { phase.value = null })
+  }, 'genFailed').finally(() => { phase.value = null })
 }
 
 function saveDraft() {
@@ -96,7 +97,7 @@ function saveDraft() {
   void run(async signal => {
     await generateApi.saveDraft(id, draft, signal)
     if (!signal.aborted) await router.push({ name: 'manager-collection', params: { id: draft.collectionId }, query: { resource: id } })
-  }).finally(() => { phase.value = null })
+  }, 'genSaveFailed').finally(() => { phase.value = null })
 }
 </script>
 
@@ -132,7 +133,7 @@ function saveDraft() {
     <p v-if="phase" role="status" class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
       <Spinner aria-hidden="true" />{{ i18n.t(phase === 'reading' ? 'workspaceReadingFile' : phase === 'generating' ? 'genGenerating' : 'savedSaving') }}
     </p>
-    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message, { size: i18n.formatFileSize(learningToolLimits.sourceFileBytes) })" />
+    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message, { size: i18n.formatFileSize(documentReadBytes) })" />
 
     <section v-if="generation" class="space-y-4" :aria-labelledby="`${id}-results`">
       <div class="space-y-1">

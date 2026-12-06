@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
+import { AuthorizationError, authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider'
 import { agentAccessLevels, type AgentAccess, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
 import { agentEndpoints } from '../platform/agent-endpoints'
 import { hostedRoute } from '../platform/authorization'
@@ -71,13 +71,24 @@ route('POST', '/oauth/consent', 'session', async c => {
       sendCookies(c, denied.headers)
       return c.json({ redirectTo: denied.redirectTo } satisfies AgentConsentOutcome)
     }
+    // Checked before the one-use handle is spent, so the person can still allow the agent after disconnecting another,
+    // or deny it, which tells the agent.
+    const connections = new AgentConnections(c.env.DB)
+    const refusal = await connections.refusal(sessionToken(c))
+    if (refusal === 'signed_out') return c.json({ error: 'sign_in_required' }, 401)
+    if (refusal === 'limit') return c.json({ error: 'agent_limit' }, 409)
     const approved = await oauth.approveConsent(c.req.raw, handle, { scope: grantedScopes(level) })
     sendCookies(c, approved.headers)
     const details = await oauth.describeConsent(approved.request)
-    const connection = await new AgentConnections(c.env.DB).connect(sessionToken(c), { name: details.clientName, redirectHost: details.redirectHost }, level)
-    if (!connection) return c.json({ error: 'agent_limit' }, 409)
+    const account = c.get('actor').id
+    const connection = await connections.connect(account, sessionToken(c), { name: details.clientName, redirectHost: details.redirectHost }, level)
+    if (!connection) {
+      // The session ended or another agent took the last place since the check: the agent is told it was not allowed.
+      const redirectTo = authorizationErrorRedirect(approved.request, 'access_denied', 'The agent could not be connected.')
+      return c.json({ redirectTo } satisfies AgentConsentOutcome)
+    }
     const { redirectTo } = await oauth.completeAuthorization({
-      request: approved.request, userId: connection.userId, scope: approved.request.scope,
+      request: approved.request, userId: account, scope: approved.request.scope,
       metadata: { agentId: connection.agentId },
       props: { agentId: connection.agentId, sessionToken: connection.token } satisfies AgentProps,
     })

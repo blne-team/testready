@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { learningLimits, learningPlanLimits, learningToolLimits, lectureDraftLimits } from '@testready/shared'
+import { learningLimits, learningPlanLimits, learningToolLimits, lectureDraftLimits, lectureDeck } from '@testready/shared'
 import { idField, localeField, optionalTrimmedField, revisionField, trimmedField } from '../platform/request'
-import { canvasItemsInput, documentPage, documentRef, questionRef } from '../tutor/canvas'
+import { canvasItemsInput } from '../tutor/canvas'
 import { lectureRecordingInput } from './lecture-recording'
 
 /**
@@ -10,6 +10,12 @@ import { lectureRecordingInput } from './lecture-recording'
  */
 
 export const materialReferenceInput = z.strictObject({ materialId: idField, revision: revisionField, sectionId: idField })
+/** A section named in a query as `materialId:revision:sectionId`. */
+const namedSection = z.string().transform(value => value.split(':'))
+  .pipe(z.tuple([idField, z.string().regex(/^\d{1,15}$/).transform(Number), idField]))
+  .transform(([materialId, revision, sectionId]) => ({ materialId, revision, sectionId }))
+/** `GET /learnings/:id/sections`: the sections whose text an author reads, each named once. */
+export const sectionsQuery = z.array(namedSection).min(1).max(learningLimits.references)
 const references = z.array(materialReferenceInput).max(learningLimits.references)
   .refine(refs => new Set(refs.map(ref => ref.materialId + ':' + ref.sectionId)).size === refs.length, 'Each section is cited once')
 
@@ -75,7 +81,7 @@ export const syllabusBody = z.strictObject({
 export const publicationBody = z.strictObject({ revision: revisionField, action: z.enum(['publish', 'withdraw']) })
 
 /** `PUT /lectures/:id/canvas`: the whole lecture canvas at the revision the author read. */
-export const lectureCanvasBody = z.strictObject({ revision: revisionField, items: canvasItemsInput.author })
+export const lectureCanvasBody = z.strictObject({ revision: revisionField, items: canvasItemsInput.items })
 
 /** `PUT /learnings/:id/guide`: the tutor guide, created when `revision` is null. */
 export const guideBody = z.strictObject({ instructions: trimmedField(learningLimits.guide), revision: revisionField.nullable() })
@@ -88,41 +94,9 @@ export const guidePreviewBody = z.strictObject({
 /** `POST /learnings/:id/plan`; `requestId`, a new id that a retry reuses, saves the plan at most once. */
 export const planBody = z.strictObject({ instructions: optionalTrimmedField(learningPlanLimits.instructionsChars), requestId: idField })
 
-/** `POST /lectures/:id/draft`, replacing the canvas at the revision the author read. */
+/** `POST /lectures/:id/draft`, replacing the deck at the revision the author read. */
 export const draftBody = z.strictObject({ revision: revisionField, instructions: optionalTrimmedField(lectureDraftLimits.instructionsChars) })
 
-/** A diagram of labelled boxes joined by labelled arrows, as authors and the drafter describe it. */
-const nodeId = z.string().max(lectureDraftLimits.diagramNodeIdChars)
-const stepDiagram = z.object({
-  nodes: z.array(z.object({ id: nodeId, label: z.string().trim().min(1).max(lectureDraftLimits.diagramLabelChars) })).max(lectureDraftLimits.diagramNodes),
-  edges: z.array(z.object({ from: nodeId, to: nodeId, label: z.string().trim().max(lectureDraftLimits.diagramLabelChars) }))
-    .max(lectureDraftLimits.diagramEdges),
-})
-export type StepDiagram = z.infer<typeof stepDiagram>
-
-/** A step's teaching content, shared by the drafter's output and the steps an author or agent writes. */
-export const stepContent = {
-  title: z.string().trim().min(1).max(learningLimits.title),
-  narration: z.string().trim().min(1).max(lectureDraftLimits.narrationChars),
-  explanation: z.string().trim().min(1).max(lectureDraftLimits.explanationChars),
-  keyPoints: z.array(z.string().trim().min(1).max(lectureDraftLimits.keyPointChars)).max(lectureDraftLimits.keyPoints),
-  example: z.string().trim().max(lectureDraftLimits.exampleChars),
-  diagram: stepDiagram,
-}
-
-/**
- * Steps an author or agent writes directly: each cites material sections, may ask one question of the collection's
- * question bank, and may play the lecture recording from a moment.
- */
-const writtenSteps = z.array(z.strictObject({
-  ...stepContent,
-  sources: z.array(materialReferenceInput).max(learningLimits.references),
-  question: questionRef.nullish(),
-  clipAtMs: z.number().int().min(0).nullish(),
-  slide: documentRef.extend({ page: documentPage }).nullish()
-    .describe('A page of a slide deck among the sections the lecture may cite, to show in a slides player in this step'),
-})).min(1).max(lectureDraftLimits.steps)
-export type WrittenStep = z.infer<typeof writtenSteps>[number]
-
-/** `PUT /lectures/:id/steps`: the steps that replace the lecture canvas at the revision the author read. */
-export const stepsBody = z.strictObject({ revision: revisionField, steps: writtenSteps })
+export const deckBody = z.strictObject({ revision: revisionField, deck: lectureDeck })
+/** `POST /lectures/:id/images`: what to draw. Its alt text belongs to the item or image visual that shows it. */
+export const lectureImageBody = z.strictObject({ prompt: trimmedField(lectureDraftLimits.illustrationPromptChars) })

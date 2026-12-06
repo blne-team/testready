@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useSignedInAccount } from '@/app/signedInAccount'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import type { HostedAccount, LearnerGroup, ManagerWorkspace } from '@testready/shared'
+import type { LearnerGroup, ManagedCollection, ManagerWorkspace } from '@testready/shared'
 import { manager } from './api'
 import { currentManagerSection } from '@/app/navigation'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -18,12 +19,12 @@ import AuditHistory from './AuditHistory.vue'
  * The query-addressed manager sections. Every section shares one workspace snapshot (visible groups and collections),
  * loaded once and refreshed after changes that affect it; audit history loads its own events and names them from it.
  */
-const props = defineProps<{ account: HostedAccount }>()
+const account = useSignedInAccount()
 const route = useRoute()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask()
 const workspace = ref<ManagerWorkspace>()
-const section = computed(() => route.meta.managerSection ?? currentManagerSection(route.query.section, props.account))
+const section = computed(() => route.meta.managerSection ?? currentManagerSection(route.query.section, account.value))
 
 async function refresh(signal: AbortSignal) {
   const result = await manager(signal).workspace()
@@ -31,7 +32,13 @@ async function refresh(signal: AbortSignal) {
 }
 
 function load() {
-  return run(refresh)
+  return run(refresh, 'requestLoadFailed')
+}
+
+function updateCollection(collection: ManagedCollection) {
+  if (!workspace.value) return
+  const collections = workspace.value.collections.filter(existing => existing.id !== collection.id)
+  workspace.value.collections = [...collections, collection].sort((a, b) => a.title.localeCompare(b.title, i18n.locale))
 }
 
 function updateGroup(group: LearnerGroup) {
@@ -55,7 +62,7 @@ watch(section, () => {
     <Skeleton class="h-64 w-full" />
   </div>
   <AuditHistory v-else-if="section === 'audit'" :workspace="workspace" />
-  <ManagerCollections v-else-if="section === 'collections'" :actor="account" :workspace="workspace" :refresh="refresh" />
+  <ManagerCollections v-else-if="section === 'collections'" :actor="account" :workspace="workspace" :refresh="refresh" @change="updateCollection" />
   <ManagerAccountDirectory v-else-if="section === 'users'" :actor="account" :groups="workspace.groups" :collections="workspace.collections" />
-  <ManagerGroupDirectory v-else :actor="account" :groups="workspace.groups" :refresh="refresh" @change="updateGroup" />
+  <ManagerGroupDirectory v-else-if="section === 'groups'" :actor="account" :groups="workspace.groups" :refresh="refresh" @change="updateGroup" />
 </template>

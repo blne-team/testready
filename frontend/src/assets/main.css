@@ -166,10 +166,12 @@
 
 /* ===== Material You Design Tokens ===== */
 @layer base {
-  :root {
-    /* Source color */
+  /* Source color of each accent; an element with `data-accent` takes that accent's, as the Appearance swatches do. */
+  :root, [data-accent="blue"] {
     --md-source: 26 108 255;
+  }
 
+  :root {
     /* Surfaces — tinted towards primary */
     --md-surface:                   254 250 255;
     --md-surface-container-lowest:  250 247 252;

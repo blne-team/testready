@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { Sparkles, Trash2 } from '@lucide/vue'
 import { canLearn, learningLimits, learningPlanLimits, lectureDraftLimits, newId, type LearningDraft } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useHostedSession } from '@/app/session'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import type { MessageKey } from '@/i18n/messages'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/components/alert'
@@ -19,6 +21,7 @@ import { Spinner } from '@/ui/components/spinner'
 import { Textarea } from '@/ui/components/textarea'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import { syllabusLectures } from '../outline'
+import { updateSyllabusLecture } from './syllabus'
 import { lectureEditorRoute, managerCollectionRoute, overviewRoute } from '../routes'
 import LearningSourcePicker from './LearningSourcePicker.vue'
 import PublicationActions from '@/ui/PublicationActions.vue'
@@ -31,7 +34,9 @@ const workspace = useAuthoringWorkspace()
 const i18n = useI18nStore()
 const router = useRouter()
 const session = useHostedSession()
-const { busy, message, successMessage, run } = useRequestTask()
+const { busy, message, run } = useRequestTask()
+/** How the last plan or batch of drafts ended, shown beside the planner. */
+const plannerNotice = ref<MessageKey | null>(null)
 const planner = useRequestTask()
 const syllabus = ref<InstanceType<typeof SyllabusEditor>>()
 const guideEditor = ref<InstanceType<typeof TutorGuideEditor>>()
@@ -68,8 +73,10 @@ function save() {
   if (!title.trim() || !dirty.value) return
   return run(async signal => {
     const { learning } = await authoring.saveLearning(id, { title: title.trim(), description: description.trim(), references, revision }, signal)
-    if (!signal.aborted) workspace.value = { ...workspace.value, learning }
-  }, 'managerSaved')
+    if (signal.aborted) return
+    workspace.value = { ...workspace.value, learning }
+    toast.success(i18n.t('managerSaved'))
+  })
 }
 
 function status(action: 'publish' | 'withdraw', done?: () => void) {
@@ -78,7 +85,8 @@ function status(action: 'publish' | 'withdraw', done?: () => void) {
     if (signal.aborted) return
     workspace.value = { ...workspace.value, learning: saved }
     done?.()
-  }, 'managerSaved')
+    toast.success(i18n.t('managerSaved'))
+  })
 }
 
 function remove() {
@@ -90,6 +98,7 @@ function remove() {
 
 function plan() {
   if (planBlocked.value || !canPlan.value) return
+  plannerNotice.value = null
   return planner.run(async signal => {
     const text = instructions.value.trim()
     if (!pendingPlan || pendingPlan.instructions !== text) pendingPlan = { instructions: text, requestId: newId() }
@@ -100,12 +109,13 @@ function plan() {
       if (signal.aborted) return
       workspace.value = planned
       planGaps.value = gaps
+      plannerNotice.value = 'learningPlanReady'
     } catch (error) {
       // A lost response may have saved the plan. Reuse its ID when retrying the same instructions.
       if (error instanceof HostedRequestError) pendingPlan = undefined
       throw error
     }
-  }, 'learningPlanReady', 'learningPlanError')
+  }, 'learningPlanError')
 }
 async function draftAll() {
   if (planBlocked.value || !canPlan.value || !workspace.value.lectures.length) return
@@ -115,6 +125,7 @@ async function draftAll() {
   const progress = { done: 0, total: lectures.length, title: '', stop: false }
   batch.value = progress
   const state = batch.value
+  plannerNotice.value = null
   await planner.run(async signal => {
     for (const lecture of lectures) {
       if (state.stop || signal.aborted) break
@@ -123,10 +134,10 @@ async function draftAll() {
       if (signal.aborted) return
       if (unknown.length) draftsToReview.value.push({ id: lecture.id, title: drafted.title })
       state.done++
-      workspace.value = { ...workspace.value, lectures: workspace.value.lectures.map(item => item.id === lecture.id ? drafted : item) }
+      workspace.value = updateSyllabusLecture(workspace.value, drafted)
     }
-    planner.successMessage.value = state.stop && state.done < state.total ? 'lectureDraftStopped' : 'lectureDraftAllReady'
-  }, undefined, 'lectureDraftError')
+    plannerNotice.value = state.stop && state.done < state.total ? 'lectureDraftStopped' : 'lectureDraftAllReady'
+  }, 'lectureDraftError')
   batch.value = undefined
 }
 </script>
@@ -154,7 +165,7 @@ async function draftAll() {
               </Field>
               <p v-if="planner.busy.value && !batch" role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{{ i18n.t('learningPlanRunning') }}</p>
               <WorkspaceNotice v-if="planner.message.value" :text="i18n.t(planner.message.value)" tone="error" />
-              <p v-else-if="planner.successMessage.value" role="status" class="text-sm">{{ i18n.t(planner.successMessage.value) }}</p>
+              <p v-else-if="plannerNotice" role="status" class="text-sm">{{ i18n.t(plannerNotice) }}</p>
               <Alert v-if="planGaps.length" role="status">
                 <AlertTitle>{{ i18n.t('learningPlanGaps') }}</AlertTitle>
                 <AlertDescription class="space-y-2">
@@ -206,10 +217,10 @@ async function draftAll() {
                 <Textarea id="learning-description" v-model="draft.description" :maxlength="learningLimits.description" :readonly="!canWrite" :disabled="busy || planner.busy.value" v-bind="i18n.content" />
               </Field>
               <LearningSourcePicker v-model="draft.references" :materials="workspace.materials" :readonly="!canWrite || busy || planner.busy.value" />
-              <WorkspaceNotice v-if="message || successMessage" :text="i18n.t((message ?? successMessage)!)" :tone="message ? 'error' : 'info'" />
+              <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error" />
             </CardContent>
             <CardFooter class="flex flex-wrap gap-2">
-              <Button v-if="canWrite" type="submit" :disabled="busy || planner.busy.value || !dirty || !draft.title.trim()">{{ i18n.t('learningSave') }}</Button>
+              <Button v-if="canWrite" type="submit" :variant="dirty ? 'default' : 'outline'" :disabled="busy || planner.busy.value || !dirty || !draft.title.trim()">{{ i18n.t('learningSave') }}</Button>
               <Button v-if="canWrite && dirty" type="button" variant="ghost" :disabled="busy || planner.busy.value" @click="draft = copyLearning(learning)">
                 {{ i18n.t('contentDiscard') }}
               </Button>

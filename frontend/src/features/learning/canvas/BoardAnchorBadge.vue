@@ -4,11 +4,13 @@ import { Link2 } from '@lucide/vue'
 import type { CanvasItem } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
+import { boardMedia, itemStyle } from './canvas-map'
 
 const props = defineProps<{ note: CanvasItem; label: string; disabled?: boolean }>()
 const i18n = useI18nStore()
-const left = computed(() => `${props.note.x + 8}px`)
-const top = computed(() => `${props.note.y + props.note.height - 28}px`)
+// The link sits in the band a linked note keeps free at its foot.
+const left = computed(() => `${props.note.x + itemStyle.anchorInset}px`)
+const top = computed(() => `${props.note.y + props.note.height - boardMedia.captionHeight}px`)
 </script>
 
 <template>

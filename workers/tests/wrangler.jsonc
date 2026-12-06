@@ -17,9 +17,9 @@
     "FISH_API_KEY": "test-fish-key",
     "PI_IMAGE_KEY": "test-openai-image-key"
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "COURSE_DB", "database_name": "testready-test-course", "database_id": "testready-test-course" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "testready-test-oauth" }],
-  "r2_buckets": [{ "binding": "LECTURE_RECORDINGS", "bucket_name": "testready-test-lecture-recordings" }, { "binding": "BOARD_MEDIA", "bucket_name": "testready-test-board-media" }, { "binding": "MATERIAL_DOCUMENTS", "bucket_name": "testready-test-material-documents" }],
+  "r2_buckets": [{ "binding": "LECTURE_RECORDINGS", "bucket_name": "testready-test-lecture-recordings" }, { "binding": "BOARD_MEDIA", "bucket_name": "testready-test-board-media" }, { "binding": "QUESTION_MEDIA", "bucket_name": "testready-test-question-media" }, { "binding": "MATERIAL_DOCUMENTS", "bucket_name": "testready-test-material-documents" }],
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
     { "name": "ATTEMPT_START_LIMIT", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },
@@ -28,7 +28,6 @@
   ],
   "services": [
     { "binding": "SITE", "service": "testready-test", "entrypoint": "PublicSite" },
-    { "binding": "APP", "service": "testready-test" },
-    { "binding": "ASSETS", "service": "testready-test", "entrypoint": "StaticAssets" }
+    { "binding": "APP", "service": "testready-test" }
   ]
 }

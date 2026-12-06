@@ -1,0 +1,41 @@
+import {
+  BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
+  GraduationCap, LayoutTemplate, Library, ListChecks, ListX, MessagesSquare, Presentation, Puzzle, Rows3, Search, PanelsTopLeft,
+  UserRound, Users, UsersRound, WandSparkles,
+} from '@lucide/vue'
+
+/**
+ * The icon of each domain concept, so a concept looks the same on every page and no two concepts share an icon. Actions
+ * keep their own icons: `Sparkles` marks an AI action, `MessageCircleQuestion` asking the tutor about something.
+ * Use it as a namespaced component: `<icon.lecture aria-hidden="true" />`.
+ */
+export const domainIcons = {
+  // Learner areas
+  exam: GraduationCap,
+  learnings: BookOpen,
+  myPractice: Dumbbell,
+  practiceRecords: ChartColumn,
+  generate: WandSparkles,
+  search: Search,
+  // Learning
+  learning: BookMarked,
+  lecture: Presentation,
+  slideReader: Rows3,
+  deck: PanelsTopLeft,
+  checkpoint: ClipboardCheck,
+  checkpointResults: ClipboardList,
+  board: LayoutTemplate,
+  mistakeBoard: ListX,
+  material: FileText,
+  slides: GalleryHorizontalEnd,
+  chats: MessagesSquare,
+  // Content and people
+  collection: Library,
+  practiceSet: ListChecks,
+  account: UserRound,
+  accounts: Users,
+  group: UsersRound,
+  // AI
+  modelProfile: Cpu,
+  tutorSkill: Puzzle,
+} as const

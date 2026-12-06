@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import { useSignedInAccount } from '@/app/signedInAccount'
 import type { TutorRequest } from '@/tutor/useTutorConversation'
 import { computed, ref, useId } from 'vue'
 import { Search, SearchX, Sparkles } from '@lucide/vue'
-import { hasPermission, learningToolLimits, type HostedAccount, type QuestionMatch } from '@testready/shared'
+import { hasPermission, learningToolLimits, type QuestionMatch } from '@testready/shared'
 import { searchApi } from './api'
 import SearchComposer from './SearchComposer.vue'
 import SearchHitCard from './SearchHitCard.vue'
-import { useHostedSession } from '@/app/session'
 import TutorChat from '@/tutor/TutorChat.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
@@ -20,38 +20,36 @@ import { useI18nStore } from '@/i18n/store'
  * Searches published questions and, with the explain grant, opens the search tutor beside the results. In tutor mode
  * (`explainFirst`) submitting asks the tutor and searching is the secondary action.
  */
-const props = defineProps<{ account: HostedAccount; explainFirst?: boolean }>()
+const props = defineProps<{ explainFirst?: boolean }>()
+const account = useSignedInAccount()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask()
 const query = defineModel<string>('query', { default: '' })
-const state = ref<{ accountId: string; query: string; matches: QuestionMatch[] } | null>(null)
+const state = ref<{ query: string; matches: QuestionMatch[] } | null>(null)
 const tutorId = useId()
 const resultsId = useId()
 const tutor = ref<InstanceType<typeof TutorChat>>()
 const tutorTrigger = ref<InstanceType<typeof Button>>()
 let tutorQuery = ''
-const session = useHostedSession()
-const canExplain = computed(() => !!session.account?.tutorModel && hasPermission(props.account, 'search.view') && hasPermission(props.account, 'search.explain'))
+const canExplain = computed(() => !!account.value.tutorModel && hasPermission(account.value, 'search.explain'))
 const explainFirst = computed(() => props.explainFirst && canExplain.value)
-const matchingState = computed(() => state.value?.accountId === props.account.id && state.value.query === query.value.trim() ? state.value : null)
+const matchingState = computed(() => state.value?.query === query.value.trim() ? state.value : null)
 
 function search() {
   const value = query.value.trim()
-  const accountId = props.account.id
   if (!value || busy.value || tutor.value?.busy) return
   void run(async signal => {
     const { matches } = await searchApi.questions(value, signal)
-    if (!signal.aborted) state.value = { accountId, query: value, matches }
-  })
+    if (!signal.aborted) state.value = { query: value, matches }
+  }, 'searchFailed')
 }
 
 async function requestTutor(input: TutorRequest) {
   const { signal, prompt } = input
   if (prompt !== undefined) tutorQuery = prompt
   const value = tutorQuery
-  const accountId = props.account.id
   const { matches, ...reply } = await searchApi.explain(value, i18n.locale, input)
-  if (!signal.aborted && query.value.trim() === value) state.value = { accountId, query: value, matches }
+  if (!signal.aborted && query.value.trim() === value) state.value = { query: value, matches }
   return reply
 }
 

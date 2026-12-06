@@ -28,7 +28,7 @@ function save() {
     if (signal.aborted) return
     emit('saved', view)
     toast.success(i18n.t('aiDailyTokensSaved'))
-  }, undefined, 'workspaceAiSaveError')
+  }, 'workspaceAiSaveError')
 }
 </script>
 

@@ -24,6 +24,10 @@ export interface StudyChatOptions {
   onOpen?: (id: string | undefined) => void
 }
 
+/** The session API accepts material pages separately; a lecture slide's text goes with the question, after it. */
+type DeckFocus = { number: number; text: string }
+const slideContextSeparator = '\n\n'
+
 type TurnCommand = { id: string; submission: LearningSessionSubmission }
 
 /**
@@ -44,13 +48,16 @@ export function useStudyChat(options: StudyChatOptions) {
   const before = ref<number>()
   const moment = shallowRef<RecordingMoment>()
   const slide = shallowRef<SlideLocation>()
+  const deckSlide = shallowRef<DeckFocus>()
+  const maxLength = computed(() => learningToolLimits.queryChars -
+    (deckSlide.value ? learningToolLimits.slideContextChars + slideContextSeparator.length : 0))
   const previews = new Map<number, string>()
   /** The id a new chat gets with its first question; kept across retries of that question. */
   let creating: string | undefined
   let requestedChat: string | undefined
 
   const conversation = useTutorConversation<TurnCommand>({
-    composer, panel, maxLength: () => learningToolLimits.queryChars, clearTranscript,
+    composer, panel, maxLength: () => maxLength.value, clearTranscript,
     send: requestTurn,
     onCanvas(proposal) {
       canvasOutput.value = undefined
@@ -112,12 +119,13 @@ export function useStudyChat(options: StudyChatOptions) {
     reset()
     moment.value = undefined
     slide.value = undefined
+    deckSlide.value = undefined
     openId.value = id
     options.onOpen?.(id)
     void run(async signal => {
       await fetchPage(signal, id)
       if (!signal.aborted) await panel.value?.jumpToLatest()
-    }, undefined, 'learningChatLoadError')
+    }, 'learningChatLoadError')
   }
 
   function readEarlier() {
@@ -129,11 +137,11 @@ export function useStudyChat(options: StudyChatOptions) {
       const height = log?.scrollHeight ?? 0
       await fetchPage(signal, id, earlier)
       if (!signal.aborted && log) requestAnimationFrame(() => { log.scrollTop += log.scrollHeight - height })
-    }, undefined, 'learningChatLoadError')
+    }, 'learningChatLoadError')
   }
 
   /** Starts a new chat; the first question creates it. A playback moment or slide travels with that question. */
-  function startNew(focusAt?: RecordingMoment | SlideLocation) {
+  function startNew(focusAt?: RecordingMoment | SlideLocation | DeckFocus) {
     requestedChat = undefined
     if (busy.value) return
     reset()
@@ -141,6 +149,7 @@ export function useStudyChat(options: StudyChatOptions) {
     creating = undefined
     moment.value = focusAt && 'timeMs' in focusAt ? focusAt : undefined
     slide.value = focusAt && 'page' in focusAt ? focusAt : undefined
+    deckSlide.value = focusAt && 'text' in focusAt ? focusAt : undefined
     options.onOpen?.(undefined)
     focus()
   }
@@ -157,9 +166,10 @@ export function useStudyChat(options: StudyChatOptions) {
         creating = undefined
         moment.value = undefined
         slide.value = undefined
+        deckSlide.value = undefined
         options.onOpen?.(undefined)
       }
-    }, undefined, 'learningSessionDeleteError')
+    }, 'learningSessionDeleteError')
   }
 
   /**
@@ -190,8 +200,11 @@ export function useStudyChat(options: StudyChatOptions) {
         }
         const id = openId.value ?? (creating ??= newId())
         const session = openId.value ? undefined : { goal: options.defaultGoal?.() ?? '', ...options.anchor }
+        const context = deckSlide.value
+        const label = context && i18n.t('canvasSlideNumber', { n: context.number })
+        const excerpt = label && `${label}\n${context.text}`.slice(0, learningToolLimits.slideContextChars)
         return { id, submission: {
-          question: prompt.text, locale: i18n.locale, submissionId: newId(), previous: turns.value.at(-1)?.index ?? 0,
+          question: excerpt ? `${prompt.text}${slideContextSeparator}${excerpt}` : prompt.text, locale: i18n.locale, submissionId: newId(), previous: turns.value.at(-1)?.index ?? 0,
           ...allSources(), session, items: selection?.ids, image: acceptsImages ? prompt.attachment?.dataUrl ?? selection?.image : undefined, media: moment.value, slide: slide.value,
         } }
       },
@@ -215,6 +228,7 @@ export function useStudyChat(options: StudyChatOptions) {
       } else if (!turns.value.some(entry => entry.index === turn.index)) turns.value.push(turn)
       moment.value = undefined
       slide.value = undefined
+      deckSlide.value = undefined
       showDrawing(turn.reply)
       return 'reply'
     } catch (error) {
@@ -224,6 +238,7 @@ export function useStudyChat(options: StudyChatOptions) {
       if (sourcesChanged) {
         moment.value = undefined
         slide.value = undefined
+        deckSlide.value = undefined
       }
       if (openId.value) await fetchPage(signal, id)
       return { action: 'edit', message: sourcesChanged ? 'learningSourcesChanged' : 'learningChatChanged' }
@@ -242,7 +257,7 @@ export function useStudyChat(options: StudyChatOptions) {
   }
 
   return {
-    ...conversation, composer, panel, openId, page, turns, before, moment, slide, previews, contextAvailable, canvasPreview, dismissCanvas,
+    ...conversation, composer, panel, openId, page, turns, before, moment, slide, deckSlide, maxLength, previews, contextAvailable, canvasPreview, dismissCanvas,
     open, readEarlier, startNew, remove, ask,
   }
 }

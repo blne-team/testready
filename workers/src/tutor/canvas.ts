@@ -1,8 +1,7 @@
 import { z } from 'zod'
 import {
-  authoredCanvasKinds, canvasColors, canvasKinds, canvasLimits, canvasMediaKinds, canvasSizes, materialDocumentLimits, recordingLimits, newId, type CanvasItem, type CanvasProposal, type TutorStreamEvent,
+  canvasColors, canvasKinds, canvasLimits, canvasMediaKinds, canvasSizes, materialDocumentLimits, recordingLimits, newId, tutorCitationMarks, uuidPattern, type CanvasItem, type CanvasProposal, type TutorStreamEvent,
 } from '@testready/shared'
-import { uuid } from '../platform/http'
 import { collisions } from './board-layout'
 import { tutorTool } from './tool'
 
@@ -22,19 +21,13 @@ const shapeFields = {
     .describe('Line, arrow and stroke only: x,y pairs relative to the shape\'s x and y, such as [0,0,120,0].'),
 }
 const mediaFields = {
-  media: z.string().regex(uuid).optional().describe('Image and clip only: the image id from generate_image, or the lecture recording id.'),
+  media: z.string().regex(uuidPattern).optional().describe('Image and clip only: the image id from generate_image, or the lecture recording id.'),
   startMs: z.number().int().min(0).max(recordingLimits.durationMs).optional().describe('Clip only: where playback starts.'),
 }
 
-/** A question of one release of a practice set, as a quiz card or a written lecture step names it. */
-export const questionRef = z.object({ slug: z.string().regex(uuid), version: z.number().int().min(1), id: z.string().regex(uuid) })
-
-/** A page of a published material revision's document, as a slides player shows it and a written lecture step names it. */
-export const documentRef = z.object({ materialId: z.string().regex(uuid), revision: z.number().int().min(0) })
+/** A page of a published material revision's document, as a slides player shows it. */
+export const documentRef = z.object({ materialId: z.string().regex(uuidPattern), revision: z.number().int().min(0) })
 export const documentPage = z.number().int().min(1).max(materialDocumentLimits.pages)
-
-/** A quiz card's question; only a lecture's author places quizzes, and the Worker checks the question exists on save. */
-const quizField = { question: questionRef.optional() }
 
 /**
  * A slides player's document and page, and a note's anchor to a player on the same board. The Worker checks that a lecture
@@ -43,17 +36,16 @@ const quizField = { question: questionRef.optional() }
 const documentFields = {
   document: documentRef.optional(),
   page: documentPage.optional(),
-  anchor: z.object({
-    item: z.string().regex(uuid),
+  anchor: z.union([z.strictObject({
+    item: z.string().regex(uuidPattern),
     page: documentPage.optional(),
     timeMs: z.number().int().min(0).max(recordingLimits.durationMs).optional(),
-  }).optional(),
+  }), z.strictObject({ slide: z.string().regex(uuidPattern) })]).optional(),
 }
 
-type ShapeParts = { kind: string; points?: number[]; media?: string; startMs?: number; question?: object; document?: object; page?: number }
+type ShapeParts = { kind: string; points?: number[]; media?: string; startMs?: number; document?: object; page?: number }
 /** What is wrong with a shape's parts for its kind, if anything. */
-function shapeProblem({ kind, points, media, startMs, question, document, page }: ShapeParts) {
-  if ((kind === 'quiz') !== !!question) return 'A quiz needs its question; other kinds have none.'
+function shapeProblem({ kind, points, media, startMs, document, page }: ShapeParts) {
   if ((kind === 'slides') !== !!document || (kind === 'slides') !== (page !== undefined)) return 'A slides player needs its document and page; other kinds have neither.'
   if (segmentKinds.includes(kind) !== !!points || (points && points.length % 2)) {
     return 'Lines, arrows and strokes need an even number of points; other kinds have none.'
@@ -72,40 +64,24 @@ const normalized = <T extends { kind: string; text: string; width: number; heigh
   : shape.kind === 'clip' ? { ...shape, width: Math.max(shape.width, canvasSizes.clip.width), height: Math.max(shape.height, canvasSizes.clip.height) }
   : shape
 
-/** What the tutor may draw: every kind except freehand strokes and the steps and quizzes only a lecture's author places. */
-const drawableKinds = z.enum(canvasKinds).exclude(['stroke', 'slides', ...authoredCanvasKinds])
+/** The tutor works with canvas shapes. A lecture's deck is managed by authoring. */
+const drawableKinds = z.enum(canvasKinds).exclude(['stroke', 'slides'])
 const drawnShape = z.object({ kind: drawableKinds, ...shapeFields, ...mediaFields })
-const itemShape = { id: z.string().regex(uuid), ...shapeFields, ...mediaFields, ...documentFields }
-/** How a lecture is presented: a step's narration and the order in which its items appear. */
-const presentationFields = {
-  narration: z.string().max(canvasLimits.narration).optional(),
-  cue: z.number().int().min(1).max(canvasLimits.cues).optional(),
-}
-const learnerItem = z.object({ kind: z.enum(canvasKinds).exclude([...authoredCanvasKinds]), ...itemShape }).superRefine(checkShape).transform(normalized)
-const authoredItem = z.object({ kind: z.enum(canvasKinds), ...itemShape, ...quizField, ...presentationFields })
-  .superRefine((item, context) => {
-    checkShape(item, context)
-    if (item.narration !== undefined && item.kind !== 'step') context.addIssue({ code: 'custom', message: 'Only a step has narration.' })
-  }).transform(normalized)
-/** Board items with distinct ids that fit the canvas size limit. */
-const boardItems = <T extends z.ZodType<CanvasItem>>(item: T) => z.array(item).max(canvasLimits.items)
-  .refine(items => new Set(items.map(entry => entry.id)).size === items.length)
-  .refine(items => new TextEncoder().encode(JSON.stringify(items)).length <= canvasLimits.bytes)
+const learnerItem = z.strictObject({ kind: z.enum(canvasKinds), id: z.string().regex(uuidPattern), ...shapeFields, ...mediaFields, ...documentFields })
+  .superRefine(checkShape).transform(normalized)
+const items = z.array(learnerItem).max(canvasLimits.items)
+  .refine(entries => new Set(entries.map(entry => entry.id)).size === entries.length)
+  .refine(entries => new TextEncoder().encode(JSON.stringify(entries)).length <= canvasLimits.bytes)
 
-/**
- * The items of a board in a request body: a learner's on their own boards and layers (`learner`), and an author's on a
- * lecture canvas, which also has steps and quizzes (`author`). `learnerItem` is one learner item, such as a kept tutor item
- * a learner edits.
- */
-export const canvasItemsInput = { learner: boardItems(learnerItem), author: boardItems(authoredItem), learnerItem }
+export const canvasItemsInput = { items, learnerItem }
 
-const itemId = z.string().regex(uuid)
+const itemId = z.string().regex(uuidPattern)
 const itemIds = z.array(itemId).min(1).max(canvasLimits.proposal)
 const patch = z.object({ id: itemId, ...z.object(shapeFields).omit({ points: true }).partial().shape })
 const clamp = (value: number) => Math.max(-canvasLimits.coordinate, Math.min(canvasLimits.coordinate, value))
 
 export const canvasDrawingInstructions = `The learner studies on a board. Use read_board to see the board and selection.
-Use add_items, update_items, connect, arrange or remove_items when a drawing adds something one sentence cannot; if a slide page or lecture step already shows it, point to that page or step instead of redrawing it. The learner can keep or undo your changes together.
+Use add_items, update_items, connect, arrange or remove_items when a drawing adds something one sentence cannot; if a material page or lecture slide already shows it, point to that page or slide instead of redrawing it. The learner can keep or undo your changes together.
 Put a brief plain-text note in add_items under pin when there is something worth pinning. Name sources by title in that note.
 Kinds are ${drawableKinds.options.join(', ')}; colors are ${canvasColors.join(', ')}.
 Coordinates are pixels from the top left of each shape. Fit a new figure within about ${canvasSizes.figure.width} by ${canvasSizes.figure.height}, with short labels and room between shapes.
@@ -167,7 +143,8 @@ export function boardTools(items: CanvasItem[], selection: string[], onEvent: (e
   /** Images come from this turn's generate_image or the board itself; clips play the lecture recording within its length. */
   function mediaProblem({ kind, media: id, startMs = 0 }: ShapeParts) {
     const { generatedImages = [], recording } = media
-    if (kind === 'image' && ![...generatedImages, ...[...working.values()].map(item => item.media)].includes(id)) {
+    const boardImages = [...working.values()].flatMap(item => item.kind === 'image' ? [item.media] : [])
+    if (kind === 'image' && ![...generatedImages, ...boardImages].includes(id)) {
       return 'Use an image id that generate_image returned in this turn or an image already on the board.'
     }
     if (kind !== 'clip') return
@@ -189,7 +166,7 @@ export function boardTools(items: CanvasItem[], selection: string[], onEvent: (e
         const id = newId()
         added.set(id, { ...normalized(shape), id })
       }
-      return mutate(added, pin ? pin.replace(/\[\[source:\d+\]\]/gi, '').trim() : note)
+      return mutate(added, pin ? pin.replace(tutorCitationMarks.sources, '').trim() : note)
     }),
     tutorTool('update_items', 'Edit selected or newly added items by id. Include just the fields that change.', z.object({
       items: z.array(patch).min(1).max(canvasLimits.proposal),

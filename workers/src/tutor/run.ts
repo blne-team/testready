@@ -1,17 +1,18 @@
-import { canLearn, newId, requestBodyLimits, tutorImageDataLimit, tutorImageSource, tutorLimits, type CanvasItem, type QuestionMatch, type TutorConversationReply, type TutorImage, type TutorReply, type TutorStreamEvent, type TutorTurn, dayMs, type findLocale } from '@testready/shared'
-import { AiProviderError, errorBody, requestBodyLimit } from '../platform/http'
-import { createImages } from '../ai/capabilities'
+import { z } from 'zod'
+import { canLearn, inlineTutorImage, newId, requestBodyLimits, tutorImageDataLimit, tutorLimits, tutorPassageLimits, type CanvasItem, type QuestionMatch, type TutorConversationReply, type TutorImage, type TutorReply, type TutorStreamEvent, type TutorTurn, dayMs, type findLocale } from '@testready/shared'
+import { AiLimitError, AiProviderError, errorBody, requestBodyLimit } from '../platform/http'
+import { createImage } from '../ai/capabilities'
 import { learnerModel, learnerModelErrorStatus, type LearnerModel } from '../ai/learner-model'
 import { boardTools, type BoardMedia } from './canvas'
 import { activeTutorRun } from './control'
-import { learningAccess, liveAccount } from '../platform/access-sql'
+import { learningAccess, liveAccount, savesConversations } from '../platform/access-sql'
 import { denied, reauthorize } from '../platform/authorization'
 import { traceRetentionDays } from '../platform/trace-retention'
 
 import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
 import {
-  explainWithTutor, traceTokens, tutorCatalog, tutorInstructions, tutorPracticeRecord, type TutorExecutionTrace, type TutorImageTool, type TutorPurpose,
+  explainWithTutor, tutorCatalog, tutorInstructions, tutorPracticeRecord, type TutorExecutionTrace, type TutorImageTool, type TutorPurpose,
   type TutorRunContent,
 } from './agent'
 import type { CatalogEvidence } from './history'
@@ -55,8 +56,8 @@ interface HostedTutorQuestion {
   opening: string
   /** What the conversation is about, added to the learner's message to retrieve passages and related questions. */
   topic: string
-  /** An image the learner attached: inline raster data, checked here. */
-  image?: string
+  /** An image the learner attached, read with `tutorImageField`. */
+  image?: TutorImageInput
   /** Data that stays the same for the whole conversation, such as the lecture or the answered question. */
   context?: Record<string, unknown>
   /** Data about this turn only, such as a playback time or the selected board items. */
@@ -70,6 +71,11 @@ interface HostedTutorQuestion {
     stage: (reply: TutorReply, evidence: MaterialVersion[]) => Promise<string | undefined>
   }
 }
+
+/** An image a learner attaches to a tutor question: an inline raster image, as its media type and base64 data. */
+export const tutorImageField = z.string().transform((value, context) =>
+  inlineTutorImage(value) ?? (context.addIssue({ code: 'custom', message: 'Not an inline raster image' }), z.NEVER))
+export type TutorImageInput = z.output<typeof tutorImageField>
 
 /** A tutor request: the question and its context, plus one inline image. */
 export const tutorRequestLimit = requestBodyLimit(tutorImageDataLimit + requestBodyLimits.tools, 'tutor_request_too_large')
@@ -93,10 +99,10 @@ export function removeExpiredTutorRuns(db: D1Database, now = Date.now()) {
   ])
 }
 
-/** D1 rows are limited to 2 MB; content beyond this keeps its shape without tool outputs, then without the prompt. */
-const contentLimit = 1_000_000
-
-/** Serializes run content for storage, shrinking it to fit the row limit. */
+/**
+ * Serializes run content for storage, within `tutorLimits.storedContentChars`: content beyond it keeps its shape without
+ * tool outputs, then without the prompt.
+ */
 function storedContent(content: TutorRunContent | undefined) {
   if (!content) return null
   const reduced = [
@@ -104,15 +110,14 @@ function storedContent(content: TutorRunContent | undefined) {
     { ...content, steps: content.steps.map(step => ({ ...step, toolResults: step.toolResults.map(({ name }) => ({ name, output: '[omitted]' })) })) },
     { ...content, prompt: '[omitted]', steps: [] },
   ]
-  return reduced.map(value => JSON.stringify(value)).find(json => json.length <= contentLimit) ?? null
+  return reduced.map(value => JSON.stringify(value)).find(json => json.length <= tutorLimits.storedContentChars) ?? null
 }
 
 /** SQL that keeps `value` only when the run's learner allows saving AI conversations. */
-const consentedContent = (user: string, value: string) =>
-  `CASE WHEN (SELECT save_ai_conversations FROM users WHERE id = ${user}) = 1 THEN ${value} END`
+const consentedContent = (user: string, value: string) => `CASE WHEN ${savesConversations(user)} THEN ${value} END`
 
 export const consentedSteers = (user: string, reply: string) =>
-  `CASE WHEN (SELECT save_ai_conversations FROM users WHERE id = ${user}) = 1 THEN ${reply}
+  `CASE WHEN ${savesConversations(user)} THEN ${reply}
     ELSE json_remove(${reply}, '$.steers') END`
 
 /**
@@ -159,10 +164,6 @@ function tutorRun(c: RequestContext, kind: TutorSource['kind'], locale: string, 
   }
 }
 
-const imageAltChars = 240
-/** Passages retrieved for a question before the model runs; it can search for more. */
-const initialPassages = 4
-
 /**
  * Image generation for one reply, when the deployment has an image provider and the learner may use it. With `store`,
  * each image is also kept with the board and its id returned, so the tutor can place it there.
@@ -176,12 +177,10 @@ function tutorImages(c: RequestContext, store?: (bytes: Uint8Array) => Promise<s
     async generate(prompt, abortSignal) {
       if (attached.length >= tutorLimits.imagesPerReply) return { error: 'This reply already has the maximum number of images.' }
       if (!(await c.env.LEARNING_AI_LIMIT.limit({ key: c.get('actor').id })).success) return { error: 'Image generation is rate limited. Answer without a new image.' }
-      const [image] = await createImages(config, prompt, abortSignal)
-      const source = image && tutorImageSource(`data:${image.mimeType};base64,${image.data}`)
-      if (source?.kind !== 'inline') return { error: 'The image could not be created.' }
-      attached.push({ src: source.src, alt: prompt.slice(0, imageAltChars) })
+      const image = await createImage(config, prompt, abortSignal)
+      attached.push({ src: image.src, alt: prompt.slice(0, tutorLimits.imageAltChars) })
       if (!store) return { attached: attached.length }
-      const id = await store(Uint8Array.from(atob(image.data), character => character.charCodeAt(0)))
+      const id = await store(image.bytes)
       return id ? { attached: attached.length, image: id } : { error: 'The board has no room for another image; the image is shown with the reply.' }
     },
   }
@@ -196,7 +195,6 @@ export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion)
   const active = activeTutorRun(c, run.id, input.source, input.sessionId)
   const trace: TutorExecutionTrace & { model?: object } = { modelRounds: [], toolCalls: [] }
   async function answer(onText: (event: TutorStreamEvent) => void, open: () => void) {
-    if (input.image !== undefined && tutorImageSource(input.image)?.kind !== 'inline') return c.json({ error: 'invalid_tutor_image' }, 400)
     const learner = await learnerModel(c.env, c.get('actor').id)
     if ('error' in learner) return c.json({ error: learner.error }, learnerModelErrorStatus[learner.error])
     let status = 503
@@ -209,13 +207,13 @@ export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion)
         status = 409
         return c.json({ error: 'tutor_stopped' }, 409)
       }
-      if (error instanceof AiProviderError) status = 502
+      if (error instanceof AiLimitError) status = error.status
+      else if (error instanceof AiProviderError) status = 502
       throw error
     } finally {
       await Promise.all([
         active.close().catch(() => console.error('TestReady could not close active tutor run')),
         run.finish(status).catch(() => console.error('TestReady could not finalize tutor run')),
-        learner.record(traceTokens(trace)).catch(() => console.error('TestReady could not record AI usage')),
       ])
     }
   }
@@ -268,6 +266,13 @@ function tutorPurpose({ source, board }: HostedTutorQuestion): TutorPurpose {
   return source.lectureId ? 'lecture' : board ? 'board' : 'learning'
 }
 
+/** Ends a run before its next model request, with the response the learner gets instead of a reply. */
+class TutorRunEnded extends Error {
+  constructor(readonly response: Response) {
+    super('Tutor run ended')
+  }
+}
+
 async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learner: LearnerModel, run: TutorRun,
   trace: TutorExecutionTrace & { model?: object }, active: ReturnType<typeof activeTutorRun>,
   onText: (event: TutorStreamEvent) => void, open: () => void) {
@@ -292,7 +297,7 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learne
   const media = materials.register(input.focus ?? [])
   const [matches, studyMaterials, available] = await Promise.all([
     search && catalog ? catalog.lookup(input.topic) : undefined,
-    materials.lookup(retrieval, initialPassages),
+    materials.lookup(retrieval, tutorPassageLimits.initial),
     materials.available(),
   ])
   const assigned = input.source.kind === 'practice' || (!studyMaterials.length && input.source.kind === 'learning')
@@ -315,28 +320,35 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learne
   const searchable = available || passages.length ? materials : undefined
   if (!await active.start()) return (await reauthorize(c, operation)).response ?? denied(c)
   open()
-  const raw = await explainWithTutor(learner.hosted, {
-    instructions: tutorInstructions({
-      kind: tutorPurpose(input), language: input.locale.name, guide: input.teachingGuide, skills,
-      catalog: !!catalog, materials: !!searchable, practice: !!practice, images: !!images, drawing: !!canvas,
-    }),
-    context: input.context,
-    history: followUp?.history ?? [],
-    message,
-    turnData: {
-      ...input.turnData,
-      ...(matches && { practiceQuestions: matches }),
-      ...(passages.length && { studyMaterials: passages }),
-    },
-    image: input.image,
-    maxTokens: canvas ? tutorLimits.drawingReplyTokens : tutorLimits.replyTokens,
-    onText, dailyTokens: learner.remaining, signal: active.signal, claimSteers: active.claim, seal: active.seal, checkStop: active.checkStop,
-    beforeRequest: async () => {
-      await active.checkStop()
-      if ((await reauthorize(c, operation)).response) return false
-      return !input.stillAvailable || await input.stillAvailable()
-    },
-  }, { skills, canvas, catalog, practice, images, materials: searchable, trace })
+  let raw: TutorReply
+  try {
+    raw = await explainWithTutor(learner, {
+      instructions: tutorInstructions({
+        kind: tutorPurpose(input), language: input.locale.name, guide: input.teachingGuide, skills,
+        catalog: !!catalog, materials: !!searchable, practice: !!practice, images: !!images, drawing: !!canvas,
+      }),
+      context: input.context,
+      history: followUp?.history ?? [],
+      message,
+      turnData: {
+        ...input.turnData,
+        ...(matches && { practiceQuestions: matches }),
+        ...(passages.length && { studyMaterials: passages }),
+      },
+      image: input.image,
+      maxTokens: canvas ? tutorLimits.drawingReplyTokens : tutorLimits.replyTokens,
+      onText, signal: active.signal, claimSteers: active.claim, seal: active.seal, checkStop: active.checkStop,
+      beforeRequest: async () => {
+        await active.checkStop()
+        const access = await reauthorize(c, operation)
+        if (access.response) throw new TutorRunEnded(access.response)
+        if (input.stillAvailable && !await input.stillAvailable()) throw new TutorRunEnded(input.contextChanged ? expired() : unavailable())
+      },
+    }, { skills, canvas, catalog, practice, images, materials: searchable, trace })
+  } catch (error) {
+    if (error instanceof TutorRunEnded) return error.response
+    throw error
+  }
   if (images?.attached.length) raw.images = images.attached
   const proposal = canvas?.proposal()
   if (proposal && (proposal.note || proposal.shapes.length || proposal.updates.length)) raw.canvas = proposal

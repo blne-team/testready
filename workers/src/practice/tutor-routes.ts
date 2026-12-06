@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { canLearn, dayMs, practiceTutorConversationDays, practiceTutorTurnLimit } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { conversationReply, hostedTutor, storedTutorReply, toolsRequestLimit, tutorRequestLimit } from '../tutor/run'
+import { conversationReply, hostedTutor, storedTutorReply, toolsRequestLimit, tutorImageField, tutorRequestLimit } from '../tutor/run'
 import type { App, RequestContext } from '../platform/http'
 import { idField, localeField, notFound, parsed, parseValue } from '../platform/request'
 import { LearningRepository } from '../learning/repository'
@@ -19,7 +19,7 @@ const attemptNotFound = (c: RequestContext) => c.json({ error: 'attempt_not_foun
 const practiceExplanationRequest = 'Explain my answer to this question.'
 
 const explainBody = z.strictObject({
-  questionId: idField, locale: localeField, followUp: tutorFollowUpField.optional(), image: z.string().optional(),
+  questionId: idField, locale: localeField, followUp: tutorFollowUpField.optional(), image: tutorImageField.optional(),
 })
 const reportBody = z.strictObject({ questionId: idField, turnId: idField, share: z.literal(true) })
 
@@ -51,7 +51,8 @@ async function practiceTutorQuestion(c: RequestContext, questionId: string) {
   const input = {
     source, teachingGuide: guide.instructions, searchCatalog, stillAvailable,
     // The first explanation answers this request; follow-ups continue from it.
-    opening: practiceExplanationRequest, topic: question.stem, context: question,
+    opening: practiceExplanationRequest, topic: question.stem,
+    context: { ...question, ...(guide.slides.length && { lectureDeck: guide.slides }) },
     traceDetail: { questionVersion: { bankSlug, bankVersion, questionId } },
   }
   return { turns, accessible, input }

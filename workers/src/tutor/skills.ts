@@ -94,7 +94,7 @@ export class TutorSkillRepository extends AccountRepository {
     const [actor, token] = await this.args()
     const [result] = await this.db.batch([
       this.db.prepare(write).bind(id, name, markdown, enabled ? 1 : 0, Date.now(), actor, token, revision),
-      auditStatement(this.db, { actor, session: token, action: 'ai.tutor_skill_saved', target: id, detail: JSON.stringify({ name, enabled }) }),
+      auditStatement(this.db, { actor, session: token, action: 'ai.tutor_skill_saved', target: id, detail: { name, enabled } }),
     ])
     if (result!.meta.changes === 1) return 'saved'
     const state = await this.db.prepare(`SELECT

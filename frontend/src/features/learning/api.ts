@@ -13,12 +13,20 @@ const lecturePath = (learningId: string, id: string) => `${learningPath(learning
 const boardPath = (learningId: string, id: string) => `${learningPath(learningId)}/boards/${encodeURIComponent(id)}`
 const materialPath = (id: string, materialId: string) => `${learningPath(id)}/materials/${encodeURIComponent(materialId)}`
 
+/** One access-checked URL serves a lecture's draft images to its authors and its published images to learners. */
+export const lectureSlideImage = (lecture: string, image: string) =>
+  apiUrl(`/learning/authoring/lectures/${encodeURIComponent(lecture)}/images/${encodeURIComponent(image)}`)
+
+export const lectureNarrationPath = (lecture: string) => `/learning/authoring/lectures/${encodeURIComponent(lecture)}/narration`
+export const lectureNarrationClip = (lecture: string, clip: string) =>
+  apiUrl(`${lectureNarrationPath(lecture)}/${encodeURIComponent(clip)}`)
+
 export const learning = {
   home: (signal: AbortSignal) => hostedRequest<LearningHome>('/learning', signal),
   overview: (id: string, signal: AbortSignal) => hostedRequest<{ learning: LearningOverview }>(learningPath(id), signal),
   lecture: (learningId: string, id: string, signal: AbortSignal) => hostedRequest<{ lecture: LearningLecture; canvas: LearningCanvas }>(lecturePath(learningId, id), signal),
-  answerQuiz: (learningId: string, id: string, itemId: string, selected: string, signal: AbortSignal) =>
-    hostedRequest<{ result: QuizResult }>(`${lecturePath(learningId, id)}/quizzes/${encodeURIComponent(itemId)}`, signal, 'PUT', { selected }),
+  answerQuiz: (learningId: string, id: string, slideId: string, selected: string, signal: AbortSignal) =>
+    hostedRequest<{ result: QuizResult }>(`${lecturePath(learningId, id)}/quizzes/${encodeURIComponent(slideId)}`, signal, 'PUT', { selected }),
   progress: (learningId: string, id: string, revision: number, completed: boolean, signal: AbortSignal) =>
     hostedRequest<void>(`${lecturePath(learningId, id)}/progress`, signal, 'PUT', { revision, completed }),
   media: (learningId: string, id: string, media: string, revision: number) =>
@@ -77,8 +85,8 @@ const sessionsRoot = (id: string) => `${learningPath(id)}/sessions`
 const sessionPath = (learningId: string, id: string) => `${sessionsRoot(learningId)}/${encodeURIComponent(id)}`
 
 export const learningSessions = {
-  list: (id: string, after: string | undefined, signal: AbortSignal) =>
-    hostedRequest<LearningSessionList>(sessionsRoot(id) + (after ? `?after=${encodeURIComponent(after)}` : ''), signal),
+  list: (id: string, cursor: string | undefined, signal: AbortSignal) =>
+    hostedRequest<LearningSessionList>(sessionsRoot(id) + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''), signal),
   open: (learningId: string, id: string, signal: AbortSignal, before?: number) =>
     hostedRequest<LearningSessionPage>(sessionPath(learningId, id) + (before === undefined ? '' : `?before=${before}`), signal),
   send: (learningId: string, id: string, input: LearningSessionSubmission, signal: AbortSignal, onText: (event: TutorStreamUpdate) => void) =>

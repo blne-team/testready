@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BookOpen, Plus } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 import type { LearningHome, LearningSummary } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import NewLearningDialog from './NewLearningDialog.vue'
@@ -8,6 +8,7 @@ import { Button } from '@/ui/components/button'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/components/item'
 import ChatList from './ChatList.vue'
 import { overviewRoute } from './routes'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{ home: LearningHome }>()
 const i18n = useI18nStore()
@@ -23,16 +24,13 @@ const groups = computed(() => {
     byCollection.set(entry.collectionId, group)
   }
   const own = props.home.learnings.filter(entry => entry.owned)
-  return [...(own.length ? [{ title: i18n.t('learningYours'), entries: own }] : []), ...byCollection.values()]
+  return [...byCollection.values(), ...(own.length ? [{ title: i18n.t('learningYours'), entries: own }] : [])]
 })
 </script>
 
 <template>
   <div class="grid gap-7">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-3xl font-semibold tracking-tight">{{ i18n.t('learningTitle') }}</h1>
-      <Button v-if="home.collections.length" @click="creating = true"><Plus aria-hidden="true" />{{ i18n.t('learningNew') }}</Button>
-    </header>
+    <h1 class="text-3xl font-semibold tracking-tight">{{ i18n.t('learningTitle') }}</h1>
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
       <div class="grid min-w-0 gap-7">
         <p v-if="!groups.length" class="text-muted-foreground">{{ i18n.t('learningEmptyLibrary') }}</p>
@@ -41,7 +39,7 @@ const groups = computed(() => {
           <ItemGroup class="divide-y rounded-lg border">
             <Item v-for="entry in group.entries" :key="entry.id" as-child>
               <RouterLink :to="overviewRoute(entry.id)">
-                <BookOpen class="size-5 shrink-0 text-primary" aria-hidden="true" />
+                <domain.learning class="size-5 shrink-0 text-primary" aria-hidden="true" />
                 <ItemContent class="min-w-0" v-bind="i18n.content">
                   <ItemTitle class="wrap-anywhere">{{ entry.title }}</ItemTitle>
                   <ItemDescription v-if="entry.description">{{ entry.description }}</ItemDescription>
@@ -50,6 +48,9 @@ const groups = computed(() => {
             </Item>
           </ItemGroup>
         </section>
+        <Button v-if="home.collections.length" variant="outline" class="justify-self-start pointer-coarse:h-11" @click="creating = true">
+          <Plus aria-hidden="true" />{{ i18n.t('learningCreateOwn') }}
+        </Button>
       </div>
       <section class="grid min-w-0 gap-2">
         <h2 class="text-lg font-semibold">{{ i18n.t('learningRecentChats') }}</h2>

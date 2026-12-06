@@ -11,16 +11,19 @@ export const hostedErrorCodes = [
   'agent_request_invalid', 'agent_limit', 'invalid_token',
   // Staff workspace
   'management_conflict', 'already_member', 'cannot_delete_account',
-  // Practice
-  'attempt_not_found', 'attempt_conflict', 'invalid_action',
+  // Practice; `no_mistakes` when a learner practises mistakes in a set with none left; `exam_changed` when an exam was
+  // withdrawn or republished since the learner opened it
+  'attempt_not_found', 'attempt_conflict', 'invalid_action', 'no_mistakes', 'exam_changed',
   // Learning
   'lecture_changed', 'canvas_changed', 'details_changed', 'conversation_changed', 'learning_sources_changed',
   'material_limit', 'learning_limit', 'board_limit', 'syllabus_limit', 'image_limit', 'session_limit',
-  // AI and the tutor
-  'ai_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_api_key_required', 'ai_endpoint_unavailable',
+  // AI and the tutor; `tutor_reply_limit` when a tutor run used its steps or its reply's output budget before answering
+  'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_api_key_required', 'ai_endpoint_unavailable',
   'ai_credential_name_taken', 'ai_profile_name_taken', 'ai_priority_taken', 'ai_provider_auth', 'ai_provider_settings',
-  'ai_provider_failed', 'tutor_context_changed', 'tutor_stopped', 'tutor_steer_limit', 'invalid_tutor_image', 'tutor_request_too_large',
+  'ai_provider_failed', 'tutor_context_changed', 'tutor_stopped', 'tutor_steer_limit', 'tutor_reply_limit', 'tutor_request_too_large',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',
+  // The speech provider failed while a lecture's narration was prepared, before publishing or on request
+  'narration_failed',
 ] as const
 
 export type HostedErrorCode = typeof hostedErrorCodes[number]

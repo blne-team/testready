@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Plus, ShieldCheck, UserRound, UsersRound } from '@lucide/vue'
+import { Plus, ShieldCheck } from '@lucide/vue'
 import { hasGroupPermission, hasPermission, learnerPermissions, managerPermissions } from '@testready/shared'
 import type { AccountAction, HostedAccount, LearnerGroup, LearnerPermission, ManagedAccount, ManagedCollection, ManagerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
@@ -16,17 +16,19 @@ import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import AccountActions from './AccountActions.vue'
+import AccountDangerZone from './AccountDangerZone.vue'
 import AccountBadges from './AccountBadges.vue'
 import CollectionDelegationEditor from './CollectionDelegationEditor.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import GroupDelegationEditor from './GroupDelegationEditor.vue'
 import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
 import StaffGrantsEditor from './StaffGrantsEditor.vue'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 /**
  * One account: identity and status with the actions the actor may take, group memberships with an audience check for
- * a collection, direct learning grants, and for managers their site-wide, group and collection staff grants. Fields the
- * actor cannot read arrive as null and their sections are omitted.
+ * a collection, direct learning grants, for managers their site-wide, group and collection staff grants, and last the
+ * danger zone (suspend, delete). Fields the actor cannot read arrive as null and their sections are omitted.
  */
 const props = defineProps<{ row: ManagedAccount; actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[]; loading: boolean }>()
 const emit = defineEmits<{ change: [account: ManagedAccount]; remove: [id: string]; 'busy-change': [busy: boolean] }>()
@@ -38,7 +40,7 @@ const delegating = ref(false)
 const locked = computed(() => busy.value || props.loading || delegating.value)
 const feedback = ref<'membership' | 'learner' | 'staff' | 'action'>('membership')
 const error = (area: typeof feedback.value): MessageKey | null =>
-  feedback.value === area && message.value ? message.value === 'savedLoadError' ? 'managerUpdateError' : message.value : null
+  feedback.value === area && message.value ? message.value : null
 const groupToAdd = ref('')
 const collectionChoice = ref('')
 
@@ -47,6 +49,7 @@ const isOwner = computed(() => props.actor.role === 'owner')
 const canManageAccount = computed(() => !isCurrent.value && (props.row.role === 'learner' || (isOwner.value && props.row.role === 'manager')))
 const memberships = computed(() => props.groups.filter(group => props.row.groupIds?.includes(group.id)))
 const canManageMembership = (groupId: string) => canManageAccount.value && hasGroupPermission(props.actor, groupId, 'groups.members.write')
+const canCreateGroups = computed(() => hasPermission(props.actor, 'groups.create'))
 const availableGroups = computed(() => props.groups.filter(group => canManageMembership(group.id) && !props.row.groupIds?.includes(group.id)))
 const learnerGrants = computed(() => learnerPermissions.filter(permission => props.row.permissions?.includes(permission)))
 const staffGrants = computed(() => managerPermissions.filter(permission => props.row.permissions?.includes(permission)))
@@ -77,7 +80,7 @@ function changeMembership(groupId: string, add: boolean, done?: () => void) {
     groupToAdd.value = ''
     done?.()
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 
 function savePermissions(permissions: (LearnerPermission | ManagerPermission)[], area: 'learner' | 'staff') {
@@ -86,10 +89,10 @@ function savePermissions(permissions: (LearnerPermission | ManagerPermission)[],
   if (revision === null) return
   feedback.value = area
   return run(async signal => {
-    await manager(signal).permissions(row.id, permissions, revision)
-    emit('change', { ...row, permissions, accessRevision: revision + 1 })
+    const { accessRevision } = await manager(signal).permissions(row.id, permissions, revision)
+    emit('change', { ...row, permissions, accessRevision })
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 
 function deleteAccount(done: () => void) {
@@ -100,7 +103,7 @@ function deleteAccount(done: () => void) {
     done()
     emit('remove', row.id)
     toast.success(i18n.t('managerAccountDeleted'))
-  })
+  }, 'managerUpdateError')
 }
 
 function changeAccount(action: AccountAction | 'delete', done: () => void) {
@@ -110,18 +113,19 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
   if (roleChange && row.accessRevision === null) return
   feedback.value = 'action'
   return run(async signal => {
-    await manager(signal).account(row.id, action, roleChange ? row.accessRevision! : undefined)
-    const accessRevision = row.accessRevision === null ? null : row.accessRevision + 1
-    if (action === 'grant_manager') emit('change', { ...row, accessRevision, role: 'manager' })
-    else if (action === 'remove_manager') {
-      emit('change', {
+    if (roleChange) {
+      const { accessRevision } = await manager(signal).accountRole(row.id, action, row.accessRevision!)
+      emit('change', action === 'grant_manager' ? { ...row, accessRevision, role: 'manager' } : {
         ...row, accessRevision, role: 'learner', groupDelegations: row.groupDelegations === null ? null : [],
         collectionDelegations: row.collectionDelegations === null ? null : [], permissions: row.permissions === null ? null : learnerGrants.value,
       })
-    } else if (action === 'suspend' || action === 'reactivate') emit('change', { ...row, disabled: action === 'suspend' })
+    } else {
+      await manager(signal).accountControl(row.id, action)
+      if (action !== 'revoke_sessions') emit('change', { ...row, disabled: action === 'suspend' })
+    }
     done()
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 </script>
 
@@ -130,7 +134,7 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
     <Card>
       <CardHeader class="flex flex-wrap items-start gap-3">
         <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <UserRound class="size-5" aria-hidden="true" />
+          <domain.account class="size-5" aria-hidden="true" />
         </span>
         <div class="grid min-w-0 flex-1 gap-1.5">
           <CardTitle :id="id + '-title'" data-access-heading tabindex="-1" class="text-lg wrap-break-word outline-none"><bdi>{{ row.email ?? row.id }}</bdi></CardTitle>
@@ -152,7 +156,7 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
       <CardContent class="grid gap-4">
         <ItemGroup v-if="memberships.length" class="gap-2">
           <Item v-for="group in memberships" :key="group.id" variant="outline" size="sm">
-            <ItemMedia variant="icon"><UsersRound aria-hidden="true" /></ItemMedia>
+            <ItemMedia variant="icon"><domain.group aria-hidden="true" /></ItemMedia>
             <ItemContent class="min-w-0"><ItemTitle class="wrap-break-word"><bdi>{{ group.name }}</bdi></ItemTitle></ItemContent>
             <ItemActions v-if="canManageMembership(group.id)">
               <ConfirmAction :title="i18n.t('managerRemoveFromGroup', { group: group.name })" :target="row.email ?? row.id"
@@ -167,7 +171,13 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
           </Item>
         </ItemGroup>
         <p v-else class="text-sm text-muted-foreground">{{ i18n.t('managerNoMemberships') }}</p>
-        <form v-if="canManageAccount && !row.disabled && availableGroups.length" @submit.prevent="changeMembership(groupToAdd, true)">
+        <p v-if="canManageAccount && !row.disabled && !groups.length" class="text-sm text-muted-foreground">
+          {{ i18n.t('managerNoGroupsToJoin') }}
+          <RouterLink v-if="canCreateGroups" :to="{ name: 'manager', query: { section: 'groups' } }" class="font-medium text-primary underline-offset-4 hover:underline">
+            {{ i18n.t('managerCreateGroupLink') }}
+          </RouterLink>
+        </p>
+        <form v-else-if="canManageAccount && !row.disabled && availableGroups.length" @submit.prevent="changeMembership(groupToAdd, true)">
           <Field class="max-w-lg">
             <FieldLabel :for="id + '-group'">{{ i18n.t('managerAddMembership') }}</FieldLabel>
             <div class="flex gap-2 *:data-[slot=native-select-wrapper]:min-w-0 *:data-[slot=native-select-wrapper]:flex-1">
@@ -211,5 +221,8 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
     <CollectionDelegationEditor v-if="row.role === 'manager' && isOwner && collections.length" :account="row" :collections="collections" :locked="locked"
       @change="(collectionDelegations, accessRevision) => emit('change', { ...row, collectionDelegations, accessRevision })"
       @busy-change="delegating = $event; emit('busy-change', $event)" />
+    <AccountDangerZone v-if="canManageAccount" :row="row" :busy="locked" :error="error('action')"
+      :can-suspend="hasPermission(actor, 'accounts.status.write') && !row.disabled" :can-delete="isOwner"
+      @open="message = null" @confirm="changeAccount" />
   </article>
 </template>

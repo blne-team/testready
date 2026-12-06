@@ -1,4 +1,11 @@
 import type { RecordingMoment } from './lecture-recording'
+import { storedFileLimits } from './saas.ts'
+
+/**
+ * The largest file the browser reads to take its text: a document staff import as a material's text, a learner's own
+ * material, or a source to generate questions from.
+ */
+export const documentReadBytes = 8 * 1024 * 1024
 
 export const studyMaterialLimits = {
   text: 120_000,
@@ -8,8 +15,6 @@ export const studyMaterialLimits = {
   locator: 120,
   url: 2000,
   banks: 30,
-  /** Largest document the browser reads to import a material's text. */
-  importBytes: 8 * 1024 * 1024,
 } as const
 
 /**
@@ -17,7 +22,9 @@ export const studyMaterialLimits = {
  * no draft or publication names yet is kept for `claimMs`, so the editor can save the draft that uses it. A document never
  * changes once stored, so a browser may keep what it read for `browserCacheSeconds`, also after its reader loses access.
  */
-export const materialDocumentLimits = { bytes: 24 * 1024 * 1024, pages: 400, claimMs: 24 * 60 * 60_000, browserCacheSeconds: 7 * 24 * 60 * 60 } as const
+export const materialDocumentLimits = {
+  bytes: 24 * 1024 * 1024, pages: 400, claimMs: storedFileLimits.mediaClaimMs, browserCacheSeconds: storedFileLimits.cacheSeconds,
+} as const
 export const materialDocumentTypes = ['application/pdf'] as const
 
 export interface StudyMaterialSection {
@@ -72,3 +79,16 @@ export interface TutorCitation {
   href: string
   media?: RecordingMoment
 }
+
+/**
+ * How a tutor reply cites passages. While it writes, the tutor puts `[[source:N]]` after a claim from passage N, as its
+ * prompt shows (`source`); the Worker checks the quotation before each marker (`sources`, N as the group) and records it
+ * as `[N]` (`cited`, found again by `citations`) with the passage among the reply's `TutorCitation`s. Streamed text hides
+ * the markers until the reply is recorded.
+ */
+export const tutorCitationMarks = {
+  source: '[[source:N]]',
+  sources: /\[\[source:(\d+)\]\]/gi,
+  cited: (number: number) => `[${number}]`,
+  citations: /\[\d+\]/g,
+} as const

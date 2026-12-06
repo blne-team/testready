@@ -61,7 +61,7 @@ export async function group(name: string, permissions: string[] = [], members: s
   const id = newId()
   const { cookie } = await signedIn('group-administrator', { role: 'owner' })
   await expectNoContent(manage(cookie, `/groups/${id}`, 'PUT', { name }))
-  if (permissions.length) await expectNoContent(manage(cookie, `/groups/${id}/permissions`, 'PUT', { permissions, revision: 0 }))
+  if (permissions.length) await expectSaved(manage(cookie, `/groups/${id}/permissions`, 'PUT', { permissions, revision: 0 }))
   for (const member of members) await expectNoContent(manage(cookie, `/groups/${id}/members/${member}`, 'PUT'))
   return id
 }
@@ -86,18 +86,25 @@ export async function publishedPractice(cookie: string, questions: Question[], a
   const collection = newId()
   const resource = newId()
   const groupIds = audience.groupIds ?? []
-  await expectNoContent(manage(cookie, `/collections/${collection}`, 'PUT', {
+  await expectSaved(manage(cookie, `/collections/${collection}`, 'PUT', {
     title: audience.title ?? 'Practice collection', audience: groupIds.length ? 'groups' : 'signed_in', groupIds, revision: null,
   }))
-  await expectNoContent(manage(cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Practice set', questions, revision: null }))
-  await expectNoContent(manage(cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }))
-  await expectNoContent(manage(cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }))
+  await expectSaved(manage(cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Practice set', questions, revision: null }))
+  await expectSaved(manage(cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }))
+  await expectSaved(manage(cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }))
   return { collection, resource, questions }
 }
 
 async function expectNoContent(response: Promise<Response>) {
   const resolved = await response
   if (resolved.status !== 204) throw new Error(`Expected 204 but received ${resolved.status}: ${await resolved.text()}`)
+}
+
+/** Checks that a write answered the record it saved. */
+async function expectSaved(response: Promise<Response>) {
+  const resolved = await response
+  if (resolved.status !== 200) throw new Error(`Expected 200 but received ${resolved.status}: ${await resolved.text()}`)
+  await resolved.body?.cancel()
 }
 
 export const question = (stem = 'Original question'): Question =>

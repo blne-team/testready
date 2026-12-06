@@ -17,7 +17,7 @@ const { run, message } = useRequestTask()
 const canOpen = computed(() => session.account && canLearn(session.account, route.meta.authoring ? 'learning.create' : 'learning.read'))
 
 function load() {
-  return run(async () => { await session.read() }, undefined, 'workspaceSessionError')
+  return run(async () => { await session.read() }, 'workspaceSessionError')
 }
 
 onMounted(load)

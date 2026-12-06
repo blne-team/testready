@@ -424,7 +424,8 @@ describe('practice tutor', () => {
 
     const auditor = await signedIn('auditor', { role: 'manager', management: ['audit.view'] })
     expect((await manage(auditor.cookie, reports)).status).toBe(403)
-    expect((await json(await manage(staff.cookie, reports))).reports.map((row: { id: string }) => row.id)).toEqual([turnId])
+    expect(await json(await manage(staff.cookie, reports))).toMatchObject({ reports: [{ id: turnId }], nextCursor: null })
+    expect((await manage(staff.cookie, `${reports}?cursor=malformed`)).status).toBe(400)
     const shared = await json(await manage(staff.cookie, `${reports}/${turnId}`))
     expect(shared).toMatchObject({ id: turnId, message: toolRequest, learnerAnswer: acceptedShortAnswer, expectedAnswer: 'A closed path is needed.', status: 200 })
     expect(shared.trace).toMatchObject({ model: { profileId: profile.profileId }, promptVersion: expect.stringMatching(/^[0-9a-f]{64}$/) })
@@ -467,7 +468,7 @@ describe('practice tutor', () => {
     await sql('UPDATE collections SET published_at = 1 WHERE id = ?', practice.collection)
     await expectStatus(manage(staff.cookie, `/collections/${practice.collection}`, 'PUT', {
       title: 'Practice collection', audience: 'groups', groupIds: [await group('Restricted')], revision: 1,
-    }), 204)
+    }), 200)
     expect((await explainPractice(learner.cookie, path, questions[0]!.id)).status).toBe(404)
   })
 })
@@ -481,7 +482,7 @@ describe('study materials', () => {
     const outsider = await signedIn('material-restricted', { permissions: searching })
     const readers = await group('Reference readers', [], [reader.id])
     const collection = newId()
-    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Reference library', audience: 'groups', groupIds: [readers], revision: null }), 204)
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Reference library', audience: 'groups', groupIds: [readers], revision: null }), 200)
     const id = newId()
     const source = {
       title: 'Circuit theory reference', edition: 'Study edition', sourceUrl: 'https://example.org/reference',
@@ -497,12 +498,12 @@ describe('study materials', () => {
     const { staff, reader, outsider, collection, source, material, href } = await materialFixture()
     expect((await manage(reader.cookie, `/materials/${newId()}`, 'PUT', source)).status).toBe(403)
     expect((await material('PUT', { ...source, sourceUrl: 'javascript:alert(1)' })).status).toBe(400)
-    await expectStatus(material('PUT', source), 204)
+    await expectStatus(material('PUT', source), 200)
     expect((await json(await manage(staff.cookie, `/collections/${collection}/materials`))).materials[0].publishedRevision).toBeNull()
     expect((await askSearchTutor(reader.cookie, lookup)).citations).toBeUndefined()
-    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 204)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 200)
     expect((await askSearchTutor(reader.cookie, lookup)).citations).toBeUndefined()
-    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
 
     const reply = await askSearchTutor(reader.cookie, lookup)
     expect(reply.citations).toEqual([{ number: 1, title: source.title, edition: source.edition, locator: 'Page 12', href }])
@@ -521,9 +522,9 @@ describe('study materials', () => {
 
   it('are searched by the tutor and supplied up front before its first call', async () => {
     const { staff, reader, collection, material, source, href } = await materialFixture()
-    await expectStatus(material('PUT', source), 204)
-    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 204)
-    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    await expectStatus(material('PUT', source), 200)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 200)
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     scriptTool(request => userInput(request).question === 'secondarypointer', 'search_materials', { query: 'referencechecksum' },
       ({ passages }) => ({ content: `The second source verifies this [[source:${passages[0].number}]].` }))
     expect((await askSearchTutor(reader.cookie, { query: 'secondarypointer', locale: 'en' })).citations?.[0].href).toBe(href)
@@ -539,9 +540,9 @@ describe('study materials', () => {
 
   it('stop being cited when the reader loses access or the material is republished', async () => {
     const { staff, reader, readers, collection, material, source, href } = await materialFixture()
-    await expectStatus(material('PUT', source), 204)
-    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 204)
-    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    await expectStatus(material('PUT', source), 200)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 200)
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     const first = await askSearchTutor(reader.cookie, lookup)
     modelProvider.script(async request => {
       if (!userInput(request).studyMaterials?.length) return undefined
@@ -556,21 +557,21 @@ describe('study materials', () => {
     modelProvider.reset()
     await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, reader.id)
 
-    await expectStatus(material('PUT', { ...source, revision: 0, keepDocument: true, title: 'Updated study guide' }), 204)
+    await expectStatus(material('PUT', { ...source, revision: 0, keepDocument: true, title: 'Updated study guide' }), 200)
     expect((await askSearchTutor(reader.cookie, lookup)).citations?.[0].href).toBe(href)
     const publications = await Promise.all([material('PATCH', { action: 'publish', revision: 1 }), material('PATCH', { action: 'publish', revision: 1 })])
-    expect(publications.map(response => response.status).sort()).toEqual([204, 409])
+    expect(publications.map(response => response.status).sort()).toEqual([200, 409])
     expect((await call(href, { cookie: reader.cookie })).status).toBe(404)
     expect((await askSearchTutor(reader.cookie, lookup)).citations?.[0].title).toBe('Updated study guide')
-    await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }), 204)
+    await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }), 200)
     expect((await askSearchTutor(reader.cookie, lookup)).citations).toBeUndefined()
   })
 
   it('keep a reply\'s quotation marks only around words the cited passage says', async () => {
     const { staff, reader, collection, material, source } = await materialFixture()
-    await expectStatus(material('PUT', source), 204)
-    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 204)
-    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 204)
+    await expectStatus(material('PUT', source), 200)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }), 200)
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     let quoted = ''
     modelProvider.script(request => {
       const [passage] = userInput(request).studyMaterials ?? []
@@ -591,17 +592,17 @@ describe('study materials', () => {
     const shortAnswer = practice.questions[4]!.id
     await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: shortAnswer, option: acceptedShortAnswer }))
     const linked = newId()
-    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, bankSlugs: [] }, linked), 204)
-    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }, linked), 204)
+    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, bankSlugs: [] }, linked), 200)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 0 }, linked), 200)
     expect((await json(await explainPractice(learner.cookie, path, shortAnswer))).citations).toBeUndefined()
-    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, revision: 0, keepDocument: true }, linked), 204)
-    await expectStatus(material('PATCH', { action: 'publish', revision: 1 }, linked), 204)
+    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, revision: 0, keepDocument: true }, linked), 200)
+    await expectStatus(material('PATCH', { action: 'publish', revision: 1 }, linked), 200)
     const grounded = await json(await explainPractice(learner.cookie, path, shortAnswer))
     expect(grounded.citations?.[0].locator).toBe('Page 12')
 
     await expectStatus(call(`${path}/explain/report`, { cookie: learner.cookie, method: 'POST', body: { questionId: shortAnswer, turnId: grounded.turnId, share: true } }), 204)
     expect((await manage(staff.cookie, `/data/tutor-reports/${grounded.turnId}`)).status).toBe(200)
-    await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }, linked), 204)
+    await expectStatus(material('PATCH', { action: 'withdraw', revision: 1 }, linked), 200)
     expect((await manage(staff.cookie, `/data/tutor-reports/${grounded.turnId}`)).status).toBe(404)
     expect(await json(await call(`${path}/explain?questionId=${shortAnswer}`, { cookie: learner.cookie }))).toEqual({ turns: [] })
   })

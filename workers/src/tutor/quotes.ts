@@ -1,3 +1,5 @@
+import { tutorCitationMarks } from '@testready/shared'
+
 /**
  * Quotation checks for tutor replies. A span the reply puts in quotation marks right before `[[source:N]]` claims to be
  * the words of passage N, so it keeps its quotation marks only when it appears there; otherwise the words stay as an
@@ -10,7 +12,7 @@ const quotationMarks = [['"', '"'], ['“', '”'], ['„', '“'], ['‘', '’
 const quotationChars = 1000
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const citations = String.raw`((?:\s*\[\[source:\d+\]\])+)`
+const citations = `((?:\\s*${tutorCitationMarks.sources.source})+)`
 const quoted = new RegExp(`(?:${quotationMarks.map(([open, close]) =>
   `${escaped(open)}([^${escaped(close)}\\n]{1,${quotationChars}})${escaped(close)}`).join('|')})(?=${citations})`, 'g')
 
@@ -43,7 +45,7 @@ export function verifiedQuotations(text: string, passage: (number: number) => st
     const quote = groups.slice(0, quotationMarks.length).find((group): group is string => typeof group === 'string')
     const cited = groups[quotationMarks.length] as string
     if (quote === undefined) return match
-    const numbers = [...cited.matchAll(/\[\[source:(\d+)\]\]/gi)].map(([, number]) => Number(number))
+    const numbers = [...cited.matchAll(tutorCitationMarks.sources)].map(([, number]) => Number(number))
     return numbers.some(number => {
       const body = passage(number)
       return body !== undefined && quotedFrom(quote, body)

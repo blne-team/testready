@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Image, Rect, Text, useImage } from 'vue-konva/core'
 import 'konva/lib/shapes/Image'
 import type { CanvasItem } from '@testready/shared'
+import { itemStyle } from './canvas-map'
 
 /** An image item on the board: the picture fitted inside the item's frame, keeping its proportions. */
 const props = defineProps<{
@@ -25,7 +26,7 @@ const fitted = computed(() => {
 </script>
 
 <template>
-  <Rect :config="{ width: item.width, height: item.height, cornerRadius: 6, ...frame }" />
+  <Rect :config="{ width: item.width, height: item.height, cornerRadius: itemStyle.cornerRadius, ...frame }" />
   <Image v-if="fitted" :config="fitted" />
   <Text v-else-if="status === 'error'" :config="{ width: item.width, height: item.height, text: unavailable, align: 'center',
     verticalAlign: 'middle', fill: frame.stroke, listening: false }" />

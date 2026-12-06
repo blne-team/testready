@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { secureHeaders } from 'hono/secure-headers'
 import { configuredCapabilities, configuredMedia } from './ai/capabilities'
 import { tutorModelOf } from './ai/learner-model'
 import { aiManagerRoutes } from './ai/routes'
@@ -10,6 +11,7 @@ import { learningSessionRoutes } from './learning/session-routes'
 import { removeExpiredCanvasOutputs } from './learning/canvas-tutor'
 import { removeUnusedRecordings } from './learning/lecture-recording'
 import { removeUnusedBoardImages } from './learning/board-images'
+import { removeUnusedQuestionImages } from './catalog/question-images'
 import { removeUnusedMaterialDocuments } from './catalog/material-documents'
 import { dataRoutes } from './management/data-routes'
 import { managerRoutes } from './management/routes'
@@ -17,9 +19,11 @@ import { siteRoutes } from './management/site-routes'
 import { accountRoutes } from './platform/account-routes'
 import { authRoutes } from './platform/auth-routes'
 import { hostedRoute } from './platform/authorization'
+import { RequestValidationError, validationMessages } from './platform/request'
 import { errorBody, type App, type Bindings } from './platform/http'
 import { IdentityRepository } from './platform/identity'
 import { notFound } from './platform/request'
+import { removeExpiredReceipts } from './practice/attempts'
 import { practiceRoutes } from './practice/routes'
 import { practiceTutorRoutes } from './practice/tutor-routes'
 import { removeExpiredTutorRuns } from './tutor/run'
@@ -38,8 +42,10 @@ import { agentEndpoints } from './platform/agent-endpoints'
 async function cleanUp(env: Bindings) {
   const tasks = {
     identity: () => new IdentityRepository(env.DB).cleanup(),
+    attemptReceipts: () => removeExpiredReceipts(env.DB),
     lectureRecordings: () => removeUnusedRecordings(env),
     boardImages: () => removeUnusedBoardImages(env),
+    questionImages: () => removeUnusedQuestionImages(env),
     learningPlans: () => removeExpiredPlans(env),
     materialDocuments: () => removeUnusedMaterialDocuments(env),
     tutorRuns: () => removeExpiredTutorRuns(env.DB),
@@ -57,11 +63,14 @@ async function cleanUp(env: Bindings) {
 const app = new Hono<App>().basePath('/api/v1')
 const route = hostedRoute(app)
 
+// Set on the response each route returns, including the stored objects routes serve as their own Response. The public
+// site Worker adds HSTS to everything it forwards.
+app.use('*', secureHeaders({
+  contentSecurityPolicy: { defaultSrc: ["'none'"], styleSrc: ["'unsafe-inline'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] },
+  strictTransportSecurity: false,
+}))
 app.use('*', async (c, next) => {
   c.header('Cache-Control', 'no-store')
-  c.header('X-Content-Type-Options', 'nosniff')
-  c.header('Referrer-Policy', 'no-referrer')
-  c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
   if (new URL(c.req.url).origin !== c.env.APP_ORIGIN) return notFound(c)
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('Origin') !== c.env.APP_ORIGIN) {
     return c.json({ error: 'invalid_origin' }, 403)
@@ -73,6 +82,7 @@ app.use('*', async (c, next) => {
 })
 
 app.onError((error, c) => {
+  if (error instanceof RequestValidationError) return c.json({ error: 'invalid_request', issues: validationMessages(error.issues) }, 400)
   const { status, error: code } = errorBody(c, error)
   return c.json({ error: code }, status)
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { BookText, Plus } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 import type { StudyMaterialBank, StudyMaterialSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -15,6 +15,8 @@ import { manager } from './api'
 import MaterialEditor from './MaterialEditor.vue'
 import PublicationBadge from '@/ui/PublicationBadge.vue'
 import { useManagerRoute } from './useManagerRoute'
+import { withSavedRow } from './savedRow'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 /** A collection's study materials, or the material selected in the URL (`material`). */
 const props = defineProps<{ collectionId: string; canWrite: boolean; canPublish: boolean }>()
@@ -29,13 +31,25 @@ const banks = ref<StudyMaterialBank[]>([])
 /** A material created in this view keeps its editor mounted when the URL changes from `new` to the saved id. */
 const created = ref('')
 
-async function load(signal: AbortSignal) {
-  const result = await manager(signal).materials(props.collectionId)
-  if (signal.aborted) return
-  materials.value = result.materials
-  banks.value = result.banks
+function saved(material: StudyMaterialSummary) {
+  if (selected.value === 'new') created.value = material.id
+  if (materials.value) materials.value = withSavedRow(materials.value, material, i18n.locale)
 }
-onMounted(() => void run(load))
+
+function published(material: StudyMaterialSummary) {
+  saved(material)
+  emit('published')
+}
+
+function load() {
+  return run(async signal => {
+    const result = await manager(signal).materials(props.collectionId)
+    if (signal.aborted) return
+    materials.value = result.materials
+    banks.value = result.banks
+  }, 'requestLoadFailed')
+}
+onMounted(load)
 
 const link = (id: string) => ({ query: { ...route.query, material: id } })
 </script>
@@ -43,7 +57,7 @@ const link = (id: string) => ({ query: { ...route.query, material: id } })
 <template>
   <MaterialEditor v-if="selected && materials && (selected !== 'new' || canWrite)" :key="selected === created ? 'new' : selected"
     :collection-id="collectionId" :material-id="selected" :banks="banks" :can-write="canWrite" :can-publish="canPublish"
-    @saved="id => { if (selected === 'new') created = id; run(load) }" @published="run(load); emit('published')" />
+    @saved="saved" @published="published" />
   <Card v-else>
     <CardHeader>
       <CardTitle>{{ i18n.t('materialLibrary') }}</CardTitle>
@@ -54,7 +68,7 @@ const link = (id: string) => ({ query: { ...route.query, material: id } })
     </CardHeader>
     <CardContent>
       <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="run(load)">{{ i18n.t('savedRetry') }}</Button>
+        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load()">{{ i18n.t('savedRetry') }}</Button>
       </WorkspaceNotice>
       <div v-else-if="!materials" class="grid gap-2" role="status" :aria-label="i18n.t('managerLoading')">
         <Skeleton v-for="n in 3" :key="n" class="h-10 w-full" />
@@ -77,7 +91,7 @@ const link = (id: string) => ({ query: { ...route.query, material: id } })
       </Table>
       <Empty v-else>
         <EmptyHeader>
-          <EmptyMedia variant="icon"><BookText aria-hidden="true" /></EmptyMedia>
+          <EmptyMedia variant="icon"><domain.material aria-hidden="true" /></EmptyMedia>
           <EmptyTitle>{{ i18n.t('materialEmpty') }}</EmptyTitle>
           <EmptyDescription>{{ i18n.t(canWrite ? 'materialsEmptyCreate' : 'materialsEmptyReadOnly') }}</EmptyDescription>
         </EmptyHeader>

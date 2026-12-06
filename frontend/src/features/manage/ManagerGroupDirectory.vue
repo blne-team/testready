@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Bot, ChevronRight, Pencil, Plus, Trash2, UsersRound } from '@lucide/vue'
+import { ChevronRight, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { hasGroupPermission, hasPermission, learnerPermissions, newId } from '@testready/shared'
 import type { HostedAccount, LearnerGroup, LearnerPermission } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
@@ -21,6 +21,7 @@ import GroupMembersPanel from './GroupMembersPanel.vue'
 import GroupNameDialog from './GroupNameDialog.vue'
 import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
 import { useManagerRoute } from './useManagerRoute'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 /** Learner groups beside the selected group's name, roster and learning policy. The selection lives in `?group=`. */
 const props = defineProps<{ groups: LearnerGroup[]; actor: HostedAccount; refresh: (signal: AbortSignal) => Promise<void> }>()
@@ -37,7 +38,7 @@ const can = (permission: 'groups.write' | 'groups.members.read' | 'groups.member
 const error = (area: typeof action.value): MessageKey | null => {
   if (action.value !== area || !message.value) return null
   if (failure.value?.status === 409) return area === 'create' ? 'managerGroupExists' : area === 'rename' ? 'managerRenameConflict' : 'managerGroupPolicyConflict'
-  return message.value === 'savedLoadError' ? 'managerUpdateError' : message.value
+  return message.value
 }
 
 function start(area: typeof action.value) {
@@ -65,7 +66,7 @@ function create(name: string, done: () => void) {
     done()
     toast.success(i18n.t('managerGroupCreated'))
     await open({ group: id })
-  })
+  }, 'managerUpdateError')
 }
 
 function rename(group: LearnerGroup, name: string, done: () => void) {
@@ -75,7 +76,7 @@ function rename(group: LearnerGroup, name: string, done: () => void) {
     emit('change', { ...group, name })
     done()
     toast.success(i18n.t('managerGroupRenamed'))
-  })
+  }, 'managerUpdateError')
 }
 
 /**
@@ -98,7 +99,7 @@ function deleteGroup(group: LearnerGroup, done: () => void) {
     }
     done()
     toast.success(i18n.t('managerGroupDeleted', { name: group.name }))
-  })
+  }, 'managerUpdateError')
 }
 
 function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
@@ -107,10 +108,10 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
   action.value = 'policy'
   return run(async signal => {
     const permissions = learnerPermissions.filter(permission => grants.includes(permission))
-    await refreshOnConflict(signal, () => manager(signal).groupPermissions(group.id, permissions, revision))
-    emit('change', { ...group, permissions, permissionRevision: revision + 1 })
+    const { permissionRevision } = await refreshOnConflict(signal, () => manager(signal).groupPermissions(group.id, permissions, revision))
+    emit('change', { ...group, permissions, permissionRevision })
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 </script>
 
@@ -131,7 +132,7 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
         <ItemGroup v-else>
           <Item v-for="group in groups" :key="group.id" as-child size="sm" :variant="selection === group.id ? 'muted' : 'default'">
             <RouterLink :to="{ query: { section: 'groups', group: group.id } }" :aria-current="selection === group.id ? 'true' : undefined">
-              <ItemMedia variant="icon"><UsersRound aria-hidden="true" /></ItemMedia>
+              <ItemMedia variant="icon"><domain.group aria-hidden="true" /></ItemMedia>
               <ItemContent class="min-w-0"><ItemTitle class="w-full truncate"><bdi>{{ group.name }}</bdi></ItemTitle></ItemContent>
               <ItemActions><ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" /></ItemActions>
             </RouterLink>
@@ -143,7 +144,7 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
       <Card>
         <CardHeader class="flex flex-wrap items-center gap-3">
           <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <UsersRound class="size-5" aria-hidden="true" />
+            <domain.group class="size-5" aria-hidden="true" />
           </span>
           <CardTitle data-access-heading tabindex="-1" class="min-w-0 flex-1 text-lg wrap-break-word outline-none"><bdi>{{ selected.name }}</bdi></CardTitle>
           <GroupNameDialog v-if="can('groups.write')" :title="i18n.t('managerRenameGroup')" :description="i18n.t('managerRenameGroupHint')"
@@ -159,7 +160,7 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
         </CardHeader>
       </Card>
       <Alert v-if="selected.hasAiAssignment">
-        <Bot aria-hidden="true" />
+        <domain.modelProfile aria-hidden="true" />
         <AlertDescription>{{ i18n.t('permissionGroupAiProfile') }}</AlertDescription>
       </Alert>
       <GroupMembersPanel v-if="can('groups.members.read') || can('groups.members.write')" :group="selected" :actor="actor"
@@ -169,7 +170,7 @@ function savePolicy(group: LearnerGroup, grants: LearnerPermission[]) {
     </article>
     <Empty v-else class="border">
       <EmptyHeader>
-        <EmptyMedia variant="icon"><UsersRound aria-hidden="true" /></EmptyMedia>
+        <EmptyMedia variant="icon"><domain.group aria-hidden="true" /></EmptyMedia>
         <EmptyTitle>{{ i18n.t(selection ? 'managerGroupMissing' : 'managerPickGroup') }}</EmptyTitle>
         <EmptyDescription>{{ i18n.t(selection ? 'managerGroupMissingHint' : 'managerPickGroupHint') }}</EmptyDescription>
       </EmptyHeader>

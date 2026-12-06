@@ -1,9 +1,8 @@
-import { unzipSync } from 'fflate'
-import { learningLimits, materialDocumentLimits, studyMaterialLimits } from '@testready/shared'
+import { documentReadBytes, materialDocumentLimits } from '@testready/shared'
 
 export async function importSections(file: File, signal: AbortSignal, pageLabel: (page: number) => string, keepPdf = false) {
   const pdf = /\.pdf$/i.test(file.name)
-  const limit = keepPdf ? (pdf ? materialDocumentLimits.bytes : studyMaterialLimits.importBytes) : learningLimits.uploadBytes
+  const limit = keepPdf && pdf ? materialDocumentLimits.bytes : documentReadBytes
   if (file.size > limit) return { error: keepPdf && pdf ? 'materialDocumentFileLarge' : 'workspaceFileLarge' } as const
 
   if (pdf) {
@@ -15,61 +14,33 @@ export async function importSections(file: File, signal: AbortSignal, pageLabel:
   return { sections: text ? [{ locator: '', text }] : [], pageCount: null }
 }
 
-export async function parseBrowserFile(file: File): Promise<string> {
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'txt'
+const plainText = (file: File) => file.text()
+const htmlFile = async (file: File) => htmlText(await file.text())
+const pdfFile = async (file: File) => (await import('./pdfText')).extractPdfText(file)
+const docxFile = async (file: File) => parseDocx(await file.arrayBuffer())
+const spreadsheetFile = async (file: File) => parseExcel(await file.arrayBuffer())
 
-  switch (ext) {
-    case 'txt':
-    case 'md':
-    case 'json':
-    case 'xml':
-    case 'log':
-    case 'csv':
-      return file.text()
-
-    case 'html':
-    case 'htm':
-      return parseHtml(await file.text())
-
-    case 'pdf':
-      return (await import('./pdfText')).extractPdfText(file)
-
-    case 'docx':
-      return parseDocx(await file.arrayBuffer())
-
-    case 'xlsx':
-    case 'xls':
-    case 'xlsm':
-    case 'ods':
-      return parseExcel(await file.arrayBuffer())
-
-    case 'pptx':
-      return parsePptx(await file.arrayBuffer())
-
-    case 'odt':
-      return parseOdt(await file.arrayBuffer())
-
-    case 'epub':
-      return parseEpub(await file.arrayBuffer())
-
-    default:
-      return file.text()
-  }
+/** How the browser reads each document type it accepts, by extension. */
+const documentReaders: Record<string, (file: File) => Promise<string>> = {
+  txt: plainText, md: plainText, json: plainText, xml: plainText, log: plainText, csv: plainText,
+  html: htmlFile, htm: htmlFile,
+  pdf: pdfFile,
+  docx: docxFile,
+  xlsx: spreadsheetFile, xls: spreadsheetFile, xlsm: spreadsheetFile, ods: spreadsheetFile,
+  pptx: async file => parsePptx(await file.arrayBuffer()),
+  odt: async file => parseOdt(await file.arrayBuffer()),
+  epub: async file => parseEpub(await file.arrayBuffer()),
 }
 
-async function parseHtml(raw: string): Promise<string> {
-  return raw
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<[^>]+>/g, '\n')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+/** The `accept` value for a file input that takes any document `parseBrowserFile` reads. */
+export const documentAccept = Object.keys(documentReaders).map(extension => `.${extension}`).join(',')
+
+/** The text of a document the browser can read, by its extension; an unsupported file is an error. */
+export async function parseBrowserFile(file: File): Promise<string> {
+  const extension = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : ''
+  const read = Object.hasOwn(documentReaders, extension) ? documentReaders[extension] : undefined
+  if (!read) throw new Error(`Unsupported document type: ${extension}`)
+  return read(file)
 }
 
 async function parseDocx(arrayBuffer: ArrayBuffer): Promise<string> {
@@ -91,14 +62,13 @@ async function parseExcel(arrayBuffer: ArrayBuffer): Promise<string> {
     }
   }
 
-  return texts.join('\n\n') || new TextDecoder('utf-8').decode(arrayBuffer)
+  return texts.join('\n\n')
 }
 
 async function parsePptx(arrayBuffer: ArrayBuffer): Promise<string> {
   const slide = /^ppt\/slides\/slide(\d+)\.xml$/
-  const zip = unzipEntries(arrayBuffer, name => slide.test(name))
+  const zip = await unzipEntries(arrayBuffer, name => slide.test(name))
   const slides = Object.keys(zip).sort((a, b) => Number(slide.exec(a)![1]) - Number(slide.exec(b)![1]))
-  if (!slides.length) return '[PPTX: no slides found]'
   return slides
     .map((name, index) => ({ index, text: elementText(xmlDocument(zip[name]!), ['a:t']).join('\n') }))
     .filter(({ text }) => text.trim())
@@ -107,25 +77,31 @@ async function parsePptx(arrayBuffer: ArrayBuffer): Promise<string> {
 }
 
 async function parseOdt(arrayBuffer: ArrayBuffer): Promise<string> {
-  const content = unzipEntries(arrayBuffer, name => name === 'content.xml')['content.xml']
-  if (!content) return '[ODT: no content.xml found]'
-  return elementText(xmlDocument(content), ['text:h', 'text:p']).join('\n')
+  const content = (await unzipEntries(arrayBuffer, name => name === 'content.xml'))['content.xml']
+  return content ? elementText(xmlDocument(content), ['text:h', 'text:p']).join('\n') : ''
 }
 
 async function parseEpub(arrayBuffer: ArrayBuffer): Promise<string> {
-  const zip = unzipEntries(arrayBuffer, name => /\.(x?html?)$/i.test(name) && !/(^|\/)(nav|toc)[^/]*$/i.test(name))
+  const zip = await unzipEntries(arrayBuffer, name => /\.(x?html?)$/i.test(name) && !/(^|\/)(nav|toc)[^/]*$/i.test(name))
   const files = Object.keys(zip).sort()
-  if (!files.length) return '[EPUB: no content files found]'
   return files
-    .map(name => new DOMParser().parseFromString(decode(zip[name]!), 'text/html').body.innerText ?? '')
+    .map(name => htmlText(decode(zip[name]!)))
     .map(text => text.trim())
     .filter(Boolean)
     .join('\n\n')
 }
 
 /** Extracts only the archive entries a format needs. */
-function unzipEntries(data: ArrayBuffer, wanted: (name: string) => boolean) {
+async function unzipEntries(data: ArrayBuffer, wanted: (name: string) => boolean) {
+  const { unzipSync } = await import('fflate')
   return unzipSync(new Uint8Array(data), { filter: file => wanted(file.name) })
+}
+
+/** The readable text of an HTML document, without its scripts and styles. */
+function htmlText(html: string) {
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  body.querySelectorAll('script, style').forEach(element => element.remove())
+  return (body.textContent ?? '').replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8').decode(bytes)

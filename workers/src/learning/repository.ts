@@ -1,10 +1,15 @@
 import type {
   CanvasItem, CatalogVersion, LearningCanvas, LearningHome, LearningLecture, LearningMaterial, LearningOverview, LearningSummary,
-  LectureAttempt, LectureInput, LectureQuiz, LectureRecording, MaterialReference, QuizResult,
+  LectureAttempt, LectureDeck, LectureInput, LectureQuiz, LectureRecording, MaterialReference, QuizResult,
 } from '@testready/shared'
+import { learningLimits, slideText } from '@testready/shared'
+import type { AiMedia } from '../ai/capabilities'
+import { attemptProgress, questionFields, questionFromRow, type QuestionRow } from '../catalog/repository'
 import { collectionAccess, collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { learningFrom, lectureFrom, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
+import type { RequestContext } from '../platform/http'
 import { AccountRepository } from '../platform/request'
+import { narrationColumns, narrationOf, type NarrationColumns } from './narration-clips'
 
 /**
  * An own learning's owner (the `actor` of `liveAccount`) may still use it as an author: its collection is live and its
@@ -68,7 +73,7 @@ interface LectureTeachingContext {
   id: string
   learningId: string
   revision: number
-  publication: LectureInput & { media: LectureRecording | null; items: CanvasItem[] }
+  publication: LectureInput & { media: LectureRecording | null; deck: LectureDeck }
   instructions: string | null
   guideRevision: number | null
 }
@@ -83,22 +88,22 @@ interface LearningTeachingContext {
 }
 
 /**
- * The quiz cards `item` on the published canvas of lecture `l` in learning `g`, with each one's question `q` in the
- * practice set release `r` of the learning's collection that the card names.
+ * The quiz slides `slide` in the published deck of lecture `l` in learning `g`, with each one's question `q` in the
+ * practice set release `r` of the learning's collection that the slide names.
  */
-const quizCards = `JOIN json_each(l.publication, '$.items') item ON json_extract(item.value, '$.kind') = 'quiz'
+const quizSlides = `JOIN json_each(l.publication, '$.deck.slides') slide ON json_extract(slide.value, '$.layout') = 'quiz'
   JOIN catalog_releases r ON r.collection_id = g.collection_id
-    AND (r.slug, r.version) = (json_extract(item.value, '$.question.slug'), json_extract(item.value, '$.question.version'))
-  JOIN catalog_questions q ON q.release_id = r.id AND q.id = json_extract(item.value, '$.question.id')`
-const quizFields = "json_extract(item.value, '$.id') AS itemId, r.id AS releaseId, q.id, q.question_type AS type, q.stem, q.options"
+    AND (r.slug, r.version) = (json_extract(slide.value, '$.question.slug'), json_extract(slide.value, '$.question.version'))
+  JOIN catalog_questions q ON q.release_id = r.id AND q.id = json_extract(slide.value, '$.question.id')`
+const quizFields = `json_extract(slide.value, '$.id') AS slideId, r.id AS releaseId, ${questionFields}`
 
-type QuizRow = { itemId: string; releaseId: number; id: string; type: LectureQuiz['question']['type']; stem: string; options: string }
+type QuizRow = QuestionRow & { slideId: string; releaseId: number }
 type AnsweredQuizRow = QuizRow & { selected: string | null; correct: number | null; aiFeedback: string | null; answer: string | null; analysis: string | null }
 
 function lectureQuiz(row: AnsweredQuizRow): LectureQuiz {
-  const { itemId, id, type, stem, options, selected, correct, aiFeedback, answer, analysis } = row
+  const { slideId, selected, correct, aiFeedback, answer, analysis } = row
   return {
-    itemId, question: { id, type, stem, options: JSON.parse(options) as string[] },
+    slideId, question: questionFromRow(row),
     result: selected !== null && answer !== null ? { selected, correct: correct === 1, answer, analysis: analysis!, ...(aiFeedback && { aiFeedback }) } : null,
   }
 }
@@ -112,6 +117,14 @@ const lectureIn = 'l.id = ?3 AND l.learning_id = ?4'
 type LectureRow = Omit<LearningOverview['lectures'][number], 'completed' | 'quizzes' | 'quizzesCorrect'> & { completed: number }
 
 export class LearningRepository extends AccountRepository {
+  /** The deployment's speech provider, which a lecture's prepared narration is read with. */
+  private readonly speech: AiMedia['speech']
+
+  constructor(c: RequestContext) {
+    super(c)
+    this.speech = c.get('aiMedia').speech
+  }
+
   /** The learnings the account can open, and the collections it can create a learning of its own from. */
   async home(): Promise<Omit<LearningHome, 'recentSessions'>> {
     const [learnings, collections] = await this.db.batch([
@@ -128,6 +141,7 @@ export class LearningRepository extends AccountRepository {
 
   async overview(id: string): Promise<LearningOverview | null> {
     const args = [...await this.args(), id] as const
+    const attempt = attemptProgress('a')
     const where = `g.id = ?3 AND ${learningRead()}`
     const [details, modules, lectures, sections, boards, materials, attempts] = await this.db.batch([
       this.db.prepare(`SELECT ${learningFields}, g.published_revision AS revision,
@@ -138,28 +152,25 @@ export class LearningRepository extends AccountRepository {
         FROM learning_modules m JOIN learnings g ON g.id = m.learning_id JOIN collections c ON c.id = g.collection_id
         WHERE ${where} AND ${visibleModule('m')} ORDER BY position, title COLLATE NOCASE, m.id`).bind(...args),
       this.db.prepare(`SELECT ${lectureFields},
-        (SELECT COUNT(*) FROM json_each(l.publication, '$.items') item WHERE json_extract(item.value, '$.kind') = 'quiz') AS quizzes,
-        (SELECT COUNT(*) FROM lecture_quiz_answers qa WHERE qa.user_id = ?1 AND qa.lecture_id = l.id AND qa.correct = 1
-          AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.items') item WHERE json_extract(item.value, '$.id') = qa.item_id
-            AND json_extract(item.value, '$.question.id') = qa.question_id)) AS quizzesCorrect
+        (SELECT COUNT(*) FROM json_each(l.publication, '$.deck.slides') slide WHERE json_extract(slide.value, '$.layout') = 'quiz') AS quizzes,
+        (SELECT COUNT(*) FROM lecture_quiz_answers qa ${quizSlides}
+          WHERE qa.user_id = ?1 AND qa.lecture_id = l.id AND qa.correct = 1 AND qa.slide_id = json_extract(slide.value, '$.id')
+            AND (qa.release_id, qa.question_id) = (r.id, q.id)) AS quizzesCorrect
         ${lectureFrom} WHERE ${where} AND ${visibleLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
       this.db.prepare(`SELECT ${materialFields} ${learningFrom} ${referenceJoins('g.publication')}
         WHERE ${where} AND ${sourceRead} ORDER BY ref.key`).bind(...args),
       this.db.prepare(`SELECT b.id, b.title, b.goal, b.details_revision AS detailsRevision FROM learning_boards b
         JOIN learnings g ON g.id = b.learning_id JOIN collections c ON c.id = g.collection_id
         WHERE b.user_id = ?1 AND ${where} ORDER BY b.id DESC`).bind(...args),
-      this.db.prepare(`SELECT s.id, s.title, (SELECT json_group_array(json_extract(section.value, '$.locator') ORDER BY section.key)
-        FROM json_each(s.sections) section) AS locators FROM learner_materials s
+      this.db.prepare(`SELECT s.id, s.title FROM learner_materials s
         JOIN learnings g ON g.id = s.learning_id JOIN collections c ON c.id = g.collection_id
         WHERE s.user_id = ?1 AND ${where} ORDER BY s.title COLLATE NOCASE, s.id`).bind(...args),
-      this.db.prepare(`SELECT a.id, a.lecture_id AS lectureId, a.status, a.updated_at AS updatedAt,
-        (SELECT COUNT(*) FROM practice_answers p WHERE (p.user_id, p.attempt_id) = (a.user_id, a.id)) AS answered,
-        (SELECT COUNT(*) FROM practice_answers p WHERE (p.user_id, p.attempt_id) = (a.user_id, a.id) AND p.correct = 1) AS correct,
-        (SELECT COUNT(*) FROM attempt_questions aq WHERE (aq.user_id, aq.attempt_id) = (a.user_id, a.id)) AS questionCount,
+      this.db.prepare(`SELECT a.id, a.lecture_id AS lectureId, ${attempt.status} AS status, a.updated_at AS updatedAt,
+        ${attempt.answered} AS answered, ${attempt.correct} AS correct, ${attempt.questionCount} AS questionCount,
         (SELECT b.id FROM learning_boards b WHERE b.user_id = a.user_id AND b.attempt_id = a.id) AS mistakeBoardId
         FROM practice_attempts a JOIN learning_lectures l ON l.id = a.lecture_id
         JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id
-        WHERE a.user_id = ?1 AND ${where} ORDER BY a.updated_at DESC, a.id DESC`).bind(...args),
+        WHERE a.user_id = ?1 AND ${where} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`).bind(...args, learningLimits.checkpointAttempts),
     ])
     const row = details.results[0] as (SummaryRow & { revision: number; canEdit: number }) | undefined
     if (!row) return null
@@ -170,7 +181,7 @@ export class LearningRepository extends AccountRepository {
         .map(lecture => ({ ...lecture, completed: lecture.completed === 1 })),
       sections: (sections.results as MaterialRow[]).map(learningMaterial),
       boards: boards.results as LearningOverview['boards'],
-      materials: (materials.results as { id: string; title: string; locators: string }[]).map(material => ({ ...material, locators: JSON.parse(material.locators) })),
+      materials: materials.results as LearningOverview['materials'],
       attempts: attempts.results as LectureAttempt[],
     }
   }
@@ -190,6 +201,7 @@ export class LearningRepository extends AccountRepository {
         json_extract(l.publication, '$.objectives') AS objectives,
         json_extract(l.publication, '$.links') AS links,
         json_extract(l.publication, '$.media') AS media,
+        json_extract(l.publication, '$.deck') AS deck, ${narrationColumns('l.id')},
         (SELECT json_object('slug', r.slug, 'version', r.version, 'title', r.title)
           FROM catalog_releases r WHERE ${lecturePracticeRelease}
           AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}) AS practice
@@ -197,21 +209,22 @@ export class LearningRepository extends AccountRepository {
       this.db.prepare(`SELECT ${materialFields} ${lectureFrom} ${referenceJoins('l.publication')}
         WHERE ${lectureIn} AND ${lectureRead()} AND ${sourceRead} ORDER BY ref.key`).bind(...args),
       this.db.prepare(`SELECT ${quizFields}, qa.selected, qa.correct, qa.ai_feedback AS aiFeedback, k.answer, k.analysis
-        ${lectureFrom} ${quizCards}
-        LEFT JOIN lecture_quiz_answers qa ON (qa.user_id, qa.lecture_id, qa.item_id) = (?1, l.id, json_extract(item.value, '$.id'))
+        ${lectureFrom} ${quizSlides}
+        LEFT JOIN lecture_quiz_answers qa ON (qa.user_id, qa.lecture_id, qa.slide_id) = (?1, l.id, json_extract(slide.value, '$.id'))
           AND (qa.release_id, qa.question_id) = (r.id, q.id)
         LEFT JOIN catalog_answer_keys k ON qa.user_id IS NOT NULL AND (k.release_id, k.question_id) = (r.id, q.id)
-        WHERE ${lectureIn} AND ${lectureRead()} ORDER BY item.key`).bind(...args),
+        WHERE ${lectureIn} AND ${lectureRead()} ORDER BY slide.key`).bind(...args),
       this.canvasStatement(args),
     ])
-    const row = details.results[0] as (LectureRow & { objectives: string; links: string; media: string | null; practice: string | null }) | undefined
+    const row = details.results[0] as (LectureRow & NarrationColumns & { objectives: string; links: string; media: string | null; deck: string; practice: string | null }) | undefined
     const layer = canvas.results[0] as CanvasRow | undefined
     if (!row || !layer) return null
-    const { completed, links, media, practice, ...lecture } = row
+    const { completed, links, media, deck: deckJson, practice, clips, contentLocale, ...lecture } = row
+    const deck = JSON.parse(deckJson) as LectureDeck
     return {
       lecture: {
         ...lecture, completed: completed === 1, links: JSON.parse(links), media: media ? JSON.parse(media) as LectureRecording : null,
-        practice: practice && JSON.parse(practice), sections: (sections.results as MaterialRow[]).map(learningMaterial),
+        deck, narration: await narrationOf(this.speech, deck, { clips, contentLocale }), practice: practice && JSON.parse(practice), sections: (sections.results as MaterialRow[]).map(learningMaterial),
         quizzes: (quizzes.results as AnsweredQuizRow[]).map(lectureQuiz),
       },
       canvas: lectureCanvas(layer),
@@ -278,53 +291,53 @@ export class LearningRepository extends AccountRepository {
   }
 
   /**
-   * Quiz card `itemId` on a published lecture the learner can read, with its question, the key to grade it by, and when
+   * Quiz slide `slideId` on a published lecture the learner can read, with its question, the key to grade it by, and when
    * the learner last answered it, which guards the answer this grading records.
    */
-  async quiz(learningId: string, lectureId: string, itemId: string) {
+  async quiz(learningId: string, lectureId: string, slideId: string) {
     const row = await this.db.prepare(`SELECT ${quizFields}, k.answer, k.analysis,
-        (SELECT answered_at FROM lecture_quiz_answers WHERE (user_id, lecture_id, item_id) = (?1, l.id, ?5)) AS answeredAt
-      ${lectureFrom} ${quizCards}
+        (SELECT answered_at FROM lecture_quiz_answers WHERE (user_id, lecture_id, slide_id) = (?1, l.id, ?5)) AS answeredAt
+      ${lectureFrom} ${quizSlides}
       JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (r.id, q.id)
-      WHERE ${lectureIn} AND json_extract(item.value, '$.id') = ?5 AND ${lectureRead()}`)
-      .bind(...await this.args(), lectureId, learningId, itemId).first<QuizRow & { answer: string; analysis: string; answeredAt: number | null }>()
+      WHERE ${lectureIn} AND json_extract(slide.value, '$.id') = ?5 AND ${lectureRead()}`)
+      .bind(...await this.args(), lectureId, learningId, slideId).first<QuizRow & { answer: string; analysis: string; answeredAt: number | null }>()
     return row && { ...row, options: JSON.parse(row.options) as string[] }
   }
 
   /**
-   * Records the learner's graded answer to a quiz card, replacing the answer they had when grading began (`answeredAt`,
-   * null for none), while the card still asks that question and the learner still holds `operation`. A grading that
+   * Records the learner's graded answer to a quiz slide, replacing the answer they had when grading began (`answeredAt`,
+   * null for none), while the slide still asks that question and the learner still holds `operation`. A grading that
    * finishes after a later answer was recorded changes nothing.
    */
-  async answerQuiz(learningId: string, lectureId: string, itemId: string, quiz: { releaseId: number; id: string; answeredAt: number | null },
+  async answerQuiz(learningId: string, lectureId: string, slideId: string, quiz: { releaseId: number; id: string; answeredAt: number | null },
     result: Pick<QuizResult, 'selected' | 'correct' | 'aiFeedback'>, operation: 'learning.read' | 'ai.learning_explain') {
     const saved = await this.db.prepare(`INSERT INTO lecture_quiz_answers
-      (user_id, lecture_id, item_id, release_id, question_id, selected, correct, ai_feedback, answered_at)
-      SELECT ?1, l.id, ?5, r.id, q.id, ?8, ?9, ?10, MAX(?11, COALESCE(?12, 0) + 1) ${lectureFrom} ${quizCards}
-      WHERE ${lectureIn} AND json_extract(item.value, '$.id') = ?5 AND r.id = ?6 AND q.id = ?7 AND ${lectureRead(operation)}
-        AND (?12 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM lecture_quiz_answers WHERE (user_id, lecture_id, item_id) = (?1, l.id, ?5)))
-      ON CONFLICT(user_id, lecture_id, item_id) DO UPDATE SET release_id = excluded.release_id, question_id = excluded.question_id,
+      (user_id, lecture_id, slide_id, release_id, question_id, selected, correct, ai_feedback, answered_at)
+      SELECT ?1, l.id, ?5, r.id, q.id, ?8, ?9, ?10, MAX(?11, COALESCE(?12, 0) + 1) ${lectureFrom} ${quizSlides}
+      WHERE ${lectureIn} AND json_extract(slide.value, '$.id') = ?5 AND r.id = ?6 AND q.id = ?7 AND ${lectureRead(operation)}
+        AND (?12 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM lecture_quiz_answers WHERE (user_id, lecture_id, slide_id) = (?1, l.id, ?5)))
+      ON CONFLICT(user_id, lecture_id, slide_id) DO UPDATE SET release_id = excluded.release_id, question_id = excluded.question_id,
         selected = excluded.selected, correct = excluded.correct, ai_feedback = excluded.ai_feedback, answered_at = excluded.answered_at
         WHERE lecture_quiz_answers.answered_at = ?12`)
-      .bind(...await this.args(), lectureId, learningId, itemId, quiz.releaseId, quiz.id, result.selected, Number(result.correct), result.aiFeedback ?? null,
+      .bind(...await this.args(), lectureId, learningId, slideId, quiz.releaseId, quiz.id, result.selected, Number(result.correct), result.aiFeedback ?? null,
         Date.now(), quiz.answeredAt)
       .run()
     return saved.meta.changes === 1
   }
 
   /**
-   * The learner's graded answers to the quiz cards `itemIds` on a lecture, with their questions and keys, for the tutor to
-   * discuss. Cards the learner has not answered are left out, so the tutor never sees a key before the learner answers.
+   * The learner's graded answers to the quiz slides `slideIds` on a lecture, with their questions and keys, for the tutor to
+   * discuss. Slides the learner has not answered are left out, so the tutor never sees a key before the learner answers.
    */
-  async quizResults(learningId: string, lectureId: string, itemIds: string[]) {
-    if (!itemIds.length) return []
+  async quizResults(learningId: string, lectureId: string, slideIds: string[]) {
+    if (!slideIds.length) return []
     const { results } = await this.db.prepare(`SELECT ${quizFields}, qa.selected, qa.correct, qa.ai_feedback AS aiFeedback,
-        k.answer, k.analysis ${lectureFrom} ${quizCards}
-      JOIN lecture_quiz_answers qa ON (qa.user_id, qa.lecture_id, qa.item_id) = (?1, l.id, json_extract(item.value, '$.id'))
+        k.answer, k.analysis ${lectureFrom} ${quizSlides}
+      JOIN lecture_quiz_answers qa ON (qa.user_id, qa.lecture_id, qa.slide_id) = (?1, l.id, json_extract(slide.value, '$.id'))
         AND (qa.release_id, qa.question_id) = (r.id, q.id)
       JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (r.id, q.id)
-      WHERE ${lectureIn} AND json_extract(item.value, '$.id') IN (SELECT value FROM json_each(?5)) AND ${lectureRead('ai.learning_explain')}
-      ORDER BY item.key`).bind(...await this.args(), lectureId, learningId, JSON.stringify(itemIds)).all<AnsweredQuizRow>()
+      WHERE ${lectureIn} AND json_extract(slide.value, '$.id') IN (SELECT value FROM json_each(?5)) AND ${lectureRead('ai.learning_explain')}
+      ORDER BY slide.key`).bind(...await this.args(), lectureId, learningId, JSON.stringify(slideIds)).all<AnsweredQuizRow>()
     return results.map(lectureQuiz)
   }
 
@@ -341,7 +354,7 @@ export class LearningRepository extends AccountRepository {
     return { ...learning, references: JSON.parse(referencesJson) as MaterialReference[] }
   }
 
-  /** What the tutor teaches from on a published lecture of the learning: its canvas, its readable cited sections and its guide. */
+  /** What the tutor teaches from on a published lecture of the learning: its deck, its readable cited sections and its guide. */
   async lectureTeaching(learningId: string, id: string, operation: 'learning.read' | 'ai.learning_explain' = 'ai.learning_explain'): Promise<LectureTeachingContext | null> {
     const row = await this.db.prepare(`SELECT l.id, l.learning_id AS learningId, l.published_revision AS revision, l.publication,
       guide.publication AS instructions, guide.published_revision AS guideRevision, ${readableReferences('l.publication')} AS referencesJson
@@ -359,7 +372,8 @@ export class LearningRepository extends AccountRepository {
    */
   async practiceTeaching(practice: CatalogVersion, questionId: string, origin: string | null) {
     const row = await this.db.prepare(`SELECT guide.publication AS instructions, guide.published_revision AS guideRevision,
-      l.id, l.published_revision AS lectureRevision, ${readableReferences('l.publication')} AS referencesJson
+      l.id, l.published_revision AS lectureRevision, ${readableReferences('l.publication')} AS referencesJson,
+      json_extract(l.publication, '$.deck') AS deck
       ${lectureFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
       WHERE (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version')) = (?3, ?4)
         AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.practice.questionIds') q WHERE q.value = ?5)
@@ -367,10 +381,11 @@ export class LearningRepository extends AccountRepository {
         AND ${liveAccount('?1', learningAccess('ai.practice_explain'), '?2')}
       ORDER BY l.id IS ?6 DESC, l.id LIMIT 1`)
       .bind(...await this.args(), practice.slug, practice.version, questionId, origin)
-      .first<{ instructions: string | null; guideRevision: number | null; id: string; lectureRevision: number; referencesJson: string }>()
+      .first<{ instructions: string | null; guideRevision: number | null; id: string; lectureRevision: number; referencesJson: string; deck: string }>()
     return {
       id: row?.id ?? null, lectureRevision: row?.lectureRevision ?? null, guideRevision: row?.guideRevision ?? null,
       instructions: row?.instructions ?? null,
+      slides: row ? (JSON.parse(row.deck) as LectureDeck).slides.map(slideText) : [],
       references: row?.referencesJson ? JSON.parse(row.referencesJson) as MaterialReference[] : [],
     }
   }

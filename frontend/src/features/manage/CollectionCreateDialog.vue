@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Plus } from '@lucide/vue'
-import { hasPermission, newId, type HostedAccount, type LearnerGroup } from '@testready/shared'
+import { hasPermission, newId, type HostedAccount, type LearnerGroup, type ManagedCollection } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -14,8 +14,8 @@ import { collectionFormValid } from './collectionAudience'
 import CollectionSettingsForm from './CollectionSettingsForm.vue'
 
 /** Creates a collection from its name and audience, then opens it. New collections are private to their audience by default. */
-const props = defineProps<{ actor: HostedAccount; groups: readonly LearnerGroup[]; refresh: (signal: AbortSignal) => Promise<void> }>()
-const emit = defineEmits<{ created: [id: string] }>()
+const props = defineProps<{ actor: HostedAccount; groups: readonly LearnerGroup[] }>()
+const emit = defineEmits<{ created: [collection: ManagedCollection] }>()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask()
 const open = ref(false)
@@ -41,13 +41,14 @@ function create() {
   showErrors.value = true
   if (!collectionFormValid(collection)) return
   return run(async signal => {
-    await manager(signal).collection({ ...collection, title: collection.title.trim(), groupIds: collection.audience === 'groups' ? collection.groupIds : [] })
-    await props.refresh(signal)
+    const { collection: created } = await manager(signal).collection({
+      ...collection, title: collection.title.trim(), groupIds: collection.audience === 'groups' ? collection.groupIds : [],
+    })
     if (signal.aborted) return
     open.value = false
     toast.success(i18n.t('collectionCreated'))
-    emit('created', collection.id)
-  })
+    emit('created', created)
+  }, 'managerUpdateError')
 }
 </script>
 

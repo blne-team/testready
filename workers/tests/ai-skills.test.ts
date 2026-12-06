@@ -70,7 +70,7 @@ describe('tutor skills', () => {
     const audit = (await json(await manage(staff.cookie, '/audit'))).events
       .filter((event: { action: string; targetId: string }) => event.action === 'ai.tutor_skill_saved' && event.targetId === id)
     expect(audit).toHaveLength(2)
-    expect(JSON.parse(audit[0].detail)).toEqual({ name: 'worked-example', enabled: true })
+    expect(audit[0].detail).toEqual({ name: 'worked-example', enabled: true })
   })
 
   it('seed skills that parse within the limits and are listed with their descriptions', async () => {
@@ -168,18 +168,20 @@ describe('tutor skills', () => {
     const { configuration } = await useModelProvider(staff.cookie)
     const dailyTokens = aiUsageLimits.minDailyTokens
     await json(await manage(staff.cookie, '/ai/usage', 'PUT', { dailyTokens, revision: configuration.revision }))
-    // The provider double reports 20 tokens, leaving exactly one trial before the account reaches its budget.
-    await sql('INSERT INTO ai_daily_usage (user_id, day, tokens) VALUES (?, ?, ?)', editor.id, usageDay(), dailyTokens - 20)
+    // The provider double reports 20 tokens a request. A trial loads the skill, then answers, so exactly one fits the budget.
+    await sql('INSERT INTO ai_daily_usage (user_id, day, tokens) VALUES (?, ?, ?)', editor.id, usageDay(), dailyTokens - 40)
     const trial = { markdown: markdown(draft), question: 'Show me how to find the total resistance.', locale: 'en' }
     expect((await manage(reader.cookie, '/ai/skills/trial', 'POST', trial)).status).toBe(403)
+    // The draft is offered as a tutor run offers enabled skills: by name and description, loaded with use_skill.
+    scriptTool(request => systemPrompt(request).includes(`- ${draft.name}: ${draft.description}`), 'use_skill', { name: draft.name },
+      result => ({ content: `Following: ${result.instructions}` }))
     const calls = modelProvider.calls.length
-    expect(await json(await manage(editor.cookie, '/ai/skills/trial', 'POST', trial))).toEqual({ explanation: 'Explanation from the configured provider.' })
-    const tried = modelProvider.lastChat().body
-    expect(systemPrompt(tried)).toMatch(/<skill name="worked-example">[^]*Solve a similar problem/)
-    expect(modelProvider.calls).toHaveLength(calls + 1)
+    expect(await json(await manage(editor.cookie, '/ai/skills/trial', 'POST', trial))).toEqual({ explanation: `Following: ${draft.instructions}` })
+    expect(systemPrompt(modelProvider.lastChat().body)).not.toContain(draft.instructions)
+    expect(modelProvider.calls).toHaveLength(calls + 2)
     expect(await env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ?').bind(editor.id).first('tokens')).toBe(dailyTokens)
     expect(await json(await manage(editor.cookie, '/ai/skills/trial', 'POST', trial), 429)).toEqual({ error: 'ai_daily_limit' })
-    expect(modelProvider.calls).toHaveLength(calls + 1)
+    expect(modelProvider.calls).toHaveLength(calls + 2)
     expect(await env.DB.prepare('SELECT 1 FROM tutor_runs WHERE user_id = ?').bind(editor.id).first()).toBeNull()
   })
 })

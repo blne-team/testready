@@ -22,8 +22,8 @@ const TRAILING_PUNCTUATION = /[。．.,，;；、:：!！?？]+$/
 const CJK = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/
 
 /** Presentation-normalised form of a fill-in answer. Empty string means "no answer". */
-export function normalizeFillBlank(text: string | null | undefined): string {
-  return toHalfWidth(String(text ?? ''))
+export function normalizeFillBlank(text: string): string {
+  return toHalfWidth(text)
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')
@@ -47,11 +47,8 @@ function acceptedForms(answer: string): string[] {
 }
 
 /** Grades a typed answer. Returns `false` for an empty answer, never `true`. */
-export function matchesFillBlank(
-  userAnswer: string | null | undefined,
-  correctAnswer: string | null | undefined,
-): boolean {
+export function matchesFillBlank(userAnswer: string, correctAnswer: string): boolean {
   const user = normalizeFillBlank(userAnswer)
   if (!user) return false
-  return acceptedForms(String(correctAnswer ?? '')).some(form => form !== '' && form === user)
+  return acceptedForms(correctAnswer).some(form => form !== '' && form === user)
 }

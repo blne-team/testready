@@ -9,25 +9,35 @@ export const canvasPalette: Record<CanvasColor, { stroke: string; fill: string }
   violet: { stroke: '#6944a7', fill: '#f0e9fb' },
 }
 
-export const boardColors = {
-  warning: '#98600d', selection: '#157cdd', selectionFill: 'rgba(21,124,221,.12)', textCard: 'rgba(255,255,255,.92)', snapshotBackground: '#ffffff',
-} as const
+/** Card and snapshot backgrounds. Selections take the theme's primary colour, which the stage reads from the page. */
+export const boardColors = { textCard: 'rgba(255,255,255,.92)', snapshotBackground: '#ffffff' } as const
 
-/** The selection box: how far the pointer moves before a drag selects, and its outline width. */
-export const selectionBox = { dragDistance: 4, strokeWidth: 1 } as const
+/** The selection box: how far the pointer moves before a drag selects, its outline width and the opacity of its fill. */
+export const selectionBox = { dragDistance: 4, strokeWidth: 1, fillOpacity: .12 } as const
 export const pointerButtons = { primary: 0, middle: 1 } as const
 
-/**
- * Board geometry in world units: the gap around cards and items, the zoom range, how strongly the wheel zooms and the width
- * range of reading cards.
- */
+/** How much one press of the zoom controls zooms out or in. */
 export const zoomFactor = { out: .85, in: 1.18 } as const
 export const defaultItemColors: Partial<Record<CanvasKind, CanvasColor>> & { shape: CanvasColor } = {
-  note: 'amber', quiz: 'violet', step: 'ink', shape: 'blue',
+  note: 'amber', shape: 'blue',
 }
 
+/**
+ * Board geometry in world units: the gap around cards and items, the background grid's spacing, the zoom range, how
+ * strongly the wheel zooms and the width range of reading cards.
+ */
 export const documentLayout = {
-  margin: 24, minZoom: .2, maxZoom: 3, maxPlayerControlsZoom: 2.5, wheelZoom: .0015, maxDocumentWidth: 760, minDocumentWidth: 200,
+  margin: 24, grid: 24, minZoom: .2, maxZoom: 3, maxPlayerControlsZoom: 2.5, wheelZoom: .0015, maxDocumentWidth: 760, minDocumentWidth: 200,
+} as const
+
+/**
+ * How items are drawn, in world units: outline widths and corner radius; a pen stroke's starting box and the least
+ * movement it records; an arrow's tip and how near a line the pointer still hits it; a note's text padding; and how far a
+ * note's link to its moment sits from the note's edge.
+ */
+export const itemStyle = {
+  outline: 1.4, selectedOutline: 3, cornerRadius: 6, inkStart: 16, inkStep: 3, arrowTip: 9, lineHit: 18, notePadding: 12,
+  anchorInset: 8,
 } as const
 
 /** Default sizes of new items; an added image fits within `image`. */
@@ -35,19 +45,14 @@ export const itemSizes = {
   note: canvasSizes.note, shape: { width: 132, height: 70 }, segment: 124, image: { width: 360, height: 270 },
 } as const
 
-/**
- * Media on the board: the caption band above a clip's player, in world units, and the longest side, in pixels, of an image
- * a learner adds (larger images are scaled down before upload).
- */
-export const boardMedia = { captionHeight: 28, imageSide: 1600 } as const
+/** Media on the board: the caption band above a clip's player, in world units. */
+export const boardMedia = { captionHeight: 28 } as const
 
 /**
  * Kinds the tutor reads from their data: text, and clips by their moment in the recording. A selection with any other
  * kind also goes to the tutor as a picture.
  */
-export const describedKinds: readonly CanvasKind[] = ['note', 'text', 'clip', 'slides', 'step', 'quiz']
-/** The longest side, in pixels, of the picture of selected items sent to the tutor. */
-export const snapshotSide = 1600
+export const describedKinds: readonly CanvasKind[] = ['note', 'text', 'clip', 'slides']
 
 /** Actual path endpoints can lie to the left or above the item's origin. */
 export function drawingBounds(item: CanvasItem) {

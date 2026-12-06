@@ -11,7 +11,7 @@ export function useAiSettings() {
     return task.run(async signal => {
       const result = await aiApi(signal).settings()
       if (!signal.aborted) snapshot.value = result
-    }, undefined, 'workspaceAiLoadError')
+    }, 'workspaceAiLoadError')
   }
 
   onMounted(load)

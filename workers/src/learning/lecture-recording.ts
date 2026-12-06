@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { formatMediaTime, recordingLimits, recordingMomentCues, recordingTypes, newId, validRecordingCues, type LectureRecording, type RecordingMoment } from '@testready/shared'
 import { badRequest, type Bindings, requestBodyLimit, type RequestContext } from '../platform/http'
 import { idField, numberParam, revisionField } from '../platform/request'
+import { claimedNarration, unsaidNarration } from './narration-clips'
 
 export const recordingUploadLimit = requestBodyLimit(recordingLimits.bytes)
 
@@ -72,9 +73,14 @@ export function mediaPassages(lecture: { id: string; learningId: string }, title
     })
 }
 
-/** Removes stored recordings that neither the draft nor the publication of their lecture names any longer. */
-export function removeUnusedRecordings(env: Bindings) {
-  return sweepBucket(env.LECTURE_RECORDINGS, keys => keysFound(env.DB, `SELECT l.id || '/' || m.value AS key FROM learning_lectures l,
+/**
+ * Removes stored recordings that neither the draft nor the publication of their lecture names any longer, and narration
+ * clips once no lecture's draft or publication says their beat.
+ */
+export async function removeUnusedRecordings(env: Bindings) {
+  await env.DB.prepare(unsaidNarration).run()
+  await sweepBucket(env.LECTURE_RECORDINGS, keys => keysFound(env.DB, `SELECT l.id || '/' || m.value AS key FROM learning_lectures l,
     json_each(json_array(json_extract(l.draft, '$.media.id'), json_extract(l.publication, '$.media.id'))) m
-    WHERE m.value IS NOT NULL AND l.id || '/' || m.value IN (SELECT value FROM json_each(?1))`, keys), recordingLimits.claimMs)
+    WHERE m.value IS NOT NULL AND l.id || '/' || m.value IN (SELECT value FROM json_each(?1))
+    UNION ALL ${claimedNarration}`, keys), recordingLimits.claimMs)
 }

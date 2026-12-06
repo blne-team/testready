@@ -1,14 +1,15 @@
 # Deploy TestReady on Cloudflare
 
 This guide sets up one TestReady environment, such as staging or production, from an empty Cloudflare account to a
-working site with its first owner. Repeat it for each environment with separate resources.
+working site with its first owner. Repeat it for each environment with separate resources. To deploy from the Cloudflare
+dashboard instead of the Wrangler CLI, follow [Deploy from the dashboard](DEPLOYMENT-DASHBOARD.md).
 
 TestReady runs as two Workers:
 
 - **The site Worker** (public) serves the Vue app on your domain, limits sign-in attempts and agent OAuth requests, and
   forwards `/api/v1/*` and the agent OAuth discovery paths to the application Worker through a Service Binding.
 - **The application Worker** (private, no public route) runs the API and the MCP server for agents. It holds the D1
-  database, three private R2 buckets (lecture recordings, board images and material documents), a KV namespace for agent
+  database, four private R2 buckets (lecture recordings, board and lecture slide images, material documents and practice question images), a KV namespace for agent
   OAuth, the rate limits, the AI settings and a daily cleanup job.
 
 Learners and staff sign in through Cloudflare Access, which acts as the OIDC provider. Only people you admit in Access
@@ -42,8 +43,9 @@ The commands below use these example names. Choose your own and use them consist
 | Application Worker | `testready-app` |
 | D1 database | `testready-prod` |
 | R2 bucket for lecture recordings | `testready-prod-lecture-recordings` |
-| R2 bucket for board images | `testready-prod-board-media` |
+| R2 bucket for board and lecture slide images | `testready-prod-board-media` |
 | R2 bucket for material documents | `testready-prod-material-documents` |
+| R2 bucket for practice question images | `testready-prod-question-media` |
 | KV namespace for agent OAuth | `testready-prod-oauth` |
 
 ## 1. Create the database and storage
@@ -53,16 +55,17 @@ $WRANGLER d1 create testready-prod
 $WRANGLER r2 bucket create testready-prod-lecture-recordings
 $WRANGLER r2 bucket create testready-prod-board-media
 $WRANGLER r2 bucket create testready-prod-material-documents
+$WRANGLER r2 bucket create testready-prod-question-media
 $WRANGLER kv namespace create testready-prod-oauth
 ```
 
 `d1 create` prints the database ID and `kv namespace create` the namespace ID; keep both for step 3. The namespace holds
-the OAuth clients, grants and tokens of agents people connect through the MCP server. Leave all three buckets private:
+the OAuth clients, grants and tokens of agents people connect through the MCP server. Leave all four buckets private:
 the application Worker checks access for every file it serves.
 
 ## 2. Create the sign-in application in Cloudflare Access
 
-1. In the Cloudflare dashboard, open **Zero Trust → Access → Applications**, add an application and choose **SaaS**,
+1. In the Cloudflare dashboard, open **Zero Trust → Access controls → Applications**, add an application and choose **SaaS**,
    then **OIDC**.
 2. Set the redirect URL to your site address followed by `/api/v1/auth/callback`, for example
    `https://learn.example.com/api/v1/auth/callback`. It must match exactly.
@@ -93,7 +96,7 @@ In the **application** configuration (`app.prod.local.toml`), set:
 | `APP_ORIGIN` | The site address, such as `https://learn.example.com`, with no trailing slash. The API rejects requests for any other origin. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID` | The issuer and client ID from step 2. |
 | `database_name`, `database_id` | The D1 database from step 1. |
-| `LECTURE_RECORDINGS`, `BOARD_MEDIA`, `MATERIAL_DOCUMENTS` `bucket_name` | The three R2 buckets from step 1. Keep them separate: the daily cleanup of each bucket removes what its own records no longer use. |
+| `LECTURE_RECORDINGS`, `BOARD_MEDIA`, `MATERIAL_DOCUMENTS`, `QUESTION_MEDIA` `bucket_name` | The four R2 buckets from step 1. Keep them separate: the daily cleanup of each bucket removes what its own records no longer use. |
 | `OAUTH_KV` `id` | The KV namespace from step 1. Agents connect at `<APP_ORIGIN>/api/v1/mcp`; the site forwards the OAuth discovery paths to the application Worker. |
 | `namespace_id` of each rate limit | A number unique within your Cloudflare account. Give every environment its own numbers. |
 | `AI_ALLOWED_ENDPOINTS`, `AI_CAPABILITIES` | Optional; see [Configure AI](#configure-ai). |
@@ -128,18 +131,20 @@ backup was taken. Add the optional AI secrets described in [Configure AI](#confi
 
 ## 5. Initialize the database
 
-Run this once, against the empty database. It creates the schema and loads the sample catalog.
+Run this once, against the empty database. It creates the schema and nothing else:
 
 ```sh
-seed_file=$(mktemp)
-cat workers/schema.sql > "$seed_file"
-node workers/scripts/catalog-sql.mjs >> "$seed_file"
-$WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file "$seed_file"
-rm "$seed_file"
+$WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file workers/schema.sql
 ```
 
 Do not run it again on a database that has data: the schema creates tables and fails if they exist. To change the schema
 of a live environment, see [Update an existing environment](#update-an-existing-environment).
+
+A new environment is an empty platform: it has no collections, study materials, practice sets, exams or learnings. Once
+you are the owner (step 7), add content in the manager workspace: create a collection and choose its audience, import or
+write its practice sets, add study materials, define exams, and author learnings from them; publish each part for learners
+to see it. A connected agent can also read your collections and draft learnings over MCP (see
+[Connect an agent](README.md#connect-an-agent)); a person reviews and publishes its drafts.
 
 ## 6. Deploy
 
@@ -170,7 +175,8 @@ A new account starts as a learner. The first owner is set directly in D1 by a tr
      "SELECT u.id, u.email, i.issuer, i.subject FROM users u JOIN auth_identities i ON i.user_id = u.id WHERE u.id = '<account-id>'"
    ```
 
-4. Make it the owner. Advancing `access_revision` applies the change to the open session:
+4. Make it the owner. The role is read on every request, so the open session has it at once; advancing
+   `access_revision` makes any access change an editor had open for the account stale:
 
    ```sh
    $WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --command \
@@ -187,8 +193,9 @@ Record who made the change, the account ID and when, in your restricted deployme
 - `https://learn.example.com/api/v1/health` returns `{"ok":true}`.
 - The application Worker has no public URL: in the dashboard its **Domains & Routes** list is empty.
 - As the owner, open **Site → Languages** and choose the offered languages and the content language.
-- Invite a test learner through Access, grant them Practice and Learning, publish a learning with a lecture and a
-  checkpoint, and run through the lecture canvas, the checkpoint and its Mistake board on a phone and a desktop browser.
+- Add test content: a collection with a practice set and a study material, and a learning with one lecture that has a
+  deck and a checkpoint; publish them. Invite a test learner through Access and grant them Practice and Learning. On a
+  phone and a desktop browser, study the deck, take the checkpoint and open its Mistake board.
 - If you configured AI, save a model profile under **AI → Models** and ask the tutor a question.
 - Copy the MCP address from **Settings → Connected agents**, connect an agent to it, and check that it appears there and
   that **Disconnect** removes it.
@@ -243,6 +250,11 @@ $WRANGLER secret put FISH_API_KEY --config "$TESTREADY_APP_CONFIG"
 Learners also need the **Listen to tutor replies read aloud** (`speech.use`) or **Let the tutor create images**
 (`images.generate`) grant. Images the tutor makes on a learning board are stored in the `BOARD_MEDIA` bucket.
 
+The speech provider also voices lecture narration. Publishing a lecture synthesizes each beat its deck does not yet have
+a clip for, once, and stores the clips in `LECTURE_RECORDINGS`; every learner who can read the lecture plays them. A clip
+is named by the provider, model, voice, content language and text, so changing the voice or content language means
+lectures play without audio until they are published (or prepared) again.
+
 ### Rotate the encryption key
 
 Put a new value with the same command as in step 4. Keys saved under the old value can no longer be decrypted: the
@@ -258,10 +270,6 @@ TestReady has no migration runner: `workers/schema.sql` describes a new database
 apply the new tables, columns and indexes to the live database before deploying it. Compare `workers/schema.sql` with
 the previous release, write the additions to a file and run it with
 `$WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file <file>`. Try it on staging first.
-
-**The learnings release** replaces guided learning spaces, lessons and personal notebooks with learnings, modules,
-lecture canvases and learner boards. It has no upgrade path: deploy it with a new D1 database created from
-`workers/schema.sql` (steps 1 and 5), its R2 buckets and its OAuth KV namespace.
 
 ## Roll back
 
@@ -282,7 +290,8 @@ before reopening the site. A restore also needs the `AI_CONFIG_ENCRYPTION_KEY` t
    ```sh
    $WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --command \
      "UPDATE users SET role = 'learner', access_revision = access_revision + 1, disabled_at = <unix-ms-or-NULL> WHERE id = '<old-owner-id>'; \
-      DELETE FROM management_grants WHERE user_id = '<old-owner-id>'; DELETE FROM sessions WHERE user_id = '<old-owner-id>'"
+      DELETE FROM management_grants WHERE user_id = '<old-owner-id>'; \
+      DELETE FROM collection_management_grants WHERE user_id = '<old-owner-id>'; DELETE FROM sessions WHERE user_id = '<old-owner-id>'"
    ```
 
 4. Record the handover in the deployment log and confirm the new owner still has management access.
@@ -296,6 +305,7 @@ before reopening the site. A restore also needs the `AI_CONFIG_ENCRYPTION_KEY` t
 | Sign-in returns to an Access error | The Access redirect URL is not exactly `<APP_ORIGIN>/api/v1/auth/callback`, PKCE is off, or the person is not admitted by the Access policy. |
 | Sign-in fails with a server error | `OIDC_ISSUER`, `OIDC_CLIENT_ID` or the `OIDC_CLIENT_SECRET` secret is wrong. |
 | The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, or `AI_CONFIG_ENCRYPTION_KEY` changed. |
-| Lecture recordings, material documents, board images or AI requests fail with `500 internal_error` | A required binding (`LECTURE_RECORDINGS`, `MATERIAL_DOCUMENTS`, `BOARD_MEDIA` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
+| Every API request, or every AI request, fails with `500 internal_error` | An AI deployment variable is invalid. The Worker log's `TestReady request failed` entry names it and where it is wrong, never its value: `AI_CAPABILITIES` (fails every request), `AI_PROVIDER_KEYS`, `AI_ALLOWED_ENDPOINTS` or `AI_CONFIG_ENCRYPTION_KEY`. Correct it in the application configuration and deploy again, or put the secret again. |
+| Lecture recordings, material documents, board or question images, or AI requests fail with `500 internal_error` | A required binding (`LECTURE_RECORDINGS`, `MATERIAL_DOCUMENTS`, `BOARD_MEDIA`, `QUESTION_MEDIA` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | The site configuration's `run_worker_first` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | The deploy script stops before deploying | A release check failed; its output names the failing test or type error. |

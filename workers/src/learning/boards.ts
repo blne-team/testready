@@ -1,6 +1,7 @@
-import { QuestionType, learningLimits, trueFalseAnswers, type CanvasItem, type LearningBoard, type LearningBoardSummary, type LearningCanvas } from '@testready/shared'
+import { QuestionType, learningLimits, optionLetters, trueFalseAnswers, type CanvasItem, type LearningBoard, type LearningBoardSummary, type LearningCanvas } from '@testready/shared'
+import { attemptOver } from '../catalog/repository'
 import { learningAccess, liveAccount } from '../platform/access-sql'
-import { readableLearning } from '../platform/learning-visibility'
+import { learningFrom, readableLearning } from '../platform/learning-visibility'
 import { cardBoard, type BoardCard } from './card-layout'
 import { plainText } from './plain-text'
 import { AccountRepository } from '../platform/request'
@@ -14,18 +15,18 @@ const fromBoard = 'FROM learning_boards b JOIN learnings g ON g.id = b.learning_
 export const ownBoard = (b = 'b', grants = learningAccess('learning.boards')) => `${b}.user_id = ?1 AND ${readableLearning()} AND ${liveAccount('?1', grants, '?2')}`
 /** Board `b` is board ?3 of learning ?4: a learner reaches a board only through its learning. */
 const boardIn = 'b.id = ?3 AND b.learning_id = ?4'
+/** Learning `g` in collection `c` is learning ?3, which the learner ?1, signed in with session ?2, can add boards and materials to. */
+export const boardsAllowed = `g.id = ?3 AND ${readableLearning()} AND ${liveAccount('?1', learningAccess('learning.boards'), '?2')}`
 /** The learning ?3 the learner ?1 can add boards and materials to. */
-export const boardLearning = `SELECT g.id FROM learnings g JOIN collections c ON c.id = g.collection_id
-  WHERE g.id = ?3 AND ${readableLearning()} AND ${liveAccount('?1', learningAccess('learning.boards'), '?2')}`
+export const boardLearning = `SELECT g.id ${learningFrom} WHERE ${boardsAllowed}`
 
 /** The learner ?1 keeps fewer boards in learning `g` than they may (?4). */
 const belowLimit = '(SELECT COUNT(*) FROM learning_boards WHERE user_id = ?1 AND learning_id = g.id) < ?4'
 
 type MissRow = { type: QuestionType; stem: string; options: string; selected: string; answer: string; analysis: string }
 
-const optionLetter = (index: number) => String.fromCharCode(65 + index)
 /** Option `letter` with its text, as a choice question shows it. */
-const labelled = (letter: string, options: string[]) => `${letter}. ${options[letter.charCodeAt(0) - 65]}`
+const labelled = (letter: string, options: string[]) => `${letter}. ${options[optionLetters.indexOf(letter)]}`
 
 /**
  * An answer as the learner reads it: each chosen option with its text, a true-or-false answer as the question stores it,
@@ -68,7 +69,7 @@ export class LearningBoardRepository extends AccountRepository {
 
   /** Whether the learner may add no more boards to the learning. */
   async atLimit(learningId: string) {
-    return !!await this.db.prepare(`${boardLearning.replace('SELECT g.id', 'SELECT 1')} AND NOT ${belowLimit}`)
+    return !!await this.db.prepare(`SELECT 1 ${learningFrom} WHERE ${boardsAllowed} AND NOT ${belowLimit}`)
       .bind(...await this.args(), learningId, learningLimits.boards).first()
   }
 
@@ -81,17 +82,17 @@ export class LearningBoardRepository extends AccountRepository {
     const { results } = await this.db.prepare(`SELECT q.question_type AS type, q.stem, q.options, p.selected, k.answer, k.analysis
       FROM practice_attempts a JOIN learning_lectures l ON l.id = a.lecture_id
       JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id
-      JOIN practice_answers p ON (p.user_id, p.attempt_id, p.release_id) = (a.user_id, a.id, a.release_id) AND p.correct = 0
+      JOIN practice_answers p ON (p.user_id, p.attempt_id) = (a.user_id, a.id) AND p.correct = 0
       JOIN catalog_questions q ON (q.release_id, q.id) = (p.release_id, p.question_id)
       JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (p.release_id, p.question_id)
-      WHERE a.user_id = ?1 AND a.id = ?4 AND a.status = 'completed' AND g.id = ?3 AND EXISTS (${boardLearning})
+      WHERE a.user_id = ?1 AND a.id = ?4 AND ${attemptOver('a')} AND g.id = ?3 AND EXISTS (${boardLearning})
         AND ${liveAccount('?1', learningAccess('practice.read'), '?2')}
       ORDER BY q.position`).bind(...await this.args(), learningId, attemptId).all<MissRow>()
     if (!results.length) return null
     return results.map(miss => {
       const options = JSON.parse(miss.options) as string[]
       return [
-        { text: [miss.stem, ...options.map((_, index) => labelled(optionLetter(index), options))].join('\n'), color: 'ink', kind: 'rectangle' },
+        { text: [miss.stem, ...options.map((_, index) => labelled(optionLetters[index]!, options))].join('\n'), color: 'ink', kind: 'rectangle' },
         { text: answerText(miss.type, miss.selected, options), color: 'amber' },
         { text: [answerText(miss.type, miss.answer, options, 'key'), plainText(miss.analysis)].filter(Boolean).join('\n\n'), color: 'mint' },
       ] satisfies BoardCard[]

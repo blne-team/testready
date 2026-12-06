@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Pencil, Plus } from '@lucide/vue'
 import { learningLimits, newId, type AuthoredModule, type AuthoredLecture, type LearningWorkspace, type ModuleSummary, type LectureSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -14,6 +14,7 @@ import ConfirmAction from '@/ui/ConfirmAction.vue'
 import OutlineTree from '../OutlineTree.vue'
 import { lectureEditorRoute } from '../routes'
 import PublicationActions from '@/ui/PublicationActions.vue'
+import SyllabusRowMenu from './SyllabusRowMenu.vue'
 import { authoring } from './api'
 import { syllabusOrder, updateSyllabusLecture } from './syllabus'
 import { upsert } from '../upsert'
@@ -32,6 +33,8 @@ const editor = ref<{
 const rename = ref<{ id: string; title: string }>()
 const removing = ref(false)
 const removal = shallowRef<{ entity: 'modules' | 'lectures'; id: string; title: string }>()
+const withdrawing = ref(false)
+const withdrawal = shallowRef<{ entity: 'modules' | 'lectures'; id: string; revision: number; title: string }>()
 
 function openModule(module?: AuthoredModule) {
   message.value = null
@@ -111,7 +114,7 @@ function saveOrder(item: SyllabusItem, direction: Direction) {
   return run(async signal => {
     const saved = await authoring.orderSyllabus(workspace.value.learning.id, order, signal)
     if (!signal.aborted) workspace.value = { ...workspace.value, ...saved }
-  }, undefined, 'learningOrderError')
+  }, 'learningOrderError')
 }
 
 function reload() {
@@ -137,7 +140,13 @@ function saveRename() {
     if (signal.aborted) return
     workspace.value = updateSyllabusLecture(workspace.value, saved.lecture, saved.modules)
     rename.value = undefined
-  }, undefined, 'learningRenameLectureError')
+  }, 'learningRenameLectureError')
+}
+
+function askWithdraw(entity: 'modules' | 'lectures', item: AuthoredModule | AuthoredLecture) {
+  message.value = null
+  withdrawal.value = { entity, id: item.id, revision: item.revision, title: item.title }
+  withdrawing.value = true
 }
 
 function askRemove(entity: 'modules' | 'lectures', item: ModuleSummary | LectureSummary) {
@@ -175,8 +184,8 @@ function remove() {
     </WorkspaceNotice>
     <OutlineTree :modules="workspace.modules" :lectures="workspace.lectures">
       <template #module="{ module }">
-        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <h3 class="min-w-0 font-semibold wrap-anywhere" v-bind="i18n.content">{{ module.title }}</h3>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 class="min-w-0 flex-1 basis-32 font-semibold wrap-anywhere" v-bind="i18n.content">{{ module.title }}</h3>
           <div class="flex flex-wrap items-center gap-1">
             <template v-if="workspace.can.edit">
               <Button v-for="direction in ([-1, 1] as const)" :key="direction" variant="ghost" size="icon-sm" :disabled="locked || !canMove(module, direction)"
@@ -186,14 +195,15 @@ function remove() {
               </Button>
               <Button variant="ghost" size="icon-sm" :disabled="locked" :aria-label="i18n.t('learningEditModule')" @click="openModule(module)"><Pencil aria-hidden="true" /></Button>
             </template>
-            <Button v-if="module.removable" variant="ghost" size="icon-sm" :disabled="locked"
-              :aria-label="i18n.t('learningDeleteModule')" @click="askRemove('modules', module)"><Trash2 aria-hidden="true" /></Button>
-            <Button v-if="workspace.can.edit" variant="ghost" size="sm" :disabled="locked || workspace.lectures.length >= learningLimits.lectures" @click="newLecture(module.id)">
-              <Plus aria-hidden="true" />{{ i18n.t('learningAddLecture') }}
+            <Button v-if="workspace.can.edit" variant="ghost" size="sm" :disabled="locked || workspace.lectures.length >= learningLimits.lectures"
+              :title="i18n.t('learningAddLecture')" @click="newLecture(module.id)">
+              <Plus aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('learningAddLecture') }}</span>
             </Button>
+            <PublicationActions :revision="module.revision" :published-revision="module.publishedRevision" :can-publish="workspace.can.publish" :busy="locked"
+              :withdrawal="false" :error="message && i18n.t(message)" @status="(action, done) => status('modules', module.id, module.revision, action, done)" />
+            <SyllabusRowMenu :title="module.title" :can-withdraw="workspace.can.publish && module.publishedRevision !== null" :can-delete="module.removable"
+              delete-label="learningDeleteModule" :disabled="locked" @withdraw="askWithdraw('modules', module)" @delete="askRemove('modules', module)" />
           </div>
-          <PublicationActions class="max-sm:basis-full" :revision="module.revision" :published-revision="module.publishedRevision" :can-publish="workspace.can.publish" :busy="locked"
-            :error="message && i18n.t(message)" @status="(action, done) => status('modules', module.id, module.revision, action, done)" />
         </div>
       </template>
       <template #lecture="{ lecture }">
@@ -205,7 +215,7 @@ function remove() {
             <Button type="button" size="sm" variant="ghost" :disabled="locked" @click="rename = undefined">{{ i18n.t('contentDiscard') }}</Button>
           </form>
           <template v-else>
-            <Button as-child variant="link" class="h-auto min-w-0 px-0 py-2 text-start whitespace-normal">
+            <Button as-child variant="link" class="h-auto min-w-0 flex-1 basis-32 justify-start px-0 py-2 text-start whitespace-normal">
               <RouterLink :to="lectureEditorRoute(workspace.learning.id, lecture.id, !workspace.learning.owned)" v-bind="i18n.content">{{ lecture.title }}</RouterLink>
             </Button>
             <div class="flex items-center gap-1">
@@ -218,12 +228,12 @@ function remove() {
                 <Button variant="ghost" size="icon-sm" :disabled="locked" :aria-label="i18n.t('learningRenameLecture')"
                   :title="i18n.t('learningRenameLecture')" @click="message = null; rename = { id: lecture.id, title: lecture.title }"><Pencil aria-hidden="true" /></Button>
               </template>
-              <Button v-if="lecture.removable" variant="ghost" size="icon-sm" :disabled="locked"
-                :aria-label="i18n.t('learningDeleteLecture')" @click="askRemove('lectures', lecture)"><Trash2 aria-hidden="true" /></Button>
+              <PublicationActions :revision="lecture.revision" :published-revision="lecture.publishedRevision" :can-publish="workspace.can.publish" :busy="locked"
+                :withdrawal="false" :error="message && i18n.t(message)" @status="(action, done) => status('lectures', lecture.id, lecture.revision, action, done)" />
+              <SyllabusRowMenu :title="lecture.title" :can-withdraw="workspace.can.publish && lecture.publishedRevision !== null" :can-delete="lecture.removable"
+                delete-label="learningDeleteLecture" :disabled="locked" @withdraw="askWithdraw('lectures', lecture)" @delete="askRemove('lectures', lecture)" />
             </div>
           </template>
-          <PublicationActions class="max-sm:basis-full" :revision="lecture.revision" :published-revision="lecture.publishedRevision" :can-publish="workspace.can.publish" :busy="locked || rename?.id === lecture.id"
-            :error="message && i18n.t(message)" @status="(action, done) => status('lectures', lecture.id, lecture.revision, action, done)" />
         </div>
       </template>
     </OutlineTree>
@@ -247,6 +257,9 @@ function remove() {
         </form>
       </DialogContent>
     </Dialog>
+    <ConfirmAction v-model:open="withdrawing" :title="i18n.t('learningWithdraw')" :target="withdrawal?.title" :description="i18n.t('learningWithdrawConfirm')"
+      :confirm-label="i18n.t('learningWithdraw')" :busy="busy" :error="message && i18n.t(message)"
+      @confirm="done => withdrawal && status(withdrawal.entity, withdrawal.id, withdrawal.revision, 'withdraw', done)" />
     <ConfirmAction destructive v-model:open="removing" :title="i18n.t('learningDeleteNamed', { title: removal?.title ?? '' })"
       :description="i18n.t(removal?.entity === 'modules' ? 'learningDeleteModuleConfirm' : 'learningDeleteLectureConfirm')"
       :confirm-label="i18n.t(removal?.entity === 'modules' ? 'learningDeleteModule' : 'learningDeleteLecture')"  :busy="busy" :error="message && i18n.t(message)" @confirm="remove" />

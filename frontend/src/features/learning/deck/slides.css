@@ -1,0 +1,302 @@
+/*
+ * The lecture slide design: one fixed 1280×720 page per slide, scaled to its box. Sizes are design pixels, or `em` of
+ * the body size the page fits its content at (`--slide-body`), so every part of a slide keeps its proportions.
+ * Colours come from the theme tokens only, so both themes and every accent apply.
+ */
+.lecture-slide-frame {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--muted);
+}
+
+.lecture-slide {
+  --slide-tint: color-mix(in oklab, var(--primary) 8%, var(--background));
+  --slide-tint-strong: color-mix(in oklab, var(--primary) 16%, var(--background));
+  --slide-rule: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --slide-radius: 18px;
+  position: absolute;
+  inline-size: var(--slide-page-width);
+  block-size: var(--slide-page-height);
+  transform: var(--slide-scale);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 26px;
+  padding: 54px 72px 26px;
+  color: var(--foreground);
+  background: var(--background);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  isolation: isolate;
+  container: slide-page / inline-size;
+}
+
+/* Heading: a short accent rule over a large, tight title. */
+.slide-heading { min-width: 0; }
+.slide-heading::before {
+  content: '';
+  display: block;
+  inline-size: 56px;
+  block-size: 6px;
+  margin-block-end: 18px;
+  border-radius: 3px;
+  background: var(--primary);
+}
+.slide-heading h2 {
+  font-size: clamp(40px, calc(var(--slide-body) * 1.2 + 12px), 54px);
+  line-height: 1.1;
+  font-weight: 680;
+  letter-spacing: -.022em;
+  text-wrap: balance;
+}
+.slide-content .markdown-inline, .slide-heading .markdown-inline { font-size: inherit; line-height: inherit; }
+.slide-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  min-height: 0;
+  min-width: 0;
+  font-size: var(--slide-body);
+  line-height: 1.34;
+}
+/* A layout's block sits centred between title and footer; one with a visual fills the space so the visual can grow. */
+.slide-content > * { flex: none; }
+.slide-content > .slide-fill { flex: 1 1 auto; }
+
+.slide-footer {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 32px;
+  border-block-start: 1px solid var(--slide-rule);
+  padding-block-start: 12px;
+  font-size: 17px;
+  color: var(--muted-foreground);
+}
+.slide-footer span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slide-footer span:last-child { white-space: nowrap; font-weight: 600; }
+
+/* The title slide: a large title on an accent edge, with a quiet tinted shape behind the opening. */
+.lecture-slide-title { padding-block-start: 72px; padding-inline-start: 96px; }
+.lecture-slide-title::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 20px;
+  background: var(--primary);
+}
+.lecture-slide-title::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -220px;
+  inset-inline-end: -160px;
+  inline-size: 560px;
+  block-size: 560px;
+  border-radius: 50%;
+  background: var(--slide-tint);
+  box-shadow: 0 0 0 64px color-mix(in oklab, var(--primary) 4%, var(--background));
+}
+.lecture-slide-title .slide-heading::before { display: none; }
+.lecture-slide-title .slide-heading h2 { font-size: clamp(56px, calc(var(--slide-body) * 1.8 + 16px), 80px); line-height: 1.04; letter-spacing: -.03em; max-inline-size: 15em; font-weight: 720; }
+
+/* Shared building blocks. */
+.slide-stack { display: flex; flex-direction: column; gap: .8em; }
+.slide-eyebrow {
+  font-size: .6em;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-block-end: .4em;
+}
+.slide-icon-row { display: flex; align-items: flex-start; gap: .55em; }
+.slide-icon-row > svg { inline-size: 1em; block-size: 1em; flex: none; margin-block-start: .17em; color: var(--primary); }
+.slide-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.3em; }
+.slide-points { display: grid; align-content: start; gap: .62em; }
+.slide-points li { display: grid; grid-template-columns: .38em minmax(0, 1fr); gap: .6em; align-items: start; }
+.slide-points li::before { content: ''; inline-size: .38em; block-size: .38em; border-radius: .08em; background: var(--primary); margin-block-start: .48em; }
+.slide-note { font-size: .78em; color: var(--muted-foreground); }
+.slide-note > svg { color: var(--muted-foreground); }
+
+/* Title: subtitle and the lecture's objectives. */
+.slide-title-body { justify-content: space-between; gap: 1em; }
+.slide-subtitle { font-size: 1.08em; line-height: 1.4; color: var(--muted-foreground); max-inline-size: 38em; }
+.slide-objectives ul { display: grid; gap: .5em 1.3em; }
+.slide-objectives li { padding-block-start: .5em; border-block-start: 1px solid var(--slide-rule); font-size: .9em; }
+
+/* Concept: points beside a visual, or as cards; a callout under them. */
+.slide-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2em; flex: 1; }
+.slide-split-single { grid-template-columns: minmax(0, 1fr); flex: none; }
+.slide-example .slide-split:not(.slide-split-single, .slide-split-below) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.slide-split.slide-split-wide { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.slide-split.slide-split-below { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.slide-cards { display: grid; gap: .8em; align-content: start; counter-reset: slide-card; }
+.slide-cards-2, .slide-cards-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.slide-cards-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.slide-card {
+  padding: .7em .8em .8em;
+  border-radius: var(--slide-radius);
+  background: var(--slide-tint);
+  border-block-start: .16em solid var(--primary);
+  counter-increment: slide-card;
+}
+.slide-card::before {
+  content: counter(slide-card, decimal-leading-zero);
+  display: block;
+  margin-block-end: .35em;
+  font-size: .72em;
+  font-weight: 750;
+  letter-spacing: .04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.slide-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: .7em;
+  padding: .6em .85em;
+  border-radius: var(--slide-radius);
+  font-size: .84em;
+  background: var(--slide-tint);
+}
+.slide-callout-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.9em;
+  block-size: 1.9em;
+  border-radius: 50%;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.slide-callout-icon svg { inline-size: 1.05em; block-size: 1.05em; }
+.slide-callout-mistake { background: color-mix(in oklab, var(--destructive) 10%, var(--background)); }
+.slide-callout-mistake .slide-callout-icon { background: var(--destructive); color: var(--destructive-foreground); }
+.slide-callout-mistake .slide-eyebrow { color: var(--destructive); }
+.slide-callout-tip { background: var(--secondary); color: var(--secondary-foreground); }
+
+/* Visuals sit in a tinted panel and never push the text around. */
+.slide-art { position: relative; min-height: 4em; border-radius: var(--slide-radius); background: var(--slide-tint); overflow: hidden; }
+.slide-visual-content { position: absolute; inset: .5em; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.slide-visual-content > img { width: 100%; height: 100%; min-height: 0; object-fit: contain; border-radius: calc(var(--slide-radius) - 8px); }
+.slide-visual-pending { inline-size: 3em; block-size: 3em; color: var(--muted-foreground); opacity: .5; }
+.slide-clip { width: 100%; height: 100%; min-height: 0; justify-content: center; }
+.slide-clip :is(video, audio) { max-height: 100%; }
+
+/* Formula: the equation large on a tinted panel, each symbol beside its meaning. */
+.slide-equation {
+  display: grid;
+  place-items: center;
+  min-height: 2.8em;
+  padding: .55em .8em;
+  border-radius: var(--slide-radius);
+  background: var(--slide-tint);
+  font-size: 1.75em;
+}
+.slide-legend { display: grid; gap: .45em 1.3em; font-size: .9em; }
+.slide-definition { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .7em; padding-block: .3em; border-block-end: 1px solid var(--slide-rule); }
+.slide-definition dt {
+  min-inline-size: 2.4em;
+  max-inline-size: 9em;
+  padding: .1em .45em;
+  border-radius: .4em;
+  text-align: center;
+  font-weight: 650;
+  color: var(--primary);
+  background: var(--slide-tint-strong);
+}
+
+/* Worked example: the problem, numbered steps, and the check. */
+.slide-problem { padding: .6em .85em; border-radius: var(--slide-radius); background: var(--muted); }
+.slide-steps { display: grid; align-content: start; gap: .55em 1.3em; }
+.slide-steps li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); gap: .55em; align-items: baseline; }
+.slide-step-number {
+  display: grid;
+  place-items: center;
+  inline-size: 1.55em;
+  block-size: 1.55em;
+  border-radius: 50%;
+  font-size: .78em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.slide-check { padding: .5em .85em; border-radius: var(--slide-radius); background: var(--slide-tint-strong); }
+.slide-check strong { color: var(--primary); font-weight: 700; }
+
+/* Compare: two columns, each under its heading. */
+.slide-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1em; align-items: stretch; }
+.slide-column { padding: .75em .9em .9em; border-radius: var(--slide-radius); background: var(--slide-tint); border-block-start: .2em solid var(--primary); }
+.slide-column + .slide-column { background: var(--secondary); color: var(--secondary-foreground); border-block-start-color: var(--muted-foreground); }
+.slide-column h3 { font-size: 1.12em; line-height: 1.2; font-weight: 680; margin-block-end: .6em; }
+
+/* Table: a header band, light rows, rounded frame. */
+.slide-table-frame { border-radius: var(--slide-radius); overflow: hidden; border: 1px solid var(--slide-rule); }
+.slide-table { table-layout: fixed; border-collapse: collapse; inline-size: 100%; font-size: .84em; line-height: 1.28; }
+.slide-table :is(th, td) { text-align: start; vertical-align: top; padding: .34em .65em; }
+.slide-table th { background: var(--primary); color: var(--primary-foreground); font-weight: 650; }
+.slide-table td:first-child { font-weight: 600; }
+.slide-table tbody tr + tr { border-block-start: 1px solid var(--slide-rule); }
+.slide-table tbody tr:nth-child(even) { background: var(--slide-tint); }
+
+/* Visual: the visual large, its caption under it. */
+.slide-figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: .5em; height: 100%; }
+.slide-figure figcaption { font-size: .78em; color: var(--muted-foreground); text-align: center; }
+
+/* Summary: the takeaways, each with a check. */
+.slide-takeaways { display: grid; align-content: start; gap: .7em 1.3em; }
+.slide-takeaways li { padding: .55em .75em; border-radius: var(--slide-radius); background: var(--slide-tint); }
+.slide-check-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.4em;
+  block-size: 1.4em;
+  margin-block-start: -.02em;
+  border-radius: 50%;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.slide-check-mark svg { inline-size: .8em; block-size: .8em; }
+
+/* A quiz fits like any slide; a graded answer that still does not fit scrolls inside the page. */
+.lecture-slide-quiz .slide-content { overflow-y: auto; overscroll-behavior: contain; }
+
+/* Beats: an element waits for its beat, then is revealed and briefly emphasised. */
+.lecture-slide [data-beat] { transition: background-color .25s ease, box-shadow .25s ease, opacity .3s ease, translate .3s ease; }
+.lecture-slide [data-beat='hidden'] { visibility: hidden; opacity: 0; translate: 0 .3em; }
+.lecture-slide [data-beat='active'] {
+  border-radius: .3em;
+  box-shadow: 0 0 0 .18em var(--background), 0 0 0 .3em var(--primary);
+  background-color: var(--slide-tint-strong);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lecture-slide [data-beat] { transition: none; translate: none; }
+}
+
+/* In a narrow reader the slide reflows as a page, at the size of the surrounding text. */
+.lecture-slide-frame.lecture-slide-reflow { aspect-ratio: auto; max-block-size: none; overflow: visible; align-self: start; background: var(--background); }
+.lecture-slide-reflow .lecture-slide { position: relative; inline-size: 100%; block-size: auto; transform: none; padding: 1.25rem 1rem .75rem; gap: 1rem; }
+.lecture-slide-reflow .lecture-slide-title { padding-inline-start: 1.75rem; }
+.lecture-slide-reflow .lecture-slide-title::before { inline-size: .5rem; }
+.lecture-slide-reflow .lecture-slide-title::after { display: none; }
+.lecture-slide-reflow .slide-content { font-size: 1rem; }
+.lecture-slide-reflow .slide-heading::before { inline-size: 2rem; block-size: .25rem; margin-block-end: .6rem; }
+.lecture-slide-reflow .slide-heading h2, .lecture-slide-reflow .lecture-slide-title .slide-heading h2 { font-size: 1.5rem; }
+.lecture-slide-reflow .slide-footer { font-size: .75rem; gap: 1rem; padding-block-start: .5rem; }
+.lecture-slide-reflow .slide-footer span:first-child { white-space: normal; }
+.lecture-slide-reflow :is(.slide-two-columns, .slide-split, .slide-cards, .slide-compare) { grid-template-columns: minmax(0, 1fr); }
+.lecture-slide-reflow .slide-art { aspect-ratio: 16 / 10; }
+.lecture-slide-reflow .slide-equation { font-size: 1.3em; }
+.lecture-slide-reflow .slide-table-frame { overflow-x: auto; }
+.lecture-slide-reflow .slide-table { table-layout: auto; }

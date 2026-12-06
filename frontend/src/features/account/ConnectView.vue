@@ -4,8 +4,7 @@ import { useRoute } from 'vue-router'
 import { agentAccessLevels, type AgentAccess, type AgentConsentDecision, type AgentConsentRequest } from '@testready/shared'
 import SignInPrompt from '@/app/SignInPrompt.vue'
 import { useHostedSession } from '@/app/session'
-import { HostedRequestError } from '@/app/http'
-import { requestMessage, useRequestTask } from '@/app/useRequestTask'
+import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -23,35 +22,25 @@ const request = computed(() => typeof route.query.request === 'string' ? route.q
 const consent = shallowRef<AgentConsentRequest>()
 const access = ref<AgentAccess>('learning:read')
 const redirecting = ref(false)
-const retryCount = ref(0)
-const loadFailure = shallowRef<HostedRequestError>()
-const loadError = ref<ReturnType<typeof requestMessage>>()
-const { busy, message, run } = useRequestTask()
+const { busy, message, failure, run } = useRequestTask()
+/** A request the Worker rejects as invalid or denies cannot succeed on a retry. */
+const canRetry = computed(() => !consent.value && failure.value?.code !== 'agent_request_invalid' && failure.value?.status !== 403)
 
-watch([request, () => session.account?.id, retryCount], async ([query, accountId], _, onCleanup) => {
-  consent.value = undefined
-  loadError.value = undefined
-  loadFailure.value = undefined
-  message.value = null
-  if (!query || session.account === null) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  const { signal } = controller
-  try {
-    if (!accountId) {
-      await session.read()
-      return // The account change starts the consent request.
-    }
-    const current = await accountApi.consent(query, signal)
+/** Reads the session first, then asks the Worker what the agent requests of the signed-in account. */
+function load() {
+  return run(async signal => {
+    consent.value = undefined
+    const account = await session.read()
+    if (!account || signal.aborted) return
+    const current = await accountApi.consent(request.value, signal)
     if (signal.aborted) return
     access.value = current.requested
     consent.value = current
-  } catch (error) {
-    if (signal.aborted) return
-    session.handleDenied(error)
-    if (error instanceof HostedRequestError) loadFailure.value = error
-    loadError.value = loadFailure.value?.status === 403 ? 'workspacePageDenied' : requestMessage(error, 'agentConnectLoadError')
-  }
+  }, 'agentConnectLoadError')
+}
+
+watch([request, () => session.account?.id], ([query]) => {
+  if (query) void load()
 }, { immediate: true })
 
 function decide(decision: AgentConsentDecision['decision']) {
@@ -62,7 +51,7 @@ function decide(decision: AgentConsentDecision['decision']) {
     if (signal.aborted || consent.value !== current) return
     window.location.assign(redirectTo)
     redirecting.value = true
-  }, undefined, 'agentConnectDecisionError')
+  }, 'agentConnectDecisionError')
 }
 </script>
 
@@ -75,12 +64,12 @@ function decide(decision: AgentConsentDecision['decision']) {
     </template>
     <SignInPrompt v-else-if="session.account === null" prompt="agentConnectSignIn" />
     <template v-else>
-      <WorkspaceNotice v-if="loadError || message" tone="error" :text="i18n.t((loadError ?? message)!)">
-        <Button v-if="loadError && loadFailure?.code !== 'agent_request_invalid' && loadFailure?.status !== 403" variant="outline" size="sm" :disabled="busy" @click="retryCount++">
+      <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
+        <Button v-if="canRetry" variant="outline" size="sm" :disabled="busy" @click="load">
           {{ i18n.t('savedRetry') }}
         </Button>
       </WorkspaceNotice>
-      <p v-if="!consent && !loadError && !message" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+      <p v-if="!consent && !message" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner />{{ i18n.t(session.account ? 'agentConnectLoading' : 'agentConnectChecking') }}
       </p>
       <Card v-if="consent">

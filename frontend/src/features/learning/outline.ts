@@ -5,5 +5,11 @@ export function inSyllabusOrder<T extends { position: number; id: string }>(item
 }
 
 export function syllabusLectures<T extends LectureSummary>(modules: ModuleSummary[], lectures: T[]) {
-  return inSyllabusOrder(modules).flatMap(module => inSyllabusOrder(lectures.filter(lecture => lecture.moduleId === module.id)))
+  return syllabusModules(modules, lectures).flatMap(module => module.lectures)
+}
+
+export function syllabusModules<T extends LectureSummary>(modules: ModuleSummary[], lectures: T[]) {
+  return inSyllabusOrder(modules).map(module => ({
+    ...module, lectures: inSyllabusOrder(lectures.filter(lecture => lecture.moduleId === module.id)),
+  }))
 }

@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import { useSignedInAccount } from '@/app/signedInAccount'
 import { Camera, ChevronRight, TextCursorInput } from '@lucide/vue'
-import { hasPermission, type HostedAccount } from '@testready/shared'
+import { hasPermission } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/components/item'
 import PageHeader from '@/ui/PageHeader.vue'
 
-const props = defineProps<{ account: HostedAccount }>()
+const account = useSignedInAccount()
 const i18n = useI18nStore()
 const modes = [
-  { name: 'search-text', title: 'searchModeText', description: hasPermission(props.account, 'search.explain') ? 'workspaceSearchIntro' : 'workspaceSearchOnlyIntro', icon: TextCursorInput },
+  { name: 'search-text', title: 'searchModeText', description: hasPermission(account.value, 'search.explain') ? 'workspaceSearchIntro' : 'workspaceSearchOnlyIntro', icon: TextCursorInput },
   { name: 'search-photo', title: 'searchModePhoto', description: 'searchModePhotoDesc', icon: Camera },
 ] as const
 </script>

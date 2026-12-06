@@ -47,12 +47,12 @@ function save() {
   const permissions = [...draft.value]
   if (!target || revision === null || !dirty.value || disabled.value) return
   return run(async signal => {
-    await manager(signal).delegateCollection(account.id, target, permissions, revision)
+    const { accessRevision } = await manager(signal).delegateCollection(account.id, target, permissions, revision)
     const assignments = (account.collectionDelegations ?? []).filter(item => item.collectionId !== target)
     if (permissions.length) assignments.push({ collectionId: target, permissions })
-    emit('change', assignments, revision + 1)
+    emit('change', assignments, accessRevision)
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 </script>
 

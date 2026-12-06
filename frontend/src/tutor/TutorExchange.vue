@@ -8,7 +8,6 @@ defineProps<{
   question?: string
   image?: string
   reply: TutorReplyData | null
-  speak?: boolean
   saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
   discardDrawing?: (output: string) => Promise<boolean>
   seekMedia?: (moment: RecordingMoment) => boolean
@@ -21,7 +20,7 @@ const i18n = useI18nStore()
   <div class="grid min-w-0 gap-3">
     <TutorQuestion :text="question" :image="image" />
     <TutorQuestion v-for="(steer, index) in reply?.steers" :key="index" :text="steer" />
-    <TutorReply v-if="reply" :reply="reply" :speak="speak" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing"
+    <TutorReply v-if="reply" :reply="reply" :save-to-canvas="saveToCanvas" :discard-drawing="discardDrawing"
       :seek-media="seekMedia" :pause-media="pauseMedia" data-tutor-reply />
     <p v-else class="text-sm text-muted-foreground">{{ i18n.t('learningReplyUnavailable') }}</p>
     <p v-if="reply?.omittedInlineImages" class="text-xs text-muted-foreground">{{ i18n.t('workspaceTutorImageOmitted') }}</p>

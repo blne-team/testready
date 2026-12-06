@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { newId, requestBodyLimits } from '@testready/shared'
 import staticHeaders from '../../frontend/public/_headers?raw'
 import site from '../src/site'
-import { uuid } from '../src/platform/http'
-import { api, call, expectStatus, json, session } from './helpers/api'
+import { api, call, expectStatus, json, manage, session, upload } from './helpers/api'
 import { generation, signedIn } from './helpers/fixtures'
-import { askSearchTutor } from './helpers/tutor'
+import { askSearchTutor, tutorImage } from './helpers/tutor'
+
+const png = Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0))
 
 beforeEach(() => seedModelProfile())
 
@@ -19,6 +20,24 @@ describe('site and app request boundary', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
     expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
+  })
+
+  it('secures stored objects, whole, ranged and HEAD, like every API response', async () => {
+    const staff = await signedIn('owner', { role: 'owner' })
+    const collection = newId()
+    const image = newId()
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Images', audience: 'signed_in', groupIds: [], revision: null }), 200)
+    await expectStatus(upload(`${api}/manager/collections/${collection}/question-images/${image}`, staff.cookie, 'image/png', png, 'PUT'), 204)
+    const served = (headers: Record<string, string> = {}, method = 'GET') =>
+      call(`${api}/manager/question-images/${image}`, { cookie: staff.cookie, headers, method })
+    for (const [response, status] of [[await served(), 200], [await served({ Range: 'bytes=0-3' }), 206], [await served({}, 'HEAD'), 200]] as const) {
+      await response.arrayBuffer()
+      expect(response.status).toBe(status)
+      expect(response.headers.get('Content-Security-Policy')).toMatch(/default-src 'none'.*frame-ancestors 'none'/)
+      expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
+    }
   })
 
   // In production static assets are served without the site Worker, which runs first only for /api, so their headers
@@ -67,11 +86,6 @@ describe('site and app request boundary', () => {
 describe('ids', () => {
   const v7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-  it('validate RFC 9562 UUIDs of any version and nothing else', () => {
-    for (const id of [newId(), '6ba7b810-9dad-11d1-80b4-00c04fd430c8', '0b5ab5b0-6a5c-4b7a-9a0e-2ef5d0e9b0c1']) expect(uuid.test(id)).toBe(true)
-    for (const id of [newId().toUpperCase(), newId().slice(1), '01a23f7f-1d4d-760e-cd11-61c86396eec4', `${newId()}0`]) expect(uuid.test(id)).toBe(false)
-  })
-
   it('are time-ordered UUIDv7s when the Worker creates them', async () => {
     const learner = await signedIn('alice', { permissions: ['generate.run', 'search.view', 'search.explain'] })
     const { questions } = await json(await call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: generation }))
@@ -94,5 +108,10 @@ describe('sign-in rate limits', () => {
       expect(await json(response, 429)).toEqual({ error: 'rate_limited' })
     }
     expect(keys).toEqual(['sign-in:203.0.113.9', 'agent-registration:203.0.113.9', 'agent-token:203.0.113.9'])
+  })
+
+  it('refuse a request that carries no client address to limit', async () => {
+    const response = await site.fetch(new Request(`${env.APP_ORIGIN}${api}/auth/start`, { method: 'POST', headers: { Origin: env.APP_ORIGIN } }), env)
+    expect(await json(response, 400)).toEqual({ error: 'invalid_request' })
   })
 })

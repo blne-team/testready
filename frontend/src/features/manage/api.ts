@@ -1,7 +1,7 @@
 import type {
-  AccountAction, AccountPermission, AuditEvent, CollectionManagementPermission, GroupManagementPermission, LearnerPermission,
-  MaterialDocument, ManagedAccount, ManagedCollection, ManagedGroupMember, ManagerWorkspace, ResourceDraft, ResourceSummary,
-  StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary,
+  AccountAccessChange, AccountAction, AccountPermission, AuditEvent, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
+  LearnerPermission, ExamDraft, ExamInput, ExamSetChoice, ExamSummary, MaterialDocument, ManagedAccount, ManagedCollection, ManagedGroupMember,
+  ManagerWorkspace, ResourceDraft, ResourceSummary, SavedExam, StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary,
 } from '@testready/shared'
 import { apiUrl, hostedRequest } from '@/app/http'
 
@@ -10,54 +10,68 @@ export type ResourceForm = Omit<ResourceDraft, 'revision'> & { revision: number 
 export type StudyMaterialForm = StudyMaterialInput & Pick<StudyMaterialSummary, 'id' | 'collectionId' | 'publishedRevision'> & { revision: number | null }
 
 export const draftMaterialDocument = (id: string) => apiUrl(`/manager/materials/${encodeURIComponent(id)}/document`)
+export const questionImageUrl = (id: string) => apiUrl(`/manager/question-images/${encodeURIComponent(id)}`)
 
 export function manager(signal: AbortSignal) {
   const request = <T>(path: string, method = 'GET', body?: unknown) => hostedRequest<T>(`/manager${path}`, signal, method, body)
   return {
     workspace: () => request<ManagerWorkspace>('/workspace'),
     audit: () => request<{ events: AuditEvent[] }>('/audit'),
-    accounts: (q: string, after?: string) => request<{ accounts: ManagedAccount[]; next: string | null }>(
-      `/accounts?${new URLSearchParams(after ? { q, after } : { q })}`,
+    accounts: (q: string, cursor?: string) => request<{ accounts: ManagedAccount[]; nextCursor: string | null }>(
+      `/accounts?${new URLSearchParams(cursor ? { q, cursor } : { q })}`,
     ),
-    createGroup: (id: string, name: string) => request<void>(`/groups/${id}`, 'PUT', { name }),
-    renameGroup: (id: string, expectedName: string, name: string) => request<void>(`/groups/${id}`, 'PATCH', { expectedName, name }),
-    deleteGroup: (id: string) => request<void>(`/groups/${id}`, 'DELETE'),
-    members: (id: string, after?: string) => request<{ members: ManagedGroupMember[]; next: string | null }>(
-      `/groups/${id}/members${after ? '?' + new URLSearchParams({ after }) : ''}`,
+    createGroup: (id: string, name: string) => request<void>(`/groups/${encodeURIComponent(id)}`, 'PUT', { name }),
+    renameGroup: (id: string, expectedName: string, name: string) => request<void>(`/groups/${encodeURIComponent(id)}`, 'PATCH', { expectedName, name }),
+    deleteGroup: (id: string) => request<void>(`/groups/${encodeURIComponent(id)}`, 'DELETE'),
+    members: (id: string, cursor?: string) => request<{ members: ManagedGroupMember[]; nextCursor: string | null }>(
+      `/groups/${encodeURIComponent(id)}/members${cursor ? '?' + new URLSearchParams({ cursor }) : ''}`,
     ),
-    enroll: (id: string, account: string) => request<void>(`/groups/${id}/members`, 'POST', { account }),
+    enroll: (id: string, account: string) => request<void>(`/groups/${encodeURIComponent(id)}/members`, 'POST', { account }),
     delegateGroup: (id: string, groupId: string, permissions: GroupManagementPermission[], revision: number) =>
-      request<void>(`/accounts/${id}/group-delegations/${groupId}`, 'PUT', { permissions, revision }),
+      request<AccountAccessChange>(`/accounts/${encodeURIComponent(id)}/group-delegations/${encodeURIComponent(groupId)}`, 'PUT', { permissions, revision }),
     delegateCollection: (id: string, collectionId: string, permissions: CollectionManagementPermission[], revision: number) =>
-      request<void>(`/accounts/${id}/collection-delegations/${encodeURIComponent(collectionId)}`, 'PUT', { permissions, revision }),
+      request<AccountAccessChange>(`/accounts/${encodeURIComponent(id)}/collection-delegations/${encodeURIComponent(collectionId)}`, 'PUT', { permissions, revision }),
     groupPermissions: (id: string, permissions: LearnerPermission[], revision: number) =>
-      request<void>(`/groups/${id}/permissions`, 'PUT', { permissions, revision }),
-    membership: (groupId: string, userId: string, add: boolean) => request<void>(`/groups/${groupId}/members/${userId}`, add ? 'PUT' : 'DELETE'),
-    account: (id: string, action: AccountAction, revision?: number) =>
-      action === 'revoke_sessions' ? request<void>(`/accounts/${id}/sessions`, 'DELETE')
-        : action === 'suspend' || action === 'reactivate' ? request<void>(`/accounts/${id}/status`, 'PUT', { suspended: action === 'suspend' })
-          : request<void>(`/accounts/${id}/role`, 'PUT', { role: action === 'grant_manager' ? 'manager' : 'learner', revision }),
-    deleteAccount: (id: string) => request<void>(`/accounts/${id}`, 'DELETE'),
+      request<GroupPolicyChange>(`/groups/${encodeURIComponent(id)}/permissions`, 'PUT', { permissions, revision }),
+    membership: (groupId: string, userId: string, add: boolean) => request<void>(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, add ? 'PUT' : 'DELETE'),
+    accountControl: (id: string, action: Extract<AccountAction, 'suspend' | 'reactivate' | 'revoke_sessions'>) =>
+      action === 'revoke_sessions' ? request<void>(`/accounts/${encodeURIComponent(id)}/sessions`, 'DELETE')
+        : request<void>(`/accounts/${encodeURIComponent(id)}/status`, 'PUT', { suspended: action === 'suspend' }),
+    accountRole: (id: string, action: Extract<AccountAction, 'grant_manager' | 'remove_manager'>, revision: number) =>
+      request<AccountAccessChange>(`/accounts/${encodeURIComponent(id)}/role`, 'PUT', { role: action === 'grant_manager' ? 'manager' : 'learner', revision }),
+    deleteAccount: (id: string) => request<void>(`/accounts/${encodeURIComponent(id)}`, 'DELETE'),
     permissions: (id: string, permissions: AccountPermission[], revision: number) =>
-      request<void>(`/accounts/${id}/permissions`, 'PUT', { permissions, revision }),
+      request<AccountAccessChange>(`/accounts/${encodeURIComponent(id)}/permissions`, 'PUT', { permissions, revision }),
     collection: ({ id, title, audience, groupIds, revision }: CollectionForm) =>
-      request<void>(`/collections/${id}`, 'PUT', { title, audience, groupIds, revision }),
-    collectionStatus: (id: string, revision: number, action: 'publish' | 'archive') => request<void>(`/collections/${id}`, 'PATCH', { revision, action }),
-    resources: (collectionId: string) => request<{ resources: ResourceSummary[] }>(`/collections/${collectionId}/resources`),
-    resource: (id: string) => request<{ resource: ResourceDraft }>(`/resources/${id}`),
+      request<{ collection: ManagedCollection }>(`/collections/${encodeURIComponent(id)}`, 'PUT', { title, audience, groupIds, revision }),
+    collectionStatus: (id: string, revision: number, action: 'publish' | 'archive') =>
+      request<{ collection: ManagedCollection }>(`/collections/${encodeURIComponent(id)}`, 'PATCH', { revision, action }),
+    exams: (collectionId: string) => request<{ exams: ExamSummary[]; sets: ExamSetChoice[] }>(
+      `/collections/${encodeURIComponent(collectionId)}/exams`,
+    ),
+    exam: (id: string) => request<{ exam: ExamDraft }>(`/exams/${encodeURIComponent(id)}`),
+    saveExam: (id: string, exam: ExamInput & { collectionId: string; revision: number | null }) =>
+      request<{ exam: SavedExam }>(`/exams/${encodeURIComponent(id)}`, 'PUT', exam),
+    examStatus: (id: string, revision: number, action: 'publish' | 'withdraw') =>
+      request<{ exam: ExamSummary }>(`/exams/${encodeURIComponent(id)}`, 'PATCH', { revision, action }),
+    resources: (collectionId: string) => request<{ resources: ResourceSummary[] }>(`/collections/${encodeURIComponent(collectionId)}/resources`),
+    resource: (id: string) => request<{ resource: ResourceDraft }>(`/resources/${encodeURIComponent(id)}`),
     saveResource: ({ id, collectionId, title, questions, revision }: ResourceForm) =>
-      request<void>(`/resources/${id}`, 'PUT', { collectionId, title, questions, revision }),
-    publishResource: (id: string, revision: number) => request<void>(`/resources/${id}/publish`, 'POST', { revision }),
-    materials: (collectionId: string) => request<{ materials: StudyMaterialSummary[]; banks: StudyMaterialBank[] }>(`/collections/${collectionId}/materials`),
-    material: (id: string) => request<{ material: StudyMaterialDraft }>(`/materials/${id}`),
+      request<{ resource: ResourceDraft }>(`/resources/${encodeURIComponent(id)}`, 'PUT', { collectionId, title, questions, revision }),
+    uploadQuestionImage: (collectionId: string, id: string, image: Blob) =>
+      request<void>(`/collections/${encodeURIComponent(collectionId)}/question-images/${encodeURIComponent(id)}`, 'PUT', image),
+    publishResource: (id: string, revision: number) =>
+      request<{ resource: ResourceSummary }>(`/resources/${encodeURIComponent(id)}/publish`, 'POST', { revision }),
+    materials: (collectionId: string) => request<{ materials: StudyMaterialSummary[]; banks: StudyMaterialBank[] }>(`/collections/${encodeURIComponent(collectionId)}/materials`),
+    material: (id: string) => request<{ material: StudyMaterialDraft }>(`/materials/${encodeURIComponent(id)}`),
     saveMaterial: ({ id, collectionId, title, edition, sourceUrl, sections, bankSlugs, document, revision }: StudyMaterialForm) =>
-      request<void>(`/materials/${id}`, 'PUT', {
+      request<{ material: StudyMaterialDraft }>(`/materials/${encodeURIComponent(id)}`, 'PUT', {
         collectionId, title, edition, sourceUrl, sections, bankSlugs, revision, ...(revision !== null && { keepDocument: document !== null }),
       }),
     uploadMaterialDocument: (id: string, revision: number, pages: number, file: File) =>
       request<{ material: StudyMaterialSummary & { document: MaterialDocument } }>(`/materials/${encodeURIComponent(id)}/document?revision=${revision}&pages=${pages}`,
         'PUT', file.slice(0, file.size, 'application/pdf')),
     materialStatus: (id: string, revision: number, action: 'publish' | 'withdraw') =>
-      request<void>(`/materials/${id}`, 'PATCH', { revision, action }),
+      request<{ material: StudyMaterialSummary }>(`/materials/${encodeURIComponent(id)}`, 'PATCH', { revision, action }),
   }
 }

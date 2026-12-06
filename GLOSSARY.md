@@ -1,6 +1,6 @@
 # TestReady
 
-TestReady is a hosted exam-preparation site. Collections hold the study materials and question banks for an exam; learnings turn them into a syllabus of lecture canvases that learners study with the tutor, and saved Practice checks what they learned.
+TestReady is a hosted exam-preparation site. Collections hold the study materials and question banks for an exam; learnings turn them into a syllabus of lectures that learners study with the tutor, and saved Practice checks what they learned.
 
 ## Language
 
@@ -19,6 +19,9 @@ A management responsibility assigned to a manager at site scope, for a named **L
 **Collection**
 The resources for one exam: study materials and practice sets (the question bank), with a **Collection audience**. A collection can hold several **Learnings**.
 
+**Course pack**
+One collection's content kept outside the repository for local development: its practice sets, study materials and exams, and a **Learning** exported from a site. The local preview can seed one; a deployment never loads one and starts empty.
+
 **Learning**
 A course built on one collection's resources: a description, the material sections it draws on, a teaching guide for the tutor, and a **Syllabus**. Its lectures cite, show and ask only the materials and practice sets of that collection. Staff author learnings for the collection audience and publish them. An account with the `learning.create` grant can author a learning of its own from a collection it can read; it is private to that account and live as it is saved.
 
@@ -26,19 +29,25 @@ A course built on one collection's resources: a description, the material sectio
 A learning's modules, each holding lectures: two levels, with no modules inside modules. The syllabus can be written by hand or drafted by the AI planner.
 
 **Lecture**
-A canvas its author lays out as a sequence of **Steps**, with objectives, cited material sections, links, an optional recording and an optional **Checkpoint**. A lecture keeps the practice set release it was written against for its quizzes and checkpoint, even after a newer release is published. A learner studies on their own layer above the lecture canvas, which they cannot move or change, and can have it presented step by step.
+A lesson taught from one **Slide deck**, with objectives, cited material sections, links, an optional recording and an optional **Checkpoint**. Its quizzes and checkpoint keep the practice set release the author chose, even after a newer release is published. The deck has a fixed place on the lecture canvas; a learner studies on their own layer above it, which they cannot move or change, and can have the deck presented with its **Narration**.
 
-**Step**
-One stage of a lecture: a titled frame holding its explanation, a diagram, key points, a worked example, a clip of the recording, a **Slides player** and a **Quiz**, with a narration script. When the lecture is presented, the narration is read aloud or captioned and the step's items appear in their cue order.
+**Slide deck**
+The ordered slides that teach a lecture. Each slide uses one of a few designed layouts (title, concept, formula, worked example, comparison, table, visual, **Quiz** or summary) within text budgets that keep it readable, cites the material sections it teaches from, and carries its **Beats**.
+
+**Beat**
+One stretch of a slide's narration. A beat that names an element of the slide, such as a point, a step or the visual, reveals and highlights it as the beat plays; elements no beat names show from the start.
+
+**Narration**
+A deck's beats voiced ahead of time. When a lecture is published, or an author prepares it, each beat is synthesized once with the site's speech provider into a clip, and presenting a slide plays its clips in order. A site without a speech provider shows the beats as captions.
 
 **Slides player**
-A canvas item that shows a page of a study material's original document, such as a slide deck, which the learner pages through on the board. Asking about the slide on screen gives the tutor that page's text to cite.
+A canvas item that shows a study material's original document, which the learner pages through on a board. Asking about the page on screen gives the tutor that page's text to cite. A slide can also show one page as its visual.
 
 **Anchored note**
-A note or other item linked to a slides player or recording clip on the same board, at a page or moment. Opening it shows the player there.
+A note linked to a lecture slide, or to a page of a slides player or a moment of a recording clip on the same board. Opening the note shows the place it refers to.
 
 **Quiz**
-A card on a lecture canvas that asks one question of a practice set in the learning's collection, at the release the lecture names. The learner answers it in place; the Worker grades it and reveals the reference answer, and the learner can discuss their answer with the tutor.
+A slide that asks one question of a practice set in the learning's collection, at the release the lecture names. The learner answers in place; the Worker grades it and reveals the reference answer, and the learner can discuss their answer with the tutor.
 
 **Checkpoint**
 Questions from one of the collection's practice sets that test a lecture, at the release the lecture names. Starting one creates a **Practice attempt** that links back to the lecture.
@@ -56,7 +65,13 @@ The single language a site's exams, lectures, practice sets and study materials 
 The language of the site's own labels and of tutor replies for one visitor, chosen from the languages the owner offers.
 
 **Practice attempt**
-An account-owned run of one published practice-set edition, with saved position, submissions, and outcomes.
+An account-owned run of one published practice-set edition, with saved position, submissions, and outcomes. It asks its questions in one **Practice mode**. A learner can end it once a question is answered; a **Checkpoint** attempt ends only when every question is answered.
+
+**Exam**
+A mock exam staff define on a collection: a time limit, a pass mark, and sections that draw a number of questions at random from the collection's practice sets. Learners take it under a timer kept by the Worker, may change answers until they submit or time runs out, and see their score, pass or fail and every answer only then. An exam attempt is a **Practice attempt** in exam mode.
+
+**Practice mode**
+How an attempt picks its questions from a set: *in order* (the whole set), *shuffled* (a random draw of a chosen size) or *my mistakes* (the questions whose latest answer in the set was wrong; answering one right clears it).
 
 **Tutor run**
 Inference for one Search, Practice or Learning question. The run can make several model requests to use tools and produces at most one recorded reply.

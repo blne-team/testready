@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { LearnerCompletion } from '../ai/learner-model'
-import { draftQuestionSchema } from './draft-question'
+import { draftQuestionSchema } from '@testready/shared'
 import { Difficulty, learningToolLimits, QuestionType } from '@testready/shared'
 
 /** A generation request the tools route has already validated against `learningToolLimits`. */

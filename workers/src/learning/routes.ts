@@ -98,16 +98,16 @@ route('PUT', `${lecturePath}/progress`, 'learning.read', size, async c => {
 })
 
 /**
- * Answers a quiz card on a lecture canvas. The Worker grades an objective answer against the key, and a short answer with
+ * Answers a quiz slide in the lecture deck. The Worker grades an objective answer against the key, and a short answer with
  * the learner's assigned model when they may use the Learning tutor; it records the latest answer and returns the
  * reference answer and analysis with the result.
  */
-route('PUT', `${lecturePath}/quizzes/:item`, 'learning.read', size, async c => {
+route('PUT', `${lecturePath}/quizzes/:slideId`, 'learning.read', size, async c => {
   const { learningId, id } = lectureOf(c)
-  const item = param(c, 'item')
+  const slideId = param(c, 'slideId')
   const { selected } = await parsed(c, quizBody)
   const learning = new LearningRepository(c)
-  const quiz = await learning.quiz(learningId, id, item)
+  const quiz = await learning.quiz(learningId, id, slideId)
   if (!quiz) return notFound(c)
   // A short answer is graded by the model, which needs the Learning tutor grant, also when the answer is recorded.
   const operation = quiz.type === QuestionType.ShortAnswer ? 'ai.learning_explain' : 'learning.read'
@@ -116,7 +116,7 @@ route('PUT', `${lecturePath}/quizzes/:item`, 'learning.read', size, async c => {
     judgeShortAnswer(c.env, c.get('actor').id, (await contentLanguage(c.env.DB)).name, input))
   if (!graded) return badRequest()
   if (typeof graded === 'string') return c.json({ error: graded }, learnerModelErrorStatus[graded])
-  if (!await learning.answerQuiz(learningId, id, item, quiz, { selected, ...graded }, operation)) {
+  if (!await learning.answerQuiz(learningId, id, slideId, quiz, { selected, ...graded }, operation)) {
     const access = await reauthorize(c, operation)
     return access.response ?? c.json({ error: 'lecture_changed' }, 409)
   }

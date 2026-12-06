@@ -1,4 +1,4 @@
-import { normalizeContext, type Context, type Model, type SimpleStreamOptions, type Usage } from '@earendil-works/pi-ai'
+import { normalizeContext, type AssistantMessage, type Context, type Model, type SimpleStreamOptions, type Usage } from '@earendil-works/pi-ai'
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek'
 import { googleProvider } from '@earendil-works/pi-ai/providers/google'
@@ -10,7 +10,7 @@ import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthr
 import { streamSimple as streamGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
 import { aiCapabilityLimits, aiTaskLimits, aiUsageEstimate, hostedAiMaxTokens, type HostedAiProvider, type HostedAiSettings } from '@testready/shared'
 import { z } from 'zod'
-import { AiProviderError } from '../platform/http'
+import { AiLimitError, AiProviderError } from '../platform/http'
 
 export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
 
@@ -72,31 +72,49 @@ const apis = {
   },
 }
 
+/** Which tools a model request may call: any it chooses, none (it must answer), or one it must call. */
+export type ToolChoice = 'auto' | 'none' | { force: string }
+
 export function hostedModel(model: Model<Api>, settings: HostedAiSettings, apiKey: string) {
+  const attemptMs = settings.timeoutSeconds * 1000
+  /**
+   * Each attempt, the first and every retry, must start its response within the profile's timeout. Applying it here
+   * bounds every provider the same way, including those whose pi adapter takes no timeout.
+   */
+  async function attempt(input: RequestInfo | URL, init?: RequestInit) {
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(new DOMException('The provider did not respond in time', 'TimeoutError')), attemptMs)
+    try {
+      return await guardedFetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   return {
     model,
     limit: Math.min(settings.maxTokens ?? hostedAiMaxTokens, model.maxTokens),
-    stream(context: Context, maxTokens: number, options: PiStreamOptions = {}, force?: string) {
+    stream(context: Context, maxTokens: number, options: PiStreamOptions = {}, tools: ToolChoice = 'auto') {
       const api = apis[model.api]
+      const forced = typeof tools === 'object'
       // Pi's simple streams forward native tool choices, but their shared declaration exposes only auto and none.
-      const toolChoice = force ? api.force(force) as SimpleStreamOptions['toolChoice'] : 'auto'
+      const toolChoice = forced ? api.force(tools.force) as SimpleStreamOptions['toolChoice'] : tools
       const { topP } = settings
       const fetch: typeof globalThis.fetch = async (input, init) => {
-        const response = await guardedFetch(input, init)
+        const response = await attempt(input, init)
         await options.onResponse?.({ status: response.status, headers: Object.fromEntries(response.headers) }, model)
         return response
       }
       return api.stream(model as never, normalizeContext(context), {
         ...options, onResponse: undefined, apiKey, fetch, maxTokens, toolChoice,
         identity: { attribution: null }, cacheRetention: 'short', disableContinuation: true,
-        maxRetries: settings.retries, timeoutMs: settings.timeoutSeconds * 1000,
+        maxRetries: settings.retries,
         temperature: settings.temperature ?? undefined,
         samplingParams: topP === null || 'topP' in api ? undefined : { top_p: topP },
         async onPayload(payload, model) {
           const request = topP !== null && 'topP' in api ? api.topP(payload, topP) : payload
           return await options.onPayload?.(request, model) ?? request
         },
-        reasoning: force || settings.reasoningEffort === 'none' ? undefined : settings.reasoningEffort ?? undefined,
+        reasoning: forced || settings.reasoningEffort === 'none' ? undefined : settings.reasoningEffort ?? undefined,
       })
     },
   }
@@ -115,9 +133,21 @@ export function modelTokenUsage(usage: Usage, inputChars: () => number, outputCh
   }
 }
 
-export function textCompletion(hosted: HostedModel) {
+/** Whether a model request ended without a complete answer: a provider error, an abort, or the output token cap. */
+export const failedStop = ({ stopReason }: AssistantMessage) => stopReason === 'error' || stopReason === 'aborted' || stopReason === 'length'
+
+/** The learner's daily allowance a completion runs within: it caps the output, and each completion records its tokens. */
+export interface CompletionAllowance {
+  remaining: number
+  /** Adds tokens to the learner's count for today and returns the tokens left. */
+  record(tokens: number): Promise<number>
+}
+
+/** One-shot completions. With an allowance, each counts its tokens, also when it fails, and its output stays within it. */
+export function textCompletion(hosted: HostedModel, allowance?: CompletionAllowance) {
   async function call({ system, prompt, maxTokens = aiTaskLimits.completionTokens }: TextRequest, resultSchema?: z.ZodType) {
-    const limit = Math.min(hosted.limit, maxTokens)
+    const requested = Math.min(hosted.limit, maxTokens)
+    const limit = Math.min(requested, allowance?.remaining ?? requested)
     const result = 'submit_result'
     let status: number | undefined
     const answer = await hosted.stream({
@@ -126,29 +156,25 @@ export function textCompletion(hosted: HostedModel) {
       tools: resultSchema ? [{
         name: result, description: 'Submit the result.', parameters: z.toJSONSchema(resultSchema, { target: 'draft-7', io: 'input' }),
       }] : undefined,
-    }, limit, { onResponse: response => { status = response.status } }, resultSchema && result).result()
-    if (answer.stopReason === 'error' || answer.stopReason === 'aborted' || answer.stopReason === 'length') throw new AiProviderError(status)
-    return { answer, limit, result }
+    }, limit, { onResponse: response => { status = response.status } }, resultSchema ? { force: result } : 'auto').result()
+    if (allowance) {
+      const { inputTokens, outputTokens } = modelTokenUsage(answer.usage, () => system.length + prompt.length,
+        () => JSON.stringify(answer.content).length, limit)
+      await allowance.record(inputTokens + outputTokens)
+    }
+    if (answer.stopReason === 'length' && limit < requested) throw new AiLimitError('ai_daily_limit')
+    if (failedStop(answer)) throw new AiProviderError(status)
+    return { answer, result }
   }
   return {
-    async text(request: TextRequest, onUsage?: (tokens: number) => Promise<void>) {
-      const { answer, limit } = await call(request)
+    async text(request: TextRequest) {
+      const { answer } = await call(request)
       const text = answer.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('').trim()
-      if (onUsage) {
-        const { inputTokens, outputTokens } = modelTokenUsage(answer.usage, () => request.system.length + request.prompt.length,
-          () => JSON.stringify(answer.content).length, limit)
-        await onUsage(inputTokens + outputTokens)
-      }
       if (!text) throw new AiProviderError()
       return text
     },
-    async object<T>(request: TextRequest & { schema: z.ZodType<T> }, onUsage?: (tokens: number) => Promise<void>): Promise<T> {
-      const { answer, result, limit } = await call(request, request.schema)
-      if (onUsage) {
-        const { inputTokens, outputTokens } = modelTokenUsage(answer.usage, () => request.system.length + request.prompt.length,
-          () => JSON.stringify(answer.content).length, limit)
-        await onUsage(inputTokens + outputTokens)
-      }
+    async object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T> {
+      const { answer, result } = await call(request, request.schema)
       const calls = answer.content.filter(part => part.type === 'toolCall')
       const tool = calls[0]
       if (answer.stopReason !== 'toolUse' || calls.length !== 1 || tool?.name !== result || tool.argumentsError) throw new AiProviderError(400)

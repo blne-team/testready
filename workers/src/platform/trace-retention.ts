@@ -1,5 +1,5 @@
 import type { AiTraceRetention } from '@testready/shared'
-import { liveAccount } from './access-sql'
+import { ownerAccess } from './access-sql'
 import { auditStatement } from './audit'
 
 /**
@@ -16,9 +16,9 @@ export async function readTraceRetention(db: D1Database): Promise<AiTraceRetenti
 export async function updateTraceRetention(db: D1Database, { days, revision }: AiTraceRetention, actor: string, session: string) {
   const [updated] = await db.batch([
     db.prepare(`UPDATE ai_trace_settings SET retention_days = ?1, revision = revision + 1
-      WHERE id = 1 AND revision = ?2 AND ${liveAccount('?3', "actor.role = 'owner'", '?4')}`)
+      WHERE id = 1 AND revision = ?2 AND ${ownerAccess('?3', '?4')}`)
       .bind(days, revision, actor, session),
-    auditStatement(db, { actor, session, action: 'ai.trace_retention_updated', target: 'ai_trace_settings', detail: JSON.stringify({ days }) }),
+    auditStatement(db, { actor, session, action: 'ai.trace_retention_updated', target: 'ai_trace_settings', detail: { days } }),
   ])
   return updated!.meta.changes === 1
 }

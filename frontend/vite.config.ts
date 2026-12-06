@@ -1,14 +1,23 @@
 import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
+import { availableParallelism } from 'node:os'
 import { fileURLToPath, URL } from 'node:url'
-import { fallbackLocale } from '@testready/shared'
+import { localeDirection, sourceLocale } from '@testready/shared'
 import { product } from './src/app/product'
-import { getMessage, localeDirection } from './src/i18n/messages'
+import { en } from './src/i18n/en'
 
 function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
+
+/**
+ * Rolldown and Tailwind's scanner share Rayon's native thread pool, which sizes itself to every core. On large machines
+ * under load that pool corrupts memory while parsing (segmentation faults, bus errors, parse errors in valid files), so
+ * the build caps it. Rayon reads the variable when it first builds the pool, which happens after the config loads.
+ */
+const nativeBuildThreads = 8
+process.env.RAYON_NUM_THREADS ??= String(Math.min(nativeBuildThreads, availableParallelism()))
 
 export default defineConfig({
   plugins: [
@@ -17,11 +26,11 @@ export default defineConfig({
     {
       name: 'testready-metadata',
       transformIndexHtml(html) {
-        // The static page is in the fallback locale; the app switches to the visitor's language when it starts.
-        const locale = fallbackLocale
-        const name = getMessage(locale, 'appName')
-        const title = `${name} · ${getMessage(locale, 'appSubtitle')}`
-        const description = getMessage(locale, 'appDescription')
+        // The static page is in the source locale; the app switches to the visitor's language when it starts.
+        const locale = sourceLocale
+        const name = en.appName
+        const title = `${name} · ${en.appSubtitle}`
+        const description = en.appDescription
 
         return html
           .replaceAll('%PRODUCT_LOCALE%', () => escapeHtml(locale))

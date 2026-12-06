@@ -7,6 +7,7 @@ import { LearningSessionRepository } from '../src/learning/session-repository'
 import type { RequestContext } from '../src/platform/http'
 import { api, call, expectStatus, json } from './helpers/api'
 import { sql, type TestAccount, grant, count } from './helpers/fixtures'
+import { simpleDeck } from './helpers/decks'
 import { author, learningFixture } from './helpers/learning'
 
 
@@ -64,7 +65,7 @@ describe('lectures and boards within their learning', () => {
       [`${elsewhere}/lectures/${lectureId}`],
       [`${elsewhere}/lectures/${lectureId}/canvas`],
       [`${elsewhere}/lectures/${lectureId}/canvas`, 'PUT', { revision: null, items: [note] }],
-      [`${elsewhere}/lectures/${lectureId}/progress`, 'PUT', { revision: 1, completed: true }],
+      [`${elsewhere}/lectures/${lectureId}/progress`, 'PUT', { revision: 2, completed: true }],
       [`${elsewhere}/boards/${board}`],
       [`${elsewhere}/boards/${board}`, 'PATCH', { title: 'Moved', goal: '', detailsRevision: 0 }],
       [`${elsewhere}/boards/${board}/canvas`, 'PUT', { revision: 0, items: [note] }],
@@ -86,10 +87,10 @@ describe('learning session lists', () => {
     const newestFirst = [...ids].reverse()
     const first = await json(await call(sessions, { cookie: reader.cookie }))
     expect(first.sessions.map((session: { id: string }) => session.id)).toEqual(newestFirst.slice(0, size))
-    expect(first.next).toBe(`${1000 + size}:${ids[size]}`)
-    const last = await json(await call(`${sessions}?after=${first.next}`, { cookie: reader.cookie }))
+    expect(first.nextCursor).toBe(`${1000 + size}:${ids[size]}`)
+    const last = await json(await call(`${sessions}?cursor=${first.nextCursor}`, { cookie: reader.cookie }))
     expect(last.sessions.map((session: { id: string }) => session.id)).toEqual(newestFirst.slice(size))
-    expect(last.next).toBeUndefined()
+    expect(last.nextCursor).toBeNull()
   })
 })
 
@@ -138,16 +139,18 @@ describe('learning data export', () => {
     }))
     const card = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 100, text: 'My lecture card', color: 'blue' }
     await json(await author(reader.cookie, `/lectures/${own.lecture}/canvas`, 'PUT', { revision: 0, items: [card] }))
+    const deck = simpleDeck()
+    await json(await author(reader.cookie, `/lectures/${own.lecture}/deck`, 'PUT', { revision: 1, deck }))
 
     const boards = Array.from({ length: 3 }, () => newId()).sort()
     for (const id of boards) await json(await mine(`${learningPath}/boards/${id}`, 'PUT', { title: `Board ${id}` }))
     await expectStatus(mine(`${learningPath}/materials/${newId()}`, 'PUT', { title: 'Workbook', sections: [{ locator: 'Page 1', text: 'Workbook text.' }] }), 200)
     const note = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 100, text: 'Layer note', color: 'amber' }
     await json(await mine(`${lecturePath}/canvas`, 'PUT', { revision: null, items: [note] }))
-    await expectStatus(mine(`${lecturePath}/progress`, 'PUT', { revision: 1, completed: true }), 204)
-    const answer = { itemId: newId(), questionId: practice.questions[0]!.id }
-    await sql(`INSERT INTO lecture_quiz_answers (user_id, lecture_id, item_id, release_id, question_id, selected, correct, ai_feedback, answered_at)
-      SELECT ?, ?, ?, id, ?, 'A', 1, NULL, 5 FROM catalog_releases WHERE slug = ?`, reader.id, lectureId, answer.itemId, answer.questionId, practice.resource)
+    await expectStatus(mine(`${lecturePath}/progress`, 'PUT', { revision: 2, completed: true }), 204)
+    const answer = { slideId: newId(), questionId: practice.questions[0]!.id }
+    await sql(`INSERT INTO lecture_quiz_answers (user_id, lecture_id, slide_id, release_id, question_id, selected, correct, ai_feedback, answered_at)
+      SELECT ?, ?, ?, id, ?, 'A', 1, NULL, 5 FROM catalog_releases WHERE slug = ?`, reader.id, lectureId, answer.slideId, answer.questionId, practice.resource)
     const kept = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 100, text: 'Kept tutor note', color: 'amber' }
     await sql(`INSERT INTO tutor_canvas_outputs (id, user_id, kind, canvas_id, evidence, draft, note_items, note_revision)
       VALUES (?, ?, 'board', ?, '[]', '{}', ?, 1), (?, ?, 'lecture', ?, '[]', '{}', NULL, NULL)`,
@@ -172,11 +175,11 @@ describe('learning data export', () => {
     expect(records[0]).toEqual({ kind: 'learning', id: own.learning, collectionId: practice.collection, title: 'My plan', description: 'For me', references: [], guide: null })
     expect(records).toContainEqual({ kind: 'module', id: own.module, learningId: own.learning, title: 'Week 1', position: 1, description: '' })
     expect(records).toContainEqual({ kind: 'lecture', id: own.lecture, learningId: own.learning, moduleId: own.module, title: 'Ratios', position: 1,
-      objectives: 'Read ratios.', references: [], links: [], practice: null, items: [card] })
+      objectives: 'Read ratios.', references: [], links: [], practice: null, items: [card], deck })
     expect(records).toContainEqual({ kind: 'quiz_answer', lectureId, ...answer, selected: 'A', correct: true, aiFeedback: null, answeredAt: 5 })
     expect(records.filter(record => record.kind === 'board').map(record => record.id)).toEqual(boards)
     expect(records).toContainEqual({ kind: 'lecture_board', lectureId, items: [note] })
-    expect(records).toContainEqual({ kind: 'progress', lectureId, revision: 1, completed: true })
+    expect(records).toContainEqual({ kind: 'progress', lectureId, revision: 2, completed: true })
     expect(records).toContainEqual(expect.objectContaining({ kind: 'tutor_canvas', canvas: 'board', canvasId: boards[0], notes: [kept], drawing: null }))
     expect(new Set(records.filter(record => record.kind === 'session').map(record => record.id)).size).toBe(learningExportLimits.page)
 

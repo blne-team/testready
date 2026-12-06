@@ -66,7 +66,7 @@ function importGuide(event: Event) {
     const text = (await file.text()).trim()
     if (!text || text.length > learningLimits.guide) throw new Error('The guide must have between 1 and the maximum number of characters')
     if (!signal.aborted) instructions.value = text
-  }, undefined, 'tutorGuideImportError')
+  }, 'tutorGuideImportError')
 }
 
 function testGuide() {
@@ -75,7 +75,7 @@ function testGuide() {
   return preview.run(async signal => {
     const result = await authoring.previewGuide(props.learningId, instructions.value, question.value.trim(), i18n.locale, signal)
     if (!signal.aborted) explanation.value = result.explanation
-  }, undefined, 'workspaceAiExplanationError')
+  }, 'workspaceAiExplanationError')
 }
 </script>
 
@@ -107,7 +107,7 @@ function testGuide() {
           <WorkspaceNotice v-if="message" class="mt-4" tone="error" :text="i18n.t(message, { characters: i18n.formatNumber(learningLimits.guide) })" />
         </CardContent>
         <CardFooter v-if="canWrite || canPublish" class="flex flex-wrap items-center gap-2 border-t">
-          <Button v-if="canWrite" type="submit" :disabled="locked || busy || !dirty || !instructions.trim()"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('tutorGuideSave') }}</Button>
+          <Button v-if="canWrite" type="submit" :variant="dirty ? 'default' : 'outline'" :disabled="locked || busy || !dirty || !instructions.trim()"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('tutorGuideSave') }}</Button>
           <PublicationActions v-if="guide" :revision="guide.revision" :published-revision="guide.publishedRevision"
             :can-publish="canPublish" :busy="locked || busy" :publish-disabled="dirty" publish-label="tutorGuidePublish" hide-badge
             :withdrawal="{ label: 'tutorGuideWithdraw', description: 'tutorGuideWithdrawEffect' }"

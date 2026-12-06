@@ -13,9 +13,10 @@ export function useLearningOverview() {
   return computed(() => overview.value!)
 }
 
+/** For pages inside `LearningAccess`, which shows them only to a signed-in account. */
 export function useLearningAccess() {
   const session = useHostedSession()
-  const permits = (operation: Parameters<typeof canLearn>[1]) => computed(() => !!session.account && canLearn(session.account, operation))
+  const permits = (operation: Parameters<typeof canLearn>[1]) => computed(() => canLearn(session.account!, operation))
   return {
     canUseBoards: permits('learning.boards'),
     canReadPractice: permits('practice.read'),

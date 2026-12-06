@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Plus, UserRound } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 import { peopleLimits, type HostedAccount, type LearnerGroup, type ManagedGroupMember } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -16,6 +16,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import AccountBadges from './AccountBadges.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 /** A group's roster (when the actor may read it) and enrollment by exact email or account ID (when they may enroll). */
 const props = defineProps<{ group: LearnerGroup; actor: HostedAccount; canReadRoster: boolean; editable: boolean }>()
@@ -31,8 +32,7 @@ const failure = ref<'load' | 'add' | 'remove'>('load')
 const errorKey = (): MessageKey | null => {
   if (!message.value) return null
   if (failure.value === 'add' && requestFailure.value?.status === 409) return 'managerMemberNotFound'
-  if (message.value !== 'savedLoadError') return message.value
-  return failure.value === 'load' ? 'managerLoadMembersError' : 'managerUpdateError'
+  return message.value
 }
 /** Errors about the typed lookup belong beside it; other failures show below the roster. */
 const lookupError = () => {
@@ -47,7 +47,7 @@ async function load(signal: AbortSignal, append = false) {
   const page = await manager(signal).members(props.group.id, append ? cursor.value ?? undefined : undefined)
   if (signal.aborted || !props.canReadRoster) return
   members.value = append ? [...members.value, ...page.members] : page.members
-  cursor.value = page.next
+  cursor.value = page.nextCursor
   loaded.value = true
 }
 
@@ -64,7 +64,7 @@ function addMember() {
     account.value = ''
     toast.success(i18n.t('managerMemberAdded'))
     if (props.canReadRoster) await load(signal)
-  })
+  }, 'managerUpdateError')
 }
 
 function removeMember(member: ManagedGroupMember, done: () => void) {
@@ -74,11 +74,11 @@ function removeMember(member: ManagedGroupMember, done: () => void) {
     members.value = members.value.filter(row => row.id !== member.id)
     done()
     toast.success(i18n.t('managerSaved'))
-  })
+  }, 'managerUpdateError')
 }
 
 watch(() => props.canReadRoster, allowed => {
-  if (allowed) void run(signal => load(signal))
+  if (allowed) void run(signal => load(signal), 'managerLoadMembersError')
   else {
     members.value = []
     cursor.value = null
@@ -101,7 +101,7 @@ watch(() => props.canReadRoster, allowed => {
         <p v-else-if="loaded && !members.length" class="text-sm text-muted-foreground">{{ i18n.t('managerNoGroupMembers') }}</p>
         <ItemGroup v-if="members.length" class="gap-2">
           <Item v-for="member in members" :key="member.id" variant="outline" size="sm">
-            <ItemMedia variant="icon"><UserRound aria-hidden="true" /></ItemMedia>
+            <ItemMedia variant="icon"><domain.account aria-hidden="true" /></ItemMedia>
             <ItemContent class="min-w-0">
               <ItemTitle class="w-full truncate"><bdi>{{ member.email ?? member.id }}</bdi></ItemTitle>
               <AccountBadges :role="member.role" :disabled="false" :current="member.id === actor.id" compact />
@@ -118,7 +118,7 @@ watch(() => props.canReadRoster, allowed => {
             </ItemActions>
           </Item>
         </ItemGroup>
-        <Button v-if="cursor" variant="outline" type="button" class="justify-self-start" :disabled="busy" @click="run(signal => load(signal, true))">
+        <Button v-if="cursor" variant="outline" type="button" class="justify-self-start" :disabled="busy" @click="run(signal => load(signal, true), 'managerLoadMembersError')">
           {{ i18n.t('savedMore') }}
         </Button>
       </template>
@@ -135,7 +135,7 @@ watch(() => props.canReadRoster, allowed => {
         </Field>
       </form>
       <WorkspaceNotice v-if="errorKey() && !lookupError()" tone="error" :text="i18n.t(errorKey()!)">
-        <Button v-if="canReadRoster && !loaded" variant="outline" size="sm" type="button" :disabled="busy" @click="run(signal => load(signal))">{{ i18n.t('savedRetry') }}</Button>
+        <Button v-if="canReadRoster && !loaded" variant="outline" size="sm" type="button" :disabled="busy" @click="run(signal => load(signal), 'managerLoadMembersError')">{{ i18n.t('savedRetry') }}</Button>
       </WorkspaceNotice>
     </CardContent>
   </Card>

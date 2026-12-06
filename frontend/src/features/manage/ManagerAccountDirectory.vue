@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronRight, Search, UserRound } from '@lucide/vue'
+import { ChevronRight, Search } from '@lucide/vue'
 import { peopleLimits, type HostedAccount, type LearnerGroup, type ManagedAccount, type ManagedCollection } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -17,6 +17,7 @@ import AccessDirectory from './AccessDirectory.vue'
 import AccountAccessPanel from './AccountAccessPanel.vue'
 import AccountBadges from './AccountBadges.vue'
 import { useManagerRoute } from './useManagerRoute'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 defineProps<{ actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[] }>()
 const i18n = useI18nStore()
@@ -37,10 +38,10 @@ function searchAccounts() {
     const value = search.value.trim()
     const result = await manager(signal).accounts(value)
     accounts.value = result.accounts
-    next.value = result.next
+    next.value = result.nextCursor
     query.value = value
     ready.value = true
-  })
+  }, 'managerLoadAccountsError')
 }
 
 function more() {
@@ -48,22 +49,22 @@ function more() {
     if (!next.value) return
     const result = await manager(signal).accounts(query.value, next.value)
     accounts.value.push(...result.accounts)
-    next.value = result.next
-  })
+    next.value = result.nextCursor
+  }, 'managerLoadAccountsError')
 }
 
 /** A linked account outside the first page is looked up by its exact ID so the URL restores the selection. */
 onMounted(() => run(async signal => {
   const result = await manager(signal).accounts('')
   accounts.value = result.accounts
-  next.value = result.next
+  next.value = result.nextCursor
   ready.value = true
   const id = selectedId.value
   if (id && !result.accounts.some(row => row.id === id)) {
     const match = (await manager(signal).accounts(id)).accounts.find(row => row.id === id)
     if (match) accounts.value = [match, ...accounts.value]
   }
-}))
+}, 'managerLoadAccountsError'))
 
 function updateAccount(updated: ManagedAccount) {
   accounts.value = accounts.value.map(row => row.id === updated.id ? updated : row)
@@ -96,14 +97,14 @@ function removeAccount(id: string) {
         <div v-if="busy && !accounts.length" class="grid gap-2 p-2" role="status" :aria-label="i18n.t('managerLoadingAccounts')">
           <Skeleton v-for="index in 3" :key="index" class="h-12 w-full" />
         </div>
-        <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message === 'savedLoadError' ? 'managerLoadAccountsError' : message)">
+        <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
           <Button v-if="!ready" variant="outline" size="sm" type="button" @click="searchAccounts">{{ i18n.t('savedRetry') }}</Button>
         </WorkspaceNotice>
         <p v-else-if="ready && !accounts.length" class="px-2 py-3 text-sm text-muted-foreground">{{ i18n.t(query ? 'managerNoAccounts' : 'managerNoUsersYet') }}</p>
         <ItemGroup v-if="accounts.length">
           <Item v-for="row in accounts" :key="row.id" as-child size="sm" :variant="selectedId === row.id ? 'muted' : 'default'">
             <RouterLink :to="{ query: { section: 'users', account: row.id } }" :aria-current="selectedId === row.id ? 'true' : undefined">
-              <ItemMedia variant="icon"><UserRound aria-hidden="true" /></ItemMedia>
+              <ItemMedia variant="icon"><domain.account aria-hidden="true" /></ItemMedia>
               <ItemContent class="min-w-0">
                 <ItemTitle class="w-full truncate"><bdi>{{ row.email ?? row.id }}</bdi></ItemTitle>
                 <AccountBadges :role="row.role" :disabled="row.disabled" :current="row.id === actor.id" compact />
@@ -119,7 +120,7 @@ function removeAccount(id: string) {
       @change="updateAccount" @remove="removeAccount" @busy-change="updating = $event" />
     <Empty v-else class="border">
       <EmptyHeader>
-        <EmptyMedia variant="icon"><UserRound aria-hidden="true" /></EmptyMedia>
+        <EmptyMedia variant="icon"><domain.account aria-hidden="true" /></EmptyMedia>
         <EmptyTitle>{{ i18n.t(selectedId && ready ? 'managerAccountMissing' : 'managerPickUser') }}</EmptyTitle>
         <EmptyDescription>{{ i18n.t(selectedId && ready ? 'managerAccountMissingHint' : 'managerPickUserHint') }}</EmptyDescription>
       </EmptyHeader>

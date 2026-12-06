@@ -26,7 +26,7 @@ function load() {
     if (signal.aborted) return
     retention.value = current
     days.value = current.days
-  })
+  }, 'requestLoadFailed')
 }
 
 function save() {
@@ -38,7 +38,7 @@ function save() {
     retention.value = saved
     days.value = saved.days
     toast.success(i18n.t('dataRetentionSaved'))
-  }, undefined, 'managerUpdateError')
+  }, 'managerUpdateError')
 }
 
 onMounted(load)

@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { allowsAiEndpoint, newId, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiCredential, type NewHostedAiCredential } from '@testready/shared'
 
 export const aiKeyPattern = /^[!-~]{1,2048}$/
@@ -31,15 +32,26 @@ async function unseal(key: CryptoKey, context: string, sealed: string) {
   return new TextDecoder().decode(plaintext)
 }
 
-function parseDeploymentCredentials(raw: string | undefined): Record<string, unknown> {
+const deploymentCredentials = z.record(
+  z.string().refine(endpoint => normalizeAiEndpoint(endpoint) === endpoint, 'Not a normalized public HTTPS base URL'),
+  z.record(z.string().refine(name => name.trim() === name && aiCredentialNamePattern.test(name), 'Not a credential name'), z.string().regex(aiKeyPattern)),
+)
+
+/**
+ * `AI_PROVIDER_KEYS`: named keys by exact endpoint base URL. A malformed value is a deployment error, reported on every
+ * request that reads it; the message names the entry, never a key.
+ */
+function parseDeploymentCredentials(raw: string | undefined) {
   if (!raw) return {}
+  let value: unknown
   try {
-    const keys: unknown = JSON.parse(raw)
-    if (keys && typeof keys === 'object' && !Array.isArray(keys)) return keys as Record<string, unknown>
+    value = JSON.parse(raw)
   } catch {
-    console.error('Invalid AI_PROVIDER_KEYS binding')
+    throw new Error('AI_PROVIDER_KEYS is not JSON')
   }
-  return {}
+  const parsed = deploymentCredentials.safeParse(value)
+  if (!parsed.success) throw new Error(`AI_PROVIDER_KEYS is invalid at ${parsed.error.issues.map(issue => issue.path.join(' / ') || '(top level)').join(', ')}`)
+  return parsed.data
 }
 
 const deploymentId = (endpoint: string, name: string) => `deployment:${endpoint}|${name}`
@@ -55,14 +67,9 @@ export class HostedAiCredentials {
     for (const { endpoint, encryptedKeys } of endpointKeys) {
       if (allowed(endpoint)) this.stored.set(endpoint, JSON.parse(encryptedKeys) as StoredKey[])
     }
+    // Keys for an endpoint the deployment does not approve stay unused.
     for (const [endpoint, supplied] of Object.entries(keys).filter(([endpoint]) => allowed(endpoint))) {
-      if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
-        for (const [name, apiKey] of Object.entries(supplied)) {
-          if (name.trim() === name && aiCredentialNamePattern.test(name) && typeof apiKey === 'string' && aiKeyPattern.test(apiKey)) {
-            this.deployed.set(deploymentId(endpoint, name), { endpoint, name, apiKey })
-          }
-        }
-      }
+      for (const [name, apiKey] of Object.entries(supplied)) this.deployed.set(deploymentId(endpoint, name), { endpoint, name, apiKey })
     }
   }
 

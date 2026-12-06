@@ -1,12 +1,12 @@
 import { onScopeDispose } from 'vue'
 import type { PDFDocumentLoadingTask } from 'pdfjs-dist'
 import type { CanvasItem } from '@testready/shared'
+import { imageSides } from '@/ui/image'
 
 export type SlideLocation = NonNullable<CanvasItem['document']> & { page: number }
 
 const cachedDecks = 2
 const cachedPages = 8
-const renderSide = 1600
 const slidePdfRangeBytes = 1024 * 1024
 
 type Deck = { task: Promise<PDFDocumentLoadingTask>; users: number }
@@ -58,7 +58,7 @@ export function useSlideDecks() {
           const page = await (await pdf).getPage(number)
           try {
             const natural = page.getViewport({ scale: 1 })
-            const viewport = page.getViewport({ scale: renderSide / Math.max(natural.width, natural.height) })
+            const viewport = page.getViewport({ scale: imageSides.full / Math.max(natural.width, natural.height) })
             const canvas = document.createElement('canvas')
             canvas.width = Math.ceil(viewport.width)
             canvas.height = Math.ceil(viewport.height)

@@ -9,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/u
 import { Input } from '@/ui/components/input'
 import { Textarea } from '@/ui/components/textarea'
 import LectureMediaPlayer from '../LectureMediaPlayer.vue'
+import { isVideo } from '../canvas/playerLocation'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { draftLectureMedia } from './api'
 
@@ -29,7 +30,7 @@ const uploaded = ref<{ mediaId: string; fileName: string }>()
 
 function readDuration(file: File, signal: AbortSignal) {
   const src = URL.createObjectURL(file)
-  const element = document.createElement(file.type === 'video/mp4' ? 'video' : 'audio')
+  const element = document.createElement(isVideo(file.type) ? 'video' : 'audio')
   return new Promise<number>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     element.onloadedmetadata = () => resolve(Math.round(element.duration * 1000))
@@ -58,7 +59,7 @@ function upload(event: Event) {
     const media = await props.uploadMedia(file, duration, signal)
     if (signal.aborted || !media) return
     uploaded.value = { mediaId: media.id, fileName: file.name }
-  }, undefined, 'lectureMediaUploadError')
+  }, 'lectureMediaUploadError')
 }
 
 async function importCaptions(event: Event) {

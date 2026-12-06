@@ -1,7 +1,7 @@
-import type { MaterialReference } from '@testready/shared'
+import { uuidPattern, type MaterialReference } from '@testready/shared'
 import { LearningRepository } from '../learning/repository'
 import { citedPassage } from '../catalog/materials'
-import { uuid, type RequestContext } from '../platform/http'
+import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
 import { PracticeRepository } from '../practice/repository'
 import { tutorOperations } from '../tutor/materials'
@@ -17,14 +17,14 @@ export async function citedMaterial(c: RequestContext, id: string, revision: num
   const lectureId = c.req.query('lecture')
   async function resolve(): Promise<{ references?: MaterialReference[]; bank?: string } | null> {
     if (kind === 'search') return {}
-    if (!uuid.test(scopeId)) return null
+    if (!uuidPattern.test(scopeId)) return null
     if (kind === 'learning') {
       if (lectureId === undefined) return await learning.learningTeaching(scopeId).then(teaching => teaching && { references: teaching.references })
-      if (!uuid.test(lectureId)) return null
+      if (!uuidPattern.test(lectureId)) return null
       const lecture = await learning.lectureTeaching(scopeId, lectureId)
       return lecture && { references: lecture.publication.references }
     }
-    if (!uuid.test(questionId)) return null
+    if (!uuidPattern.test(questionId)) return null
     const reviewed = await new PracticeRepository(c).reviewedQuestion(scopeId, questionId)
     if (!reviewed) return null
     const { references } = await learning.practiceTeaching({ slug: reviewed.bankSlug, version: reviewed.bankVersion }, questionId, reviewed.lectureId)

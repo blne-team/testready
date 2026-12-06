@@ -7,3 +7,6 @@ import { v7 } from 'uuid'
 export function newId() {
   return v7()
 }
+
+/** A valid id: a lowercase RFC 9562 UUID of any version. New ids are UUIDv7 (`newId`), but ids are opaque to validation. */
+export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/

@@ -47,7 +47,7 @@ function save() {
     const result = await tutorSkillsApi(signal).save(props.skill?.id ?? newId(),
       { markdown: markdown.value, enabled: enabled.value, revision: props.skill?.revision ?? null })
     if (!signal.aborted) emit('saved', result.skills)
-  }, undefined, 'tutorSkillSaveError')
+  }, 'tutorSkillSaveError')
 }
 
 function tryIt() {
@@ -55,7 +55,7 @@ function tryIt() {
   void trying.run(async signal => {
     const result = await tutorSkillsApi(signal).trial({ markdown: markdown.value, question: question.value.trim(), locale: i18n.locale })
     if (!signal.aborted) answer.value = result.explanation
-  }, undefined, 'tutorSkillTryError')
+  }, 'tutorSkillTryError')
 }
 </script>
 

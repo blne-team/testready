@@ -26,26 +26,6 @@ function isDarkMode(): boolean {
   return document.documentElement.classList.contains('dark')
 }
 
-/** Encode diagram source for an HTML `data-` attribute (UTF-8 safe). */
-export function encodeDiagramSource(source: string): string {
-  const bytes = new TextEncoder().encode(source)
-  let binary = ''
-  const chunk = 0x8000
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk))
-  }
-  return btoa(binary)
-}
-
-export function decodeDiagramSource(encoded: string): string {
-  const binary = atob(encoded)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index)
-  }
-  return new TextDecoder().decode(bytes)
-}
-
 async function loadMermaid(): Promise<Mermaid> {
   if (!mermaidPromise) {
     mermaidPromise = import('mermaid').then((module) => {

@@ -41,7 +41,7 @@ describe('account deletion', () => {
     const note = { id: newId(), kind: 'note', x: 0, y: 0, width: 200, height: 120, text: 'Private note', color: 'amber' }
     await json(await call(`${lecturePath}/canvas`, { cookie: reader.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
     await json(await call(`${lecturePath}/canvas`, { cookie: peer.cookie, method: 'PUT', body: { revision: null, items: [note] } }))
-    await expectStatus(call(`${lecturePath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision: 1, completed: true } }), 204)
+    await expectStatus(call(`${lecturePath}/progress`, { cookie: reader.cookie, method: 'PUT', body: { revision: 2, completed: true } }), 204)
     await json(await sendTurn(`${sessions}/${newId()}`, reader.cookie, 'Summarise the method', { citedSections: [curated] }))
 
     const board = newId()
@@ -86,6 +86,9 @@ describe('account deletion', () => {
     const manager = await signedIn('manager', { role: 'manager', management: ['accounts.read', 'accounts.status.write'] })
     const learner = await signedIn('learner')
     expect((await manage(manager.cookie, `/accounts/${learner.id}`, 'DELETE')).status).toBe(403)
+    await expectStatus(manage(manager.cookie, `/accounts/${learner.id}/status`, 'PUT', { suspended: true }), 204)
+    const email = 'manager@testready.example'
+    await sql('UPDATE users SET email = ? WHERE id = ?', email, manager.id)
     expect(await json(await manage(staff.cookie, `/accounts/${staff.id}`, 'DELETE'), 409)).toEqual({ error: 'cannot_delete_account' })
     expect(await json(await manage(staff.cookie, `/accounts/${other.id}`, 'DELETE'), 409)).toEqual({ error: 'cannot_delete_account' })
     expect(await json(await manage(staff.cookie, `/accounts/${newId()}`, 'DELETE'), 404)).toEqual({ error: 'not_found' })
@@ -93,6 +96,10 @@ describe('account deletion', () => {
     expect(await account(manager.cookie)).toBeNull()
     expect(await count("SELECT COUNT(*) AS count FROM management_grants WHERE user_id = ?", manager.id)).toBe(0)
     expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'account.deleted'")).toBe(1)
+    // The log keeps who the account was, and still names it on what it did before.
+    const [deleted, suspended] = (await json(await manage(staff.cookie, '/audit'))).events
+    expect(deleted).toMatchObject({ action: 'account.deleted', targetId: manager.id, targetEmail: email, detail: { email, role: 'manager' } })
+    expect(suspended).toMatchObject({ action: 'account.suspended', actorId: manager.id, actorEmail: email, targetId: learner.id })
   })
 })
 

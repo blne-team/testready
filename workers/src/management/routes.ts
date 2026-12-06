@@ -1,13 +1,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { accountPermissions, collectionLimits, requestBodyLimits, peopleLimits, collectionManagementPermissions, groupManagementPermissions, hasPermission, learnerPermissions, missingPrerequisites, practiceSetLimits } from '@testready/shared'
+import { accountPermissions, canonicalDraftQuestion, collectionLimits, draftQuestionFields, requestBodyLimits, peopleLimits, collectionManagementPermissions, examLimits, groupManagementPermissions, hasPermission, learnerPermissions, missingPrerequisites, practiceSetLimits, questionImageSchema } from '@testready/shared'
 import { type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { collectionOperations, hasOperation, type Operation } from '../platform/policy'
-import { draftQuestionSchema } from '../catalog/draft-question'
 import { staffMaterialBody } from '../catalog/material-input'
 import { materialDocumentUpload, serveMaterialDocument, storeMaterialDocument } from '../catalog/material-documents'
+import { QuestionImages, questionImageUpload } from '../catalog/question-images'
 import { idField, idParam, idsField, notFound, numberParam, parsed, parseValue, optionalTrimmedField, revisionField, trimmedField } from '../platform/request'
 
 export const managerRoutes = new Hono<App>()
@@ -16,17 +16,22 @@ const store = (c: RequestContext) => new ManagementRepository(c)
 const bodySize = requestBodyLimit(requestBodyLimits.management)
 const materialBodySize = requestBodyLimit(requestBodyLimits.studyMaterial)
 
-/** The answer to a write: 204 when it changed the record; otherwise 401/403 if the account lost access, else 409. */
-async function result(c: RequestContext, changed: boolean, operation: Operation = c.get('operation')) {
-  if (changed) return c.body(null, 204)
+/**
+ * The answer to a write that changed the record: what the write returns about it, or 204 when it returns nothing (`true`).
+ * A write that changed nothing answers 401/403 if the account lost access, else 409.
+ */
+const changed = (c: RequestContext, saved: object | true) => saved === true ? c.body(null, 204) : c.json(saved)
+
+async function result(c: RequestContext, saved: object | boolean | null, operation: Operation = c.get('operation')) {
+  if (saved) return changed(c, saved)
   const authorization = await reauthorize(c, operation)
   return authorization.response ?? c.json({ error: 'management_conflict' }, 409)
 }
 
 /** `result` for content, which also answers 404 for a collection, practice set or material out of the account's reach. */
-async function contentResult(c: RequestContext, changed: boolean, id: string,
+async function contentResult(c: RequestContext, saved: object | null, id: string,
   kind: Parameters<ManagementRepository['canAccessContent']>[2] = 'collection') {
-  if (changed) return c.body(null, 204)
+  if (saved) return changed(c, saved)
   const operation = c.get('operation')
   const authorization = await reauthorize(c, operation)
   if (authorization.response) return authorization.response
@@ -42,8 +47,8 @@ async function collectionRead(c: RequestContext, id: string, read: (management: 
 }
 
 /** `result` for account controls, which answer 404 for an account the actor may not control, such as an owner. */
-async function accountControlResult(c: RequestContext, id: string, operation: 'account.status' | 'account.revoke', changed: boolean) {
-  if (changed) return c.body(null, 204)
+async function accountControlResult(c: RequestContext, id: string, operation: 'account.status' | 'account.revoke', done: boolean) {
+  if (done) return c.body(null, 204)
   const authorization = await reauthorize(c, operation)
   if (authorization.response) return authorization.response
   if (!await store(c).canControlAccount(id, operation)) return notFound(c)
@@ -62,13 +67,12 @@ const grantable = <const T extends string>(allowed: readonly T[]) => permissions
 const groupName = trimmedField(peopleLimits.groupName)
 const revisionBody = z.strictObject({ revision: revisionField })
 
-/** A practice-set question as staff save it: its id and a draft question, stored in the draft's canonical form. */
-const savedQuestion = z.strictObject({ id: idField, ...draftQuestionSchema.in.shape }).transform(({ id, ...fields }, context) => {
-  const question = draftQuestionSchema.safeParse(fields)
-  if (question.success) return { id, ...question.data }
-  context.addIssue({ code: 'custom', message: 'The options and answer must match the question type.' })
-  return z.NEVER
-})
+/**
+ * A practice-set question as staff save it: its id, a draft question in canonical form, and an optional image uploaded to
+ * the set's collection.
+ */
+const savedQuestion = z.strictObject({ id: idField, ...draftQuestionFields.shape, image: questionImageSchema.optional() })
+  .transform(canonicalDraftQuestion)
 
 const bodies = {
   group: z.strictObject({ name: groupName }),
@@ -94,18 +98,32 @@ const bodies = {
     collectionId: idField,
     title: trimmedField(practiceSetLimits.title),
     questions: z.array(savedQuestion).min(1).max(practiceSetLimits.questions)
-      .refine(questions => new Set(questions.map(({ id }) => id)).size === questions.length),
+      .refine(questions => new Set(questions.map(({ id }) => id)).size === questions.length)
+      .transform(questions => JSON.stringify(questions))
+      .refine(questions => new TextEncoder().encode(questions).length <= practiceSetLimits.bytes),
     revision: revisionField.nullable(),
   }),
   materialStatus: z.strictObject({ action: z.enum(['publish', 'withdraw']), revision: revisionField }),
+  /** An exam: distinct practice sets of its collection, drawing at most `examLimits.questions` questions in all. */
+  exam: z.strictObject({
+    collectionId: idField,
+    title: trimmedField(examLimits.title),
+    minutes: z.number().int().min(1).max(examLimits.minutes),
+    passPercent: z.number().int().min(1).max(examLimits.passPercent),
+    sections: z.array(z.strictObject({ slug: idField, count: z.number().int().min(1).max(examLimits.questions) }))
+      .min(1).max(examLimits.sections)
+      .refine(sections => new Set(sections.map(({ slug }) => slug)).size === sections.length)
+      .refine(sections => sections.reduce((total, { count }) => total + count, 0) <= examLimits.questions),
+    revision: revisionField.nullable(),
+  }),
 }
 
 route('GET', '/workspace', 'workspace', async c => c.json(await store(c).workspace()))
 route('GET', '/audit', 'audit.read', async c => c.json({ events: await store(c).auditLog() }))
 route('GET', '/accounts', 'directory.read', async c => {
-  const after = c.req.query('after')
+  const cursor = c.req.query('cursor')
   const query = parseValue(optionalTrimmedField(peopleLimits.accountSearch), c.req.query('q') ?? '')
-  return c.json(await store(c).accounts(query, after === undefined ? '' : parseValue(idField, after)))
+  return c.json(await store(c).accounts(query, cursor === undefined ? '' : parseValue(idField, cursor)))
 })
 
 route('PUT', '/groups/:id', 'group.create', bodySize, async c => {
@@ -120,21 +138,21 @@ route(['PUT', 'DELETE'], '/groups/:id/members/:userId', 'group.enroll', async c 
   return result(c, await store(c).membership(id, userId, c.req.method === 'PUT'))
 })
 
-route('PATCH', '/groups/:id', 'group.rename', bodySize, async c => {
+route('PATCH', '/groups/:id', 'group.write', bodySize, async c => {
   const id = idParam(c, 'id')
   const { expectedName, name } = await parsed(c, bodies.rename)
   return result(c, await store(c).renameGroup(id, expectedName, name))
 })
 
-hostedRoute(managerRoutes, { hideForbidden: true })('DELETE', '/groups/:id', 'group.rename', async c => {
+hostedRoute(managerRoutes, { hideForbidden: true })('DELETE', '/groups/:id', 'group.write', async c => {
   const id = idParam(c, 'id')
   return await store(c).deleteGroup(id) ? c.body(null, 204) : notFound(c)
 })
 
 route('GET', '/groups/:id/members', 'group.roster', async c => {
   const id = idParam(c, 'id')
-  const after = c.req.query('after')
-  return c.json(await store(c).members(id, after === undefined ? '' : parseValue(idField, after)))
+  const cursor = c.req.query('cursor')
+  return c.json(await store(c).members(id, cursor === undefined ? '' : parseValue(idField, cursor)))
 })
 
 route('POST', '/groups/:id/members', 'group.enroll', bodySize, async c => {
@@ -200,13 +218,15 @@ route('PUT', '/accounts/:id/collection-delegations/:collectionId', 'owner', body
 route('PUT', '/collections/:id', 'content.edit', bodySize, async c => {
   const id = idParam(c, 'id')
   const { revision, ...input } = await parsed(c, bodies.collection)
-  return contentResult(c, await store(c).saveCollection(id, input, revision), id)
+  const collection = await store(c).saveCollection(id, input, revision)
+  return contentResult(c, collection && { collection }, id)
 })
 
 route('PATCH', '/collections/:id', 'content.publish', bodySize, async c => {
   const id = idParam(c, 'id')
   const { action, revision } = await parsed(c, bodies.collectionStatus)
-  return contentResult(c, await store(c).collectionStatus(id, revision, action === 'publish'), id)
+  const collection = await store(c).collectionStatus(id, revision, action === 'publish')
+  return contentResult(c, collection && { collection }, id)
 })
 
 route('GET', '/collections/:id/resources', 'content.read', async c => {
@@ -219,16 +239,24 @@ route('GET', '/resources/:id', 'content.read', async c => {
   return resource ? c.json({ resource }) : notFound(c)
 })
 
-route('PUT', '/resources/:id', 'content.edit', bodySize, async c => {
+route('PUT', '/resources/:id', 'content.edit', requestBodyLimit(requestBodyLimits.practiceSet), async c => {
   const id = idParam(c, 'id')
   const { revision, ...input } = await parsed(c, bodies.practiceSet)
-  return contentResult(c, await store(c).saveDraft(id, input, revision), revision === null ? input.collectionId : id, revision === null ? 'collection' : 'resource')
+  const resource = await store(c).saveDraft(id, input, revision)
+  return contentResult(c, resource && { resource }, revision === null ? input.collectionId : id, revision === null ? 'collection' : 'resource')
 })
+
+/** An image for a question of the collection's practice sets, stored before a draft names it; the id comes from the browser. */
+route('PUT', '/collections/:id/question-images/:image', 'content.edit', questionImageUpload, c =>
+  new QuestionImages(c).upload(idParam(c, 'id'), idParam(c, 'image')))
+
+route('GET', '/question-images/:image', 'content.read', c => new QuestionImages(c).serveForStaff(idParam(c, 'image')))
 
 route('POST', '/resources/:id/publish', 'content.publish', bodySize, async c => {
   const id = idParam(c, 'id')
   const { revision } = await parsed(c, revisionBody)
-  return contentResult(c, await store(c).publishDraft(id, revision), id, 'resource')
+  const resource = await store(c).publishDraft(id, revision)
+  return contentResult(c, resource && { resource }, id, 'resource')
 })
 
 route('GET', '/collections/:id/materials', 'content.read', async c => {
@@ -245,9 +273,9 @@ route('PUT', '/materials/:id', 'content.edit', materialBodySize, async c => {
   const id = idParam(c, 'id')
   const body = await parsed(c, staffMaterialBody)
   const { collectionId, revision, title, edition, sourceUrl, sections, bankSlugs } = body
-  const saved = await store(c).saveMaterial(id, collectionId, { title, edition, sourceUrl, sections, bankSlugs },
+  const material = await store(c).saveMaterial(id, collectionId, { title, edition, sourceUrl, sections, bankSlugs },
     'keepDocument' in body && body.keepDocument, revision)
-  return contentResult(c, saved, revision === null ? collectionId : id, revision === null ? 'collection' : 'material')
+  return contentResult(c, material && { material }, revision === null ? collectionId : id, revision === null ? 'collection' : 'material')
 })
 
 /**
@@ -262,7 +290,7 @@ route('PUT', '/materials/:id/document', 'content.edit', materialDocumentUpload, 
     const summary = await management.attachMaterialDocument(id, at, document)
     return summary && { ...summary, document }
   })
-  return material ? c.json({ material }, 201) : contentResult(c, false, id, 'material')
+  return material ? c.json({ material }, 201) : contentResult(c, null, id, 'material')
 })
 
 route('GET', '/materials/:id/document', 'content.read', async c => {
@@ -274,5 +302,30 @@ route('GET', '/materials/:id/document', 'content.read', async c => {
 route('PATCH', '/materials/:id', 'content.publish', bodySize, async c => {
   const id = idParam(c, 'id')
   const { action, revision } = await parsed(c, bodies.materialStatus)
-  return contentResult(c, await store(c).publishMaterial(id, revision, action === 'withdraw'), id, 'material')
+  const material = await store(c).publishMaterial(id, revision, action === 'withdraw')
+  return contentResult(c, material && { material }, id, 'material')
+})
+
+route('GET', '/collections/:id/exams', 'content.read', async c => {
+  const id = idParam(c, 'id')
+  return collectionRead(c, id, management => management.exams(id))
+})
+
+route('GET', '/exams/:id', 'content.read', async c => {
+  const exam = await store(c).exam(idParam(c, 'id'))
+  return exam ? c.json({ exam }) : notFound(c)
+})
+
+route('PUT', '/exams/:id', 'content.edit', bodySize, async c => {
+  const id = idParam(c, 'id')
+  const { collectionId, revision, ...input } = await parsed(c, bodies.exam)
+  const exam = await store(c).saveExam(id, collectionId, input, revision)
+  return contentResult(c, exam && { exam }, revision === null ? collectionId : id, revision === null ? 'collection' : 'exam')
+})
+
+route('PATCH', '/exams/:id', 'content.publish', bodySize, async c => {
+  const id = idParam(c, 'id')
+  const { action, revision } = await parsed(c, bodies.materialStatus)
+  const exam = await store(c).publishExam(id, revision, action === 'withdraw')
+  return contentResult(c, exam && { exam }, id, 'exam')
 })

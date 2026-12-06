@@ -3,7 +3,6 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { Camera, ImageUp, RefreshCw } from '@lucide/vue'
 import { cn } from 'cn'
-import type { HostedAccount } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Spinner } from '@/ui/components/spinner'
@@ -13,9 +12,8 @@ import SearchPanel from './SearchPanel.vue'
 import { useImageSearch } from './useImageSearch'
 
 /** Reads the text of a photographed question in the browser, then searches with it like a typed question. */
-defineProps<{ account: HostedAccount }>()
 const i18n = useI18nStore()
-const { phase, error, busy, recognize, cancel } = useImageSearch()
+const { phase, failed, busy, recognize, cancel } = useImageSearch()
 
 const cameraInput = ref<HTMLInputElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -94,11 +92,11 @@ onBeforeUnmount(() => {
       </span>
       <Button variant="outline" size="sm" @click="cancel">{{ i18n.t('practiceCancel') }}</Button>
     </div>
-    <WorkspaceNotice v-else-if="error" tone="error" :text="i18n.t('workspacePhotoUnreadable')">
+    <WorkspaceNotice v-else-if="failed" tone="error" :text="i18n.t('workspacePhotoUnreadable')">
       <Button variant="outline" size="sm" @click="currentFile && handleFile(currentFile)">{{ i18n.t('searchRetry') }}</Button>
     </WorkspaceNotice>
     <WorkspaceNotice v-else-if="recognizedEmpty" :text="i18n.t('searchPhotoEmpty')" />
 
-    <SearchPanel v-if="previewUrl && !busy" v-model:query="query" :account="account" />
+    <SearchPanel v-if="previewUrl && !busy" v-model:query="query" />
   </div>
 </template>

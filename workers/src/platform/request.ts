@@ -1,6 +1,8 @@
+import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { findLocale } from '@testready/shared'
-import { badRequest, uuid, type RequestContext } from './http'
+import { findLocale, uuidPattern, type AuditAction } from '@testready/shared'
+import { auditStatement, type AuditChange, type AuditCondition } from './audit'
+import { badRequest, type RequestContext } from './http'
 import { sessionDigest } from './identity'
 
 /**
@@ -38,6 +40,11 @@ export abstract class AccountRepository {
 
   /** ?1 and ?2: the account and its session digest. */
   protected async args() { return [this.actor, await this.session] as const }
+
+  /** The audit log entry for a change the account made, to run beside it in a batch (see `auditStatement`). */
+  protected async audit<A extends AuditAction>(change: AuditChange<A>, when?: AuditCondition) {
+    return auditStatement(this.db, { ...change, actor: this.actor, session: await this.session }, when)
+  }
 }
 
 /** The answer for an item that does not exist or is out of the account's reach; the two are not told apart. */
@@ -46,7 +53,7 @@ export const notFound = (c: RequestContext) => c.json({ error: 'not_found' }, 40
 /** A route parameter that names a record by its id (a UUID); 400 otherwise. */
 export const idParam = (c: RequestContext, name: string) => {
   const value = c.req.param(name)
-  return value !== undefined && uuid.test(value) ? value : badRequest()
+  return value !== undefined && uuidPattern.test(value) ? value : badRequest()
 }
 
 /**
@@ -58,16 +65,10 @@ export function numberParam(value: string | undefined, min: number) {
   return Number.isSafeInteger(number) && number >= min ? number : badRequest()
 }
 
-/** A body field that holds a revision, or null for an item not created yet; 400 otherwise. */
-export function nullableRevision(value: unknown): number | null {
-  if (value === null) return null
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : badRequest()
-}
-
 /**
  * A keyset cursor `<time>:<id>`: the sort time and id of the last row of a page, for lists ordered by a time column and
- * then the id, newest first. `keysetCursor` reads the `after` (or `cursor`) query value, null when absent and 400 when
- * malformed; `cursorOf` writes the cursor of a page's last row.
+ * then the id, newest first. `keysetCursor` reads a paged list's `cursor` query value (the `nextCursor` of the page before), null
+ * when absent and 400 when malformed; `cursorOf` writes the cursor of a page's last row.
  */
 export interface KeysetCursor { time: number; id: string }
 
@@ -75,13 +76,13 @@ export function keysetCursor(value: string | undefined): KeysetCursor | null {
   if (value === undefined) return null
   const match = /^(\d{1,16}):(.+)$/.exec(value)
   const time = match ? Number(match[1]) : NaN
-  return match && Number.isSafeInteger(time) && uuid.test(match[2]!) ? { time, id: match[2]! } : badRequest()
+  return match && Number.isSafeInteger(time) && uuidPattern.test(match[2]!) ? { time, id: match[2]! } : badRequest()
 }
 
 export const cursorOf = (time: number, id: string) => `${time}:${id}`
 
 /** Zod fields for route bodies: a record id, and a revision the client read (`.nullable()` for one not created yet). */
-export const idField = z.string().regex(uuid)
+export const idField = z.string().regex(uuidPattern)
 export const revisionField = z.number().int().min(0)
 /** A body string, trimmed, of at most `max` characters: required (`trimmedField`) or possibly empty (`optionalTrimmedField`). */
 export const trimmedField = (max: number) => z.string().trim().min(1).max(max)
@@ -92,16 +93,25 @@ export const localeField = z.string().transform((code, context) => findLocale(co
 export const idsField = (max: number) => z.array(idField).max(max).refine(ids => new Set(ids).size === ids.length)
 
 /** `value` read by `schema`, or a 400 response: for a value that is not the whole body, such as a query or one field. */
-export function parseValue<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+export function parseValue<T extends z.ZodType>(schema: T, value: unknown, details = false): z.output<T> {
   const result = schema.safeParse(value)
-  return result.success ? result.data : badRequest()
+  if (result.success) return result.data
+  if (details) throw new RequestValidationError(result.error)
+  return badRequest()
+}
+
+export const validationMessages = (error: z.ZodError) => error.issues.map(issue =>
+  issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message)
+
+export class RequestValidationError extends HTTPException {
+  constructor(readonly issues: z.ZodError) { super(400) }
 }
 
 /**
  * The request's JSON body read by `schema` (use `z.strictObject` so unknown keys are rejected), or a 400 response when
  * the body is not JSON or does not match. Each route reads its body once, with one schema.
  */
-export async function parsed<T extends z.ZodType>(c: RequestContext, schema: T): Promise<z.output<T>> {
+export async function parsed<T extends z.ZodType>(c: RequestContext, schema: T, { details = false } = {}): Promise<z.output<T>> {
   if (c.req.header('Content-Type')?.split(';')[0]?.trim() !== 'application/json') badRequest()
-  return parseValue(schema, await c.req.json().catch(badRequest))
+  return parseValue(schema, await c.req.json().catch(badRequest), details)
 }

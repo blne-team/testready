@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
-import { FileText, FileUp, X } from '@lucide/vue'
+import { FileUp, X } from '@lucide/vue'
 import { cn } from 'cn'
 import { learningToolLimits } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { Textarea } from '@/ui/components/textarea'
+import { documentAccept } from '@/ui/documentText'
+import { domainIcons as domain } from '@/ui/domainIcons'
 
 /**
  * The source the questions come from: a document read in the browser (dropped or chosen) or pasted text. The parent
@@ -21,7 +23,6 @@ const i18n = useI18nStore()
 const id = useId()
 const fileInput = ref<HTMLInputElement>()
 const dragging = ref(false)
-const documentTypes = '.txt,.md,.csv,.html,.htm,.pdf,.docx,.xlsx,.xls,.xlsm,.pptx,.odt,.ods,.epub'
 
 function selectFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -45,7 +46,7 @@ function clear() {
 
 <template>
   <div class="flex flex-col gap-3" @dragover.prevent="dragging = !disabled" @dragleave="dragging = false" @drop.prevent="dropFile">
-    <input ref="fileInput" type="file" class="sr-only" tabindex="-1" aria-hidden="true" :accept="documentTypes" :disabled="disabled" @change="selectFile" />
+    <input ref="fileInput" type="file" class="sr-only" tabindex="-1" aria-hidden="true" :accept="documentAccept" :disabled="disabled" @change="selectFile" />
     <button v-if="!sourceName && !editing" type="button" :disabled="disabled"
       :class="cn('flex min-h-48 w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center transition-colors hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50',
         dragging && 'border-primary bg-primary/5')"
@@ -56,7 +57,7 @@ function clear() {
     </button>
 
     <div v-if="sourceName" class="flex items-center gap-3 rounded-lg border bg-muted/50 px-3 py-2">
-      <FileText class="size-4 shrink-0 text-primary" aria-hidden="true" />
+      <domain.material class="size-4 shrink-0 text-primary" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="sourceName">{{ sourceName }}</span>
       <Button variant="ghost" size="icon-sm" :aria-label="i18n.t('practiceClear')" :disabled="disabled" @click="clear"><X aria-hidden="true" /></Button>
     </div>

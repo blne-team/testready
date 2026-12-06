@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { hasPermission } from '@testready/shared'
+import { createReusableTemplate } from '@vueuse/core'
+import { canReadHostedAiConfig, hasPermission } from '@testready/shared'
 import { useRequestTask } from './useRequestTask'
-import { canOpenLearningPage, learningPages, managerSectionForRoute, visibleManagerGroups } from './navigation'
+import { aiSettingsRoute, canOpenLearningPage, learningPages, managerSectionForRoute, visibleManagerGroups } from './navigation'
 import { useHostedSession } from './session'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -49,7 +50,10 @@ const location = computed(() => {
   }
   return undefined
 })
-const pageTitle = computed(() => i18n.t(inManager.value ? 'managerTitle' : learningPage.value?.to.name === 'generate' ? 'genTitle' : 'searchTitle'))
+/** A page that needs an AI model: an account with the grant but no model learns why, and staff who set up AI get a link. */
+const needsModel = computed(() => !!account.value && !!learningPage.value?.requiresModel &&
+  hasPermission(account.value, learningPage.value.permission) && !account.value.tutorModel)
+const pageTitle = computed(() => i18n.t(inManager.value || !learningPage.value ? 'managerTitle' : learningPage.value.title))
 
 watch([() => route.fullPath, account], () => {
   if (route.name === 'manager' && !route.query.section && !canOpen.value && visibleSections.value.length) {
@@ -59,11 +63,13 @@ watch([() => route.fullPath, account], () => {
 
 const { busy, message, run } = useRequestTask()
 const sessionError = computed(() => message.value && i18n.t(message.value))
+/** The session check's failure with its retry, which each of the frames below shows. */
+const [DefineSessionError, SessionError] = createReusableTemplate()
 
 function load(refresh = false) {
   return run(async () => {
     await (refresh ? session.refresh() : session.read())
-  }, undefined, 'workspaceSessionError')
+  }, 'workspaceSessionError')
 }
 onMounted(() => {
   if (session.account === undefined) void load()
@@ -71,6 +77,11 @@ onMounted(() => {
 </script>
 
 <template>
+  <DefineSessionError>
+    <WorkspaceNotice tone="error" :text="sessionError!">
+      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
+    </WorkspaceNotice>
+  </DefineSessionError>
   <AreaLayout v-if="account && inManager && visibleSections.length && !route.meta.authoring" :label="i18n.t('managerTitle')">
     <template #sidebar>
       <SidebarGroup v-for="group in visibleGroups" :key="group.id">
@@ -99,29 +110,27 @@ onMounted(() => {
       </Breadcrumb>
     </template>
 
-    <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
-      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
-    </WorkspaceNotice>
+    <SessionError v-if="sessionError" />
     <RouterView v-if="canOpen" v-slot="{ Component }">
-      <component :is="Component" :key="viewKey" :account="account" />
+      <component :is="Component" :key="viewKey" />
     </RouterView>
     <WorkspaceNotice v-else :text="i18n.t('workspacePageDenied')" />
   </AreaLayout>
   <div v-else-if="account && canOpen" :class="route.meta.authoring ? 'flex min-h-0 flex-1 flex-col' : 'grid min-w-0 gap-6'">
-    <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
-      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
-    </WorkspaceNotice>
-    <!-- The learning editor reads its account from the session; the tools here take it as a prop. -->
+    <SessionError v-if="sessionError" />
     <RouterView v-slot="{ Component }">
-      <component :is="Component" :key="viewKey" v-bind="route.meta.authoring ? {} : { account }" />
+      <component :is="Component" :key="viewKey" />
     </RouterView>
   </div>
   <section v-else class="mx-auto grid w-full max-w-xl gap-4">
     <PageHeader :title="pageTitle" />
-    <WorkspaceNotice v-if="sessionError" tone="error" :text="sessionError">
-      <Button variant="outline" size="sm" :disabled="busy" type="button" @click="load(true)">{{ i18n.t('savedRetry') }}</Button>
-    </WorkspaceNotice>
+    <SessionError v-if="sessionError" />
     <SignInPrompt v-else-if="!busy && account === null" />
+    <WorkspaceNotice v-else-if="!busy && needsModel" :text="i18n.t('generateNeedsModel')">
+      <Button v-if="canReadHostedAiConfig(account!)" variant="outline" size="sm" as-child>
+        <RouterLink :to="aiSettingsRoute">{{ i18n.t('managerAiModels') }}</RouterLink>
+      </Button>
+    </WorkspaceNotice>
     <WorkspaceNotice v-else-if="!busy && account" :text="i18n.t('workspacePageDenied')">
       <Button variant="outline" size="sm" as-child>
         <RouterLink :to="hasPermission(account, 'practice.view') ? '/my-practice' : '/mine/records'">

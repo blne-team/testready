@@ -19,7 +19,7 @@ const { learner, isCurrent } = useSiteNavigation()
             isCurrent(item) && 'bg-secondary text-secondary-foreground')">
             <component :is="item.icon" class="size-5" aria-hidden="true" />
           </span>
-          <span class="line-clamp-2 max-w-full text-center wrap-break-word">{{ i18n.t(item.label) }}</span>
+          <span class="line-clamp-2 max-w-full text-center hyphens-auto wrap-break-word">{{ i18n.t(item.label) }}</span>
         </RouterLink>
       </li>
     </ul>

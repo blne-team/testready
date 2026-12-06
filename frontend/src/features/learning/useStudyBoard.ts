@@ -71,7 +71,7 @@ export function useStudyBoard(
     void materialsTask.run(async signal => {
       const { material } = await learning.material(options.learningId, id, signal)
       if (!signal.aborted) openedMaterials.value = [...openedMaterials.value, material]
-    }, undefined, 'learningMaterialError')
+    }, 'learningMaterialError')
   }
 
   function showSlides(section: LearningMaterial) {

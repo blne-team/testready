@@ -1,4 +1,4 @@
-import type { MaterialReference, TutorCitation, TutorReply } from '@testready/shared'
+import { tutorCitationMarks, tutorPassageLimits, type MaterialReference, type TutorCitation, type TutorReply } from '@testready/shared'
 import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
 
 import type { RequestContext } from '../platform/http'
@@ -40,13 +40,6 @@ export type Passage = MaterialVersion & {
 
 export type TutorMediaPassage = Passage & { href: string; media: NonNullable<TutorCitation['media']> }
 
-/**
- * Passages a question may bring. A reply cites at most `total`. A search ranks `searchCandidates` times as many as it
- * returns, so each material's best passage can come first. A question starts with up to `assigned` passages: as many from
- * the cited sections of a whole learning, `assignedFocused` from a lecture's or a practice question's, and as many from
- * the learner's own materials. A slides page a learner asks about brings at most `slide` of its passages.
- */
-const passageLimits = { total: 8, searchCandidates: 3, assigned: 4, assignedFocused: 2, slide: 3 } as const
 const bankMatch = "(?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(m.publication, '$.bankSlugs') bank WHERE bank.value = ?3))"
 
 function citationScope(source: TutorSource) {
@@ -100,7 +93,7 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
     return results.flatMap(passage => {
       const key = JSON.stringify([!!passage.ownMaterial, passage.id, passage.revision, passage.position])
       const existing = passages.get(key)
-      if (!existing && passages.size >= passageLimits.total) return []
+      if (!existing && passages.size >= tutorPassageLimits.total) return []
       const found = existing ?? { ...passage, number: passages.size + 1 }
       passages.set(key, found)
       const { number, title, edition, locator, body } = found
@@ -111,16 +104,16 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
 
   async function lookup(query: string, limit: number) {
     const terms = materialQuery(query, (await (language ??= contentLanguage(c.env.DB))).code)
-    if (!terms || passages.size >= passageLimits.total) return []
+    if (!terms || passages.size >= tutorPassageLimits.total) return []
     const [publishedResults, privateResults] = await Promise.all([
       learning && !references.length ? [] : c.env.DB.prepare(`SELECT ${passageFields} ${publicationFrom} ${passageJoin} ${passageSearchJoin}
         WHERE ${access} ${matchesSection} AND study_material_search MATCH ?5
         ORDER BY bm25(study_material_search), m.id, s.position
-        LIMIT ?6`).bind(...await argumentsForSource(), terms, limit * passageLimits.searchCandidates).all<Passage>().then(result => result.results),
+        LIMIT ?6`).bind(...await argumentsForSource(), terms, limit * tutorPassageLimits.searchCandidates).all<Passage>().then(result => result.results),
       learning?.ownMaterialIds.length ? c.env.DB.prepare(`SELECT ${ownFields} ${ownFrom} ${ownJoin} ${learnerPassageSearchJoin}
         WHERE ${ownAccess} AND learner_material_search MATCH ?5
         ORDER BY bm25(learner_material_search), m.id, s.position LIMIT ?6`)
-        .bind(...await ownArgs(), terms, limit * passageLimits.searchCandidates).all<Passage>().then(result => ownPassages(result.results)) : [],
+        .bind(...await ownArgs(), terms, limit * tutorPassageLimits.searchCandidates).all<Passage>().then(result => ownPassages(result.results)) : [],
     ])
     const results = weave(privateResults, publishedResults)
     const firstPassage = new Map<string, Passage>()
@@ -137,13 +130,13 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
         JOIN json_each(?4) ref ON ${referenceMatch('ref')} AND ${sectionMatch('ref')}
         WHERE ${access} AND s.position = (SELECT MIN(candidate.position) FROM study_material_passages candidate
           WHERE candidate.material_id = m.id AND candidate.revision = m.published_revision AND candidate.section_id = s.section_id)
-        ORDER BY ref.key LIMIT ?5`).bind(...await argumentsForSource(), learning && !learning.lectureId ? passageLimits.assigned : passageLimits.assignedFocused)
+        ORDER BY ref.key LIMIT ?5`).bind(...await argumentsForSource(), learning && !learning.lectureId ? tutorPassageLimits.assigned : tutorPassageLimits.assignedFocused)
         .all<Passage>().then(result => result.results) : [],
       learning?.ownMaterialIds.length ? c.env.DB.prepare(`SELECT ${ownFields} ${ownFrom} ${ownJoin}
         WHERE ${ownAccess} AND s.position = 0 ORDER BY m.id LIMIT ?5`)
-        .bind(...await ownArgs(), passageLimits.assigned).all<Passage>().then(result => ownPassages(result.results)) : [],
+        .bind(...await ownArgs(), tutorPassageLimits.assigned).all<Passage>().then(result => ownPassages(result.results)) : [],
     ])
-    return register(weave(privateResults, publishedResults).slice(0, passageLimits.assigned))
+    return register(weave(privateResults, publishedResults).slice(0, tutorPassageLimits.assigned))
   }
 
   function versions() {
@@ -174,7 +167,7 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
     const candidates = new Map([...passages.values()].map(passage => [passage.number, passage]))
     const cited = new Map<number, TutorCitation>()
     // Quotations are checked against the passages they cite before the citations become links.
-    const explanation = verifiedQuotations(reply.explanation, number => candidates.get(number)?.body).replace(/\[\[source:(\d+)\]\]/gi, (_, raw: string) => {
+    const explanation = verifiedQuotations(reply.explanation, number => candidates.get(number)?.body).replace(tutorCitationMarks.sources, (_, raw: string) => {
       const number = Number(raw)
       const passage = candidates.get(number)
       if (!passage) return ''
@@ -182,7 +175,7 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
       const href = 'media' in passage ? passage.href : passage.ownMaterial && learning ? `/api/v1/learning/learnings/${learning.learningId}/materials/${id}/passages/${position}`
         : `/api/v1/tools/materials/${id}/${revision}/${position}${citationScope(source)}`
       cited.set(number, { number, title, edition, locator, href, ...('media' in passage && { media: passage.media }) })
-      return `[${number}]`
+      return tutorCitationMarks.cited(number)
     })
     const citations = [...cited.values()].sort((a, b) => a.number - b.number)
     return { ...reply, explanation, ...(citations.length ? { citations } : {}) }
@@ -201,6 +194,6 @@ export async function pagePassages(db: D1Database, page: { materialId: string; r
     JOIN json_each(m.publication, '$.sections') section ON json_extract(section.value, '$.id') = s.section_id
     WHERE m.id = ?1 AND m.published_revision = ?2 AND json_extract(section.value, '$.page') = ?3
       AND s.section_id IN (SELECT value FROM json_each(?4)) AND ${published}
-    ORDER BY s.position LIMIT ?5`).bind(page.materialId, page.revision, page.page, JSON.stringify(sectionIds), passageLimits.slide).all<Passage>()
+    ORDER BY s.position LIMIT ?5`).bind(page.materialId, page.revision, page.page, JSON.stringify(sectionIds), tutorPassageLimits.slide).all<Passage>()
   return results
 }

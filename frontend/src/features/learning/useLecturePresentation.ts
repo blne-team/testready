@@ -1,11 +1,11 @@
-import { computed, onUnmounted, ref, type Ref } from 'vue'
-import { speechLimits, type CanvasItem } from '@testready/shared'
-import { useHostedSession } from '@/app/session'
+import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
+import type { LectureNarration, LectureSlide } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import { canReadAloud, createSpeechPlayback, requestSpeech } from '@/tutor/speech'
-import { lectureSteps } from '@testready/shared'
+import { lectureNarrationClip } from './api'
 
-const timing = { charsPerSecond: 16, minStepMs: 4200, minCueMs: 1150, speechTimeoutMs: 15_000, captionChars: 125 }
+const timing = { charsPerSecond: 16, captionChars: 125 }
+/** A clip fetched ahead of its beat; `ready` settles once its bytes are in `url` or the fetch failed. */
+type BufferedClip = { controller: AbortController; ready: Promise<void>; url?: string }
 
 function splitCaptions(text: string, locale: string) {
   const sentences = new Intl.Segmenter(locale, { granularity: 'sentence' })
@@ -26,165 +26,239 @@ function splitCaptions(text: string, locale: string) {
   }).filter(Boolean)
 }
 
-export function useLecturePresentation(base: Ref<CanvasItem[]>, quizAvailable: (id: string) => boolean, openQuiz: (id: string) => void) {
+export const presentationRates = [0.75, 1, 1.25, 1.5, 1.75] as const
+const rate = ref<number>(1)
+
+export function useLecturePresentation(
+  slides: Ref<LectureSlide[]>, narration: Ref<LectureNarration | null>, lectureId: string, answered?: (id: string) => boolean,
+) {
   const i18n = useI18nStore()
-  const session = useHostedSession()
-  const steps = computed(() => lectureSteps(base.value))
-  const index = ref(-1)
-  const step = computed(() => steps.value[index.value])
-  const visited = ref(new Set<string>())
+  const index = ref(0)
+  const slide = computed(() => slides.value[index.value])
+  const active = ref(false)
   const captions = ref(true)
   const caption = ref('')
   const playing = ref(false)
-  const loadingSpeech = ref(false)
-  const gate = ref<string>()
-  const revealed = ref(0)
-  const visible = computed(() => step.value?.items.filter(item => item.cue === undefined ||
-    step.value!.cues.indexOf(item.cue) < revealed.value) ?? [])
-  let passed = new Set<string>()
-  let elapsed = 0
+  const loading = ref(false)
+  const failed = ref(false)
+  const waiting = ref(false)
+  const beat = ref<number>()
+  const visibleBeat = computed(() => active.value ? beat.value : undefined)
+  const blockNext = computed(() => active.value && !!answered && slide.value?.layout === 'quiz' && !answered(slide.value.id))
+
+  let beatIndex = 0
   let finished = false
+  let elapsed = 0
   let lastTick = 0
   let animation = 0
-  let triedSpeech = false
-  let speechRequest: AbortController | undefined
-  let playback: ReturnType<typeof createSpeechPlayback> | undefined
-  let narration: AudioBuffer | undefined
-  let duration = 0
-  let captionStops: { text: string; end: number }[] = []
-  let captionLength = 0
+  let player: HTMLAudioElement | undefined
+  let playingClip: string | undefined
+  /** The clip the media element's source holds. */
+  let loadedClip: string | undefined
+  let listeners: AbortController | undefined
+  const clips = new Map<string, BufferedClip>()
+
+  function clearSource() {
+    loadedClip = undefined
+    if (!player?.hasAttribute('src')) return
+    player.removeAttribute('src')
+    player.load()
+  }
+
+  function releaseClips(keep: Set<string | undefined>) {
+    for (const [id, entry] of clips) {
+      if (keep.has(id)) continue
+      entry.controller.abort()
+      if (entry.url) URL.revokeObjectURL(entry.url)
+      clips.delete(id)
+    }
+  }
+
+  function clipAt(slide: LectureSlide | undefined, position: number) {
+    return slide && narration.value?.[slide.id]?.[position]
+  }
+
+  function bufferAhead(current: string | undefined) {
+    const upcoming = [clipAt(slide.value, beatIndex + 1), clipAt(slides.value[index.value + 1], 0)]
+    releaseClips(new Set([current, ...upcoming]))
+    for (const id of upcoming) {
+      if (!id || id === current || clips.has(id)) continue
+      const controller = new AbortController()
+      const entry: BufferedClip = { controller, ready: Promise.resolve() }
+      clips.set(id, entry)
+      entry.ready = fetch(lectureNarrationClip(lectureId, id), { signal: controller.signal }).then(async response => {
+        if (!response.ok) throw new Error('Clip preload failed')
+        const blob = await response.blob()
+        if (!controller.signal.aborted) entry.url = URL.createObjectURL(blob)
+      }).catch(() => {
+        if (clips.get(id) === entry) clips.delete(id)
+      })
+    }
+  }
 
   function pause() {
-    if (playing.value && !loadingSpeech.value && narration && playback) elapsed = Math.max(elapsed, playback.position() * 1000)
+    if (playing.value && !playingClip) elapsed += (performance.now() - lastTick) * rate.value / 1000
     playing.value = false
-    playback?.pause()
+    loading.value = false
+    listeners?.abort()
+    listeners = undefined
+    player?.pause()
     cancelAnimationFrame(animation)
   }
 
-  function releaseSpeech() {
-    speechRequest?.abort()
-    speechRequest = undefined
-    playback?.pause()
-    narration = undefined
-    loadingSpeech.value = false
+  function reset() {
+    playingClip = undefined
+    beatIndex = 0
+    elapsed = 0
+    finished = false
+    failed.value = false
+    waiting.value = false
+    beat.value = undefined
+    caption.value = ''
   }
 
-  function checkQuiz() {
-    const quiz = visible.value.find(item => item.kind === 'quiz' && quizAvailable(item.id) && !passed.has(item.id))
-    if (!quiz) return false
-    gate.value = quiz.id
+  function advance() {
+    if (blockNext.value) return
+    if (index.value + 1 < slides.value.length) enter(index.value + 1, true)
+    else waiting.value = false
+  }
+
+  function finishSlide() {
     pause()
-    openQuiz(quiz.id)
-    return true
+    finished = true
+    beat.value = undefined
+    caption.value = ''
+    if (blockNext.value) waiting.value = true
+    else advance()
   }
 
-  function tick(now: number) {
-    if (!playing.value || !step.value) return
-    elapsed = narration && playback ? Math.max(elapsed, playback.position() * 1000) : elapsed + now - lastTick
-    lastTick = now
-    const captionPosition = Math.min(captionLength, elapsed * captionLength / duration)
-    caption.value = captionStops.find(part => part.end >= captionPosition)?.text ?? ''
-    // Advance one cue at a time so that quizzes still interrupt if the browser was in the background.
-    if (revealed.value < step.value.cues.length &&
-        elapsed >= duration * revealed.value / step.value.cues.length) {
-      revealed.value++
-      if (checkQuiz()) return
+  function finishBeat() {
+    pause()
+    playingClip = undefined
+    elapsed = 0
+    beatIndex++
+    if (beatIndex >= (slide.value?.narration.length ?? 0)) finishSlide()
+    else {
+      playing.value = true
+      startBeat()
     }
-    if (elapsed >= duration && revealed.value === step.value.cues.length) {
-      if (index.value + 1 < steps.value.length) enter(index.value + 1, true)
-      else { finished = true; pause() }
+  }
+
+  function startBeat() {
+    const current = slide.value?.narration[beatIndex]
+    if (!current) { finishSlide(); return }
+
+    const previous = playingClip
+    const clip = playingClip = clipAt(slide.value, beatIndex)
+    const media = clip ? (player ??= new Audio()) : undefined
+    let totalChars = 0
+    const lines = splitCaptions(current.say, i18n.contentLocale).map(text => {
+      totalChars += text.length
+      return { text, end: totalChars }
+    })
+    const readingDuration = Math.max(1, current.say.length) / timing.charsPerSecond
+
+    function sample() {
+      const duration = media?.duration ?? readingDuration
+      const position = media?.currentTime ?? elapsed
+      const offset = Number.isFinite(duration) && duration > 0 ? totalChars * position / duration : 0
+      caption.value = (lines.find(line => line.end > offset) ?? lines.at(-1))?.text ?? ''
+    }
+
+    function tick(now: number) {
+      if (!media) elapsed += (now - lastTick) * rate.value / 1000
+      lastTick = now
+      sample()
+      if (!media && elapsed >= readingDuration) finishBeat()
+      else animation = requestAnimationFrame(tick)
+    }
+
+    function begin() {
+      loading.value = false
+      beat.value = beatIndex
+      sample()
+      lastTick = performance.now()
+      cancelAnimationFrame(animation)
+      animation = requestAnimationFrame(tick)
+    }
+
+    if (!media || !clip) {
+      clearSource()
+      bufferAhead(clip)
+      begin()
       return
     }
-    animation = requestAnimationFrame(tick)
-  }
-
-  function run() {
-    if (narration && playback && !playback.play(narration, elapsed / 1000, () => { elapsed = duration })) {
-      // A browser may decline to activate audio. Keep the cue schedule on the reading clock.
-      narration = undefined
+    const resume = clip === previous && clip === loadedClip && !media.error
+    if (resume && media.ended) { finishBeat(); return }
+    bufferAhead(clip)
+    loading.value = true
+    const controller = listeners = new AbortController()
+    const options = { signal: controller.signal }
+    function fail() {
+      if (options.signal.aborted) return
+      pause()
+      failed.value = true
     }
-    cancelAnimationFrame(animation)
-    lastTick = performance.now()
-    animation = requestAnimationFrame(tick)
-  }
+    media.addEventListener('playing', begin, options)
+    media.addEventListener('waiting', () => { loading.value = true }, options)
+    media.addEventListener('ended', finishBeat, options)
+    media.addEventListener('error', fail, options)
 
-  async function prepareSpeech(text: string) {
-    const request = speechRequest = new AbortController()
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timing.speechTimeoutMs)])
-    loadingSpeech.value = true
-    try {
-      const player = playback ??= createSpeechPlayback()
-      const blob = await requestSpeech(text.slice(0, speechLimits.textChars), i18n.contentLocale, signal)
-      signal.throwIfAborted()
-      const buffer = await player.decode(blob)
-      signal.throwIfAborted()
-      narration = buffer
-      duration = buffer.duration * 1000
-    } catch {
-      if (speechRequest !== request) return
-      releaseSpeech()
+    // Reuse the media element across clips to keep the browser's playback permission. A clip fetched ahead plays from
+    // its bytes, once they arrive, so each clip is requested once; a clip not fetched ahead streams.
+    const start = () => {
+      if (!resume) {
+        if (clip !== loadedClip || media.error) media.src = clips.get(clip)?.url ?? lectureNarrationClip(lectureId, clip)
+        else media.currentTime = 0
+        loadedClip = clip
+      }
+      media.preservesPitch = true
+      media.playbackRate = rate.value
+      void media.play().catch(fail)
     }
-    loadingSpeech.value = false
-    if (playing.value) run()
+    const buffering = resume ? undefined : clips.get(clip)
+    if (buffering && !buffering.url) void buffering.ready.then(() => { if (!options.signal.aborted) start() })
+    else start()
   }
 
   function play() {
-    if (!step.value || playing.value) return
-    if (gate.value) {
-      openQuiz(gate.value)
-      return
-    }
-    if (finished) {
-      enter(index.value, true)
-      return
-    }
-    if (checkQuiz()) return
+    if (!slide.value || playing.value || waiting.value) return
+    if (!active.value || finished) reset()
+    active.value = true
+    failed.value = false
     playing.value = true
-    const text = step.value.frame.narration?.trim()
-    if (text && !triedSpeech && canReadAloud(session.account)) {
-      triedSpeech = true
-      void prepareSpeech(text)
-    } else if (!loadingSpeech.value) run()
+    startBeat()
   }
 
   function enter(next: number, autoplay = playing.value) {
-    if (next < 0 || next >= steps.value.length) return
+    if (!slides.value[next] || (next > index.value && blockNext.value)) return
     pause()
-    releaseSpeech()
     index.value = next
-    revealed.value = 0
-    elapsed = 0
-    finished = false
-    triedSpeech = false
-    gate.value = undefined
-    passed = new Set()
-    const current = step.value!
-    visited.value.add(current.frame.id)
-    const text = current.frame.narration?.trim() ?? ''
-    captionLength = 0
-    captionStops = splitCaptions(text, i18n.contentLocale).map(text => ({ text, end: captionLength += text.length }))
-    caption.value = captionStops[0]?.text ?? ''
-    const readingLength = text.length || current.items.reduce((sum, item) => sum + item.text.length, 0)
-    duration = Math.max(timing.minStepMs, readingLength * 1000 / timing.charsPerSecond, (current.cues.length + 1) * timing.minCueMs)
-    if (!checkQuiz() && autoplay) play()
+    reset()
+    if (autoplay) play()
   }
 
-  function passQuiz(id: string, showNext = true) {
-    if (gate.value !== id) return
-    passed.add(id)
-    gate.value = undefined
-    if (showNext) checkQuiz()
+  function replay() {
+    enter(index.value, true)
   }
 
   function exit() {
     pause()
-    releaseSpeech()
-    playback?.close()
-    playback = undefined
-    index.value = -1
-    gate.value = undefined
+    clearSource()
+    releaseClips(new Set())
+    player = undefined
+    reset()
+    active.value = false
   }
 
+  watch(rate, (speed, previous) => {
+    if (playingClip && player) player.playbackRate = speed
+    else if (playing.value) {
+      const now = performance.now()
+      elapsed += (now - lastTick) * previous / 1000
+      lastTick = now
+    }
+  }, { flush: 'sync' })
   onUnmounted(exit)
-  return { steps, step, index, visited, caption, captions, playing, loadingSpeech, visible, gate, enter, pause, play, exit, passQuiz }
+  return { index, slide, active, playing, loading, failed, rate, caption, captions, visibleBeat, waiting, blockNext, enter, play, pause, advance, replay, exit }
 }

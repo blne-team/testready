@@ -1,5 +1,6 @@
 import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount, type HostedSession } from '@testready/shared'
-import { Clock, Cpu, Flag, Languages, Library, Route, ScrollText, Sparkles, Users, UsersRound } from '@lucide/vue'
+import { Clock, Flag, Languages, Route, ScrollText } from '@lucide/vue'
+import { domainIcons } from '@/ui/domainIcons'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 /**
@@ -18,9 +19,9 @@ const managerGroups = [
 const isOwner = (actor: HostedAccount) => actor.role === 'owner'
 
 const workspaceSections = [
-  { id: 'collections', group: 'content', icon: Library, label: 'managerCollections', visible: (actor: HostedAccount) => canManageContent(actor, 'content.read'), to: { name: 'manager', query: { section: 'collections' } } },
-  { id: 'users', group: 'people', icon: Users, label: 'managerUsers', visible: (actor: HostedAccount) => hasPermission(actor, 'accounts.read'), to: { name: 'manager', query: { section: 'users' } } },
-  { id: 'groups', group: 'people', icon: UsersRound, label: 'managerGroups', visible: (actor: HostedAccount) => canBrowseGroups(actor), to: { name: 'manager', query: { section: 'groups' } } },
+  { id: 'collections', group: 'content', icon: domainIcons.collection, label: 'managerCollections', visible: (actor: HostedAccount) => canManageContent(actor, 'content.read'), to: { name: 'manager', query: { section: 'collections' } } },
+  { id: 'users', group: 'people', icon: domainIcons.accounts, label: 'managerUsers', visible: (actor: HostedAccount) => hasPermission(actor, 'accounts.read'), to: { name: 'manager', query: { section: 'users' } } },
+  { id: 'groups', group: 'people', icon: domainIcons.group, label: 'managerGroups', visible: (actor: HostedAccount) => canBrowseGroups(actor), to: { name: 'manager', query: { section: 'groups' } } },
   { id: 'audit', group: 'data', icon: ScrollText, label: 'managerAudit', visible: (actor: HostedAccount) => hasPermission(actor, 'audit.view'), to: { name: 'manager', query: { section: 'audit' } } },
 ] as const
 
@@ -29,9 +30,9 @@ export const aiAssignmentsRoute = { name: 'manager-ai-groups' } as const
 
 export const managerSections = [
   ...workspaceSections,
-  { id: 'ai', group: 'ai', icon: Cpu, label: 'managerAiModels', visible: canReadHostedAiConfig, to: aiSettingsRoute },
+  { id: 'ai', group: 'ai', icon: domainIcons.modelProfile, label: 'managerAiModels', visible: canReadHostedAiConfig, to: aiSettingsRoute },
   { id: 'ai-groups', group: 'ai', icon: Route, label: 'workspaceAiGroupRoutes', visible: (actor: HostedAccount) => canReadHostedAiConfig(actor) && canBrowseGroups(actor), to: aiAssignmentsRoute },
-  { id: 'tutor-skills', group: 'ai', icon: Sparkles, label: 'tutorSkillsTitle', visible: canReadHostedAiConfig, to: { name: 'manager-tutor-skills' } },
+  { id: 'tutor-skills', group: 'ai', icon: domainIcons.tutorSkill, label: 'tutorSkillsTitle', visible: canReadHostedAiConfig, to: { name: 'manager-tutor-skills' } },
   { id: 'retention', group: 'data', icon: Clock, label: 'dataRetentionTitle', visible: isOwner, to: { name: 'manager-retention' } },
   { id: 'tutor-reports', group: 'data', icon: Flag, label: 'workspaceTutorReports', visible: isOwner, to: { name: 'manager-tutor-reports' } },
   { id: 'languages', group: 'site', icon: Languages, label: 'siteLanguagesTitle', visible: isOwner, to: { name: 'manager-languages' } },
@@ -44,18 +45,22 @@ export function visibleManagerGroups(actor: HostedAccount) {
     .filter(group => group.sections.length)
 }
 
+/** Generate writes questions with the account's AI model, so it opens only once the account has one. */
+export const generatePage = { label: 'navGenerate', title: 'genTitle', permission: 'generate.run', requiresModel: true, to: { name: 'generate' } } as const
 export const learningPages = [
-  { label: 'navGenerate', permission: 'generate.run', to: { name: 'generate' } },
-  { label: 'navSearch', permission: 'search.view', to: { name: 'search' } },
+  generatePage,
+  { label: 'navSearch', title: 'searchTitle', permission: 'search.view', requiresModel: false, to: { name: 'search' } },
 ] as const
+export type LearningPage = typeof learningPages[number]
 
-export function canOpenLearningPage(account: NonNullable<HostedSession['account']>, page: typeof learningPages[number]) {
-  return hasPermission(account, page.permission) && (page.to.name !== 'generate' || !!account.tutorModel)
+export function canOpenLearningPage(account: NonNullable<HostedSession['account']>, page: LearningPage) {
+  return hasPermission(account, page.permission) && (!page.requiresModel || !!account.tutorModel)
 }
 
+/** The workspace section a `section` query names, else the first the account can open; none when it can open none. */
 export function currentManagerSection(requested: unknown, actor: HostedAccount) {
   return workspaceSections.find(section => section.id === requested)?.id ??
-    workspaceSections.find(section => section.visible(actor))?.id ?? 'collections'
+    workspaceSections.find(section => section.visible(actor))?.id
 }
 
 export function managerSectionForRoute(route: RouteLocationNormalizedLoaded, actor: HostedAccount) {

@@ -88,6 +88,22 @@ describe('read aloud', () => {
   })
 })
 
+describe('deployment AI configuration errors', () => {
+  it('fail every request that reads them instead of turning a feature off', async () => {
+    const { HostedAiConfiguration } = await import('../src/ai/settings')
+    const media = (AI_CAPABILITIES: string) => () => configuredMedia({ ...env, AI_CAPABILITIES } as typeof env)
+    expect(media('{')).toThrow('AI_CAPABILITIES is not JSON')
+    expect(media(JSON.stringify({ speech: { provider: 'unknown', model: 'm', apiKeySecret: 'FISH_API_KEY' } }))).toThrow('AI_CAPABILITIES is invalid at speech / provider')
+    expect(media(JSON.stringify({ speech: { provider: 'fish-audio', model: 'm', apiKeySecret: 'MISSING_KEY' } }))).toThrow('MISSING_KEY')
+    const configuration = (overrides: Partial<typeof env>) => HostedAiConfiguration.manage({ ...env, ...overrides } as typeof env)
+    await expect(configuration({ AI_PROVIDER_KEYS: 'not json' })).rejects.toThrow('AI_PROVIDER_KEYS is not JSON')
+    await expect(configuration({ AI_PROVIDER_KEYS: JSON.stringify({ 'https://model-provider.example/v1': { Primary: 5 } }) }))
+      .rejects.toThrow('AI_PROVIDER_KEYS is invalid')
+    await expect(configuration({ AI_CONFIG_ENCRYPTION_KEY: 'short' })).rejects.toThrow('AI_CONFIG_ENCRYPTION_KEY')
+    await expect(configuration({ AI_ALLOWED_ENDPOINTS: 'http://insecure.example' })).rejects.toThrow('AI_ALLOWED_ENDPOINTS')
+  })
+})
+
 describe('deployment audio providers', () => {
   it('keeps OpenAI speech and transcription on guarded HTTP', async () => {
     const setting = { provider: 'openai', baseURL: openAiAudioEndpoint, model: 'speech-model', apiKeySecret: 'AUDIO_KEY' }

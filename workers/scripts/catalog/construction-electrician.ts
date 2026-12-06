@@ -2,7 +2,14 @@ import { QuestionType, type Question } from '@testready/shared'
 
 const singleChoice = QuestionType.SingleChoice
 
-/** The collection's original practice set. Ids are fixed UUIDv7 values; `key` names a question in the example learnings. */
+/** The test fixture's practice set, which seeds and tests name by these values. */
+export const constructionElectrician = {
+  slug: '01a23f7f-1d4c-7c01-8a00-000000000001',
+  version: 1,
+  name: 'Construction Electrician',
+}
+
+/** The fixture set's questions. Ids are fixed UUIDv7 values; tests find a question by its `key`. */
 export const electricianQuestions = [
   {
     key: 'dc-current', id: '01a23f7f-1d4c-7c01-8b00-000000000101',

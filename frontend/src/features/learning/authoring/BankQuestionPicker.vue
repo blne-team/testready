@@ -1,50 +1,56 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, useId, watch } from 'vue'
 import type { CatalogVersion } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { Checkbox } from '@/ui/components/checkbox'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
+import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { authoring } from './api'
 import { practiceEditionKey, practiceEditionStale } from './lecturePractice'
+import type { BankQuestion, BankQuestions } from './useBankQuestions'
 
 const props = defineProps<{
-  learningId: string; editions: readonly (CatalogVersion & { title: string })[]; readonly?: boolean
+  bank: BankQuestions; editions: readonly (CatalogVersion & { title: string })[]; readonly?: boolean
   edition: CatalogVersion | null; selected: readonly string[]; limit: number; single?: boolean
+  /** Questions of the set the lecture already asks as quiz cards; they are marked and listed after the others. */
+  quizzed?: readonly string[]
 }>()
 const emit = defineEmits<{
-  edition: [edition: CatalogVersion | null]; toggle: [question: { id: string; stem: string }, checked: boolean]
+  edition: [edition: CatalogVersion | null]; toggle: [question: BankQuestion, checked: boolean]
 }>()
 const i18n = useI18nStore()
 const id = useId()
 const { busy, message, run } = useRequestTask()
-const questions = ref<{ id: string; stem: string }[]>([])
 const stale = computed(() => practiceEditionStale(props.edition, props.editions))
 const editionKey = computed(() => props.edition ? practiceEditionKey(props.edition) : '')
-let loadedEdition = ''
+const questions = computed(() => props.edition && !stale.value ? props.bank.loaded(props.edition) ?? [] : [])
+const quizzed = computed(() => new Set(props.quizzed))
+const listed = computed(() => [...questions.value.filter(question => !quizzed.value.has(question.id)),
+  ...questions.value.filter(question => quizzed.value.has(question.id))])
+let requested = ''
 
-function loadQuestions(edition: CatalogVersion) {
-  questions.value = []
-  loadedEdition = practiceEditionKey(edition)
-  return run(async signal => {
-    const result = await authoring.questions(props.learningId, edition, signal)
-    if (!signal.aborted && editionKey.value === loadedEdition) questions.value = result.questions
-  })
-}
+const loadQuestions = (edition: CatalogVersion) => run(async () => { await props.bank.load(edition) }, 'lectureQuestionsLoadError')
 
+// Opening the picker on a set loads it, or retries it when it failed before; a set already loaded is shown at once.
 watch([editionKey, busy], ([key, running]) => {
   if (!key) {
-    questions.value = []
-    loadedEdition = ''
+    requested = ''
     message.value = null
-  } else if (!running && props.edition && !stale.value && loadedEdition !== key) {
-    void loadQuestions(props.edition)
+  } else if (!running && requested !== key && props.edition && !stale.value) {
+    requested = key
+    if (!props.bank.loaded(props.edition)) void loadQuestions(props.edition)
   }
 }, { immediate: true })
+
+function choose(value: unknown) {
+  const question = questions.value.find(entry => entry.id === value)
+  if (question) emit('toggle', question, true)
+}
 
 function selectEdition(value: unknown) {
   const edition = props.editions.find(item => practiceEditionKey(item) === value)
@@ -70,14 +76,24 @@ function selectEdition(value: unknown) {
     <FieldSet v-if="edition && !stale && !busy && questions.length">
       <FieldLegend variant="label">{{ i18n.t(single ? 'lectureChooseQuestion' : 'lectureQuestionLinks') }}</FieldLegend>
       <FieldDescription v-if="!single">{{ i18n.t('lectureQuestionHelp') }}</FieldDescription>
-      <div class="max-h-80 divide-y overflow-y-auto rounded-md border">
-        <Field v-for="question in questions" :key="question.id" orientation="horizontal" class="items-start p-3">
-          <input v-if="single" :id="`${id}-q-${question.id}`" type="radio" :name="id" :checked="selected.includes(question.id)"
-            class="mt-1 size-4 shrink-0 accent-primary" :disabled="readonly" @change="emit('toggle', question, true)" />
-          <Checkbox v-else :id="`${id}-q-${question.id}`" :model-value="selected.includes(question.id)"
+      <RadioGroup v-if="single" :model-value="selected[0]" :disabled="readonly" class="max-h-80 gap-0 divide-y overflow-y-auto rounded-md border"
+        @update:model-value="choose">
+        <Field v-for="question in listed" :key="question.id" orientation="horizontal" class="items-start p-3">
+          <RadioGroupItem :id="`${id}-q-${question.id}`" :value="question.id" class="mt-1" />
+          <FieldLabel :for="`${id}-q-${question.id}`" class="block min-w-0 font-normal">
+            <MarkdownText :text="question.stem" v-bind="i18n.content" />
+          </FieldLabel>
+        </Field>
+      </RadioGroup>
+      <div v-else class="max-h-80 divide-y overflow-y-auto rounded-md border">
+        <Field v-for="question in listed" :key="question.id" orientation="horizontal" class="items-start p-3">
+          <Checkbox :id="`${id}-q-${question.id}`" :model-value="selected.includes(question.id)"
             :disabled="readonly || (!selected.includes(question.id) && selected.length >= limit)" class="mt-1"
             @update:model-value="checked => emit('toggle', question, checked === true)" />
-          <FieldLabel :for="`${id}-q-${question.id}`" class="block min-w-0 font-normal"><MarkdownText :text="question.stem" v-bind="i18n.content" /></FieldLabel>
+          <FieldLabel :for="`${id}-q-${question.id}`" class="block min-w-0 font-normal">
+            <MarkdownText :text="question.stem" v-bind="i18n.content" />
+            <Badge v-if="quizzed.has(question.id)" variant="outline" class="mt-1 font-normal text-muted-foreground">{{ i18n.t('lectureQuestionQuizzed') }}</Badge>
+          </FieldLabel>
         </Field>
       </div>
     </FieldSet>

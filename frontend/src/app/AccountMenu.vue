@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CircleUser, LogOut, Monitor, Moon, Settings, Sun, SunMoon } from '@lucide/vue'
+import { CircleUser, LogOut, Settings, SunMoon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import type { HostedAccount } from '@testready/shared'
+import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Avatar, AvatarFallback } from '@/ui/components/avatar'
 import { Button } from '@/ui/components/button'
@@ -10,9 +12,10 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub,
   DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu'
+import { themes, useTheme } from '@/ui/theme'
 import { useHostedSession } from './session'
+import { useRequestTask } from './useRequestTask'
 import { useSiteNavigation } from './useSiteNavigation'
-import { useTheme, type Theme } from './useTheme'
 
 /**
  * The account menu: who is signed in, Settings, the display theme and signing out. It shows only while signed in; the
@@ -23,30 +26,18 @@ const i18n = useI18nStore()
 const router = useRouter()
 const session = useHostedSession()
 const { manager } = useSiteNavigation()
-const { theme, setTheme } = useTheme()
-const controller = new AbortController()
-const busy = ref(false)
-onUnmounted(() => controller.abort())
+const { theme } = useTheme()
+const { busy, message, run } = useRequestTask()
+watch(message, key => key && toast.error(i18n.t(key)))
 
-const roleLabel = computed(() => ({ owner: 'managerOwner', manager: 'managerStaff', learner: 'managerLearner' } as const)[session.account?.role ?? 'learner'])
+const roleLabels = { owner: 'managerOwner', manager: 'managerStaff', learner: 'managerLearner' } as const satisfies Record<HostedAccount['role'], MessageKey>
 const initial = computed(() => session.account?.email?.trim().charAt(0).toLocaleUpperCase(i18n.locale))
-const themes = [
-  { value: 'system', label: 'themeSystem', icon: Monitor },
-  { value: 'light', label: 'themeLight', icon: Sun },
-  { value: 'dark', label: 'themeDark', icon: Moon },
-] as const satisfies readonly { value: Theme; label: string; icon: unknown }[]
 
-async function signOut() {
-  if (busy.value) return
-  busy.value = true
-  try {
-    await session.signOut(controller.signal)
-    if (!controller.signal.aborted) await router.replace({ name: 'catalog' })
-  } catch {
-    if (!controller.signal.aborted) toast.error(i18n.t('savedSignOutFailed'))
-  } finally {
-    busy.value = false
-  }
+function signOut() {
+  return run(async signal => {
+    await session.signOut(signal)
+    if (!signal.aborted) await router.replace({ name: 'exams' })
+  }, 'savedSignOutFailed')
 }
 </script>
 
@@ -65,7 +56,7 @@ async function signOut() {
     <DropdownMenuContent align="end" class="w-64">
       <DropdownMenuLabel class="font-normal">
         <p class="truncate text-sm font-medium">{{ session.account.email || i18n.t('accountTitle') }}</p>
-        <p class="text-xs text-muted-foreground">{{ i18n.t(roleLabel) }}</p>
+        <p class="text-xs text-muted-foreground">{{ i18n.t(roleLabels[session.account.role]) }}</p>
       </DropdownMenuLabel>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
@@ -79,7 +70,7 @@ async function signOut() {
           <DropdownMenuSubTrigger><SunMoon aria-hidden="true" />{{ i18n.t('settingsTheme') }}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <DropdownMenuItem v-for="option in themes" :key="option.value" role="menuitemradio" :aria-checked="theme === option.value"
-              :class="theme === option.value ? 'font-semibold text-primary' : undefined" @select="setTheme(option.value)">
+              :class="theme === option.value ? 'font-semibold text-primary' : undefined" @select="theme = option.value">
               <component :is="option.icon" aria-hidden="true" />{{ i18n.t(option.label) }}
             </DropdownMenuItem>
           </DropdownMenuSubContent>

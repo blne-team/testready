@@ -50,7 +50,11 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
   const saved = shallowRef(connection.initial)
   const items = shallowRef<CanvasItem[]>(connection.initial.items)
   const saving = ref(false)
+  const hasEdited = ref(false)
+  /** Why the board cannot load or save; autosave waits until the learner retries or the cause is resolved. */
   const error = ref<MessageKey>()
+  /** Why the last change to the tutor's items failed. It concerns that change only: the learner's own edits keep saving. */
+  const tutorError = ref<MessageKey>()
   const conflict = shallowRef<{ base: CanvasItem[]; remote: LearningCanvas }>()
   const aborter = new AbortController()
   const channel = new BroadcastChannel(`testready-learning-canvas:${accountId}:${key}`)
@@ -58,13 +62,17 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     const persisted = saved.value.items
     return persisted.length !== items.value.length || items.value.some((item, index) => !equal(item, persisted[index]))
   })
+  watch(dirty, changed => { if (changed) hasEdited.value = true })
   let inFlight: Promise<boolean> | undefined
   let saveTimer: number | undefined
 
-  function handleError(cause: unknown, label: MessageKey) {
-    if (aborter.signal.aborted) return
+  function failureMessage(cause: unknown, label: MessageKey): MessageKey {
     session.handleDenied(cause)
-    error.value = cause instanceof HostedRequestError && cause.code === 'learning_sources_changed' ? 'learningSourcesChanged' : label
+    return cause instanceof HostedRequestError && cause.code === 'learning_sources_changed' ? 'learningSourcesChanged' : label
+  }
+
+  function handleError(cause: unknown, label: MessageKey) {
+    if (!aborter.signal.aborted) error.value = failureMessage(cause, label)
   }
 
   function adoptSaved(canvas: LearningCanvas) {
@@ -119,6 +127,7 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
   async function commit() {
     saving.value = true
     error.value = undefined
+    tutorError.value = undefined
     try {
       while (dirty.value && !conflict.value && !aborter.signal.aborted) {
         const base: LearningCanvas = saved.value
@@ -165,24 +174,25 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     const base = saved.value
     const before = items.value
     saving.value = true
-    error.value = undefined
+    tutorError.value = undefined
     inFlight = (async () => {
       try {
         const { canvas } = await send(base.revision, aborter.signal)
         if (aborter.signal.aborted) return false
+        if (JSON.stringify(base.tutorItems ?? []) !== JSON.stringify(canvas.tutorItems ?? [])) hasEdited.value = true
         saved.value = canvas
         if (items.value === before) items.value = canvas.items
         channel.postMessage(canvas.revision)
         return true
       } catch (cause) {
-        handleError(cause, 'canvasSelectionChanged')
-        if (!dirty.value && !aborter.signal.aborted && cause instanceof HostedRequestError && cause.code === 'canvas_changed') {
+        if (aborter.signal.aborted) return false
+        const changed = cause instanceof HostedRequestError && cause.code === 'canvas_changed'
+        tutorError.value = changed ? 'canvasSelectionChanged' : failureMessage(cause, 'canvasTutorChangeError')
+        // The board changed elsewhere: show its current state, unless the learner has edits of their own to save first.
+        if (changed && !dirty.value) {
           saving.value = false
-          if (cause.canvas) {
-            saved.value = cause.canvas
-            items.value = cause.canvas.items
-          } else await refresh()
-          error.value = 'canvasSelectionChanged'
+          if (cause.canvas) adoptSaved(cause.canvas)
+          else await refresh()
         }
         return false
       } finally {
@@ -247,5 +257,5 @@ export function useLearningCanvas(key: string, accountId: string, connection: Ca
     document.removeEventListener('visibilitychange', saveWhenHidden)
   })
 
-  return { saved, items, adoptSaved, updateSaved, saving, dirty, error, conflict, refresh, flush, replace, resolveConflict, changeTutorOutput, removeTutorItems }
+  return { saved, items, adoptSaved, updateSaved, saving, dirty, hasEdited, error, tutorError, conflict, refresh, flush, replace, resolveConflict, changeTutorOutput, removeTutorItems }
 }

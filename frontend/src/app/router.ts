@@ -49,12 +49,20 @@ const router = createRouter({
     { path: '/signed-in', component: { render: () => null }, beforeEnter: to => {
       const target = useHostedSession().finishSignIn(to.query.result)
       const destination = target ? router.resolve(target) : null
-      if (!destination || destination.path === '/signed-in') return { path: '/exams', replace: true }
+      // Without a return path, take the learner to their Learning library.
+      if (!destination || destination.path === '/signed-in') return { name: 'learning', replace: true }
       const { result: _result, ...query } = destination.query
       return { path: destination.path, query, hash: destination.hash, replace: true }
     } },
     { path: '/connect', name: 'connect', component: () => import('@/features/account/ConnectView.vue') },
-    { path: '/exams', name: 'catalog', component: () => import('@/features/catalog/CatalogView.vue') },
+    {
+      path: '/exams', component: () => import('@/features/exams/ExamAccess.vue'),
+      children: [
+        { path: '', name: 'exams', component: () => import('@/features/exams/ExamsView.vue') },
+        { path: ':examId/attempts/:attemptId', name: 'exam-attempt', props: true,
+          component: () => import('@/features/exams/ExamAttemptView.vue'), meta: { layout: 'study' } },
+      ],
+    },
     {
       path: '/learning', component: () => import('@/features/learning/LearningAccess.vue'), meta: { layout: 'area' },
       children: [
@@ -77,7 +85,6 @@ const router = createRouter({
       ],
     },
     { path: '/my-practice/:id?', name: 'my-practice', component: () => import('@/features/practice/PracticeView.vue'), meta: { layout: 'area' } },
-    { path: '/mine', name: 'mine', redirect: { name: 'practice-records' } },
     { path: '/mine/settings', name: 'settings', component: () => import('@/features/account/SettingsView.vue') },
     { path: '/mine/records', name: 'practice-records', component: () => import('@/features/practice/PracticeView.vue'), props: { historyOnly: true }, meta: { layout: 'area' } },
     {
@@ -86,7 +93,7 @@ const router = createRouter({
         { path: '/manager', name: 'manager', component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'area' } },
         {
           // A collection's tab is part of its path; the learning feature supplies the Learnings tab through a named view.
-          path: '/manager/collections/:id/:tab(materials|learnings|settings)?',
+          path: '/manager/collections/:id/:tab(exams|materials|learnings|settings)?',
           component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'area', managerSection: 'collections' },
           children: [
             { path: '', name: 'manager-collection', components: { learnings: () => import('@/features/learning/CollectionLearnings.vue') } },
