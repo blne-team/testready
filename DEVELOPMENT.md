@@ -87,7 +87,21 @@ load a course pack.
 | Unused files, exports and dependencies | `pnpm --dir frontend run check:unused` |
 | Shared contract tests | `node --test packages/shared/tests/*.test.ts` |
 
-`scripts/deploy-cf.sh` runs all of these and the type-checked frontend build before it deploys.
+`pnpm check` runs all of these and the type-checked frontend build. GitHub Actions runs it on every push to `main` and
+every pull request ([checks.yml](.github/workflows/checks.yml)), and `scripts/deploy-cf.sh` runs it before it deploys.
+
+## Release a version
+
+Versions are Git tags such as `v0.2.0`. To release one, tag the commit on `main` and push the tag:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+[release.yml](.github/workflows/release.yml) runs the checks on the tagged commit, then publishes a GitHub Release that
+lists the commits since the previous version tag. Releasing doesn't deploy: deploy the tagged commit with
+`scripts/deploy-cf.sh` as [DEPLOYMENT.md](DEPLOYMENT.md#update-an-existing-environment) describes.
 
 ## Customize
 

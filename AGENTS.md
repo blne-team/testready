@@ -75,7 +75,7 @@ workers/
                 `--course <dir>`, which prints the preview people's links);
                 tests/ Worker/D1 integration suite, including the course-pack loading test with its fixture pack, and a
                 stand-in OpenID provider (tests/fixtures/identity-provider.ts)
-scripts/        deploy-cf.sh (release checks, then deploy), fetch-ocr-models.mjs (pinned, checksum-verified OCR models)
+scripts/        deploy-cf.sh (`pnpm check`, then deploy), fetch-ocr-models.mjs (pinned, checksum-verified OCR models)
 ```
 
 Worker modules depend only downward: `platform → ai → catalog → tutor → learning → practice → tools → management → mcp → app`. Platform imports nothing above it: the AI layer adds `aiMedia` to Hono's context variables and gives the session route its tutor-model lookup. Tools reads an attempt's reviewed question from Practice to authorize a Practice Tutor citation. Practice reads a lecture's guide and cited sections for the Practice Tutor and checks a checkpoint's lecture through the platform visibility predicates. Learning reads its learners' checkpoint attempts in SQL for records and Mistake boards; nothing in Learning imports Practice.
@@ -128,9 +128,11 @@ Add a new entry where its scope and owner fit; don't attach site-wide policy to 
 | Worker type check | `pnpm --dir workers typecheck` |
 | Worker/D1 integration tests | `pnpm --dir workers test` |
 | Shared contract tests | `node --test packages/shared/tests/*.test.ts` |
+| Every release check (what CI and the deploy script run) | `pnpm check` |
+| Release a version (CI checks the tag, then publishes a GitHub Release) | `git tag vX.Y.Z && git push origin vX.Y.Z` |
 | Deploy | `bash scripts/deploy-cf.sh <app-config> <site-config>` |
 
-For hosted changes, run the Worker integration tests and both type checks; for frontend changes, also the design-system guard and the unused-code check.
+For hosted changes, run the Worker integration tests and both type checks; for frontend changes, also the design-system guard and the unused-code check. `.github/workflows/checks.yml` runs every check on pushes to `main` and on pull requests, with the Worker tests split across runners.
 
 ## Conventions
 

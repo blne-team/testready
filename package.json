@@ -2,12 +2,18 @@
   "name": "testready",
   "private": true,
   "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
   "type": "module",
   "scripts": {
     "dev": "cd frontend && pnpm dev",
     "dev:local": "node workers/scripts/preview-local.mjs --watch",
     "build": "cd frontend && pnpm build",
     "preview:local": "pnpm build && node workers/scripts/preview-local.mjs",
-    "licenses:report": "node scripts/third-party-licenses.mjs"
+    "licenses:report": "node scripts/third-party-licenses.mjs",
+    "check": "pnpm check:code && pnpm test:workers",
+    "check:code": "node --test packages/shared/tests/*.test.ts && pnpm --dir workers typecheck && pnpm --dir frontend run lint && pnpm --dir frontend run check:unused && pnpm --dir frontend run prebuild && pnpm --dir frontend run build",
+    "test:workers": "pnpm --dir workers test"
   }
 }

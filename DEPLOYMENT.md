@@ -138,12 +138,13 @@ to see it. A connected agent can also read your collections and draft learnings 
 bash scripts/deploy-cf.sh "$TESTREADY_APP_CONFIG" "$TESTREADY_SITE_CONFIG"
 ```
 
-The script deploys nothing unless these release checks pass:
+The script deploys nothing unless these release checks pass (`pnpm check`, the same checks GitHub Actions runs):
 
 1. the shared contract tests,
-2. the Worker type check and the Worker/D1 integration tests,
+2. the Worker type check,
 3. the frontend design-system guard and unused-code check,
-4. the OCR model download (checksum-verified) and the type-checked frontend build.
+4. the OCR model download (checksum-verified) and the type-checked frontend build,
+5. the Worker/D1 integration tests.
 
 It then deploys the application Worker, then the site Worker. The first deploy also creates the custom domain and its
 certificate, which can take a few minutes to become active.

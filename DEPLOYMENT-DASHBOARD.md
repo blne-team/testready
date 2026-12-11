@@ -144,13 +144,14 @@ learners to see it. A connected agent can also read your collections and draft l
 
 ## 4. Deploy the application Worker
 
-The command-line script deploys nothing unless the release checks pass. Here the build command runs the same checks, in
-the same order as `scripts/deploy-cf.sh`, so a failing check stops the build before the deploy command runs:
+The command-line script deploys nothing unless the release checks pass. Here the build command runs the same checks,
+`pnpm check`, as `scripts/deploy-cf.sh` does, so a failing check stops the build before the deploy command runs:
 
 1. the shared contract tests,
-2. the Worker type check and the Worker/D1 integration tests,
+2. the Worker type check,
 3. the frontend design-system guard and unused-code check,
-4. the OCR model download (checksum-verified) and the type-checked frontend build.
+4. the OCR model download (checksum-verified) and the type-checked frontend build,
+5. the Worker/D1 integration tests.
 
 Create the Worker from the repository: in **Workers & Pages**, select **Create application**, choose **GitHub** or
 **GitLab**, authorize Cloudflare's access to your copy of the repository if asked, select it and enter these settings
@@ -161,7 +162,7 @@ before **Save and Deploy**:
 | Worker name | `testready-app` |
 | Production branch | `main` (or the branch that holds your configuration files) |
 | Root directory | The repository root (`/`), where `pnpm-lock.yaml` and `pnpm-workspace.yaml` are |
-| Build command | `node --test packages/shared/tests/*.test.ts && pnpm --dir workers typecheck && pnpm --dir workers test && pnpm --dir frontend run lint && pnpm --dir frontend run check:unused && pnpm --dir frontend run prebuild && pnpm --dir frontend run build` |
+| Build command | `pnpm check` |
 | Deploy command | `workers/node_modules/.bin/wrangler deploy --config workers/app.prod.toml` |
 | Build variable `PNPM_VERSION` | `12.18.0`, the version the root `package.json` pins in `packageManager`. The build image defaults to an older pnpm that cannot read this workspace's settings. |
 
