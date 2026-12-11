@@ -140,7 +140,7 @@ A new environment is an empty platform: it has no collections, study materials, 
 you are the owner (step 7), add content in the manager workspace: create a collection and choose its audience, import or
 write its practice sets, add study materials, define exams, and author learnings from them; publish each part for
 learners to see it. A connected agent can also read your collections and draft learnings over MCP (see
-[Connect an agent](README.md#connect-an-agent)); a person reviews and publishes its drafts.
+[Connect an agent](GUIDE.md#connect-an-agent)); a person reviews and publishes its drafts.
 
 ## 4. Deploy the application Worker
 

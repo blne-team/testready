@@ -43,5 +43,3 @@ This Agreement shall be governed by the laws of the People's Republic of China, 
 ---
 
 For questions about contributing to TestReady, open an issue in the [TestReady issue tracker](https://github.com/blne-team/testready/issues).
-
-Adapted from the Exameow Contributor License Agreement, © 2026 heshengtao.

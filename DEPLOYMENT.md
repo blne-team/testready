@@ -130,7 +130,7 @@ A new environment is an empty platform: it has no collections, study materials, 
 you are the owner (step 6), add content in the manager workspace: create a collection and choose its audience, import or
 write its practice sets, add study materials, define exams, and author learnings from them; publish each part for learners
 to see it. A connected agent can also read your collections and draft learnings over MCP (see
-[Connect an agent](README.md#connect-an-agent)); a person reviews and publishes its drafts.
+[Connect an agent](GUIDE.md#connect-an-agent)); a person reviews and publishes its drafts.
 
 ## 5. Deploy
 
@@ -184,7 +184,7 @@ Before opening the site to learners, work through the
 
 AI features stay off until the deployment allows provider endpoints and staff save a model profile. The deployment
 decides which endpoints and media capabilities exist; staff choose models and keys inside TestReady (see
-[Configure hosted AI](README.md#configure-hosted-ai)).
+[AI settings](GUIDE.md#ai-settings)).
 
 ### Provider endpoints
 
