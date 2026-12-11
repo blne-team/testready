@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { newId, QuestionType, type Question } from '@testready/shared'
+import { newId, QuestionType, type AuditEvent, type Question } from '@testready/shared'
 import { account, api, call, json, manage, session, sessionToken } from './api'
 
 /** Account roles and grants set up directly in D1, so a test can start from the access it is about. */
@@ -43,6 +43,18 @@ export async function accessRevision(id: string) {
 }
 
 export const sql = (query: string, ...args: unknown[]) => env.DB.prepare(query).bind(...args).run()
+
+/**
+ * The audit log as the account of `cookie` reads it, newest first. Unless `joins`, without the `account.joined` entries
+ * of the accounts the test signed in, which every account records when it claims its invitation.
+ */
+export async function auditEvents(cookie: string, { joins = false } = {}): Promise<AuditEvent[]> {
+  const { events }: { events: AuditEvent[] } = await json(await manage(cookie, '/audit'))
+  return joins ? events : events.filter(event => event.action !== 'account.joined')
+}
+
+/** The actions of `auditEvents`, newest first. */
+export const auditActions = async (cookie: string, options?: { joins?: boolean }) => (await auditEvents(cookie, options)).map(event => event.action)
 
 /** Grants learner permissions directly to account `id`. */
 export const grant = (id: string, ...permissions: string[]) =>

@@ -6,7 +6,7 @@ Welcome to {appName} (the "Service"). By accessing or using the Service you agre
 
 ## 2. The Service
 
-The Service offers browser-based exam practice. Practice access is by invitation. Signed-in learners with practice access can use the sample and save and review their attempts.
+The Service offers browser-based exam practice. Access is by invitation or, when the site allows it, by signing in with an account at an accepted sign-in provider. A new account has no practice access until site staff grant it. Signed-in learners with practice access can use the sample and save and review their attempts.
 
 ## 3. Acceptable Use
 

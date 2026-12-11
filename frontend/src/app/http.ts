@@ -1,5 +1,8 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import type { HostedErrorCode, HostedSession, LearningCanvas, SavedAttempt, TutorStreamError, TutorStreamEvent } from '@testready/shared'
+import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser'
+import type {
+  HostedErrorCode, HostedSession, LearningCanvas, ProviderSignInStart, SavedAttempt, TutorStreamError, TutorStreamEvent,
+} from '@testready/shared'
 const apiPrefix = '/api/v1'
 export const apiUrl = (path: string) => `${apiPrefix}${path}`
 
@@ -77,6 +80,10 @@ export async function hostedStream<T>(path: string, signal: AbortSignal, payload
 
 export const auth = {
   session: (signal: AbortSignal) => hostedRequest<HostedSession>('/auth/session', signal),
-  signIn: (signal: AbortSignal) => hostedRequest<{ url: string }>('/auth/start', signal, 'POST'),
+  /** The challenge a passkey signs to sign in, for any passkey of this site the browser holds. */
+  passkeyOptions: (signal: AbortSignal) => hostedRequest<PublicKeyCredentialRequestOptionsJSON>('/auth/passkey/options', signal, 'POST'),
+  signIn: (credential: AuthenticationResponseJSON, signal: AbortSignal) => hostedRequest<void>('/auth/passkey', signal, 'POST', { credential }),
   signOut: (signal: AbortSignal) => hostedRequest<void>('/auth/logout', signal, 'POST'),
+  /** The address of an external provider's sign-in page, which brings the browser back to `/#/signed-in`. */
+  providerStart: (start: ProviderSignInStart, signal: AbortSignal) => hostedRequest<{ url: string }>('/auth/provider/start', signal, 'POST', start),
 }

@@ -4,7 +4,7 @@ import { learnerPermissions, managerPermissions, newId, pageLimits } from '@test
 import { ManagementRepository } from '../src/management/repository'
 import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { account, api, call, expectStatus, json, manage } from './helpers/api'
-import { accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest } from './helpers/fixtures'
+import { auditActions, auditEvents, accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest } from './helpers/fixtures'
 import { author } from './helpers/learning'
 
 const contentGrants = ['content.read', 'content.write', 'content.audience.write', 'content.publish']
@@ -20,7 +20,6 @@ const suspend = (actor: TestAccount, id: string) => manage(actor.cookie, `/accou
 const revokeSessions = (actor: TestAccount, id: string) => manage(actor.cookie, `/accounts/${id}/sessions`, 'DELETE')
 const storeOf = (actor: TestAccount, db: D1Database = env.DB) =>
   new ManagementRepository({ db, actor: actor.id, session: tokenDigest(actor.token) })
-const auditActions = async (actor: TestAccount) => (await json(await manage(actor.cookie, '/audit'))).events.map((event: { action: string }) => event.action)
 const workspaceGroup = async (actor: TestAccount, id: string) => (await json(await manage(actor.cookie, '/workspace'))).groups.find((row: { id: string }) => row.id === id)
 const directoryEntry = async (actor: TestAccount, id: string) => (await json(await manage(actor.cookie, `/accounts?q=${id}`))).accounts[0]
 
@@ -220,7 +219,7 @@ describe('groups', () => {
     expect(await offered(other.cookie)).toBe(false)
     expect(await env.DB.prepare('SELECT audience FROM collections WHERE id = ?').bind(practice.collection).first('audience')).toBe('groups')
     expect(await env.DB.prepare('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?').bind(unrelated, learner.id).first()).not.toBeNull()
-    const audit = (await json(await manage(staff.cookie, '/audit'))).events
+    const audit = (await auditEvents(staff.cookie))
       .filter((event: { action: string }) => event.action === 'group.deleted')
     expect(audit).toEqual([expect.objectContaining({ actorId: editor.id, targetId: target, detail: { name: 'Trade learners' } })])
     await expectStatus(remove(staff, unrelated), 204)
@@ -246,7 +245,7 @@ describe('groups', () => {
     expect((await account(learner.cookie)).permissions).toEqual(['search.view'])
     await expectStatus(manage(editor.cookie, `/groups/${id}/members/${learner.id}`, 'DELETE'), 204)
     expect((await account(learner.cookie)).permissions).toEqual([])
-    expect(await auditActions(staff)).toEqual(expect.arrayContaining(['group.created', 'group.member_added', 'group.renamed', 'group.permissions_changed', 'group.member_removed']))
+    expect(await auditActions(staff.cookie)).toEqual(expect.arrayContaining(['group.created', 'group.member_added', 'group.renamed', 'group.permissions_changed', 'group.member_removed']))
   })
 
   it('combine their permissions with an account\'s own permissions', async () => {
@@ -272,7 +271,7 @@ describe('groups', () => {
     const editor = await manager('editor', ['groups.read', 'groups.members.write'])
     const learner = await signedIn('alice')
     const learners = await group('Trade learners')
-    await sql('UPDATE users SET email = ? WHERE id IN (?, ?)', 'manual-enrollment@example.test', learner.id, staff.id)
+    await sql('UPDATE users SET email = ? WHERE id = ?', 'manual-enrollment@example.test', learner.id)
     await expectStatus(manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: 'manual-enrollment@example.test' }), 204)
     expect(await env.DB.prepare('SELECT user_id FROM group_members WHERE group_id = ?').bind(learners).all()).toMatchObject({ results: [{ user_id: learner.id }] })
     const again = await manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: learner.id })
@@ -280,14 +279,14 @@ describe('groups', () => {
     expect(await again.json()).toEqual({ error: 'already_member' })
     const missing = await manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: 'nobody@example.test' })
     expect(await missing.json()).toEqual({ error: 'management_conflict' })
-    const added = (await json(await manage(staff.cookie, '/audit'))).events.find((event: { action: string }) => event.action === 'group.member_added')
+    const added = (await auditEvents(staff.cookie)).find((event: { action: string }) => event.action === 'group.member_added')
     expect(added).toMatchObject({ targetId: learner.id, targetEmail: 'manual-enrollment@example.test' })
   })
 
   it('page the directory and a roster by id with cursor and nextCursor', async () => {
     const staff = await owner()
     const ids = Array.from({ length: pageLimits.groupMembers + 1 }, () => newId())
-    await env.DB.batch(ids.map(id => env.DB.prepare('INSERT INTO users (id, email) VALUES (?, ?)').bind(id, `${id}@paging.test`)))
+    await env.DB.batch(ids.map(id => env.DB.prepare("INSERT INTO users (id, name, email, status) VALUES (?, ?, ?, 'active')").bind(id, id, `${id}@paging.test`)))
     const learners = await group('Paged learners', [], ids)
     const pages = async (path: string, rows: 'accounts' | 'members') => {
       const first = await json(await manage(staff.cookie, path))
@@ -422,18 +421,19 @@ describe('content publishing', () => {
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PATCH', { action: 'archive', revision: 1 }), 200)
     expect(await offered()).toBe(false)
 
-    expect((await auditActions(staff)).sort()).toEqual([
+    expect((await auditActions(staff.cookie)).sort()).toEqual([
       'group.created', 'group.member_added', 'collection.created', 'resource.created', 'resource.published', 'collection.published', 'collection.archived',
     ].sort())
-    // Audit entries name the content they changed, for readers who may read that content.
-    const names = async (actor: TestAccount) => Object.fromEntries((await json(await manage(actor.cookie, '/audit'))).events
+    // Audit entries name the account or the content they changed, content only for readers who may read it.
+    const names = async (actor: TestAccount) => Object.fromEntries((await auditEvents(actor.cookie))
       .map((event: { action: string; targetName: string | null }) => [event.action, event.targetName]))
     expect(await names(staff)).toEqual({
-      'group.created': null, 'group.member_added': null, 'collection.created': 'Trade cohort', 'collection.published': 'Trade cohort',
+      'group.created': null, 'group.member_added': 'alice', 'collection.created': 'Trade cohort', 'collection.published': 'Trade cohort',
       'collection.archived': 'Trade cohort', 'resource.created': 'Private trade practice', 'resource.published': 'Private trade practice',
     })
     const auditor = await manager('auditor', ['audit.view'])
-    expect(Object.values(await names(auditor)).every(name => name === null)).toBe(true)
+    // Without content access, an auditor sees who an entry is about, as with emails, but no content names.
+    expect(Object.entries(await names(auditor)).filter(([, name]) => name !== null)).toEqual([['group.member_added', 'alice']])
   })
 
   it('publishes nothing when the publication fails', async () => {
@@ -523,7 +523,7 @@ describe('collection audiences', () => {
     expect(await repository.draft(draft)).toBeNull()
     expect(await repository.drafts(target)).toEqual([])
     const ownerStore = storeOf(staff)
-    await sql('UPDATE users SET disabled_at = 1 WHERE id = ?', staff.id)
+    await sql("UPDATE users SET status = 'suspended' WHERE id = ?", staff.id)
     expect(await ownerStore.workspace()).toEqual({ groups: [], collections: [] })
   })
 
@@ -532,7 +532,7 @@ describe('collection audiences', () => {
     { name: 'content.write', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.write'", changesAudience: false },
     { name: 'content.audience.write', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.audience.write'", changesAudience: true },
     { name: 'groups.read', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'groups.read'", changesAudience: true },
-    { name: 'enabled account', sql: 'UPDATE users SET disabled_at = 1 WHERE id = ?', changesAudience: false },
+    { name: 'active account', sql: "UPDATE users SET status = 'suspended' WHERE id = ?", changesAudience: false },
     { name: 'manager role', sql: "UPDATE users SET role = 'learner' WHERE id = ?", changesAudience: false },
   ])('are not saved after the manager loses the $name', async scenario => {
     const { editor, first, target } = await audienceFixture()
@@ -676,7 +676,7 @@ describe('management writes recheck access atomically', () => {
     { name: 'session revoked', change: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.editorDigest) },
     { name: 'session expired', change: (race: Race) => sql('UPDATE sessions SET expires_at = 0 WHERE token_digest = ?', race.editorDigest) },
     { name: 'session reassigned', change: (race: Race) => sql('UPDATE sessions SET user_id = ? WHERE token_digest = ?', race.subject.id, race.editorDigest) },
-    { name: 'account disabled', change: (race: Race) => sql('UPDATE users SET disabled_at = 1 WHERE id = ?', race.editor.id) },
+    { name: 'account suspended', change: (race: Race) => sql("UPDATE users SET status = 'suspended' WHERE id = ?", race.editor.id) },
     { name: 'manager demoted', change: (race: Race) => sql("UPDATE users SET role = 'learner' WHERE id = ?", race.editor.id) },
   ])('no manager write commits after the $name', async ({ change }) => {
     const race = await raceFixture()
@@ -692,7 +692,7 @@ describe('management writes recheck access atomically', () => {
 
   it.each([
     { name: 'owner role revoked', change: (race: Race) => sql("UPDATE users SET role = 'manager' WHERE id = ?", race.staff.id) },
-    { name: 'owner disabled', change: (race: Race) => sql('UPDATE users SET disabled_at = 1 WHERE id = ?', race.staff.id) },
+    { name: 'owner suspended', change: (race: Race) => sql("UPDATE users SET status = 'suspended' WHERE id = ?", race.staff.id) },
     { name: 'owner session revoked', change: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.ownerDigest) },
   ])('no owner write commits after the $name', async ({ change }) => {
     const race = await raceFixture()

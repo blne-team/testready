@@ -1,35 +1,154 @@
-import { describe, expect, it } from 'vitest'
-import { account, api, call, json, manage, session, signIn } from './helpers/api'
-import { owner, sql } from './helpers/fixtures'
-import { identityProvider } from './helpers/identity-provider'
+import { env } from 'cloudflare:workers'
+import { newId, passkeyLimits, type AccountLink, type Invitation, type Passkey } from '@testready/shared'
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  account, addPasskey, api, call, claimLink, expectStatus, invitedAccount, json, linkToken, manage, openLink, passkeySignIn, providerSignIn, session,
+} from './helpers/api'
+import { auditActions, count, group, owner, signedIn, sql } from './helpers/fixtures'
 import { seedModelProfile } from './helpers/ai'
+import { identityProvider, type IdentityClaims } from './helpers/identity-provider'
+import { verifiedEmail } from '../src/platform/sign-in-providers'
+import { TestPasskey } from './helpers/passkeys'
+import { randomToken } from '../src/platform/digest'
 
-describe('OIDC sign-in', () => {
-  it.each([
-    ['a nonce from another login', { nonce: 'wrong' }],
-    ['another audience', { aud: 'wrong' }],
-    ['an invalid signature', { tamper: true }],
-  ])('rejects an ID token with %s', async (_case, claims) => {
-    const { succeeded, cookie } = await signIn('alice', claims)
-    expect(succeeded).toBe(false)
-    expect(cookie).toBeUndefined()
+const invite = (cookie: string, body: { name: string; email?: string | null; groupIds?: string[] }) =>
+  manage(cookie, '/accounts', 'POST', { email: null, groupIds: [], ...body })
+const invited = async (cookie: string, name = 'Alice', body: { email?: string | null; groupIds?: string[] } = {}): Promise<Invitation> =>
+  json(await invite(cookie, { name, ...body }), 201)
+const directoryStatus = async (cookie: string, id: string) =>
+  (await json(await manage(cookie, `/accounts?q=${id}`))).accounts.find((row: { id: string }) => row.id === id)?.status
+const attempts = (cookie: string | undefined) => call(`${api}/practice/attempts`, { cookie })
+
+/** A person who joined through an invitation: their account id, passkey and session cookie. */
+async function joined(staff: string, name = 'Alice', body: { email?: string | null; groupIds?: string[] } = {}) {
+  const { account: { id }, link } = await invited(staff, name, body)
+  const { response, passkey, cookie } = await claimLink(linkToken(link.url))
+  await expectStatus(response, 204)
+  return { id, passkey, cookie: cookie! }
+}
+
+describe('invitations', () => {
+  it('admit a person with the groups staff chose, once they claim the link with a passkey', async () => {
+    const staff = await owner()
+    const readers = await group('Readers', ['practice.view'])
+    const { account: invitee, link } = await invited(staff.cookie, 'Alice Example', { email: 'alice@example.test', groupIds: [readers] })
+    expect(invitee).toMatchObject({ name: 'Alice Example', email: 'alice@example.test', status: 'invited', groupIds: [readers], linkExpiresAt: link.expiresAt })
+    expect(link.url).toMatch(new RegExp(`^${env.APP_ORIGIN}/#/join/[A-Za-z0-9_-]{43}$`))
+
+    const { response } = await openLink(linkToken(link.url))
+    const read = await json(response)
+    expect(read.link).toEqual({ name: 'Alice Example', purpose: 'invitation' })
+    expect(read.options).toMatchObject({ rp: { id: new URL(env.APP_ORIGIN).hostname }, user: { name: 'alice@example.test', displayName: 'Alice Example' } })
+
+    const { response: claimed, cookie } = await claimLink(linkToken(link.url))
+    await expectStatus(claimed, 204)
+    expect(await account(cookie!)).toMatchObject({ id: invitee.id, name: 'Alice Example', permissions: ['practice.view'] })
+    expect((await call(`${api}/catalog/sets`, { cookie })).status).toBe(200)
+    const [listed] = (await json(await manage(staff.cookie, '/accounts?status=active'))).accounts.filter((row: { id: string }) => row.id === invitee.id)
+    expect(listed).toMatchObject({ status: 'active', linkExpiresAt: null })
+    expect(await auditActions(staff.cookie, { joins: true })).toEqual(expect.arrayContaining(['account.invited', 'group.member_added', 'account.joined']))
   })
 
-  it('accepts each callback once', async () => {
-    const first = await signIn('alice')
-    expect(first.succeeded).toBe(true)
-    const replay = await call(first.callbackPath, { cookie: first.login })
-    expect(replay.headers.get('Location')).toMatch(/\/#\/signed-in\?result=failed$/)
+  it('work once, until they expire, and only as the newest link of their account', async () => {
+    const staff = await owner()
+    const { account: { id }, link } = await invited(staff.cookie)
+    const renewed: AccountLink = await json(await manage(staff.cookie, `/accounts/${id}/invitation`, 'POST'))
+    expect(await json((await openLink(linkToken(link.url))).response, 404)).toEqual({ error: 'link_invalid' })
+
+    await sql('UPDATE account_links SET expires_at = ? WHERE user_id = ?', Date.now() - 1, id)
+    expect((await openLink(linkToken(renewed.url))).response.status).toBe(404)
+    const fresh: AccountLink = await json(await manage(staff.cookie, `/accounts/${id}/invitation`, 'POST'))
+    await expectStatus((await claimLink(linkToken(fresh.url))).response, 204)
+    expect(await json((await openLink(linkToken(fresh.url))).response, 404)).toEqual({ error: 'link_invalid' })
+    expect(await count('SELECT COUNT(*) AS count FROM passkeys WHERE user_id = ?', id)).toBe(1)
   })
 
-  it('maps each subject to one account across sessions, starting without permissions', async () => {
-    const [alice, aliceAgain, bob] = await Promise.all([session('alice'), session('alice'), session('bob')])
-    const [first, second, other] = await Promise.all([alice, aliceAgain, bob].map(account))
-    expect(second.id).toBe(first.id)
-    expect(other.id).not.toBe(first.id)
-    expect(first.permissions).toEqual([])
-    expect((await json(await call(`${api}/practice/attempts`, { cookie: alice }))).attempts).toEqual([])
-    expect((await call(`${api}/catalog/sets`, { cookie: alice })).status).toBe(403)
+  it('refuse a passkey made for another site or another ceremony, and keep the link usable', async () => {
+    const { token } = await invitedAccount('alice')
+    for (const fault of [{ origin: 'https://phish.example' }, { rpId: 'phish.example' }, { challenge: 'not-the-challenge' }, { absent: true }, { unverified: true }]) {
+      expect(await json((await claimLink(token, fault)).response, 400), JSON.stringify(fault)).toEqual({ error: 'passkey_failed' })
+    }
+    const { options } = await json((await openLink(token)).response)
+    const { credential } = await TestPasskey.register(options)
+    // The ceremony is bound to the browser that read the link.
+    expect(await json(await call(`${api}/auth/link/claim`, { method: 'POST', body: { token, name: 'Laptop', credential } }), 400)).toEqual({ error: 'passkey_failed' })
+    await expectStatus((await claimLink(token)).response, 204)
+  })
+
+  it('are revoked by deleting the invited account, which leaves no sign-in behind', async () => {
+    const staff = await owner()
+    const { account: { id }, link } = await invited(staff.cookie, 'Alice', { email: 'alice@example.test' })
+    await expectStatus(manage(staff.cookie, `/accounts/${id}/invitation`, 'DELETE'), 204)
+    expect(await count('SELECT COUNT(*) AS count FROM users WHERE id = ?', id)).toBe(0)
+    expect((await openLink(linkToken(link.url))).response.status).toBe(404)
+    await expectStatus(manage(staff.cookie, `/accounts/${id}/invitation`, 'DELETE'), 404)
+    expect(await auditActions(staff.cookie)).toContain('account.invitation_revoked')
+    // The email is free again.
+    await invited(staff.cookie, 'Alice again', { email: 'ALICE@example.test' })
+  })
+
+  it('need the invite grant, enrollment authority for each group, and an unused email', async () => {
+    const staff = await owner()
+    const cohort = await group('Cohort')
+    const inviter = await signedIn('inviter', { role: 'manager', management: ['accounts.read', 'accounts.invite'] })
+    const enroller = await signedIn('enroller', { role: 'manager', management: ['accounts.read', 'accounts.invite', 'groups.read', 'groups.members.write'] })
+    const reader = await signedIn('reader', { role: 'manager', management: ['accounts.read'] })
+    expect(await json(await invite(reader.cookie, { name: 'Bob' }), 403)).toEqual({ error: 'not_allowed' })
+    expect((await invite(inviter.cookie, { name: 'Bob', groupIds: [cohort] })).status).toBe(409)
+    await invited(inviter.cookie, 'Bob', { email: 'bob@example.test' })
+    expect(await json(await invite(enroller.cookie, { name: 'Bob', email: 'Bob@Example.test', groupIds: [cohort] }), 409)).toEqual({ error: 'email_taken' })
+    const { account } = await invited(enroller.cookie, 'Carol', { groupIds: [cohort] })
+    // Without the site-wide roster grant the directory withholds memberships, but the invitation made one.
+    expect(account.groupIds).toBeNull()
+    expect(await count('SELECT COUNT(*) AS count FROM group_members WHERE group_id = ? AND user_id = ?', cohort, account.id)).toBe(1)
+    expect((await invite(staff.cookie, { name: 'Dan', email: 'not an email' })).status).toBe(400)
+    // An invited account is no one to manage yet: it cannot be suspended, only revoked.
+    await expectStatus(manage(staff.cookie, `/accounts/${account.id}/status`, 'PUT', { suspended: true }), 409)
+  })
+
+  it('let staff enroll an invited learner in groups before they first sign in', async () => {
+    const staff = await owner()
+    const cohort = await group('Cohort', ['practice.view'])
+    const { account: { id }, link } = await invited(staff.cookie, 'Alice', { email: 'alice@example.test' })
+    await expectStatus(manage(staff.cookie, `/groups/${cohort}/members`, 'POST', { account: 'alice@example.test' }), 204)
+    const { cookie } = await claimLink(linkToken(link.url))
+    expect(await account(cookie!)).toMatchObject({ id, permissions: ['practice.view'] })
+  })
+})
+
+describe('passkey sign-in', () => {
+  it('signs in the account a passkey belongs to, once per challenge', async () => {
+    const staff = await owner()
+    const alice = await joined(staff.cookie)
+    const { response, cookie } = await passkeySignIn(alice.passkey)
+    await expectStatus(response, 204)
+    expect((await account(cookie!)).id).toBe(alice.id)
+
+    const start = await call(`${api}/auth/passkey/options`, { method: 'POST' })
+    const login = start.headers.getSetCookie().find(value => value.startsWith('__Host-testready_login='))!.split(';')[0]
+    const credential = await alice.passkey.assert(await json(start))
+    await expectStatus(call(`${api}/auth/passkey`, { method: 'POST', body: { credential }, cookie: login }), 204)
+    expect(await json(await call(`${api}/auth/passkey`, { method: 'POST', body: { credential }, cookie: login }), 400)).toEqual({ error: 'sign_in_failed' })
+  })
+
+  it('refuses an unknown passkey, another site and a missing presence check alike', async () => {
+    const staff = await owner()
+    const alice = await joined(staff.cookie)
+    const { options } = await json((await openLink((await invitedAccount('stranger')).token)).response)
+    const { passkey: unknown } = await TestPasskey.register(options)
+    expect(await json((await passkeySignIn(unknown)).response, 400)).toEqual({ error: 'sign_in_failed' })
+    for (const fault of [{ origin: 'https://phish.example' }, { rpId: 'phish.example' }, { absent: true }, { unverified: true }]) {
+      expect((await passkeySignIn(alice.passkey, fault)).response.status, JSON.stringify(fault)).toBe(400)
+    }
+  })
+
+  it('records when a passkey was used and keeps signing in with a synced passkey', async () => {
+    const { token } = await invitedAccount('alice')
+    const { passkey, cookie } = await claimLink(token, { name: 'Phone', synced: true })
+    await expectStatus((await passkeySignIn(passkey)).response, 204)
+    await expectStatus((await passkeySignIn(passkey)).response, 204)
+    const [listed]: Passkey[] = (await json(await call(`${api}/account/passkeys`, { cookie }))).passkeys
+    expect(listed).toMatchObject({ name: 'Phone', backedUp: true, lastUsedAt: expect.any(Number) })
   })
 
   it('says whether the account has a model for AI help, as the tutor resolves it', async () => {
@@ -39,19 +158,82 @@ describe('OIDC sign-in', () => {
     expect((await account(alice)).tutorModel).toEqual({ acceptsImages: true })
   })
 
-  it('records an email address only when the provider verified it', async () => {
-    expect((await account(await session('bob', { email: 'bob@example.com', email_verified: false }))).email).toBeNull()
-    expect((await account(await session('bob', { email: 'bob@example.com' }))).email).toBe('bob@example.com')
+  it('starts a new account without permissions', async () => {
+    const alice = await session('alice')
+    expect((await account(alice)).permissions).toEqual([])
+    expect((await json(await attempts(alice))).attempts).toEqual([])
+    expect((await call(`${api}/catalog/sets`, { cookie: alice })).status).toBe(403)
+  })
+})
+
+describe('recovery', () => {
+  it('lets account support give a learner a new passkey, replacing the lost ones', async () => {
+    const staff = await owner()
+    const support = await signedIn('support', { role: 'manager', management: ['accounts.read', 'accounts.recovery.write', 'audit.view'] })
+    const alice = await joined(staff.cookie)
+    const recovery: AccountLink = await json(await manage(support.cookie, `/accounts/${alice.id}/recovery`, 'POST', { removeSignInMethods: true }))
+    expect((await attempts(alice.cookie)).status).toBe(401)
+    expect((await passkeySignIn(alice.passkey)).response.status).toBe(400)
+    expect(recovery.expiresAt).toBeLessThan(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    expect((await json((await openLink(linkToken(recovery.url))).response)).link).toEqual({ name: 'Alice', purpose: 'recovery' })
+    const { response, passkey, cookie } = await claimLink(linkToken(recovery.url))
+    await expectStatus(response, 204)
+    expect((await account(cookie!)).id).toBe(alice.id)
+    await expectStatus((await passkeySignIn(passkey)).response, 204)
+    const actions = await auditActions(support.cookie)
+    expect(actions).toEqual(expect.arrayContaining(['account.sign_in_methods_removed', 'account.link_issued', 'account.recovered']))
   })
 
-  it('revokes the previous session when the browser signs in again', async () => {
-    const previous = await session('alice')
-    const start = await call(`${api}/auth/start`, { method: 'POST' })
-    const login = start.headers.getSetCookie()[0]!.split(';')[0]!
-    const callback = await identityProvider.authorize((await start.json<{ url: string }>()).url, 'alice')
-    const response = await call(`${callback.pathname}${callback.search}`, { cookie: `${login}; ${previous}` })
-    expect(response.headers.get('Location')).toMatch(/\/#\/signed-in\?result=success$/)
-    expect((await call(`${api}/practice/attempts`, { cookie: previous })).status).toBe(401)
+  it('reaches only learners for delegated staff, and never owners or the wrong kind of link', async () => {
+    const staff = await owner()
+    const support = await signedIn('support', { role: 'manager', management: ['accounts.read', 'accounts.recovery.write', 'accounts.invite'] })
+    const colleague = await signedIn('colleague', { role: 'manager' })
+    const alice = await joined(staff.cookie)
+    const { account: pending } = await invited(staff.cookie, 'Bob')
+    const recover = (cookie: string, target: string, removeSignInMethods = false) =>
+      manage(cookie, `/accounts/${target}/recovery`, 'POST', { removeSignInMethods })
+    for (const target of [colleague.id, staff.id, support.id]) await expectStatus(recover(support.cookie, target, true), 404)
+    expect(await count('SELECT COUNT(*) AS count FROM passkeys WHERE user_id IN (?, ?, ?)', colleague.id, staff.id, support.id)).toBe(3)
+    await expectStatus(recover(support.cookie, pending.id), 404)
+    await expectStatus(manage(support.cookie, `/accounts/${alice.id}/invitation`, 'POST'), 404)
+    await expectStatus(manage(support.cookie, `/accounts/${alice.id}/invitation`, 'DELETE'), 404)
+    await expectStatus(recover(staff.cookie, colleague.id), 200)
+    const inviter = await signedIn('inviter', { role: 'manager', management: ['accounts.read', 'accounts.invite'] })
+    expect(await json(await recover(inviter.cookie, alice.id), 403)).toEqual({ error: 'not_allowed' })
+  })
+})
+
+describe('sign-in methods in Settings', () => {
+  it('offers to register a new passkey, excluding the ones the account has', async () => {
+    const staff = await owner()
+    const alice = await joined(staff.cookie)
+    const options = await json(await call(`${api}/account/passkeys/options`, { method: 'POST', cookie: alice.cookie }))
+    expect(options.excludeCredentials).toEqual([expect.objectContaining({ id: alice.passkey.id })])
+  })
+
+  it('adds a passkey through a ceremony bound to the browser, up to the limit', async () => {
+    const alice = await session('alice')
+    const laptop: Passkey = await json((await addPasskey(alice, '  Laptop  ')).response, 201)
+    expect(laptop).toMatchObject({ name: 'Laptop', lastUsedAt: null, backedUp: false })
+    let { passkeys }: { passkeys: Passkey[] } = await json(await call(`${api}/account/passkeys`, { cookie: alice }))
+    expect(passkeys.map(passkey => passkey.name)).toEqual(['Test passkey', 'Laptop'])
+
+    await expectStatus(call(`${api}/account/passkeys/${laptop.id}`, { method: 'PATCH', cookie: alice, body: { name: 'Work laptop' } }), 204)
+    await expectStatus(call(`${api}/account/passkeys/${passkeys[0]!.id}`, { method: 'DELETE', cookie: alice }), 204)
+    expect(await json(await call(`${api}/account/passkeys/${laptop.id}`, { method: 'DELETE', cookie: alice }), 409)).toEqual({ error: 'last_sign_in_method' })
+    ;({ passkeys } = await json(await call(`${api}/account/passkeys`, { cookie: alice })))
+    expect(passkeys).toEqual([expect.objectContaining({ id: laptop.id, name: 'Work laptop' })])
+
+    const bob = await session('bob')
+    await expectStatus(call(`${api}/account/passkeys/${laptop.id}`, { method: 'DELETE', cookie: bob }), 404)
+    await expectStatus(call(`${api}/account/passkeys/${laptop.id}`, { method: 'PATCH', cookie: bob, body: { name: 'Mine' } }), 404)
+
+    const { id } = await account(alice)
+    await env.DB.batch(Array.from({ length: passkeyLimits.perAccount - 1 }, (_, index) => env.DB.prepare(`INSERT INTO passkeys
+      (id, user_id, credential_id, public_key, counter, transports, backed_up, name, created_at) VALUES (?, ?, ?, 'key', 0, '[]', 0, 'Spare', 0)`)
+      .bind(crypto.randomUUID(), id, `spare-${index}`)))
+    expect(await json((await addPasskey(alice, 'One too many')).response, 409)).toEqual({ error: 'passkey_limit' })
+    expect(await auditActions((await owner()).cookie)).toEqual(expect.arrayContaining(['account.passkey_added', 'account.passkey_removed']))
   })
 })
 
@@ -59,33 +241,222 @@ describe('sessions', () => {
   it('signs out only the current session', async () => {
     const [current, other] = [await session('alice'), await session('alice')]
     expect((await call(`${api}/auth/logout`, { method: 'POST', cookie: current })).status).toBe(204)
-    expect((await call(`${api}/practice/attempts`, { cookie: current })).status).toBe(401)
-    expect((await call(`${api}/practice/attempts`, { cookie: other })).status).toBe(200)
+    expect((await attempts(current)).status).toBe(401)
+    expect((await attempts(other)).status).toBe(200)
+  })
+
+  it('revokes the previous session when the browser signs in again', async () => {
+    const staff = await owner()
+    const alice = await joined(staff.cookie)
+    const { response } = await passkeySignIn(alice.passkey, {}, alice.cookie)
+    await expectStatus(response, 204)
+    expect((await attempts(alice.cookie)).status).toBe(401)
   })
 
   it('ends every session of a suspended account and blocks its sign-in until reactivated', async () => {
     const staff = await owner()
-    const browsers = [await session('alice'), await session('alice')]
-    const { id } = await account(browsers[0]!)
-    expect((await manage(staff.cookie, `/accounts/${id}/status`, 'PUT', { suspended: true })).status).toBe(204)
-    for (const cookie of browsers) expect((await call(`${api}/practice/attempts`, { cookie })).status).toBe(401)
-    expect((await signIn('alice')).succeeded).toBe(false)
+    const alice = await joined(staff.cookie)
+    const second = (await passkeySignIn(alice.passkey)).cookie
+    await expectStatus(manage(staff.cookie, `/accounts/${alice.id}/status`, 'PUT', { suspended: true }), 204)
+    for (const cookie of [alice.cookie, second]) expect((await attempts(cookie)).status).toBe(401)
+    expect((await passkeySignIn(alice.passkey)).response.status).toBe(400)
+    const recovery = await manage(staff.cookie, `/accounts/${alice.id}/recovery`, 'POST', { removeSignInMethods: false })
+    expect(recovery.status).toBe(404)
 
-    expect((await manage(staff.cookie, `/accounts/${id}/status`, 'PUT', { suspended: false })).status).toBe(204)
-    for (const cookie of browsers) expect((await call(`${api}/practice/attempts`, { cookie })).status).toBe(401)
-    expect((await account(await session('alice'))).id).toBe(id)
-  })
-
-  it('rejects sessions of a disabled account', async () => {
-    const learner = await session('alice')
-    await sql('UPDATE users SET disabled_at = ?', Date.now())
-    expect((await call(`${api}/practice/attempts`, { cookie: learner })).status).toBe(401)
+    await expectStatus(manage(staff.cookie, `/accounts/${alice.id}/status`, 'PUT', { suspended: false }), 204)
+    for (const cookie of [alice.cookie, second]) expect((await attempts(cookie)).status).toBe(401)
+    const { cookie } = await passkeySignIn(alice.passkey)
+    expect((await account(cookie!)).id).toBe(alice.id)
   })
 
   it('rejects expired sessions', async () => {
     const learner = await session('alice')
     await sql('UPDATE sessions SET expires_at = ?', Date.now() - 1)
-    expect((await call(`${api}/practice/attempts`, { cookie: learner })).status).toBe(401)
+    expect((await attempts(learner)).status).toBe(401)
     expect((await json(await call(`${api}/auth/session`, { cookie: learner }))).account).toBeNull()
+  })
+})
+
+describe('sign-in providers', () => {
+  beforeEach(() => identityProvider.offer())
+  const identities = async (cookie: string) => (await json(await call(`${api}/account/identities`, { cookie }))).identities
+
+  it('are offered to every visitor by id and name, with registration closed until the owner opens it', async () => {
+    expect((await json(await call(`${api}/auth/session`))).site.signIn)
+      .toEqual({ providers: [{ id: identityProvider.id, name: 'Campus' }], registration: false, allowedDomains: [] })
+  })
+
+  it('claim an invitation, then sign the person in to the same account on any computer', async () => {
+    const staff = await owner()
+    const { account: invitee, link } = await invited(staff.cookie, 'Alice', { email: 'alice@example.test' })
+    const joinedIn = await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(link.url), returnTo: '/', claims: { email: 'alice@campus.test' } })
+    expect(joinedIn).toMatchObject({ result: 'joined', to: '/' })
+    expect(await account(joinedIn.cookie!)).toMatchObject({ id: invitee.id, name: 'Alice' })
+    expect((await openLink(linkToken(link.url))).response.status).toBe(404)
+
+    const elsewhere = await providerSignIn('alice-campus')
+    expect(elsewhere).toMatchObject({ result: 'signed_in', to: '/my-practice' })
+    expect((await account(elsewhere.cookie!)).id).toBe(invitee.id)
+    expect(await identities(elsewhere.cookie!)).toEqual([expect.objectContaining({ providerId: identityProvider.id, provider: 'Campus', email: 'alice@campus.test', lastUsedAt: expect.any(Number) })])
+    expect(await auditActions(staff.cookie, { joins: true })).toEqual(expect.arrayContaining(['account.identity_linked', 'account.joined']))
+  })
+
+  it('sign in no one whose identity is linked to no active account', async () => {
+    expect(await providerSignIn('stranger')).toMatchObject({ result: 'not_linked', cookie: undefined })
+    const staff = await owner()
+    const { account: invitee, link } = await invited(staff.cookie)
+    await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(link.url) })
+    await expectStatus(manage(staff.cookie, `/accounts/${invitee.id}/status`, 'PUT', { suspended: true }), 204)
+    expect(await providerSignIn('alice-campus')).toMatchObject({ result: 'failed', cookie: undefined })
+  })
+
+  it('refuse a forged, replayed or misdirected answer from the provider', async () => {
+    const staff = await owner()
+    const { link } = await invited(staff.cookie)
+    await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(link.url) })
+    for (const claims of [{ nonce: 'wrong' }, { aud: 'another-client' }, { tamper: true }]) {
+      expect((await providerSignIn('alice-campus', { claims })).result, JSON.stringify(claims)).toBe('failed')
+    }
+    const first = await providerSignIn('alice-campus')
+    expect(first.result).toBe('signed_in')
+    const replay = await call(first.callbackPath)
+    expect(replay.headers.get('Location')).toMatch(/\/#\/signed-in\?result=failed&to=%2F$/)
+  })
+
+  it('link from Settings to the signed-in account only, once per identity', async () => {
+    const alice = await session('alice')
+    expect(await providerSignIn('alice-campus', { purpose: 'link', cookie: alice, returnTo: '/mine/settings' })).toMatchObject({ result: 'linked', to: '/mine/settings' })
+    expect(await providerSignIn('alice-campus', { purpose: 'link', cookie: alice })).toMatchObject({ result: 'linked' })
+    const bob = await session('bob')
+    expect(await providerSignIn('alice-campus', { purpose: 'link', cookie: bob })).toMatchObject({ result: 'already_linked' })
+    expect(await identities(bob)).toEqual([])
+    expect((await account((await providerSignIn('alice-campus')).cookie!)).id).toBe((await account(alice)).id)
+    const start = (body: object) => call(`${api}/auth/provider/start`, { method: 'POST', body: { provider: identityProvider.id, returnTo: '/', ...body } })
+    expect(await json(await start({ purpose: 'link' }), 401)).toEqual({ error: 'sign_in_required' })
+    expect(await json(await start({ purpose: 'claim', token: randomToken() }), 404)).toEqual({ error: 'link_invalid' })
+    expect(await json(await start({ purpose: 'claim', token: 'not-a-link-token' }), 400)).toEqual({ error: 'invalid_request' })
+    expect((await start({ purpose: 'sign_in', provider: newId() })).status).toBe(404)
+    for (const returnTo of ['//phish.example', 'https://phish.example', 'settings', '/a b']) expect((await start({ purpose: 'sign_in', returnTo })).status, returnTo).toBe(400)
+  })
+
+  it('keep an account with at least one way to sign in, and leave with staff recovery', async () => {
+    const staff = await owner()
+    const support = await signedIn('support', { role: 'manager', management: ['accounts.read', 'accounts.recovery.write'] })
+    const { account: invitee, link } = await invited(staff.cookie)
+    const { cookie } = await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(link.url) })
+    const [identity] = await identities(cookie!)
+    expect(await json(await call(`${api}/account/identities/${identity.id}`, { method: 'DELETE', cookie }), 409)).toEqual({ error: 'last_sign_in_method' })
+
+    const passkey: Passkey = await json((await addPasskey(cookie!)).response, 201)
+    await expectStatus(call(`${api}/account/identities/${identity.id}`, { method: 'DELETE', cookie }), 204)
+    expect(await json(await call(`${api}/account/passkeys/${passkey.id}`, { method: 'DELETE', cookie }), 409)).toEqual({ error: 'last_sign_in_method' })
+    expect(await providerSignIn('alice-campus')).toMatchObject({ result: 'not_linked' })
+
+    await providerSignIn('alice-campus', { purpose: 'link', cookie })
+    await expectStatus(manage(support.cookie, `/accounts/${invitee.id}/recovery`, 'POST', { removeSignInMethods: true }), 200)
+    expect(await count('SELECT COUNT(*) AS count FROM auth_identities WHERE user_id = ?', invitee.id)).toBe(0)
+    expect(await providerSignIn('alice-campus')).toMatchObject({ result: 'not_linked' })
+    expect(await auditActions(staff.cookie)).toEqual(expect.arrayContaining(['account.identity_unlinked', 'account.sign_in_methods_removed']))
+  })
+
+  it('refuse a claim with an identity linked elsewhere, keeping the link, and a link after the browser signed out', async () => {
+    const staff = await owner()
+    const { link: first } = await invited(staff.cookie, 'Alice')
+    await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(first.url) })
+    const { account: bob, link: second } = await invited(staff.cookie, 'Bob')
+    expect(await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(second.url) })).toMatchObject({ result: 'already_linked', cookie: undefined })
+    expect((await openLink(linkToken(second.url))).response.status).toBe(200)
+    expect((await directoryStatus(staff.cookie, bob.id))).toBe('invited')
+
+    const carol = await session('carol')
+    const start = await call(`${api}/auth/provider/start`, { method: 'POST', cookie: carol, body: { provider: identityProvider.id, purpose: 'link', returnTo: '/' } })
+    const { url } = await json(start)
+    await call(`${api}/auth/logout`, { method: 'POST', cookie: carol })
+    const callback = identityProvider.authorize(url, 'carol-campus')
+    const providerCookie = start.headers.getSetCookie().find(value => value.startsWith('__Host-testready_provider='))!.split(';')[0]
+    const response = await call(`${callback.pathname}${callback.search}`, { cookie: `${providerCookie}; ${carol}` })
+    expect(response.headers.get('Location')).toMatch(/result=failed/)
+    expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'account.identity_linked'")).toBe(1)
+    expect(await count("SELECT COUNT(*) AS count FROM auth_identities WHERE subject = 'carol-campus'")).toBe(0)
+  })
+
+  it('register a new account with no permissions while the owner allows it, for a verified email in an allowed domain', async () => {
+    const staff = await owner()
+    const register = (subject: string, claims: IdentityClaims) => providerSignIn(subject, { claims })
+    expect(await register('nova', { email: 'nova@campus.test', email_verified: true })).toMatchObject({ result: 'not_linked', cookie: undefined })
+    expect(await json(await manage(staff.cookie, '/site/sign-in'))).toMatchObject({ registration: false, allowedDomains: [], revision: 0 })
+    await json(await manage(staff.cookie, '/site/sign-in', 'PUT', { registration: true, allowedDomains: ['Campus.test'], revision: 0 }))
+    expect((await json(await call(`${api}/auth/session`))).site.signIn)
+      .toEqual({ registration: true, allowedDomains: ['campus.test'], providers: [{ id: identityProvider.id, name: 'Campus' }] })
+
+    for (const claims of [{ email: 'x@elsewhere.test', email_verified: true }, { email: 'x@campus.test', email_verified: false }, { email: 'x@campus.test' }]) {
+      expect((await register('outsider', claims)).result, JSON.stringify(claims)).toBe('not_linked')
+    }
+    const nova = await register('nova', { email: 'Nova@Campus.test', email_verified: true, name: 'Nova Example' })
+    expect(nova.result).toBe('registered')
+    expect(await account(nova.cookie!)).toMatchObject({ name: 'Nova Example', email: 'Nova@Campus.test', role: 'learner', permissions: [] })
+    expect((await call(`${api}/catalog/sets`, { cookie: nova.cookie })).status).toBe(403)
+    expect((await providerSignIn('nova')).result).toBe('signed_in')
+    // Another account's email is never taken over; the new account goes without one, named by the email it verified.
+    const twin = await register('twin', { email: 'nova@campus.test', email_verified: true })
+    expect(await account(twin.cookie!)).toMatchObject({ name: 'nova@campus.test', email: null })
+    expect(await auditActions(staff.cookie)).toEqual(expect.arrayContaining(['site.sign_in_updated', 'account.registered']))
+
+    await json(await manage(staff.cookie, '/site/sign-in', 'PUT', { registration: false, allowedDomains: [], revision: 1 }))
+    expect((await register('late', { email: 'late@campus.test', email_verified: true })).result).toBe('not_linked')
+  })
+
+  it('let only the owner decide who may register, with valid distinct domains at the current revision', async () => {
+    const staff = await owner()
+    const manager = await signedIn('manager', { role: 'manager', management: ['accounts.read', 'accounts.invite'] })
+    const save = (cookie: string, body: object) => manage(cookie, '/site/sign-in', 'PUT', { registration: true, allowedDomains: [], revision: 0, ...body })
+    expect((await save(manager.cookie, {})).status).toBe(403)
+    expect((await manage(manager.cookie, '/site/sign-in')).status).toBe(403)
+    for (const allowedDomains of [['@campus.test'], ['https://campus.test'], ['campus'], ['a.test', 'A.test'], Array.from({ length: 21 }, (_, index) => `d${index}.test`)]) {
+      expect((await save(staff.cookie, { allowedDomains })).status, allowedDomains.join(',')).toBe(400)
+    }
+    await expectStatus(save(staff.cookie, {}), 200)
+    expect(await json(await save(staff.cookie, {}), 409)).toEqual({ error: 'management_conflict' })
+  })
+
+  it('trust an email the token leaves unmarked only from a provider that verifies every email', () => {
+    expect(verifiedEmail({ email: 'a@b.test' }, false)).toBeNull()
+    expect(verifiedEmail({ email: 'a@b.test' }, true)).toBe('a@b.test')
+    expect(verifiedEmail({ email: 'a@b.test', email_verified: false }, true)).toBeNull()
+    expect(verifiedEmail({ email: 'a@b.test', email_verified: true }, false)).toBe('a@b.test')
+    expect(verifiedEmail({ email_verified: true }, true)).toBeNull()
+  })
+
+  it('are managed by the owner, with secrets kept back and the redirect URI to register', async () => {
+    const staff = await owner()
+    const manager = await signedIn('manager', { role: 'manager', management: ['accounts.read', 'accounts.invite'] })
+    const save = (cookie: string, id: string, body: object) => manage(cookie, `/site/sign-in/providers/${id}`, 'PUT',
+      { name: 'Campus two', issuer: identityProvider.issuer, clientId: 'second-client', clientSecret: 'second-secret', emailsVerified: false, revision: null, ...body })
+    const settings = await json(await manage(staff.cookie, '/site/sign-in'))
+    expect(settings).toMatchObject({ redirectUri: `${env.APP_ORIGIN}/api/v1/auth/provider/callback` })
+    expect(settings.providers).toEqual([{ id: identityProvider.id, name: 'Campus', issuer: identityProvider.issuer, clientId: identityProvider.clientId, emailsVerified: false, revision: 0 }])
+    expect(JSON.stringify(settings)).not.toContain('integration-only')
+
+    expect((await save(manager.cookie, newId(), {})).status).toBe(403)
+    expect(await json(await save(staff.cookie, newId(), {}), 409)).toEqual({ error: 'sign_in_provider_taken' })
+    expect(await json(await save(staff.cookie, newId(), { issuer: 'https://unknown.example.test' }), 400)).toEqual({ error: 'sign_in_provider_unreachable' })
+    expect((await save(staff.cookie, newId(), { issuer: 'http://id.example.test' })).status).toBe(400)
+    expect((await save(staff.cookie, newId(), { issuer: 'https://unknown.example.test', clientSecret: null })).status).toBe(400)
+
+    // A change keeps the issuer and, without a new one, the secret: sign-in still works after renaming.
+    expect(await json(await save(staff.cookie, identityProvider.id, { name: 'Campus ID', clientId: identityProvider.clientId, clientSecret: null, revision: 0 })))
+      .toMatchObject({ name: 'Campus ID', revision: 1 })
+    expect((await save(staff.cookie, identityProvider.id, { name: 'Stale', clientId: identityProvider.clientId, clientSecret: null, revision: 0 })).status).toBe(409)
+    expect((await json(await call(`${api}/auth/session`))).site.signIn.providers).toEqual([{ id: identityProvider.id, name: 'Campus ID' }])
+    const { link } = await invited(staff.cookie)
+    expect((await providerSignIn('alice-campus', { purpose: 'claim', token: linkToken(link.url) })).result).toBe('joined')
+
+    // Removing a provider pauses its sign-ins and keeps the links; offering the same issuer again restores them.
+    await expectStatus(manage(staff.cookie, `/site/sign-in/providers/${identityProvider.id}`, 'DELETE'), 204)
+    expect((await json(await call(`${api}/auth/session`))).site.signIn.providers).toEqual([])
+    expect(await count('SELECT COUNT(*) AS count FROM auth_identities')).toBe(1)
+    await identityProvider.offer()
+    expect((await providerSignIn('alice-campus')).result).toBe('signed_in')
+    expect(await auditActions(staff.cookie)).toEqual(expect.arrayContaining(['site.sign_in_provider_saved', 'site.sign_in_provider_removed']))
   })
 })

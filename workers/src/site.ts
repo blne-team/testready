@@ -6,11 +6,16 @@ interface Bindings {
 }
 
 /**
- * The unauthenticated requests that start a sign-in, each limited per address under its own key of the sign-in limit:
- * a person's sign-in, an agent registering itself, and an agent exchanging or refreshing its tokens.
+ * The unauthenticated sign-in requests, each limited per address under its own key of the sign-in limit: a person's
+ * passkey sign-in, reading and claiming a one-time link, starting a sign-in with an external provider, an agent
+ * registering itself, and an agent exchanging or refreshing its tokens.
  */
 const signInRequests: Record<string, string> = {
-  '/api/v1/auth/start': 'sign-in',
+  '/api/v1/auth/passkey/options': 'sign-in-challenge',
+  '/api/v1/auth/passkey': 'sign-in',
+  '/api/v1/auth/link': 'account-link',
+  '/api/v1/auth/link/claim': 'account-link-claim',
+  '/api/v1/auth/provider/start': 'provider-sign-in',
   [agentEndpoints.register]: 'agent-registration',
   [agentEndpoints.token]: 'agent-token',
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { importEncryptionKey, seal, unseal } from '../platform/secrets'
 import { allowsAiEndpoint, newId, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiCredential, type NewHostedAiCredential } from '@testready/shared'
 
 export const aiKeyPattern = /^[!-~]{1,2048}$/
@@ -7,30 +8,6 @@ export const aiCredentialIdPattern = /^[^\p{C}]{1,650}$/u
 
 type StoredKey = { id: string; name: string; ciphertext: string }
 type EndpointKeys = { endpoint: string; encryptedKeys: string }
-
-async function importEncryptionKey(value: string) {
-  const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0))
-  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
-}
-
-const encoder = new TextEncoder()
-
-async function seal(key: CryptoKey, context: string, plaintext: string) {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: encoder.encode(context) }, key, encoder.encode(plaintext),
-  )
-  return `${btoa(String.fromCharCode(...iv))}.${btoa(String.fromCharCode(...new Uint8Array(ciphertext)))}`
-}
-
-async function unseal(key: CryptoKey, context: string, sealed: string) {
-  const [iv, ciphertext] = sealed.split('.')
-  const bytes = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0))
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: bytes(iv), additionalData: encoder.encode(context) }, key, bytes(ciphertext),
-  )
-  return new TextDecoder().decode(plaintext)
-}
 
 const deploymentCredentials = z.record(
   z.string().refine(endpoint => normalizeAiEndpoint(endpoint) === endpoint, 'Not a normalized public HTTPS base URL'),

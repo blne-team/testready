@@ -6,7 +6,8 @@ import { newId } from '@testready/shared'
 import app from '../src/app'
 import { passageFields, passageJoin, passageSearchJoin, learnerPassageSearchJoin, publicationFrom } from '../src/catalog/materials'
 import { account, call, expectStatus, json, manage, sessionToken } from './helpers/api'
-import { command, signedIn, sql, startAttempt, tokenDigest, grant, count } from './helpers/fixtures'
+import { auditEvents, command, signedIn, sql, startAttempt, tokenDigest, grant, count } from './helpers/fixtures'
+import { identityProvider } from './helpers/identity-provider'
 import { author, learningFixture, scriptCanvasDrawing, sendTurn } from './helpers/learning'
 import { askSearchTutor, explainPractice } from './helpers/tutor'
 
@@ -55,7 +56,7 @@ describe('account deletion', () => {
     await expectStatus(author(reader.cookie, `/learnings/${ownLearning}`, 'PUT', { collectionId: practice.collection, title: 'Mine', description: '', references: [], revision: null, owned: true }), 200)
 
     const before = await rowsOf(reader.id)
-    for (const table of ['account_permissions', 'auth_identities', 'sessions', 'group_members', 'lecture_boards', 'lecture_progress',
+    for (const table of ['account_permissions', 'passkeys', 'sessions', 'group_members', 'lecture_boards', 'lecture_progress',
       'practice_attempts', 'practice_answers', 'tutor_turns', 'tutor_runs', 'learning_boards', 'learner_materials',
       'learning_sessions', 'tutor_canvas_outputs']) expect(before[table], table).toBeGreaterThan(0)
     const sessionDigest = await tokenDigest(sessionToken(reader.cookie))
@@ -77,7 +78,7 @@ describe('account deletion', () => {
     expect(await count("SELECT COUNT(*) AS count FROM learner_material_search WHERE learner_material_search MATCH 'notebookwinding'")).toBe(0)
     expect(await rowsOf(peer.id)).toEqual(peerRows)
     expect(await account(reader.cookie)).toBeNull()
-    expect((await json(await manage(staff.cookie, '/audit'))).events[0]).toMatchObject({ action: 'account.deleted', targetId: reader.id })
+    expect((await auditEvents(staff.cookie))[0]).toMatchObject({ action: 'account.deleted', targetId: reader.id })
   })
 
   it('is for the owner, and never deletes an owner or the actor', async () => {
@@ -97,7 +98,7 @@ describe('account deletion', () => {
     expect(await count("SELECT COUNT(*) AS count FROM management_grants WHERE user_id = ?", manager.id)).toBe(0)
     expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'account.deleted'")).toBe(1)
     // The log keeps who the account was, and still names it on what it did before.
-    const [deleted, suspended] = (await json(await manage(staff.cookie, '/audit'))).events
+    const [deleted, suspended] = await auditEvents(staff.cookie)
     expect(deleted).toMatchObject({ action: 'account.deleted', targetId: manager.id, targetEmail: email, detail: { email, role: 'manager' } })
     expect(suspended).toMatchObject({ action: 'account.suspended', actorId: manager.id, actorEmail: email, targetId: learner.id })
   })
@@ -118,10 +119,14 @@ describe('scheduled cleanup', () => {
     const hour = 60 * 60 * 1000
     const now = Date.now()
     const learner = await signedIn('learner')
+    await identityProvider.offer()
     await env.DB.batch([
       env.DB.prepare('INSERT INTO sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)').bind('expired-session', learner.id, now - hour),
       env.DB.prepare('INSERT INTO sessions (token_digest, user_id, expires_at) VALUES (?, ?, ?)').bind('lasting-session', learner.id, now + 100 * hour),
-      env.DB.prepare("INSERT INTO login_challenges (state_digest, browser_digest, nonce, verifier, expires_at) VALUES ('state', 'browser', 'n', 'v', ?)").bind(now - hour),
+      env.DB.prepare("INSERT INTO login_challenges (browser_digest, challenge, expires_at) VALUES ('browser', 'challenge', ?)").bind(now - hour),
+      env.DB.prepare("INSERT INTO account_links (token_digest, user_id, created_at, expires_at) VALUES ('expired-link', ?, ?, ?)").bind(learner.id, now - 2 * hour, now - hour),
+      env.DB.prepare(`INSERT INTO provider_sign_ins (state_digest, browser_digest, provider, purpose, nonce, verifier, return_to, expires_at)
+        VALUES ('state', 'browser', ?, 'sign_in', 'nonce', 'verifier', '/', ?)`).bind(identityProvider.id, now - hour),
       env.DB.prepare("INSERT INTO tutor_runs (id, user_id, kind, locale, started_at) VALUES ('old-run', ?, 'search', 'en', ?)").bind(learner.id, now - 400 * 24 * hour),
       env.DB.prepare("INSERT INTO tutor_runs (id, user_id, kind, locale, started_at) VALUES ('recent-run', ?, 'search', 'en', ?)").bind(learner.id, now),
       env.DB.prepare(`INSERT INTO tutor_turns (id, user_id, kind, session_digest, scope, conversation_id, position, expires_at, context, open)
@@ -152,6 +157,8 @@ describe('scheduled cleanup', () => {
     expect((await env.LECTURE_RECORDINGS.list()).objects.map(object => object.key)).toEqual([`${lecture}/${media}`])
     expect(await count("SELECT COUNT(*) AS count FROM sessions WHERE token_digest = 'expired-session'")).toBe(0)
     expect(await count('SELECT COUNT(*) AS count FROM login_challenges')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS count FROM account_links')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS count FROM provider_sign_ins')).toBe(0)
     expect((await env.DB.prepare('SELECT id FROM tutor_runs').all()).results).toEqual([{ id: 'recent-run' }])
     expect(await count('SELECT COUNT(*) AS count FROM tutor_turns')).toBe(0)
     expect(await count('SELECT COUNT(*) AS count FROM tutor_canvas_outputs')).toBe(2)

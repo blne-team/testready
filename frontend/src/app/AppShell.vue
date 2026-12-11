@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { cn } from 'cn'
 import 'vue-sonner/style.css'
-import { toast } from 'vue-sonner'
 import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -31,13 +30,6 @@ const mainLayout = {
   study: 'flex min-h-0 flex-col',
   area: '',
 } as const
-// After mounting, so the Toaster below has subscribed when a failed sign-in from the start-up route reports it.
-onMounted(() => watch(() => session.signInFailed, failed => {
-  if (!failed) return
-  toast.error(i18n.t('savedSignInFailed'))
-  session.signInFailed = false
-}, { immediate: true }))
-
 const framed = computed(() => layout.value === 'page' || layout.value === 'tool')
 
 void session.read().catch(() => {})

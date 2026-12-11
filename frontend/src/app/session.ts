@@ -1,24 +1,25 @@
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { startAuthentication } from '@simplewebauthn/browser'
 import { useI18nStore } from '@/i18n/store'
-import type { HostedSession } from '@testready/shared'
+import type { HostedSession, HostedSite } from '@testready/shared'
 import { auth, HostedRequestError } from './http'
 
 const sessionCheckTimeout = 10_000
-const signInPath = 'testready-sign-in-path'
 
 /**
- * The signed-in account, read from `GET /auth/session`. The same response carries the site's language setting, which
- * applies to signed-out visitors too, so the language picker needs no request of its own.
+ * The signed-in account, read from `GET /auth/session`. The same response carries the site's language setting and how
+ * people sign in and join (the external providers it offers and whether they can register with them), which apply to
+ * signed-out visitors too, so neither needs a request of its own.
  */
 export const useHostedSession = defineStore('hosted-session', () => {
   const i18n = useI18nStore()
   const account = shallowRef<HostedSession['account']>()
+  const siteSignIn = shallowRef<HostedSite['signIn']>({ registration: false, allowedDomains: [], providers: [] })
   const grantsKey = computed(() => {
     const actor = account.value
     return actor && JSON.stringify([actor.id, actor.role, actor.permissions, actor.groupDelegations, actor.collectionDelegations])
   })
-  const signInFailed = ref(false)
   const changeCount = ref(0)
   const channel = new BroadcastChannel('testready-account')
   let request: { controller: AbortController; result: Promise<HostedSession['account']> } | undefined
@@ -30,6 +31,7 @@ export const useHostedSession = defineStore('hosted-session', () => {
     const result = auth.session(controller.signal).then(({ account: actor, site }) => {
       if (controller.signal.aborted) return null
       i18n.applySiteLanguages(site.languages)
+      siteSignIn.value = site.signIn
       account.value = actor
       return actor
     }).finally(() => {
@@ -57,16 +59,40 @@ export const useHostedSession = defineStore('hosted-session', () => {
     if (error.status === 403) void refresh().catch(() => {})
   }
 
+  /** Adopts sign-in settings the owner just saved, so this browser's sign-in buttons follow them without a request. */
+  function applySiteSignIn(signIn: HostedSite['signIn']) {
+    siteSignIn.value = signIn
+  }
+
+  /** Tells the other tabs that the account signed in to this browser changed. */
   function notifyChange() {
     channel.postMessage('changed')
   }
 
-  /** Starts sign-in and returns to `path` afterwards. */
-  async function signIn(path: string, signal: AbortSignal) {
-    const { url } = await auth.signIn(signal)
+  /** Reads the account again after it changed in this browser or another tab, so every page keyed to it starts over. */
+  function reload() {
+    clear()
+    changeCount.value++
+    return refresh()
+  }
+
+  /**
+   * Signs in on the page with a passkey the browser offers for this site; no account is named first. A dismissed prompt
+   * rejects with the browser's `NotAllowedError`.
+   */
+  async function signIn(signal: AbortSignal) {
+    const optionsJSON = await auth.passkeyOptions(signal)
     if (signal.aborted) return
-    sessionStorage.setItem(signInPath, path)
-    window.location.assign(url)
+    const credential = await startAuthentication({ optionsJSON })
+    if (signal.aborted) return
+    await auth.signIn(credential, signal)
+    if (!signal.aborted) await signedIn()
+  }
+
+  /** Adopts the session the Worker just set in this browser (a sign-in or a claimed link) and tells the other tabs. */
+  async function signedIn() {
+    notifyChange()
+    await reload()
   }
 
   async function signOut(signal: AbortSignal) {
@@ -76,19 +102,7 @@ export const useHostedSession = defineStore('hosted-session', () => {
     notifyChange()
   }
 
-  function finishSignIn(result: unknown) {
-    signInFailed.value = result !== 'success'
-    if (!signInFailed.value) notifyChange()
-    const path = sessionStorage.getItem(signInPath)
-    sessionStorage.removeItem(signInPath)
-    return path
-  }
-
-  channel.addEventListener('message', () => {
-    clear()
-    void refresh().catch(() => {})
-    changeCount.value++
-  })
+  channel.addEventListener('message', () => void reload().catch(() => {}))
 
   watch(account, (actor, _previous, cleanup) => {
     if (!actor) return
@@ -101,5 +115,5 @@ export const useHostedSession = defineStore('hosted-session', () => {
     channel.close()
   })
 
-  return { account, grantsKey, handleDenied, changeCount, read, refresh, clear, signIn, signOut, finishSignIn, signInFailed }
+  return { account, siteSignIn, applySiteSignIn, grantsKey, handleDenied, changeCount, read, refresh, clear, notifyChange, signIn, signedIn, signOut }
 })

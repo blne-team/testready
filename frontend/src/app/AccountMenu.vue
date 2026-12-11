@@ -31,7 +31,7 @@ const { busy, message, run } = useRequestTask()
 watch(message, key => key && toast.error(i18n.t(key)))
 
 const roleLabels = { owner: 'managerOwner', manager: 'managerStaff', learner: 'managerLearner' } as const satisfies Record<HostedAccount['role'], MessageKey>
-const initial = computed(() => session.account?.email?.trim().charAt(0).toLocaleUpperCase(i18n.locale))
+const initial = computed(() => session.account?.name.trim().charAt(0).toLocaleUpperCase(i18n.locale))
 
 function signOut() {
   return run(async signal => {
@@ -55,7 +55,8 @@ function signOut() {
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-64">
       <DropdownMenuLabel class="font-normal">
-        <p class="truncate text-sm font-medium">{{ session.account.email || i18n.t('accountTitle') }}</p>
+        <p class="truncate text-sm font-medium"><bdi>{{ session.account.name }}</bdi></p>
+        <p v-if="session.account.email" class="truncate text-xs text-muted-foreground"><bdi>{{ session.account.email }}</bdi></p>
         <p class="text-xs text-muted-foreground">{{ i18n.t(roleLabels[session.account.role]) }}</p>
       </DropdownMenuLabel>
       <DropdownMenuSeparator />

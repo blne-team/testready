@@ -1,4 +1,5 @@
 import { normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
+import { configEncryptionSecret } from '../platform/secrets'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
 import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
 import { auditStatement } from '../platform/audit'
@@ -18,14 +19,6 @@ function endpointPolicy(env: Bindings): AiEndpointPolicy {
     return endpoint
   })
   return { any: entries.includes('*'), endpoints: [...new Set(endpoints)] }
-}
-
-/** `AI_CONFIG_ENCRYPTION_KEY`: 32 random bytes in base64. Without it, no provider endpoint is available. */
-function encryptionSecret(env: Bindings) {
-  const secret = env.AI_CONFIG_ENCRYPTION_KEY
-  if (!secret) return null
-  if (!/^[a-z0-9+/]{43}=$/i.test(secret)) throw new Error('AI_CONFIG_ENCRYPTION_KEY is not 32 bytes in base64')
-  return secret
 }
 
 type StoredProfile = { id: string; settings: string }
@@ -49,7 +42,7 @@ export class HostedAiConfiguration {
     /** Tutor tokens each account may use per UTC day; read only by `manage`. */
     readonly dailyTokens = 0,
   ) {
-    const secret = encryptionSecret(env)
+    const secret = configEncryptionSecret(env)
     this.endpointPolicy = secret ? endpointPolicy(env) : { any: false, endpoints: [] }
     this.credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, secret, this.endpointPolicy, keys)
   }

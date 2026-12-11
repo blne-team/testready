@@ -17,7 +17,7 @@ TestReady ships only as a responsive website: a Vue app served by a public Cloud
 ## Tech stack
 
 - **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), TypeScript, Tailwind CSS 4, and shadcn-vue components (reka-ui, lucide icons) themed from the Material You tonal palette in `ui/theme.css`.
-- **Workers:** Hono on Cloudflare Workers, D1 (SQLite), private R2 buckets for lecture recordings and narration clips (`LECTURE_RECORDINGS`), material documents (`MATERIAL_DOCUMENTS`), board and lecture images (`BOARD_MEDIA`) and practice question images (`QUESTION_MEDIA`), KV for agent OAuth state (`OAUTH_KV`), rate-limit bindings, Cloudflare Access as the OIDC provider through `openid-client`. `markdown-it` turns analyses into plain board text, `@11ty/gray-matter` parses `SKILL.md`, and `stopword` builds passage search terms.
+- **Workers:** Hono on Cloudflare Workers, D1 (SQLite), private R2 buckets for lecture recordings and narration clips (`LECTURE_RECORDINGS`), material documents (`MATERIAL_DOCUMENTS`), board and lecture images (`BOARD_MEDIA`) and practice question images (`QUESTION_MEDIA`), KV for agent OAuth state (`OAUTH_KV`), rate-limit bindings. TestReady admits people itself: staff-issued one-time links and passkeys through `@simplewebauthn/server` and `@simplewebauthn/browser`, and optional Google, Microsoft or other OpenID Connect sign-in through `openid-client`, with providers the owner manages under Site → Sign-in; it sends no email. `markdown-it` turns analyses into plain board text, `@11ty/gray-matter` parses `SKILL.md`, and `stopword` builds passage search terms.
 - **Agents (MCP):** `@modelcontextprotocol/sdk` mounted with `@hono/mcp` serves the MCP server; `@cloudflare/workers-oauth-provider` serves OAuth discovery, client registration, tokens and refresh.
 - **AI:** `@earendil-works/pi-ai` and `@earendil-works/pi-agent-core` pinned to 1.8.x. The provider registry uses pi's text adapters and model catalogue. Tutor tools use Zod-derived JSON Schemas. Image generation uses pi-image and voice uses guarded HTTP.
 - **Shared contracts:** `packages/shared` (`@testready/shared`) holds browser-visible types, limits and capability predicates.
@@ -29,10 +29,12 @@ TestReady ships only as a responsive website: a Vue app served by a public Cloud
 frontend/src/
   main.ts, App.vue
   app/          router, shell (AppShell, StaffWorkspace), session store, HTTP client (hostedRequest, hostedStream, typed error codes),
-                useRequestTask (one request at a time with its outcome message), the practice attempt client and start handoff
-                (attempts.ts, practiceHandoff.ts) shared by Practice, lectures and Exams, navigation
+                useRequestTask (one request at a time with its outcome message), sign-in (SignInOptions, ProviderButtons,
+                passkeys.ts, providerSignIn.ts), the practice attempt client and start handoff (attempts.ts, practiceHandoff.ts)
+                shared by Practice, lectures and Exams, navigation
   features/     exams, practice, learning, search, generate, manage, ai-settings, tutor-skills, data-privacy, site-settings,
-                account (Settings, Connected agents, the agent consent page `/connect`, policies)
+                account (Settings with Sign-in methods and Connected agents, the join page `/join`, the provider sign-in return
+                page `/signed-in`, the agent consent page `/connect`, policies)
                 Each feature owns its views, composables and api.ts. Features never import other features.
   tutor/        tutor panel, composer, exchange rendering, TutorChat, useTutorConversation (drafts, retries, streamed text)
   ui/           shared presentation: MarkdownText, question rendering, lecture media, document text extraction, theme
@@ -42,13 +44,13 @@ packages/shared/src/   API contracts: saas.ts (accounts, permissions, agent acce
                        code), search.ts, learning.ts, learning-canvas.ts (canvas items and anchors), lecture-deck.ts (slide layouts, narration beats and limits),
                        lecture-recording.ts, tutor-media.ts, hosted-ai.ts (provider catalogue), study-material.ts, ...
 workers/
-  src/site.ts   public Worker: assets, sign-in and agent OAuth rate limits, HSTS, strips the agent session header, forwards
+  src/site.ts   public Worker: assets, rate limits on passkey sign-in, one-time links, provider sign-in and agent OAuth, HSTS, strips the agent session header, forwards
                 /api/v1/* and the OAuth discovery paths to the application Worker
   src/app.ts    application Worker: middleware, error mapping, route mounting, the OAuth provider, scheduled cleanup
   src/platform/ http helpers and error mapping (http.ts), request plumbing (request.ts: AccountRepository, idParam,
-                numberParam, keysetCursor, parsed), audit entries (audit.ts), identity and sessions, OIDC, auth routes,
+                numberParam, keysetCursor, parsed), audit entries (audit.ts), identity and sessions, one-time account links, passkeys, sign-in providers, auth routes,
                 route authorization, policy, SQL access predicates, manager grants (staff-grants.ts), site settings
-                (site-languages.ts, trace-retention.ts), learning visibility (readable learnings and lectures), stored objects (serveStoredObject, sweepBucket),
+                (site-languages.ts, site-sign-in.ts, trace-retention.ts), learning visibility (readable learnings and lectures), stored objects (serveStoredObject, sweepBucket),
                 agent endpoints and the agent session header
   src/ai/       provider registry and model handles (model.ts), profiles and group routing (settings.ts), credentials, AI routes,
                 the learner's model under the daily allowance (learner-model.ts)
@@ -68,8 +70,11 @@ workers/
   src/mcp/      MCP server and tools (server.ts), OAuth consent API (consent.ts), connected agents in Settings (connections.ts)
   schema.sql    D1 schema, all a new deployment starts from (it has no content); scripts/ catalog SQL (catalog-sql.mjs: the test
                 fixture, or `--course <dir>` for a course pack kept outside the repository, shaped by catalog/learning-pack.ts),
-                export-learning.mjs (a site's learning into a pack) and the local preview (preview-local.mjs, `--course <dir>`);
-                tests/ Worker/D1 integration suite, including the course-pack loading test with its fixture pack
+                export-learning.mjs (a site's learning into a pack), owner-link.mjs and account-link.mjs (the SQL and one-time link
+                that create or recover an owner, issued as the site issues links) and the local preview (preview-local.mjs,
+                `--course <dir>`, which prints the preview people's links);
+                tests/ Worker/D1 integration suite, including the course-pack loading test with its fixture pack, and a
+                stand-in OpenID provider (tests/fixtures/identity-provider.ts)
 scripts/        deploy-cf.sh (release checks, then deploy), fetch-ocr-models.mjs (pinned, checksum-verified OCR models)
 ```
 
@@ -97,14 +102,14 @@ Worker modules depend only downward: `platform → ai → catalog → tutor → 
 ## Where features and settings belong
 
 - **Learner pages** (top navigation; a bottom bar on phones): Exams, Learning, My practice, Practice Records, and Generate or Search when granted. Staff reach the manager workspace from the same header (the account menu on phones). AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
-- **Settings** (account menu): preferences of the signed-in account only, grouped as *Privacy & data* (save tutor conversations, download my Learning and practice data), *Connected agents* (the MCP address, the account's agents and Disconnect) and *Appearance* (language among the site's offered languages, theme, accent).
+- **Settings** (account menu): preferences of the signed-in account only, grouped as *Sign-in methods* (the account's passkeys and linked Google or Microsoft accounts), *Privacy & data* (save tutor conversations, download my Learning and practice data), *Connected agents* (the MCP address, the account's agents and Disconnect) and *Appearance* (language among the site's offered languages, theme, accent).
 - **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
   - *Content*: collections with their materials, practice sets, exams and learnings. A collection's **Learnings** tab lists its staff learnings and opens each in the learning editor (`/learning/:id/edit`), which staff and owners of their own learnings share.
-  - *People*: **Users** (including owner-only account deletion) and **Learner groups**.
+  - *People*: **Users** (invitations and their one-time links, suspension, recovery links, owner-only account deletion) and **Learner groups**.
   - *AI*: **Models** (profiles, site default and keys), **Group assignments** and **Tutor skills**.
   - *Data & privacy*: **Conversation records** retention (owner-only), **Tutor reports** (owner-only) and **Audit history**.
-  - *Site*: the interface languages offered to visitors, the default language and the content language (owner-only, stored in D1 and delivered with `GET /auth/session` so it applies before sign-in).
-- **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints, media capability providers (`AI_CAPABILITIES`) and keys.
+  - *Site*: the interface languages offered to visitors, the default language and the content language, and **Sign-in** (the sign-in providers with their encrypted client secrets, whether provider sign-ins may register accounts, and the allowed email domains); owner-only, stored in D1 and delivered with `GET /auth/session` so they apply before sign-in.
+- **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints, media capability providers (`AI_CAPABILITIES`), `CONFIG_ENCRYPTION_KEY` (which seals the secrets staff save in D1) and keys.
 
 Add a new entry where its scope and owner fit; don't attach site-wide policy to a feature page, or account preferences to the manager workspace.
 
@@ -113,7 +118,7 @@ Add a new entry where its scope and owner fit; don't attach site-wide policy to 
 | Task | Command |
 |------|---------|
 | Install | `pnpm install` |
-| Local preview with sign-in and seeded data | `pnpm dev:local` (port 8790, live frontend reload) or `pnpm preview:local`; add `--course <dir>` to seed a course pack instead of the test fixture |
+| Local preview with sign-in and seeded data | `pnpm dev:local` (port 8790, live frontend reload) or `pnpm preview:local`; open the printed links to create the preview learner's and owner's passkeys; add `--course <dir>` to seed a course pack instead of the test fixture |
 | Course pack checks (in the pack, not the repo) | `node --test <dir>/*.test.ts` |
 | Frontend type check | `pnpm --dir frontend run type-check` |
 | Frontend build | `pnpm --dir frontend run build` |
@@ -138,4 +143,4 @@ For hosted changes, run the Worker integration tests and both type checks; for f
 - **Uploaded documents are parsed in the browser** (`ui/documentText.ts`, `ui/pdfText.ts`); the Worker receives their text. The only files it stores are in private R2: a material's original PDF (`MATERIAL_DOCUMENTS`), lecture recordings and narration clips (`LECTURE_RECORDINGS`), board and lecture images (`BOARD_MEDIA`) and practice question images (`QUESTION_MEDIA`). Each is served through `serveStoredObject` after an access check and swept by `sweepBucket` once nothing names it.
 - **Build pages from the design system.** Compose shadcn-vue components from `ui/components` and lucide icons, styled with theme tokens (`bg-primary`, `text-muted-foreground`). A domain concept (exam, learning, lecture, board, material, collection, practice set and so on) always takes its icon from `ui/domainIcons.ts`, so each concept looks the same everywhere and no two share one. Customize through `ui/theme.css` or a wrapper component, not by editing generated files. `pnpm lint` rejects heroicons, the legacy `btn-*`, `card-*`, `input-outlined` and `workspace-*` classes, inline styles and raw `--md-*` values.
 - **AI-authored Markdown** renders through `ui/MarkdownText.vue` (markdown-it, KaTeX, highlight.js, Mermaid in strict mode, DOMPurify). Streaming mode skips math and diagrams until the reply is complete.
-- **Private learner data stays in memory** in the browser and is cleared on sign-out, account change and session expiry. Local storage holds only locale, theme and accent, and session storage only the page to return to during sign-in; the only cookies are the Worker's HttpOnly sign-in, session and agent-consent cookies. The privacy policies (`features/account/policies`) say so in every locale.
+- **Private learner data stays in memory** in the browser and is cleared on sign-out, account change and session expiry. Local storage holds only locale, theme and accent, and nothing uses session storage; the only cookies are the Worker's HttpOnly passkey-ceremony, provider sign-in, session and agent-consent cookies. The privacy policies (`features/account/policies`) say so in every locale.

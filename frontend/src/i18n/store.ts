@@ -123,6 +123,11 @@ export const useI18nStore = defineStore('i18n', () => {
     return formatDate(value, { dateStyle: 'medium', timeStyle: 'short' })
   }
 
+  /** Items joined as a list in the interface language: “a, b and c” for a `conjunction`, “a, b or c” for a `disjunction`. */
+  function formatList(values: readonly string[], type: Intl.ListFormatType) {
+    return new Intl.ListFormat(locale.value, { type }).format(values)
+  }
+
   /** A language's name in the interface language, such as “Japanisch” for `ja` in German. */
   function languageName(code: Locale) {
     return new Intl.DisplayNames(locale.value, { type: 'language' }).of(code) ?? code
@@ -137,5 +142,5 @@ export const useI18nStore = defineStore('i18n', () => {
     })
   }
 
-  return { ready, locale, unavailableLocale, retry, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, formatNumber, formatDate, formatDateTime, formatFileSize, languageName }
+  return { ready, locale, unavailableLocale, retry, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, formatNumber, formatDate, formatDateTime, formatFileSize, formatList, languageName }
 })

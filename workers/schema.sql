@@ -1,14 +1,19 @@
+-- An account: invited by staff (or created as an owner by a deployment operator), active once its invitation link is
+-- claimed, and suspended by staff. Only an active account can hold a session. The email is contact data staff use to find
+-- people, never a credential. Passkeys name the account by its WebAuthn user handle, a random value that is not its id.
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
   email TEXT,
   role TEXT NOT NULL DEFAULT 'learner' CHECK (role IN ('learner', 'manager', 'owner')),
-  disabled_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'active', 'suspended')),
+  webauthn_user_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(32)))),
   access_revision INTEGER NOT NULL DEFAULT 0 CHECK (access_revision >= 0),
   access_write_token TEXT,
   -- Learners can turn off saving full tutor conversations; run metadata is always kept for its retention period.
   save_ai_conversations INTEGER NOT NULL DEFAULT 1 CHECK (save_ai_conversations IN (0, 1))
 );
-CREATE INDEX users_email ON users(email COLLATE NOCASE);
+CREATE UNIQUE INDEX users_email ON users(email COLLATE NOCASE);
 
 CREATE TABLE account_permissions (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -21,13 +26,30 @@ CREATE TABLE account_permissions (
   PRIMARY KEY (user_id, permission)
 );
 
-CREATE TABLE auth_identities (
-  issuer TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  PRIMARY KEY (issuer, subject)
+-- An account's one-time link: an invitation while the account is invited, a recovery link once it is active. Only its
+-- token's digest is kept. Issuing a new link replaces the account's previous one, and claiming it deletes it.
+CREATE TABLE account_links (
+  token_digest TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
 );
-CREATE INDEX auth_identities_user ON auth_identities(user_id);
+CREATE INDEX account_links_expiry ON account_links(expires_at);
+
+-- A WebAuthn credential that signs its account in. `credential_id` and `public_key` are base64url.
+CREATE TABLE passkeys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  counter INTEGER NOT NULL CHECK (counter >= 0),
+  transports TEXT NOT NULL CHECK (json_valid(transports) AND json_type(transports) = 'array'),
+  backed_up INTEGER NOT NULL CHECK (backed_up IN (0, 1)),
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+CREATE INDEX passkeys_user ON passkeys(user_id, id);
 
 -- A signed-in session: a browser's, or an agent's the account connected through the MCP server. An agent's session is
 -- its connection: the agent columns say who it is, where its access went and how much it may do, so anything that ends
@@ -48,13 +70,63 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user ON sessions(user_id, agent_id);
 CREATE INDEX sessions_expiry ON sessions(expires_at);
 
-CREATE TABLE login_challenges (
+-- An external OpenID Connect provider the owner offers for signing in (Site → Sign-in), its client secret sealed with
+-- CONFIG_ENCRYPTION_KEY. Linked identities name their provider by issuer, so removing a provider pauses their sign-ins
+-- and adding the same issuer back restores them.
+CREATE TABLE sign_in_providers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  issuer TEXT NOT NULL UNIQUE,
+  client_id TEXT NOT NULL,
+  client_secret TEXT NOT NULL,
+  emails_verified INTEGER NOT NULL CHECK (emails_verified IN (0, 1)),
+  revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)
+) STRICT;
+
+-- An identity at a sign-in provider (its issuer and subject), linked to one account by claiming the account's one-time
+-- link, from Settings, or by registering, and never by email. The email is what the provider reported, kept to tell
+-- links apart.
+CREATE TABLE auth_identities (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  email TEXT,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  UNIQUE (issuer, subject)
+);
+CREATE INDEX auth_identities_user ON auth_identities(user_id, id);
+
+-- A provider sign-in in progress, bound to the browser that started it by the digest of its provider cookie and found by
+-- its OAuth state: signing in, claiming the one-time link whose token digest it keeps, or linking the identity to the
+-- account `user_id` that was signed in. The SPA path to return to is kept here, not in the browser.
+CREATE TABLE provider_sign_ins (
   state_digest TEXT PRIMARY KEY,
   browser_digest TEXT NOT NULL,
+  provider TEXT NOT NULL REFERENCES sign_in_providers(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('sign_in', 'claim', 'link')),
   nonce TEXT NOT NULL,
   verifier TEXT NOT NULL,
+  link_digest TEXT,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  return_to TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  CHECK ((purpose = 'claim') = (link_digest IS NOT NULL) AND (purpose = 'link') = (user_id IS NOT NULL))
+);
+CREATE INDEX provider_sign_ins_expiry ON provider_sign_ins(expires_at);
+CREATE INDEX provider_sign_ins_user ON provider_sign_ins(user_id);
+CREATE INDEX provider_sign_ins_provider ON provider_sign_ins(provider);
+
+-- A WebAuthn ceremony in progress, bound to the browser that started it by the digest of its sign-in cookie: a sign-in
+-- (no account), or a passkey registration for `user_id` through a link or in Settings. Starting another replaces it.
+CREATE TABLE login_challenges (
+  browser_digest TEXT PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL
 );
+CREATE INDEX login_challenges_user ON login_challenges(user_id);
 CREATE INDEX login_challenges_expiry ON login_challenges(expires_at);
 
 CREATE TABLE learner_groups (
@@ -513,6 +585,16 @@ CREATE TABLE site_language_settings (
 INSERT INTO site_language_settings (id, enabled_locales, default_locale, content_locale, revision)
 VALUES (1, '["zh","en","ja","ko","es","fr","de","ru","ar"]', 'en', 'en', 0);
 
+-- Whether a sign-in with a provider identity linked to no account creates an active account with no permissions, for a
+-- provider-verified email in one of the allowed domains (any when empty). One row that only an owner changes; off at first.
+CREATE TABLE site_sign_in_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  registration INTEGER NOT NULL CHECK (registration IN (0, 1)),
+  allowed_domains TEXT NOT NULL CHECK (json_valid(allowed_domains) AND json_type(allowed_domains) = 'array'),
+  revision INTEGER NOT NULL CHECK (revision >= 0)
+) STRICT;
+INSERT INTO site_sign_in_settings (id, registration, allowed_domains, revision) VALUES (1, 0, '[]', 0);
+
 CREATE TABLE manager_audit (
   id INTEGER PRIMARY KEY,
   actor_id TEXT NOT NULL,
@@ -523,14 +605,14 @@ CREATE TABLE manager_audit (
   detail TEXT,
   created_at INTEGER NOT NULL
 );
--- The audit log names a deleted account by the email its deletion recorded.
-CREATE INDEX manager_audit_deleted_accounts ON manager_audit(target_id) WHERE action = 'account.deleted';
+-- The audit log names a deleted account, or one whose invitation was revoked, by what its removal recorded.
+CREATE INDEX manager_audit_deleted_accounts ON manager_audit(target_id) WHERE action IN ('account.deleted', 'account.invitation_revoked');
 CREATE TABLE management_grants (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   group_id TEXT REFERENCES learner_groups(id) ON DELETE CASCADE,
   permission TEXT NOT NULL CHECK (
     (group_id IS NULL AND permission IN (
-      'accounts.read', 'accounts.grants.read', 'accounts.status.write', 'accounts.sessions.revoke',
+      'accounts.read', 'accounts.grants.read', 'accounts.status.write', 'accounts.sessions.revoke', 'accounts.invite', 'accounts.recovery.write',
       'groups.create', 'groups.read', 'groups.members.read', 'groups.policy.read', 'groups.write', 'groups.members.write',
       'content.read', 'content.write', 'content.audience.write', 'content.publish', 'content.tutor.preview', 'audit.view', 'ai.config.read', 'ai.config.write'
     )) OR

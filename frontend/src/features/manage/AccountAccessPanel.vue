@@ -16,6 +16,7 @@ import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import AccountActions from './AccountActions.vue'
+import AccountLinkDialog from './AccountLinkDialog.vue'
 import AccountDangerZone from './AccountDangerZone.vue'
 import AccountBadges from './AccountBadges.vue'
 import CollectionDelegationEditor from './CollectionDelegationEditor.vue'
@@ -26,9 +27,10 @@ import StaffGrantsEditor from './StaffGrantsEditor.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 /**
- * One account: identity and status with the actions the actor may take, group memberships with an audience check for
+ * One account: identity and status with the actions the actor may take (for an invited account a new invitation link, for
+ * an active one a recovery link), group memberships with an audience check for
  * a collection, direct learning grants, for managers their site-wide, group and collection staff grants, and last the
- * danger zone (suspend, delete). Fields the actor cannot read arrive as null and their sections are omitted.
+ * danger zone (revoke an invitation, suspend, delete). Fields the actor cannot read arrive as null and their sections are omitted.
  */
 const props = defineProps<{ row: ManagedAccount; actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[]; loading: boolean }>()
 const emit = defineEmits<{ change: [account: ManagedAccount]; remove: [id: string]; 'busy-change': [busy: boolean] }>()
@@ -37,7 +39,8 @@ const id = useId()
 const { busy, message, run } = useRequestTask()
 watch(busy, value => emit('busy-change', value), { flush: 'sync' })
 const delegating = ref(false)
-const locked = computed(() => busy.value || props.loading || delegating.value)
+const linking = ref(false)
+const locked = computed(() => busy.value || props.loading || delegating.value || linking.value)
 const feedback = ref<'membership' | 'learner' | 'staff' | 'action'>('membership')
 const error = (area: typeof feedback.value): MessageKey | null =>
   feedback.value === area && message.value ? message.value : null
@@ -47,6 +50,13 @@ const collectionChoice = ref('')
 const isCurrent = computed(() => props.row.id === props.actor.id)
 const isOwner = computed(() => props.actor.role === 'owner')
 const canManageAccount = computed(() => !isCurrent.value && (props.row.role === 'learner' || (isOwner.value && props.row.role === 'manager')))
+/** The one-time link the actor may issue the account: a new invitation while it is invited, recovery once it is active. */
+const linkPurpose = computed(() => {
+  if (!canManageAccount.value) return null
+  if (props.row.status === 'invited') return hasPermission(props.actor, 'accounts.invite') ? 'invitation' : null
+  if (props.row.status === 'active') return hasPermission(props.actor, 'accounts.recovery.write') ? 'recovery' : null
+  return null
+})
 const memberships = computed(() => props.groups.filter(group => props.row.groupIds?.includes(group.id)))
 const canManageMembership = (groupId: string) => canManageAccount.value && hasGroupPermission(props.actor, groupId, 'groups.members.write')
 const canCreateGroups = computed(() => hasPermission(props.actor, 'groups.create'))
@@ -63,7 +73,8 @@ const grantsComplete = computed(() => props.row.groupIds !== null && memberships
 const collectionResult = computed<MessageKey | undefined>(() => {
   const collection = props.collections.find(row => row.id === collectionChoice.value)
   if (!collection) return
-  if (props.row.disabled) return 'permissionCollectionAccountSuspended'
+  if (props.row.status === 'suspended') return 'permissionCollectionAccountSuspended'
+  if (props.row.status === 'invited') return 'permissionCollectionAccountInvited'
   if (collection.status !== 'published') return 'permissionCollectionUnpublished'
   if (collection.audience === 'signed_in') return 'permissionCollectionEligible'
   if (!collection.groupIds || !props.row.groupIds) return 'permissionCollectionHidden'
@@ -106,8 +117,20 @@ function deleteAccount(done: () => void) {
   }, 'managerUpdateError')
 }
 
-function changeAccount(action: AccountAction | 'delete', done: () => void) {
+function revokeInvitation(done: () => void) {
+  const row = props.row
+  feedback.value = 'action'
+  return run(async signal => {
+    await manager(signal).revokeInvitation(row.id)
+    done()
+    emit('remove', row.id)
+    toast.success(i18n.t('managerInvitationRevoked'))
+  }, 'managerUpdateError')
+}
+
+function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', done: () => void) {
   if (action === 'delete') return deleteAccount(done)
+  if (action === 'revoke_invitation') return revokeInvitation(done)
   const row = props.row
   const roleChange = action === 'grant_manager' || action === 'remove_manager'
   if (roleChange && row.accessRevision === null) return
@@ -121,7 +144,7 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
       })
     } else {
       await manager(signal).accountControl(row.id, action)
-      if (action !== 'revoke_sessions') emit('change', { ...row, disabled: action === 'suspend' })
+      if (action !== 'revoke_sessions') emit('change', { ...row, status: action === 'suspend' ? 'suspended' : 'active' })
     }
     done()
     toast.success(i18n.t('managerSaved'))
@@ -137,14 +160,18 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
           <domain.account class="size-5" aria-hidden="true" />
         </span>
         <div class="grid min-w-0 flex-1 gap-1.5">
-          <CardTitle :id="id + '-title'" data-access-heading tabindex="-1" class="text-lg wrap-break-word outline-none"><bdi>{{ row.email ?? row.id }}</bdi></CardTitle>
-          <CardDescription v-if="row.email" class="font-mono text-xs break-all"><bdi>{{ row.id }}</bdi></CardDescription>
-          <AccountBadges :role="row.role" :disabled="row.disabled" :current="isCurrent" />
+          <CardTitle :id="id + '-title'" data-access-heading tabindex="-1" class="text-lg wrap-break-word outline-none"><bdi>{{ row.name }}</bdi></CardTitle>
+          <CardDescription v-if="row.email" class="break-all"><bdi>{{ row.email }}</bdi></CardDescription>
+          <CardDescription class="font-mono text-xs break-all"><bdi>{{ row.id }}</bdi></CardDescription>
+          <AccountBadges :role="row.role" :status="row.status" :link-expires-at="row.linkExpiresAt" :current="isCurrent" />
         </div>
       </CardHeader>
       <CardFooter v-if="canManageAccount" class="border-t">
         <AccountActions :row="row" :owner="isOwner" :busy="locked" :can-change-status="hasPermission(actor, 'accounts.status.write')"
-          :can-revoke="hasPermission(actor, 'accounts.sessions.revoke')" :error="error('action')" @open="message = null" @confirm="changeAccount" />
+          :can-revoke="hasPermission(actor, 'accounts.sessions.revoke')" :error="error('action')" @open="message = null" @confirm="changeAccount">
+          <AccountLinkDialog v-if="linkPurpose" :row="row" :purpose="linkPurpose" :locked="locked" @change="emit('change', $event)"
+            @busy-change="linking = $event; emit('busy-change', $event)" />
+        </AccountActions>
       </CardFooter>
     </Card>
 
@@ -159,7 +186,7 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
             <ItemMedia variant="icon"><domain.group aria-hidden="true" /></ItemMedia>
             <ItemContent class="min-w-0"><ItemTitle class="wrap-break-word"><bdi>{{ group.name }}</bdi></ItemTitle></ItemContent>
             <ItemActions v-if="canManageMembership(group.id)">
-              <ConfirmAction :title="i18n.t('managerRemoveFromGroup', { group: group.name })" :target="row.email ?? row.id"
+              <ConfirmAction :title="i18n.t('managerRemoveFromGroup', { group: group.name })" :target="row.name"
                 :description="i18n.t('managerRemoveMembershipEffect')" :confirm-label="i18n.t('managerRemoveGroupMember')" destructive
                 :busy="busy" :error="error('membership') && i18n.t(error('membership')!)" @update:open="open => open && (message = null)"
                 @confirm="done => changeMembership(group.id, false, done)">
@@ -171,13 +198,13 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
           </Item>
         </ItemGroup>
         <p v-else class="text-sm text-muted-foreground">{{ i18n.t('managerNoMemberships') }}</p>
-        <p v-if="canManageAccount && !row.disabled && !groups.length" class="text-sm text-muted-foreground">
+        <p v-if="canManageAccount && row.status !== 'suspended' && !groups.length" class="text-sm text-muted-foreground">
           {{ i18n.t('managerNoGroupsToJoin') }}
           <RouterLink v-if="canCreateGroups" :to="{ name: 'manager', query: { section: 'groups' } }" class="font-medium text-primary underline-offset-4 hover:underline">
             {{ i18n.t('managerCreateGroupLink') }}
           </RouterLink>
         </p>
-        <form v-else-if="canManageAccount && !row.disabled && availableGroups.length" @submit.prevent="changeMembership(groupToAdd, true)">
+        <form v-else-if="canManageAccount && row.status !== 'suspended' && availableGroups.length" @submit.prevent="changeMembership(groupToAdd, true)">
           <Field class="max-w-lg">
             <FieldLabel :for="id + '-group'">{{ i18n.t('managerAddMembership') }}</FieldLabel>
             <div class="flex gap-2 *:data-[slot=native-select-wrapper]:min-w-0 *:data-[slot=native-select-wrapper]:flex-1">
@@ -222,7 +249,8 @@ function changeAccount(action: AccountAction | 'delete', done: () => void) {
       @change="(collectionDelegations, accessRevision) => emit('change', { ...row, collectionDelegations, accessRevision })"
       @busy-change="delegating = $event; emit('busy-change', $event)" />
     <AccountDangerZone v-if="canManageAccount" :row="row" :busy="locked" :error="error('action')"
-      :can-suspend="hasPermission(actor, 'accounts.status.write') && !row.disabled" :can-delete="isOwner"
+      :can-revoke-invitation="row.status === 'invited' && hasPermission(actor, 'accounts.invite')"
+      :can-suspend="hasPermission(actor, 'accounts.status.write') && row.status === 'active'" :can-delete="isOwner && row.status !== 'invited'"
       @open="message = null" @confirm="changeAccount" />
   </article>
 </template>

@@ -18,6 +18,7 @@ import { managerRoutes } from './management/routes'
 import { siteRoutes } from './management/site-routes'
 import { accountRoutes } from './platform/account-routes'
 import { authRoutes } from './platform/auth-routes'
+import { providerRoutes } from './platform/provider-routes'
 import { hostedRoute } from './platform/authorization'
 import { RequestValidationError, validationMessages } from './platform/request'
 import { errorBody, type App, type Bindings } from './platform/http'
@@ -91,6 +92,7 @@ app.notFound(notFound)
 route('GET', '/health', 'public', c => c.json({ ok: true }))
 
 app.route('/auth', authRoutes(tutorModelOf))
+app.route('/auth/provider', providerRoutes)
 app.route('/account', accountRoutes)
 app.route('/', practiceRoutes)
 app.route('/manager', managerRoutes)

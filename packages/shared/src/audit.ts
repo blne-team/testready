@@ -1,6 +1,7 @@
 import type { SiteLanguages } from './locales.ts'
 import type {
   AccountPermission, AccountRole, AgentAccess, CollectionDelegation, GroupDelegation, HostedAiSettings, LearnerPermission, ManagedCollection,
+  SiteSignIn,
 } from './saas.ts'
 
 /** The draft revision a publication or withdrawal applied to, counted from 0. */
@@ -29,11 +30,29 @@ export interface AuditDetails extends Publications, ContentChanges {
   /** The target is the account; the group it joined or left. */
   'group.member_added': { groupId: string }
   'group.member_removed': { groupId: string }
+  /** Who was invited, since revoking the invitation deletes the account. */
+  'account.invited': { name: string; email: string | null }
+  'account.invitation_revoked': { name: string; email: string | null }
+  /** A new invitation or recovery link for the account, which replaces its previous one. */
+  'account.link_issued': { purpose: 'invitation' | 'recovery' }
+  /** The account claimed its invitation (`joined`) or a recovery link (`recovered`); the account itself is the actor. */
+  'account.joined': null
+  /** A provider sign-in created the account while the site allowed registration; the new account is the actor. */
+  'account.registered': { provider: string }
+  'account.recovered': null
+  /** Staff removed every passkey and linked identity of the account, which then signs in only through a recovery link. */
+  'account.sign_in_methods_removed': null
+  /** The account added or removed one of its passkeys in Settings, by the name it gave the passkey. */
+  'account.passkey_added': { name: string }
+  'account.passkey_removed': { name: string }
+  /** The account linked or unlinked an identity at a sign-in provider, by the provider's name then. */
+  'account.identity_linked': { provider: string }
+  'account.identity_unlinked': { provider: string }
   'account.suspended': null
   'account.reactivated': null
   'account.sessions_revoked': null
   /** Who the account was, since nothing else keeps it once the account is gone. */
-  'account.deleted': { email: string | null; role: Exclude<AccountRole, 'owner'> }
+  'account.deleted': { name: string; email: string | null; role: Exclude<AccountRole, 'owner'> }
   'account.role_changed': { role: Exclude<AccountRole, 'owner'> }
   'account.permissions_changed': { permissions: AccountPermission[] }
   'account.group_delegation_changed': GroupDelegation
@@ -50,6 +69,10 @@ export interface AuditDetails extends Publications, ContentChanges {
   'agent.connected': AuditedAgent
   'agent.disconnected': AuditedAgent
   'site.languages_updated': SiteLanguages
+  'site.sign_in_updated': SiteSignIn
+  /** A sign-in provider the owner added, changed or removed; its secret is never recorded. */
+  'site.sign_in_provider_saved': { name: string; issuer: string }
+  'site.sign_in_provider_removed': { name: string; issuer: string }
   'ai.trace_retention_updated': { days: number }
   'ai.configuration_updated': Pick<HostedAiSettings, 'provider' | 'endpoint' | 'model' | 'credentialId'> & { makeDefault: boolean }
   'ai.daily_tokens_updated': { dailyTokens: number }
@@ -65,16 +88,19 @@ export type AuditAction = keyof AuditDetails
 interface AuditEventFields<A extends AuditAction> {
   id: number
   actorId: string
+  /** The acting account's name and email, as they are now or as the account's deletion recorded them. */
+  actorName: string | null
   actorEmail: string | null
   /** The connected agent that acted for the account, by the name it had then; null when the person acted. */
   agentName: string | null
   action: A
   targetId: string
-  /** The target account's email when the target is an account. */
+  /** The target account's email when the target is an account, as it is now or as the account's deletion recorded it. */
   targetEmail: string | null
   /**
-   * The current name of the content the event changed (a collection, practice set, study material, exam, learning, module
-   * or lecture; a guide is named by its learning), when it still exists and the reader may read it.
+   * The name of the record the event changed: an account's name (as it is now, or as its deletion or revoked invitation
+   * recorded it), or the current name of content (a collection, practice set, study material, exam, learning, module or
+   * lecture; a guide is named by its learning) while it exists and the reader may read it.
    */
   targetName: string | null
   detail: AuditDetails[A]

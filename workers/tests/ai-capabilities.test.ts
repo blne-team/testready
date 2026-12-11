@@ -99,7 +99,7 @@ describe('deployment AI configuration errors', () => {
     await expect(configuration({ AI_PROVIDER_KEYS: 'not json' })).rejects.toThrow('AI_PROVIDER_KEYS is not JSON')
     await expect(configuration({ AI_PROVIDER_KEYS: JSON.stringify({ 'https://model-provider.example/v1': { Primary: 5 } }) }))
       .rejects.toThrow('AI_PROVIDER_KEYS is invalid')
-    await expect(configuration({ AI_CONFIG_ENCRYPTION_KEY: 'short' })).rejects.toThrow('AI_CONFIG_ENCRYPTION_KEY')
+    await expect(configuration({ CONFIG_ENCRYPTION_KEY: 'short' })).rejects.toThrow('CONFIG_ENCRYPTION_KEY')
     await expect(configuration({ AI_ALLOWED_ENDPOINTS: 'http://insecure.example' })).rejects.toThrow('AI_ALLOWED_ENDPOINTS')
   })
 })

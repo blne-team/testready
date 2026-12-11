@@ -57,7 +57,7 @@ onMounted(load)
         </TableRow>
       </TableHeader>
       <TableBody>
-        <TableRow v-for="{ event, action, target, targetId, details } in entries" :key="event.id" class="align-top">
+        <TableRow v-for="{ event, actor, action, target, targetId, details } in entries" :key="event.id" class="align-top">
           <TableCell class="ps-4 text-muted-foreground tabular-nums">
             <time :datetime="new Date(event.createdAt).toISOString()">{{ i18n.formatDateTime(event.createdAt) }}</time>
           </TableCell>
@@ -76,7 +76,7 @@ onMounted(load)
               </div>
             </dl>
           </TableCell>
-          <TableCell class="pe-4 whitespace-normal break-all"><bdi>{{ event.actorEmail ?? event.actorId }}</bdi>
+          <TableCell class="pe-4 whitespace-normal wrap-break-word"><bdi>{{ actor }}</bdi>
             <p v-if="event.agentName" class="mt-1 text-sm text-muted-foreground">{{ i18n.t('auditViaAgent', { name: event.agentName }) }}</p>
           </TableCell>
         </TableRow>

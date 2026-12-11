@@ -65,7 +65,7 @@ describe('site and app request boundary', () => {
   })
 
   it('rejects state-changing requests from another origin', async () => {
-    expect(await json(await call(`${api}/auth/start`, { method: 'POST', from: 'https://wrong.test' }), 403)).toEqual({ error: 'invalid_origin' })
+    expect(await json(await call(`${api}/auth/passkey/options`, { method: 'POST', from: 'https://wrong.test' }), 403)).toEqual({ error: 'invalid_origin' })
     const cookie = await session('alice')
     expect((await call(`${api}/auth/logout`, { method: 'POST', cookie, from: 'https://wrong.test' })).status).toBe(403)
     expect((await call(`${api}/practice/attempts`, { cookie })).status).toBe(200)
@@ -100,18 +100,19 @@ describe('ids', () => {
 })
 
 describe('sign-in rate limits', () => {
-  it('limit starting a sign-in, agent registration and agent token requests per address, each under its own key', async () => {
+  it('limit passkey sign-in, one-time links, provider sign-in, agent registration and agent token requests per address, each under its own key', async () => {
     const keys: string[] = []
     const limited = { ...env, LOGIN_LIMIT: { limit: async ({ key }: { key: string }) => { keys.push(key); return { success: false } } } }
-    for (const path of ['/auth/start', '/oauth/register', '/oauth/token']) {
+    for (const path of ['/auth/passkey/options', '/auth/passkey', '/auth/link', '/auth/link/claim', '/auth/provider/start', '/oauth/register', '/oauth/token']) {
       const response = await site.fetch(new Request(`${env.APP_ORIGIN}${api}${path}`, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.9' } }), limited)
       expect(await json(response, 429)).toEqual({ error: 'rate_limited' })
     }
-    expect(keys).toEqual(['sign-in:203.0.113.9', 'agent-registration:203.0.113.9', 'agent-token:203.0.113.9'])
+    expect(keys).toEqual(['sign-in-challenge', 'sign-in', 'account-link', 'account-link-claim', 'provider-sign-in', 'agent-registration', 'agent-token']
+      .map(key => `${key}:203.0.113.9`))
   })
 
   it('refuse a request that carries no client address to limit', async () => {
-    const response = await site.fetch(new Request(`${env.APP_ORIGIN}${api}/auth/start`, { method: 'POST', headers: { Origin: env.APP_ORIGIN } }), env)
+    const response = await site.fetch(new Request(`${env.APP_ORIGIN}${api}/auth/passkey/options`, { method: 'POST', headers: { Origin: env.APP_ORIGIN } }), env)
     expect(await json(response, 400)).toEqual({ error: 'invalid_request' })
   })
 })

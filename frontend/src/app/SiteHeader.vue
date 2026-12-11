@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { toast } from 'vue-sonner'
 import { useI18nStore } from '@/i18n/store'
 import { Button, buttonVariants } from '@/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Separator } from '@/ui/components/separator'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/components/tooltip'
@@ -14,16 +15,19 @@ import { product } from './product'
 import { useHostedSession } from './session'
 import { useSignIn } from './useSignIn'
 import { useSiteNavigation } from './useSiteNavigation'
+import SignInOptions from './SignInOptions.vue'
 
 /**
  * Brand, the primary navigation, language and account. Phones use the bottom bar; from medium width the links show
- * as icons with tooltips, and with their labels once there is room (xl).
+ * as icons with tooltips, and with their labels once there is room (xl). Signed-out visitors get a passkey sign-in button,
+ * or a dialog with every way to sign in when the site also offers external providers.
  */
 const i18n = useI18nStore()
 const session = useHostedSession()
 const { learner, manager, isCurrent } = useSiteNavigation()
-const { busy: signingIn, message, signIn } = useSignIn()
+const { busy: signingIn, message, notice, signIn } = useSignIn()
 watch(message, key => key && toast.error(i18n.t(key)))
+watch(notice, key => key && toast.info(i18n.t(key)))
 
 const linkClass = (current: boolean) => cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-muted-foreground',
   current && 'bg-secondary text-secondary-foreground hover:bg-secondary hover:text-secondary-foreground')
@@ -59,9 +63,23 @@ const linkClass = (current: boolean) => cn(buttonVariants({ variant: 'ghost', si
         <LanguageMenu />
         <Skeleton v-if="session.account === undefined" class="size-8 rounded-full" />
         <template v-else>
-          <Button v-if="session.account === null" size="sm" :disabled="signingIn" @click="signIn">
-            <LogIn class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('savedSignIn') }}
-          </Button>
+          <template v-if="session.account === null">
+            <Dialog v-if="session.siteSignIn.providers.length">
+              <DialogTrigger as-child>
+                <Button size="sm"><LogIn class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('savedSignIn') }}</Button>
+              </DialogTrigger>
+              <DialogContent class="sm:max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>{{ i18n.t('signInDialogTitle') }}</DialogTitle>
+                  <DialogDescription>{{ i18n.t('signInDialogHint') }}</DialogDescription>
+                </DialogHeader>
+                <SignInOptions />
+              </DialogContent>
+            </Dialog>
+            <Button v-else size="sm" :disabled="signingIn" @click="signIn">
+              <LogIn class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('savedSignIn') }}
+            </Button>
+          </template>
           <AccountMenu />
         </template>
       </div>

@@ -20,11 +20,12 @@ import PageHeader from '@/ui/PageHeader.vue'
 import { themes, useTheme, type AccentColor, type Theme } from '@/ui/theme'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import ConnectedAgents from './ConnectedAgents.vue'
+import SignInMethods from './SignInMethods.vue'
 import { accountApi } from './api'
 import { useDataExport } from './useDataExport'
 
 /**
- * The signed-in account's data and connected agents, plus how the site looks on this device.
+ * The signed-in account's passkeys, data and connected agents, plus how the site looks on this device.
  * Signed-out visitors see only Appearance.
  */
 const i18n = useI18nStore()
@@ -94,6 +95,8 @@ function setSaveAiConversations(saveAiConversations: boolean) {
   <div class="mx-auto max-w-3xl space-y-8">
     <PageHeader :title="i18n.t('settingsTitle')" />
     <WorkspaceNotice v-if="!session.account && session.account !== undefined" :text="i18n.t('settingsSignedOut')" />
+
+    <SignInMethods v-if="session.account" :key="session.account.id" />
 
     <section v-if="session.account" id="privacy-data" class="scroll-mt-[calc(var(--site-header-height)+1rem)] space-y-3" :aria-labelledby="`${id}-privacy`">
       <h2 :id="`${id}-privacy`" class="text-lg font-semibold">{{ i18n.t('settingsPrivacyHeading') }}</h2>

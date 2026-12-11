@@ -6,7 +6,7 @@ Te damos la bienvenida a {appName} (el «Servicio»). Al acceder al Servicio o u
 
 ## 2. El Servicio
 
-El Servicio ofrece ejercicios de preparación para exámenes en el navegador. El acceso a la práctica se concede por invitación. Los estudiantes que tengan acceso a la práctica y hayan iniciado sesión pueden utilizar la muestra, así como guardar y revisar sus intentos.
+El Servicio ofrece ejercicios de preparación para exámenes en el navegador. El acceso se concede por invitación o, cuando el sitio lo permite, iniciando sesión con una cuenta de un proveedor de inicio de sesión aceptado. Una cuenta nueva no tiene acceso a la práctica hasta que el personal del sitio se lo concede. Los estudiantes que tengan acceso a la práctica y hayan iniciado sesión pueden utilizar la muestra, así como guardar y revisar sus intentos.
 
 ## 3. Uso aceptable
 

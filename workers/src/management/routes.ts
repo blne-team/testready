@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { accountPermissions, canonicalDraftQuestion, collectionLimits, draftQuestionFields, requestBodyLimits, peopleLimits, collectionManagementPermissions, examLimits, groupManagementPermissions, hasPermission, learnerPermissions, missingPrerequisites, practiceSetLimits, questionImageSchema } from '@testready/shared'
+import { accountPermissions, accountStatuses, canonicalDraftQuestion, collectionLimits, draftQuestionFields, requestBodyLimits, peopleLimits, collectionManagementPermissions, examLimits, groupManagementPermissions, hasPermission, learnerPermissions, missingPrerequisites, practiceSetLimits, questionImageSchema } from '@testready/shared'
 import { type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { hostedRoute, reauthorize } from '../platform/authorization'
@@ -46,13 +46,23 @@ async function collectionRead(c: RequestContext, id: string, read: (management: 
     ? c.json(await read(management)) : notFound(c)
 }
 
-/** `result` for account controls, which answer 404 for an account the actor may not control, such as an owner. */
+/**
+ * The answer to an account action that did nothing: 401 or 403 when the actor lost access, else 404, so an account the
+ * actor may not control, such as an owner, or one not in the state the action needs, looks like no account.
+ */
+async function accountNotControlled(c: RequestContext) {
+  const authorization = await reauthorize(c, c.get('operation'))
+  return authorization.response ?? notFound(c)
+}
+
+/**
+ * The answer to suspending, reactivating or signing out an account: 204 when done, `accountNotControlled` when the actor
+ * may not control it, else 409 for a status that was already so; revoking is idempotent, as an account without sessions
+ * has none left to revoke.
+ */
 async function accountControlResult(c: RequestContext, id: string, operation: 'account.status' | 'account.revoke', done: boolean) {
   if (done) return c.body(null, 204)
-  const authorization = await reauthorize(c, operation)
-  if (authorization.response) return authorization.response
-  if (!await store(c).canControlAccount(id, operation)) return notFound(c)
-  // Revoking is idempotent: an account without sessions has none left to revoke.
+  if (!await store(c).canControlAccount(id, operation)) return accountNotControlled(c)
   return operation === 'account.revoke' ? c.body(null, 204) : c.json({ error: 'management_conflict' }, 409)
 }
 
@@ -80,6 +90,12 @@ const bodies = {
   enroll: z.strictObject({ account: trimmedField(peopleLimits.accountLookup) }),
   groupPermissions: z.strictObject({ permissions: permissionsField(learnerPermissions), revision: revisionField }),
   accountStatus: z.strictObject({ suspended: z.boolean() }),
+  recovery: z.strictObject({ removeSignInMethods: z.boolean() }),
+  invitation: z.strictObject({
+    name: trimmedField(peopleLimits.accountName),
+    email: z.string().trim().max(peopleLimits.email).pipe(z.email()).nullable(),
+    groupIds: idsField(peopleLimits.invitationGroups),
+  }),
   accountRole: z.strictObject({ role: z.enum(['manager', 'learner']), revision: revisionField }),
   accountPermissions: z.strictObject({ permissions: grantable(accountPermissions), revision: revisionField }),
   groupDelegation: z.strictObject({ permissions: grantable(groupManagementPermissions), revision: revisionField }),
@@ -123,7 +139,28 @@ route('GET', '/audit', 'audit.read', async c => c.json({ events: await store(c).
 route('GET', '/accounts', 'directory.read', async c => {
   const cursor = c.req.query('cursor')
   const query = parseValue(optionalTrimmedField(peopleLimits.accountSearch), c.req.query('q') ?? '')
-  return c.json(await store(c).accounts(query, cursor === undefined ? '' : parseValue(idField, cursor)))
+  const status = parseValue(z.enum(accountStatuses).nullable(), c.req.query('status') ?? null)
+  return c.json(await store(c).accounts(query, cursor === undefined ? '' : parseValue(idField, cursor), status))
+})
+
+route('POST', '/accounts', 'account.invite', bodySize, async c => {
+  const input = await parsed(c, bodies.invitation)
+  const invitation = await store(c).invite(input, c.env.APP_ORIGIN)
+  if (invitation === 'email_taken') return c.json({ error: 'email_taken' }, 409)
+  return invitation ? c.json(invitation, 201) : result(c, null)
+})
+
+route('POST', '/accounts/:id/invitation', 'account.invite', async c => {
+  const link = await store(c).renewInvitation(idParam(c, 'id'), c.env.APP_ORIGIN)
+  return link ? c.json(link) : accountNotControlled(c)
+})
+
+route('DELETE', '/accounts/:id/invitation', 'account.invite', async c =>
+  await store(c).revokeInvitation(idParam(c, 'id')) ? c.body(null, 204) : accountNotControlled(c))
+
+route('POST', '/accounts/:id/recovery', 'account.recover', bodySize, async c => {
+  const link = await store(c).recover(idParam(c, 'id'), await parsed(c, bodies.recovery), c.env.APP_ORIGIN)
+  return link ? c.json(link) : accountNotControlled(c)
 })
 
 route('PUT', '/groups/:id', 'group.create', bodySize, async c => {

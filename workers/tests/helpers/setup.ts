@@ -4,11 +4,12 @@ import { env } from 'cloudflare:workers'
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest'
 import { audioCalls, audioProviderHandlers } from './audio-providers'
 import { fishAudioDouble } from './fish-audio'
+import { forgetPeople } from './api'
 import { identityProvider } from './identity-provider'
 import { imageProvider } from './image-provider'
 import { modelProvider } from './model-provider'
 
-// Outbound requests from the Workers under test reach only the identity, model provider, Fish Audio and image provider doubles.
+// Outbound requests from the Workers under test reach only the sign-in provider, model provider, Fish Audio and image provider doubles.
 const network = setupNetwork()
 
 beforeAll(() => {
@@ -20,6 +21,7 @@ beforeAll(() => {
 beforeEach(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
   network.resetHandlers(...identityProvider.handlers(), ...modelProvider.handlers(), ...fishAudioDouble.handlers(), ...imageProvider.handlers(), ...audioProviderHandlers())
+  forgetPeople()
   identityProvider.reset()
   modelProvider.reset()
   fishAudioDouble.reset()

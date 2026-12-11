@@ -6,14 +6,13 @@ workers_dev = false
 preview_urls = false
 
 [vars]
+# The site address, with no trailing slash. Passkeys belong to its host: moving the site to another host invalidates them.
 APP_ORIGIN = "<testready-https-origin>"
-OIDC_ISSUER = "<access-oidc-issuer>"
-OIDC_CLIENT_ID = "<access-oidc-client-id>"
 # Provider endpoints managers may use: "*" for any public HTTPS base URL they enter, or a comma-separated list of
 # exact base URLs to restrict them. Unset disables external providers. Keys stay bound to the endpoint they were saved for.
 # AI_ALLOWED_ENDPOINTS = "*"
 # AI_ALLOWED_ENDPOINTS = "https://api.openai.com/v1,https://integrate.api.nvidia.com/v1"
-# Set AI_CONFIG_ENCRYPTION_KEY and optional AI_PROVIDER_KEYS through Wrangler secrets.
+# Set CONFIG_ENCRYPTION_KEY and optional AI_PROVIDER_KEYS through Wrangler secrets.
 # Media capabilities: provider and model per capability. `apiKeySecret` names the Wrangler secret holding that provider's key.
 # Speech and transcription accept fish-audio, openai and google. Image generation uses pi-image and requires baseURL.
 # Omit a capability to leave it unavailable. Learners still need the speech.use or images.generate grant.

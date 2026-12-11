@@ -12,14 +12,16 @@ TestReady runs as two Workers:
   database, four private R2 buckets (lecture recordings, board and lecture slide images, material documents and practice question images), a KV namespace for agent
   OAuth, the rate limits, the AI settings and a daily cleanup job.
 
-Learners and staff sign in through Cloudflare Access, which acts as the OIDC provider. Only people you admit in Access
-can create an account.
+People sign in with passkeys, and TestReady admits them itself: staff invite each person in the manager workspace and
+hand them a one-time link, which they open to create their passkey. No email service is involved. Optionally, the site
+also offers sign-in with Google or Microsoft for people whose computer cannot keep a passkey
+([Sign-in with Google or Microsoft](#sign-in-with-google-or-microsoft)).
 
 ## Before you start
 
 You need:
 
-- A Cloudflare account with Workers, D1, R2 and Zero Trust (Cloudflare Access) available.
+- A Cloudflare account with Workers, D1 and R2 available.
 - A domain whose DNS zone is on Cloudflare, for the site's custom domain, for example `learn.example.com`.
 - Node.js 22.18 or later (or 24.12 or later), as `frontend/package.json` requires, and pnpm, on a machine that can reach the internet: the build downloads pinned OCR models.
 - A clone of this repository.
@@ -59,24 +61,11 @@ $WRANGLER r2 bucket create testready-prod-question-media
 $WRANGLER kv namespace create testready-prod-oauth
 ```
 
-`d1 create` prints the database ID and `kv namespace create` the namespace ID; keep both for step 3. The namespace holds
+`d1 create` prints the database ID and `kv namespace create` the namespace ID; keep both for step 2. The namespace holds
 the OAuth clients, grants and tokens of agents people connect through the MCP server. Leave all four buckets private:
 the application Worker checks access for every file it serves.
 
-## 2. Create the sign-in application in Cloudflare Access
-
-1. In the Cloudflare dashboard, open **Zero Trust → Access controls → Applications**, add an application and choose **SaaS**,
-   then **OIDC**.
-2. Set the redirect URL to your site address followed by `/api/v1/auth/callback`, for example
-   `https://learn.example.com/api/v1/auth/callback`. It must match exactly.
-3. Turn on **PKCE** (S256) and include the `openid` and `email` scopes. Staff find accounts by email.
-4. Add an Access policy that admits the people who may use the site. Admitting someone lets them create a learner account
-   with no protected permissions; staff grant access inside TestReady.
-5. Save the application and copy its **Client ID**, **Client secret** and **Issuer**.
-
-See [Cloudflare's guide to generic OIDC SaaS applications](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/saas-apps/generic-oidc-saas/).
-
-## 3. Write the environment's Worker configuration
+## 2. Write the environment's Worker configuration
 
 Copy the two example configurations. Files named `workers/*.local.toml` are ignored by git, so environment details stay
 out of the repository.
@@ -93,8 +82,7 @@ In the **application** configuration (`app.prod.local.toml`), set:
 | Setting | Value |
 | --- | --- |
 | `name` | The application Worker's name, such as `testready-app`. |
-| `APP_ORIGIN` | The site address, such as `https://learn.example.com`, with no trailing slash. The API rejects requests for any other origin. |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | The issuer and client ID from step 2. |
+| `APP_ORIGIN` | The site address, such as `https://learn.example.com`, with no trailing slash. The API rejects requests for any other origin, and passkeys belong to its host: moving the site to another host invalidates every passkey, and each person then needs a recovery link. |
 | `database_name`, `database_id` | The D1 database from step 1. |
 | `LECTURE_RECORDINGS`, `BOARD_MEDIA`, `MATERIAL_DOCUMENTS`, `QUESTION_MEDIA` `bucket_name` | The four R2 buckets from step 1. Keep them separate: the daily cleanup of each bucket removes what its own records no longer use. |
 | `OAUTH_KV` `id` | The KV namespace from step 1. Agents connect at `<APP_ORIGIN>/api/v1/mcp`; the site forwards the OAuth discovery paths to the application Worker. |
@@ -111,25 +99,23 @@ In the **site** configuration (`site.prod.local.toml`), set:
 | `name` | The site Worker's name, such as `testready`. |
 | `routes` | Uncomment it and set your hostname: `routes = [{ pattern = "learn.example.com", custom_domain = true }]`. |
 | `service` under `[[services]]` | The application Worker's `name`. |
-| `namespace_id` of `LOGIN_LIMIT` | A number unique within your account, different from the application's. The limit applies per address to sign-in starts, agent registration and agent token requests, each under its own key. |
+| `namespace_id` of `LOGIN_LIMIT` | A number unique within your account, different from the application's. The limit applies per address to passkey challenges and sign-ins, one-time link reads and claims, provider sign-in starts, agent registration and agent token requests, each under its own key. |
 | `run_worker_first` under `[assets]` | Keep it as in `workers/wrangler.toml`: the API and the two `/.well-known/oauth-*` discovery paths. Without the discovery paths, the asset router answers them with the app and agents cannot connect. |
 
-## 4. Store the secrets
+## 3. Store the secrets
 
 Secrets go to the application Worker. Wrangler asks for each value. If the Worker does not exist yet, Wrangler offers to
 create it; accept.
 
 ```sh
-# The Access application's client secret from step 2.
-$WRANGLER secret put OIDC_CLIENT_SECRET --config "$TESTREADY_APP_CONFIG"
-# A random 32-byte key that encrypts the AI provider keys staff save in TestReady.
-openssl rand -base64 32 | $WRANGLER secret put AI_CONFIG_ENCRYPTION_KEY --config "$TESTREADY_APP_CONFIG"
+# A random 32-byte key that encrypts the secrets staff save in TestReady: AI provider keys and sign-in providers' client secrets.
+openssl rand -base64 32 | $WRANGLER secret put CONFIG_ENCRYPTION_KEY --config "$TESTREADY_APP_CONFIG"
 ```
 
-Keep a secure copy of `AI_CONFIG_ENCRYPTION_KEY`. Restoring a database backup needs the key that was in use when the
+Keep a secure copy of `CONFIG_ENCRYPTION_KEY`. Restoring a database backup needs the key that was in use when the
 backup was taken. Add the optional AI secrets described in [Configure AI](#configure-ai) now or later.
 
-## 5. Initialize the database
+## 4. Initialize the database
 
 Run this once, against the empty database. It creates the schema and nothing else:
 
@@ -141,12 +127,12 @@ Do not run it again on a database that has data: the schema creates tables and f
 of a live environment, see [Update an existing environment](#update-an-existing-environment).
 
 A new environment is an empty platform: it has no collections, study materials, practice sets, exams or learnings. Once
-you are the owner (step 7), add content in the manager workspace: create a collection and choose its audience, import or
+you are the owner (step 6), add content in the manager workspace: create a collection and choose its audience, import or
 write its practice sets, add study materials, define exams, and author learnings from them; publish each part for learners
 to see it. A connected agent can also read your collections and draft learnings over MCP (see
 [Connect an agent](README.md#connect-an-agent)); a person reviews and publishes its drafts.
 
-## 6. Deploy
+## 5. Deploy
 
 ```sh
 bash scripts/deploy-cf.sh "$TESTREADY_APP_CONFIG" "$TESTREADY_SITE_CONFIG"
@@ -162,39 +148,30 @@ The script deploys nothing unless these release checks pass:
 It then deploys the application Worker, then the site Worker. The first deploy also creates the custom domain and its
 certificate, which can take a few minutes to become active.
 
-## 7. Make yourself the owner
+## 6. Create the owner
 
-A new account starts as a learner. The first owner is set directly in D1 by a trusted operator.
+The first owner is created directly in D1 by a trusted operator; staff can never create or recover an owner.
+`owner-link.mjs` prints the SQL for an invited owner and, on standard error, the one-time link that activates the account:
 
-1. Make sure Access admits you, open the site and sign in.
-2. While signed in, open `https://learn.example.com/api/v1/auth/session` and copy `account.id`.
-3. Check that the account belongs to the identity you expect:
+```sh
+node workers/scripts/owner-link.mjs --origin https://learn.example.com --name "Your Name" --email you@example.com > owner.sql
+$WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file owner.sql
+```
 
-   ```sh
-   $WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --command \
-     "SELECT u.id, u.email, i.issuer, i.subject FROM users u JOIN auth_identities i ON i.user_id = u.id WHERE u.id = '<account-id>'"
-   ```
+Open the link in your browser and select **Create passkey**: your device or password manager stores the passkey, and you
+are signed in as the owner. The link works once and expires after 14 days. Treat it like a password until you use it.
 
-4. Make it the owner. The role is read on every request, so the open session has it at once; advancing
-   `access_revision` makes any access change an editor had open for the account stale:
+Record who created the owner, the account ID the script printed and when, in your restricted deployment log.
 
-   ```sh
-   $WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --command \
-     "UPDATE users SET role = 'owner', access_revision = access_revision + 1 WHERE id = '<account-id>'"
-   ```
+## 7. Check the deployment
 
-5. Reload the site. The session now reports the `owner` role, and **Manage** opens the manager workspace.
-
-Record who made the change, the account ID and when, in your restricted deployment log.
-
-## 8. Check the deployment
-
-- Signing in and out works, and the site's address bar never shows `workers.dev`.
+- Signing in with your passkey and signing out work, and the site's address bar never shows `workers.dev`.
 - `https://learn.example.com/api/v1/health` returns `{"ok":true}`.
 - The application Worker has no public URL: in the dashboard its **Domains & Routes** list is empty.
 - As the owner, open **Site → Languages** and choose the offered languages and the content language.
 - Add test content: a collection with a practice set and a study material, and a learning with one lecture that has a
-  deck and a checkpoint; publish them. Invite a test learner through Access and grant them Practice and Learning. On a
+  deck and a checkpoint; publish them. Invite a test learner under **People → Users**, open their link in another browser
+  profile to create their passkey, and grant them Practice and Learning. On a
   phone and a desktop browser, study the deck, take the checkpoint and open its Mistake board.
 - If you configured AI, save a model profile under **AI → Models** and ask the tutor a question.
 - Copy the MCP address from **Settings → Connected agents**, connect an agent to it, and check that it appears there and
@@ -223,7 +200,7 @@ settings (`ai.config.write`) can send learner prompts, uploaded study text and t
 Endpoints must use HTTPS with a DNS hostname; IP addresses, ports, query strings and embedded credentials are rejected,
 and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` and `SEARCH_LIMIT` rate limits.
 
-Staff normally enter provider keys in **AI → Models**, where they are encrypted with `AI_CONFIG_ENCRYPTION_KEY`. To keep a
+Staff normally enter provider keys in **AI → Models**, where they are encrypted with `CONFIG_ENCRYPTION_KEY`. To keep a
 key on the server instead, store it in the optional `AI_PROVIDER_KEYS` secret, which maps exact base URLs to named keys:
 
 ```sh
@@ -257,14 +234,45 @@ lectures play without audio until they are published (or prepared) again.
 
 ### Rotate the encryption key
 
-Put a new value with the same command as in step 4. Keys saved under the old value can no longer be decrypted: the
+Put a new value with the same command as in step 3. Keys saved under the old value can no longer be decrypted: the
 Worker logs `Stored AI credential could not be decrypted`, and AI features that use them report that an API key is
 required. Open each saved profile in **AI → Models** and choose **Rotate stored API key** to enter its key again. Rotate
 during a quiet period, and keep the old value only as long as you may restore a backup taken before the rotation.
 
+## Sign-in with Google or Microsoft
+
+Passkeys work on most computers: Windows Hello, a Mac's Touch ID, a password manager, or a phone scanning the QR code the
+browser shows. For people on shared or locked-down computers, the site can also offer sign-in with an OpenID Connect
+provider. A person links their Google or Microsoft account to their TestReady account when they open their invitation
+link, or later under **Settings → Sign-in methods**, and can then sign in with it on any computer. TestReady never
+matches accounts by email, and sends none.
+
+The site owner sets them up under **Manage → Site → Sign-in**, without redeploying. For each provider, register a web
+client with the redirect URI that page shows, such as `https://learn.example.com/api/v1/auth/provider/callback`, then add
+the provider there with its client ID and secret. TestReady checks the provider's OpenID Connect metadata when it is
+saved and keeps the secret encrypted with `CONFIG_ENCRYPTION_KEY`; nobody can read it back.
+
+- **Google:** in the Google Cloud console, under **APIs & Services**, configure the OAuth consent screen (scopes `openid`,
+  `email` and `profile`), then **Credentials → Create credentials → OAuth client ID**, type **Web application**, with the
+  redirect URI. On the Sign-in page choose **Google**.
+  [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
+- **Microsoft (personal accounts):** in the Microsoft Entra admin center, **App registrations → New registration**, with
+  supported account types **Personal Microsoft accounts only** and platform **Web** with the redirect URI, then add a
+  client secret under **Certificates & secrets**. On the Sign-in page choose **Microsoft**.
+  [Microsoft identity platform and OpenID Connect](https://learn.microsoft.com/entra/identity-platform/v2-protocols-oidc)
+- **Another OpenID Connect provider**, such as one organization's Microsoft tenant
+  (`https://login.microsoftonline.com/<tenant-id>/v2.0`): choose **Other** and give its issuer. Tick *This provider
+  verifies every email it reports* only when that is true. The multi-tenant Microsoft `common` and `organizations`
+  endpoints have no single issuer and are not supported.
+
+Removing a provider stops its sign-ins; the accounts linked to it keep their links, and adding the same provider back
+restores them. By default a provider sign-in only reaches accounts people linked. To let new people join this way, the
+owner opens registration on the same page, optionally limited to email domains such as `example.edu`: a sign-in with a verified
+email in an allowed domain then creates an account with no permissions, which staff grant through groups.
+
 ## Update an existing environment
 
-To ship a new version, pull it, install the dependencies and run the deploy script again (step 6).
+To ship a new version, pull it, install the dependencies and run the deploy script again (step 5).
 
 TestReady has no migration runner: `workers/schema.sql` describes a new database. When a release changes the schema,
 apply the new tables, columns and indexes to the live database before deploying it. Compare `workers/schema.sql` with
@@ -277,24 +285,37 @@ the previous release, write the additions to a file and run it with
 same with the site configuration if the frontend changed. Rolling back code does not undo database changes. To restore
 data, use D1 Time Travel (`$WRANGLER d1 time-travel restore`) and follow the recovery steps in
 [SAAS_DESIGN.md](SAAS_DESIGN.md): revoke restored sessions and reapply account deletions made after the restore point
-before reopening the site. A restore also needs the `AI_CONFIG_ENCRYPTION_KEY` that was in use at that time.
+before reopening the site. A restore also needs the `CONFIG_ENCRYPTION_KEY` that was in use at that time.
+
+## Admit and remove people
+
+- **Admit someone:** under **People → Users**, select **Invite person**, enter their name, an optional email and their
+  groups, and copy the link TestReady shows once. Send it to them yourself, by any channel; they open it and create a
+  passkey. A link expires after 14 days; **New invitation link** replaces it. Grants and groups can be set before they join.
+- **Someone lost their passkeys:** staff with account recovery select **Recovery link** on the account, optionally removing
+  its current passkeys and linked accounts, and send the link. It works once and expires after a day.
+- **Remove someone:** suspend the account under **People → Users** (**Suspend account**), which ends its sessions and blocks
+  sign-in at once, or have an owner delete it. Revoke an unused invitation with **Revoke invitation**.
 
 ## Hand over or recover the owner
 
-1. Admit the new owner in Cloudflare Access and have them sign in.
-2. Verify their account and make them the owner as in step 7. Have them confirm they can open the manager workspace.
-3. Retire the old owner only after that. If they are leaving the site, remove them from the Access policy. In D1, set
-   their role to `learner`, clear their staff grants, revoke their sessions and, if they are leaving, suspend the
-   account. Apply these changes together:
+1. Create the new owner as in [step 6](#6-create-the-owner) and have them open their link and create a passkey. Have them
+   confirm they can open the manager workspace.
+2. Retire the old owner only after that. In D1, set their role to `learner`, clear their staff grants, revoke their
+   sessions and, if they are leaving, suspend the account (`'active'` keeps it as a learner). Apply these changes together:
 
    ```sh
    $WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --command \
-     "UPDATE users SET role = 'learner', access_revision = access_revision + 1, disabled_at = <unix-ms-or-NULL> WHERE id = '<old-owner-id>'; \
+     "UPDATE users SET role = 'learner', access_revision = access_revision + 1, status = 'suspended' WHERE id = '<old-owner-id>'; \
       DELETE FROM management_grants WHERE user_id = '<old-owner-id>'; \
       DELETE FROM collection_management_grants WHERE user_id = '<old-owner-id>'; DELETE FROM sessions WHERE user_id = '<old-owner-id>'"
    ```
 
-4. Record the handover in the deployment log and confirm the new owner still has management access.
+3. Record the handover in the deployment log and confirm the new owner still has management access.
+
+To recover an owner who lost every passkey, issue them a new link with
+`node workers/scripts/owner-link.mjs --origin <APP_ORIGIN> --account <owner-account-id> > owner.sql`, run the SQL as in
+step 6 and send them the link; it works once and expires after a day.
 
 ## Troubleshooting
 
@@ -302,10 +323,11 @@ before reopening the site. A restore also needs the `AI_CONFIG_ENCRYPTION_KEY` t
 | --- | --- |
 | Every API call returns `404 not_found` | `APP_ORIGIN` does not match the address in the browser, including `https://` and any `www`. |
 | Saving anything returns `403 invalid_origin` | The request came from another origin, such as a `workers.dev` address. Use the custom domain. |
-| Sign-in returns to an Access error | The Access redirect URL is not exactly `<APP_ORIGIN>/api/v1/auth/callback`, PKCE is off, or the person is not admitted by the Access policy. |
-| Sign-in fails with a server error | `OIDC_ISSUER`, `OIDC_CLIENT_ID` or the `OIDC_CLIENT_SECRET` secret is wrong. |
-| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, or `AI_CONFIG_ENCRYPTION_KEY` changed. |
-| Every API request, or every AI request, fails with `500 internal_error` | An AI deployment variable is invalid. The Worker log's `TestReady request failed` entry names it and where it is wrong, never its value: `AI_CAPABILITIES` (fails every request), `AI_PROVIDER_KEYS`, `AI_ALLOWED_ENDPOINTS` or `AI_CONFIG_ENCRYPTION_KEY`. Correct it in the application configuration and deploy again, or put the secret again. |
+| The browser offers no passkey, or creating one fails | `APP_ORIGIN`'s host differs from the address in the browser (passkeys belong to that host), or the person's passkey was made for another environment. Issue a recovery link. |
+| **Continue with …** ends with "Sign-in didn't complete" | The provider's redirect URI is not exactly `<APP_ORIGIN>/api/v1/auth/provider/callback`, the client secret is wrong, or the issuer is not the provider's exact issuer. The Worker log's `TestReady provider sign-in failed` entry names the error. Correct the client secret by editing the provider on **Site → Sign-in**. |
+| A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
+| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, or `CONFIG_ENCRYPTION_KEY` changed. |
+| Every API request, or every AI request, fails with `500 internal_error` | An AI deployment variable is invalid. The Worker log's `TestReady request failed` entry names it and where it is wrong, never its value: `AI_CAPABILITIES` (fails every request), `AI_PROVIDER_KEYS`, `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`. Correct it in the application configuration and deploy again, or put the secret again. |
 | Lecture recordings, material documents, board or question images, or AI requests fail with `500 internal_error` | A required binding (`LECTURE_RECORDINGS`, `MATERIAL_DOCUMENTS`, `BOARD_MEDIA`, `QUESTION_MEDIA` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | The site configuration's `run_worker_first` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | The deploy script stops before deploying | A release check failed; its output names the failing test or type error. |

@@ -234,7 +234,7 @@ describe('practice writes recheck access when they commit', () => {
     { name: 'direct submit grant', direct: practising, readable: true, revoke: (race: Race) => sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'practice.submit'", race.id) },
     { name: 'group policy', direct: ['practice.view'], group: ['practice.submit'], readable: true, revoke: (race: Race) => sql("UPDATE learner_groups SET permissions = '[]' WHERE id = ?", race.raceGroup) },
     { name: 'group membership', direct: ['practice.view'], group: ['practice.submit'], readable: true, revoke: (race: Race) => sql('DELETE FROM group_members WHERE user_id = ?', race.id) },
-    { name: 'enabled account', direct: practising, readable: false, revoke: (race: Race) => sql('UPDATE users SET disabled_at = ? WHERE id = ?', Date.now(), race.id) },
+    { name: 'active account', direct: practising, readable: false, revoke: (race: Race) => sql("UPDATE users SET status = 'suspended' WHERE id = ?", race.id) },
     { name: 'session', direct: practising, readable: false, revoke: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.digest) },
     { name: 'unexpired session', direct: practising, readable: false, revoke: (race: Race) => sql('UPDATE sessions SET expires_at = ? WHERE token_digest = ?', Date.now() - 1, race.digest) },
     { name: 'session owner', direct: practising, readable: false, revoke: (race: Race) => sql('UPDATE sessions SET user_id = ? WHERE token_digest = ?', race.other.id, race.digest) },

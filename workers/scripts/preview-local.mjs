@@ -9,7 +9,7 @@ import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare'
 import { experimental_readRawConfig } from 'wrangler'
 import { newId } from '@testready/shared'
-import { mockOidc } from '../tests/fixtures/oidc.mjs'
+import { accountLink } from './account-link.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const watch = process.argv.includes('--watch')
@@ -32,8 +32,11 @@ const course = courseDir && resolve(root, courseDir)
 const port = Number(process.env.TESTREADY_PREVIEW_PORT ?? 8790)
 const host = '127.0.0.1'
 const origin = `http://localhost:${port}`
-const oidc = mockOidc(origin)
-const accounts = { learner: 'learner@preview.test', owner: 'owner@preview.test' }
+// The preview's two people. Each signs in with a passkey created through the link the preview prints until they have one.
+const accounts = {
+  learner: { name: 'Preview learner', email: 'learner@preview.test' },
+  owner: { name: 'Preview owner', email: 'owner@preview.test' },
+}
 // Both Workers as deployed: the site's asset routing, so the preview sends exactly the same paths to the Worker before the
 // assets, and each Worker's compatibility settings and bindings.
 const config = file => experimental_readRawConfig({ config: fileURLToPath(new URL(`../${file}`, import.meta.url)) }).rawConfig
@@ -60,10 +63,13 @@ const env = name => process.env[name] ?? localEnv[name]
 // By default the preview lets managers enter any public HTTPS endpoint; keys come from AI_PROVIDER_KEYS or the AI Config page.
 const aiEndpoints = env('AI_ALLOWED_ENDPOINTS') ?? '*'
 const aiCapabilities = env('AI_CAPABILITIES')
-/** The key that encrypts saved AI profiles: kept with a persisted site so its profiles still decrypt, new on every other run. */
+/**
+ * The key that seals the secrets staff save, such as AI keys and sign-in providers' client secrets: kept with a persisted
+ * site so they still open, new on every other run.
+ */
 async function configKey() {
   if (!persist) return randomBytes(32).toString('base64')
-  const file = resolve(persist, 'ai-config-key')
+  const file = resolve(persist, 'config-encryption-key')
   const saved = await readFile(file, 'utf8').catch(error => error.code === 'ENOENT' ? undefined : Promise.reject(error))
   if (saved) return saved.trim()
   const key = randomBytes(32).toString('base64')
@@ -78,7 +84,6 @@ const capabilitySecrets = Object.fromEntries([...new Set(Object.values(aiCapabil
 
 async function outbound(request) {
   const url = new URL(request.url)
-  if (url.origin === new URL(oidc.issuer).origin) return oidc.identityProvider(request)
   const headers = new Headers(request.headers)
   headers.delete('host')
   headers.delete('content-length')
@@ -91,34 +96,6 @@ async function outbound(request) {
   return new Response(response.body, {
     status: response.status, headers: contentType ? { 'Content-Type': contentType } : undefined,
   })
-}
-
-async function authorize(request) {
-  const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' }
-  if (request.method === 'GET') {
-    return new Response(`<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TestReady preview sign-in</title>
-<h1>Sign in to the TestReady preview</h1>
-<form method="post">
-  <button name="role" value="learner">Continue as learner</button>
-  <button name="role" value="owner">Continue as owner</button>
-</form>
-</html>`, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
-  }
-  if (request.method !== 'POST') return new Response(null, { status: 405, headers })
-  if (request.headers.get('Origin') !== origin) return new Response(null, { status: 403, headers })
-
-  const role = new URLSearchParams(await request.text()).get('role')
-  if (!Object.hasOwn(accounts, role)) return new Response('Select a preview account.', { status: 400, headers })
-  try {
-    const location = oidc.callback(request.url, role, { email: accounts[role] })
-    return new Response(null, { status: 303, headers: { ...headers, Location: location } })
-  } catch {
-    return new Response('Start a new sign-in from TestReady.', { status: 400, headers })
-  }
 }
 
 async function bundle(entry) {
@@ -147,13 +124,12 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       assets: watch ? undefined : {
         directory: fileURLToPath(new URL('../../frontend/dist', import.meta.url)),
         binding: siteAssets.binding,
-        // The mock identity provider's sign-in page is served by the preview site as well.
-        run_worker_first: [...siteAssets.run_worker_first, oidc.authorizationPath],
+        run_worker_first: siteAssets.run_worker_first,
         routerConfig: { has_user_worker: true },
         assetConfig: { not_found_handling: siteAssets.not_found_handling },
       },
-      bindings: { PREVIEW_ORIGIN: origin, PREVIEW_AUTHORIZATION_PATH: oidc.authorizationPath },
-      serviceBindings: { APP: 'app', PREVIEW_IDENTITY: authorize },
+      bindings: { PREVIEW_ORIGIN: origin },
+      serviceBindings: { APP: 'app' },
       ratelimits: rateLimits(siteConfig),
     },
     {
@@ -161,8 +137,8 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       compatibilityDate: appConfig.compatibility_date, compatibilityFlags: appConfig.compatibility_flags, outboundService: outbound,
       d1Databases: localStorage(appConfig.d1_databases), r2Buckets: localStorage(appConfig.r2_buckets), kvNamespaces: localStorage(appConfig.kv_namespaces),
       bindings: {
-        ...oidc.bindings, AI_ALLOWED_ENDPOINTS: aiEndpoints,
-        AI_CONFIG_ENCRYPTION_KEY: await configKey(),
+        APP_ORIGIN: origin, AI_ALLOWED_ENDPOINTS: aiEndpoints,
+        CONFIG_ENCRYPTION_KEY: await configKey(),
         AI_PROVIDER_KEYS: env('AI_PROVIDER_KEYS') ?? '{}',
         ...(aiCapabilities && { AI_CAPABILITIES: aiCapabilities }),
         ...capabilitySecrets,
@@ -180,10 +156,11 @@ let closeFrontend
 try {
   const db = await preview.getD1Database('DB', 'app')
   if (!persist || !await seeded(db)) await seed(db)
+  await printLinks(db)
 
   if (watch) {
     const { startPreviewFrontend } = await import('../../frontend/scripts/preview-dev.mjs')
-    closeFrontend = await startPreviewFrontend({ host, port, workerUrl: await preview.ready, authorizationPath: oidc.authorizationPath })
+    closeFrontend = await startPreviewFrontend({ host, port, workerUrl: await preview.ready })
   }
   console.log(`TestReady local ${watch ? 'development' : 'preview'}: ${origin}/#/learning`)
   await stopped
@@ -197,7 +174,7 @@ try {
 async function seeded(db) {
   if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").first()) return false
   return (await db.prepare('SELECT COUNT(*) AS count FROM users WHERE email IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify(Object.values(accounts))).first('count')) === Object.keys(accounts).length
+    .bind(JSON.stringify(Object.values(accounts).map(({ email }) => email))).first('count')) === Object.keys(accounts).length
 }
 
 /**
@@ -209,18 +186,27 @@ async function seed(db) {
   // A course pack's SQL can be several megabytes, above the default output buffer.
   const catalog = execFileSync(process.execPath, ['workers/scripts/catalog-sql.mjs', ...course ? ['--course', course] : []],
     { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-  const roles = Object.entries(accounts).map(([role, email]) => ({ role, email, id: newId() }))
+  const roles = Object.entries(accounts).map(([role, { name, email }]) => ({ role, name, email, id: newId() }))
   const learner = roles.find(({ role }) => role === 'learner')
   await db.batch([
     ...schema.queries.map(query => db.prepare(query)),
     ...catalog.trim().split('\n').map(query => db.prepare(query)),
     // The preview learner studies, keeps boards and materials, creates learnings of their own, and asks the tutor once an
     // AI profile is set up.
-    ...roles.flatMap(({ role, email, id }) => [
-      db.prepare('INSERT INTO users (id, email, role) VALUES (?, ?, ?)').bind(id, email, role),
-      db.prepare('INSERT INTO auth_identities (issuer, subject, user_id) VALUES (?, ?, ?)').bind(oidc.issuer, role, id),
-    ]),
+    ...roles.map(({ role, name, email, id }) => db.prepare('INSERT INTO users (id, name, email, role) VALUES (?, ?, ?, ?)').bind(id, name, email, role)),
     db.prepare(`INSERT INTO account_permissions (user_id, permission) SELECT ?1, value FROM json_each(?2)`)
       .bind(learner.id, JSON.stringify(['practice.view', 'practice.submit', 'learning.view', 'learning.explain', 'learning.boards', 'learning.create'])),
   ])
+}
+
+/** Prints a link for each preview person who has no passkey yet: their invitation, or a recovery once they joined. */
+async function printLinks(db) {
+  const { results } = await db.prepare(`SELECT id, email FROM users WHERE email IN (SELECT value FROM json_each(?))
+    AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)`).bind(JSON.stringify(Object.values(accounts).map(({ email }) => email))).all()
+  for (const { id, email } of results) {
+    const link = accountLink(id, origin)
+    await db.prepare(link.sql).run()
+    const role = Object.keys(accounts).find(key => accounts[key].email === email)
+    console.log(`Create the preview ${role}'s passkey: ${link.url}`)
+  }
 }

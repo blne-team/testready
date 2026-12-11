@@ -13,10 +13,10 @@ export interface AuditWords {
 interface AuditDetail { label: string; values: string[] }
 
 /**
- * An audit event as staff read it: what happened, the record it changed (a name when one is known, else its id; neither
- * for site settings) and its details in words.
+ * An audit event as staff read it: who acted (the account's name or email when one is known, else its id), what happened,
+ * the record it changed (a name when one is known, else its id; neither for site settings) and its details in words.
  */
-export interface AuditEntry { event: AuditEvent; action: string; target: string | null; targetId: string | null; details: AuditDetail[] }
+export interface AuditEntry { event: AuditEvent; actor: string; action: string; target: string | null; targetId: string | null; details: AuditDetail[] }
 
 const actionLabels = {
   'group.created': 'auditActionGroupCreated',
@@ -25,6 +25,17 @@ const actionLabels = {
   'group.permissions_changed': 'auditActionGroupPermissionsChanged',
   'group.member_added': 'auditActionGroupMemberAdded',
   'group.member_removed': 'auditActionGroupMemberRemoved',
+  'account.invited': 'auditActionAccountInvited',
+  'account.invitation_revoked': 'auditActionAccountInvitationRevoked',
+  'account.link_issued': 'auditActionAccountLinkIssued',
+  'account.joined': 'auditActionAccountJoined',
+  'account.registered': 'auditActionAccountRegistered',
+  'account.recovered': 'auditActionAccountRecovered',
+  'account.sign_in_methods_removed': 'auditActionAccountSignInMethodsRemoved',
+  'account.passkey_added': 'auditActionAccountPasskeyAdded',
+  'account.passkey_removed': 'auditActionAccountPasskeyRemoved',
+  'account.identity_linked': 'auditActionAccountIdentityLinked',
+  'account.identity_unlinked': 'auditActionAccountIdentityUnlinked',
   'account.suspended': 'auditActionAccountSuspended',
   'account.reactivated': 'auditActionAccountReactivated',
   'account.sessions_revoked': 'auditActionAccountSessionsRevoked',
@@ -82,6 +93,9 @@ const actionLabels = {
   'agent.connected': 'auditActionAgentConnected',
   'agent.disconnected': 'auditActionAgentDisconnected',
   'site.languages_updated': 'auditActionSiteLanguagesUpdated',
+  'site.sign_in_updated': 'auditActionSiteSignInUpdated',
+  'site.sign_in_provider_saved': 'auditActionSiteSignInProviderSaved',
+  'site.sign_in_provider_removed': 'auditActionSiteSignInProviderRemoved',
   'ai.trace_retention_updated': 'auditActionAiTraceRetentionUpdated',
   'ai.configuration_updated': 'auditActionAiConfigurationUpdated',
   'ai.daily_tokens_updated': 'auditActionAiDailyTokensUpdated',
@@ -94,27 +108,26 @@ const actionLabels = {
 const permissionLabels: Record<string, MessageKey> = { ...staffPermissionLabels, ...learnerPermissionLabels }
 const roleLabels = { learner: 'managerLearner', manager: 'managerStaff' } as const satisfies Record<'learner' | 'manager', MessageKey>
 const audienceLabels = { signed_in: 'managerEveryone', groups: 'managerGroupsOnly' } as const satisfies Record<string, MessageKey>
+const linkPurposeLabels = { invitation: 'auditLinkInvitation', recovery: 'auditLinkRecovery' } as const satisfies Record<'invitation' | 'recovery', MessageKey>
 const agentAccessLabels = { 'learning:read': 'agentAccessRead', 'learning:author': 'agentAccessAuthor' } as const satisfies Record<AgentAccess, MessageKey>
 /** Actions on site settings and AI configuration, whose target ids mean nothing to staff. */
-const settings = new Set<AuditAction>(['site.languages_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.configuration_updated', 'ai.credential_rotated'])
+const settings = new Set<AuditAction>(['site.languages_updated', 'site.sign_in_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.configuration_updated', 'ai.credential_rotated'])
 
 /**
- * Names for the accounts, groups and collections an audit log mentions (content events carry their target's name):
- * current group and collection names from the manager workspace, the email of each account that acted, and the names group
- * events recorded (newest first), which still name groups that were deleted since.
+ * Names for the groups and collections an audit log mentions (accounts and content events carry their target's name):
+ * current group and collection names from the manager workspace, and the names group events recorded (newest first),
+ * which still name groups that were deleted since.
  */
 function auditNames(events: readonly AuditEvent[], workspace: ManagerWorkspace) {
-  const accounts = new Map<string, string>()
   const groups = new Map<string, string>()
   for (const event of events) {
-    if (event.actorEmail && !accounts.has(event.actorId)) accounts.set(event.actorId, event.actorEmail)
     if ((event.action === 'group.created' || event.action === 'group.renamed' || event.action === 'group.deleted') && !groups.has(event.targetId)) {
       groups.set(event.targetId, event.detail.name)
     }
   }
   for (const group of workspace.groups) groups.set(group.id, group.name)
   const collections = new Map(workspace.collections.map(collection => [collection.id, collection.title]))
-  return { accounts, groups, collections }
+  return { groups, collections }
 }
 
 /** Describes each event with the names and labels staff recognise in place of record IDs and stored values. */
@@ -123,7 +136,7 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
   const names = auditNames(events, workspace)
   const group = (id: string) => names.groups.get(id) ?? t('auditGroupUnavailable')
   const collection = (id: string) => names.collections.get(id) ?? t('auditCollectionUnavailable')
-  const account = (event: AuditEvent) => names.accounts.get(event.targetId) ?? event.targetEmail
+  const account = (event: AuditEvent) => event.targetName ?? event.targetEmail
   const permissions = (values: readonly string[]): AuditDetail => {
     const labels = values.map(permission => permissionLabels[permission] ? t(permissionLabels[permission]) : permission)
     return { label: t('auditPermissions'), values: labels.length ? labels : [t('auditNone')] }
@@ -140,8 +153,17 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
         return { target: group(event.targetId), details: [permissions(event.detail.permissions)] }
       case 'group.member_added': case 'group.member_removed':
         return { target: account(event), details: [fact('auditGroup', group(event.detail.groupId))] }
+      case 'account.invited': case 'account.invitation_revoked':
+        return { target: account(event), details: event.detail.email ? [fact('auditEmail', event.detail.email)] : [] }
+      case 'account.link_issued':
+        return { target: account(event), details: [fact('auditLinkPurpose', t(linkPurposeLabels[event.detail.purpose]))] }
       case 'account.suspended': case 'account.reactivated': case 'account.sessions_revoked':
+      case 'account.joined': case 'account.recovered': case 'account.sign_in_methods_removed':
         return { target: account(event), details: [] }
+      case 'account.passkey_added': case 'account.passkey_removed':
+        return { target: account(event), details: [fact('passkeyName', event.detail.name)] }
+      case 'account.registered': case 'account.identity_linked': case 'account.identity_unlinked':
+        return { target: account(event), details: [fact('auditSignInProvider', event.detail.provider)] }
       case 'account.deleted': case 'account.role_changed':
         return { target: account(event), details: [fact('auditRole', t(roleLabels[event.detail.role]))] }
       case 'account.permissions_changed':
@@ -177,6 +199,13 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
           fact('siteLanguagesDefault', words.languageName(event.detail.defaultLocale)),
           fact('siteContentLanguage', words.languageName(event.detail.contentLocale)),
         ] }
+      case 'site.sign_in_updated':
+        return { target: null, details: [
+          fact('auditRegistration', t(event.detail.registration ? 'auditRegistrationOpen' : 'auditRegistrationClosed')),
+          fact('siteSignInDomains', ...event.detail.allowedDomains.length ? event.detail.allowedDomains : [t('auditAnyDomain')]),
+        ] }
+      case 'site.sign_in_provider_saved': case 'site.sign_in_provider_removed':
+        return { target: event.detail.name, details: [fact('siteSignInIssuer', event.detail.issuer)] }
       case 'ai.trace_retention_updated':
         return { target: null, details: [fact('dataRetentionConversations', t('auditDays', { n: event.detail.days }))] }
       case 'ai.daily_tokens_updated':
@@ -203,6 +232,7 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
 
   return events.map(event => {
     const { target, details } = described(event)
-    return { event, action: t(actionLabels[event.action]), target, targetId: target || settings.has(event.action) ? null : event.targetId, details }
+    const actor = event.actorName ?? event.actorEmail ?? event.actorId
+    return { event, actor, action: t(actionLabels[event.action]), target, targetId: target || settings.has(event.action) ? null : event.targetId, details }
   })
 }

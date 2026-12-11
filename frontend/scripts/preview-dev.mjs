@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer as createViteServer } from 'vite'
 import '../../scripts/fetch-ocr-models.mjs'
 
-export async function startPreviewFrontend({ host, port, workerUrl, authorizationPath }) {
+export async function startPreviewFrontend({ host, port, workerUrl }) {
   // Match the frontend CLI's working directory for Tailwind's content paths.
   process.chdir(fileURLToPath(new URL('..', import.meta.url)))
   const httpServer = createHttpServer({ maxHeaderSize: 262144 })
@@ -14,10 +14,7 @@ export async function startPreviewFrontend({ host, port, workerUrl, authorizatio
       port,
       middlewareMode: { server: httpServer },
       ws: { server: httpServer },
-      proxy: {
-        '^/api(?:/|$)': workerProxy,
-        [`^${authorizationPath}(?:\\?|$)`]: workerProxy,
-      },
+      proxy: { '^/api(?:/|$)': workerProxy },
     },
   })
 

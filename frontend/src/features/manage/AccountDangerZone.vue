@@ -16,17 +16,19 @@ import ConfirmAction from '@/ui/ConfirmAction.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 
 /**
- * The account's irreversible or disruptive actions, apart at the end of its page: suspending it, confirmed with its
- * effect, and (for the owner) deleting it, confirmed by typing the account's email.
+ * The account's irreversible or disruptive actions, apart at the end of its page: revoking an invited account's
+ * invitation or suspending an account, each confirmed with its effect, and (for the owner) deleting it, confirmed by typing
+ * the account's email or ID.
  */
-const props = defineProps<{ row: ManagedAccount; canSuspend: boolean; canDelete: boolean; busy: boolean; error: MessageKey | null }>()
-const emit = defineEmits<{ confirm: [action: 'suspend' | 'delete', done: () => void]; open: [] }>()
+const props = defineProps<{ row: ManagedAccount; canRevokeInvitation: boolean; canSuspend: boolean; canDelete: boolean; busy: boolean; error: MessageKey | null }>()
+const emit = defineEmits<{ confirm: [action: 'revoke_invitation' | 'suspend' | 'delete', done: () => void]; open: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const deleting = ref(false)
 const typed = ref('')
-const name = computed(() => props.row.email ?? props.row.id)
-const confirmed = computed(() => typed.value.trim().toLocaleLowerCase() === name.value.toLocaleLowerCase())
+/** Deleting asks for the account's email, or its ID without one, which unlike its name tells accounts apart. */
+const identifier = computed(() => props.row.email ?? props.row.id)
+const confirmed = computed(() => typed.value.trim().toLocaleLowerCase() === identifier.value.toLocaleLowerCase())
 watch(deleting, open => {
   typed.value = ''
   if (open) emit('open')
@@ -38,20 +40,35 @@ function remove() {
 </script>
 
 <template>
-  <Card v-if="canSuspend || canDelete" class="border-destructive/40">
+  <Card v-if="canRevokeInvitation || canSuspend || canDelete" class="border-destructive/40">
     <CardHeader>
       <CardTitle class="text-destructive">{{ i18n.t('managerDangerZone') }}</CardTitle>
       <CardDescription>{{ i18n.t('managerDangerZoneHint') }}</CardDescription>
     </CardHeader>
     <CardContent>
       <ItemGroup class="gap-2">
+        <Item v-if="canRevokeInvitation" variant="outline" class="flex-wrap">
+          <ItemContent class="basis-56">
+            <ItemTitle>{{ i18n.t('managerRevokeInvitation') }}</ItemTitle>
+            <ItemDescription class="line-clamp-none">{{ i18n.t('managerRevokeInvitationEffect') }}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <ConfirmAction :title="i18n.t('managerRevokeInvitation')" :description="i18n.t('managerRevokeInvitationEffect')" :target="row.name"
+              :confirm-label="i18n.t('managerRevokeInvitation')" destructive :busy="busy" :error="error && i18n.t(error)"
+              @update:open="open => open && emit('open')" @confirm="done => emit('confirm', 'revoke_invitation', done)">
+              <Button variant="outline" size="sm" type="button" class="text-destructive hover:text-destructive" :disabled="busy">
+                {{ i18n.t('managerRevokeInvitation') }}
+              </Button>
+            </ConfirmAction>
+          </ItemActions>
+        </Item>
         <Item v-if="canSuspend" variant="outline" class="flex-wrap">
           <ItemContent class="basis-56">
             <ItemTitle>{{ i18n.t('managerSuspend') }}</ItemTitle>
             <ItemDescription class="line-clamp-none">{{ i18n.t('managerSuspendEffect') }}</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <ConfirmAction :title="i18n.t('managerSuspend')" :description="i18n.t('managerSuspendEffect')" :target="name"
+            <ConfirmAction :title="i18n.t('managerSuspend')" :description="i18n.t('managerSuspendEffect')" :target="row.name"
               :confirm-label="i18n.t('managerSuspend')" destructive :busy="busy" :error="error && i18n.t(error)"
               @update:open="open => open && emit('open')" @confirm="done => emit('confirm', 'suspend', done)">
               <Button variant="outline" size="sm" type="button" class="text-destructive hover:text-destructive" :disabled="busy">
@@ -79,7 +96,8 @@ function remove() {
           <AlertDialogHeader>
             <AlertDialogTitle>{{ i18n.t('managerDeleteAccount') }}</AlertDialogTitle>
             <AlertDialogDescription>
-              <bdi class="block font-medium wrap-break-word text-foreground">{{ name }}</bdi>
+              <bdi class="block font-medium wrap-break-word text-foreground">{{ row.name }}</bdi>
+              <bdi class="block wrap-break-word text-foreground">{{ identifier }}</bdi>
               {{ i18n.t('managerDeleteAccountEffect') }}
             </AlertDialogDescription>
           </AlertDialogHeader>

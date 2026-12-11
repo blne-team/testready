@@ -6,7 +6,7 @@ import { call, expectStatus, json, manage } from './helpers/api'
 import { usageDay } from '../src/ai/learner-model'
 import { skillMarkdownField } from '../src/tutor/skills'
 import { systemPrompt, userInput } from './helpers/completion'
-import { command, mixedQuestions, owner, publishedPractice, signedIn, sql, startAttempt } from './helpers/fixtures'
+import { auditEvents, command, mixedQuestions, owner, publishedPractice, signedIn, sql, startAttempt } from './helpers/fixtures'
 import { modelProvider } from './helpers/model-provider'
 import { askSearchTutor, explainPractice, scriptTool } from './helpers/tutor'
 
@@ -67,7 +67,7 @@ describe('tutor skills', () => {
     expect(changes.map(response => response.status).sort()).toEqual([200, 409])
     expect(await json(await save(editor.cookie, newId(), draft), 409)).toEqual({ error: 'tutor_skill_name_taken' })
 
-    const audit = (await json(await manage(staff.cookie, '/audit'))).events
+    const audit = (await auditEvents(staff.cookie))
       .filter((event: { action: string; targetId: string }) => event.action === 'ai.tutor_skill_saved' && event.targetId === id)
     expect(audit).toHaveLength(2)
     expect(audit[0].detail).toEqual({ name: 'worked-example', enabled: true })

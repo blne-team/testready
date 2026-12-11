@@ -1,5 +1,5 @@
-import { accountPermissions, learnerPermissions, newId, type AccountPermission, type AgentAccess, type HostedAccount } from '@testready/shared'
-import { getCookie } from 'hono/cookie'
+import { accountPermissions, learnerPermissions, type AccountPermission, type AgentAccess, type HostedAccount } from '@testready/shared'
+import { getCookie, setCookie } from 'hono/cookie'
 import type { RequestContext } from './http'
 import { AGENT_SESSION_HEADER } from './agent-endpoints'
 import { digest } from './digest'
@@ -8,9 +8,9 @@ import { activeAccount, activeSession, browserSession, learningGrantRows } from 
 import { traceRetentionDays } from './trace-retention'
 
 export const LOGIN_TTL = 10 * 60
-export const SESSION_TTL = 8 * 60 * 60
-export const LOGIN_COOKIE = '__Host-testready_login'
+const SESSION_TTL = 8 * 60 * 60
 export const SESSION_COOKIE = '__Host-testready_session'
+export const sessionCookie = { secure: true, httpOnly: true, sameSite: 'Lax', path: '/' } as const
 
 /** The session a request acts in: a browser's session cookie, or the session of an agent the account connected. */
 export function sessionToken(c: RequestContext) {
@@ -23,12 +23,14 @@ export const sessionDigest = (c: RequestContext) => digest(sessionToken(c))
 /** Whether the request acts in an agent's session; an agent session is valid only from the MCP server's own requests. */
 export const agentSession = (c: RequestContext) => getCookie(c, SESSION_COOKIE) === undefined && c.req.header(AGENT_SESSION_HEADER) !== undefined
 
-interface Challenge {
-  nonce: string
-  verifier: string
+/** Hands the browser session `token`, which its sign-in batch started, ending the session the browser had before. */
+export async function startSession(c: RequestContext, token: string) {
+  const previous = getCookie(c, SESSION_COOKIE)
+  if (previous) await new IdentityRepository(c.env.DB).revoke(previous)
+  setCookie(c, SESSION_COOKIE, token, { ...sessionCookie, maxAge: SESSION_TTL })
 }
 
-type SessionRow = Pick<HostedAccount, 'id' | 'email' | 'role' | 'expiresAt'> & {
+type SessionRow = Pick<HostedAccount, 'id' | 'name' | 'email' | 'role' | 'expiresAt'> & {
   saveAiConversations: number
   aiTraceRetentionDays: number
   learningGrants: string
@@ -40,46 +42,15 @@ type SessionRow = Pick<HostedAccount, 'id' | 'email' | 'role' | 'expiresAt'> & {
 export class IdentityRepository {
   constructor(private readonly db: D1Database) {}
 
-  async beginLogin(state: string, browser: string, challenge: Challenge) {
-    const [stateDigest, browserDigest] = await Promise.all([digest(state), digest(browser)])
-    await this.db.prepare(`
-      INSERT INTO login_challenges (state_digest, browser_digest, nonce, verifier, expires_at)
-      VALUES (?, ?, ?, ?, ?)
-    `).bind(stateDigest, browserDigest, challenge.nonce, challenge.verifier, Date.now() + LOGIN_TTL * 1000).run()
-  }
-
-  async consumeLogin(state: string, browser: string) {
-    const [stateDigest, browserDigest] = await Promise.all([digest(state), digest(browser)])
+  /**
+   * The statement that starts browser session `token` for account `account` while the account is active and `condition`
+   * holds (both SQL over the `?` arguments in `args`), to run in the batch that signs the person in.
+   */
+  async sessionStatement(token: string, account: string, args: readonly unknown[], condition = '1') {
     return this.db.prepare(`
-      DELETE FROM login_challenges
-      WHERE state_digest = ? AND browser_digest = ? AND expires_at > ?
-      RETURNING nonce, verifier
-    `).bind(stateDigest, browserDigest, Date.now()).first<Challenge>()
-  }
-
-  async signIn(issuer: string, subject: string, email: string | null, sessionToken: string) {
-    const userId = newId()
-    const tokenDigest = await digest(sessionToken)
-    const now = Date.now()
-    const [, , , issued] = await this.db.batch([
-      this.db.prepare(`
-        INSERT INTO users (id)
-        SELECT ? WHERE NOT EXISTS (SELECT 1 FROM auth_identities WHERE issuer = ? AND subject = ?)
-      `).bind(userId, issuer, subject),
-      this.db.prepare(`
-        INSERT INTO auth_identities (issuer, subject, user_id)
-        SELECT ?, ?, id FROM users WHERE id = ?
-      `).bind(issuer, subject, userId),
-      this.db.prepare(`
-        UPDATE users SET email = ? WHERE ${activeAccount('users')} AND id IN (SELECT user_id FROM auth_identities WHERE issuer = ? AND subject = ?)
-      `).bind(email, issuer, subject),
-      this.db.prepare(`
-        INSERT INTO sessions (token_digest, user_id, expires_at)
-        SELECT ?, u.id, ? FROM auth_identities i JOIN users u ON u.id = i.user_id
-        WHERE i.issuer = ? AND i.subject = ? AND ${activeAccount('u')}
-      `).bind(tokenDigest, now + SESSION_TTL * 1000, issuer, subject),
-    ])
-    return issued.meta.changes === 1
+      INSERT INTO sessions (token_digest, user_id, expires_at)
+      SELECT ?, u.id, ? FROM users u WHERE u.id = ${account} AND ${activeAccount('u')} AND ${condition}
+    `).bind(await digest(token), Date.now() + SESSION_TTL * 1000, ...args)
   }
 
   /**
@@ -88,7 +59,7 @@ export class IdentityRepository {
    */
   async actor(token: string, agent = false) {
     const row = await this.db.prepare(`
-      SELECT u.id, u.email, u.role, s.expires_at AS expiresAt, u.save_ai_conversations AS saveAiConversations,
+      SELECT u.id, u.name, u.email, u.role, s.expires_at AS expiresAt, u.save_ai_conversations AS saveAiConversations,
         s.agent_access AS agentAccess,
         ${traceRetentionDays} AS aiTraceRetentionDays,
         ${grantColumns.global('u.id')} AS globalGrants, ${grantColumns.groups('u.id')} AS scopedGrants,
@@ -101,15 +72,15 @@ export class IdentityRepository {
   }
 
   private account(row: SessionRow): Omit<HostedAccount, 'aiCapabilities'> {
-    const { id, email, role, expiresAt } = row
+    const { id, name, email, role, expiresAt } = row
     const preferences = { saveAiConversations: row.saveAiConversations === 1 }
     const { aiTraceRetentionDays } = row
-    if (role === 'owner') return { id, email, role, expiresAt, preferences, aiTraceRetentionDays, permissions: [...accountPermissions] }
+    if (role === 'owner') return { id, name, email, role, expiresAt, preferences, aiTraceRetentionDays, permissions: [...accountPermissions] }
     const learning: readonly AccountPermission[] = JSON.parse(row.learningGrants)
     const permissions: AccountPermission[] = [...learnerPermissions.filter(permission => learning.includes(permission)), ...managerGrants(role, row.globalGrants)]
     const scoped = groupDelegations(role, row.scopedGrants)
     const collections = collectionDelegations(role, row.collectionGrants)
-    return { id, email, role, expiresAt, preferences, aiTraceRetentionDays, permissions, ...(scoped.length ? { groupDelegations: scoped } : {}),
+    return { id, name, email, role, expiresAt, preferences, aiTraceRetentionDays, permissions, ...(scoped.length ? { groupDelegations: scoped } : {}),
       ...(collections.length ? { collectionDelegations: collections } : {}) }
   }
 
@@ -121,6 +92,8 @@ export class IdentityRepository {
     const now = Date.now()
     await this.db.batch([
       this.db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').bind(now),
+      this.db.prepare('DELETE FROM account_links WHERE expires_at <= ?').bind(now),
+      this.db.prepare('DELETE FROM provider_sign_ins WHERE expires_at <= ?').bind(now),
       this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
     ])
   }

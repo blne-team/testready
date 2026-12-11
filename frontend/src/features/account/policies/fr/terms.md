@@ -6,7 +6,7 @@ Bienvenue sur {appName} (le « Service »). En accédant au Service ou en l’ut
 
 ## 2. Le Service
 
-Le Service permet de s’entraîner aux examens dans un navigateur. L’accès aux exercices se fait sur invitation. Les apprenants connectés qui disposent d’un accès aux exercices peuvent utiliser l’exemple, enregistrer leurs tentatives et les consulter.
+Le Service permet de s’entraîner aux examens dans un navigateur. L’accès se fait sur invitation ou, lorsque le site l’autorise, en se connectant avec un compte d’un fournisseur de connexion accepté. Un nouveau compte n’a pas accès aux exercices tant que le personnel du site ne le lui a pas accordé. Les apprenants connectés qui disposent d’un accès aux exercices peuvent utiliser l’exemple, enregistrer leurs tentatives et les consulter.
 
 ## 3. Utilisation acceptable
 

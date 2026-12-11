@@ -16,6 +16,21 @@ The signed-in accounts eligible to see a collection's published content. Eligibi
 **Staff assignment**
 A management responsibility assigned to a manager at site scope, for a named **Learner group**, or for a collection.
 
+**Invitation**
+An account staff create for a person before they arrive, with its groups and grants, plus a one-time link staff hand to that person. Claiming the link with a new **Passkey** activates the account. TestReady sends no email; staff share the link themselves.
+
+**Recovery link**
+A one-time link that lets a person who lost every **Passkey** add a new one to their existing account. Issuing one is a sensitive staff assignment, because whoever opens the link can sign in as that account.
+
+**Passkey**
+A credential on the person's device, phone or password manager that signs an active account in to the site, without a password or an email. Settings lists them under **Sign-in methods**. An email address never signs anyone in; it is contact data staff use to find people.
+
+**Registration**
+Joining through a sign-in provider without an invitation: while the owner allows it, a sign-in with a verified email in an allowed domain creates an account with no permissions, which staff then grant.
+
+**Linked account**
+An identity at a sign-in provider the site offers, such as Google or Microsoft, that a person linked to their account when claiming its link or in Settings. It signs them in on any computer, alongside their passkeys.
+
 **Collection**
 The resources for one exam: study materials and practice sets (the question bank), with a **Collection audience**. A collection can hold several **Learnings**.
 

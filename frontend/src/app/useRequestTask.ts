@@ -44,6 +44,14 @@ const codeMessages: Partial<Record<HostedErrorCode, MessageKey>> = {
   image_provider_unavailable: 'requestImageProviderUnavailable',
   service_unavailable: 'requestServiceUnavailable',
   cannot_delete_account: 'managerCannotDeleteAccount',
+  email_taken: 'managerEmailTaken',
+  sign_in_provider_taken: 'siteSignInProviderTaken',
+  sign_in_provider_unreachable: 'siteSignInProviderUnreachable',
+  sign_in_failed: 'signInRejected',
+  link_invalid: 'joinLinkInvalid',
+  passkey_failed: 'passkeyFailed',
+  last_sign_in_method: 'settingsSignInOnlyOne',
+  passkey_limit: 'passkeyLimit',
 }
 
 const statusMessages: Partial<Record<number, MessageKey>> = { 409: 'managerConflict', 400: 'managerInvalid', 429: 'savedRateLimited' }

@@ -1,6 +1,6 @@
 import { dayMs, learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '@testready/shared'
 
-export const activeAccount = (account: string) => `${account}.disabled_at IS NULL`
+export const activeAccount = (account: string) => `${account}.status = 'active'`
 /** Whether account `account` (a SQL expression) lets the site keep its tutor conversations (its Settings preference). */
 export const savesConversations = (account: string) => `(SELECT save_ai_conversations FROM users WHERE id = ${account}) = 1`
 export const activeSession = (session: string) =>

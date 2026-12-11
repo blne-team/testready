@@ -23,6 +23,9 @@ export default defineConfig(async () => {
     test: {
       include: ['tests/**/*.test.ts'],
       setupFiles: ['tests/helpers/setup.ts'],
+      // Each test is an integration test: it rebuilds the schema and seed, signs its accounts in and builds its content
+      // through both Workers, which takes several seconds, longer than Vitest's unit-test default of five.
+      testTimeout: 30_000,
     },
   }
 })

@@ -13,6 +13,8 @@ export const staffOperations = {
   'directory.read': 'accounts.read',
   'account.status': 'accounts.status.write',
   'account.revoke': 'accounts.sessions.revoke',
+  'account.invite': 'accounts.invite',
+  'account.recover': 'accounts.recovery.write',
   'group.create': 'groups.create',
   ...collectionOperations,
   'audit.read': 'audit.view',

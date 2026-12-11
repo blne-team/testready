@@ -354,7 +354,7 @@ describe('agent connections over time', () => {
 
     const suspended = await signedIn('suspended-owner', { permissions: ['learning.view'] })
     const suspendedAgent = await connectAgent(suspended.cookie, 'learning:read')
-    await sql('UPDATE users SET disabled_at = ? WHERE id = ?', Date.now(), suspended.id)
+    await sql("UPDATE users SET status = 'suspended' WHERE id = ?", suspended.id)
     await expectInvalidToken(suspendedAgent.token)
   })
 

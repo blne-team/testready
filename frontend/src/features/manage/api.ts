@@ -1,7 +1,7 @@
 import type {
-  AccountAccessChange, AccountAction, AccountPermission, AuditEvent, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
+  AccountAccessChange, AccountAction, AccountLink, AccountStatus, Invitation, InvitationInput, AccountPermission, AuditEvent, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
   LearnerPermission, ExamDraft, ExamInput, ExamSetChoice, ExamSummary, MaterialDocument, ManagedAccount, ManagedCollection, ManagedGroupMember,
-  ManagerWorkspace, ResourceDraft, ResourceSummary, SavedExam, StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary,
+  ManagerWorkspace, RecoveryRequest, ResourceDraft, ResourceSummary, SavedExam, StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary,
 } from '@testready/shared'
 import { apiUrl, hostedRequest } from '@/app/http'
 
@@ -17,9 +17,18 @@ export function manager(signal: AbortSignal) {
   return {
     workspace: () => request<ManagerWorkspace>('/workspace'),
     audit: () => request<{ events: AuditEvent[] }>('/audit'),
-    accounts: (q: string, cursor?: string) => request<{ accounts: ManagedAccount[]; nextCursor: string | null }>(
-      `/accounts?${new URLSearchParams(cursor ? { q, cursor } : { q })}`,
+    accounts: (q: string, status?: AccountStatus, cursor?: string) => request<{ accounts: ManagedAccount[]; nextCursor: string | null }>(
+      `/accounts?${new URLSearchParams({ q, ...status && { status }, ...cursor && { cursor } })}`,
     ),
+    invite: (input: InvitationInput) => request<Invitation>('/accounts', 'POST', input),
+    /** A new invitation link for an invited account, which replaces its previous link. */
+    invitationLink: (id: string) => request<AccountLink>(`/accounts/${encodeURIComponent(id)}/invitation`, 'POST'),
+    /**
+     * A recovery link for an active account, which replaces its previous link; with `removeSignInMethods`, the same write
+     * first removes every passkey and linked identity of the account and ends its sessions.
+     */
+    recoveryLink: (id: string, input: RecoveryRequest) => request<AccountLink>(`/accounts/${encodeURIComponent(id)}/recovery`, 'POST', input),
+    revokeInvitation: (id: string) => request<void>(`/accounts/${encodeURIComponent(id)}/invitation`, 'DELETE'),
     createGroup: (id: string, name: string) => request<void>(`/groups/${encodeURIComponent(id)}`, 'PUT', { name }),
     renameGroup: (id: string, expectedName: string, name: string) => request<void>(`/groups/${encodeURIComponent(id)}`, 'PATCH', { expectedName, name }),
     deleteGroup: (id: string) => request<void>(`/groups/${encodeURIComponent(id)}`, 'DELETE'),

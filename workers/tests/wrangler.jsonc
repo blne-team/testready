@@ -7,12 +7,9 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "APP_ORIGIN": "https://testready.example",
-    "OIDC_ISSUER": "https://access.test/cdn-cgi/access/sso/oidc/testready",
-    "OIDC_CLIENT_ID": "testready-integration",
-    "OIDC_CLIENT_SECRET": "integration-only",
     "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1",
     "AI_PROVIDER_KEYS": "{\"https://model-provider.example/v1\":{\"Primary\":\"test-deployment-primary-secret\",\"Evaluation\":\"test-deployment-secondary-secret\"}}",
-    "AI_CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
+    "CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
     "AI_CAPABILITIES": "{\"speech\":{\"provider\":\"fish-audio\",\"model\":\"s2.1-pro\",\"voice\":\"test-voice\",\"apiKeySecret\":\"FISH_API_KEY\"},\"transcription\":{\"provider\":\"fish-audio\",\"model\":\"transcribe-2-pro\",\"apiKeySecret\":\"FISH_API_KEY\"},\"image\":{\"provider\":\"pi-image\",\"model\":\"test-image\",\"baseURL\":\"https://pi-image.example/v1\",\"apiKeySecret\":\"PI_IMAGE_KEY\"}}",
     "FISH_API_KEY": "test-fish-key",
     "PI_IMAGE_KEY": "test-openai-image-key"

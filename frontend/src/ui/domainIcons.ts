@@ -1,6 +1,6 @@
 import {
   BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
-  GraduationCap, LayoutTemplate, Library, ListChecks, ListX, MessagesSquare, Presentation, Puzzle, Rows3, Search, PanelsTopLeft,
+  GraduationCap, IdCard, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessagesSquare, Presentation, Puzzle, Rows3, Search, PanelsTopLeft,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
 
@@ -35,6 +35,8 @@ export const domainIcons = {
   account: UserRound,
   accounts: Users,
   group: UsersRound,
+  passkey: KeyRound,
+  linkedIdentity: IdCard,
   // AI
   modelProfile: Cpu,
   tutorSkill: Puzzle,

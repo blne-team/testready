@@ -17,7 +17,8 @@ export const learnerPermissionLabels = {
 } as const satisfies Record<LearnerPermission, MessageKey>
 
 export const staffPresets = [
-  { label: 'managerPresetAccountSupport', grants: ['accounts.read', 'accounts.status.write', 'accounts.sessions.revoke'] },
+  { label: 'managerPresetAccountSupport', grants: ['accounts.read', 'accounts.invite', 'accounts.status.write', 'accounts.sessions.revoke'] },
+  { label: 'managerPresetAccountRecovery', grants: ['accounts.read', 'accounts.recovery.write'] },
   { label: 'managerPresetContentEditor', grants: ['content.read', 'content.write'] },
   { label: 'managerPresetContentPublisher', grants: ['content.read', 'content.publish'] },
   { label: 'managerPresetAudience', grants: ['content.read', 'content.write', 'content.audience.write'] },
@@ -39,6 +40,8 @@ export const staffPermissionLabels = {
   'accounts.grants.read': 'permissionAccountsGrantsRead',
   'accounts.status.write': 'permissionAccountsStatusWrite',
   'accounts.sessions.revoke': 'permissionAccountsSessionsRevoke',
+  'accounts.invite': 'permissionAccountsInvite',
+  'accounts.recovery.write': 'permissionAccountsRecoveryWrite',
   'groups.create': 'permissionGroupsCreate',
   ...groupPermissionLabels,
   'content.read': 'permissionContentRead',
@@ -52,7 +55,9 @@ export const staffPermissionLabels = {
 } as const satisfies Record<ManagerPermission, MessageKey>
 
 export const staffPermissionSections = [
-  { title: 'managerUsers', grants: ['accounts.read', 'accounts.grants.read', 'accounts.status.write', 'accounts.sessions.revoke'] },
+  { title: 'managerUsers', grants: [
+    'accounts.read', 'accounts.grants.read', 'accounts.invite', 'accounts.status.write', 'accounts.sessions.revoke', 'accounts.recovery.write',
+  ] },
   { title: 'managerGroups', grants: ['groups.read', 'groups.members.read', 'groups.policy.read', 'groups.create', 'groups.write', 'groups.members.write'] },
   { title: 'managerCollections', grants: ['content.read', 'content.write', 'content.audience.write', 'content.publish', 'content.tutor.preview'] },
   { title: 'managerAudit', grants: ['audit.view'] },

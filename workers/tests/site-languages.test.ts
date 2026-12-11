@@ -98,7 +98,7 @@ describe('site languages', () => {
     await sql("UPDATE users SET role = 'manager' WHERE id = ?", staff.id)
     expect((await setLanguages(staff.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision: 0 })).status).toBe(403)
     const other = await owner('other-owner')
-    await sql('UPDATE users SET disabled_at = ? WHERE id = ?', Date.now(), other.id)
+    await sql("UPDATE users SET status = 'suspended' WHERE id = ?", other.id)
     expect((await setLanguages(other.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision: 0 })).status).toBe(401)
     expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'site.languages_updated'").first('count')).toBe(0)
   })

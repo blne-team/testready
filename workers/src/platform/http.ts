@@ -3,10 +3,11 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import { requestBodyLimits, type AgentAccess, type AiCapability, type HostedAccount, type HostedErrorCode } from '@testready/shared'
-import type { OidcSettings } from './oidc'
 import type { Operation } from './policy'
 
-export interface Bindings extends OidcSettings {
+export interface Bindings {
+  /** The site's origin, such as `https://learn.example.com`: the only origin the API answers, and its passkeys' domain. */
+  APP_ORIGIN: string
   DB: D1Database
   LECTURE_RECORDINGS: R2Bucket
   /** Original documents of study materials, such as slide decks. */
@@ -16,7 +17,8 @@ export interface Bindings extends OidcSettings {
   ATTEMPT_START_LIMIT: RateLimit
   SEARCH_LIMIT: RateLimit
   AI_ALLOWED_ENDPOINTS?: string
-  AI_CONFIG_ENCRYPTION_KEY?: string
+  /** Seals the secrets the site stores in D1; see platform/secrets.ts. */
+  CONFIG_ENCRYPTION_KEY?: string
   AI_PROVIDER_KEYS?: string
   /** The per-account burst limit on AI requests: tutor turns, grading, generation, speech and provider tests. */
   LEARNING_AI_LIMIT: RateLimit

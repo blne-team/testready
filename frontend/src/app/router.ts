@@ -1,5 +1,4 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
-import { useHostedSession } from './session'
 
 /**
  * How the application shell frames a page: `page` is a centered reading column, `tool` a wider working column,
@@ -46,14 +45,10 @@ const router = createRouter({
   },
   routes: [
     { path: '/', redirect: '/exams' },
-    { path: '/signed-in', component: { render: () => null }, beforeEnter: to => {
-      const target = useHostedSession().finishSignIn(to.query.result)
-      const destination = target ? router.resolve(target) : null
-      // Without a return path, take the learner to their Learning library.
-      if (!destination || destination.path === '/signed-in') return { name: 'learning', replace: true }
-      const { result: _result, ...query } = destination.query
-      return { path: destination.path, query, hash: destination.hash, replace: true }
-    } },
+    // An invitation or recovery link; the page takes the token out of the address as it opens.
+    { path: '/join/:token?', name: 'join', component: () => import('@/features/account/JoinView.vue') },
+    // Where an external provider's sign-in returns; the page reports the result and moves on to the page it started from.
+    { path: '/signed-in', name: 'signed-in', component: () => import('@/features/account/ProviderReturnView.vue') },
     { path: '/connect', name: 'connect', component: () => import('@/features/account/ConnectView.vue') },
     {
       path: '/exams', component: () => import('@/features/exams/ExamAccess.vue'),
@@ -106,6 +101,7 @@ const router = createRouter({
         { path: '/manager/data/retention', name: 'manager-retention', component: () => import('@/features/data-privacy/RetentionView.vue'), meta: { layout: 'area' } },
         { path: '/manager/data/tutor-reports', name: 'manager-tutor-reports', component: () => import('@/features/data-privacy/TutorReportsView.vue'), meta: { layout: 'area' } },
         { path: '/manager/site/languages', name: 'manager-languages', component: () => import('@/features/site-settings/LanguagesView.vue'), meta: { layout: 'area' } },
+        { path: '/manager/site/sign-in', name: 'manager-sign-in', component: () => import('@/features/site-settings/SignInView.vue'), meta: { layout: 'area' } },
         { path: '/generate', name: 'generate', component: () => import('@/features/generate/GenerateView.vue'), meta: { layout: 'tool' } },
         { path: '/search', name: 'search', component: () => import('@/features/search/SearchHomeView.vue'), meta: { layout: 'tool' } },
         { path: '/search/text', name: 'search-text', component: () => import('@/features/search/TextSearchView.vue'), meta: { layout: 'tool' } },

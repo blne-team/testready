@@ -2,6 +2,8 @@ node_modules/
 frontend/dist/
 workers/.wrangler/
 workers/*.local.toml
+# Environment configs (database, bucket and namespace IDs) never belong in this public repository.
+workers/*.prod.toml
 workers/.dev.vars*
 .DS_Store
 *.log

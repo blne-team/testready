@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { learningLimits, newId } from '@testready/shared'
 import { api, call, expectStatus, json, manage } from './helpers/api'
 import { messageText, systemPrompt, toolCall } from './helpers/completion'
-import { group, publishedPractice, question, signedIn, sql, grant, count, ids } from './helpers/fixtures'
+import { auditEvents, group, publishedPractice, question, signedIn, sql, grant, count, ids } from './helpers/fixtures'
 
 import { author, learningFixture, orderSyllabus } from './helpers/learning'
 import { modelProvider } from './helpers/model-provider'
@@ -101,7 +101,8 @@ describe('own learnings', () => {
     expect(await json(await mine(`/learnings/${own}`, 'PATCH', { action: 'publish', revision: 1 }), 409)).toEqual({ error: 'management_conflict' })
     expect((await mine(`/learnings/${own}`, 'PATCH', { action: 'withdraw', revision: 1 })).status).toBe(409)
     expect((await author(creator.cookie, `/collections/${practice.collection}/learnings`)).status).toBe(403)
-    expect(await count('SELECT COUNT(*) AS count FROM manager_audit WHERE actor_id = ?', creator.id)).toBe(0)
+    // Joining is the account's only audited act; its own learning records none.
+    expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE actor_id = ? AND action <> 'account.joined'", creator.id)).toBe(0)
 
     // Losing learning.create keeps the learning readable but no longer editable.
     await sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'learning.create'", creator.id)
@@ -240,7 +241,7 @@ describe('authoring rules', () => {
     await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 7 }), 200)
     expect(await lecture()).toMatchObject({ revision: 7, publishedRevision: 7, title: 'Edited again' })
     // The audit history names what each change was made to, by its current name.
-    const named = (await json(await manage(fixture.staff.cookie, '/audit'))).events
+    const named = (await auditEvents(fixture.staff.cookie))
       .map((event: { action: string; targetName: string | null }) => [event.action, event.targetName])
     expect(named).toEqual(expect.arrayContaining([['lecture.published', 'Edited again'], ['lecture.canvas_updated', 'Edited again'],
       ['module.updated', 'Topic'], ['learning.updated', 'Foundations']]))
@@ -289,7 +290,7 @@ describe('authoring rules', () => {
     await expectStatus(staffAuthor(`/learnings/${learningId}`, 'DELETE'), 204)
     expect(await count('SELECT COUNT(*) AS count FROM learning_modules WHERE learning_id = ?', learningId)).toBe(0)
 
-    const actions = (await json(await manage(staff.cookie, '/audit'))).events.map((event: { action: string }) => event.action)
+    const actions = (await auditEvents(staff.cookie)).map((event: { action: string }) => event.action)
     expect(actions).toEqual(expect.arrayContaining(['learning.created', 'module.created', 'lecture.created', 'lecture.canvas_updated',
       'learning.published', 'module.published', 'lecture.published', 'lecture.withdrawn', 'lecture.deleted', 'learning.withdrawn', 'learning.deleted']))
     expect(actions).toContain('module.deleted')
@@ -363,7 +364,7 @@ describe('AI syllabus planning', () => {
     await expectStatus(staffAuthor(`/lectures/${lectures[0].id}/deck`, 'PUT', { revision: 0, deck: simpleDeck() }), 200)
     await expectStatus(staffAuthor(`/lectures/${lectures[0].id}`, 'PATCH', { action: 'publish', revision: 1 }), 200)
     expect(await count('SELECT tokens AS count FROM ai_daily_usage WHERE user_id = ?', staff.id)).toBeGreaterThan(0)
-    expect((await json(await manage(staff.cookie, '/audit'))).events.map((event: { action: string }) => event.action)).toContain('learning.planned')
+    expect((await auditEvents(staff.cookie)).map((event: { action: string }) => event.action)).toContain('learning.planned')
   })
 
   it('saves a plan once per request, and only while what it read and the author\'s grant still hold', async () => {

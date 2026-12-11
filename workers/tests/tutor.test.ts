@@ -7,6 +7,7 @@ import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
 import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
 import {
+  auditEvents,
   command, generation, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
 } from './helpers/fixtures'
 import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
@@ -275,7 +276,7 @@ describe('AI results are reauthorized after inference', () => {
       change: (l: Learner) => sql("UPDATE learner_groups SET permissions = '[]' WHERE id = ?", l.raceGroup) },
     { name: 'group membership', status: 403, setup: (l: Learner) => sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'generate.run'", l.id),
       change: (l: Learner) => sql('DELETE FROM group_members WHERE user_id = ?', l.id) },
-    { name: 'enabled account', status: 401, change: (l: Learner) => sql('UPDATE users SET disabled_at = ? WHERE id = ?', Date.now(), l.id) },
+    { name: 'active account', status: 401, change: (l: Learner) => sql("UPDATE users SET status = 'suspended' WHERE id = ?", l.id) },
     { name: 'session', status: 401, change: (l: Learner) => sql('DELETE FROM sessions WHERE token_digest = ?', l.digest) },
     { name: 'session owner', status: 401, change: (l: Learner) => sql('UPDATE sessions SET user_id = ? WHERE token_digest = ?', l.other.id, l.digest) },
   ])('generated questions are withheld after losing the $name', async ({ status, setup, change }) => {
@@ -439,8 +440,8 @@ describe('practice tutor', () => {
     expect(history.turns.map((turn: { reported: boolean }) => turn.reported)).toEqual([false, true])
 
     const reportReads = (events: { action: string; targetId: string }[]) => events.filter(event => event.action === 'practice_tutor.report_read' && event.targetId === turnId)
-    expect(reportReads((await json(await manage(staff.cookie, '/audit'))).events)).toHaveLength(1)
-    expect(reportReads((await json(await manage(auditor.cookie, '/audit'))).events)).toEqual([])
+    expect(reportReads(await auditEvents(staff.cookie))).toHaveLength(1)
+    expect(reportReads(await auditEvents(auditor.cookie))).toEqual([])
   })
 
   it('keeps a failed run out of the conversation and records its trace', async () => {

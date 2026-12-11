@@ -1,7 +1,11 @@
 import { env } from 'cloudflare:workers'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { expect } from 'vitest'
+import { newId } from '@testready/shared'
+import { issueLinkStatement } from '../../src/platform/account-links'
+import { digest, randomToken } from '../../src/platform/digest'
 import { type IdentityClaims, identityProvider } from './identity-provider'
+import { type CeremonyFault, TestPasskey } from './passkeys'
 
 export const origin = env.APP_ORIGIN
 export const api = '/api/v1'
@@ -78,24 +82,107 @@ export async function expectStatus(response: Response | Promise<Response>, statu
 }
 
 const sessionCookieName = '__Host-testready_session='
+const loginCookieName = '__Host-testready_login='
+const providerCookieName = '__Host-testready_provider='
+/** The `name=value` of cookie `name` that `response` sets, when it sets one with a value. */
+const cookieOf = (response: Response, name: string) =>
+  response.headers.getSetCookie().map(value => value.split(';')[0]!).find(value => value.startsWith(name) && value.length > name.length)
+const cookies = (...values: (string | undefined)[]) => values.filter(Boolean).join('; ') || undefined
 
-/** Runs the OIDC sign-in flow for `subject` and returns the callback redirect. */
-export async function signIn(subject: string, claims?: IdentityClaims) {
-  const start = await call(`${api}/auth/start`, { method: 'POST' })
-  const { url } = await json(start)
-  const login = start.headers.getSetCookie()[0]!.split(';')[0]!
-  const callback = await identityProvider.authorize(url, subject, claims)
-  const callbackPath = `${callback.pathname}${callback.search}`
-  const response = await call(callbackPath, { cookie: login })
-  expect(response.status).toBe(303)
-  const cookie = response.headers.getSetCookie().find(value => value.startsWith(sessionCookieName))?.split(';')[0]
-  return { response, cookie, callbackPath, login, succeeded: response.headers.get('Location')!.endsWith('/#/signed-in?result=success') }
+/** The token in one-time link `url`. */
+export const linkToken = (url: string) => url.slice(url.indexOf('#/join/') + '#/join/'.length)
+
+/** Reads one-time link `token`: the response and the sign-in cookie its registration ceremony is bound to. */
+export async function openLink(token: string) {
+  const response = await call(`${api}/auth/link`, { method: 'POST', body: { token } })
+  return { response, login: cookieOf(response, loginCookieName) }
 }
 
-/** Signs in `subject` and returns the session cookie. */
-export async function session(subject: string, claims?: IdentityClaims) {
-  const { cookie, succeeded } = await signIn(subject, claims)
-  expect(succeeded).toBe(true)
+/**
+ * Claims link `token` with a new passkey, from a browser holding session `cookie` if given: the claim response, the
+ * passkey and the new session cookie.
+ */
+export async function claimLink(token: string, { name = 'Test passkey', cookie, synced, ...fault }: { name?: string; cookie?: string; synced?: boolean } & CeremonyFault = {}) {
+  const opened = await openLink(token)
+  const { options } = await json(opened.response)
+  const { passkey, credential } = await TestPasskey.register(options, { synced, ...fault })
+  const response = await call(`${api}/auth/link/claim`, { method: 'POST', body: { token, name, credential }, cookie: cookies(opened.login, cookie) })
+  return { response, passkey, cookie: cookieOf(response, sessionCookieName) }
+}
+
+/** Signs in with `passkey`, from a browser holding session `cookie` if given: the response and the new session cookie. */
+export async function passkeySignIn(passkey: TestPasskey, fault: CeremonyFault = {}, cookie?: string) {
+  const start = await call(`${api}/auth/passkey/options`, { method: 'POST' })
+  const options = await json(start)
+  const credential = await passkey.assert(options, fault)
+  const response = await call(`${api}/auth/passkey`, { method: 'POST', body: { credential }, cookie: cookies(cookieOf(start, loginCookieName), cookie) })
+  return { response, cookie: cookieOf(response, sessionCookieName) }
+}
+
+/**
+ * Adds a passkey named `name` in Settings from the browser of session `cookie`: the add response (or the options response
+ * when the account may not add one) and the new passkey.
+ */
+export async function addPasskey(cookie: string, name = 'Laptop') {
+  const start = await call(`${api}/account/passkeys/options`, { method: 'POST', cookie })
+  const login = cookieOf(start, loginCookieName)
+  if (!login) return { response: start }
+  const { passkey, credential } = await TestPasskey.register(await start.json())
+  const response = await call(`${api}/account/passkeys`, { method: 'POST', cookie: cookies(cookie, login), body: { name, credential } })
+  return { response, passkey }
+}
+
+/**
+ * An invited account named `name` with an unclaimed invitation link, created in D1 as a deployment operator creates an
+ * owner: its id and the link's token.
+ */
+export async function invitedAccount(name: string, role: 'learner' | 'manager' | 'owner' = 'learner') {
+  const id = newId()
+  const token = randomToken()
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').bind(id, name, role),
+    issueLinkStatement(env.DB, await digest(token), 'u', 'users u', 'u.id = ?', [id]),
+  ])
+  return { id, token }
+}
+
+/**
+ * Signs `subject` in at the test deployment's provider for `purpose`, from a browser holding session `cookie` if given:
+ * starts the sign-in, approves it at the provider and follows the callback. The callback response, the result it reports
+ * to the SPA, the page it returns to, and the session cookie it set, if any.
+ */
+export async function providerSignIn(subject: string, { purpose = 'sign_in', token, cookie, claims, returnTo = '/my-practice' }: {
+  purpose?: 'sign_in' | 'claim' | 'link'; token?: string; cookie?: string; claims?: IdentityClaims; returnTo?: string
+} = {}) {
+  const start = await call(`${api}/auth/provider/start`, { method: 'POST', cookie, body: { provider: identityProvider.id, purpose, ...token && { token }, returnTo } })
+  const { url } = await json(start)
+  const callback = await identityProvider.authorize(url, subject, claims)
+  const response = await call(`${callback.pathname}${callback.search}`, { cookie: cookies(cookieOf(start, providerCookieName), cookie) })
+  expect(response.status).toBe(303)
+  const location = new URL(response.headers.get('Location')!, origin)
+  const outcome = new URLSearchParams(location.hash.slice(location.hash.indexOf('?')))
+  return { response, callbackPath: `${callback.pathname}${callback.search}`, result: outcome.get('result'), to: outcome.get('to'), cookie: cookieOf(response, sessionCookieName) }
+}
+
+/** The passkey of each person a test signed in, by subject, so signing in again reaches the same account. */
+const people = new Map<string, TestPasskey>()
+export const forgetPeople = () => people.clear()
+
+/**
+ * Signs in `subject` and returns the session cookie: the first time, by inviting a new account named `subject` and
+ * claiming the invitation with a passkey; after that, with that passkey.
+ */
+export async function session(subject: string) {
+  const known = people.get(subject)
+  if (known) {
+    const { response, cookie } = await passkeySignIn(known)
+    await expectStatus(response, 204)
+    return cookie!
+  }
+  const { token } = await invitedAccount(subject)
+  const { response, passkey, cookie } = await claimLink(token)
+  await expectStatus(response, 204)
+  people.set(subject, passkey)
   return cookie!
 }
 

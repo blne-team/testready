@@ -6,6 +6,7 @@ import type { PracticeMode } from './practice.ts'
 
 /** Milliseconds in a minute, for limits and terms stated in minutes. */
 export const minuteMs = 60_000
+export const hourMs = 60 * minuteMs
 /** Milliseconds in a day, for day-based limits and retention. */
 export const dayMs = 86_400_000
 /**
@@ -39,7 +40,7 @@ export type GroupManagementPermission = typeof groupManagementPermissions[number
 export const collectionManagementPermissions = ['content.read', 'content.write', 'content.publish', 'content.audience.write', 'content.tutor.preview'] as const
 export type CollectionManagementPermission = typeof collectionManagementPermissions[number]
 export const managerPermissions = [
-  'accounts.read', 'accounts.grants.read', 'accounts.status.write', 'accounts.sessions.revoke',
+  'accounts.read', 'accounts.grants.read', 'accounts.status.write', 'accounts.sessions.revoke', 'accounts.invite', 'accounts.recovery.write',
   'groups.create', ...groupManagementPermissions,
   ...collectionManagementPermissions, 'audit.view', 'ai.config.read', 'ai.config.write',
 ] as const
@@ -48,6 +49,8 @@ export const managerPermissionPrerequisites: Partial<Record<ManagerPermission, r
   'accounts.grants.read': ['accounts.read'],
   'accounts.status.write': ['accounts.read'],
   'accounts.sessions.revoke': ['accounts.read'],
+  'accounts.invite': ['accounts.read'],
+  'accounts.recovery.write': ['accounts.read'],
   'groups.create': ['groups.read'],
   'groups.members.read': ['groups.read'],
   'groups.policy.read': ['groups.read'],
@@ -161,6 +164,7 @@ export interface AccountPreferences {
 
 export interface HostedAccount {
   id: string
+  name: string
   email: string | null
   role: AccountRole
   expiresAt: number
@@ -174,9 +178,109 @@ export interface HostedAccount {
   collectionDelegations?: CollectionDelegation[]
 }
 
-/** Site-wide presentation settings that every visitor needs, signed in or not. */
+/** Site-wide settings that every visitor needs, signed in or not: the languages and how people sign in and join. */
 export interface HostedSite {
   languages: SiteLanguages
+  signIn: SiteSignIn & { providers: SignInProvider[] }
+}
+
+/**
+ * Whether a sign-in with a provider identity linked to no account creates an account (`registration`), for an email the
+ * provider verified in one of `allowedDomains` (any domain when empty). A registered account starts active, with no
+ * permissions, in no group. The owner decides it under Site → Sign-in; registration is off until then.
+ */
+export interface SiteSignIn {
+  registration: boolean
+  allowedDomains: string[]
+}
+export interface SiteSignInSettings extends SiteSignIn {
+  revision: number
+  providers: SignInProviderSettings[]
+  /** The address each provider's client registers as its redirect URI. */
+  redirectUri: string
+}
+export const siteSignInLimits = { domains: 20 } as const
+/** An allowed email domain: a lowercase DNS name such as `example.edu`, with labels of letters, digits and inner hyphens. */
+export const emailDomainPattern = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
+
+/** An external OpenID Connect provider, such as Google or Microsoft, that the site offers for signing in. */
+export interface SignInProvider {
+  id: string
+  /** The name people see, such as `Google`. */
+  name: string
+}
+
+/**
+ * A sign-in provider as the owner manages it under Site → Sign-in. Its client secret is stored encrypted and never
+ * returned. `emailsVerified` declares that the provider verifies every email it releases even when its tokens leave
+ * `email_verified` out (personal Microsoft accounts); registration only trusts verified emails.
+ */
+export interface SignInProviderSettings extends SignInProvider {
+  issuer: string
+  clientId: string
+  emailsVerified: boolean
+  revision: number
+}
+
+/** `PUT /manager/site/sign-in/providers/:id`: a new provider (`revision` null, with its secret) or a change to one. */
+export interface SignInProviderInput {
+  name: string
+  issuer: string
+  clientId: string
+  /** The client secret; null keeps the stored one when changing a provider. */
+  clientSecret: string | null
+  emailsVerified: boolean
+  revision: number | null
+}
+
+/**
+ * Providers the owner adds by choosing them, with what the site knows about each; any other OpenID Connect provider,
+ * such as one Microsoft organization (`https://login.microsoftonline.com/<tenant-id>/v2.0`), is added by its issuer.
+ */
+export const signInProviderCatalogue = {
+  google: { name: 'Google', issuer: 'https://accounts.google.com', emailsVerified: false },
+  microsoft: { name: 'Microsoft', issuer: 'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0', emailsVerified: true },
+} as const satisfies Record<string, Pick<SignInProviderSettings, 'name' | 'issuer' | 'emailsVerified'>>
+
+export const signInProviderLimits = { providers: 8, nameChars: 40, clientIdChars: 512, clientSecretChars: 2048 } as const
+
+/**
+ * Why a browser starts a provider sign-in: to sign in to the account its identity is linked to, to claim a one-time link
+ * by linking the identity to that link's account, or to link the identity to the account signed in to this browser.
+ */
+export const providerSignInPurposes = ['sign_in', 'claim', 'link'] as const
+export type ProviderSignInPurpose = typeof providerSignInPurposes[number]
+
+/** `POST /auth/provider/start`: the provider, the purpose (with the link's token to claim one), and the page to return to. */
+export interface ProviderSignInStart {
+  provider: string
+  purpose: ProviderSignInPurpose
+  token?: string
+  returnTo: string
+}
+
+/**
+ * How a provider sign-in ended, as `/#/signed-in?result=…&to=…` reports it to the SPA: signed in, joined through a link,
+ * registered a new account with no permissions, linked in Settings, or refused because the identity is linked to no account, is already linked to another, or the
+ * one-time link could no longer be claimed. `failed` covers every other failure, such as a cancelled sign-in.
+ */
+export const providerSignInResults = ['signed_in', 'joined', 'registered', 'linked', 'not_linked', 'already_linked', 'link_invalid', 'failed'] as const
+export type ProviderSignInResult = typeof providerSignInResults[number]
+
+/** The longest page path a provider sign-in returns to. */
+export const providerSignInLimits = { returnPathChars: 512 } as const
+
+/** An identity at a sign-in provider linked to the signed-in account, as Settings lists it. */
+export interface LinkedIdentity {
+  id: string
+  /** The id of the provider the site offers for the identity's issuer; null when the site no longer offers one. */
+  providerId: string | null
+  /** The name of the provider the site offers for the identity's issuer, or the issuer when the site no longer offers it. */
+  provider: string
+  /** The email the provider gave when the identity was linked, shown to tell identities apart; never used to sign in. */
+  email: string | null
+  createdAt: number
+  lastUsedAt: number | null
 }
 
 /** The model an account's AI help runs on: whether it reads images the learner attaches. */
@@ -301,11 +405,21 @@ export type HostedAiCredentialRotationInput = { revision: number; apiKey: string
 export type HostedAiUsageInput = { revision: number; dailyTokens: number }
 export type HostedAiConnectionInput = Pick<HostedAiSettingsInput, 'provider' | 'endpoint' | 'revision' | 'credentialId' | 'newCredential'>
 
+/**
+ * Where an account is in its lifecycle: `invited` until its invitation link is claimed, then `active`, or `suspended` by
+ * staff. Only an active account can hold a session.
+ */
+export const accountStatuses = ['invited', 'active', 'suspended'] as const
+export type AccountStatus = typeof accountStatuses[number]
+
 export interface ManagedAccount {
   id: string
+  name: string
   email: string | null
   role: AccountRole
-  disabled: boolean
+  status: AccountStatus
+  /** When the account's unclaimed invitation or recovery link expires; null when it has none. */
+  linkExpiresAt: number | null
   groupIds: string[] | null
   permissions: AccountPermission[] | null
   accessRevision: number | null
@@ -321,7 +435,7 @@ export interface LearnerGroup {
   hasAiAssignment: boolean
 }
 
-export interface ManagedGroupMember { id: string; email: string | null; role: AccountRole }
+export interface ManagedGroupMember { id: string; name: string; email: string | null; role: AccountRole }
 
 export interface ManagedCollection {
   id: string
@@ -344,7 +458,65 @@ export const optionLetters: readonly string[] = Array.from({ length: draftQuesti
 export const practiceSetLimits = { title: 150, questions: 1000, bytes: 1_500_000 } as const
 export const collectionLimits = { title: 150, audienceGroups: 50 } as const
 /** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */
-export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254 } as const
+export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254, accountName: 120, email: 254, invitationGroups: 50 } as const
+
+/**
+ * How long a one-time link stays claimable: an invitation, which activates an invited account, and a recovery link, which
+ * adds a passkey to an active account. Issuing a new link for an account replaces its previous one.
+ */
+export const accountLinkLimits = { invitationMs: 14 * dayMs, recoveryMs: dayMs } as const
+
+/** Passkeys an account can hold, and the length of the label its owner gives each one. */
+export const passkeyLimits = { perAccount: 10, name: 64 } as const
+
+/**
+ * The address of one-time link `token` on the site at `origin`: the SPA's join page, with the token in the URL fragment so
+ * it never reaches a server log.
+ */
+export const accountLinkUrl = (origin: string, token: string) => `${origin}/#/join/${token}`
+
+/**
+ * `POST /manager/accounts/:id/recovery`: a recovery link for an active account, which can first remove every passkey and
+ * linked identity of the account (ending its sessions) in the same write, as when a device was lost or taken.
+ */
+export interface RecoveryRequest {
+  removeSignInMethods: boolean
+}
+
+/** A one-time link staff hand to a person: the address to open, which carries its token, and when it expires. */
+export interface AccountLink {
+  url: string
+  expiresAt: number
+}
+
+/** A person staff invite: their name, an optional contact email, and the groups they join. */
+export interface InvitationInput {
+  name: string
+  email: string | null
+  groupIds: string[]
+}
+
+/** An invited account and its invitation link, which the response carries only once. */
+export interface Invitation {
+  account: ManagedAccount
+  link: AccountLink
+}
+
+/** Whom a one-time link is for, shown before the person claims it: an invitation, or recovery of an active account. */
+export interface AccountLinkPreview {
+  name: string
+  purpose: 'invitation' | 'recovery'
+}
+
+/** A passkey of the signed-in account, as Settings lists it. */
+export interface Passkey {
+  id: string
+  name: string
+  createdAt: number
+  lastUsedAt: number | null
+  /** Whether the authenticator syncs the passkey to the person's other devices, such as a password manager. */
+  backedUp: boolean
+}
 export const practiceAnswerLimit = 2000
 
 /**

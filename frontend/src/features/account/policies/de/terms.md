@@ -6,7 +6,7 @@ Willkommen bei {appName} (dem „Dienst“). Indem Sie auf den Dienst zugreifen 
 
 ## 2. Der Dienst
 
-Der Dienst bietet Übungen zur Prüfungsvorbereitung im Browser. Der Zugang zu den Übungen erfolgt auf Einladung. Angemeldete Lernende mit Zugang zu den Übungen können das Beispiel nutzen und ihre Übungsversuche speichern und auswerten.
+Der Dienst bietet Übungen zur Prüfungsvorbereitung im Browser. Der Zugang erfolgt auf Einladung oder, sofern die Website es erlaubt, durch Anmeldung mit einem Konto bei einem zugelassenen Anmeldeanbieter. Ein neues Konto hat keinen Zugang zu den Übungen, bis das Website-Team ihn gewährt. Angemeldete Lernende mit Zugang zu den Übungen können das Beispiel nutzen und ihre Übungsversuche speichern und auswerten.
 
 ## 3. Zulässige Nutzung
 

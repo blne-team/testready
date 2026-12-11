@@ -36,7 +36,7 @@ export function defaultProfile(configuration: { defaultProfileId: string; profil
 
 /** A configured site fixture for tests that are about other features. */
 export async function seedModelProfile(model = 'classroom-model', provider = 'openai-compatible') {
-  const credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, env.AI_CONFIG_ENCRYPTION_KEY!, { any: true, endpoints: [] }, []).options
+  const credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, env.CONFIG_ENCRYPTION_KEY!, { any: true, endpoints: [] }, []).options
   const id = newId()
   const settings = {
     ...providerProfile({ revision: 0 }), newCredential: undefined, revision: undefined, profileId: undefined, makeDefault: undefined,

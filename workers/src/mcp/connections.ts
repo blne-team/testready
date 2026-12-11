@@ -5,9 +5,8 @@ import type { App, RequestContext } from '../platform/http'
 import { sessionToken } from '../platform/identity'
 import { activeSession, browserAccount } from '../platform/access-sql'
 import { auditDetailSql, auditStatement } from '../platform/audit'
-import { digest } from '../platform/digest'
+import { digest, randomToken } from '../platform/digest'
 import { idParam, notFound } from '../platform/request'
-import { randomToken } from '../platform/oidc'
 
 /** The live agent sessions of account `account`. */
 const liveAgents = (account: string) => `FROM sessions agent WHERE agent.user_id = ${account} AND agent.agent_id IS NOT NULL

@@ -10,7 +10,7 @@ import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { Skeleton } from '@/ui/components/skeleton'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
@@ -103,15 +103,16 @@ watch(() => props.canReadRoster, allowed => {
           <Item v-for="member in members" :key="member.id" variant="outline" size="sm">
             <ItemMedia variant="icon"><domain.account aria-hidden="true" /></ItemMedia>
             <ItemContent class="min-w-0">
-              <ItemTitle class="w-full truncate"><bdi>{{ member.email ?? member.id }}</bdi></ItemTitle>
-              <AccountBadges :role="member.role" :disabled="false" :current="member.id === actor.id" compact />
+              <ItemTitle class="w-full truncate"><bdi>{{ member.name }}</bdi></ItemTitle>
+              <ItemDescription v-if="member.email" class="w-full truncate"><bdi>{{ member.email }}</bdi></ItemDescription>
+              <AccountBadges :role="member.role" :current="member.id === actor.id" compact />
             </ItemContent>
             <ItemActions v-if="removable(member)">
-              <ConfirmAction :title="i18n.t('managerRemoveMember', { member: member.email ?? member.id })" :target="group.name"
+              <ConfirmAction :title="i18n.t('managerRemoveMember', { member: member.name })" :target="group.name"
                 :description="i18n.t('managerRemoveMembershipEffect')" :confirm-label="i18n.t('managerRemoveGroupMember')" destructive :busy="busy"
                 :error="message && errorKey() && i18n.t(errorKey()!)" @update:open="open => open && (message = null)"
                 @confirm="done => removeMember(member, done)">
-                <Button variant="ghost" size="sm" type="button" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: member.email ?? member.id })">
+                <Button variant="ghost" size="sm" type="button" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: member.name })">
                   {{ i18n.t('managerRemoveGroupMember') }}
                 </Button>
               </ConfirmAction>
