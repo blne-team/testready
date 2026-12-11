@@ -7,6 +7,7 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
+import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Switch } from '@/ui/components/switch'
 import { Textarea } from '@/ui/components/textarea'
@@ -18,8 +19,9 @@ import SignInProviders from './SignInProviders.vue'
 /**
  * How people sign in and join the site: the sign-in providers it offers, and registration. Invitation links always work;
  * the owner can also open registration, so that a provider sign-in whose identity is linked to no account creates an
- * account without permissions, for an email the provider verified in one of the allowed domains (any, when the list is
- * empty). Registration needs a provider. Saved settings reach this browser's sign-in buttons at once.
+ * account without permissions of its own, for an email the provider verified in one of the allowed domains (any, when the
+ * list is empty), which joins the registration group if the owner chose one. Registration needs a provider. Saved
+ * settings reach this browser's sign-in buttons at once.
  */
 const i18n = useI18nStore()
 const session = useHostedSession()
@@ -28,6 +30,8 @@ const { busy, message, failure, run } = useRequestTask()
 const saved = ref<SiteSignInSettings>()
 const registration = ref(false)
 const domainsText = ref('')
+/** The group a registered account joins; the empty string for none. */
+const groupId = ref('')
 
 /** The domains entered, one per line: trimmed, lowercase and distinct, in the order written. */
 const domains = computed(() => [...new Set(domainsText.value.split('\n').map(line => line.trim().toLowerCase()).filter(Boolean))])
@@ -38,12 +42,14 @@ const domainsError = computed(() => {
   return undefined
 })
 const changed = computed(() => !!saved.value && (saved.value.registration !== registration.value ||
+  (saved.value.registrationGroupId ?? '') !== groupId.value ||
   saved.value.allowedDomains.length !== domains.value.length || saved.value.allowedDomains.some(domain => !domains.value.includes(domain))))
 
 function apply(settings: SiteSignInSettings) {
   saved.value = settings
   registration.value = settings.registration
   domainsText.value = settings.allowedDomains.join('\n')
+  groupId.value = settings.registrationGroupId ?? ''
   share(settings)
 }
 
@@ -73,7 +79,9 @@ function save() {
   const current = saved.value
   if (!current || !changed.value || domainsError.value) return
   return run(async signal => {
-    const settings = await siteSettingsApi(signal).saveSignIn({ registration: registration.value, allowedDomains: domains.value }, current.revision)
+    const settings = await siteSettingsApi(signal).saveSignIn({
+      registration: registration.value, allowedDomains: domains.value, registrationGroupId: groupId.value || null,
+    }, current.revision)
     if (signal.aborted) return
     apply(settings)
     toast.success(i18n.t('siteSignInSaved'))
@@ -118,6 +126,17 @@ onMounted(load)
           :aria-invalid="!!domainsError" :aria-describedby="domainsError ? `${id}-domains-hint ${id}-domains-error` : `${id}-domains-hint`" />
         <FieldDescription :id="`${id}-domains-hint`">{{ i18n.t('siteSignInDomainsHint', { max: siteSignInLimits.domains }) }}</FieldDescription>
         <FieldError v-if="domainsError" :id="`${id}-domains-error`">{{ domainsError }}</FieldError>
+      </Field>
+
+      <Field>
+        <FieldLabel :for="`${id}-group`">{{ i18n.t('siteSignInRegistrationGroup') }}</FieldLabel>
+        <div class="sm:max-w-72">
+          <NativeSelect :id="`${id}-group`" v-model="groupId" class="w-full" :disabled="busy" :aria-describedby="`${id}-group-hint`">
+            <NativeSelectOption value="">{{ i18n.t('siteSignInNoGroup') }}</NativeSelectOption>
+            <NativeSelectOption v-for="group in saved.groups" :key="group.id" :value="group.id">{{ group.name }}</NativeSelectOption>
+          </NativeSelect>
+        </div>
+        <FieldDescription :id="`${id}-group-hint`">{{ i18n.t('siteSignInRegistrationGroupHint') }}</FieldDescription>
       </Field>
 
       <div class="flex flex-wrap gap-2">

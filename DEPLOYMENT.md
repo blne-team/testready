@@ -268,7 +268,9 @@ saved and keeps the secret encrypted with `CONFIG_ENCRYPTION_KEY`; nobody can re
 Removing a provider stops its sign-ins; the accounts linked to it keep their links, and adding the same provider back
 restores them. By default a provider sign-in only reaches accounts people linked. To let new people join this way, the
 owner opens registration on the same page, optionally limited to email domains such as `example.edu`: a sign-in with a verified
-email in an allowed domain then creates an account with no permissions, which staff grant through groups.
+email in an allowed domain then creates an account with no permissions of its own. Name a **group for new accounts** there
+to give every registered account that group's permissions, collections and previews at once; otherwise staff add new
+accounts to groups by hand.
 
 ## Update an existing environment
 

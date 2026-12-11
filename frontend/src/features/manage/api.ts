@@ -1,5 +1,6 @@
 import type {
   AccountAccessChange, AccountAction, AccountLink, AccountStatus, Invitation, InvitationInput, AccountPermission, AuditEvent, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
+  CollectionPreview, CollectionPreviewChoices, PreviewItem,
   LearnerPermission, ExamDraft, ExamInput, ExamSetChoice, ExamSummary, MaterialDocument, ManagedAccount, ManagedCollection, ManagedGroupMember,
   ManagerWorkspace, RecoveryRequest, ResourceDraft, ResourceSummary, SavedExam, StudyMaterialBank, StudyMaterialDraft, StudyMaterialInput, StudyMaterialSummary,
 } from '@testready/shared'
@@ -55,6 +56,12 @@ export function manager(signal: AbortSignal) {
       request<{ collection: ManagedCollection }>(`/collections/${encodeURIComponent(id)}`, 'PUT', { title, audience, groupIds, revision }),
     collectionStatus: (id: string, revision: number, action: 'publish' | 'archive') =>
       request<{ collection: ManagedCollection }>(`/collections/${encodeURIComponent(id)}`, 'PATCH', { revision, action }),
+    /** The collection's free preview, and the practice sets, exams, materials and staff learning modules it can offer. */
+    collectionPreview: (id: string) =>
+      request<{ preview: CollectionPreview; choices: CollectionPreviewChoices }>(`/collections/${encodeURIComponent(id)}/preview`),
+    /** Replaces the preview's groups and items at the collection's `revision`; the collection's revision moves on. */
+    saveCollectionPreview: (id: string, preview: { groupIds: string[]; items: PreviewItem[] }, revision: number) =>
+      request<{ collection: ManagedCollection; preview: CollectionPreview }>(`/collections/${encodeURIComponent(id)}/preview`, 'PUT', { ...preview, revision }),
     exams: (collectionId: string) => request<{ exams: ExamSummary[]; sets: ExamSetChoice[] }>(
       `/collections/${encodeURIComponent(collectionId)}/exams`,
     ),

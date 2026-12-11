@@ -14,6 +14,7 @@ import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { manager } from './api'
 import { audienceSummary, collectionForm, collectionFormChanged, collectionFormValid } from './collectionAudience'
+import CollectionPreviewTab from './CollectionPreviewTab.vue'
 import CollectionSettingsForm from './CollectionSettingsForm.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -37,6 +38,7 @@ const tabs = [
   { id: 'exams', label: 'navExams' },
   { id: 'materials', label: 'materialLibrary' },
   { id: 'learnings', label: 'learningPlural' },
+  { id: 'preview', label: 'collectionPreview' },
   { id: 'settings', label: 'collectionSettings' },
 ] as const
 type Tab = typeof tabs[number]['id']
@@ -47,6 +49,8 @@ const canWrite = computed(() => canManageContent(props.actor, 'content.write', i
 const canPublish = computed(() => canManageContent(props.actor, 'content.publish', id.value))
 const canEditAudience = computed(() => canWrite.value && props.collection.groupIds !== null &&
   canManageContent(props.actor, 'content.audience.write', id.value))
+/** The preview is edited with the audience grant, as the audience is. */
+const canEditPreview = computed(() => canWrite.value && canManageContent(props.actor, 'content.audience.write', id.value))
 const audience = computed(() => audienceSummary(props.collection, props.workspace.groups, i18n.t))
 
 const form = ref(collectionForm(props.collection))
@@ -141,6 +145,10 @@ function contentChanged() {
       </TabsContent>
       <TabsContent value="learnings" class="min-w-0">
         <RouterView name="learnings" :key="collection.id" :collection="collection" :can-write="canWrite" />
+      </TabsContent>
+      <TabsContent v-if="tab === 'preview'" value="preview" class="min-w-0">
+        <CollectionPreviewTab :key="collection.id" :collection="collection" :groups="workspace.groups" :can-edit="canEditPreview"
+          @change="next => emit('change', next)" />
       </TabsContent>
       <TabsContent value="settings" class="grid min-w-0 gap-6">
         <Card class="max-w-3xl">

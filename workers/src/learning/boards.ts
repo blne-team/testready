@@ -1,6 +1,6 @@
 import { QuestionType, learningLimits, optionLetters, trueFalseAnswers, type CanvasItem, type LearningBoard, type LearningBoardSummary, type LearningCanvas } from '@testready/shared'
 import { attemptOver } from '../catalog/repository'
-import { learningAccess, liveAccount } from '../platform/access-sql'
+import { contentAccess, learningAccess, liveAccount, previewItem, type ContentReach } from '../platform/access-sql'
 import { learningFrom, readableLearning } from '../platform/learning-visibility'
 import { cardBoard, type BoardCard } from './card-layout'
 import { plainText } from './plain-text'
@@ -10,9 +10,10 @@ const boardFields = 'b.id, b.title, b.goal, b.details_revision AS detailsRevisio
 const fromBoard = 'FROM learning_boards b JOIN learnings g ON g.id = b.learning_id JOIN collections c ON c.id = g.collection_id'
 /**
  * The learner ?1, signed in with session ?2, uses their own board `b` in a learning they can read, holding `grants` (the
- * grants of `learning.boards` by default).
+ * grants of `learning.boards` by default); the tutor reaches the learning through its collection's audience alone.
  */
-export const ownBoard = (b = 'b', grants = learningAccess('learning.boards')) => `${b}.user_id = ?1 AND ${readableLearning()} AND ${liveAccount('?1', grants, '?2')}`
+export const ownBoard = (b = 'b', grants = learningAccess('learning.boards'), reach: ContentReach = 'preview') =>
+  `${b}.user_id = ?1 AND ${readableLearning('g', 'c', '?1', reach)} AND ${liveAccount('?1', grants, '?2')}`
 /** Board `b` is board ?3 of learning ?4: a learner reaches a board only through its learning. */
 const boardIn = 'b.id = ?3 AND b.learning_id = ?4'
 /** Learning `g` in collection `c` is learning ?3, which the learner ?1, signed in with session ?2, can add boards and materials to. */
@@ -86,6 +87,7 @@ export class LearningBoardRepository extends AccountRepository {
       JOIN catalog_questions q ON (q.release_id, q.id) = (p.release_id, p.question_id)
       JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (p.release_id, p.question_id)
       WHERE a.user_id = ?1 AND a.id = ?4 AND ${attemptOver('a')} AND g.id = ?3 AND EXISTS (${boardLearning})
+        AND ${contentAccess('?1', 'c', previewItem('c', 'practice_set', '(SELECT slug FROM catalog_releases WHERE id = a.release_id)'))}
         AND ${liveAccount('?1', learningAccess('practice.read'), '?2')}
       ORDER BY q.position`).bind(...await this.args(), learningId, attemptId).all<MissRow>()
     if (!results.length) return null

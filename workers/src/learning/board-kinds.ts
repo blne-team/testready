@@ -60,7 +60,7 @@ export const boardKinds: Record<BoardKind, BoardKindRules> = {
     scope: inference => `WITH board_scope AS (
       SELECT b.id, b.learning_id FROM learning_boards b JOIN learnings g ON g.id = b.learning_id JOIN collections c ON c.id = g.collection_id
       WHERE b.id = ?3 AND b.learning_id = ?4
-        AND ${ownBoard('b', inference ? `${learningAccess('learning.boards')} AND ${learningAccess('ai.learning_explain')}` : undefined)}
+        AND ${inference ? ownBoard('b', `${learningAccess('learning.boards')} AND ${learningAccess('ai.learning_explain')}`, 'audience') : ownBoard()}
     )`,
     evidenceAccess: evidenceReadable('o.evidence', '(SELECT publication FROM learnings WHERE id = root.learning_id)', 'root.learning_id'),
     read: async (c, board) => (await new LearningBoardRepository(c).board(board.learningId, board.id))?.canvas ?? null,

@@ -7,9 +7,13 @@ import { boardLearning, boardsAllowed } from './boards'
 import { AccountRepository } from '../platform/request'
 
 const fromMaterial = 'FROM learner_materials s JOIN learnings g ON g.id = s.learning_id JOIN collections c ON c.id = g.collection_id'
-/** Learner material `s` in learning ?3 that the learner ?1 added and may still use for `operation`. */
+/**
+ * Learner material `s` in learning ?3 that the learner ?1 added and may still use for `operation`; the tutor reaches the
+ * learning through its collection's audience alone.
+ */
 const ownMaterial = (operation: 'learning.boards' | 'ai.learning_explain' = 'learning.boards') =>
-  `s.user_id = ?1 AND g.id = ?3 AND ${readableLearning()} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+  `s.user_id = ?1 AND g.id = ?3 AND ${readableLearning('g', 'c', '?1', operation === 'ai.learning_explain' ? 'audience' : 'preview')}
+    AND ${liveAccount('?1', learningAccess(operation), '?2')}`
 /** The learner ?1 keeps fewer materials in learning `g` than they may (?4). */
 const belowLimit = '(SELECT COUNT(*) FROM learner_materials WHERE user_id = ?1 AND learning_id = g.id) < ?4'
 

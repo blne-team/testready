@@ -1,6 +1,6 @@
 import { minuteMs, type LearnerExam } from '@testready/shared'
 import { latestRelease } from '../catalog/repository'
-import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
+import { contentAccess, learningAccess, liveAccount, previewItem } from '../platform/access-sql'
 import { AccountRepository } from '../platform/request'
 import { attemptsFrom, startAccess, summary, summaryColumns, type SummaryRow } from './repository'
 
@@ -18,8 +18,13 @@ export const examQuestionCount = (terms: string, collection: string) => `(SELECT
 
 type ExamRow = Omit<LearnerExam, 'requiresAiGrading' | 'latestAttempt'> & { requiresAiGrading: number }
 
-/** Exam `e` is published in a live collection `c` the learner ?1, signed in with session ?2, may practise in. */
-const examOpen = `e.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${collectionAccess('?1')}
+/** The exam `e` of collection `c` is a preview item. */
+const previewedExam = previewItem('c', 'exam', 'e.id')
+/**
+ * Exam `e` is published in a live collection `c` the learner ?1, signed in with session ?2, may practise in: through its
+ * audience, or as a preview item.
+ */
+const examOpen = `e.published_revision IS NOT NULL AND c.archived_at IS NULL AND ${contentAccess('?1', 'c', previewedExam)}
   AND ${liveAccount('?1', learningAccess('practice.read'), '?2')}`
 
 /** The published exams a learner can take, and their attempts at them, which run on the practice attempt engine. */
@@ -71,7 +76,7 @@ export class ExamRepository extends AccountRepository {
           json_extract(e.publication, '$.title'), json_extract(e.publication, '$.passPercent'), ?6,
           ?6 + json_extract(e.publication, '$.minutes') * ?7
         FROM collection_exams e JOIN collections c ON c.id = e.collection_id
-        WHERE e.id = ?4 AND e.published_revision = ?5 AND ${startAccess}
+        WHERE e.id = ?4 AND e.published_revision = ?5 AND ${startAccess(previewedExam)}
         ON CONFLICT(user_id, id) DO NOTHING
       `).bind(...await this.args(), id, examId, revision, now, minuteMs),
       this.db.prepare(`

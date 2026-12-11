@@ -211,9 +211,11 @@ describe('groups', () => {
     const { results: foreignKeys } = await env.DB.prepare(`SELECT m.name AS name, f."from" AS columnName, f.on_delete AS onDelete
       FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'learner_groups'`)
       .all<{ name: string; columnName: string; onDelete: string }>()
-    expect(foreignKeys.map(key => key.name).sort()).toEqual(['collection_groups', 'group_members', 'hosted_ai_group_routes', 'management_grants'])
+    expect(foreignKeys.map(key => key.name).sort())
+      .toEqual(['collection_groups', 'collection_preview_groups', 'group_members', 'hosted_ai_group_routes', 'management_grants', 'site_sign_in_settings'])
+    // Every row that names the group goes with it, except the site's registration group, which is cleared instead.
     for (const { name, columnName, onDelete } of foreignKeys) {
-      expect(onDelete, name).toBe('CASCADE')
+      expect(onDelete, name).toBe(name === 'site_sign_in_settings' ? 'SET NULL' : 'CASCADE')
       expect(await env.DB.prepare(`SELECT 1 FROM ${name} WHERE ${columnName} = ?`).bind(target).first(), name).toBeNull()
     }
     expect((await account(learner.cookie)).permissions).toEqual(['practice.view'])

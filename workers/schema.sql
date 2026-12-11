@@ -161,6 +161,24 @@ CREATE TABLE collection_groups (
 );
 CREATE INDEX collection_groups_group ON collection_groups(group_id);
 
+-- A collection's free preview, apart from its audience: the learner groups whose members read the preview items while the
+-- collection is published and live, and those items. An item is a practice set by slug (so it spans the set's releases),
+-- an exam, a study material, or a module of one of the collection's staff learnings, by id; saving the preview checks
+-- that each belongs to the collection, and an item goes with its exam, material or module.
+CREATE TABLE collection_preview_groups (
+  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  group_id TEXT NOT NULL REFERENCES learner_groups(id) ON DELETE CASCADE,
+  PRIMARY KEY (collection_id, group_id)
+);
+CREATE INDEX collection_preview_groups_group ON collection_preview_groups(group_id);
+CREATE TABLE collection_preview_items (
+  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('practice_set', 'exam', 'material', 'module')),
+  item_id TEXT NOT NULL,
+  PRIMARY KEY (collection_id, kind, item_id)
+);
+CREATE INDEX collection_preview_items_item ON collection_preview_items(kind, item_id);
+
 CREATE TABLE resource_drafts (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id),
@@ -194,6 +212,7 @@ CREATE TABLE study_materials (
   CHECK (published_revision IS NULL OR published_revision <= revision)
 );
 CREATE INDEX study_materials_collection ON study_materials(collection_id);
+CREATE TRIGGER study_materials_unpreviewed AFTER DELETE ON study_materials BEGIN DELETE FROM collection_preview_items WHERE kind = 'material' AND item_id = old.id; END;
 
 -- Searchable passages of each published study material. `study_material_search` indexes their terms by rowid.
 CREATE TABLE study_material_passages (
@@ -246,6 +265,7 @@ CREATE TABLE learning_modules (
   CHECK (published_revision IS NULL OR published_revision <= revision)
 );
 CREATE INDEX learning_modules_learning ON learning_modules(learning_id);
+CREATE TRIGGER learning_modules_unpreviewed AFTER DELETE ON learning_modules BEGIN DELETE FROM collection_preview_items WHERE kind = 'module' AND item_id = old.id; END;
 
 -- A lecture is a canvas its author lays out (`$.items`) with objectives, cited sections, an optional recording and a
 -- practice checkpoint. Saving its details, deck or canvas advances the one revision. `module_id` is where the draft sits;
@@ -409,6 +429,7 @@ CREATE TABLE collection_exams (
   CHECK (published_revision IS NULL OR published_revision <= revision)
 );
 CREATE INDEX collection_exams_collection ON collection_exams(collection_id);
+CREATE TRIGGER collection_exams_unpreviewed AFTER DELETE ON collection_exams BEGIN DELETE FROM collection_preview_items WHERE kind = 'exam' AND item_id = old.id; END;
 
 -- A learner's attempt at a practice set release or at an exam, in the collection that governs access to it. A practice
 -- attempt pins its release; an exam attempt draws from several releases, keeps the exam's terms as they were when it
@@ -585,12 +606,14 @@ CREATE TABLE site_language_settings (
 INSERT INTO site_language_settings (id, enabled_locales, default_locale, content_locale, revision)
 VALUES (1, '["zh","en","ja","ko","es","fr","de","ru","ar"]', 'en', 'en', 0);
 
--- Whether a sign-in with a provider identity linked to no account creates an active account with no permissions, for a
--- provider-verified email in one of the allowed domains (any when empty). One row that only an owner changes; off at first.
+-- Whether a sign-in with a provider identity linked to no account creates an active account with no permissions of its own,
+-- for a provider-verified email in one of the allowed domains (any when empty), and the learner group it joins, if any.
+-- One row that only an owner changes; off at first.
 CREATE TABLE site_sign_in_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   registration INTEGER NOT NULL CHECK (registration IN (0, 1)),
   allowed_domains TEXT NOT NULL CHECK (json_valid(allowed_domains) AND json_type(allowed_domains) = 'array'),
+  registration_group_id TEXT REFERENCES learner_groups(id) ON DELETE SET NULL,
   revision INTEGER NOT NULL CHECK (revision >= 0)
 ) STRICT;
 INSERT INTO site_sign_in_settings (id, registration, allowed_domains, revision) VALUES (1, 0, '[]', 0);

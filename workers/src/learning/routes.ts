@@ -7,6 +7,7 @@ import { gradeQuestion, judgeShortAnswer } from '../catalog/grading'
 import { learnerMaterialBody } from '../catalog/material-input'
 import { learnerModelErrorStatus } from '../ai/learner-model'
 import { contentLanguage } from '../platform/site-languages'
+import { sessionDigest } from '../platform/identity'
 import { studyPassagePage } from '../tutor/passage-page'
 import { speechLimit, transcribeTutorQuestion } from '../tutor/speech'
 import { BoardImages, boardImageUpload, uploadBoardImage } from './board-images'
@@ -157,9 +158,11 @@ for (const kind of ['lecture', 'board'] as const) {
   route('GET', `${prefix}/canvas/images/:image`, rules.operation, c => new BoardImages(c, kind, boardOf(c, kind)).serve(param(c, 'image')))
   route('DELETE', `${prefix}/canvas/tutor`, rules.operation, size, c => removeCanvasTutorItems(c, boardOf(c, kind)))
   route(['PUT', 'PATCH', 'DELETE'], `${prefix}/canvas/tutor/:output/:action`, rules.operation, size, c => changeCanvasTutorOutput(c, boardOf(c, kind)))
+  // A voice question is for the tutor, which reaches the board's learning through its collection's audience alone.
   route('POST', `${prefix}/transcribe`, 'ai.learning_explain', speechLimit, c => {
     const board = boardOf(c, kind)
-    return transcribeTutorQuestion(c, async () => !!await rules.read(c, board))
+    return transcribeTutorQuestion(c, async () => !!await c.env.DB.prepare(`${rules.scope(true)} SELECT 1 FROM board_scope`)
+      .bind(c.get('actor').id, await sessionDigest(c), board.id, board.learningId).first())
   })
 }
 

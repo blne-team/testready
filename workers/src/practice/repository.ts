@@ -2,7 +2,7 @@ import { newId, pageLimits, practiceSetLimits, type AttemptMode, type AttemptPag
 import { attemptOver, attemptProgress, latestAnswerWrong, latestRelease, questionFields, questionFromRow, reviewableAnswer, verdictsShown, type QuestionRow } from '../catalog/repository'
 import { pageOf } from '../platform/http'
 import { AccountRepository, cursorOf, type KeysetCursor } from '../platform/request'
-import { learningAccess, liveAccount, collectionAccess } from '../platform/access-sql'
+import { collectionAccess, contentAccess, learningAccess, liveAccount, previewItem } from '../platform/access-sql'
 import { readableLearning, visibleLecture } from '../platform/learning-visibility'
 
 export type SummaryRow = Pick<AttemptSummary, 'id' | 'title' | 'questionCount' | 'status' | 'position' | 'answered' | 'correct' | 'updatedAt'> & {
@@ -35,13 +35,23 @@ export const summaryColumns = `
     ${progress.answered} AS answered, ${progress.correct} AS correct,
     (SELECT json_object('id', l.id, 'learningId', g.id, 'title', json_extract(l.publication, '$.title'))
       FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id JOIN collections lc ON lc.id = g.collection_id
-      WHERE l.id = a.lecture_id AND l.published_revision IS NOT NULL AND ${readableLearning('g', 'lc', 'a.user_id')}) AS lecture
+      WHERE l.id = a.lecture_id AND ${visibleLecture('l', 'a.user_id')} AND ${readableLearning('g', 'lc', 'a.user_id')}) AS lecture
 `
 export const attemptsFrom = 'FROM practice_attempts a JOIN collections c ON c.id = a.collection_id LEFT JOIN catalog_releases r ON r.id = a.release_id'
-const readAccess = `${collectionAccess('a.user_id')} AND ${liveAccount('a.user_id', learningAccess('practice.read'))}`
-/** The learner ?1, signed in with session ?2, may start an attempt in live collection `c`. */
-export const startAccess = `c.archived_at IS NULL AND ${collectionAccess('?1')}
+/**
+ * The learner who made attempt `a` in collection `c` still reaches what it asks from: through the collection's audience,
+ * or because its exam, or the practice set of its release, is one of the collection's preview items.
+ */
+const attemptReach = contentAccess('a.user_id', 'c', `${previewItem('c', 'exam', 'a.exam_id')}
+  OR ${previewItem('c', 'practice_set', '(SELECT attempted.slug FROM catalog_releases attempted WHERE attempted.id = a.release_id)')}`)
+const readAccess = `${attemptReach} AND ${liveAccount('a.user_id', learningAccess('practice.read'))}`
+/**
+ * The learner ?1, signed in with session ?2, may start an attempt in live collection `c` at what `previewed` (a SQL
+ * condition built from `previewItem`) admits as a preview item: the release `r`'s practice set, or the exam `e`.
+ */
+export const startAccess = (previewed: string) => `c.archived_at IS NULL AND ${contentAccess('?1', 'c', previewed)}
   AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}`
+const releaseStart = startAccess(previewItem('c', 'practice_set', 'r.slug'))
 const wrongAnswer = latestAnswerWrong('?1', 'q.id', 'r.slug')
 const hasMistakes = `EXISTS (SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND ${wrongAnswer})`
 
@@ -213,7 +223,7 @@ export class PracticeRepository extends AccountRepository {
         INSERT INTO practice_attempts (user_id, id, collection_id, release_id, mode, status, position, revision, updated_at, checkpoint, lecture_id)
         SELECT ?1, ?3, r.collection_id, r.id, ?8, 'in_progress', 0, 0, ?7, ?6 IS NOT NULL, ?6
         FROM catalog_releases r JOIN collections c ON c.id = r.collection_id
-        WHERE (r.slug, r.version) = (?4, ?5) AND ${startAccess}
+        WHERE (r.slug, r.version) = (?4, ?5) AND ${releaseStart}
           AND (?6 IS NOT NULL OR ${latestRelease('r')}) AND (${origin})
           AND (?8 != 'mistakes' OR ${hasMistakes})
         ON CONFLICT(user_id, id) DO NOTHING
@@ -237,7 +247,7 @@ export class PracticeRepository extends AccountRepository {
   /** Distinguishes an empty mistake list from a release the learner cannot start. */
   async noMistakes({ slug, version }: CatalogVersion) {
     return !!await this.db.prepare(`SELECT 1 FROM catalog_releases r JOIN collections c ON c.id = r.collection_id
-      WHERE (r.slug, r.version) = (?3, ?4) AND ${startAccess} AND ${latestRelease('r')} AND NOT ${hasMistakes}`)
+      WHERE (r.slug, r.version) = (?3, ?4) AND ${releaseStart} AND ${latestRelease('r')} AND NOT ${hasMistakes}`)
       .bind(...await this.args(), slug, version).first()
   }
 
@@ -246,7 +256,7 @@ export class PracticeRepository extends AccountRepository {
       SELECT k.answer, k.analysis FROM practice_attempts a JOIN collections c ON c.id = a.collection_id
       JOIN attempt_questions aq ON (aq.user_id, aq.attempt_id) = (a.user_id, a.id)
       JOIN catalog_answer_keys k ON (k.release_id, k.question_id) = (aq.release_id, aq.question_id)
-      WHERE a.user_id = ? AND a.id = ? AND aq.question_id = ? AND ${collectionAccess('a.user_id')}
+      WHERE a.user_id = ? AND a.id = ? AND aq.question_id = ? AND ${attemptReach}
         AND ${liveAccount('a.user_id', learningAccess('practice.write'))}
     `).bind(this.actor, id, questionId, await this.session).first<{ answer: string; analysis: string }>()
   }
@@ -267,7 +277,7 @@ export class PracticeRepository extends AccountRepository {
       UPDATE practice_attempts AS a SET position = ?, status = ?, revision = revision + 1, write_token = ?, updated_at = ?
       WHERE a.user_id = ? AND a.id = ? AND a.revision = ? AND NOT ${attemptOver('a')}
         AND ${liveAccount('a.user_id', learningAccess('practice.write'))}
-        AND EXISTS (SELECT 1 FROM collections c WHERE c.id = a.collection_id AND ${collectionAccess('a.user_id')})
+        AND EXISTS (SELECT 1 FROM collections c WHERE c.id = a.collection_id AND ${attemptReach})
         AND NOT EXISTS (SELECT 1 FROM attempt_mutations m
           WHERE (m.user_id, m.attempt_id, m.mutation_id) = (a.user_id, a.id, ?))
     `).bind(change.position, change.status, writeToken, now, this.actor, id, expectedRevision, await this.session, mutationId)]

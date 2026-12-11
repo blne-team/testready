@@ -135,9 +135,10 @@ async function signIn(c: RequestContext, providerName: string, identity: Identit
 }
 
 /**
- * Creates an active account with no permissions for an identity linked to none, in one batch, while the site allows
- * registration for its provider-verified email's domain: the account (named as the provider names the person, and with
- * the email unless another account has it), the linked identity, the browser's session, and the audit entry.
+ * Creates an active account with no permissions of its own for an identity linked to none, in one batch, while the site
+ * allows registration for its provider-verified email's domain: the account (named as the provider names the person, and
+ * with the email unless another account has it), its membership of the site's registration group if the owner named one,
+ * the linked identity, the browser's session, and the audit entry.
  */
 async function register(c: RequestContext, providerName: string, identity: Identity): Promise<ProviderSignInResult> {
   const email = identity.verifiedEmail
@@ -152,6 +153,8 @@ async function register(c: RequestContext, providerName: string, identity: Ident
       SELECT ?1, ?2, CASE WHEN EXISTS (SELECT 1 FROM users WHERE email = ?3 COLLATE NOCASE) THEN NULL ELSE ?3 END, 'active'
       WHERE ${registrationOpenTo('?4')} AND NOT EXISTS (SELECT 1 FROM auth_identities WHERE issuer = ?5 AND subject = ?6)`)
       .bind(id, name, email, email.slice(email.lastIndexOf('@') + 1).toLowerCase(), identity.issuer, identity.subject),
+    DB.prepare(`INSERT INTO group_members (group_id, user_id) SELECT registration_group_id, ?1 FROM site_sign_in_settings
+      WHERE id = 1 AND registration_group_id IS NOT NULL AND EXISTS (SELECT 1 FROM users WHERE id = ?1)`).bind(id),
     linkIdentity(c, newId(), identity, '?', created, [id, id]),
     await new IdentityRepository(DB).sessionStatement(token, '?', [id, id], created),
     auditStatement(DB, { actor: id, session: await digest(token), target: id, action: 'account.registered', detail: { provider: providerName } }, { sql: created, args: [id] }),

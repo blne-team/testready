@@ -1,5 +1,5 @@
 import type {
-  SignInProviderInput, SignInProviderSettings, SiteLanguages, SiteLanguageSettings, SiteSignIn, SiteSignInSettings,
+  SignInProviderInput, SignInProviderSettings, SiteLanguages, SiteLanguageSettings, SiteRegistration, SiteSignInSettings,
 } from '@testready/shared'
 import { hostedRequest } from '@/app/http'
 
@@ -10,7 +10,7 @@ export function siteSettingsApi(signal: AbortSignal) {
     saveLanguages: (languages: SiteLanguages, revision: number) =>
       hostedRequest<SiteLanguageSettings>('/manager/site/languages', signal, 'PUT', { ...languages, revision }),
     signIn: () => hostedRequest<SiteSignInSettings>('/manager/site/sign-in', signal),
-    saveSignIn: (signIn: SiteSignIn, revision: number) =>
+    saveSignIn: (signIn: SiteRegistration, revision: number) =>
       hostedRequest<SiteSignInSettings>('/manager/site/sign-in', signal, 'PUT', { ...signIn, revision }),
     saveProvider: (id: string, provider: SignInProviderInput) =>
       hostedRequest<SignInProviderSettings>(`/manager/site/sign-in/providers/${encodeURIComponent(id)}`, signal, 'PUT', provider),

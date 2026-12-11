@@ -1,5 +1,5 @@
 import type { CatalogSet, Question } from '@testready/shared'
-import { collectionAccess, learningAccess, liveAccount } from '../platform/access-sql'
+import { collectionAccess, contentAccess, learningAccess, liveAccount, previewItem, type ContentReach } from '../platform/access-sql'
 import { AccountRepository } from '../platform/request'
 
 /** Whether the release `alias` is the newest version of its practice set. */
@@ -31,8 +31,9 @@ export const attemptProgress = (attempt = 'a') => {
 }
 
 /**
- * Whether `user` answered `question` in attempt `attempt` with a verdict they may see, in a collection they may open: the
- * answers the Practice Tutor may explain. Callers also check that the account may use the tutor.
+ * Whether `user` answered `question` in attempt `attempt` with a verdict they may see, in a collection whose audience
+ * includes them: the answers the Practice Tutor may explain, which a preview does not include. Callers also check that
+ * the account may use the tutor.
  */
 export const reviewableAnswer = (user: string, attempt: string, question: string) => `EXISTS (
   SELECT 1 FROM practice_answers p JOIN practice_attempts a ON (a.user_id, a.id) = (p.user_id, p.attempt_id)
@@ -52,10 +53,13 @@ export const latestAnswerWrong = (user: string, question: string, slug: string) 
 
 /**
  * SQL that admits a question of `release` in `collection` as published to `account`: the latest release of a live
- * collection the account may open. Callers also check that the account may use the feature that shows it.
+ * collection the account may open, through its audience or, with `reach` 'preview', because the release's practice set is
+ * a preview item. Callers also check that the account may use the feature that shows it.
  */
-export const visibleQuestion = (account: string, release = 'r', collection = 'c') =>
-  `${collection}.archived_at IS NULL AND ${collectionAccess(account, collection)} AND ${latestRelease(release)}`
+export const visibleQuestion = (account: string, release = 'r', collection = 'c', reach: ContentReach = 'preview') =>
+  `${collection}.archived_at IS NULL AND ${reach === 'preview'
+    ? contentAccess(account, collection, previewItem(collection, 'practice_set', `${release}.slug`))
+    : collectionAccess(account, collection)} AND ${latestRelease(release)}`
 
 /** Learner-visible fields of a question row aliased as `q`. */
 export const questionFields = `q.id, q.question_type AS type, q.stem, q.options,

@@ -88,7 +88,7 @@ const router = createRouter({
         { path: '/manager', name: 'manager', component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'area' } },
         {
           // A collection's tab is part of its path; the learning feature supplies the Learnings tab through a named view.
-          path: '/manager/collections/:id/:tab(exams|materials|learnings|settings)?',
+          path: '/manager/collections/:id/:tab(exams|materials|learnings|preview|settings)?',
           component: () => import('@/features/manage/ManagerView.vue'), meta: { layout: 'area', managerSection: 'collections' },
           children: [
             { path: '', name: 'manager-collection', components: { learnings: () => import('@/features/learning/CollectionLearnings.vue') } },

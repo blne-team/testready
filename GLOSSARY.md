@@ -13,6 +13,9 @@ An assignment to one account or a **Learner group** that contributes to the abil
 **Collection audience**
 The signed-in accounts eligible to see a collection's published content. Eligibility can include all signed-in accounts or members of specified **Learner groups**.
 
+**Collection preview**
+Part of a collection offered free to members of chosen **Learner groups** who are not in its **Collection audience**, such as people who registered themselves: its preview items (practice sets, exams, study materials and modules of its staff **Learnings**), which they read and practise as the audience does while the collection is published. Everything else in the collection stays invisible to them, and the tutors stay with the audience.
+
 **Staff assignment**
 A management responsibility assigned to a manager at site scope, for a named **Learner group**, or for a collection.
 
@@ -26,7 +29,7 @@ A one-time link that lets a person who lost every **Passkey** add a new one to t
 A credential on the person's device, phone or password manager that signs an active account in to the site, without a password or an email. Settings lists them under **Sign-in methods**. An email address never signs anyone in; it is contact data staff use to find people.
 
 **Registration**
-Joining through a sign-in provider without an invitation: while the owner allows it, a sign-in with a verified email in an allowed domain creates an account with no permissions, which staff then grant.
+Joining through a sign-in provider without an invitation: while the owner allows it, a sign-in with a verified email in an allowed domain creates an account with no permissions of its own, which joins the owner's registration group, if one is named, and otherwise waits for staff to add it to groups.
 
 **Linked account**
 An identity at a sign-in provider the site offers, such as Google or Microsoft, that a person linked to their account when claiming its link or in Settings. It signs them in on any computer, alongside their passkeys.

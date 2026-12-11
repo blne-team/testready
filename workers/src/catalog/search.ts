@@ -10,9 +10,12 @@ export type CatalogReference = { releaseId: number; questionId: string }
 /** A published question as search shows it, from `q` (the question), `r` (its release) and `c` (the collection). */
 export const questionMatchFields = 'q.id, q.question_type AS type, q.stem, q.options, r.title AS setTitle, c.title AS collectionTitle, r.version, r.id AS releaseId'
 
-/** Questions the account `?1`, signed in with session digest `?2`, may find with `operation`. */
+/**
+ * Questions the account `?1`, signed in with session digest `?2`, may find with `operation`: Search also finds those of a
+ * collection's preview, and the Search tutor only those of collections whose audience includes the account.
+ */
 export const questionMatchAccess = (operation: 'catalog.search' | 'ai.explain') =>
-  `${liveAccount('?1', learningAccess(operation), '?2')} AND ${visibleQuestion('?1')}`
+  `${liveAccount('?1', learningAccess(operation), '?2')} AND ${visibleQuestion('?1', 'r', 'c', operation === 'ai.explain' ? 'audience' : 'preview')}`
 
 export type QuestionMatchRow = Omit<QuestionMatch, 'options'> & { options: string; releaseId: number }
 

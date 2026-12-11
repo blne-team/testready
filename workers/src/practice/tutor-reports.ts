@@ -23,7 +23,7 @@ const reportedTurns = `FROM tutor_turns t JOIN tutor_runs run ON t.id = run.id
         AND source.archived_at IS NULL AND ${collectionAccess('t.user_id', 'source')}))
     AND NOT EXISTS (SELECT 1 FROM json_each(t.context, '$.catalog') e, json_each(e.value, '$.references') v WHERE NOT EXISTS (
       SELECT 1 FROM catalog_releases related JOIN collections source ON source.id = related.collection_id
-      WHERE related.id = json_extract(v.value, '$.releaseId') AND ${visibleQuestion('t.user_id', 'related', 'source')}
+      WHERE related.id = json_extract(v.value, '$.releaseId') AND ${visibleQuestion('t.user_id', 'related', 'source', 'audience')}
         AND EXISTS (SELECT 1 FROM users actor WHERE actor.id = t.user_id AND ${learningAccess('ai.explain')})))`
 
 async function reviewer(c: RequestContext) {

@@ -1,6 +1,6 @@
 import { questionImageLimits } from '@testready/shared'
 import { badRequest, requestBodyLimit, type Bindings, type RequestContext } from '../platform/http'
-import { collectionAccess, collectionStaffAccess, liveAccount } from '../platform/access-sql'
+import { collectionStaffAccess, contentAccess, liveAccount, previewItem } from '../platform/access-sql'
 import { AccountRepository, notFound } from '../platform/request'
 import { keysFound, rasterImageContentType, serveStoredObject, sweepBucket } from '../platform/stored-objects'
 
@@ -41,10 +41,17 @@ export class QuestionImages extends AccountRepository {
     return visible ? this.serve(imageId) : notFound(this.c)
   }
 
+  /**
+   * A question image for a learner who reaches a question that shows it: through its collection's audience, or because
+   * its practice set, or a published exam drawing from that set, is a preview item.
+   */
   async serveForLearner(imageId: string) {
     const visible = await this.db.prepare(`SELECT 1 FROM catalog_questions q JOIN catalog_releases r ON r.id = q.release_id
       JOIN collections c ON c.id = r.collection_id
-      WHERE q.image_id = ?3 AND ${collectionAccess('?1')} AND ${liveAccount('?1', '1', '?2')} LIMIT 1`)
+      WHERE q.image_id = ?3 AND ${contentAccess('?1', 'c', `${previewItem('c', 'practice_set', 'r.slug')}
+        OR EXISTS (SELECT 1 FROM collection_exams e JOIN json_each(e.publication, '$.sections') section
+          WHERE e.collection_id = c.id AND e.published_revision IS NOT NULL AND json_extract(section.value, '$.slug') = r.slug
+            AND ${previewItem('c', 'exam', 'e.id')})`)} AND ${liveAccount('?1', '1', '?2')} LIMIT 1`)
       .bind(...await this.args(), imageId).first()
     return visible ? this.serve(imageId) : notFound(this.c)
   }

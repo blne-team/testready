@@ -1,4 +1,4 @@
-import { learnerPermissions, managerPermissions, newId, pageLimits, type AccountAccessChange, type AccountLink, type AccountStatus, type Invitation, type InvitationInput, type RecoveryRequest, type AccountPermission, type AuditAction, type AuditEvent, type GroupPolicyChange, type ResourceSummary, type SavedExam, type AccountRole, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type MaterialDocument, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type ExamDraft, type ExamInput, type ExamSetChoice, type ExamSummary } from '@testready/shared'
+import { learnerPermissions, managerPermissions, newId, pageLimits, type CollectionPreview, type CollectionPreviewChoices, type PreviewChoice, type PreviewItem, type AccountAccessChange, type AccountLink, type AccountStatus, type Invitation, type InvitationInput, type RecoveryRequest, type AccountPermission, type AuditAction, type AuditEvent, type GroupPolicyChange, type ResourceSummary, type SavedExam, type AccountRole, type CollectionDelegation, type GroupDelegation, type LearnerGroup, type LearnerPermission, type ManagedAccount, type ManagedCollection, type ManagedGroupMember, type ResourceDraft, type MaterialDocument, type StudyMaterialBank, type StudyMaterialDraft, type StudyMaterialInput, type StudyMaterialSummary, type ExamDraft, type ExamInput, type ExamSetChoice, type ExamSummary } from '@testready/shared'
 import { collectionDelegations, grantColumns, groupDelegations, managerGrants } from '../platform/staff-grants'
 import { auditDetailSql, auditSql, type AuditChange } from '../platform/audit'
 import { issueLinkStatement, newLinkToken } from '../platform/account-links'
@@ -72,6 +72,28 @@ const examFields = `collection_exams.id, collection_exams.collection_id AS colle
 /** Whether every section of exam terms `terms` draws from a released practice set of collection `collection`. */
 const sectionsReleased = (terms: string, collection: string) =>
   `(SELECT COUNT(*) FROM ${examSections(terms, collection)}) = json_array_length(${terms}, '$.sections')`
+/**
+ * Whether a preview item of kind `kind` and id `id` (SQL expressions) is content of collection `collection`: a practice set
+ * by slug, an exam, a study material, or a module of a staff learning.
+ */
+const previewTarget = (kind: string, id: string, collection: string) => `CASE ${kind}
+  WHEN 'practice_set' THEN EXISTS (SELECT 1 FROM resource_drafts target WHERE target.id = ${id} AND target.collection_id = ${collection})
+  WHEN 'exam' THEN EXISTS (SELECT 1 FROM collection_exams target WHERE target.id = ${id} AND target.collection_id = ${collection})
+  WHEN 'material' THEN EXISTS (SELECT 1 FROM study_materials target WHERE target.id = ${id} AND target.collection_id = ${collection})
+  WHEN 'module' THEN EXISTS (SELECT 1 FROM learning_modules target JOIN learnings staff ON staff.id = target.learning_id
+    WHERE target.id = ${id} AND staff.collection_id = ${collection} AND staff.owner_id IS NULL)
+  ELSE 0 END`
+/** Collection `c`'s preview as the viewer (`actor`) reads it: its groups only when the viewer can see every one of them. */
+const previewFields = `CASE WHEN NOT EXISTS (SELECT 1 FROM collection_preview_groups pg WHERE pg.collection_id = c.id
+    AND NOT ${groupStaffAccess('groups.read', 'pg.group_id')})
+  THEN (SELECT json_group_array(group_id ORDER BY group_id) FROM collection_preview_groups WHERE collection_id = c.id) ELSE NULL END AS groupIds,
+  (SELECT json_group_array(json_object('kind', item.kind, 'id', item.item_id) ORDER BY item.kind, item.item_id) FROM collection_preview_items item
+    WHERE item.collection_id = c.id AND ${previewTarget('item.kind', 'item.item_id', 'c.id')}) AS items`
+type PreviewRow = { groupIds: string | null; items: string }
+const collectionPreview = (row: PreviewRow): CollectionPreview =>
+  ({ groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds) as string[], items: JSON.parse(row.items) as PreviewItem[] })
+type ChoiceRow = Omit<PreviewChoice, 'published'> & { published: number }
+const previewChoice = ({ published, ...choice }: ChoiceRow): PreviewChoice => ({ ...choice, published: published === 1 })
 /** Whether the actor may read every practice set that material draft `draft` (a SQL expression) cites as a question bank. */
 const banksReadable = (draft: string) => `NOT EXISTS (SELECT 1 FROM json_each(${draft}, '$.bankSlugs') bank
   WHERE NOT EXISTS (SELECT 1 FROM catalog_releases r WHERE r.slug = bank.value AND ${collectionStaffAccess('content.read', 'r.collection_id')}))`
@@ -515,6 +537,93 @@ export class ManagementRepository extends AccountRepository {
     ])
     const saved = updated!.meta.changes === 1 ? collection!.results[0] as CollectionRow | undefined : undefined
     return saved ? managedCollection(saved) : null
+  }
+
+  /**
+   * A collection's preview and the content it can offer, for staff who read the collection's content: its practice sets,
+   * exams and materials, and its staff learnings with their modules (own learnings are their owners' alone), by their
+   * staff titles. Null out of reach.
+   */
+  async collectionPreview(id: string): Promise<{ preview: CollectionPreview; choices: CollectionPreviewChoices } | null> {
+    const session = await this.session
+    const readable = (collection: string) => collectionStaffAccess('content.read', collection)
+    /** The rows of `from` (a table and its alias) in the collection, which `collection` names, by title. */
+    const choices = (columns: string, from: string, collection: string, where = '1') =>
+      this.db.prepare(`${viewer} SELECT ${columns} FROM ${from} CROSS JOIN viewer actor
+        WHERE ${collection} = ? AND ${where} AND ${readable(collection)}
+        ORDER BY title COLLATE NOCASE, ${from.split(' ')[1]}.id`).bind(this.actor, session, id)
+    const [preview, practiceSets, exams, materials, learnings] = await this.db.batch<PreviewRow | ChoiceRow | ChoiceRow & { modules: string }>([
+      this.db.prepare(`${viewer} SELECT ${previewFields} FROM collections c CROSS JOIN viewer actor WHERE c.id = ? AND ${readable('c.id')}`)
+        .bind(this.actor, session, id),
+      choices('d.id, d.title, d.published_revision IS NOT NULL AS published', 'resource_drafts d', 'd.collection_id'),
+      choices("e.id, json_extract(e.draft, '$.title') AS title, e.published_revision IS NOT NULL AS published", 'collection_exams e', 'e.collection_id'),
+      choices("m.id, json_extract(m.draft, '$.title') AS title, m.published_revision IS NOT NULL AS published", 'study_materials m', 'm.collection_id'),
+      choices(`g.id, json_extract(g.draft, '$.title') AS title, g.published_revision IS NOT NULL AS published,
+        (SELECT json_group_array(json_object('id', m.id, 'title', json_extract(m.draft, '$.title'), 'published', m.published_revision IS NOT NULL)
+          ORDER BY json_extract(m.draft, '$.position'), m.id) FROM learning_modules m WHERE m.learning_id = g.id) AS modules`,
+      'learnings g', 'g.collection_id', 'g.owner_id IS NULL'),
+    ])
+    const row = preview!.results[0] as PreviewRow | undefined
+    if (!row) return null
+    return {
+      preview: collectionPreview(row),
+      choices: {
+        practiceSets: (practiceSets!.results as ChoiceRow[]).map(previewChoice),
+        exams: (exams!.results as ChoiceRow[]).map(previewChoice),
+        materials: (materials!.results as ChoiceRow[]).map(previewChoice),
+        learnings: (learnings!.results as (ChoiceRow & { modules: string })[]).map(({ modules, ...learning }) =>
+          ({ ...previewChoice(learning), modules: (JSON.parse(modules) as ChoiceRow[]).map(previewChoice) })),
+      },
+    }
+  }
+
+  /**
+   * Replaces a collection's preview groups and items at the collection's `revision`, for staff who edit its audience and
+   * can see every group of the current and the requested preview; every item must be content of the collection. The
+   * collection as the workspace lists it with its preview, or null.
+   */
+  async saveCollectionPreview(id: string, input: { groupIds: string[]; items: PreviewItem[] }, revision: number) {
+    const token = newId()
+    const groups = JSON.stringify(input.groupIds)
+    const items = JSON.stringify(input.items)
+    const visible = (groupId: string) => groupStaffAccess('groups.read', groupId)
+    const access = await this.accessFor('content.audience', `NOT EXISTS (SELECT 1 FROM collection_preview_groups existing
+        WHERE existing.collection_id = collections.id AND NOT ${visible('existing.group_id')})
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) incoming WHERE NOT ${visible('incoming.value')})`, 'collections.id')
+    const saved = 'EXISTS (SELECT 1 FROM collections WHERE id = ? AND write_token = ?)'
+    const incomingItem = (field: 'kind' | 'id') => `json_extract(incoming.value, '$.${field}')`
+    const [updated, , , , , , collection, preview] = await this.db.batch([
+      this.db.prepare(`UPDATE collections SET write_token = ?, revision = revision + 1
+        WHERE id = ? AND revision = ? AND ${groupsExist}
+          AND NOT EXISTS (SELECT 1 FROM json_each(?) incoming WHERE NOT (${previewTarget(incomingItem('kind'), incomingItem('id'), 'collections.id')}))
+          AND ${access.sql}`)
+        .bind(token, id, revision, groups, input.groupIds.length, items, ...access.args, groups),
+      await this.audit({ action: 'collection.preview_updated', target: id, detail: auditDetailSql<'collection.preview_updated'>({
+        addedGroupIds: `json((SELECT json_group_array(incoming.value) FROM json_each(?1) incoming WHERE NOT EXISTS
+          (SELECT 1 FROM collection_preview_groups old WHERE old.collection_id = c.id AND old.group_id = incoming.value)))`,
+        removedGroupIds: `json((SELECT json_group_array(old.group_id) FROM collection_preview_groups old WHERE old.collection_id = c.id
+          AND NOT EXISTS (SELECT 1 FROM json_each(?1) incoming WHERE incoming.value = old.group_id)))`,
+        addedItems: `json((SELECT json_group_array(json_object('kind', ${incomingItem('kind')}, 'id', ${incomingItem('id')})) FROM json_each(?4) incoming
+          WHERE NOT EXISTS (SELECT 1 FROM collection_preview_items old WHERE old.collection_id = c.id
+            AND (old.kind, old.item_id) = (${incomingItem('kind')}, ${incomingItem('id')}))))`,
+        removedItems: `json((SELECT json_group_array(json_object('kind', old.kind, 'id', old.item_id)) FROM collection_preview_items old
+          WHERE old.collection_id = c.id AND NOT EXISTS (SELECT 1 FROM json_each(?4) incoming
+            WHERE (${incomingItem('kind')}, ${incomingItem('id')}) = (old.kind, old.item_id))))`,
+      }) }, { from: 'collections c', sql: 'c.id = ?2 AND c.write_token = ?3', args: [groups, id, token, items] }),
+      this.db.prepare(`DELETE FROM collection_preview_groups WHERE collection_id = ? AND ${saved}`).bind(id, id, token),
+      this.db.prepare(`DELETE FROM collection_preview_items WHERE collection_id = ? AND ${saved}`).bind(id, id, token),
+      this.db.prepare(`INSERT INTO collection_preview_groups (collection_id, group_id)
+        SELECT c.id, j.value FROM collections c, json_each(?) j WHERE c.id = ? AND c.write_token = ?`).bind(groups, id, token),
+      this.db.prepare(`INSERT INTO collection_preview_items (collection_id, kind, item_id)
+        SELECT c.id, json_extract(j.value, '$.kind'), json_extract(j.value, '$.id') FROM collections c, json_each(?) j
+        WHERE c.id = ? AND c.write_token = ?`).bind(items, id, token),
+      this.db.prepare(managedCollections('c.id = ? AND c.write_token = ?')).bind(this.actor, await this.session, id, token),
+      this.db.prepare(`${viewer} SELECT ${previewFields} FROM collections c CROSS JOIN viewer actor WHERE c.id = ? AND c.write_token = ?`)
+        .bind(this.actor, await this.session, id, token),
+    ])
+    const savedCollection = updated!.meta.changes === 1 ? collection!.results[0] as CollectionRow | undefined : undefined
+    const savedPreview = preview!.results[0] as PreviewRow | undefined
+    return savedCollection && savedPreview ? { collection: managedCollection(savedCollection), preview: collectionPreview(savedPreview) } : null
   }
 
   /** Publishes or archives a collection at `revision`; the collection as the workspace lists it, or null. */

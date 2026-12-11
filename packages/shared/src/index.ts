@@ -1,5 +1,6 @@
 export * from './types.ts'
 export * from './saas.ts'
+export * from './collection-preview.ts'
 export * from './audit.ts'
 export * from './errors.ts'
 export * from './search.ts'

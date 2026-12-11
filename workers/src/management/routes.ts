@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { accountPermissions, accountStatuses, canonicalDraftQuestion, collectionLimits, draftQuestionFields, requestBodyLimits, peopleLimits, collectionManagementPermissions, examLimits, groupManagementPermissions, hasPermission, learnerPermissions, missingPrerequisites, practiceSetLimits, questionImageSchema } from '@testready/shared'
+import { accountPermissions, accountStatuses, canonicalDraftQuestion, collectionLimits, collectionPreviewLimits, previewItemKinds, draftQuestionFields, requestBodyLimits, peopleLimits, collectionManagementPermissions, examLimits, groupManagementPermissions, hasPermission, learnerPermissions, missingPrerequisites, practiceSetLimits, questionImageSchema } from '@testready/shared'
 import { type App, requestBodyLimit, type RequestContext } from '../platform/http'
 import { ManagementRepository } from './repository'
 import { hostedRoute, reauthorize } from '../platform/authorization'
@@ -110,6 +110,13 @@ const bodies = {
     ? audience === 'groups' && revision !== null
     : (audience === 'groups') === (groupIds.length > 0)),
   collectionStatus: z.strictObject({ action: z.enum(['publish', 'archive']), revision: revisionField }),
+  /** A collection's whole preview at the collection's revision: its groups, and distinct items of its content. */
+  collectionPreview: z.strictObject({
+    groupIds: idsField(collectionPreviewLimits.groups),
+    items: z.array(z.strictObject({ kind: z.enum(previewItemKinds), id: idField })).max(collectionPreviewLimits.items)
+      .refine(items => new Set(items.map(({ kind, id }) => `${kind}:${id}`)).size === items.length),
+    revision: revisionField,
+  }),
   practiceSet: z.strictObject({
     collectionId: idField,
     title: trimmedField(practiceSetLimits.title),
@@ -264,6 +271,18 @@ route('PATCH', '/collections/:id', 'content.publish', bodySize, async c => {
   const { action, revision } = await parsed(c, bodies.collectionStatus)
   const collection = await store(c).collectionStatus(id, revision, action === 'publish')
   return contentResult(c, collection && { collection }, id)
+})
+
+/** The collection's preview, and the content it can offer. */
+route('GET', '/collections/:id/preview', 'content.read', async c => {
+  const id = idParam(c, 'id')
+  return collectionRead(c, id, management => management.collectionPreview(id))
+})
+
+route('PUT', '/collections/:id/preview', 'content.audience', bodySize, async c => {
+  const id = idParam(c, 'id')
+  const { revision, ...input } = await parsed(c, bodies.collectionPreview)
+  return contentResult(c, await store(c).saveCollectionPreview(id, input, revision), id)
 })
 
 route('GET', '/collections/:id/resources', 'content.read', async c => {

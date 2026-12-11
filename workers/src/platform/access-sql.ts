@@ -1,4 +1,4 @@
-import { dayMs, learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission } from '@testready/shared'
+import { dayMs, learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission, type PreviewItemKind } from '@testready/shared'
 
 export const activeAccount = (account: string) => `${account}.status = 'active'`
 /** Whether account `account` (a SQL expression) lets the site keep its tutor conversations (its Settings preference). */
@@ -69,3 +69,30 @@ export function collectionAccess(account = '?', collection = 'c') {
     WHERE cg.collection_id = ${collection}.id AND gm.user_id = ${account}
   ))`
 }
+
+/**
+ * Who reaches a collection's content: its audience alone, as the tutors, own learnings and tutor report review require,
+ * or its audience and the members of its preview groups, for the preview items.
+ */
+export type ContentReach = 'audience' | 'preview'
+
+/** Item `item` (a SQL expression) of kind `kind` is one of collection `collection`'s preview items. */
+export const previewItem = (collection: string, kind: PreviewItemKind, item: string) => `EXISTS (SELECT 1 FROM collection_preview_items preview_item
+  WHERE preview_item.collection_id = ${collection}.id AND preview_item.kind = '${kind}' AND preview_item.item_id = ${item})`
+
+/**
+ * Account `account` reads what `previewed` (a SQL condition built from `previewItem`) admits as a preview of collection
+ * `collection`: the collection is published and live, and the account is a member of one of its preview groups.
+ */
+export const previewAccess = (account: string, collection: string, previewed: string) => `(${collection}.published_at IS NOT NULL
+  AND ${collection}.archived_at IS NULL AND EXISTS (SELECT 1 FROM collection_preview_groups preview_group
+    JOIN group_members preview_member ON preview_member.group_id = preview_group.group_id
+    WHERE preview_group.collection_id = ${collection}.id AND preview_member.user_id = ${account}) AND (${previewed}))`
+
+/**
+ * Account `account` reads content of collection `collection` that `previewed` (a SQL condition built from `previewItem`)
+ * admits as a preview item: through the audience, which reads all of the collection, or through the preview. Callers
+ * check the account's grants, and that the collection is live where the audience reads it.
+ */
+export const contentAccess = (account: string, collection: string, previewed: string) =>
+  `((${collectionAccess(account, collection)}) OR ${previewAccess(account, collection, previewed)})`

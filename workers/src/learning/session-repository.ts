@@ -14,9 +14,12 @@ import { AccountRepository, type KeysetCursor } from '../platform/request'
 
 const summaryFields = `s.id, s.learning_id AS learningId, s.title, s.goal, s.lecture_id AS lectureId, s.board_id AS boardId,
   s.updated_at AS updatedAt`
-/** Learning ?3 is readable by the learner ?1, signed in with session ?2, with the grants `operation` needs. */
+/**
+ * Learning ?3 is readable by the learner ?1, signed in with session ?2, with the grants `operation` needs: through its
+ * collection's audience, since study chats are the tutor's and a preview does not include it.
+ */
 const learningOpen = (operation: 'learning.read' | 'ai.learning_explain') => `EXISTS (SELECT 1 FROM learnings g
-  JOIN collections c ON c.id = g.collection_id WHERE g.id = ?3 AND ${readableLearning()})
+  JOIN collections c ON c.id = g.collection_id WHERE g.id = ?3 AND ${readableLearning('g', 'c', '?1', 'audience')})
   AND ${liveAccount('?1', learningAccess(operation), '?2')}`
 /** Lecture `id` of learning ?3 is published where learners see it. */
 const lectureInLearning = (id: string) => `EXISTS (SELECT 1 FROM learning_lectures l WHERE l.id = ${id} AND l.learning_id = ?3 AND ${visibleLecture()})`
@@ -31,7 +34,7 @@ export async function recentLearningSessions(c: RequestContext): Promise<RecentL
     FROM learning_sessions s JOIN learnings g ON g.id = s.learning_id JOIN collections c ON c.id = g.collection_id
     LEFT JOIN learning_lectures l ON l.id = s.lecture_id
     LEFT JOIN learning_boards b ON b.id = s.board_id
-    WHERE s.user_id = ?1 AND ${readableLearning()} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}
+    WHERE s.user_id = ?1 AND ${readableLearning('g', 'c', '?1', 'audience')} AND ${liveAccount('?1', learningAccess('learning.read'), '?2')}
       AND (s.lecture_id IS NULL OR ${visibleLecture()})
     ORDER BY s.updated_at DESC, s.id DESC LIMIT ?3`)
     .bind(c.get('actor').id, await sessionDigest(c), learningSessionLimits.recent)

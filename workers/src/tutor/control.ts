@@ -22,7 +22,8 @@ const accessible = `(${tutorGrants}) AND
     WHEN 'search' THEN 1
     WHEN 'practice' THEN ${reviewableAnswer('?1', 'resource_id', 'active_tutor_runs.question_id')}
     WHEN 'learning' THEN EXISTS (
-      SELECT 1 FROM learnings g JOIN collections c ON c.id = g.collection_id WHERE g.id = resource_id AND ${readableLearning()}
+      SELECT 1 FROM learnings g JOIN collections c ON c.id = g.collection_id WHERE g.id = resource_id
+        AND ${readableLearning('g', 'c', '?1', 'audience')}
     )
   END`
 const args = async (c: RequestContext) =>

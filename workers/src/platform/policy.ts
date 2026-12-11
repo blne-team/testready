@@ -7,6 +7,7 @@ export const collectionOperations = {
   'content.read': 'content.read',
   'content.edit': 'content.write',
   'content.publish': 'content.publish',
+  'content.audience': 'content.audience.write',
 } as const satisfies Record<string, CollectionManagementPermission>
 
 export const staffOperations = {

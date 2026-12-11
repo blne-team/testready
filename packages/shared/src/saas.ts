@@ -187,14 +187,20 @@ export interface HostedSite {
 /**
  * Whether a sign-in with a provider identity linked to no account creates an account (`registration`), for an email the
  * provider verified in one of `allowedDomains` (any domain when empty). A registered account starts active, with no
- * permissions, in no group. The owner decides it under Site → Sign-in; registration is off until then.
+ * permissions of its own. The owner decides it under Site → Sign-in; registration is off until then.
  */
 export interface SiteSignIn {
   registration: boolean
   allowedDomains: string[]
 }
-export interface SiteSignInSettings extends SiteSignIn {
+/** What the owner saves under Site → Sign-in: how people join, and the learner group a registered account joins, if any. */
+export interface SiteRegistration extends SiteSignIn {
+  registrationGroupId: string | null
+}
+export interface SiteSignInSettings extends SiteRegistration {
   revision: number
+  /** The learner groups a registered account can join. */
+  groups: Pick<LearnerGroup, 'id' | 'name'>[]
   providers: SignInProviderSettings[]
   /** The address each provider's client registers as its redirect URI. */
   redirectUri: string

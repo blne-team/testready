@@ -5,7 +5,7 @@ import type {
 import { learningLimits, slideText } from '@testready/shared'
 import type { AiMedia } from '../ai/capabilities'
 import { attemptProgress, questionFields, questionFromRow, type QuestionRow } from '../catalog/repository'
-import { collectionAccess, collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
+import { collectionAccess, collectionStaffAccess, contentAccess, learningAccess, liveAccount, previewItem, type ContentReach } from '../platform/access-sql'
 import { learningFrom, lectureFrom, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
 import type { RequestContext } from '../platform/http'
 import { AccountRepository } from '../platform/request'
@@ -22,20 +22,32 @@ export const ownerAuthor = (g = 'g') => `${g}.owner_id = actor.id AND EXISTS (SE
 export const learningEditor = (g = 'g') => `((${g}.owner_id IS NULL AND ${collectionStaffAccess('content.write', `${g}.collection_id`)})
   OR (${ownerAuthor(g)} AND ${learningAccess('learning.create')}))`
 
-const learningRead = (operation: 'learning.read' | 'ai.learning_explain' = 'learning.read') =>
-  `${readableLearning()} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+type LearnerOperation = 'learning.read' | 'ai.learning_explain' | 'learning.boards'
+/** The tutor reaches a collection's content through its audience alone; reading and boards also reach its preview. */
+const reachOf = (operation: LearnerOperation): ContentReach => operation === 'ai.learning_explain' ? 'audience' : 'preview'
+const learningRead = (operation: 'learning.read' | 'ai.learning_explain' = 'learning.read', reach = reachOf(operation)) =>
+  `${readableLearning('g', 'c', '?1', reach)} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
 const learningFields = `g.id, g.collection_id AS collectionId, c.title AS collectionTitle, g.owner_id IS NOT NULL AS owned,
   json_extract(g.publication, '$.title') AS title, json_extract(g.publication, '$.description') AS description`
 const lectureFields = `l.id, l.learning_id AS learningId, l.published_module_id AS moduleId, l.published_revision AS revision,
   json_extract(l.publication, '$.title') AS title, json_extract(l.publication, '$.position') AS position,
   EXISTS (SELECT 1 FROM lecture_progress lp WHERE lp.lecture_id = l.id AND lp.user_id = ?1
     AND lp.revision = l.published_revision AND lp.completed = 1) AS completed`
-/** Lecture `l` of learning `g` in collection `c` is published where the learner ?1, signed in with session ?2, can use it for `operation`. */
-export const lectureRead = (operation: 'learning.read' | 'ai.learning_explain' | 'learning.boards' = 'learning.read') =>
-  `${visibleLecture()} AND ${readableLearning()} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
-/** The release `r` of the practice set lecture `l`'s published checkpoint uses, in the lecture's collection `c`: the one it was published with. */
+/**
+ * Lecture `l` of learning `g` in collection `c` is published where the learner ?1, signed in with session ?2, can use it
+ * for `operation`: through the collection's audience, or its preview unless the tutor uses it.
+ */
+export const lectureRead = (operation: LearnerOperation = 'learning.read', reach = reachOf(operation)) =>
+  `${visibleLecture()} AND ${readableLearning('g', 'c', '?1', reach)} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+/** The learner ?1 practises with release `r` of collection `c`: through the audience, or its set is a preview item. */
+const practiceRead = contentAccess('?1', 'c', previewItem('c', 'practice_set', 'r.slug'))
+/**
+ * The release `r` of the practice set lecture `l`'s published checkpoint uses, in the lecture's collection `c`: the one it
+ * was published with, when the learner may practise with it; otherwise the lecture has no checkpoint for them.
+ */
 const lecturePracticeRelease = `r.collection_id = c.id
-  AND (r.slug, r.version) = (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version'))`
+  AND (r.slug, r.version) = (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version'))
+  AND ${practiceRead}`
 
 const materialFields = `json_extract(section.value, '$.id') AS id, m.id AS materialId, m.published_revision AS revision,
   json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition, json_extract(m.publication, '$.sourceUrl') AS sourceUrl,
@@ -51,9 +63,16 @@ const referenceJoins = (publication: string, start: 'JOIN' | 'FROM' = 'JOIN') =>
     AND m.published_revision = json_extract(ref.value, '$.revision')
   JOIN collections source ON source.id = m.collection_id
   JOIN json_each(m.publication, '$.sections') section ON json_extract(section.value, '$.id') = json_extract(ref.value, '$.sectionId')`
-const sourceRead = `source.archived_at IS NULL AND ${collectionAccess('?1', 'source')}`
+/**
+ * The cited material `m` in collection `source` is one the learner ?1 can read: through the audience, or as a preview item
+ * unless `reach` is the audience alone. A section the learner cannot read is an unavailable source.
+ */
+const sourceReadable = (reach: ContentReach = 'preview') => `source.archived_at IS NULL AND ${reach === 'preview'
+  ? contentAccess('?1', 'source', previewItem('source', 'material', 'm.id')) : collectionAccess('?1', 'source')}`
+const sourceRead = sourceReadable()
+/** The sections `publication` cites that the tutor may teach from: those in collections whose audience includes the learner. */
 const readableReferences = (publication: string) => `(SELECT json_group_array(json(ref.value) ORDER BY ref.key)
-  ${referenceJoins(publication, 'FROM')} WHERE ${sourceRead})`
+  ${referenceJoins(publication, 'FROM')} WHERE ${sourceReadable('audience')})`
 
 /**
  * Every piece of tutor evidence in the JSON array `evidence` still rests on what the learner ?1 can read: a section that
@@ -88,12 +107,14 @@ interface LearningTeachingContext {
 }
 
 /**
- * The quiz slides `slide` in the published deck of lecture `l` in learning `g`, with each one's question `q` in the
- * practice set release `r` of the learning's collection that the slide names.
+ * The quiz slides `slide` in the published deck of lecture `l` in learning `g` of collection `c`, with each one's question
+ * `q` in the practice set release `r` of the learning's collection that the slide names, when the learner may practise
+ * with that set: a quiz on a set outside the learner's reach is an unavailable source, which has no row.
  */
 const quizSlides = `JOIN json_each(l.publication, '$.deck.slides') slide ON json_extract(slide.value, '$.layout') = 'quiz'
   JOIN catalog_releases r ON r.collection_id = g.collection_id
     AND (r.slug, r.version) = (json_extract(slide.value, '$.question.slug'), json_extract(slide.value, '$.question.version'))
+    AND ${practiceRead}
   JOIN catalog_questions q ON q.release_id = r.id AND q.id = json_extract(slide.value, '$.question.id')`
 const quizFields = `json_extract(slide.value, '$.id') AS slideId, r.id AS releaseId, ${questionFields}`
 
@@ -152,7 +173,7 @@ export class LearningRepository extends AccountRepository {
         FROM learning_modules m JOIN learnings g ON g.id = m.learning_id JOIN collections c ON c.id = g.collection_id
         WHERE ${where} AND ${visibleModule('m')} ORDER BY position, title COLLATE NOCASE, m.id`).bind(...args),
       this.db.prepare(`SELECT ${lectureFields},
-        (SELECT COUNT(*) FROM json_each(l.publication, '$.deck.slides') slide WHERE json_extract(slide.value, '$.layout') = 'quiz') AS quizzes,
+        (SELECT COUNT(*) FROM (SELECT 1) ${quizSlides}) AS quizzes,
         (SELECT COUNT(*) FROM lecture_quiz_answers qa ${quizSlides}
           WHERE qa.user_id = ?1 AND qa.lecture_id = l.id AND qa.correct = 1 AND qa.slide_id = json_extract(slide.value, '$.id')
             AND (qa.release_id, qa.question_id) = (r.id, q.id)) AS quizzesCorrect
@@ -306,15 +327,16 @@ export class LearningRepository extends AccountRepository {
 
   /**
    * Records the learner's graded answer to a quiz slide, replacing the answer they had when grading began (`answeredAt`,
-   * null for none), while the slide still asks that question and the learner still holds `operation`. A grading that
-   * finishes after a later answer was recorded changes nothing.
+   * null for none), while the slide still asks that question and the learner still holds `operation`. Grading is not the
+   * tutor, so a preview's quizzes are answered as the audience's are. A grading that finishes after a later answer was
+   * recorded changes nothing.
    */
   async answerQuiz(learningId: string, lectureId: string, slideId: string, quiz: { releaseId: number; id: string; answeredAt: number | null },
     result: Pick<QuizResult, 'selected' | 'correct' | 'aiFeedback'>, operation: 'learning.read' | 'ai.learning_explain') {
     const saved = await this.db.prepare(`INSERT INTO lecture_quiz_answers
       (user_id, lecture_id, slide_id, release_id, question_id, selected, correct, ai_feedback, answered_at)
       SELECT ?1, l.id, ?5, r.id, q.id, ?8, ?9, ?10, MAX(?11, COALESCE(?12, 0) + 1) ${lectureFrom} ${quizSlides}
-      WHERE ${lectureIn} AND json_extract(slide.value, '$.id') = ?5 AND r.id = ?6 AND q.id = ?7 AND ${lectureRead(operation)}
+      WHERE ${lectureIn} AND json_extract(slide.value, '$.id') = ?5 AND r.id = ?6 AND q.id = ?7 AND ${lectureRead(operation, 'preview')}
         AND (?12 IS NOT NULL OR NOT EXISTS (SELECT 1 FROM lecture_quiz_answers WHERE (user_id, lecture_id, slide_id) = (?1, l.id, ?5)))
       ON CONFLICT(user_id, lecture_id, slide_id) DO UPDATE SET release_id = excluded.release_id, question_id = excluded.question_id,
         selected = excluded.selected, correct = excluded.correct, ai_feedback = excluded.ai_feedback, answered_at = excluded.answered_at
@@ -347,7 +369,7 @@ export class LearningRepository extends AccountRepository {
       json_extract(g.publication, '$.description') AS description, guide.publication AS instructions,
       guide.published_revision AS guideRevision, ${readableReferences('g.publication')} AS referencesJson
       ${learningFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
-      WHERE g.id = ?3 AND ${learningRead(operation)}`).bind(...await this.args(), id)
+      WHERE g.id = ?3 AND ${learningRead(operation, 'audience')}`).bind(...await this.args(), id)
       .first<Omit<LearningTeachingContext, 'references'> & { referencesJson: string }>()
     if (!row) return null
     const { referencesJson, ...learning } = row
@@ -359,7 +381,7 @@ export class LearningRepository extends AccountRepository {
     const row = await this.db.prepare(`SELECT l.id, l.learning_id AS learningId, l.published_revision AS revision, l.publication,
       guide.publication AS instructions, guide.published_revision AS guideRevision, ${readableReferences('l.publication')} AS referencesJson
       ${lectureFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
-      WHERE ${lectureIn} AND ${lectureRead(operation)}`).bind(...await this.args(), id, learningId)
+      WHERE ${lectureIn} AND ${lectureRead(operation, 'audience')}`).bind(...await this.args(), id, learningId)
       .first<Omit<LectureTeachingContext, 'publication'> & { publication: string; referencesJson: string }>()
     if (!row) return null
     const { referencesJson, ...lecture } = row
@@ -377,7 +399,7 @@ export class LearningRepository extends AccountRepository {
       ${lectureFrom} LEFT JOIN learning_guides guide ON guide.learning_id = g.id
       WHERE (json_extract(l.publication, '$.practice.slug'), json_extract(l.publication, '$.practice.version')) = (?3, ?4)
         AND EXISTS (SELECT 1 FROM json_each(l.publication, '$.practice.questionIds') q WHERE q.value = ?5)
-        AND ${visibleLecture()} AND ${readableLearning()}
+        AND ${visibleLecture()} AND ${readableLearning('g', 'c', '?1', 'audience')}
         AND ${liveAccount('?1', learningAccess('ai.practice_explain'), '?2')}
       ORDER BY l.id IS ?6 DESC, l.id LIMIT 1`)
       .bind(...await this.args(), practice.slug, practice.version, questionId, origin)

@@ -5,7 +5,7 @@ import {
   account, addPasskey, api, call, claimLink, expectStatus, invitedAccount, json, linkToken, manage, openLink, passkeySignIn, providerSignIn, session,
   sessionToken,
 } from './helpers/api'
-import { auditActions, count, group, owner, signedIn, sql, tokenDigest, unique } from './helpers/fixtures'
+import { auditActions, auditEvents, count, group, owner, signedIn, sql, tokenDigest, unique } from './helpers/fixtures'
 import { seedModelProfile } from './helpers/ai'
 import { identityProvider, type IdentityClaims } from './helpers/identity-provider'
 import { verifiedEmail } from '../src/platform/sign-in-providers'
@@ -299,11 +299,11 @@ describe('sign-in providers', () => {
    * shares the one setting.
    */
   async function restoredSignIn(cookie: string) {
-    const { registration, allowedDomains, revision } = await signInSettings(cookie)
+    const { registration, allowedDomains, registrationGroupId, revision } = await signInSettings(cookie)
     onTestFinished(async () => {
-      await expectStatus(saveSignIn(cookie, { registration, allowedDomains, revision: (await signInSettings(cookie)).revision }), 200)
+      await expectStatus(saveSignIn(cookie, { registration, allowedDomains, registrationGroupId, revision: (await signInSettings(cookie)).revision }), 200)
     })
-    return { registration, allowedDomains, revision }
+    return { registration, allowedDomains, registrationGroupId, revision }
   }
 
   it('are offered to every visitor by id and name, with registration closed until the owner opens it', async () => {
@@ -417,8 +417,8 @@ describe('sign-in providers', () => {
     const register = (subject: string, claims: IdentityClaims) => providerSignIn(subject, { claims })
     expect(await register('nova', { email: 'nova@campus.test', email_verified: true })).toMatchObject({ result: 'not_linked', cookie: undefined })
     const { revision, ...closed } = await restoredSignIn(staff.cookie)
-    expect(closed).toEqual({ registration: false, allowedDomains: [] })
-    await json(await saveSignIn(staff.cookie, { registration: true, allowedDomains: ['Campus.test'], revision }))
+    expect(closed).toEqual({ registration: false, allowedDomains: [], registrationGroupId: null })
+    await json(await saveSignIn(staff.cookie, { registration: true, allowedDomains: ['Campus.test'], registrationGroupId: null, revision }))
     expect((await json(await call(`${api}/auth/session`))).site.signIn)
       .toEqual({ registration: true, allowedDomains: ['campus.test'], providers: [{ id: identityProvider.id, name: 'Campus' }] })
 
@@ -435,7 +435,7 @@ describe('sign-in providers', () => {
     expect(await account(twin.cookie!)).toMatchObject({ name: 'nova@campus.test', email: null })
     expect(await auditActions(staff.cookie)).toEqual(expect.arrayContaining(['site.sign_in_updated', 'account.registered']))
 
-    await json(await saveSignIn(staff.cookie, { registration: false, allowedDomains: [], revision: revision + 1 }))
+    await json(await saveSignIn(staff.cookie, { registration: false, allowedDomains: [], registrationGroupId: null, revision: revision + 1 }))
     expect((await register('late', { email: 'late@campus.test', email_verified: true })).result).toBe('not_linked')
   })
 
@@ -443,14 +443,43 @@ describe('sign-in providers', () => {
     const staff = await owner()
     const manager = await signedIn('manager', { role: 'manager', management: ['accounts.read', 'accounts.invite'] })
     const { revision } = await restoredSignIn(staff.cookie)
-    const save = (cookie: string, body: object) => saveSignIn(cookie, { registration: true, allowedDomains: [], revision, ...body })
+    const save = (cookie: string, body: object) => saveSignIn(cookie, { registration: true, allowedDomains: [], registrationGroupId: null, revision, ...body })
     expect((await save(manager.cookie, {})).status).toBe(403)
     expect((await manage(manager.cookie, '/site/sign-in')).status).toBe(403)
     for (const allowedDomains of [['@campus.test'], ['https://campus.test'], ['campus'], ['a.test', 'A.test'], Array.from({ length: 21 }, (_, index) => `d${index}.test`)]) {
       expect((await save(staff.cookie, { allowedDomains })).status, allowedDomains.join(',')).toBe(400)
     }
+    expect((await save(staff.cookie, { registrationGroupId: 'newcomers' })).status).toBe(400)
+    expect(await json(await save(staff.cookie, { registrationGroupId: newId() }), 409)).toEqual({ error: 'management_conflict' })
     await expectStatus(save(staff.cookie, {}), 200)
     expect(await json(await save(staff.cookie, {}), 409)).toEqual({ error: 'management_conflict' })
+  })
+
+  it('put every registered account in the owner\'s group for new accounts, until that group is deleted', async () => {
+    const staff = await owner()
+    const name = unique('Newcomers')
+    const newcomers = await group(name, ['practice.view'])
+    const { revision } = await restoredSignIn(staff.cookie)
+    const settings = await signInSettings(staff.cookie)
+    expect(settings.groups).toContainEqual({ id: newcomers, name })
+    await json(await saveSignIn(staff.cookie, { registration: true, allowedDomains: [], registrationGroupId: newcomers, revision }))
+    expect(await signInSettings(staff.cookie)).toMatchObject({ registrationGroupId: newcomers, revision: revision + 1 })
+    // Visitors learn only whether they can register, not which group new accounts join.
+    expect((await json(await call(`${api}/auth/session`))).site.signIn).not.toHaveProperty('registrationGroupId')
+
+    const registered = await providerSignIn(`newcomer-${newId()}`, { claims: { email: `${unique('newcomer')}@campus.test`, email_verified: true } })
+    expect(registered.result).toBe('registered')
+    const { id } = await account(registered.cookie!)
+    expect(await count('SELECT COUNT(*) AS count FROM group_members WHERE group_id = ? AND user_id = ?', newcomers, id)).toBe(1)
+    expect((await call(`${api}/catalog/sets`, { cookie: registered.cookie })).status).toBe(200)
+    expect((await auditEvents(staff.cookie)).find(event => event.action === 'site.sign_in_updated')?.detail)
+      .toEqual({ registration: true, allowedDomains: [], registrationGroupId: newcomers })
+
+    await sql('DELETE FROM learner_groups WHERE id = ?', newcomers)
+    expect((await signInSettings(staff.cookie)).registrationGroupId).toBeNull()
+    const later = await providerSignIn(`newcomer-${newId()}`, { claims: { email: `${unique('newcomer')}@campus.test`, email_verified: true } })
+    expect(later.result).toBe('registered')
+    expect(await count('SELECT COUNT(*) AS count FROM group_members WHERE user_id = ?', (await account(later.cookie!)).id)).toBe(0)
   })
 
   it('trust an email the token leaves unmarked only from a provider that verifies every email', () => {

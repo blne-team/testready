@@ -1,7 +1,8 @@
+import type { PreviewItem } from './collection-preview.ts'
 import type { SiteLanguages } from './locales.ts'
 import type {
   AccountPermission, AccountRole, AgentAccess, CollectionDelegation, GroupDelegation, HostedAiSettings, LearnerPermission, ManagedCollection,
-  SiteSignIn,
+  SiteRegistration,
 } from './saas.ts'
 
 /** The draft revision a publication or withdrawal applied to, counted from 0. */
@@ -62,6 +63,8 @@ export interface AuditDetails extends Publications, ContentChanges {
   'collection.updated': { audience: ManagedCollection['audience']; addedGroupIds: string[]; removedGroupIds: string[] }
   'collection.published': null
   'collection.archived': null
+  /** The groups and items the change added to or removed from the collection's preview. */
+  'collection.preview_updated': { addedGroupIds: string[]; removedGroupIds: string[]; addedItems: PreviewItem[]; removedItems: PreviewItem[] }
   'learning.planned': { modules: number; lectures: number }
   'lecture.narration_prepared': AuditedRevision
   'lecture.image_generated': { imageId: string }
@@ -69,7 +72,7 @@ export interface AuditDetails extends Publications, ContentChanges {
   'agent.connected': AuditedAgent
   'agent.disconnected': AuditedAgent
   'site.languages_updated': SiteLanguages
-  'site.sign_in_updated': SiteSignIn
+  'site.sign_in_updated': SiteRegistration
   /** A sign-in provider the owner added, changed or removed; its secret is never recorded. */
   'site.sign_in_provider_saved': { name: string; issuer: string }
   'site.sign_in_provider_removed': { name: string; issuer: string }

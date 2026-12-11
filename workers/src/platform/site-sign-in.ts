@@ -1,33 +1,41 @@
 import { z } from 'zod'
-import { emailDomainPattern, signInProviderLimits, siteSignInLimits, type SignInProviderInput, type SiteSignIn, type SiteSignInSettings } from '@testready/shared'
+import { emailDomainPattern, signInProviderLimits, siteSignInLimits, type SignInProviderInput, type SiteRegistration, type SiteSignInSettings } from '@testready/shared'
 import { ownerAccess } from './access-sql'
 import { auditDetailSql, auditStatement } from './audit'
 import type { Bindings } from './http'
-import { revisionField } from './request'
+import { idField, revisionField } from './request'
 import { discoverable, providerCallbackPath, readSignInProviders, sealClientSecret } from './sign-in-providers'
 
 /** How people join the site: one seeded row (schema.sql, registration off at revision 0) that only an owner changes. */
-export async function readSiteSignIn(db: D1Database): Promise<SiteSignIn & { revision: number }> {
-  const row = (await db.prepare('SELECT registration, allowed_domains AS allowedDomains, revision FROM site_sign_in_settings WHERE id = 1')
-    .first<{ registration: number; allowedDomains: string; revision: number }>())!
-  return { registration: row.registration === 1, allowedDomains: JSON.parse(row.allowedDomains), revision: row.revision }
+export async function readSiteSignIn(db: D1Database): Promise<SiteRegistration & { revision: number }> {
+  const row = (await db.prepare(`SELECT registration, allowed_domains AS allowedDomains, registration_group_id AS registrationGroupId, revision
+    FROM site_sign_in_settings WHERE id = 1`).first<{ registration: number; allowedDomains: string; registrationGroupId: string | null; revision: number }>())!
+  return { ...row, registration: row.registration === 1, allowedDomains: JSON.parse(row.allowedDomains) }
 }
 
 const domain = z.string().trim().toLowerCase().regex(emailDomainPattern)
 
-/** `PUT /manager/site/sign-in`: registration on or off and distinct allowed domains, at the revision the owner read. */
+/**
+ * `PUT /manager/site/sign-in`: registration on or off, distinct allowed domains and the group a registered account joins
+ * (none when null), at the revision the owner read.
+ */
 export const siteSignInBody = z.strictObject({
   registration: z.boolean(),
   allowedDomains: z.array(domain).max(siteSignInLimits.domains).refine(domains => new Set(domains).size === domains.length),
+  registrationGroupId: idField.nullable(),
   revision: revisionField,
-}).transform(({ revision, registration, allowedDomains }) => ({ signIn: { registration, allowedDomains: [...allowedDomains].sort() } satisfies SiteSignIn, revision }))
+}).transform(({ revision, registration, allowedDomains, registrationGroupId }) =>
+  ({ signIn: { registration, allowedDomains: [...allowedDomains].sort(), registrationGroupId } satisfies SiteRegistration, revision }))
 
-/** Saves the setting if `revision` is current and the session belongs to an owner; audits the change in the same batch. */
-export async function updateSiteSignIn(db: D1Database, signIn: SiteSignIn, revision: number, actor: string, session: string) {
+/**
+ * Saves the setting if `revision` is current, the session belongs to an owner and the group, if named, exists; audits the
+ * change in the same batch.
+ */
+export async function updateSiteSignIn(db: D1Database, signIn: SiteRegistration, revision: number, actor: string, session: string) {
   const [updated] = await db.batch([
-    db.prepare(`UPDATE site_sign_in_settings SET registration = ?1, allowed_domains = ?2, revision = revision + 1
-      WHERE id = 1 AND revision = ?3 AND ${ownerAccess('?4', '?5')}`)
-      .bind(Number(signIn.registration), JSON.stringify(signIn.allowedDomains), revision, actor, session),
+    db.prepare(`UPDATE site_sign_in_settings SET registration = ?1, allowed_domains = ?2, registration_group_id = ?6, revision = revision + 1
+      WHERE id = 1 AND revision = ?3 AND ${ownerAccess('?4', '?5')} AND (?6 IS NULL OR EXISTS (SELECT 1 FROM learner_groups WHERE id = ?6))`)
+      .bind(Number(signIn.registration), JSON.stringify(signIn.allowedDomains), revision, actor, session, signIn.registrationGroupId),
     auditStatement(db, { actor, session, action: 'site.sign_in_updated', target: 'site_sign_in_settings', detail: signIn }),
   ])
   return updated!.meta.changes === 1
@@ -41,10 +49,14 @@ export const registrationOpenTo = (domain: string) => `EXISTS (SELECT 1 FROM sit
   AND settings.registration = 1 AND (json_array_length(settings.allowed_domains) = 0
     OR EXISTS (SELECT 1 FROM json_each(settings.allowed_domains) allowed WHERE allowed.value = ${domain})))`
 
-/** Everything the owner manages under Site → Sign-in: registration, the providers, and the redirect URI they register. */
+/**
+ * Everything the owner manages under Site → Sign-in: registration with the groups a registered account can join, the
+ * providers, and the redirect URI they register.
+ */
 export async function siteSignInSettings(env: Bindings): Promise<SiteSignInSettings> {
-  const [signIn, providers] = await Promise.all([readSiteSignIn(env.DB), readSignInProviders(env.DB)])
-  return { ...signIn, providers, redirectUri: new URL(providerCallbackPath, env.APP_ORIGIN).href }
+  const [signIn, providers, { results: groups }] = await Promise.all([readSiteSignIn(env.DB), readSignInProviders(env.DB),
+    env.DB.prepare('SELECT id, name FROM learner_groups ORDER BY name COLLATE NOCASE, id').all<{ id: string; name: string }>()])
+  return { ...signIn, groups, providers, redirectUri: new URL(providerCallbackPath, env.APP_ORIGIN).href }
 }
 
 const visibleText = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{C}]+$/u)

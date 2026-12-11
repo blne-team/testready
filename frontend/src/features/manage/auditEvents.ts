@@ -1,4 +1,4 @@
-import { hostedAiProviders, type AgentAccess, type AuditAction, type AuditEvent, type Locale, type ManagerWorkspace } from '@testready/shared'
+import { hostedAiProviders, previewItemKinds, type AgentAccess, type AuditAction, type AuditEvent, type Locale, type ManagerWorkspace, type PreviewItem, type PreviewItemKind } from '@testready/shared'
 import type { MessageKey } from '@/i18n/messages'
 import { learnerPermissionLabels, staffPermissionLabels } from './permissionLabels'
 
@@ -48,6 +48,7 @@ const actionLabels = {
   'collection.updated': 'auditActionCollectionUpdated',
   'collection.published': 'auditActionCollectionPublished',
   'collection.archived': 'auditActionCollectionArchived',
+  'collection.preview_updated': 'auditActionCollectionPreviewUpdated',
   'resource.created': 'auditActionResourceCreated',
   'resource.updated': 'auditActionResourceUpdated',
   'resource.published': 'auditActionResourcePublished',
@@ -109,6 +110,10 @@ const permissionLabels: Record<string, MessageKey> = { ...staffPermissionLabels,
 const roleLabels = { learner: 'managerLearner', manager: 'managerStaff' } as const satisfies Record<'learner' | 'manager', MessageKey>
 const audienceLabels = { signed_in: 'managerEveryone', groups: 'managerGroupsOnly' } as const satisfies Record<string, MessageKey>
 const linkPurposeLabels = { invitation: 'auditLinkInvitation', recovery: 'auditLinkRecovery' } as const satisfies Record<'invitation' | 'recovery', MessageKey>
+/** Preview items by kind, as the collection's tabs name them. */
+export const previewKindLabels = {
+  practice_set: 'managerResources', exam: 'navExams', material: 'materialLibrary', module: 'auditPlannedModules',
+} as const satisfies Record<PreviewItemKind, MessageKey>
 const agentAccessLabels = { 'learning:read': 'agentAccessRead', 'learning:author': 'agentAccessAuthor' } as const satisfies Record<AgentAccess, MessageKey>
 /** Actions on site settings and AI configuration, whose target ids mean nothing to staff. */
 const settings = new Set<AuditAction>(['site.languages_updated', 'site.sign_in_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.configuration_updated', 'ai.credential_rotated'])
@@ -183,6 +188,23 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
           ],
         }
       }
+      case 'collection.preview_updated': {
+        const { addedGroupIds, removedGroupIds, addedItems, removedItems } = event.detail
+        // Items are counted by kind: their titles live with the collection's content, which the log does not carry.
+        const counted = (items: readonly PreviewItem[]) => previewItemKinds.flatMap(kind => {
+          const count = items.filter(item => item.kind === kind).length
+          return count ? [`${t(previewKindLabels[kind])}: ${words.formatNumber(count)}`] : []
+        })
+        return {
+          target: event.targetName ?? t('auditCollectionUnavailable'),
+          details: [
+            ...addedGroupIds.length ? [fact('auditGroupsAdded', ...addedGroupIds.map(group))] : [],
+            ...removedGroupIds.length ? [fact('auditGroupsRemoved', ...removedGroupIds.map(group))] : [],
+            ...addedItems.length ? [fact('auditPreviewItemsAdded', ...counted(addedItems))] : [],
+            ...removedItems.length ? [fact('auditPreviewItemsRemoved', ...counted(removedItems))] : [],
+          ],
+        }
+      }
       case 'collection.published': case 'collection.archived':
         return { target: event.targetName ?? t('auditCollectionUnavailable'), details: [] }
       case 'learning.planned':
@@ -203,6 +225,7 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
         return { target: null, details: [
           fact('auditRegistration', t(event.detail.registration ? 'auditRegistrationOpen' : 'auditRegistrationClosed')),
           fact('siteSignInDomains', ...event.detail.allowedDomains.length ? event.detail.allowedDomains : [t('auditAnyDomain')]),
+          fact('siteSignInRegistrationGroup', event.detail.registrationGroupId ? group(event.detail.registrationGroupId) : t('auditNone')),
         ] }
       case 'site.sign_in_provider_saved': case 'site.sign_in_provider_removed':
         return { target: event.detail.name, details: [fact('siteSignInIssuer', event.detail.issuer)] }
