@@ -230,7 +230,7 @@ describe('tutor canvas output changes', () => {
     const response = await as(peer)(`${learningPath}/boards/${board}/canvas/tutor/${boardOutput}/note`, 'PUT', { revision: 0, x: 0, y: 0 })
     expect([404, 409]).toContain(response.status)
 
-    expect((await env.DB.prepare('SELECT note_items, drawing_items FROM tutor_canvas_outputs').all()).results)
+    expect((await env.DB.prepare('SELECT note_items, drawing_items FROM tutor_canvas_outputs WHERE id IN (?, ?)').bind(readersOutput, boardOutput).all()).results)
       .toEqual([{ note_items: null, drawing_items: null }, { note_items: null, drawing_items: null }])
     expect((await json(await as(peer)(`${lecturePath}/canvas`))).canvas.tutorItems).toBeUndefined()
   })

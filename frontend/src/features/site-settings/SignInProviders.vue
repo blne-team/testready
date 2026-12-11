@@ -224,7 +224,7 @@ async function copyRedirectUri() {
             </Field>
             <Field v-else-if="custom" :data-invalid="issuerUnreachable || undefined">
               <FieldLabel :for="`${id}-issuer`">{{ i18n.t('siteSignInIssuer') }}</FieldLabel>
-              <Input :id="`${id}-issuer`" v-model="form.issuer" type="url" dir="ltr" required autocomplete="off" autocapitalize="none" spellcheck="false"
+              <Input :id="`${id}-issuer`" v-model="form.issuer" type="url" dir="ltr" required :maxlength="signInProviderLimits.issuerChars" autocomplete="off" autocapitalize="none" spellcheck="false"
                 placeholder="https://" :aria-invalid="issuerUnreachable"
                 :aria-describedby="issuerUnreachable ? `${id}-issuer-hint ${id}-issuer-error` : `${id}-issuer-hint`" />
               <FieldDescription :id="`${id}-issuer-hint`">{{ i18n.t('siteSignInIssuerHint') }}</FieldDescription>

@@ -45,12 +45,26 @@ export async function accessRevision(id: string) {
 export const sql = (query: string, ...args: unknown[]) => env.DB.prepare(query).bind(...args).run()
 
 /**
- * The audit log as the account of `cookie` reads it, newest first. Unless `joins`, without the `account.joined` entries
- * of the accounts the test signed in, which every account records when it claims its invitation.
+ * A value for a field the site keeps unique, such as a group, profile or skill name or an email's local part: `label`
+ * with the random end of a new id, since every test in a file shares its database. A kebab-case label stays a valid
+ * tutor skill name.
+ */
+export const unique = (label: string) => `${label}-${newId().replaceAll('-', '').slice(-10)}`
+
+/** The last audit entry recorded before the current test started; the setup marks it before each test. */
+let auditMark = 0
+export async function markAudit() {
+  auditMark = (await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM manager_audit').first<number>('id'))!
+}
+
+/**
+ * The audit entries the current test recorded, as the account of `cookie` reads them, newest first. Unless `joins`,
+ * without the `account.joined` entries of the accounts the test signed in, which every account records when it claims
+ * its invitation.
  */
 export async function auditEvents(cookie: string, { joins = false } = {}): Promise<AuditEvent[]> {
   const { events }: { events: AuditEvent[] } = await json(await manage(cookie, '/audit'))
-  return joins ? events : events.filter(event => event.action !== 'account.joined')
+  return events.filter(event => event.id > auditMark && (joins || event.action !== 'account.joined'))
 }
 
 /** The actions of `auditEvents`, newest first. */

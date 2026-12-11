@@ -52,7 +52,7 @@ const visibleText = (max: number) => z.string().trim().min(1).max(max).regex(/^[
 /** `PUT /manager/site/sign-in/providers/:id`: a new provider with its secret (`revision` null), or a change to one. */
 export const signInProviderBody = z.strictObject({
   name: visibleText(signInProviderLimits.nameChars),
-  issuer: z.url().startsWith('https://').max(512),
+  issuer: z.url().startsWith('https://').max(signInProviderLimits.issuerChars),
   clientId: visibleText(signInProviderLimits.clientIdChars),
   clientSecret: visibleText(signInProviderLimits.clientSecretChars).nullable(),
   emailsVerified: z.boolean(),

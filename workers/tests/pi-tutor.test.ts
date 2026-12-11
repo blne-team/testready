@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { newId, tutorLimits, type CanvasItem, type HostedAiSettings } from '@testready/shared'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { seedModelProfile } from './helpers/ai'
 import { account, api, call, expectStatus, json, rawCall, settledTutorReply } from './helpers/api'
 import { latestUserMessage, messageText, toolCall, toolResults, userInput } from './helpers/completion'
@@ -19,7 +19,13 @@ const search = (cookie: string) => rawCall(`${api}/tools/explain`, {
 })
 const control = (cookie: string, id: string, action: 'steers' | 'stop', text?: string) =>
   call(`${api}/tutor/runs/${id}/${action}`, { cookie, method: 'POST', body: text === undefined ? undefined : { text } })
-const emptyInbox = () => env.DB.prepare('SELECT 1 FROM tutor_steers').first()
+const emptyInbox = (userId: string) => env.DB.prepare('SELECT 1 FROM tutor_steers WHERE user_id = ?').bind(userId).first()
+const recordedTurn = (userId: string) => env.DB.prepare('SELECT 1 FROM tutor_turns WHERE user_id = ?').bind(userId).first()
+const latestRun = (userId: string) => env.DB.prepare('SELECT status, trace FROM tutor_runs WHERE user_id = ? ORDER BY id DESC').bind(userId)
+  .first<{ status: number; trace: string }>()
+/** Changes the site default profile, which `seedModelProfile` creates for each test. */
+const setDefaultProfile = (settings: string) =>
+  sql(`UPDATE hosted_ai_profiles SET settings = json_set(settings, ${settings}) WHERE id = (SELECT active_profile FROM hosted_ai_settings WHERE id = 1)`)
 const events = (response: Response) => response.body!.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream())
 
 describe('pi agent in a hosted tutor run', () => {
@@ -56,7 +62,7 @@ describe('pi agent in a hosted tutor run', () => {
     const reply = await settledTutorReply(await search(alice.cookie))
     expect(await json(reply, 502)).toEqual({ error: 'tutor_reply_limit' })
     expect(modelProvider.calls).toHaveLength(tutorLimits.steps)
-    const run = await env.DB.prepare('SELECT status, trace FROM tutor_runs ORDER BY id DESC').first<{ status: number; trace: string }>()
+    const run = await latestRun(alice.id)
     expect(run?.status).toBe(502)
     // The last step's tool call was refused, since no request could follow it.
     expect(JSON.parse(run!.trace).toolCalls.at(-1)).toMatchObject({ name: 'calculate', ok: false })
@@ -66,14 +72,16 @@ describe('pi agent in a hosted tutor run', () => {
     const alice = await learner()
     const { usageDay } = await import('../src/ai/learner-model')
     const used = () => env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ? AND day = ?').bind(alice.id, usageDay()).first<number>('tokens')
-    await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.maxTokens', 16)")
+    await setDefaultProfile("'$.maxTokens', 16")
     modelProvider.script(() => ({ tool_calls: [math(`calc-${modelProvider.calls.length}`)] }))
     expect(await json(await settledTutorReply(await search(alice.cookie)), 502)).toEqual({ error: 'tutor_reply_limit' })
     expect(modelProvider.calls.map(entry => entry.body?.max_tokens)).toEqual([16, 8])
     // The provider double reports 12 input and 8 output tokens per request.
     expect(await used()).toBe(40)
-    await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.maxTokens', 100)")
-    await sql('UPDATE hosted_ai_settings SET daily_tokens = 1000')
+    await setDefaultProfile("'$.maxTokens', 100")
+    const dailyTokens = await env.DB.prepare('SELECT daily_tokens FROM hosted_ai_settings WHERE id = 1').first<number>('daily_tokens')
+    onTestFinished(() => sql('UPDATE hosted_ai_settings SET daily_tokens = ? WHERE id = 1', dailyTokens).then(() => undefined))
+    await sql('UPDATE hosted_ai_settings SET daily_tokens = 1000 WHERE id = 1')
     await sql('UPDATE ai_daily_usage SET tokens = 980 WHERE user_id = ? AND day = ?', alice.id, usageDay())
     modelProvider.calls.length = 0
     expect(await json(await settledTutorReply(await search(alice.cookie)), 429)).toEqual({ error: 'ai_daily_limit' })
@@ -87,19 +95,19 @@ describe('pi agent in a hosted tutor run', () => {
     modelProvider.duringNextInference(() => sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'search.explain'", alice.id))
     expect(await json(await settledTutorReply(await search(alice.cookie)), 403)).toEqual({ error: 'not_allowed' })
     expect(modelProvider.calls).toHaveLength(1)
-    expect(await env.DB.prepare('SELECT 1 FROM tutor_turns').first()).toBeNull()
+    expect(await recordedTurn(alice.id)).toBeNull()
   })
 
   it('times out a provider that does not respond within the profile timeout', async () => {
     const alice = await learner()
-    await sql("UPDATE hosted_ai_profiles SET settings = json_set(settings, '$.timeoutSeconds', 0.2, '$.retries', 0)")
+    await setDefaultProfile("'$.timeoutSeconds', 0.2, '$.retries', 0")
     modelProvider.script(async () => {
       await new Promise(resolve => setTimeout(resolve, 1000))
       return { content: 'Too late.' }
     })
     expect(await json(await settledTutorReply(await search(alice.cookie)), 502)).toEqual({ error: 'ai_completion_failed' })
-    const run = await env.DB.prepare('SELECT trace FROM tutor_runs ORDER BY id DESC').first<string>('trace')
-    expect(JSON.parse(run!).modelRounds).toMatchObject([{ outcome: 'error' }])
+    const run = await latestRun(alice.id)
+    expect(JSON.parse(run!.trace).modelRounds).toMatchObject([{ outcome: 'error' }])
   })
 
   it('claims steers once after the current tool round and rejects another learner’s requests', async () => {
@@ -123,7 +131,7 @@ describe('pi agent in a hosted tutor run', () => {
     const stream = await search(alice.cookie)
     const reply = await json(await settledTutorReply(stream))
     expect(reply).toMatchObject({ explanation: 'Five apples.', steers })
-    expect(await emptyInbox()).toBeNull()
+    expect(await emptyInbox(alice.id)).toBeNull()
     const content = await env.DB.prepare('SELECT content FROM tutor_runs WHERE id = ?').bind(id).first<string>('content')
     expect(JSON.parse(content!).steers).toEqual(steers)
     await expectStatus(control(alice.cookie, id, 'steers', 'Too late.'), 404)
@@ -139,9 +147,9 @@ describe('pi agent in a hosted tutor run', () => {
     })
     const stream = await search(alice.cookie)
     expect(await json(await settledTutorReply(stream), 409)).toEqual({ error: 'tutor_stopped' })
-    expect(await env.DB.prepare('SELECT 1 FROM tutor_turns').first()).toBeNull()
+    expect(await recordedTurn(alice.id)).toBeNull()
     expect(await env.DB.prepare('SELECT status FROM tutor_runs WHERE id = ?').bind(id).first('status')).toBe(409)
-    expect(await emptyInbox()).toBeNull()
+    expect(await emptyInbox(alice.id)).toBeNull()
     expect(modelProvider.calls).toHaveLength(1)
 
   })
@@ -246,7 +254,7 @@ describe('board tools over the tutor stream', () => {
     await expectStatus(call(`${api}/account/preferences`, { cookie: reader.cookie, method: 'PUT', body: { saveAiConversations: false } }), 204)
     expect((await reopened()).turns[0].reply.steers).toBeUndefined()
     expect(await env.DB.prepare('SELECT content FROM tutor_runs WHERE id = ?').bind(id).first('content')).toBeNull()
-    expect(await emptyInbox()).toBeNull()
+    expect(await emptyInbox(reader.id)).toBeNull()
   })
 
   it('streams each board tool, allows exact Keep, and discards a staged drawing with Undo all', async () => {

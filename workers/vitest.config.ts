@@ -26,6 +26,10 @@ export default defineConfig(async () => {
       // Each test is an integration test: it rebuilds the schema and seed, signs its accounts in and builds its content
       // through both Workers, which takes several seconds, longer than Vitest's unit-test default of five.
       testTimeout: 30_000,
+      // A runtime that goes on to another test file asks for every module Vitest has cached on disk, and the Workers pool
+      // sends their code to workerd in one WebSocket message, past workerd's message limit. Without the disk cache each
+      // module is fetched on its own, as for a runtime's first file.
+      fsModuleCache: false,
     },
   }
 })

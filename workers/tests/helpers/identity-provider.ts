@@ -26,7 +26,7 @@ export const identityProvider = {
   authorize: provider.approve,
   handlers: () => [http.all(`${provider.issuer}/*`, ({ request }) => provider.handle(request))],
   offer: async () => {
-    await env.DB.prepare(`INSERT INTO sign_in_providers (id, name, issuer, client_id, client_secret, emails_verified) VALUES (?, ?, ?, ?, ?, 0)`)
+    await env.DB.prepare(`INSERT INTO sign_in_providers (id, name, issuer, client_id, client_secret, emails_verified) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (id) DO NOTHING`)
       .bind(id, 'Campus', client.issuer, client.clientId, await sealClientSecret(env, id, client.issuer, client.clientSecret)).run()
   },
 }

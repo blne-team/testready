@@ -8,7 +8,7 @@ import { api, call, expectStatus, json, manage } from './helpers/api'
 import { historyTurns, systemPrompt, toolCall, toolResults, userInput } from './helpers/completion'
 import {
   auditEvents,
-  command, generation, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
+  command, generation, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest, unique,
 } from './helpers/fixtures'
 import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import {
@@ -18,6 +18,8 @@ import {
 
 const searching = ['search.view', 'search.explain']
 const followUp = (turnId: string, message = 'Why does that matter here?') => ({ ...searchQuestion, followUp: { turnId, message } })
+/** A search term only the current test's questions contain, since every test in the file shares the catalog. */
+const searchTerm = () => `term${newId().replaceAll('-', '')}`
 
 beforeEach(() => seedModelProfile())
 
@@ -51,7 +53,7 @@ describe('catalog search', () => {
     const staff = await owner()
     const learner = await signedIn('alice', { permissions: ['search.view'] })
     const open = await publishedPractice(staff.cookie, [question('Resistance in an open collection')])
-    const restricted = await publishedPractice(staff.cookie, [question('Resistance in a restricted collection')], { groupIds: [await group('Members')] })
+    const restricted = await publishedPractice(staff.cookie, [question('Resistance in a restricted collection')], { groupIds: [await group(unique('Members'))] })
     const search = async (cookie: string) => (await json(await call(`${api}/tools/search?q=resistance`, { cookie }))).matches
     expect((await call(`${api}/tools/search?q=resistance`, { cookie: (await signedIn('bob')).cookie })).status).toBe(403)
     const matches = await search(learner.cookie)
@@ -174,10 +176,11 @@ describe('search tutor', () => {
 
   it('runs tools for the model and returns only the final answer', async () => {
     const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+    const term = searchTerm()
+    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { title: `Practice collection ${term}` })
     await useModelProvider(staff.cookie)
     const learner = await signedIn('alice', { permissions: [...searching, 'practice.view'] })
-    scriptToolUse()
+    scriptToolUse({ searchFor: term })
     const { turnId } = await askSearchTutor(learner.cookie, { query: 'nonmatchinganchor', locale: 'en' })
     const reply = await askSearchTutor(learner.cookie, { query: 'nonmatchinganchor', locale: 'en', followUp: { turnId, message: toolRequest } })
     expect(reply.matches).toEqual([])
@@ -197,10 +200,11 @@ describe('search tutor', () => {
 
   it('rechecks access to tool results before replying', async () => {
     const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
+    const term = searchTerm()
+    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { title: `Practice collection ${term}` })
     await useModelProvider(staff.cookie)
     const learner = await signedIn('alice', { permissions: searching })
-    scriptToolUse(() => sql('UPDATE collections SET published_at = NULL WHERE id = ?', practice.collection))
+    scriptToolUse({ searchFor: term, beforeAnswer: () => sql('UPDATE collections SET published_at = NULL WHERE id = ?', practice.collection) })
     const { turnId } = await askSearchTutor(learner.cookie, { query: 'nonmatchinganchor', locale: 'en' })
     expect(await json(await explainSearch(learner.cookie, { query: 'nonmatchinganchor', locale: 'en', followUp: { turnId, message: toolRequest } }), 403))
       .toEqual({ error: 'not_allowed' })
@@ -263,7 +267,7 @@ describe('AI results are reauthorized after inference', () => {
   async function aiLearner() {
     const learner = await signedIn('ai-race', { permissions: ['generate.run', ...searching] })
     const other = await signedIn('other-account')
-    const raceGroup = await group('AI race group', ['generate.run'], [learner.id])
+    const raceGroup = await group(unique('AI race group'), ['generate.run'], [learner.id])
     return { ...learner, other, raceGroup, digest: await tokenDigest(learner.token) }
   }
   type Learner = Awaited<ReturnType<typeof aiLearner>>
@@ -299,10 +303,11 @@ describe('AI results are reauthorized after inference', () => {
       WHERE release_id IN (SELECT id FROM catalog_releases WHERE collection_id = ?)`, collection) },
   ])('an explanation of a matched question is withheld when $name', async ({ change }) => {
     const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, [question('Corrected question')])
+    const term = searchTerm()
+    const practice = await publishedPractice(staff.cookie, [question(`Corrected question ${term}`)])
     const learner = await aiLearner()
-    const query = { query: 'Corrected question', locale: 'en' }
-    expect((await json(await call(`${api}/tools/search?q=Corrected%20question`, { cookie: learner.cookie }))).matches.map((match: { id: string }) => match.id))
+    const query = { query: term, locale: 'en' }
+    expect((await json(await call(`${api}/tools/search?q=${term}`, { cookie: learner.cookie }))).matches.map((match: { id: string }) => match.id))
       .toEqual(practice.questions.map(item => item.id))
     modelProvider.duringNextInference(() => change(practice.collection))
     expect((await explainSearch(learner.cookie, query)).status).toBe(403)
@@ -310,19 +315,21 @@ describe('AI results are reauthorized after inference', () => {
 
   it('an explanation is kept when new questions match its search while the tutor answers', async () => {
     const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, [question('Corrected question')])
+    const term = searchTerm()
+    const practice = await publishedPractice(staff.cookie, [question(`Corrected question ${term}`)])
     const learner = await aiLearner()
-    modelProvider.duringNextInference(() => publishedPractice(staff.cookie, [question('Corrected question, a newer one')]))
-    const reply = await askSearchTutor(learner.cookie, { query: 'Corrected question', locale: 'en' })
+    modelProvider.duringNextInference(() => publishedPractice(staff.cookie, [question(`Corrected question ${term}, a newer one`)]))
+    const reply = await askSearchTutor(learner.cookie, { query: term, locale: 'en' })
     expect(reply.matches.map((match: { id: string }) => match.id)).toEqual(practice.questions.map(item => item.id))
   })
 
   it('a staff explanation drops matches the manager can no longer read', async () => {
     const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, [question('Corrected question')], { groupIds: [await group('Readers')] })
+    const term = searchTerm()
+    const practice = await publishedPractice(staff.cookie, [question(`Corrected question ${term}`)], { groupIds: [await group(unique('Readers'))] })
     const editor = await signedIn('editor', { role: 'manager', permissions: searching, management: ['content.read'] })
     modelProvider.duringNextInference(() => sql("DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.read'", editor.id))
-    const reply = await askSearchTutor(editor.cookie, { query: 'Corrected question', locale: 'en' })
+    const reply = await askSearchTutor(editor.cookie, { query: term, locale: 'en' })
     expect(reply.matches.some((match: { id: string }) => match.id === practice.questions[0]!.id)).toBe(false)
     expect(JSON.stringify(reply.matches)).not.toContain('"answer"')
   })
@@ -425,7 +432,10 @@ describe('practice tutor', () => {
 
     const auditor = await signedIn('auditor', { role: 'manager', management: ['audit.view'] })
     expect((await manage(auditor.cookie, reports)).status).toBe(403)
-    expect(await json(await manage(staff.cookie, reports))).toMatchObject({ reports: [{ id: turnId }], nextCursor: null })
+    // Reports list newest first, so the one just shared leads the owner's first page, once.
+    const { reports: listed } = await json(await manage(staff.cookie, reports))
+    expect(listed[0]).toMatchObject({ id: turnId })
+    expect(listed.filter((entry: { id: string }) => entry.id === turnId)).toHaveLength(1)
     expect((await manage(staff.cookie, `${reports}?cursor=malformed`)).status).toBe(400)
     const shared = await json(await manage(staff.cookie, `${reports}/${turnId}`))
     expect(shared).toMatchObject({ id: turnId, message: toolRequest, learnerAnswer: acceptedShortAnswer, expectedAnswer: 'A closed path is needed.', status: 200 })
@@ -468,7 +478,7 @@ describe('practice tutor', () => {
     expect((await explainPractice(learner.cookie, path, questions[0]!.id, { turnId: first.turnId, message: 'More' })).status).toBe(404)
     await sql('UPDATE collections SET published_at = 1 WHERE id = ?', practice.collection)
     await expectStatus(manage(staff.cookie, `/collections/${practice.collection}`, 'PUT', {
-      title: 'Practice collection', audience: 'groups', groupIds: [await group('Restricted')], revision: 1,
+      title: 'Practice collection', audience: 'groups', groupIds: [await group(unique('Restricted'))], revision: 1,
     }), 200)
     expect((await explainPractice(learner.cookie, path, questions[0]!.id)).status).toBe(404)
   })
@@ -481,7 +491,7 @@ describe('study materials', () => {
     await useModelProvider(staff.cookie)
     const reader = await signedIn('material-authorized', { permissions: searching })
     const outsider = await signedIn('material-restricted', { permissions: searching })
-    const readers = await group('Reference readers', [], [reader.id])
+    const readers = await group(unique('Reference readers'), [], [reader.id])
     const collection = newId()
     await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Reference library', audience: 'groups', groupIds: [readers], revision: null }), 200)
     const id = newId()

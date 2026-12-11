@@ -242,7 +242,7 @@ export const signInProviderCatalogue = {
   microsoft: { name: 'Microsoft', issuer: 'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0', emailsVerified: true },
 } as const satisfies Record<string, Pick<SignInProviderSettings, 'name' | 'issuer' | 'emailsVerified'>>
 
-export const signInProviderLimits = { providers: 8, nameChars: 40, clientIdChars: 512, clientSecretChars: 2048 } as const
+export const signInProviderLimits = { providers: 8, nameChars: 40, issuerChars: 512, clientIdChars: 512, clientSecretChars: 2048 } as const
 
 /**
  * Why a browser starts a provider sign-in: to sign in to the account its identity is linked to, to claim a one-time link

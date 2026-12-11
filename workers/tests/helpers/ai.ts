@@ -3,6 +3,7 @@ import { HostedAiCredentials } from '../../src/ai/credentials'
 import { newId } from '@testready/shared'
 import { json, manage } from './api'
 import { providerEndpoint, staffApiKey } from './model-provider'
+import { unique } from './fixtures'
 
 /** The hosted AI configuration as staff see it. */
 export const aiConfiguration = async (cookie: string) => json(await manage(cookie, '/ai'))
@@ -13,9 +14,9 @@ export const saveProfile = (cookie: string, body: object) => manage(cookie, '/ai
 export function providerProfile(configuration: { revision: number }, overrides: object = {}) {
   return {
     timeoutSeconds: 15, retries: 0, revision: configuration.revision,
-    profileId: newId(), name: 'Primary profile', makeDefault: true,
+    profileId: newId(), name: unique('Primary profile'), makeDefault: true,
     provider: 'openai-compatible', endpoint: providerEndpoint, model: 'test-model',
-    newCredential: { name: 'Staff key', apiKey: staffApiKey },
+    newCredential: { name: unique('Staff key'), apiKey: staffApiKey },
     maxTokens: 32000, temperature: null, topP: 0.9, reasoningEffort: 'low',
     ...overrides,
   }
@@ -40,7 +41,7 @@ export async function seedModelProfile(model = 'classroom-model', provider = 'op
   const id = newId()
   const settings = {
     ...providerProfile({ revision: 0 }), newCredential: undefined, revision: undefined, profileId: undefined, makeDefault: undefined,
-    name: 'Classroom fixture', provider, model, credentialId: credentials[0]!.id,
+    name: unique('Classroom fixture'), provider, model, credentialId: credentials[0]!.id,
   }
   await env.DB.batch([
     env.DB.prepare('INSERT INTO hosted_ai_profiles (id, settings) VALUES (?, ?)').bind(id, JSON.stringify(settings)),

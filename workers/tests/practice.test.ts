@@ -10,7 +10,7 @@ import { api, call, expectStatus, json, manage } from './helpers/api'
 import { learningFixture } from './helpers/learning'
 import { constructionElectrician, electricianQuestions } from '../scripts/catalog/construction-electrician'
 import {
-  command, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest,
+  command, group, mixedQuestions, owner, publishedPractice, question, reachShortAnswer, signedIn, sql, startAttempt, tokenDigest, unique,
 } from './helpers/fixtures'
 
 const practising = ['practice.view', 'practice.submit']
@@ -21,13 +21,12 @@ const learner = (subject = 'alice', permissions = practising) => signedIn(subjec
 
 async function sampleSet(cookie: string) {
   const { sets } = await json(await call(`${api}/catalog/sets`, { cookie }))
-  // The sample catalog has one practice set in the site's single content language.
-  expect(sets).toEqual([{
+  // The sample catalog has one practice set in the site's single content language; other tests add their own sets.
+  expect(sets.filter((set: { slug: string }) => set.slug === constructionElectrician.slug)).toEqual([{
     slug: constructionElectrician.slug, version: 1, title: 'Construction Electrician', collectionTitle: 'Construction Electrician',
     questionCount: 4, requiresAiGrading: false, mistakeCount: 0,
   }])
-  const { slug, version } = sets[0]
-  return { slug, version }
+  return { slug: constructionElectrician.slug, version: 1 }
 }
 
 beforeEach(() => seedModelProfile())
@@ -146,11 +145,11 @@ describe('practice attempts', () => {
   it('requires the current view and submit permissions', async () => {
     const alice = await learner()
     const { path, attempt } = await startAttempt(alice.cookie, await sampleSet(alice.cookie))
-    await sql("DELETE FROM account_permissions WHERE permission = 'practice.submit'")
+    await sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'practice.submit'", alice.id)
     expect((await call(path, { cookie: alice.cookie })).status).toBe(200)
     expect(await json(await command(alice.cookie, path, 0, { type: 'answer', questionId: attempt.currentQuestion.question.id, option: 'A' }), 403))
       .toEqual({ error: 'not_allowed' })
-    await sql("DELETE FROM account_permissions WHERE permission = 'practice.view'")
+    await sql("DELETE FROM account_permissions WHERE user_id = ? AND permission = 'practice.view'", alice.id)
     expect((await call(path, { cookie: alice.cookie })).status).toBe(403)
     expect((await json(await call(`${api}/practice/attempts`, { cookie: alice.cookie }))).attempts[0].canOpen).toBe(false)
   })
@@ -166,7 +165,7 @@ describe('practice attempts', () => {
     expect(before.answers).toHaveLength(5)
     expect(before.answers.every((answer: object) => !('aiFeedback' in answer))).toBe(true)
 
-    const restricted = await group('Restricted readers')
+    const restricted = await group(unique('Restricted readers'))
     expect((await manage(staff.cookie, `/collections/${practice.collection}`, 'PUT', {
       title: 'Practice collection', audience: 'groups', groupIds: [restricted], revision: 1,
     })).status).toBe(200)
@@ -184,7 +183,7 @@ describe('group collections', () => {
   it('offer practice only to group members and keep each attempt on its release', async () => {
     const staff = await owner()
     const [alice, bob] = [await learner('alice'), await learner('bob')]
-    const members = await group('Trade learners', [], [alice.id])
+    const members = await group(unique('Trade learners'), [], [alice.id])
     const original = question()
     const practice = await publishedPractice(staff.cookie, [original], { groupIds: [members] })
     const offered = async (cookie: string) => (await json(await call(`${api}/catalog/sets`, { cookie }))).sets
@@ -216,7 +215,7 @@ describe('practice writes recheck access when they commit', () => {
   async function racingLearner() {
     const learnerAccount = await learner('write-race', [])
     const other = await signedIn('other-account')
-    const raceGroup = await group('Write race group', [], [learnerAccount.id])
+    const raceGroup = await group(unique('Write race group'), [], [learnerAccount.id])
     const digest = await tokenDigest(learnerAccount.token)
     const repository = new PracticeRepository({ db: env.DB, actor: learnerAccount.id, session: tokenDigest(learnerAccount.token) })
     const set = await sampleSet((await learner('catalog-reader')).cookie)
@@ -298,7 +297,7 @@ describe('short-answer grading rechecks access after inference', () => {
   ])('does not save the grade after losing the $name', async ({ status, change }) => {
     const staff = await owner()
     const alice = await learner()
-    const members = await group('Graded learners', [], [alice.id])
+    const members = await group(unique('Graded learners'), [], [alice.id])
     const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { groupIds: [members] })
     const { path, id } = await startAttempt(alice.cookie, { slug: practice.resource, version: 1 })
     const revision = await reachShortAnswer(alice.cookie, path, practice.questions)

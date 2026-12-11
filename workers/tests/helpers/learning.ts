@@ -3,7 +3,7 @@ import { useModelProvider } from './ai'
 import { expect } from 'vitest'
 import { api, call, expectStatus, json, manage } from './api'
 import { systemPrompt, toolCall, toolResults, userInput } from './completion'
-import { group, mixedQuestions, owner, publishedPractice, signedIn, sql } from './fixtures'
+import { group, mixedQuestions, owner, publishedPractice, signedIn, sql, unique } from './fixtures'
 import { simpleDeck } from './decks'
 import { modelProvider } from './model-provider'
 
@@ -33,7 +33,7 @@ export async function learningFixture() {
   const staff = await owner()
   const reader = await signedIn('learning-reader', { permissions: ['learning.view', 'learning.explain'] })
   const peer = await signedIn('learning-peer', { permissions: ['learning.view', 'learning.explain'] })
-  const readers = await group('Learning readers', [], [reader.id])
+  const readers = await group(unique('Learning readers'), [], [reader.id])
   const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie), { groupIds: [readers] })
   const { profile } = await useModelProvider(staff.cookie, { provider: 'openrouter', model: 'openai/gpt-4o' })
 

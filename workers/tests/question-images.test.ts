@@ -80,7 +80,7 @@ describe('question images', () => {
     await removeUnusedQuestionImages(env)
     expect(await env.QUESTION_MEDIA.head(unused)).toBeNull()
     expect(await env.QUESTION_MEDIA.head(kept)).not.toBeNull()
-    expect(await env.DB.prepare('SELECT id FROM question_images').all()).toMatchObject({ results: [{ id: kept }] })
+    expect(await env.DB.prepare('SELECT id FROM question_images WHERE id IN (?, ?)').bind(kept, unused).all()).toMatchObject({ results: [{ id: kept }] })
   })
 
   it('accepts a set of up to the question limit', async () => {

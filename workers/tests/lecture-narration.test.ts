@@ -16,12 +16,27 @@ beforeEach(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 const clip = expect.stringMatching(/^[0-9a-f]{64}$/)
 const spokenTexts = () => fishAudioDouble.calls.map(entry => (entry.body as { text: string }).text)
 
-/** The fixture's deck with a second beat on its second slide: two distinct beats in all. */
-function twoBeatDeck(): LectureDeck {
-  const deck = simpleDeck()
-  deck.slides[1]!.narration = [{ say: spoken, focus: 'title' }, { say: 'Then compare the two quantities.', focus: 'point:0' }]
+/**
+ * `text` made a beat no other test's lecture says: lectures share the clip of an identical beat, and every test in the file
+ * shares its database and bucket.
+ */
+const ownBeat = (text = spoken) => `${text} Note ${newId().slice(-12)}.`
+
+/** `deck` with every beat saying `beat`. */
+function saying(deck: LectureDeck, beat: string): LectureDeck {
+  deck.slides.forEach(slide => { slide.narration = slide.narration.map(entry => ({ ...entry, say: beat })) })
   return deck
 }
+
+/** The fixture's deck saying `first`, with `second` as a second beat on its second slide: two distinct beats in all. */
+function twoBeatDeck(first: string, second: string): LectureDeck {
+  const deck = saying(simpleDeck(), first)
+  deck.slides[1]!.narration = [{ say: first, focus: 'title' }, { say: second, focus: 'point:0' }]
+  return deck
+}
+
+/** Two beats of this test's own: the fixture's beat and a short second one. */
+const ownBeats = () => [ownBeat(), ownBeat('Then compare the two quantities.')] as const
 
 /** Sends an authoring request to the application Worker of a deployment without a speech provider. */
 function withoutSpeech(cookie: string, path: string, method: string, body?: unknown) {
@@ -56,7 +71,8 @@ describe('prepared lecture narration', () => {
   it('synthesizes each distinct beat once, in the content language and voice, and maps each slide to its clips', async () => {
     const { lectureId, revision, author: staffAuthor } = await learningFixture()
     const path = `/lectures/${lectureId}`
-    const deck = twoBeatDeck()
+    const [beat, nextBeat] = ownBeats()
+    const deck = twoBeatDeck(beat, nextBeat)
     await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision, deck }), 200)
     expect((await json(await staffAuthor(path))).lecture.narration).toBeNull()
 
@@ -66,7 +82,7 @@ describe('prepared lecture narration', () => {
     const [first, second] = prepared.narration[deck.slides[1]!.id]
     expect(first).not.toBe(second)
     expect(new Set(Object.values(prepared.narration as Record<string, string[]>).map(clips => clips[0]))).toEqual(new Set([first]))
-    expect(fishAudioDouble.calls).toEqual([spoken, 'Then compare the two quantities.'].map(text => expect.objectContaining({
+    expect(fishAudioDouble.calls).toEqual([beat, nextBeat].map(text => expect.objectContaining({
       path: 'tts', body: { text, format: 'mp3', reference_id: 'test-voice', language: 'en' },
     })))
     expect((await json(await staffAuthor(path))).lecture.narration).toEqual(prepared.narration)
@@ -77,7 +93,7 @@ describe('prepared lecture narration', () => {
 
     // An edited beat leaves its slide without narration until it is prepared, and only that beat is synthesized.
     const edited = structuredClone(deck)
-    edited.slides[2]!.narration = [{ say: `${spoken} Then write the answer with its unit.`, focus: null }]
+    edited.slides[2]!.narration = [{ say: `${beat} Then write the answer with its unit.`, focus: null }]
     await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision: revision + 1, deck: edited }), 200)
     const { narration: partial } = (await json(await staffAuthor(path))).lecture
     expect(Object.keys(partial)).toEqual([0, 1, 3].map(index => deck.slides[index]!.id))
@@ -89,7 +105,8 @@ describe('prepared lecture narration', () => {
 
   it('reuses only clips a lecture claims, and stores again a clip whose object no claim keeps', async () => {
     const { lectureId, revision, lectureInput, author: staffAuthor } = await learningFixture()
-    const deck = twoBeatDeck()
+    const [beat, nextBeat] = ownBeats()
+    const deck = twoBeatDeck(beat, nextBeat)
     await expectStatus(staffAuthor(`/lectures/${lectureId}/deck`, 'PUT', { revision, deck }), 200)
     const prepared = await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
     expect(fishAudioDouble.calls).toHaveLength(2)
@@ -108,11 +125,11 @@ describe('prepared lecture narration', () => {
 
     // Once no lecture claims them, the objects still in the bucket may be swept at any moment, so they are made again,
     // under new keys: the sweep can never delete what a new claim names.
-    await sql('DELETE FROM lecture_narration')
+    await sql('DELETE FROM lecture_narration WHERE lecture_id IN (?, ?)', lectureId, sibling)
     expect(await env.LECTURE_RECORDINGS.head(keys.get(first)!)).not.toBeNull()
     const again = await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
     expect(again.narration).toEqual(prepared.narration)
-    expect(spokenTexts().slice(2).sort()).toEqual([spoken, 'Then compare the two quantities.'].sort())
+    expect(spokenTexts().slice(2).sort()).toEqual([beat, nextBeat].sort())
     const remade = await objectsOf(lectureId)
     expect([...remade.keys()].sort()).toEqual([first, second].sort())
     for (const [clip, key] of remade) expect(key).not.toBe(keys.get(clip))
@@ -151,17 +168,21 @@ describe('prepared lecture narration', () => {
     expect(Object.keys(narration)).toHaveLength(4)
     const learned = (await json(await call(`${api}/learning/learnings/${own}/lectures/${lecture}`, { cookie: creator.cookie }))).lecture
     expect(learned.narration).toEqual(narration)
-    expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'lecture.narration_prepared'")).toBe(0)
+    expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'lecture.narration_prepared' AND target_id = ?", lecture)).toBe(0)
   })
 
   it('prepares the clips a lecture lacks when it is published, and serves them to its authors and readers', async () => {
     const fixture = await learningFixture()
-    const { staff, reader, peer, lectureId, revision, lecturePath, deck, author: staffAuthor } = fixture
+    const { staff, reader, peer, lectureId, lecturePath, author: staffAuthor } = fixture
     const path = `/lectures/${lectureId}`
+    const [beat, nextBeat] = ownBeats()
+    // Every slide of the deck says the same beat.
+    const deck = saying(fixture.deck, beat)
+    await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision: fixture.revision, deck }), 200)
+    const revision = fixture.revision + 1
     await publishParents(fixture)
     await expectStatus(staffAuthor(path, 'PATCH', { action: 'publish', revision }), 200)
-    // Every slide of the fixture's deck says the same beat.
-    expect(spokenTexts()).toEqual([spoken])
+    expect(spokenTexts()).toEqual([beat])
     const { lecture } = await json(await call(lecturePath, { cookie: reader.cookie }))
     const [[shared]] = Object.values(lecture.narration as Record<string, string[]>)
     expect(lecture.narration).toEqual(Object.fromEntries(deck.slides.map(slide => [slide.id, [shared]])))
@@ -178,7 +199,7 @@ describe('prepared lecture narration', () => {
     expect(await streamStatus(call(`${clips}/not-a-clip`, { cookie: staff.cookie }))).toBe(400)
 
     // A clip of the draft only plays for authors until the lecture is published again.
-    const edited = twoBeatDeck()
+    const edited = twoBeatDeck(beat, nextBeat)
     await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision, deck: edited }), 200)
     const prepared = await json(await staffAuthor(`${path}/narration`, 'POST'))
     const added = prepared.narration[edited.slides[1]!.id][1]
@@ -214,8 +235,10 @@ describe('prepared lecture narration', () => {
 
   it('leaves the lecture unpublished when the speech provider fails', async () => {
     const fixture = await learningFixture()
-    const { reader, lectureId, revision, lecturePath, author: staffAuthor } = fixture
+    const { reader, lectureId, lecturePath, author: staffAuthor } = fixture
     const path = `/lectures/${lectureId}`
+    await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision: fixture.revision, deck: saying(fixture.deck, ownBeat()) }), 200)
+    const revision = fixture.revision + 1
     await publishParents(fixture)
     fishAudioDouble.available = false
     expect(await json(await staffAuthor(path, 'PATCH', { action: 'publish', revision }), 502)).toEqual({ error: 'narration_failed' })
@@ -228,13 +251,17 @@ describe('prepared lecture narration', () => {
 
   it('sweeps clips once no lecture says their beat', async () => {
     const fixture = await learningFixture()
-    const { lectureId, revision, author: staffAuthor } = fixture
+    const { lectureId, author: staffAuthor } = fixture
     const path = `/lectures/${lectureId}`
-    await fixture.publishAll()
+    const beat = ownBeat()
+    await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision: fixture.revision, deck: saying(fixture.deck, beat) }), 200)
+    const revision = fixture.revision + 1
+    await publishParents(fixture)
+    await expectStatus(staffAuthor(path, 'PATCH', { action: 'publish', revision }), 200)
     const first = (await json(await staffAuthor(path))).lecture.narration
     const original = Object.values(first as Record<string, string[]>)[0]![0]!
     const edited = simpleDeck()
-    edited.slides.forEach(slide => { slide.narration = [{ say: `${spoken} Say it once more.`, focus: null }] })
+    edited.slides.forEach(slide => { slide.narration = [{ say: `${beat} Say it once more.`, focus: null }] })
     await expectStatus(staffAuthor(`${path}/deck`, 'PUT', { revision, deck: edited }), 200)
     const replacement = Object.values((await json(await staffAuthor(`${path}/narration`, 'POST'))).narration as Record<string, string[]>)[0]![0]!
     const keys = await objectsOf(lectureId)

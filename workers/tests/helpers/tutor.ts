@@ -29,15 +29,16 @@ export const toolRequest = 'Verify this calculation and find an example.'
 
 /**
  * Scripts the provider to call tools for {@link toolRequest} and answer once their results are back.
- * `beforeAnswer` runs after the tools and before the final answer.
+ * The catalog search adds `searchFor`, so it finds a test's own questions on a catalog other tests share; `beforeAnswer`
+ * runs after the tools and before the final answer.
  */
-export function scriptToolUse(beforeAnswer?: () => Promise<unknown>) {
+export function scriptToolUse({ searchFor = '', beforeAnswer }: { searchFor?: string; beforeAnswer?: () => Promise<unknown> } = {}) {
   modelProvider.script(async request => {
     if (followUpMessage(request) !== toolRequest) return undefined
     if (request.tools && !toolResults(request.messages).size) {
       return { reasoning_content: 'Provider-only reasoning.', tool_calls: [
         toolCall('math', 'calculate', { operation: 'divide', left: 24, right: 8 }),
-        toolCall('related', 'search_catalog', { query: 'Why must a circuit be closed?' }),
+        toolCall('related', 'search_catalog', { query: `Why must a circuit be closed? ${searchFor}`.trim() }),
         toolCall('unknown', 'unavailable_tool'),
       ] }
     }

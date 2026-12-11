@@ -1,13 +1,13 @@
 import { configuredMedia, synthesizeSpeech, transcribeAudio } from '../src/ai/capabilities'
 import { audioCalls, googleAudioEndpoint, openAiAudioEndpoint, otherAudioKey } from './helpers/audio-providers'
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { practiceTutorConversationDays, dayMs } from '@testready/shared'
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { aiTraceRetentionLimits, practiceTutorConversationDays, dayMs } from '@testready/shared'
 import { removeExpiredTutorRuns } from '../src/tutor/run'
 import { seedModelProfile, useModelProvider } from './helpers/ai'
 import { account, api, call, json, manage } from './helpers/api'
 import { fishAudioDouble, spokenAudio } from './helpers/fish-audio'
-import { command, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
+import { auditEvents, command, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
 import { generatedImage, imageProvider } from './helpers/image-provider'
 import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { askSearchTutor, explainPractice, scriptTool, searchQuestion } from './helpers/tutor'
@@ -169,23 +169,30 @@ describe('tutor images', () => {
 describe('trace retention', () => {
   const setRetention = (cookie: string, body: object) => manage(cookie, '/data/retention', 'PUT', body)
   const retention = async (cookie: string) => json(await manage(cookie, '/data/retention'))
+  /** Puts the site's retention back to the seeded default once the current test finishes, for tests that change it. */
+  const restoreRetention = (cookie: string) => onTestFinished(async () => {
+    const { revision } = await retention(cookie)
+    await json(await setRetention(cookie, { days: aiTraceRetentionLimits.defaultDays, revision }))
+  })
 
   it('lets owners set the retention, guarded by revision and audited', async () => {
     const staff = await owner()
-    expect(await retention(staff.cookie)).toEqual({ days: 30, revision: 0 })
+    const { revision } = await retention(staff.cookie)
+    expect(await retention(staff.cookie)).toEqual({ days: 30, revision })
+    restoreRetention(staff.cookie)
     // Retention is site data policy, not AI configuration: AI editors and auditors cannot read or change it.
     const manager = await signedIn('manager', { role: 'manager', management: ['ai.config.read', 'ai.config.write', 'audit.view'] })
     expect((await manage(manager.cookie, '/data/retention')).status).toBe(403)
-    expect((await setRetention(manager.cookie, { days: 7, revision: 0 })).status).toBe(403)
-    expect((await setRetention(staff.cookie, { days: 0, revision: 0 })).status).toBe(400)
-    expect((await setRetention(staff.cookie, { days: 366, revision: 0 })).status).toBe(400)
+    expect((await setRetention(manager.cookie, { days: 7, revision })).status).toBe(403)
+    expect((await setRetention(staff.cookie, { days: 0, revision })).status).toBe(400)
+    expect((await setRetention(staff.cookie, { days: 366, revision })).status).toBe(400)
 
-    expect(await json(await setRetention(staff.cookie, { days: 7, revision: 0 }))).toEqual({ days: 7, revision: 1 })
-    expect((await setRetention(staff.cookie, { days: 14, revision: 0 })).status).toBe(409)
-    expect(await retention(staff.cookie)).toEqual({ days: 7, revision: 1 })
+    expect(await json(await setRetention(staff.cookie, { days: 7, revision }))).toEqual({ days: 7, revision: revision + 1 })
+    expect((await setRetention(staff.cookie, { days: 14, revision })).status).toBe(409)
+    expect(await retention(staff.cookie)).toEqual({ days: 7, revision: revision + 1 })
     expect((await account((await signedIn('alice')).cookie)).aiTraceRetentionDays).toBe(7)
-    const audit = await env.DB.prepare("SELECT detail FROM manager_audit WHERE action = 'ai.trace_retention_updated'").all<{ detail: string }>()
-    expect(audit.results.map(row => JSON.parse(row.detail))).toEqual([{ days: 7 }])
+    const audit = (await auditEvents(staff.cookie)).filter(event => event.action === 'ai.trace_retention_updated')
+    expect(audit.map(event => event.detail)).toEqual([{ days: 7 }])
   })
 
   it('removes runs past the current retention when the cleanup runs', async () => {
@@ -193,15 +200,17 @@ describe('trace retention', () => {
     const learner = await signedIn('alice', { permissions: searching })
     await askSearchTutor(learner.cookie)
     await askSearchTutor(learner.cookie)
-    const [older] = (await env.DB.prepare('SELECT id FROM tutor_runs ORDER BY started_at').all<{ id: string }>()).results
+    const runs = () => env.DB.prepare('SELECT id FROM tutor_runs WHERE user_id = ? ORDER BY started_at, id').bind(learner.id).all<{ id: string }>()
+    const [older, newer] = (await runs()).results
     await sql('UPDATE tutor_runs SET started_at = started_at - ? WHERE id = ?', 10 * dayMs, older!.id)
     await sql('UPDATE tutor_turns SET expires_at = expires_at - ? WHERE id = ?', 10 * dayMs, older!.id)
 
     await removeExpiredTutorRuns(env.DB)
-    expect((await env.DB.prepare('SELECT COUNT(*) AS runs FROM tutor_runs').first<{ runs: number }>())!.runs).toBe(2)
-    await json(await setRetention(staff.cookie, { days: 7, revision: 0 }))
+    expect((await runs()).results).toHaveLength(2)
+    restoreRetention(staff.cookie)
+    await json(await setRetention(staff.cookie, { days: 7, revision: (await retention(staff.cookie)).revision }))
     await removeExpiredTutorRuns(env.DB)
-    expect((await env.DB.prepare('SELECT id FROM tutor_runs').all()).results).toHaveLength(1)
+    expect((await runs()).results).toEqual([{ id: newer!.id }])
   })
 
   it('keeps a Practice Tutor run while its conversation can resume, but removes its saved content', async () => {
@@ -214,14 +223,15 @@ describe('trace retention', () => {
     const question = practice.questions[4]!.id
     await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: question, option: acceptedShortAnswer }))
     expect((await explainPractice(learner.cookie, path, question)).status).toBe(200)
-    await json(await setRetention(staff.cookie, { days: 1, revision: 0 }))
-    await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE kind = 'practice'", 2 * dayMs)
+    restoreRetention(staff.cookie)
+    await json(await setRetention(staff.cookie, { days: 1, revision: (await retention(staff.cookie)).revision }))
+    await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE kind = 'practice' AND user_id = ?", 2 * dayMs, learner.id)
 
     await removeExpiredTutorRuns(env.DB)
-    const run = await env.DB.prepare("SELECT content FROM tutor_runs WHERE kind = 'practice'").first<{ content: string | null }>()
-    expect(run).toEqual({ content: null })
+    const practiceRuns = () => env.DB.prepare("SELECT content FROM tutor_runs WHERE kind = 'practice' AND user_id = ?").bind(learner.id).all<{ content: string | null }>()
+    expect((await practiceRuns()).results).toEqual([{ content: null }])
 
     await removeExpiredTutorRuns(env.DB, Date.now() + (practiceTutorConversationDays + 1) * dayMs)
-    expect(await env.DB.prepare("SELECT id FROM tutor_runs WHERE kind = 'practice'").first()).toBeNull()
+    expect((await practiceRuns()).results).toEqual([])
   })
 })
