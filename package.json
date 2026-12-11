@@ -12,8 +12,6 @@
     "build": "cd frontend && pnpm build",
     "preview:local": "pnpm build && node workers/scripts/preview-local.mjs",
     "licenses:report": "node scripts/third-party-licenses.mjs",
-    "check": "pnpm check:code && pnpm test:workers",
-    "check:code": "node --test packages/shared/tests/*.test.ts && pnpm --dir workers typecheck && pnpm --dir frontend run lint && pnpm --dir frontend run check:unused && pnpm --dir frontend run prebuild && pnpm --dir frontend run build",
-    "test:workers": "pnpm --dir workers test"
+    "check": "node --test packages/shared/tests/*.test.ts && pnpm --dir workers typecheck && pnpm --dir frontend run lint && pnpm --dir frontend run check:unused && pnpm --dir frontend run prebuild && pnpm --dir frontend run build && pnpm --dir workers test"
   }
 }

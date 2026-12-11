@@ -1,8 +1,7 @@
 name: Checks
 
-# The release checks of `pnpm check`, on every push to main and every pull request, and on a version tag before its
-# release. The Worker/D1 integration tests run as shards on separate runners: each runner has a few cores, and the test
-# config runs one test runtime per four cores (workers/vitest.config.ts).
+# The release checks of `pnpm check`, as scripts/deploy-cf.sh runs them before a deploy: on every push to main, every
+# pull request, and a version tag before its release.
 on:
   push:
     branches: [main]
@@ -17,8 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  code:
-    name: Contracts, type checks, lint and build
+  check:
+    name: Release checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,21 +27,4 @@ jobs:
           node-version-file: package.json
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check:code
-
-  worker-tests:
-    name: Worker tests (${{ matrix.shard }}/${{ strategy.job-total }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: package.json
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:workers --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: pnpm check

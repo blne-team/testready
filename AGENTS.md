@@ -132,7 +132,7 @@ Add a new entry where its scope and owner fit; don't attach site-wide policy to 
 | Release a version (CI checks the tag, then publishes a GitHub Release) | `git tag vX.Y.Z && git push origin vX.Y.Z` |
 | Deploy | `bash scripts/deploy-cf.sh <app-config> <site-config>` |
 
-For hosted changes, run the Worker integration tests and both type checks; for frontend changes, also the design-system guard and the unused-code check. `.github/workflows/checks.yml` runs every check on pushes to `main` and on pull requests, with the Worker tests split across runners.
+For hosted changes, run the Worker integration tests and both type checks; for frontend changes, also the design-system guard and the unused-code check. `.github/workflows/checks.yml` runs `pnpm check` on pushes to `main` and on pull requests.
 
 ## Conventions
 
