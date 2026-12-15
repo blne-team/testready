@@ -15,7 +15,8 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
 import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Spinner } from '@/ui/components/spinner'
@@ -27,14 +28,14 @@ import { accountApi } from './api'
  * syncs across the person's devices, renaming and removing it, and adding a passkey on this device. Then, when the site
  * offers external providers or the account has linked one, its linked provider accounts with unlinking, and a button to
  * link each offered provider not linked yet. The account's last sign-in method, of either kind, cannot be removed.
+ * Settings reads the lists, with the account's agents, in one request.
  */
 const i18n = useI18nStore()
 const router = useRouter()
 const session = useHostedSession()
 const id = useId()
-const passkeys = shallowRef<Passkey[]>()
-const identities = shallowRef<LinkedIdentity[]>()
-const loading = useRequestTask()
+const passkeys = defineModel<Passkey[]>('passkeys', { required: true })
+const identities = defineModel<LinkedIdentity[]>('identities', { required: true })
 const adding = usePasskeyTask()
 const renameTask = useRequestTask()
 const removing = useRequestTask()
@@ -42,21 +43,12 @@ const unlinking = useRequestTask()
 const newName = ref('')
 const renaming = shallowRef<Passkey>()
 const renameDraft = ref('')
-const atLimit = computed(() => (passkeys.value?.length ?? 0) >= passkeyLimits.perAccount)
-const onlyOne = computed(() => (passkeys.value?.length ?? 0) + (identities.value?.length ?? 0) === 1)
-const showLinked = computed(() => !!identities.value && (session.siteSignIn.providers.length > 0 || identities.value.length > 0))
-const unlinked = computed(() => session.siteSignIn.providers.filter(provider => !identities.value?.some(identity => identity.providerId === provider.id)))
+const atLimit = computed(() => passkeys.value.length >= passkeyLimits.perAccount)
+const onlyOne = computed(() => passkeys.value.length + identities.value.length === 1)
+const showLinked = computed(() => session.siteSignIn.providers.length > 0 || identities.value.length > 0)
+const unlinked = computed(() => session.siteSignIn.providers.filter(provider => !identities.value.some(identity => identity.providerId === provider.id)))
 /** Settings' sign-in methods, where linking a provider account comes back to. */
 const returnTo = router.resolve({ name: 'settings', hash: '#sign-in' }).fullPath
-
-function load() {
-  return loading.run(async signal => {
-    const [passkeyList, identityList] = await Promise.all([accountApi.passkeys(signal), accountApi.identities(signal)])
-    if (signal.aborted) return
-    passkeys.value = passkeyList.passkeys
-    identities.value = identityList.identities
-  }, 'settingsSignInLoadError')
-}
 
 function add() {
   const name = newName.value.trim()
@@ -68,7 +60,7 @@ function add() {
     if (signal.aborted) return
     const passkey = await accountApi.addPasskey({ name, credential }, signal)
     if (signal.aborted) return
-    passkeys.value = [...passkeys.value ?? [], passkey]
+    passkeys.value = [...passkeys.value, passkey]
     newName.value = ''
     toast.success(i18n.t('settingsPasskeyAdded'))
   }, 'settingsPasskeyAddError')
@@ -87,7 +79,7 @@ function rename() {
   return renameTask.run(async signal => {
     await accountApi.renamePasskey(passkey.id, name, signal)
     if (signal.aborted) return
-    passkeys.value = passkeys.value?.map(row => row.id === passkey.id ? { ...row, name } : row)
+    passkeys.value = passkeys.value.map(row => row.id === passkey.id ? { ...row, name } : row)
     renaming.value = undefined
     toast.success(i18n.t('settingsPasskeyRenamed'))
   }, 'settingsPasskeyRenameError')
@@ -98,7 +90,7 @@ function remove(passkey: Passkey, done: () => void) {
     await accountApi.removePasskey(passkey.id, signal)
     if (signal.aborted) return
     done()
-    passkeys.value = passkeys.value?.filter(row => row.id !== passkey.id)
+    passkeys.value = passkeys.value.filter(row => row.id !== passkey.id)
     toast.success(i18n.t('settingsPasskeyRemoved'))
   }, 'settingsPasskeyRemoveError')
 }
@@ -108,12 +100,11 @@ function unlink(identity: LinkedIdentity, done: () => void) {
     await accountApi.unlinkIdentity(identity.id, signal)
     if (signal.aborted) return
     done()
-    identities.value = identities.value?.filter(row => row.id !== identity.id)
+    identities.value = identities.value.filter(row => row.id !== identity.id)
     toast.success(i18n.t('settingsIdentityUnlinked'))
   }, 'settingsIdentityUnlinkError')
 }
 
-void load()
 </script>
 
 <template>
@@ -124,15 +115,7 @@ void load()
         <h3 class="font-medium">{{ i18n.t('settingsPasskeysHeading') }}</h3>
         <p class="text-muted-foreground">{{ i18n.t('settingsPasskeysHint') }}</p>
       </CardContent>
-      <CardContent v-if="loading.busy.value && !passkeys" class="border-t py-5">
-        <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{{ i18n.t('settingsSignInLoading') }}</p>
-      </CardContent>
-      <CardContent v-if="loading.message.value" class="border-t py-5">
-        <WorkspaceNotice tone="error" :text="i18n.t(loading.message.value)">
-          <Button variant="outline" size="sm" :disabled="loading.busy.value" @click="load">{{ i18n.t('savedRetry') }}</Button>
-        </WorkspaceNotice>
-      </CardContent>
-      <ul v-if="passkeys?.length">
+      <ul v-if="passkeys.length">
         <li v-for="passkey in passkeys" :key="passkey.id" class="border-t">
           <CardContent class="flex flex-wrap items-start justify-between gap-3 py-5">
             <div class="flex min-w-0 flex-1 basis-56 gap-3">
@@ -144,10 +127,10 @@ void load()
                 </h4>
                 <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
                   <dt class="text-muted-foreground">{{ i18n.t('settingsPasskeyCreated') }}</dt>
-                  <dd><time :datetime="new Date(passkey.createdAt).toISOString()">{{ i18n.formatDateTime(passkey.createdAt) }}</time></dd>
+                  <dd><time :datetime="new Date(passkey.createdAt).toISOString()">{{ i18n.d(passkey.createdAt, 'dateTime') }}</time></dd>
                   <dt class="text-muted-foreground">{{ i18n.t('settingsPasskeyLastUsed') }}</dt>
                   <dd>
-                    <time v-if="passkey.lastUsedAt !== null" :datetime="new Date(passkey.lastUsedAt).toISOString()">{{ i18n.formatDateTime(passkey.lastUsedAt) }}</time>
+                    <time v-if="passkey.lastUsedAt !== null" :datetime="new Date(passkey.lastUsedAt).toISOString()">{{ i18n.d(passkey.lastUsedAt, 'dateTime') }}</time>
                     <template v-else>{{ i18n.t('settingsPasskeyNeverUsed') }}</template>
                   </dd>
                 </dl>
@@ -172,8 +155,8 @@ void load()
           </CardContent>
         </li>
       </ul>
-      <CardContent v-if="passkeys" class="border-t py-5">
-        <p v-if="atLimit" class="text-sm text-muted-foreground">{{ i18n.t('settingsPasskeyAtLimit', { n: passkeyLimits.perAccount }) }}</p>
+      <CardContent class="border-t py-5">
+        <p v-if="atLimit" class="text-sm text-muted-foreground">{{ i18n.t('settingsPasskeyAtLimit', { passkeys: i18n.t('settingsPasskeyCount', passkeyLimits.perAccount) }) }}</p>
         <form v-else class="grid gap-3" @submit.prevent="add">
           <Field>
             <FieldLabel :for="`${id}-new`">{{ i18n.t('settingsPasskeyAddLabel') }}</FieldLabel>
@@ -192,7 +175,7 @@ void load()
       </CardContent>
     </Card>
 
-    <Card v-if="showLinked && identities" class="gap-0 py-0">
+    <Card v-if="showLinked" class="gap-0 py-0">
       <CardContent class="grid gap-1 py-5 text-sm">
         <h3 class="font-medium">{{ i18n.t('settingsIdentitiesHeading') }}</h3>
         <p class="text-muted-foreground">{{ i18n.t('settingsIdentitiesHint') }}</p>
@@ -210,10 +193,10 @@ void load()
                     <dd class="wrap-anywhere"><bdi>{{ identity.email }}</bdi></dd>
                   </template>
                   <dt class="text-muted-foreground">{{ i18n.t('settingsIdentityLinked') }}</dt>
-                  <dd><time :datetime="new Date(identity.createdAt).toISOString()">{{ i18n.formatDateTime(identity.createdAt) }}</time></dd>
+                  <dd><time :datetime="new Date(identity.createdAt).toISOString()">{{ i18n.d(identity.createdAt, 'dateTime') }}</time></dd>
                   <dt class="text-muted-foreground">{{ i18n.t('settingsPasskeyLastUsed') }}</dt>
                   <dd>
-                    <time v-if="identity.lastUsedAt !== null" :datetime="new Date(identity.lastUsedAt).toISOString()">{{ i18n.formatDateTime(identity.lastUsedAt) }}</time>
+                    <time v-if="identity.lastUsedAt !== null" :datetime="new Date(identity.lastUsedAt).toISOString()">{{ i18n.d(identity.lastUsedAt, 'dateTime') }}</time>
                     <template v-else>{{ i18n.t('settingsPasskeyNeverUsed') }}</template>
                   </dd>
                 </dl>
@@ -251,6 +234,7 @@ void load()
           </Field>
           <WorkspaceNotice v-if="renameTask.message.value" tone="error" :text="i18n.t(renameTask.message.value)" />
           <DialogFooter>
+            <Button type="button" variant="outline" :disabled="renameTask.busy.value" @click="renaming = undefined">{{ i18n.t('commonCancel') }}</Button>
             <Button type="submit" :disabled="renameTask.busy.value || !renameDraft.trim() || renameDraft.trim() === renaming?.name">
               <Spinner v-if="renameTask.busy.value" aria-hidden="true" />{{ i18n.t('settingsPasskeyRename') }}
             </Button>

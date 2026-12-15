@@ -1,98 +1,125 @@
-import { narrationLimits, type LectureDeck, type Locale, type PreparedNarration } from '@testready/shared'
-import { synthesizeSpeech } from '../ai/capabilities'
+import { narrationLimits, type PreparedNarration } from '@testready/shared'
+import { admitMedia, runMediaQueue, siteMedia, synthesizeSpeech } from '../ai/capabilities'
 import { auditStatement } from '../platform/audit'
-import { AiProviderError, type RequestContext } from '../platform/http'
-import { lectureFrom } from '../platform/learning-visibility'
+import { AiProviderError, fail, type Bindings, type RequestContext } from '../platform/http'
+import { lectureFrom, lectureRead } from '../platform/learning-visibility'
 import { AccountRepository, notFound } from '../platform/request'
-import { contentLocaleSql } from '../platform/site-languages'
-import { serveStoredObject } from '../platform/stored-objects'
-import { author, learningOfItem, lectureReady, staffLearning } from './authoring-store'
-import { deckClips, deckNarration, lectureSays, narrationObjectKey, narrationVoice, says } from './narration-clips'
-import { lectureRead } from './repository'
+import { claimed, claimStatement, serveStoredObject, storeObject, uploadedAt, type StoredBytes } from '../platform/stored-objects'
+import { lessonStepsOf } from '../platform/lesson-pages'
+import { author, learningOfItem, staffLearning, type Role } from './authoring-store'
+import { lectureSays, lessonClips, lessonNarration, narrationColumn, says, type SpokenStep } from './narration-clips'
 
-/** Why a deck's narration was not prepared: the lecture is out of reach, the site has no speech provider, or a limit or the provider refused. */
+/** Why a lesson's narration was not prepared: the lecture is out of reach, the site has no speech provider, or a limit or the provider refused. */
 export type Unprepared = 'missing' | 'unavailable' | 'rate_limited' | 'narration_failed'
 
 /** The answer for a narration that was not prepared. */
 export function unprepared(c: RequestContext, reason: Unprepared) {
   switch (reason) {
     case 'missing': return notFound(c)
-    case 'unavailable': return c.json({ error: 'ai_unavailable' }, 503)
-    case 'rate_limited': return c.json({ error: 'rate_limited' }, 429)
-    case 'narration_failed': return c.json({ error: 'narration_failed' }, 502)
+    case 'unavailable': return fail(c, 'ai_unavailable', 503)
+    case 'rate_limited': return fail(c, 'rate_limited', 429)
+    case 'narration_failed': return fail(c, 'narration_failed', 502)
   }
 }
 
 /**
- * Runs `task` on each item, at most `limit` at a time, and stops starting tasks once one fails. Answers the first failure,
- * after the tasks already started have settled.
+ * Stores narration clip `clip`, synthesized by `synthesize` only when nothing claimable is stored under it yet
+ * (`uploadedAt`), and answers its bytes as stored. A clip is named by what decides its audio (`clipOf`), not by
+ * its bytes, and speech differs from one synthesis of the same text to the next: a clip already stored under its name, by
+ * an earlier preparation or a concurrent one, is that narration, and is kept as it is rather than synthesized or stored again.
  */
-async function eachLimited<T>(items: readonly T[], limit: number, task: (item: T) => Promise<void>) {
-  const queue = items[Symbol.iterator]()
-  let failure: { error: unknown } | undefined
-  const worker = async () => {
-    for (let next = queue.next(); !next.done && !failure; next = queue.next()) {
-      await task(next.value).catch((error: unknown) => { failure ??= { error } })
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return failure
+async function storedClip(env: Bindings, clip: string, synthesize: () => Promise<{ audio: Uint8Array; mediaType: string }>) {
+  const stored = await uploadedAt(env, clip)
+  if (stored !== null) return stored
+  const { audio, mediaType } = await synthesize()
+  // A concurrent preparation that stored its own take of the clip first keeps it (`storeObject`).
+  return storeObject(env, clip, audio, mediaType)
 }
 
-/** The prepared narration of one lecture's deck: synthesizing its clips for authors, and serving them. */
+/** The prepared narration of one lecture's lesson: synthesizing its clips for authors in rounds, and serving them. */
 export class LectureNarration extends AccountRepository {
   constructor(private readonly c: RequestContext, private readonly lectureId: string) { super(c) }
 
   /**
-   * Prepares the narration of the lecture's draft deck, as an author who may `role` it, and when given, only at `revision`;
-   * to `publish`, only a draft that publishing would accept. Synthesizes each distinct beat whose clip no lecture claims,
-   * then claims every clip of the deck for the lecture. Each synthesis is stored under a fresh key, and a clip is reused
-   * only by copying the key of a claim that still keeps it, in the statement that claims it: a key the sweep finds
-   * unclaimed is never claimed again, so the sweep never deletes the bytes of a claim. A provider failure still claims the
-   * clips made before it, so a retry synthesizes only the rest.
+   * The draft lesson of the lecture as its narration reads it, while the author may `role` it, at `revision` when given:
+   * the draft's revision, the lesson's language (null without a lesson), each step in playing order with what it says,
+   * and the clips the lecture claims. Only the steps are read, whatever the size of their pages.
    */
-  async prepare(role: 'narrate' | 'publish', revision?: number): Promise<PreparedNarration | Unprepared> {
-    const { c } = this
-    const args = [...await this.args(), this.lectureId] as const
-    const publishable = role === 'publish' ? `AND l.published_revision IS NOT l.revision AND ${lectureReady('l.draft', 'l.id', { publishing: true })}` : ''
-    const row = await this.db.prepare(`SELECT l.revision, json_extract(l.draft, '$.deck') AS deck, ${contentLocaleSql} AS contentLocale
-      FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id
-      WHERE l.id = ?3 AND ${author(role)} AND (?4 IS NULL OR l.revision = ?4) ${publishable}`)
-      .bind(...args, revision ?? null).first<{ revision: number; deck: string | null; contentLocale: Locale }>()
-    if (!row) return 'missing'
-    const voice = narrationVoice(c.get('aiMedia').speech, row.contentLocale)
-    if (!voice) return 'unavailable'
-    const deck = row.deck ? JSON.parse(row.deck) as LectureDeck : null
-    if (!deck) return { revision: row.revision, narration: null }
-    // A stored deck has at most `narrationLimits.clips` beats, which bounds the work of one request.
-    const beats = new Map((await deckClips(voice, deck)).flatMap(slide => slide.beats).map(beat => [beat.clip, beat.say]))
+  private async draft(role: Role, revision?: number) {
+    const from = 'FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id'
+    const where = `l.id = ?3 AND ${author(role)} AND (?4 IS NULL OR l.revision = ?4)`
+    const args = [...await this.args(), this.lectureId, revision ?? null] as const
+    const [lecture, steps] = await this.db.batch([
+      this.db.prepare(`SELECT l.revision, json_extract(l.draft, '$.lesson.lang') AS lang, ${narrationColumn('l.id')} ${from} WHERE ${where}`).bind(...args),
+      this.db.prepare(`SELECT json_extract(step.value, '$.id') AS id, json_extract(step.value, '$.say') AS say
+        ${from} JOIN ${lessonStepsOf('l.id', 'draft')} WHERE ${where} ORDER BY page.position, step.key`).bind(...args),
+    ])
+    const row = lecture!.results[0] as { revision: number; lang: string | null; clips: string } | undefined
+    return row && { revision: row.revision, lang: row.lang, steps: steps!.results as unknown as SpokenStep[], claimed: JSON.parse(row.clips) as string[] }
+  }
 
-    const { results: kept } = await this.db.prepare(`SELECT DISTINCT clip FROM lecture_narration WHERE clip IN (SELECT value FROM json_each(?))`)
-      .bind(JSON.stringify([...beats.keys()])).all<{ clip: string }>()
+  /**
+   * The clips publishing the draft at `revision` needs, with the site's speech provider (none without one or without a
+   * lesson), and how many of them the lecture does not claim yet; null when the author may not read the draft at that
+   * revision.
+   */
+  async needed(revision: number) {
+    const draft = await this.draft('read', revision)
+    if (!draft) return null
+    const voice = (await siteMedia(this.c)).speech
+    if (!voice || draft.lang === null) return { clips: [], missing: 0 }
+    const clips = [...new Set((await lessonClips(voice, draft.lang, draft.steps)).flatMap(step => step.parts.map(part => part.clip)))]
+    const claimed = new Set(draft.claimed)
+    return { clips, missing: clips.filter(clip => !claimed.has(clip)).length }
+  }
+
+  /**
+   * Prepares one round of the narration of the lecture's draft lesson, as an author who may narrate it. Of the distinct
+   * clips its steps say that the lecture does not claim, keeps each stored under its name already, and synthesizes at
+   * most `narrationLimits.clipsPerRequest` of the others in the lesson's language and stores them (`storedClip`); then
+   * claims those clips and names every claimed clip of the lesson for the lecture. Answers the narration so far and how
+   * many clips remain for the next round. A provider failure still claims and names the clips made before it, so a retry
+   * synthesizes only the rest.
+   */
+  async prepare(): Promise<PreparedNarration | Unprepared> {
+    const { c } = this
+    const draft = await this.draft('narrate')
+    if (!draft) return 'missing'
+    const voice = (await siteMedia(c)).speech
+    if (!voice) return 'unavailable'
+    if (draft.lang === null) return { revision: draft.revision, narration: null, remaining: 0 }
+    const language = draft.lang
+    const said = new Map((await lessonClips(voice, language, draft.steps)).flatMap(step => step.parts.map(part => [part.clip, part.say] as const)))
+    const claimedNow = new Set(draft.claimed)
+    const wanted = [...said.keys()].filter(clip => !claimedNow.has(clip))
+
+    const { results: kept } = await this.db.prepare(`SELECT key AS clip FROM stored_files
+      WHERE kind = 'narration_clip' AND key IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(wanted)).all<{ clip: string }>()
     const reused = new Set(kept.map(row => row.clip))
-    const missing = [...beats.keys()].filter(clip => !reused.has(clip))
-    if (missing.length && !(await c.env.LEARNING_AI_LIMIT.limit({ key: this.actor })).success) return 'rate_limited'
-    const stored: { clip: string; key: string }[] = []
-    const failure = await eachLimited(missing, narrationLimits.concurrency, async clip => {
-      const { audio, mediaType } = await synthesizeSpeech(voice.speech, { text: beats.get(clip)!, language: voice.language, abortSignal: c.req.raw.signal })
-      const key = narrationObjectKey()
-      await c.env.LECTURE_RECORDINGS.put(key, audio, { httpMetadata: { contentType: mediaType } })
-      stored.push({ clip, key })
+    const missing = wanted.filter(clip => !reused.has(clip))
+    const round = missing.slice(0, narrationLimits.clipsPerRequest)
+    const speech = round.length ? await admitMedia(c, voice) : null
+    if (round.length && !speech) return 'rate_limited'
+    const uploads: (StoredBytes & { key: string })[] = []
+    const failure = await runMediaQueue(round, narrationLimits.concurrency, async clip => {
+      const stored = await storedClip(c.env, clip,
+        () => synthesizeSpeech(speech!, { text: said.get(clip)!, language, abortSignal: c.req.raw.signal }))
+      uploads.push({ key: clip, ...stored })
     })
 
-    // A clip is claimed only with bytes that exist: those stored now, or those another claim still keeps. It is claimed
-    // only while the author may still prepare a draft that says its beat.
-    const claims = [...[...reused].map(clip => ({ clip, key: null })), ...stored].map(claim => ({ ...claim, said: beats.get(claim.clip)! }))
-    const [, , claimed] = await this.db.batch([
-      this.db.prepare(`INSERT INTO lecture_narration (lecture_id, clip, said, object_key)
-        SELECT l.id, claim.clip, claim.said, claim.object_key
+    // The lecture names each clip that is claimed: one stored now within its claim window, or one claimed already. It
+    // names it only while the author may still prepare a draft that says its text.
+    const args = [...await this.args(), this.lectureId] as const
+    const named = wanted.filter(clip => reused.has(clip) || uploads.some(upload => upload.key === clip)).map(clip => ({ clip, said: said.get(clip)! }))
+    const [, , , claimedClips] = await this.db.batch([
+      claimStatement(this.db, 'narration_clip', uploads),
+      this.db.prepare(`INSERT INTO lecture_narration (lecture_id, clip, said)
+        SELECT l.id, wanted.clip, wanted.said
         FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id JOIN (
-          SELECT json_extract(value, '$.clip') AS clip, json_extract(value, '$.said') AS said, COALESCE(json_extract(value, '$.key'),
-            (SELECT kept.object_key FROM lecture_narration kept WHERE kept.clip = json_extract(value, '$.clip') LIMIT 1)) AS object_key
-          FROM json_each(?4)) claim
-        WHERE l.id = ?3 AND claim.object_key IS NOT NULL AND ${author(role)} AND ${says('l.draft', 'claim.said')}
-        ON CONFLICT DO NOTHING`).bind(...args, JSON.stringify(claims)),
-      auditStatement(this.db, { actor: this.actor, session: args[1], action: 'lecture.narration_prepared', target: this.lectureId, detail: { revision: row.revision } },
+          SELECT json_extract(value, '$.clip') AS clip, json_extract(value, '$.said') AS said FROM json_each(?4)) wanted
+        WHERE l.id = ?3 AND ${claimed('narration_clip', 'wanted.clip')} AND ${author('narrate')} AND ${says('l.id', 'draft', 'wanted.said')}
+        ON CONFLICT DO NOTHING`).bind(...args, JSON.stringify(named)),
+      auditStatement(this.db, { actor: this.actor, session: args[1], action: 'lecture.narration_prepared', target: this.lectureId, detail: { revision: draft.revision } },
         { sql: `changes() > 0 AND ${staffLearning(learningOfItem('lecture', '?1'))}`, args: [this.lectureId] }),
       this.db.prepare('SELECT json_group_array(clip) AS clips FROM lecture_narration WHERE lecture_id = ?').bind(this.lectureId),
     ])
@@ -100,21 +127,22 @@ export class LectureNarration extends AccountRepository {
       if (failure.error instanceof AiProviderError) return 'narration_failed'
       throw failure.error
     }
-    const clips = JSON.parse((claimed!.results[0] as { clips: string }).clips) as string[]
-    return { revision: row.revision, narration: await deckNarration(voice, deck, clips) }
+    const clips = JSON.parse((claimedClips!.results[0] as { clips: string }).clips) as string[]
+    if (named.some(({ clip }) => !clips.includes(clip))) return 'narration_failed'
+    return {
+      revision: draft.revision, narration: await lessonNarration(voice, language, draft.steps, clips),
+      remaining: missing.length - round.length,
+    }
   }
 
   /**
-   * Serves a clip the lecture claims: to its authors while its draft or publication says the clip's beat, and to learners
-   * who can read the published lecture while its publication says it. A clip's name decides its audio, so the browser may
-   * keep it.
+   * Serves a clip the lecture claims: to its authors while its draft or publication says the clip's text, and to learners
+   * who can read the published lecture while its publication says it.
    */
   async serve(clip: string) {
-    const key = await this.db.prepare(`SELECT n.object_key ${lectureFrom} JOIN lecture_narration n ON (n.lecture_id, n.clip) = (l.id, ?4)
-      WHERE l.id = ?3 AND ((${author('read')} AND ${lectureSays()}) OR (${lectureRead()} AND ${says('l.publication', 'n.said')}))`)
-      .bind(...await this.args(), this.lectureId, clip).first<string>('object_key')
-    return key
-      ? serveStoredObject(this.c, this.c.env.LECTURE_RECORDINGS, key, { immutableForSeconds: narrationLimits.browserCacheSeconds })
-      : notFound(this.c)
+    const key = await this.db.prepare(`SELECT n.clip AS key ${lectureFrom} JOIN lecture_narration n ON (n.lecture_id, n.clip) = (l.id, ?4)
+      WHERE l.id = ?3 AND ((${author('read')} AND ${lectureSays()}) OR (${lectureRead()} AND ${says('l.id', 'publication', 'n.said')}))`)
+      .bind(...await this.args(), this.lectureId, clip).first<string>('key')
+    return key ? serveStoredObject(this.c, 'narration_clip', key) : notFound(this.c)
   }
 }

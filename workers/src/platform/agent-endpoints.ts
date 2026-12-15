@@ -1,3 +1,5 @@
+import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
+
 /**
  * The header that carries an agent's session on the requests the MCP server makes to the application Worker on its
  * behalf. The public site removes it from every incoming request, so only those in-process requests can carry it.
@@ -13,5 +15,21 @@ export const agentEndpoints = {
   authorize: '/api/v1/oauth/authorize',
   token: '/api/v1/oauth/token',
   register: '/api/v1/oauth/register',
-  discovery: ['/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource'],
+  discovery: { authorizationServer: '/.well-known/oauth-authorization-server', protectedResource: '/.well-known/oauth-protected-resource' },
 } as const
+
+/**
+ * Revokes the OAuth grants the library holds for account `userId`'s agents, with every token issued under them: those of
+ * agent `agentId` when given, else all of them. Whatever ends an agent's session (disconnecting it, ending the account's
+ * sessions, suspending or deleting the account, recovery that removes its sign-in methods) calls it after the session's
+ * end is written, so no refresh token outlives the session it was issued for.
+ */
+export async function revokeAgentGrants(oauth: OAuthHelpers, userId: string, agentId?: string) {
+  let cursor: string | undefined
+  do {
+    const page = await oauth.listUserGrants(userId, { cursor })
+    await Promise.all(page.items.filter(grant => agentId === undefined || grant.metadata?.agentId === agentId)
+      .map(grant => oauth.revokeGrant(grant.id, userId)))
+    cursor = page.cursor
+  } while (cursor)
+}

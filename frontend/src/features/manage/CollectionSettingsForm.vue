@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { collectionLimits, type LearnerGroup } from '@testready/shared'
+import { collectionAudiences, collectionLimits, type LearnerGroup } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Checkbox } from '@/ui/components/checkbox'
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
@@ -22,11 +22,12 @@ const errors = computed(() => props.showErrors ? collectionFormErrors(form.value
 
 function toggleGroup(groupId: string, checked: boolean | 'indeterminate') {
   if (!form.value.groupIds) return
-  form.value.groupIds = checked === true ? [...form.value.groupIds, groupId] : form.value.groupIds.filter(item => item !== groupId)
+  form.value.groupIds = (checked === true ? [...form.value.groupIds, groupId] : form.value.groupIds.filter(item => item !== groupId)).sort()
 }
 
 function setAudience(value: unknown) {
-  if (value === 'signed_in' || value === 'groups') form.value.audience = value
+  const audience = collectionAudiences.find(entry => entry === value)
+  if (audience) form.value.audience = audience
 }
 </script>
 
@@ -34,7 +35,7 @@ function setAudience(value: unknown) {
   <FieldGroup>
     <Field :data-invalid="!!errors.title || undefined">
       <FieldLabel :for="id + '-title'">{{ i18n.t('managerCollectionTitle') }}</FieldLabel>
-      <Input :id="id + '-title'" v-model="form.title" required :maxlength="collectionLimits.title" :readonly="!canEditTitle"
+      <Input :id="id + '-title'" v-model="form.title" :maxlength="collectionLimits.title" :readonly="!canEditTitle"
         :aria-invalid="!!errors.title" :aria-describedby="errors.title ? id + '-title-error' : undefined" />
       <FieldError v-if="errors.title" :id="id + '-title-error'">{{ i18n.t(errors.title) }}</FieldError>
     </Field>

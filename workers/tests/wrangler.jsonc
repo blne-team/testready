@@ -7,16 +7,12 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "APP_ORIGIN": "https://testready.example",
-    "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1",
-    "AI_PROVIDER_KEYS": "{\"https://model-provider.example/v1\":{\"Primary\":\"test-deployment-primary-secret\",\"Evaluation\":\"test-deployment-secondary-secret\"}}",
-    "CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
-    "AI_CAPABILITIES": "{\"speech\":{\"provider\":\"fish-audio\",\"model\":\"s2.1-pro\",\"voice\":\"test-voice\",\"apiKeySecret\":\"FISH_API_KEY\"},\"transcription\":{\"provider\":\"fish-audio\",\"model\":\"transcribe-2-pro\",\"apiKeySecret\":\"FISH_API_KEY\"},\"image\":{\"provider\":\"pi-image\",\"model\":\"test-image\",\"baseURL\":\"https://pi-image.example/v1\",\"apiKeySecret\":\"PI_IMAGE_KEY\"}}",
-    "FISH_API_KEY": "test-fish-key",
-    "PI_IMAGE_KEY": "test-openai-image-key"
+    "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1,https://api.fish.audio/v1,https://pi-image.example/v1,https://api.openai.com/v1,https://generativelanguage.googleapis.com/v1beta,https://openrouter.ai/api/v1,https://api.fish.audio/v1/tts",
+    "CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio="
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "COURSE_DB", "database_name": "testready-test-course", "database_id": "testready-test-course" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "FRESH_DB", "database_name": "testready-test-fresh", "database_id": "testready-test-fresh" }, { "binding": "COURSE_DB", "database_name": "testready-test-course", "database_id": "testready-test-course" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "testready-test-oauth" }],
-  "r2_buckets": [{ "binding": "LECTURE_RECORDINGS", "bucket_name": "testready-test-lecture-recordings" }, { "binding": "BOARD_MEDIA", "bucket_name": "testready-test-board-media" }, { "binding": "QUESTION_MEDIA", "bucket_name": "testready-test-question-media" }, { "binding": "MATERIAL_DOCUMENTS", "bucket_name": "testready-test-material-documents" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "testready-test-files" }],
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
     { "name": "ATTEMPT_START_LIMIT", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },

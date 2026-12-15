@@ -2,14 +2,15 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Plus } from '@lucide/vue'
-import { hasPermission, newId, type HostedAccount, type LearnerGroup, type ManagedCollection } from '@testready/shared'
+import { canManage, newId, type HostedAccount, type LearnerGroup, type ManagedCollection } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Spinner } from '@/ui/components/spinner'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager, type CollectionForm } from './api'
+import { managerApi, type CollectionForm } from './api'
 import { collectionFormValid } from './collectionAudience'
 import CollectionSettingsForm from './CollectionSettingsForm.vue'
 
@@ -19,7 +20,7 @@ const emit = defineEmits<{ created: [collection: ManagedCollection] }>()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask()
 const open = ref(false)
-const canEditAudience = computed(() => hasPermission(props.actor, 'content.audience.write'))
+const canEditAudience = computed(() => canManage(props.actor, 'content.audience.write'))
 const form = ref<CollectionForm>(blank())
 const showErrors = ref(false)
 
@@ -41,14 +42,14 @@ function create() {
   showErrors.value = true
   if (!collectionFormValid(collection)) return
   return run(async signal => {
-    const { collection: created } = await manager(signal).collection({
+    const { collection: created } = await managerApi.collection({
       ...collection, title: collection.title.trim(), groupIds: collection.audience === 'groups' ? collection.groupIds : [],
-    })
+    }, signal)
     if (signal.aborted) return
     open.value = false
     toast.success(i18n.t('collectionCreated'))
     emit('created', created)
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 </script>
 
@@ -68,6 +69,9 @@ function create() {
         </fieldset>
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
         <DialogFooter>
+          <DialogClose as-child>
+            <Button type="button" variant="outline" :disabled="busy">{{ i18n.t('commonCancel') }}</Button>
+          </DialogClose>
           <Button type="submit" :disabled="busy"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('collectionCreate') }}</Button>
         </DialogFooter>
       </form>

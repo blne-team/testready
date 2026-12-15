@@ -1,12 +1,23 @@
-import { canBrowseGroups, canManageContent, canReadHostedAiConfig, hasPermission, type HostedAccount, type HostedSession } from '@testready/shared'
-import { Clock, Flag, Languages, LogIn, Route, ScrollText } from '@lucide/vue'
+import type { Component } from 'vue'
+import { canBrowseGroups, canLearn, canManageContent, canManage, type HostedAccount, type LearningOperation } from '@testready/shared'
+import type { TextKey } from '@/i18n/messages'
+import { Clock, Flag, Gauge, Languages, LogIn, Route, ScrollText } from '@lucide/vue'
 import { domainIcons } from '@/ui/domainIcons'
-import type { RouteLocationNormalizedLoaded } from 'vue-router'
+
+/** Who may open a page: a route that needs an account declares it in `meta.access`; the router and the shell's gate check it. */
+export type PageAccess = (account: HostedAccount) => boolean
+
+/** Any signed-in account. */
+export const signedIn: PageAccess = () => true
+/** An account allowed a learning operation, such as `practice.read` for the exams. */
+export const learnerAccess = (operation: LearningOperation): PageAccess => account => canLearn(account, operation)
+const isOwner: PageAccess = account => account.role === 'owner'
 
 /**
  * The staff workspace is organized by what each area governs: content learners study, the people and groups who use
- * the site, the AI that tutors them, the site's data policy and records, and the site itself (its languages and how people sign in and join). Each section is shown only to staff
- * whose grants allow it; account preferences such as language or saving conversations live in the user's Settings.
+ * the site, the AI that tutors them, the site's data policy and records, and the site itself (its languages and how
+ * people sign in and join). Each section is a route under `/manager` that only staff whose grants allow it can open;
+ * account preferences such as theme or saving conversations live in the user's Settings.
  */
 const managerGroups = [
   { id: 'content', label: 'managerGroupContent' },
@@ -16,56 +27,71 @@ const managerGroups = [
   { id: 'site', label: 'managerGroupSite' },
 ] as const
 
-const isOwner = (actor: HostedAccount) => actor.role === 'owner'
+interface ManagerPanel { path: string; name: string; label: TextKey }
 
-const workspaceSections = [
-  { id: 'collections', group: 'content', icon: domainIcons.collection, label: 'managerCollections', visible: (actor: HostedAccount) => canManageContent(actor, 'content.read'), to: { name: 'manager', query: { section: 'collections' } } },
-  { id: 'users', group: 'people', icon: domainIcons.accounts, label: 'managerUsers', visible: (actor: HostedAccount) => hasPermission(actor, 'accounts.read'), to: { name: 'manager', query: { section: 'users' } } },
-  { id: 'groups', group: 'people', icon: domainIcons.group, label: 'managerGroups', visible: (actor: HostedAccount) => canBrowseGroups(actor), to: { name: 'manager', query: { section: 'groups' } } },
-  { id: 'audit', group: 'data', icon: ScrollText, label: 'managerAudit', visible: (actor: HostedAccount) => hasPermission(actor, 'audit.view'), to: { name: 'manager', query: { section: 'audit' } } },
-] as const
+/** The panels under Models share one revision and one read, but each has its own address and draft. */
+export const modelPanels = [
+  { path: '', name: 'manager-ai', label: 'workspaceAiProfiles' },
+  { path: 'keys', name: 'manager-ai-keys', label: 'workspaceAiKeys' },
+  { path: 'media', name: 'manager-ai-media', label: 'aiMediaTab' },
+  { path: 'prompt', name: 'manager-ai-prompt', label: 'aiSystemPromptTitle' },
+  { path: 'allowance', name: 'manager-ai-allowance', label: 'aiDailyTokensTitle' },
+] as const satisfies readonly ManagerPanel[]
 
-export const aiSettingsRoute = { name: 'manager-ai' } as const
-export const aiAssignmentsRoute = { name: 'manager-ai-groups' } as const
+const managerSections = [
+  { id: 'collections', group: 'content', icon: domainIcons.collection, label: 'managerCollections', route: 'manager-collections',
+    access: account => canManageContent(account, 'content.read') },
+  { id: 'users', group: 'people', icon: domainIcons.accounts, label: 'managerUsers', route: 'manager-users', access: account => canManage(account, 'accounts.read') },
+  { id: 'groups', group: 'people', icon: domainIcons.group, label: 'managerGroups', route: 'manager-groups', access: canBrowseGroups },
+  { id: 'ai', group: 'ai', icon: domainIcons.modelProfile, label: 'managerAiModels', route: modelPanels[0].name, panels: modelPanels,
+    access: account => canManage(account, 'ai.config.read') },
+  { id: 'ai-groups', group: 'ai', icon: Route, label: 'workspaceAiGroupRoutes', route: 'manager-ai-groups',
+    access: account => canManage(account, 'ai.config.read') && canBrowseGroups(account) },
+  { id: 'tutor-skills', group: 'ai', icon: domainIcons.tutorSkill, label: 'tutorSkillsTitle', route: 'manager-tutor-skills', access: account => canManage(account, 'ai.config.read') },
+  { id: 'retention', group: 'data', icon: Clock, label: 'dataRetentionTitle', route: 'manager-retention', access: isOwner },
+  { id: 'tutor-reports', group: 'data', icon: Flag, label: 'workspaceTutorReports', route: 'manager-tutor-reports', access: isOwner },
+  { id: 'audit', group: 'data', icon: ScrollText, label: 'managerAudit', route: 'manager-audit', access: account => canManage(account, 'audit.view') },
+  { id: 'languages', group: 'site', icon: Languages, label: 'siteLanguagesTitle', route: 'manager-languages', access: isOwner },
+  { id: 'sign-in', group: 'site', icon: LogIn, label: 'siteSignInTitle', route: 'manager-sign-in', access: isOwner },
+  { id: 'limits', group: 'site', icon: Gauge, label: 'siteLimitsTitle', route: 'manager-limits', access: isOwner },
+] as const satisfies readonly { id: string; group: typeof managerGroups[number]['id']; icon: Component; label: TextKey; route: string; panels?: readonly ManagerPanel[]; access: PageAccess }[]
 
-export const managerSections = [
-  ...workspaceSections,
-  { id: 'ai', group: 'ai', icon: domainIcons.modelProfile, label: 'managerAiModels', visible: canReadHostedAiConfig, to: aiSettingsRoute },
-  { id: 'ai-groups', group: 'ai', icon: Route, label: 'workspaceAiGroupRoutes', visible: (actor: HostedAccount) => canReadHostedAiConfig(actor) && canBrowseGroups(actor), to: aiAssignmentsRoute },
-  { id: 'tutor-skills', group: 'ai', icon: domainIcons.tutorSkill, label: 'tutorSkillsTitle', visible: canReadHostedAiConfig, to: { name: 'manager-tutor-skills' } },
-  { id: 'retention', group: 'data', icon: Clock, label: 'dataRetentionTitle', visible: isOwner, to: { name: 'manager-retention' } },
-  { id: 'tutor-reports', group: 'data', icon: Flag, label: 'workspaceTutorReports', visible: isOwner, to: { name: 'manager-tutor-reports' } },
-  { id: 'languages', group: 'site', icon: Languages, label: 'siteLanguagesTitle', visible: isOwner, to: { name: 'manager-languages' } },
-  { id: 'sign-in', group: 'site', icon: LogIn, label: 'siteSignInTitle', visible: isOwner, to: { name: 'manager-sign-in' } },
-] as const
+export type ManagerSection = typeof managerSections[number]
+export type ManagerSectionId = ManagerSection['id']
 
-/** Visible sections, grouped in navigation order. */
-export function visibleManagerGroups(actor: HostedAccount) {
+export function managerSection(id: ManagerSectionId): ManagerSection {
+  return managerSections.find(section => section.id === id)!
+}
+
+/** The sections `account` can open, grouped in navigation order. */
+export function visibleManagerGroups(account: HostedAccount) {
   return managerGroups
-    .map(group => ({ ...group, sections: managerSections.filter(section => section.group === group.id && section.visible(actor)) }))
+    .map(group => ({ ...group, sections: managerSections.filter(section => section.group === group.id && section.access(account)) }))
     .filter(group => group.sections.length)
 }
 
-/** Generate writes questions with the account's AI model, so it opens only once the account has one. */
-export const generatePage = { label: 'navGenerate', title: 'genTitle', permission: 'generate.run', requiresModel: true, to: { name: 'generate' } } as const
-export const learningPages = [
-  generatePage,
-  { label: 'navSearch', title: 'searchTitle', permission: 'search.view', requiresModel: false, to: { name: 'search' } },
-] as const
-export type LearningPage = typeof learningPages[number]
-
-export function canOpenLearningPage(account: NonNullable<HostedSession['account']>, page: LearningPage) {
-  return hasPermission(account, page.permission) && (!page.requiresModel || !!account.tutorModel)
+/** The first section `account` can open, where the workspace's own address leads; none for an account that can open none. */
+export function firstManagerSection(account: HostedAccount) {
+  return managerSections.find(section => section.access(account))
 }
 
-/** The workspace section a `section` query names, else the first the account can open; none when it can open none. */
-export function currentManagerSection(requested: unknown, actor: HostedAccount) {
-  return workspaceSections.find(section => section.id === requested)?.id ??
-    workspaceSections.find(section => section.visible(actor))?.id
-}
+/** Staff open the workspace when they can open any of its sections. */
+export const managerAccess: PageAccess = account => !!firstManagerSection(account)
 
-export function managerSectionForRoute(route: RouteLocationNormalizedLoaded, actor: HostedAccount) {
-  if (route.meta.managerSection) return route.meta.managerSection
-  if (route.name === 'manager') return currentManagerSection(route.query.section, actor)
-  return managerSections.find(section => section.to.name === route.name)?.id
+/** A collection's tabs, in the order the collection page shows them; practice sets open first. */
+export const collectionTabs = ['practice', 'exams', 'materials', 'learnings', 'preview', 'settings'] as const
+export type CollectionTab = typeof collectionTabs[number]
+
+/** Addresses of the manager workspace's records, for links from any page. */
+export const managerLinks = {
+  /** A collection, open on `tab` with `item` (a practice set, exam or material id, or `new`) open in it. */
+  collection: (id: string, tab: CollectionTab = 'practice', item = '') =>
+    ({ name: 'manager-collection', params: { id, tab: tab === 'practice' && !item ? '' : tab, item } }),
+  user: (accountId = '') => ({ name: 'manager-users', params: { accountId } }),
+  group: (groupId = '') => ({ name: 'manager-groups', params: { groupId } }),
+  tutorReport: (reportId = '') => ({ name: 'manager-tutor-reports', params: { reportId } }),
+  /** A model profile, or `new` for a profile not yet saved; none opens the list. */
+  aiProfile: (profileId?: string) => profileId ? { name: 'manager-ai-profile', params: { profileId } } : { name: 'manager-ai' },
+  /** A learner group's model assignment, with `profile` suggested for it. */
+  aiGroup: (groupId = '', profile?: string) => ({ name: 'manager-ai-groups', params: { groupId }, query: profile ? { profile } : {} }),
 }

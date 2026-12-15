@@ -10,12 +10,11 @@ import { useRoute } from 'vue-router'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 /** The Collections section: the list of collections the staff member can read, or the one selected in the URL. */
-const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace; refresh: (signal: AbortSignal) => Promise<void> }>()
+defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace; selected?: ManagedCollection; refresh: (signal: AbortSignal) => Promise<void> }>()
 const emit = defineEmits<{ change: [collection: ManagedCollection] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const selectedId = computed(() => route.params.id)
-const selected = computed(() => props.workspace.collections.find(collection => collection.id === selectedId.value))
 </script>
 
 <template>
@@ -30,7 +29,7 @@ const selected = computed(() => props.workspace.collections.find(collection => c
     </EmptyHeader>
     <EmptyContent>
       <Button variant="outline" as-child>
-        <RouterLink :to="{ name: 'manager', query: { section: 'collections' } }">{{ i18n.t('managerCollections') }}</RouterLink>
+        <RouterLink :to="{ name: 'manager-collections' }">{{ i18n.t('managerCollections') }}</RouterLink>
       </Button>
     </EmptyContent>
   </Empty>

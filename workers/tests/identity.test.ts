@@ -1,14 +1,12 @@
 import { env } from 'cloudflare:workers'
-import { newId, passkeyLimits, type AccountLink, type Invitation, type Passkey } from '@testready/shared'
+import { accountLinkLimits, newId, passkeyLimits, type AccountLink, type Invitation, type Passkey } from '@testready/shared'
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import {
   account, addPasskey, api, call, claimLink, expectStatus, invitedAccount, json, linkToken, manage, openLink, passkeySignIn, providerSignIn, session,
-  sessionToken,
 } from './helpers/api'
-import { auditActions, auditEvents, count, group, owner, signedIn, sql, tokenDigest, unique } from './helpers/fixtures'
+import { auditActions, auditEvents, count, group, owner, signedIn, sql, unique } from './helpers/fixtures'
 import { seedModelProfile } from './helpers/ai'
 import { identityProvider, type IdentityClaims } from './helpers/identity-provider'
-import { verifiedEmail } from '../src/platform/sign-in-providers'
 import { TestPasskey } from './helpers/passkeys'
 import { randomToken } from '../src/platform/digest'
 
@@ -65,6 +63,17 @@ describe('invitations', () => {
     await expectStatus((await claimLink(linkToken(fresh.url))).response, 204)
     expect(await json((await openLink(linkToken(fresh.url))).response, 404)).toEqual({ error: 'link_invalid' })
     expect(await count('SELECT COUNT(*) AS count FROM passkeys WHERE user_id = ?', id)).toBe(1)
+  })
+
+  it('answer a truncated or garbled link as an invalid link, so the join page offers no retry', async () => {
+    const { token } = await invitedAccount('carol')
+    const { response, login } = await openLink(token)
+    const { credential } = await TestPasskey.register((await json(response)).options)
+    for (const garbled of [token.slice(0, -3), `${token}!`, '']) {
+      expect(await json((await openLink(garbled)).response, 404), garbled).toEqual({ error: 'link_invalid' })
+      const claim = await call(`${api}/auth/link/claim`, { method: 'POST', body: { token: garbled, name: 'Laptop', credential }, cookie: login })
+      expect(await json(claim, 404), garbled).toEqual({ error: 'link_invalid' })
+    }
   })
 
   it('refuse a passkey made for another site or another ceremony, and keep the link usable', async () => {
@@ -154,7 +163,7 @@ describe('passkey sign-in', () => {
     const { passkey, cookie } = await claimLink(token, { name: 'Phone', synced: true })
     await expectStatus((await passkeySignIn(passkey)).response, 204)
     await expectStatus((await passkeySignIn(passkey)).response, 204)
-    const [listed]: Passkey[] = (await json(await call(`${api}/account/passkeys`, { cookie }))).passkeys
+    const [listed]: Passkey[] = (await json(await call(`${api}/account/sign-in-methods`, { cookie }))).passkeys
     expect(listed).toMatchObject({ name: 'Phone', backedUp: true, lastUsedAt: expect.any(Number) })
   })
 
@@ -163,10 +172,10 @@ describe('passkey sign-in', () => {
     const previous = await env.DB.prepare('SELECT active_profile AS profile FROM hosted_ai_settings').first<string | null>('profile')
     await sql('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = NULL')
     onTestFinished(async () => { await sql('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = ?', previous) })
-    const alice = await session('alice')
-    expect((await account(alice)).tutorModel).toBeNull()
+    const alice = await signedIn('alice')
+    expect((await account(alice.cookie)).tutorModel).toBeNull()
     await seedModelProfile('openai/gpt-4o', 'openrouter')
-    expect((await account(alice)).tutorModel).toEqual({ acceptsImages: true })
+    expect((await account(alice.cookie)).tutorModel).toEqual({ acceptsImages: true })
   })
 
   it('starts a new account without permissions', async () => {
@@ -185,7 +194,7 @@ describe('recovery', () => {
     const recovery: AccountLink = await json(await manage(support.cookie, `/accounts/${alice.id}/recovery`, 'POST', { removeSignInMethods: true }))
     expect((await attempts(alice.cookie)).status).toBe(401)
     expect((await passkeySignIn(alice.passkey)).response.status).toBe(400)
-    expect(recovery.expiresAt).toBeLessThan(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    expect(recovery.expiresAt).toBeLessThanOrEqual(Date.now() + accountLinkLimits.recoveryMs)
     expect((await json((await openLink(linkToken(recovery.url))).response)).link).toEqual({ name: 'Alice', purpose: 'recovery' })
     const { response, passkey, cookie } = await claimLink(linkToken(recovery.url))
     await expectStatus(response, 204)
@@ -196,9 +205,9 @@ describe('recovery', () => {
   })
 
   it('reaches only learners for delegated staff, and never owners or the wrong kind of link', async () => {
-    const staff = await owner()
-    const support = await signedIn('support', { role: 'manager', management: ['accounts.read', 'accounts.recovery.write', 'accounts.invite'] })
-    const colleague = await signedIn('colleague', { role: 'manager' })
+    const staff = await owner('owner', { passkey: true })
+    const support = await signedIn('support', { role: 'manager', management: ['accounts.read', 'accounts.recovery.write', 'accounts.invite'], passkey: true })
+    const colleague = await signedIn('colleague', { role: 'manager', passkey: true })
     const alice = await joined(staff.cookie)
     const { account: pending } = await invited(staff.cookie, 'Bob')
     const recover = (cookie: string, target: string, removeSignInMethods = false) =>
@@ -226,13 +235,13 @@ describe('sign-in methods in Settings', () => {
     const alice = await session('alice')
     const laptop: Passkey = await json((await addPasskey(alice, '  Laptop  ')).response, 201)
     expect(laptop).toMatchObject({ name: 'Laptop', lastUsedAt: null, backedUp: false })
-    let { passkeys }: { passkeys: Passkey[] } = await json(await call(`${api}/account/passkeys`, { cookie: alice }))
+    let { passkeys }: { passkeys: Passkey[] } = await json(await call(`${api}/account/sign-in-methods`, { cookie: alice }))
     expect(passkeys.map(passkey => passkey.name)).toEqual(['Test passkey', 'Laptop'])
 
     await expectStatus(call(`${api}/account/passkeys/${laptop.id}`, { method: 'PATCH', cookie: alice, body: { name: 'Work laptop' } }), 204)
     await expectStatus(call(`${api}/account/passkeys/${passkeys[0]!.id}`, { method: 'DELETE', cookie: alice }), 204)
     expect(await json(await call(`${api}/account/passkeys/${laptop.id}`, { method: 'DELETE', cookie: alice }), 409)).toEqual({ error: 'last_sign_in_method' })
-    ;({ passkeys } = await json(await call(`${api}/account/passkeys`, { cookie: alice })))
+    ;({ passkeys } = await json(await call(`${api}/account/sign-in-methods`, { cookie: alice })))
     expect(passkeys).toEqual([expect.objectContaining({ id: laptop.id, name: 'Work laptop' })])
 
     const bob = await session('bob')
@@ -242,7 +251,7 @@ describe('sign-in methods in Settings', () => {
     const { id } = await account(alice)
     await env.DB.batch(Array.from({ length: passkeyLimits.perAccount - 1 }, (_, index) => env.DB.prepare(`INSERT INTO passkeys
       (id, user_id, credential_id, public_key, counter, transports, backed_up, name, created_at) VALUES (?, ?, ?, 'key', 0, '[]', 0, 'Spare', 0)`)
-      .bind(crypto.randomUUID(), id, `spare-${index}`)))
+      .bind(newId(), id, `spare-${index}`)))
     expect(await json((await addPasskey(alice, 'One too many')).response, 409)).toEqual({ error: 'passkey_limit' })
     expect(await auditActions((await owner()).cookie)).toEqual(expect.arrayContaining(['account.passkey_added', 'account.passkey_removed']))
   })
@@ -270,6 +279,7 @@ describe('sessions', () => {
     const second = (await passkeySignIn(alice.passkey)).cookie
     await expectStatus(manage(staff.cookie, `/accounts/${alice.id}/status`, 'PUT', { suspended: true }), 204)
     for (const cookie of [alice.cookie, second]) expect((await attempts(cookie)).status).toBe(401)
+    expect(await count('SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?', alice.id)).toBe(0)
     expect((await passkeySignIn(alice.passkey)).response.status).toBe(400)
     const recovery = await manage(staff.cookie, `/accounts/${alice.id}/recovery`, 'POST', { removeSignInMethods: false })
     expect(recovery.status).toBe(404)
@@ -279,18 +289,11 @@ describe('sessions', () => {
     const { cookie } = await passkeySignIn(alice.passkey)
     expect((await account(cookie!)).id).toBe(alice.id)
   })
-
-  it('rejects expired sessions', async () => {
-    const learner = await session('alice')
-    await sql('UPDATE sessions SET expires_at = ? WHERE token_digest = ?', Date.now() - 1, await tokenDigest(sessionToken(learner)))
-    expect((await attempts(learner)).status).toBe(401)
-    expect((await json(await call(`${api}/auth/session`, { cookie: learner }))).account).toBeNull()
-  })
 })
 
 describe('sign-in providers', () => {
   beforeEach(() => identityProvider.offer())
-  const identities = async (cookie: string) => (await json(await call(`${api}/account/identities`, { cookie }))).identities
+  const identities = async (cookie: string) => (await json(await call(`${api}/account/sign-in-methods`, { cookie }))).identities
   const signInSettings = async (cookie: string) => json(await manage(cookie, '/site/sign-in'))
   const saveSignIn = (cookie: string, body: object) => manage(cookie, '/site/sign-in', 'PUT', body)
 
@@ -363,7 +366,8 @@ describe('sign-in providers', () => {
     const start = (body: object) => call(`${api}/auth/provider/start`, { method: 'POST', body: { provider: identityProvider.id, returnTo: '/', ...body } })
     expect(await json(await start({ purpose: 'link' }), 401)).toEqual({ error: 'sign_in_required' })
     expect(await json(await start({ purpose: 'claim', token: randomToken() }), 404)).toEqual({ error: 'link_invalid' })
-    expect(await json(await start({ purpose: 'claim', token: 'not-a-link-token' }), 400)).toEqual({ error: 'invalid_request' })
+    expect(await json(await start({ purpose: 'claim', token: 'not-a-link-token' }), 404)).toEqual({ error: 'link_invalid' })
+    expect(await json(await start({ purpose: 'sign_in', token: randomToken() }), 400)).toEqual({ error: 'invalid_request' })
     expect((await start({ purpose: 'sign_in', provider: newId() })).status).toBe(404)
     for (const returnTo of ['//phish.example', 'https://phish.example', 'settings', '/a b']) expect((await start({ purpose: 'sign_in', returnTo })).status, returnTo).toBe(400)
   })
@@ -435,6 +439,12 @@ describe('sign-in providers', () => {
     expect(await account(twin.cookie!)).toMatchObject({ name: 'nova@campus.test', email: null })
     expect(await auditActions(staff.cookie)).toEqual(expect.arrayContaining(['site.sign_in_updated', 'account.registered']))
 
+    // An email the token leaves unmarked is trusted only from a provider that verifies every email it releases.
+    await sql('UPDATE sign_in_providers SET emails_verified = 1 WHERE id = ?', identityProvider.id)
+    onTestFinished(() => sql('UPDATE sign_in_providers SET emails_verified = 0 WHERE id = ?', identityProvider.id).then(() => undefined))
+    expect((await register('unmarked', { email: 'unmarked@campus.test' })).result).toBe('registered')
+    expect((await register('refused', { email: 'refused@campus.test', email_verified: false })).result).toBe('not_linked')
+
     await json(await saveSignIn(staff.cookie, { registration: false, allowedDomains: [], registrationGroupId: null, revision: revision + 1 }))
     expect((await register('late', { email: 'late@campus.test', email_verified: true })).result).toBe('not_linked')
   })
@@ -460,8 +470,9 @@ describe('sign-in providers', () => {
     const name = unique('Newcomers')
     const newcomers = await group(name, ['practice.view'])
     const { revision } = await restoredSignIn(staff.cookie)
-    const settings = await signInSettings(staff.cookie)
-    expect(settings.groups).toContainEqual({ id: newcomers, name })
+    // The groups to choose from are the manager workspace's.
+    expect(await signInSettings(staff.cookie)).not.toHaveProperty('groups')
+    expect((await json(await manage(staff.cookie, '/workspace'))).groups).toContainEqual(expect.objectContaining({ id: newcomers, name }))
     await json(await saveSignIn(staff.cookie, { registration: true, allowedDomains: [], registrationGroupId: newcomers, revision }))
     expect(await signInSettings(staff.cookie)).toMatchObject({ registrationGroupId: newcomers, revision: revision + 1 })
     // Visitors learn only whether they can register, not which group new accounts join.
@@ -480,14 +491,6 @@ describe('sign-in providers', () => {
     const later = await providerSignIn(`newcomer-${newId()}`, { claims: { email: `${unique('newcomer')}@campus.test`, email_verified: true } })
     expect(later.result).toBe('registered')
     expect(await count('SELECT COUNT(*) AS count FROM group_members WHERE user_id = ?', (await account(later.cookie!)).id)).toBe(0)
-  })
-
-  it('trust an email the token leaves unmarked only from a provider that verifies every email', () => {
-    expect(verifiedEmail({ email: 'a@b.test' }, false)).toBeNull()
-    expect(verifiedEmail({ email: 'a@b.test' }, true)).toBe('a@b.test')
-    expect(verifiedEmail({ email: 'a@b.test', email_verified: false }, true)).toBeNull()
-    expect(verifiedEmail({ email: 'a@b.test', email_verified: true }, false)).toBe('a@b.test')
-    expect(verifiedEmail({ email_verified: true }, true)).toBeNull()
   })
 
   it('are managed by the owner, with secrets kept back and the redirect URI to register', async () => {

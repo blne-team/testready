@@ -1,19 +1,20 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { narrationClip, requestBodyLimits, type LectureChange } from '@testready/shared'
+import { requestBodyLimits, syllabusBodyBytes, type LectureChange, type LectureDraftRead, type MaterialSectionPage, type ReleaseQuestionPage } from '@testready/shared'
 import { hostedRoute, reauthorize, type RouteOptions } from '../platform/authorization'
-import { requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { serveMaterialDocument } from '../catalog/material-documents'
-import { LearningAuthoring } from './authoring'
-import { guideBody, learningBody, lectureBody, lectureCanvasBody, moduleBody, publicationBody, lectureImageBody, syllabusBody } from './authoring-input'
-import { LectureImages, lectureImageUpload } from './lecture-images'
-import { LectureNarration, unprepared } from './lecture-narration'
-import { recordingUploadLimit, playRecording, storeRecording } from './lecture-recording'
-import { idField, idParam as param, notFound, numberParam, parsed, parseValue } from '../platform/request'
+import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { collectionLearningCursor, LearningAuthoring } from './authoring'
+import { guideBody, learningBody, lectureBody, moduleBody, publicationBody, lectureImageBody, syllabusBody } from './authoring-input'
+import { LectureImages } from './lecture-images'
+import { fileUse } from './stored-file-uses'
+import { imageUpload } from '../platform/stored-objects'
+import { LectureNarration } from './lecture-narration'
+import { narrationClip } from './narration-clips'
+import { idField, idParam as param, notFound, numberParam, parsed, parseValue, positionCursor } from '../platform/request'
 
 /**
  * One authoring API for staff learnings and learners' own learnings; `LearningAuthoring` decides who may do what in SQL.
- * AI planning and deck authoring are served by `composingRoutes`, mounted beside it.
+ * Lessons, their narration and guide previews are served by `composingRoutes`, mounted beside it.
  */
 export const authoringRoutes = new Hono<App>()
 const route = hostedRoute(authoringRoutes)
@@ -21,7 +22,6 @@ const route = hostedRoute(authoringRoutes)
 const read: RouteOptions = { agent: 'learning:read' }
 const author: RouteOptions = { agent: 'learning:author' }
 const size = requestBodyLimit(requestBodyLimits.learning)
-const canvasSize = requestBodyLimit(requestBodyLimits.canvas)
 const authoring = (c: RequestContext) => new LearningAuthoring(c)
 const clipField = z.string().regex(narrationClip)
 
@@ -37,14 +37,14 @@ export async function refused(c: RequestContext, item: () => Promise<ItemState |
   if (access.response) return access.response
   const current = await item()
   if (!current) return notFound(c)
-  return c.json({ error: sourcesChanged(current) ? 'learning_sources_changed' : 'management_conflict' }, 409)
+  return fail(c, sourcesChanged(current) ? 'learning_sources_changed' : 'management_conflict', 409)
 }
 /** The item was at revision `expected` (null for one not made yet) when the author read it, and still is. */
 export const atRevision = (expected: number | null) => (item: ItemState) => item.revision === expected
 
-route('GET', '/collections/:id/learnings', 'content.read', read, async c => {
-  return c.json({ learnings: await authoring(c).collectionLearnings(param(c, 'id')) })
-})
+/** A page of a collection's staff learnings, after the `cursor` query value. */
+route('GET', '/collections/:id/learnings', 'content.read', read, async c =>
+  c.json(await authoring(c).collectionLearnings(param(c, 'id'), collectionLearningCursor(c.req.query('cursor')))))
 
 route('PUT', '/learnings/:id', 'learning.author', author, size, async c => {
   const id = param(c, 'id')
@@ -58,7 +58,8 @@ route('PUT', '/learnings/:id', 'learning.author', author, size, async c => {
   // A replay of the same id returns the learning already made.
   const learning = await store.createLearning(id, body.collectionId, input, body.owned)
   if (learning) return c.json({ learning })
-  return body.owned && await store.atOwnLimit() ? c.json({ error: 'learning_limit' }, 409) : notFound(c)
+  const full = body.owned ? await store.atOwnLimit() : null
+  return full ? fail(c, 'learning_limit', 409, full) : notFound(c)
 })
 
 route('GET', '/learnings/:id', 'learning.author', read, async c => {
@@ -70,7 +71,7 @@ route('GET', '/learnings/:id', 'learning.author', read, async c => {
  * Orders the syllabus in one guarded change: every module and lecture of the learning, in order, at the revisions the
  * author read. A list that leaves out or adds an item, or names a stale revision, is a conflict.
  */
-route('PUT', '/learnings/:id/syllabus', 'learning.author', author, size, async c => {
+route('PUT', '/learnings/:id/syllabus', 'learning.author', author, requestBodyLimit(syllabusBodyBytes), async c => {
   const id = param(c, 'id')
   const order = await parsed(c, syllabusBody)
   const store = authoring(c)
@@ -79,24 +80,22 @@ route('PUT', '/learnings/:id/syllabus', 'learning.author', author, size, async c
 })
 
 /**
- * Publishing and withdrawing a staff learning's parts, each answered with the item as the editor lists it (a lecture as
- * its whole draft, with its narration, and its learning's modules, whose `removable` it may change); an own learning has
- * nothing to publish. Publishing is a
- * person's decision, so these routes declare no agent access. A lecture is published with its deck's narration prepared
- * when the site has a speech provider; a provider failure leaves it unpublished.
+ * Publishing and withdrawing a staff learning's parts, each answered with the item as the editor lists it (a lecture
+ * with its learning's modules, whose `removable` it may change); an own learning has
+ * nothing to publish. Publishing is a person's decision, so these routes declare no agent access. A lecture is published
+ * only with every clip of its lesson's narration prepared (`POST /lectures/:id/narration`, in rounds) when the site has a
+ * speech provider, and is refused as `narration_incomplete` with the clips that `remaining` until then; a site without
+ * speech publishes without narration.
  */
 function statusRoute(path: string, kind: 'learning' | 'module' | 'lecture' | 'guide') {
   route('PATCH', path, 'learning.author', size, async c => {
     const id = param(c, 'id')
     const { revision, action } = await parsed(c, publicationBody)
     const store = authoring(c)
-    if (kind === 'lecture' && action === 'publish') {
-      // Nothing is synthesized for a lecture publishing would refuse, which the publication then refuses; a site without
-      // speech publishes without narration.
-      const prepared = await new LectureNarration(c, id).prepare('publish', revision)
-      if (prepared === 'rate_limited' || prepared === 'narration_failed') return unprepared(c, prepared)
-    }
-    const changed = await store.setPublished(kind, id, revision, action === 'publish')
+    const publish = action === 'publish'
+    const narration = kind === 'lecture' && publish ? await new LectureNarration(c, id).needed(revision) : undefined
+    if (narration?.missing) return fail(c, 'narration_incomplete', 409, { remaining: narration.missing })
+    const changed = narration !== null && await store.setPublished(kind, id, revision, publish, narration?.clips)
     if (changed) return c.json(changed)
     // An unpublished change the author may publish that is still at that revision names what it may no longer use.
     return refused(c, () => store.state(kind, id),
@@ -124,86 +123,46 @@ route('PUT', '/modules/:id', 'learning.author', author, size, async c => {
   const store = authoring(c)
   const module = await store.saveModule(id, learningId, input, revision)
   if (module) return c.json({ module })
-  if (revision === null && await store.exceedsSyllabus(learningId, 1, 0)) return c.json({ error: 'syllabus_limit' }, 409)
+  if (revision === null && await store.exceedsSyllabus(learningId, 1, 0)) return fail(c, 'syllabus_limit', 409)
   return refused(c, () => store.state('module', id))
 })
 
+// The lecture draft with its lesson's header and first page of pages; `GET /lectures/:id/lesson` reads the rest.
 route('GET', '/lectures/:id', 'learning.author', read, async c => {
   const lecture = await authoring(c).lecture(param(c, 'id'))
-  return lecture ? c.json({ lecture }) : notFound(c)
+  return lecture ? c.json(lecture satisfies LectureDraftRead) : notFound(c)
 })
 
 route('PUT', '/lectures/:id', 'learning.author', author, size, async c => {
   const id = param(c, 'id')
   const body = await parsed(c, lectureBody)
-  const input = { title: body.title, objectives: body.objectives, references: body.references, links: body.links, practice: body.practice }
+  const input = { title: body.title, objectives: body.objectives, references: body.references, practice: body.practice }
   const store = authoring(c)
   const saved = await store.saveLecture(id, body.learningId, input,
-    body.revision === null ? { moduleId: body.moduleId } : { media: body.media, revision: body.revision })
+    body.revision === null ? { moduleId: body.moduleId } : { revision: body.revision })
   if (saved) return c.json(saved satisfies LectureChange)
   if (body.revision === null) {
-    if (await store.exceedsSyllabus(body.learningId, 0, 1)) return c.json({ error: 'syllabus_limit' }, 409)
+    if (await store.exceedsSyllabus(body.learningId, 0, 1)) return fail(c, 'syllabus_limit', 409)
     // The learning is in reach, but the new lecture names what it may not use, or a module outside the learning.
-    if (!await store.state('lecture', id) && await store.learningOf('learning', body.learningId)) return c.json({ error: 'learning_sources_changed' }, 409)
+    if (!await store.state('lecture', id) && await store.learningOf('learning', body.learningId)) return fail(c, 'learning_sources_changed', 409)
   }
   return refused(c, () => store.state('lecture', id), atRevision(body.revision))
 })
 
-/** Saves the lecture canvas at the revision its author read, exactly as a learner saves their board. */
-route('PUT', '/lectures/:id/canvas', 'learning.author', canvasSize, async c => {
-  const id = param(c, 'id')
-  const { revision, items } = await parsed(c, lectureCanvasBody)
-  const store = authoring(c)
-  const canvas = await store.saveLectureCanvas(id, items, revision)
-  if (canvas) return c.json({ canvas })
-  const access = await reauthorize(c, 'learning.author')
-  if (access.response) return access.response
-  const current = await store.lecture(id)
-  if (!current) return notFound(c)
-  return current.revision === revision ? c.json({ error: 'learning_sources_changed' }, 409)
-    : c.json({ error: 'canvas_changed', canvas: { revision: current.revision, items: current.items } }, 409)
-})
-
-route('PUT', '/lectures/:id/media', 'learning.author', recordingUploadLimit, async c => {
-  const id = param(c, 'id')
-  const at = numberParam(c.req.query('revision'), 0)
-  const store = authoring(c)
-  if (!await store.canAttachMedia(id)) return notFound(c)
-  return storeRecording(c, id, async media => {
-    const lecture = await store.attachMedia(id, at, media)
-    return lecture && { lecture }
-  })
-})
-
-// Removing a recording is its own action, for people only: saving a lecture's details never removes it.
-route('DELETE', '/lectures/:id/media', 'learning.author', async c => {
-  const id = param(c, 'id')
-  const expected = numberParam(c.req.query('revision'), 0)
-  const store = authoring(c)
-  const lecture = await store.removeMedia(id, expected)
-  return lecture ? c.json({ lecture }) : refused(c, () => store.state('lecture', id), atRevision(expected))
-})
-
-route('GET', '/lectures/:id/media/:media', 'learning.author', async c => {
-  const id = param(c, 'id')
-  const media = param(c, 'media')
-  return await authoring(c).playsMedia(id, media) ? playRecording(c, id, media) : notFound(c)
-})
-
 /**
- * The images authors add to a lecture's canvas and deck: uploaded, or generated with the site's image provider (an author
+ * The images authors add to a lecture's lesson: uploaded, or generated with the site's image provider (an author
  * also granted image generation), and served to its authors and to learners who can open the published lecture.
  */
-route('PUT', '/lectures/:id/images/:image', 'learning.author', lectureImageUpload, c =>
-  new LectureImages(c, param(c, 'id')).upload(param(c, 'image')))
+route('PUT', '/lectures/:id/images/:image', 'learning.author', author, imageUpload, c =>
+  new LectureImages(c, param(c, 'id'), fileUse).upload(param(c, 'image')))
 
 route('POST', '/lectures/:id/images', 'learning.author', author, async c => {
   const { prompt } = await parsed(c, lectureImageBody, { details: true })
-  return new LectureImages(c, param(c, 'id')).generate(prompt)
+  return new LectureImages(c, param(c, 'id'), fileUse).generate(prompt)
 })
 
 route('GET', '/lectures/:id/images/:image', 'session', c =>
-  new LectureImages(c, param(c, 'id')).serve(param(c, 'image')))
+  new LectureImages(c, param(c, 'id'), fileUse).serve(param(c, 'image')))
 
 route('PUT', '/learnings/:id/guide', 'learning.author', size, async c => {
   const id = param(c, 'id')
@@ -214,20 +173,20 @@ route('PUT', '/learnings/:id/guide', 'learning.author', size, async c => {
   return refused(c, () => store.state('guide', id))
 })
 
+/** A page of the questions of a practice set release in the learning's collection, for a lecture's checkpoint. */
 route('GET', '/learnings/:id/questions', 'learning.author', read, async c => {
   const id = param(c, 'id')
   const store = authoring(c)
-  const questions = await store.questions(id,
-    { slug: parseValue(idField, c.req.query('slug')), version: numberParam(c.req.query('version'), 1) })
+  const page = await store.questions(id,
+    { slug: parseValue(idField, c.req.query('slug')), version: numberParam(c.req.query('version'), 1) }, positionCursor(c.req.query('cursor')))
   // An author who cannot read the learning learns nothing about its collection's sets, not even that a set is empty.
-  return questions.length || await store.learningOf('learning', id) ? c.json({ questions }) : notFound(c)
+  return page.questions.length || await store.learningOf('learning', id) ? c.json(page satisfies ReleaseQuestionPage) : notFound(c)
 })
 
-/** The document a slides player on one of the learning's lectures shows, for its authors while they edit. */
-route('GET', '/learnings/:id/documents/:material/:revision', 'learning.author', async c => {
-  const material = param(c, 'material')
-  const document = await authoring(c).document(param(c, 'id'), material, numberParam(c.req.param('revision'), 0))
-  return document ? serveMaterialDocument(c, material, document) : notFound(c)
+/** A page of the sections of a published material of the learning's collection, at that revision, for citing one. */
+route('GET', '/learnings/:id/materials/:materialId/revisions/:revision/sections', 'learning.author', async c => {
+  const page = await authoring(c).materialSections(param(c, 'id'), param(c, 'materialId'), numberParam(c.req.param('revision'), 0), positionCursor(c.req.query('cursor')))
+  return page ? c.json(page satisfies MaterialSectionPage) : notFound(c)
 })
 
 /** A narration clip of the lecture, for its authors and for learners who can read the published lecture. */

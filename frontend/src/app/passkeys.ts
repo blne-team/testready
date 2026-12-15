@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser'
-import type { MessageKey } from '@/i18n/messages'
+import type { TextKey } from '@/i18n/messages'
 import { useRequestTask } from './useRequestTask'
 
 /**
@@ -10,9 +10,9 @@ import { useRequestTask } from './useRequestTask'
  */
 export function usePasskeyTask() {
   const task = useRequestTask()
-  const notice = ref<MessageKey | null>(null)
+  const notice = ref<TextKey | null>(null)
 
-  function run(work: (signal: AbortSignal) => Promise<void>, fallback: MessageKey, cancelled: MessageKey = 'passkeyCancelled') {
+  function run(work: (signal: AbortSignal) => Promise<void>, fallback: TextKey, cancelled: TextKey = 'passkeyCancelled') {
     notice.value = null
     if (!browserSupportsWebAuthn()) {
       task.message.value = 'passkeyUnsupported'

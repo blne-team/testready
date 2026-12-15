@@ -1,255 +1,197 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Pencil, Play, Plus, SlidersHorizontal, Sparkles } from '@lucide/vue'
-import { deckLimits, lectureDeck, type LectureDraft, type QuizQuestionRef } from '@testready/shared'
+import { Download, ImagePlus, SlidersHorizontal } from '@lucide/vue'
+import { lessonDocument, lessonSteps, newId, requestBodyLimits, type HostedErrorCode, type LectureDraft, type LessonLayoutWarning } from '@testready/shared'
 import SidebarToggle from '@/app/SidebarToggle.vue'
 import { useHostedSession } from '@/app/session'
-import { Separator } from '@/ui/components/separator'
-import { useRequestTask } from '@/app/useRequestTask'
+import { prepareStoredImage } from '@/app/storedImages'
+import { HostedRequestError } from '@/app/http'
+import { schemaIssueLine } from '@/app/schemaIssues'
+import { requestMessage, useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import type { MessageKey } from '@/i18n/messages'
+import type { TextKey } from '@/i18n/messages'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import CopyButton from '@/ui/CopyButton.vue'
+import { downloadFile } from '@/ui/download'
+import FilePicker from '@/ui/FilePicker.vue'
+import { storedImageAccept } from '@/ui/image'
+import PublicationActions from '@/ui/PublicationActions.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import { Button } from '@/ui/components/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
+import { Separator } from '@/ui/components/separator'
 import { Spinner } from '@/ui/components/spinner'
-import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
-import { lectureSlideImage } from '../api'
 import LearningBreadcrumb from '../LearningBreadcrumb.vue'
-import LearningCanvasEditor from '../LearningCanvasEditor.vue'
-import { referenceLabel } from '../sourceLabel'
-import LecturePresentationControls from '../LecturePresentationControls.vue'
-import { useSlideDecks, type SlideLocation } from '../canvas/slide-decks'
-import LectureDeckPlayer from '../deck/LectureDeckPlayer.vue'
-import type { SlideMedia } from '../deck/slideContext'
-import { authoringDocument } from './api'
+import LessonPreview from '../lesson/LessonPreview.vue'
+import { lectureImage, lectureNarrationClip } from '../api'
 import { useAuthoringTrail, useAuthoringWorkspace } from './context'
-import DeckEditor from './deck/DeckEditor.vue'
-import QuizSlidePreview from './deck/QuizSlidePreview.vue'
-import { makeSlide } from './deck/deckFields'
-import { useBankQuestions } from './useBankQuestions'
-import { syllabusOrder, updateSyllabusLecture } from './syllabus'
 import LectureDetailsSheet from './LectureDetailsSheet.vue'
-import LectureDraftDialog from './LectureDraftDialog.vue'
-import LectureSlidesDialog from './LectureSlidesDialog.vue'
-import PublicationActions from '@/ui/PublicationActions.vue'
+import { syllabusOrder, updateSyllabusLecture } from './syllabus'
+import { useBankQuestions } from './useBankQuestions'
+import { LessonPageTooLarge } from './lessonSaves'
 import { useLectureWorkspace } from './useLectureWorkspace'
-import { useNarrationPreview } from './useNarrationPreview'
 
 /**
- * A lecture's editor: its slide deck, the canvas around the deck where the author adds their own items, and the
- * lecture's details. The deck, the canvas and the details save at the lecture's one revision.
+ * A lecture's editor: the draft lesson played as learners will see it, the lesson file it is imported from and exported
+ * to, its images and narration, and the lecture's details. Agents write lessons through MCP into the same draft.
  */
 const props = defineProps<{ lecture: LectureDraft }>()
 const workspace = useAuthoringWorkspace()
 const session = useHostedSession()
 const i18n = useI18nStore()
 const { busy, message, run } = useRequestTask()
-/** The last drafting or narration outcome. A new request clears it. */
-const draftNotice = ref<MessageKey | null>(null)
-watch(busy, started => { if (started) draftNotice.value = null })
-const outcome = computed(() => message.value ?? draftNotice.value)
-const notice = computed(() => outcome.value ? { text: outcome.value, tone: message.value ? 'error' as const : 'info' as const } : undefined)
 const author = useLectureWorkspace(props.lecture, (lecture, modules) => {
   workspace.value = updateSyllabusLecture(workspace.value, lecture, modules)
 })
-const { draft, captions, cues, dirty, stale, revision, publishedRevision, recording, deck, deckDirty, deckStale } = author
+const { draft, dirty, stale, revision, publishedRevision } = author
 const { editorTrail: trail } = useAuthoringTrail(workspace)
-const canWrite = computed(() => workspace.value.can.edit)
-const canDraft = computed(() => workspace.value.can.plan && !!session.account?.tutorModel)
-const speechAvailable = computed(() => !!session.account?.aiCapabilities.includes('speech'))
-const view = ref<'slides' | 'canvas'>('slides')
-const selectedSlide = ref<string>()
-const previewIndex = ref(0)
-const previewFull = ref(false)
-const detailsOpen = ref(false)
-const drafting = ref(false)
-const preparingNarration = ref(false)
-const pickingSlides = ref(false)
-/** Validation messages show once the author tries to save, and stay until the deck saves. */
-const validateDeck = ref(false)
-const materialTitle = (id: string, revision: number) =>
-  workspace.value.materials.find(material => material.id === id && material.revision === revision)?.title
-const acquire = useSlideDecks()
 const bank = useBankQuestions(props.lecture.learningId)
-const media = computed<SlideMedia>(() => ({
-  image: image => lectureSlideImage(props.lecture.id, image),
-  document: reference => authoringDocument(props.lecture.learningId, reference),
-  sourceLabel: reference => referenceLabel(workspace.value.materials, reference),
-  recording: recording.value ?? undefined,
-}))
-const previewSlide = computed(() => deck.value.slides[Math.min(previewIndex.value, deck.value.slides.length - 1)])
-const { narration, preview } = useNarrationPreview(props.lecture.id, deck, { deck: author.savedDeck, narration: author.savedNarration }, selectedSlide)
-const { active: previewActive, playing: previewPlaying, loading: previewLoading, failed: previewFailed,
-  visibleBeat: previewBeat, rate: previewRate, captions: previewCaptions, caption: previewCaption } = preview
-watch(view, preview.exit)
-
-function addSlides(location: SlideLocation, title: string) {
-  if (editor.value?.showSlides(location, title)) pickingSlides.value = false
-}
-const instructions = ref('')
-const editor = ref<InstanceType<typeof LearningCanvasEditor>>()
-const hasDeck = computed(() => deck.value.slides.length > 0)
-/** The questions the deck's quiz slides ask, so its checkpoint can test others. */
-const quizQuestions = computed<QuizQuestionRef[]>(() => deck.value.slides.flatMap(slide => slide.layout === 'quiz' && slide.question.id ? [slide.question] : []))
-const mediaBusy = ref(false)
-const imageBusy = ref(false)
-const locked = computed(() => busy.value || mediaBusy.value || imageBusy.value)
-const unsaved = computed(() => dirty.value || deckDirty.value)
-const canSave = computed(() => canWrite.value && dirty.value && !stale.value && draft.value.title.trim() && cues.value !== null)
-const publishBlocker = computed<MessageKey | undefined>(() => !author.savedDeck.value ? 'lecturePublishNeedsDeck'
-  : draft.value.media && !draft.value.media.cues.length ? 'lecturePublishNeedsTranscript' : undefined)
+const canWrite = computed(() => workspace.value.can.edit)
+const speechAvailable = computed(() => session.siteAi.capabilities.includes('speech'))
+const detailsOpen = ref(false)
+const preparingNarration = ref(false)
 const moduleId = computed(() => workspace.value.lectures.find(lecture => lecture.id === props.lecture.id)!.moduleId)
-async function moveToModule(targetId: string) {
-  if (targetId === moduleId.value || locked.value || dirty.value) return
-  await run(async signal => {
-    if (!await flushCanvas()) return
-    const order = syllabusOrder(workspace.value)
-    const source = order.modules.find(module => module.id === moduleId.value)!
-    const target = order.modules.find(module => module.id === targetId)!
-    const index = source.lectures.findIndex(lecture => lecture.id === props.lecture.id)
-    const [moving] = source.lectures.splice(index, 1)
-    target.lectures.push(moving!)
-    const result = await updateCanvasAfter(() => author.move(order, signal))
-    if (!signal.aborted) workspace.value = { ...workspace.value, ...result }
-  }, 'learningOrderError')
-}
+const canSave = computed(() => canWrite.value && dirty.value && !stale.value && !!draft.value.title.trim())
+/** Narration a publication still needs: every narrated step voiced, when the site speaks. */
+const narrationMissing = computed(() => speechAvailable.value && !!voiced.value && voiced.value.done < voiced.value.total)
+const publishBlocker = computed<TextKey | undefined>(() => {
+  if (!author.lesson.value) return 'lecturePublishNeedsLesson'
+  // Publishing prepares what narration is missing first; an author who may not narrate needs someone who may.
+  return narrationMissing.value && !workspace.value.can.narrate ? 'lecturePublishNeedsNarration' : undefined
+})
 
-async function flushCanvas() {
-  editor.value?.finishEditing()
-  if (editor.value && !await editor.value.flush()) {
-    message.value = editor.value.error ?? 'canvasSaveError'
-    return false
-  }
-  return true
-}
+/** Problems of the last file the author tried to import, by path in the file. */
+const issues = ref<string[]>([])
+/** The layout warnings the server found in the lesson last saved here. */
+const warnings = ref<LessonLayoutWarning[]>([])
+const uploaded = ref<string[]>([])
+const voiced = computed(() => {
+  const lesson = author.lesson.value
+  if (!lesson) return undefined
+  const spoken = lessonSteps(lesson).map(({ step }) => step).filter(step => step.say)
+  return { done: spoken.filter(step => author.narration.value?.[step.id]).length, total: spoken.length }
+})
 
-function save() {
-  if (!canSave.value || cues.value === null) return
-  const { title, objectives, references, links, media, practice } = draft.value
-  const input = { title: title.trim(), objectives: objectives.trim(), references,
-    links: links.map(link => ({ title: link.title.trim(), url: link.url.trim() })), ...(media && JSON.stringify(cues.value) !== JSON.stringify(media.cues) ? { media: { ...media, cues: cues.value } } : {}), practice }
+/** The refusals of a lesson save that name what the file holds: images the lecture lacks, ids it repeats, pages it orders. */
+const lessonFileCodes: ReadonlySet<HostedErrorCode> = new Set(['lesson_image_unknown', 'lesson_id_taken', 'lesson_page_unknown'])
+
+/** The lesson file's media types, for its file chooser. */
+const lessonFileAccept = 'application/json,.json'
+
+function importLesson(file: File) {
+  if (!canWrite.value || busy.value) return
+  issues.value = []
   return run(async signal => {
-    if (await flushCanvas()) {
-      await updateCanvasAfter(() => author.saveDetails(input, signal))
-      toast.success(i18n.t('managerSaved'))
+    let value: unknown
+    try {
+      value = JSON.parse(await file.text())
+    } catch {
+      message.value = 'lessonFileUnreadable'
+      return
     }
-  })
+    const parsed = lessonDocument.safeParse(value)
+    if (!parsed.success) {
+      issues.value = parsed.error.issues.map(issue => schemaIssueLine(issue, i18n))
+      return
+    }
+    let saved: LessonLayoutWarning[]
+    try {
+      saved = await author.saveLesson(parsed.data, signal)
+    } catch (error) {
+      // What the file holds that the lecture cannot take is the file's problem: it shows with the file's other problems.
+      if (error instanceof LessonPageTooLarge) {
+        issues.value = [i18n.t('schemaIssueAt', { path: `pages.${error.page}`, problem: i18n.t('lessonPageTooLarge', { size: i18n.formatFileSize(requestBodyLimits.lesson) }) })]
+        return
+      }
+      if (error instanceof HostedRequestError && error.code && lessonFileCodes.has(error.code)) {
+        issues.value = [i18n.t(requestMessage(error, 'lessonSaveError'))]
+        return
+      }
+      throw error
+    }
+    if (signal.aborted) return
+    warnings.value = saved
+    toast.success(i18n.t('managerSaved'))
+  }, 'lessonSaveError')
 }
 
-function saveDeck() {
-  if (!canWrite.value || !deckDirty.value || deckStale.value || locked.value) return
-  validateDeck.value = true
-  const parsed = lectureDeck.safeParse(deck.value)
-  if (!parsed.success) {
-    message.value = 'deckInvalid'
-    return
-  }
+function downloadLesson() {
+  const lesson = author.lesson.value
+  if (!lesson) return
+  downloadFile(`${draft.value.title.trim() || i18n.t('lessonFileName')}.lesson.json`, new Blob([JSON.stringify(lesson, null, 2)], { type: 'application/json' }))
+}
+
+function uploadImage(file: File) {
+  if (!canWrite.value) return
+  const id = newId()
   return run(async signal => {
-    if (!await flushCanvas()) return
-    await updateCanvasAfter(() => author.saveDeck(parsed.data, signal))
-    validateDeck.value = false
-    toast.success(i18n.t('managerSaved'))
-  }, 'deckSaveError')
+    const { blob } = await prepareStoredImage(file)
+    await author.uploadImage(id, blob, signal)
+    if (!signal.aborted) uploaded.value = [id, ...uploaded.value]
+  }, 'boardImageError')
 }
 
 function prepareNarration() {
-  if (!workspace.value.can.narrate || !speechAvailable.value || locked.value || deckDirty.value) return
+  if (!workspace.value.can.narrate || !speechAvailable.value || busy.value) return
   return run(async signal => {
     preparingNarration.value = true
     try {
-      if (!await flushCanvas()) return
-      await updateCanvasAfter(() => author.prepareNarration(signal))
-      if (!signal.aborted) draftNotice.value = 'lectureNarrationReady'
+      await author.prepareNarration(signal)
+      if (!signal.aborted) toast.success(i18n.t('lectureNarrationReady'))
     } finally {
       preparingNarration.value = false
     }
   }, 'lectureNarrationFailed')
 }
 
-function listenToNarration() {
-  editor.value?.pauseClips()
-  preview.play()
-}
-
-function discardDeck() {
-  author.discardDeck()
-  validateDeck.value = false
-  message.value = null
-}
-
-function addTitleSlide() {
-  const slide = makeSlide('title')
-  slide.title = [...draft.value.title.trim()].slice(0, deckLimits.titleChars).join('')
-  deck.value.slides.push(slide)
-  selectedSlide.value = slide.id
-}
-
-function editSlide(id: string) {
-  selectedSlide.value = id
-  previewFull.value = false
-  view.value = 'slides'
-}
-
-function status(action: 'publish' | 'withdraw', done?: () => void) {
-  if (unsaved.value || locked.value) return
+function save() {
+  if (!canSave.value) return
+  const { title, objectives, references, practice } = draft.value
+  const input = { title: title.trim(), objectives: objectives.trim(), references, practice }
   return run(async signal => {
-    if (await flushCanvas()) {
-      await updateCanvasAfter(() => author.status(action, signal))
-      toast.success(i18n.t('managerSaved'))
-      if (!signal.aborted) done?.()
-    }
+    await author.saveDetails(input, signal)
+    toast.success(i18n.t('managerSaved'))
   })
 }
 
-function draftDeck() {
-  if (!canDraft.value || locked.value || unsaved.value) return
+function status(action: 'publish' | 'withdraw', done?: () => void) {
+  if (dirty.value || busy.value) return
   return run(async signal => {
-    if (!await flushCanvas()) return
-    const unknown = await updateCanvasAfter(() => author.draftDeck(instructions.value.trim(), signal))
-    if (!signal.aborted) {
-      drafting.value = false
-      validateDeck.value = false
-      selectedSlide.value = deck.value.slides[0]?.id
-      view.value = 'slides'
-      draftNotice.value = unknown.length ? 'lectureDraftReview' : 'lectureDraftReady'
+    // A lecture is published with every clip of its narration, prepared first in as many rounds as it needs.
+    if (action === 'publish' && narrationMissing.value && workspace.value.can.narrate) {
+      preparingNarration.value = true
+      try {
+        await author.prepareNarration(signal)
+      } finally {
+        preparingNarration.value = false
+      }
     }
-  }, 'lectureDraftError')
-}
-
-async function updateCanvasAfter<T>(mutation: () => Promise<T>) {
-  try {
-    return await mutation()
-  } finally {
-    await editor.value?.updateSaved(author.currentCanvas())
-  }
-}
-
-function removeMedia() {
-  if (locked.value || dirty.value || stale.value || !draft.value.media) return
-  void run(async signal => {
-    if (!await flushCanvas()) return
-    await updateCanvasAfter(() => author.removeMedia(signal))
+    await author.status(action, signal)
     toast.success(i18n.t('managerSaved'))
-  }, 'lectureMediaRemoveError')
+    if (!signal.aborted) done?.()
+  })
 }
 
-async function uploadMedia(file: File, duration: number, signal: AbortSignal) {
-  if (locked.value || dirty.value) return
-  mediaBusy.value = true
-  try {
-    if (await flushCanvas()) return await updateCanvasAfter(() => author.upload(file, duration, signal))
-  } finally {
-    mediaBusy.value = false
-  }
+async function moveToModule(targetId: string) {
+  if (targetId === moduleId.value || busy.value || dirty.value) return
+  await run(async signal => {
+    const order = syllabusOrder(workspace.value)
+    const source = order.modules.find(module => module.id === moduleId.value)!
+    const target = order.modules.find(module => module.id === targetId)!
+    const [moving] = source.lectures.splice(source.lectures.findIndex(lecture => lecture.id === props.lecture.id), 1)
+    target.lectures.push(moving!)
+    const result = await author.move(order, signal)
+    if (!signal.aborted) workspace.value = { ...workspace.value, ...result }
+  }, 'learningOrderError')
 }
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <DiscardChangesGuard :dirty="unsaved" />
+    <DiscardChangesGuard :dirty="dirty" />
     <header class="flex shrink-0 flex-wrap items-center gap-x-2 border-b bg-background px-4">
       <div class="flex h-12 min-w-0 flex-1 items-center gap-2 max-sm:basis-full">
         <SidebarToggle class="-ms-1" />
@@ -257,104 +199,90 @@ async function uploadMedia(file: File, duration: number, signal: AbortSignal) {
         <div class="min-w-0 flex-1"><LearningBreadcrumb :trail="trail" :current="draft.title" :current-lang="i18n.contentLocale" /></div>
       </div>
       <div class="flex flex-wrap items-center gap-2 py-1 max-sm:w-full max-sm:border-t">
-        <ToggleGroup type="single" variant="outline" size="sm" :model-value="view" :aria-label="i18n.t('lectureEditorView')"
-          @update:model-value="value => { if (value === 'slides' || value === 'canvas') view = value }">
-          <ToggleGroupItem value="slides" class="px-2.5"><domain.deck aria-hidden="true" />{{ i18n.t('deckTitle') }}</ToggleGroupItem>
-          <ToggleGroupItem value="canvas" class="px-2.5"><domain.board aria-hidden="true" />{{ i18n.t('lectureCanvas') }}</ToggleGroupItem>
-        </ToggleGroup>
         <PublicationActions :revision="revision" :published-revision="publishedRevision" :can-publish="workspace.can.publish"
-          :busy="locked" :publish-disabled="unsaved" :withdraw-disabled="unsaved" :publish-blocker="publishBlocker"
+          :busy="busy" :publish-disabled="dirty" :withdraw-disabled="dirty" :publish-blocker="publishBlocker"
           :error="message && i18n.t(message)" @status="status" />
-        <Button v-if="canDraft" variant="outline" size="sm" :disabled="locked || unsaved" @click="message = null; draftNotice = null; drafting = true">
-          <Sparkles aria-hidden="true" />{{ i18n.t('lectureDraftWithAi') }}
-        </Button>
         <Button variant="outline" size="sm" :aria-expanded="detailsOpen" @click="detailsOpen = true">
           <SlidersHorizontal aria-hidden="true" />{{ i18n.t('learningDetails') }}
         </Button>
       </div>
     </header>
-    <WorkspaceNotice v-if="notice && !detailsOpen && !drafting" :text="i18n.t(notice.text)" :tone="notice.tone" />
-    <template v-if="view === 'slides'">
-      <div v-if="hasDeck || deckDirty" class="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-1.5" role="group" :aria-label="i18n.t('deckTitle')">
-        <p class="me-auto text-xs text-muted-foreground" aria-live="polite">
-          {{ i18n.t(deckStale ? 'managerConflict' : deckDirty ? 'canvasPending' : 'canvasSaved') }}
-        </p>
-        <Button v-if="deckDirty" variant="ghost" size="sm" :disabled="locked" @click="discardDeck">{{ i18n.t(deckStale ? 'canvasUseSaved' : 'contentDiscard') }}</Button>
-        <template v-if="workspace.can.narrate && hasDeck">
-          <span v-if="!speechAvailable" id="lecture-narration-unavailable" class="text-xs text-muted-foreground">{{ i18n.t('lectureNarrationUnavailable') }}</span>
-          <Button variant="outline" size="sm" :disabled="locked || deckDirty || !speechAvailable" :aria-busy="preparingNarration"
-            :aria-describedby="!speechAvailable ? 'lecture-narration-unavailable' : undefined" @click="prepareNarration">
-            <Spinner v-if="preparingNarration" />{{ i18n.t(preparingNarration ? 'lectureNarrationPreparing' : 'lectureNarrationPrepare') }}
-          </Button>
-        </template>
-        <Button v-if="canWrite" size="sm" :disabled="locked || !deckDirty || deckStale" @click="saveDeck">
-          <Spinner v-if="busy && !preparingNarration" />{{ i18n.t('deckSave') }}
-        </Button>
-      </div>
-      <DeckEditor v-if="hasDeck" v-model:selected="selectedSlide" :deck="deck" :media="media" :acquire="acquire" :bank="bank"
-        :lecture-id="lecture.id" :materials="workspace.materials" :banks="workspace.banks"
-        :references="draft.references" :duration="draft.media?.durationMs" :readonly="!canWrite || busy || mediaBusy"
-        :validate="validateDeck" :narration="narration" :beat="previewBeat" @busy="imageBusy = $event" @play-media="preview.pause()">
-        <template #narration="{ slide }">
-          <div v-if="narration?.[slide.id]" class="flex items-center justify-end border-t px-2 py-1">
-            <LecturePresentationControls v-if="previewActive" v-model:captions="previewCaptions" v-model:rate="previewRate"
-              :playing="previewPlaying" :loading="previewLoading"
-              @toggle="previewPlaying ? preview.pause() : listenToNarration()" @replay="preview.replay()" @exit="preview.exit()" />
-            <Button v-else variant="outline" size="sm" class="pointer-coarse:h-10" @click="listenToNarration">
-              <Play aria-hidden="true" />{{ i18n.t('lectureNarrationListen') }}
-            </Button>
-          </div>
-          <p v-if="previewFailed" class="px-3 py-1 text-center text-sm text-destructive" role="alert">{{ i18n.t('lectureNarrationPlaybackError') }}</p>
-          <p v-else-if="previewActive && previewCaptions && previewCaption" class="mx-auto max-w-prose px-3 py-1 text-center text-sm leading-snug wrap-anywhere"
-            v-bind="i18n.content">{{ previewCaption }}</p>
-        </template>
-      </DeckEditor>
-      <div v-else class="grid min-h-0 flex-1 place-items-center overflow-y-auto bg-muted/40 p-4">
-        <Empty class="max-w-md border bg-background">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><domain.deck aria-hidden="true" /></EmptyMedia>
-            <EmptyTitle>{{ i18n.t('deckEmptyTitle') }}</EmptyTitle>
-            <EmptyDescription>{{ i18n.t(canWrite ? 'deckEmpty' : 'deckEmptyReadonly') }}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent v-if="canWrite" class="flex-row flex-wrap justify-center">
-            <Button v-if="canDraft" :disabled="locked || unsaved" @click="message = null; draftNotice = null; drafting = true">
-              <Sparkles aria-hidden="true" />{{ i18n.t('lectureDraftWithAi') }}
-            </Button>
-            <Button variant="outline" :disabled="locked" @click="addTitleSlide"><Plus aria-hidden="true" />{{ i18n.t('deckStartTitle') }}</Button>
-          </EmptyContent>
-        </Empty>
-      </div>
-    </template>
-    <div v-show="view === 'canvas'" class="flex min-h-0 flex-1 flex-col">
-      <LearningCanvasEditor ref="editor" :canvas-key="`author:${lecture.id}`" :connection="author.connection" :acquire-deck="acquire" :recording="recording ?? undefined"
-        :readonly="!canWrite || locked" :material-title="materialTitle" authoring deck @pick-slides="pickingSlides = true">
-        <template #deck>
-          <LectureDeckPlayer v-if="previewSlide" v-model:full="previewFull" :title="draft.title" :slide="previewSlide"
-            :index="deck.slides.indexOf(previewSlide)" :total="deck.slides.length" :media="media" :acquire="acquire" :notes="0"
-            @page="previewIndex = $event">
-            <template #controls>
-              <Button variant="ghost" size="sm" class="pointer-coarse:h-10" @click="editSlide(previewSlide.id)">
-                <Pencil aria-hidden="true" />{{ i18n.t('deckEditSlide') }}
-              </Button>
-            </template>
-            <template #quiz><QuizSlidePreview v-if="previewSlide.layout === 'quiz'" :question="previewSlide.question" :bank="bank" /></template>
-          </LectureDeckPlayer>
-          <Empty v-else class="size-full bg-background">
+    <WorkspaceNotice v-if="message && !detailsOpen" :text="i18n.t(message)" tone="error" />
+    <div class="grid min-h-0 flex-1 overflow-y-auto bg-muted xl:grid-cols-[minmax(0,1fr)_22rem] xl:overflow-hidden">
+      <section class="flex min-w-0 flex-col xl:min-h-0 xl:overflow-hidden" :aria-label="i18n.t('lessonPreview')">
+        <LessonPreview v-if="author.lesson.value" :key="revision" :lesson="author.lesson.value" :narration="author.narration.value"
+          :title="draft.title" :objectives="draft.objectives"
+          :clip-url="clip => lectureNarrationClip(lecture.id, clip)" :image-url="media => lectureImage(lecture.id, media)" />
+        <div v-else class="grid flex-1 place-items-center p-4">
+          <Empty class="max-w-md border bg-background">
             <EmptyHeader>
-              <EmptyMedia variant="icon"><domain.deck aria-hidden="true" /></EmptyMedia>
-              <EmptyTitle>{{ i18n.t('deckEmptyTitle') }}</EmptyTitle>
-              <EmptyDescription>{{ i18n.t('deckCanvasHint') }}</EmptyDescription>
+              <EmptyMedia variant="icon"><domain.lecture aria-hidden="true" /></EmptyMedia>
+              <EmptyTitle>{{ i18n.t('lessonEmptyTitle') }}</EmptyTitle>
+              <EmptyDescription>{{ i18n.t('lessonEmpty') }}</EmptyDescription>
             </EmptyHeader>
-            <EmptyContent><Button variant="outline" @click="view = 'slides'"><domain.deck aria-hidden="true" />{{ i18n.t('deckOpenEditor') }}</Button></EmptyContent>
+            <EmptyContent v-if="canWrite">
+              <FilePicker :accept="lessonFileAccept" variant="default" :label="i18n.t('lessonImport')" :disabled="busy" @select="importLesson" />
+            </EmptyContent>
           </Empty>
-        </template>
-      </LearningCanvasEditor>
+        </div>
+      </section>
+      <aside class="grid content-start gap-4 border-s bg-background p-4 xl:overflow-y-auto">
+        <Card class="gap-3 py-4">
+          <CardHeader class="px-4">
+            <CardTitle>{{ i18n.t('lessonFile') }}</CardTitle>
+            <CardDescription>{{ i18n.t('lessonFileHint') }}</CardDescription>
+          </CardHeader>
+          <CardContent class="grid gap-3 px-4">
+            <p v-if="author.lesson.value" class="text-sm text-muted-foreground">
+              {{ i18n.t('lessonSummary', { pages: author.lesson.value.pages.length, steps: lessonSteps(author.lesson.value).length }) }}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <FilePicker v-if="canWrite" :accept="lessonFileAccept" size="sm" :label="i18n.t('lessonImport')" :disabled="busy" @select="importLesson" />
+              <Button v-if="author.lesson.value" variant="outline" size="sm" @click="downloadLesson"><Download aria-hidden="true" />{{ i18n.t('lessonDownload') }}</Button>
+            </div>
+            <div v-if="issues.length" role="alert" class="grid gap-1 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+              <p class="font-medium text-destructive">{{ i18n.t('lessonInvalid') }}</p>
+              <ul class="grid gap-0.5 font-mono text-xs wrap-anywhere" dir="ltr">
+                <li v-for="issue in issues" :key="issue">{{ issue }}</li>
+              </ul>
+            </div>
+            <div v-if="warnings.length" class="grid gap-1 rounded-md border p-3 text-sm">
+              <p class="font-medium">{{ i18n.t('lessonWarnings') }}</p>
+              <ul class="grid gap-0.5 text-xs wrap-anywhere" dir="ltr">
+                <li v-for="warning in warnings" :key="warning.ids.join(' ')"><code>{{ warning.ids.join(', ') }}</code>: {{ warning.message }}</li>
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+        <Card v-if="canWrite" class="gap-3 py-4">
+          <CardHeader class="px-4"><CardTitle>{{ i18n.t('lessonImages') }}</CardTitle></CardHeader>
+          <CardContent class="grid gap-3 px-4">
+            <FilePicker :accept="storedImageAccept" size="sm" class="w-fit" :label="i18n.t('lessonUploadImage')" :disabled="busy" @select="uploadImage">
+              <template #icon><ImagePlus aria-hidden="true" /></template>
+            </FilePicker>
+            <ul v-if="uploaded.length" class="grid gap-2">
+              <li v-for="image in uploaded" :key="image" class="flex items-center gap-2">
+                <img :src="lectureImage(lecture.id, image)" alt="" class="size-10 rounded border object-cover">
+                <code class="min-w-0 flex-1 truncate text-xs" dir="ltr">{{ image }}</code>
+                <CopyButton variant="ghost" size="icon-sm" :text="image" :label="i18n.t('lessonCopyImageId')" />
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
+        <Card v-if="workspace.can.narrate && voiced" class="gap-3 py-4">
+          <CardHeader class="px-4">
+            <CardTitle>{{ i18n.t('lectureNarration') }}</CardTitle>
+            <CardDescription>{{ speechAvailable ? i18n.t('lessonNarrationStatus', { done: voiced.done }, voiced.total) : i18n.t('lectureNarrationUnavailable') }}</CardDescription>
+          </CardHeader>
+          <CardContent class="px-4">
+            <Button variant="outline" size="sm" :disabled="busy || !speechAvailable" :aria-busy="preparingNarration" @click="prepareNarration">
+              <Spinner v-if="preparingNarration" />{{ i18n.t(preparingNarration ? 'lectureNarrationPreparing' : 'lectureNarrationPrepare') }}
+            </Button>
+          </CardContent>
+        </Card>
+      </aside>
     </div>
-    <LectureSlidesDialog v-model:open="pickingSlides" :materials="workspace.materials" @show="addSlides" />
-    <LectureDraftDialog v-model:open="drafting" v-model:instructions="instructions" :busy="busy" :replaces="hasDeck" :error="message" @draft="draftDeck" />
-    <LectureDetailsSheet v-model:open="detailsOpen" v-model:captions="captions" :lecture-id="lecture.id" :draft="draft" :revision="revision"
-      :module-id="moduleId" :quizzes="quizQuestions" :bank="bank" :dirty="dirty" :stale="stale" :locked="locked" :busy="busy" :can-save="!!canSave"
-      :captions-invalid="cues === null" :notice="notice" :move="moveToModule" :upload-media="uploadMedia"
-      @save="save" @discard="author.discardDetails()" @remove-media="removeMedia" />
+    <LectureDetailsSheet v-model:open="detailsOpen" :draft="draft" :module-id="moduleId" :bank="bank" :dirty="dirty" :stale="stale"
+      :busy="busy" :can-save="canSave" :error="message ? i18n.t(message) : undefined" :move="moveToModule" @save="save" @discard="author.discardDetails()" />
   </div>
 </template>

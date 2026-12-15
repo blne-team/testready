@@ -1,24 +1,26 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import BackLink from '@/ui/BackLink.vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { ArrowLeft } from '@lucide/vue'
 import { canManageContent, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
+import { collectionTabs, managerLinks, type CollectionTab } from '@/app/navigation'
+import { useDraft } from '@/app/useDraft'
 import { useRequestTask } from '@/app/useRequestTask'
+import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
-import { Spinner } from '@/ui/components/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager } from './api'
-import { audienceSummary, collectionForm, collectionFormChanged, collectionFormValid } from './collectionAudience'
+import { managerApi } from './api'
+import { audienceSummary, collectionForm, collectionFormValid } from './collectionAudience'
 import CollectionPreviewTab from './CollectionPreviewTab.vue'
 import CollectionSettingsForm from './CollectionSettingsForm.vue'
 import CollectionStatusBadge from './CollectionStatusBadge.vue'
-import ConfirmAction from '@/ui/ConfirmAction.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import PublicationActions from '@/ui/PublicationActions.vue'
 import ExamsTab from './ExamsTab.vue'
 import MaterialsTab from './MaterialsTab.vue'
 import PracticeSetsTab from './PracticeSetsTab.vue'
@@ -32,17 +34,12 @@ const emit = defineEmits<{ change: [collection: ManagedCollection] }>()
 const i18n = useI18nStore()
 const route = useRoute()
 const router = useRouter()
-const { busy, message, run } = useRequestTask()
-const tabs = [
-  { id: 'practice', label: 'managerResources' },
-  { id: 'exams', label: 'navExams' },
-  { id: 'materials', label: 'materialLibrary' },
-  { id: 'learnings', label: 'learningPlural' },
-  { id: 'preview', label: 'collectionPreview' },
-  { id: 'settings', label: 'collectionSettings' },
-] as const
-type Tab = typeof tabs[number]['id']
-const tab = computed<Tab>(() => tabs.find(item => item.id === route.params.tab)?.id ?? 'practice')
+const { busy, message, failure, run } = useRequestTask()
+const tabLabels = {
+  practice: 'managerPracticeSets', exams: 'navExams', materials: 'materialLibrary', learnings: 'learningPlural', preview: 'collectionPreview',
+  settings: 'collectionSettings',
+} as const satisfies Record<CollectionTab, TextKey>
+const tab = computed<CollectionTab>(() => collectionTabs.find(item => item === route.params.tab) ?? 'practice')
 
 const id = computed(() => props.collection.id)
 const canWrite = computed(() => canManageContent(props.actor, 'content.write', id.value))
@@ -53,26 +50,27 @@ const canEditAudience = computed(() => canWrite.value && props.collection.groupI
 const canEditPreview = computed(() => canWrite.value && canManageContent(props.actor, 'content.audience.write', id.value))
 const audience = computed(() => audienceSummary(props.collection, props.workspace.groups, i18n.t))
 
-const form = ref(collectionForm(props.collection))
+const { draft: form, dirty: settingsDirty, reset } = useDraft(() => collectionForm(props.collection))
 const showErrors = ref(false)
-const settingsDirty = computed(() => collectionFormChanged(form.value, props.collection))
-/** A refreshed collection replaces the draft unless the draft holds edits that are not yet saved. */
-watch(() => props.collection, (next, previous) => {
-  if (!collectionFormChanged(form.value, previous) || !collectionFormChanged(form.value, next)) form.value = collectionForm(next)
-})
+const conflict = computed(() => failure.value?.status === 409)
 const publishBlocker = computed(() => settingsDirty.value ? 'collectionSaveSettingsFirst'
-  : !props.collection.hasPublishedContent ? 'collectionPublishNeedsContent' : null)
+  : !props.collection.hasPublishedContent ? 'collectionPublishNeedsContent' : undefined)
+/** A collection is published as it stands: its settings need no publishing of their own, so a published one is current. */
+const publishedRevision = computed(() => props.collection.status === 'published' ? props.collection.revision : null)
+const archive = computed(() => ({ label: 'managerArchiveCollection', description: 'collectionArchiveEffect', target: props.collection.title, destructive: true }) as const)
+
+function discard() {
+  reset()
+  showErrors.value = false
+}
 
 /** Switching tabs or records keeps this collection open, so its settings draft survives. */
 const sameCollection = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
-  to.params.id === from.params.id && to.meta.managerSection === from.meta.managerSection
+  to.name === 'manager-collection' && from.name === 'manager-collection' && to.params.id === from.params.id
 
 function selectTab(value: string | number) {
-  void router.push({ name: 'manager-collection', params: { id: props.collection.id, tab: value === 'practice' ? '' : String(value) } })
-}
-
-function back() {
-  void router.push({ name: 'manager', query: { section: 'collections' } })
+  const next = collectionTabs.find(item => item === value)
+  if (next) void router.push(managerLinks.collection(props.collection.id, next))
 }
 
 function saveSettings() {
@@ -80,20 +78,30 @@ function saveSettings() {
   showErrors.value = true
   if (!canWrite.value || !settingsDirty.value || !collectionFormValid(draft)) return
   return run(async signal => {
-    const { collection } = await manager(signal).collection({ ...draft, title: draft.title.trim(), groupIds: draft.audience === 'groups' ? draft.groupIds : [] })
+    const { collection } = await managerApi.collection({ ...draft, title: draft.title.trim(), groupIds: draft.audience === 'groups' ? draft.groupIds : [] }, signal)
     if (signal.aborted) return
     emit('change', collection)
+    showErrors.value = false
     toast.success(i18n.t('managerSaved'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 
-function setStatus(action: 'publish' | 'archive', done?: () => void) {
+/** After a conflict: the collection as it is saved now replaces the draft. */
+function reloadSettings() {
+  return run(async signal => {
+    await props.refresh(signal)
+    if (!signal.aborted) discard()
+  }, 'requestLoadFailed')
+}
+
+function setStatus(status: 'publish' | 'withdraw', done?: () => void) {
   if (!canPublish.value || settingsDirty.value) return
   const { revision } = props.collection
+  const action = status === 'publish' ? 'publish' : 'archive'
   return run(async signal => {
     let collection: ManagedCollection
     try {
-      ({ collection } = await manager(signal).collectionStatus(id.value, revision, action))
+      ({ collection } = await managerApi.collectionStatus(id.value, revision, action, signal))
     } catch (error) {
       // A refused change leaves the collection as someone else saved it; show that before the next attempt.
       await props.refresh(signal)
@@ -103,7 +111,7 @@ function setStatus(action: 'publish' | 'archive', done?: () => void) {
     emit('change', collection)
     done?.()
     toast.success(i18n.t(action === 'publish' ? 'collectionPublished' : 'collectionArchived'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 
 /** Publishing or withdrawing content can make the collection publishable, and changes what lectures can link to. */
@@ -115,24 +123,18 @@ function contentChanged() {
 <template>
   <div class="grid min-w-0 gap-6">
     <DiscardChangesGuard :dirty="settingsDirty" :same-view="sameCollection" />
-    <Button variant="ghost" size="sm" type="button" class="-ms-2 justify-self-start" @click="back">
-      <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('managerCollections') }}
-    </Button>
+    <BackLink :to="{ name: 'manager-collections' }" :label="i18n.t('managerCollections')" />
     <PageHeader :title="collection.title" :description="i18n.t('collectionAudienceSummary', { audience })">
       <CollectionStatusBadge :status="collection.status" />
-      <Button v-if="canPublish && collection.status !== 'published'" type="button" :disabled="busy || !!publishBlocker"
-        :aria-describedby="publishBlocker ? 'collection-publish-blocker' : undefined" @click="setStatus('publish')">
-        <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t(collection.status === 'archived' ? 'collectionRepublish' : 'managerPublishCollection') }}
-      </Button>
+      <PublicationActions :revision="collection.revision" :published-revision="publishedRevision" :can-publish="canPublish" :busy="busy"
+        :publish-label="collection.status === 'archived' ? 'collectionRepublish' : 'managerPublishCollection'" :publish-blocker="publishBlocker"
+        :withdrawal="archive" :withdraw-disabled="settingsDirty" :error="message && i18n.t(message)" hide-badge @status="setStatus" />
     </PageHeader>
-    <p v-if="canPublish && collection.status !== 'published' && publishBlocker" id="collection-publish-blocker" class="-mt-3 text-sm text-muted-foreground">
-      {{ i18n.t(publishBlocker) }}
-    </p>
     <WorkspaceNotice v-if="message && tab !== 'settings'" tone="error" :text="i18n.t(message)" />
 
     <Tabs :model-value="tab" class="min-w-0 gap-4" @update:model-value="selectTab">
       <TabsList class="grid h-auto w-full grid-cols-2 sm:inline-flex sm:h-9 sm:w-fit">
-        <TabsTrigger v-for="item in tabs" :key="item.id" :value="item.id" class="h-8 px-3 sm:h-[calc(100%-1px)] sm:flex-none">{{ i18n.t(item.label) }}</TabsTrigger>
+        <TabsTrigger v-for="item in collectionTabs" :key="item" :value="item" class="h-8 px-3 sm:h-[calc(100%-1px)] sm:flex-none">{{ i18n.t(tabLabels[item]) }}</TabsTrigger>
       </TabsList>
       <TabsContent value="practice" class="min-w-0">
         <PracticeSetsTab :collection-id="collection.id" :can-write="canWrite" :can-publish="canPublish" @published="contentChanged" />
@@ -147,7 +149,7 @@ function contentChanged() {
         <RouterView name="learnings" :key="collection.id" :collection="collection" :can-write="canWrite" />
       </TabsContent>
       <TabsContent v-if="tab === 'preview'" value="preview" class="min-w-0">
-        <CollectionPreviewTab :key="collection.id" :collection="collection" :groups="workspace.groups" :can-edit="canEditPreview"
+        <CollectionPreviewTab :key="collection.id" :collection="collection" :groups="workspace.groups" :can-edit="canEditPreview" :refresh="refresh"
           @change="next => emit('change', next)" />
       </TabsContent>
       <TabsContent value="settings" class="grid min-w-0 gap-6">
@@ -162,31 +164,15 @@ function contentChanged() {
                 <CollectionSettingsForm v-model="form" :groups="workspace.groups" :can-edit-title="canWrite" :can-edit-audience="canEditAudience"
                   :show-errors="showErrors" />
               </fieldset>
-              <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+              <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
+                <Button v-if="conflict" variant="outline" size="sm" type="button" :disabled="busy" @click="reloadSettings">{{ i18n.t('commonReload') }}</Button>
+              </WorkspaceNotice>
             </CardContent>
             <CardFooter v-if="canWrite" class="flex flex-wrap gap-2 border-t">
               <Button type="submit" :disabled="busy || !settingsDirty">{{ i18n.t('managerSaveCollection') }}</Button>
-              <Button v-if="settingsDirty" variant="ghost" type="button" :disabled="busy" @click="form = collectionForm(collection); showErrors = false">
-                {{ i18n.t('contentDiscard') }}
-              </Button>
+              <Button v-if="settingsDirty" variant="ghost" type="button" :disabled="busy" @click="discard">{{ i18n.t('commonDiscardChanges') }}</Button>
             </CardFooter>
           </form>
-        </Card>
-        <Card v-if="canPublish && collection.status === 'published'" class="max-w-3xl">
-          <CardHeader>
-            <CardTitle>{{ i18n.t('managerArchiveCollection') }}</CardTitle>
-            <CardDescription>{{ i18n.t('collectionArchiveEffect') }}</CardDescription>
-          </CardHeader>
-          <CardFooter class="border-t">
-            <ConfirmAction :title="i18n.t('managerArchiveCollection')" :target="collection.title" :description="i18n.t('collectionArchiveEffect')"
-              :confirm-label="i18n.t('managerArchiveCollection')" destructive :busy="busy" :error="message && i18n.t(message)"
-              @confirm="done => setStatus('archive', done)">
-              <Button variant="outline" type="button" class="text-destructive hover:text-destructive" :disabled="busy || settingsDirty">
-                {{ i18n.t('managerArchiveCollection') }}
-              </Button>
-            </ConfirmAction>
-            <p v-if="settingsDirty" class="ms-3 text-sm text-muted-foreground">{{ i18n.t('collectionSaveSettingsFirst') }}</p>
-          </CardFooter>
         </Card>
       </TabsContent>
     </Tabs>

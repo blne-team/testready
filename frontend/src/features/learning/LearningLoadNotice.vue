@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { MessageKey } from '@/i18n/messages'
+import type { RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import { Spinner } from '@/ui/components/spinner'
+import LoadingState from '@/ui/LoadingState.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 
-defineProps<{ message?: MessageKey | null; unavailable?: boolean }>()
+defineProps<{ message?: RequestMessage | null; unavailable?: boolean }>()
 const emit = defineEmits<{ retry: [] }>()
 const i18n = useI18nStore()
 </script>
@@ -13,8 +13,8 @@ const i18n = useI18nStore()
 <template>
   <div class="flex flex-1 flex-col items-start justify-center gap-3 p-4">
     <WorkspaceNotice v-if="unavailable || message" :text="i18n.t(unavailable ? 'learningUnavailable' : message!)" tone="error">
-      <Button v-if="!unavailable" variant="outline" size="sm" @click="emit('retry')">{{ i18n.t('savedRetry') }}</Button>
+      <Button v-if="!unavailable" variant="outline" size="sm" @click="emit('retry')">{{ i18n.t('commonRetry') }}</Button>
     </WorkspaceNotice>
-    <p v-else class="flex items-center gap-2 text-muted-foreground" role="status"><Spinner />{{ i18n.t('learningLoading') }}</p>
+    <LoadingState v-else />
   </div>
 </template>

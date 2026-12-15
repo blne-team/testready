@@ -1,17 +1,17 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { defaultSiteLanguages, isLocale, supportedLocales, type SiteLanguages } from '@testready/shared'
+import { createI18n, type NamedValue } from 'vue-i18n'
+import { useStorage } from '@vueuse/core'
+import { defaultSiteLanguages, gibibyte, isLocale, kibibyte, mebibyte, sourceLocale, supportedLocales, type SiteLanguages } from '@testready/shared'
 import { en } from './en'
-import { loadMessages, localeDirection, type Locale, type MessageKey, type Messages } from './messages'
+import { loadMessages, localeDirection, pluralRules, type CountKey, type Locale, type Messages, type TextKey } from './messages'
 
 export type { Locale }
 
-const LOCALE_KEY = 'testready-locale'
-
-function storedLocale() {
-  const saved = localStorage.getItem(LOCALE_KEY)
-  return saved && isLocale(saved) ? saved : null
-}
+/** The interface language the visitor chose on this device, saved in local storage like the theme (`ui/theme.ts`). */
+const chosenLocale = () => useStorage<Locale | null>('testready-locale', null, localStorage, {
+  serializer: { read: saved => isLocale(saved) ? saved : null, write: locale => locale ?? '' },
+})
 
 /** Language and script of a BCP 47 tag, so `zh-SG` matches `zh` (both Simplified) and `en-GB` matches `en`. */
 function languageScript(tag: string) {
@@ -35,6 +35,42 @@ function browserLocale(offered: readonly Locale[]) {
   return undefined
 }
 
+/** Named date formats: `date` for a day, `dateTime` for a moment as records and reports show it. */
+const dateFormats = { date: { dateStyle: 'medium' }, dateTime: { dateStyle: 'medium', timeStyle: 'short' } } as const
+
+/**
+ * vue-i18n translates and formats in the interface language. Messages use its syntax: `{name}` for a named value,
+ * `@:{'appName'}` for another message, ` | ` between the plural branches of a count message, and `{'@'}` for a literal
+ * special character. English ships with the app and is the message schema every other bundle matches.
+ */
+const { global } = createI18n<[Messages], { messages: 'en'; datetimeFormats: Locale; numberFormats: Locale }, false>({
+  legacy: false,
+  locale: sourceLocale,
+  // Messages are text: templates interpolate them, never render them as HTML, so markup-like text such as `<tenant-id>` is fine.
+  warnHtmlMessage: false,
+  fallbackLocale: false,
+  messages: { en },
+  pluralRules,
+  datetimeFormats: Object.fromEntries(supportedLocales.map(({ code }) => [code, dateFormats])) as Record<Locale, typeof dateFormats>,
+})
+
+/**
+ * A message with its named values, kept to be shown later, such as a request's outcome that names a limit and its use; a
+ * count message with its count.
+ */
+export type NamedMessage = { key: TextKey; named: NamedValue } | { key: CountKey; named?: NamedValue; count: number }
+
+/**
+ * A message in the interface language, with its named values. A count message takes its count, which selects the plural
+ * form and fills `{n}` unless the named values give `n` (a formatted number, say). A `NamedMessage` carries its own.
+ */
+export interface Translate {
+  (key: TextKey, named?: NamedValue): string
+  (key: CountKey, count: number): string
+  (key: CountKey, named: NamedValue, count: number): string
+  (message: TextKey | NamedMessage, named?: NamedValue): string
+}
+
 /**
  * The interface language. The site's language setting (delivered with the session response) decides which locales are
  * offered and the default; the visitor's saved choice applies while it is offered, then the browser's languages, then
@@ -45,8 +81,14 @@ function browserLocale(offered: readonly Locale[]) {
  * `retry` loads it.
  */
 export const useI18nStore = defineStore('i18n', () => {
+  const t = ((key: TextKey | CountKey | NamedMessage, ...rest: [NamedValue | number] | [NamedValue, number] | []) =>
+    typeof key !== 'object' ? (global.t as (...args: unknown[]) => string)(key, ...rest)
+      : 'count' in key ? global.t(key.key, { ...key.named, ...rest[0] as NamedValue | undefined }, key.count)
+        : global.t(key.key, { ...key.named, ...rest[0] as NamedValue | undefined })) as Translate
+  /** `n(value, options)` formats a number; `d(value, 'date' | 'dateTime')` formats a time in `dateFormats`. */
+  const { n, d } = global
   const site = shallowRef<SiteLanguages>(defaultSiteLanguages)
-  const chosen = ref(storedLocale())
+  const chosen = chosenLocale()
   const availableLocales = computed(() => supportedLocales.filter(option => site.value.enabled.includes(option.code)))
   /** The locale the visitor's choice, browser and the site setting call for; shown once its bundle loads. */
   const wanted = computed<Locale>(() => {
@@ -59,13 +101,13 @@ export const useI18nStore = defineStore('i18n', () => {
   /** `lang` and `dir` for an element that shows site content, so it reads correctly whatever the interface language. */
   const content = computed(() => ({ lang: contentLocale.value, dir: localeDirection(contentLocale.value) }))
 
-  const shown = shallowRef<{ locale: Locale; messages: Messages }>()
-  const locale = computed(() => shown.value!.locale)
+  const locale = computed(() => global.locale.value)
   /** The wanted locale whose bundle could not be fetched; the interface stays in `locale` until `retry` loads it. */
   const unavailableLocale = ref<Locale | null>(null)
 
   function apply(next: Locale, messages: Messages) {
-    shown.value = { locale: next, messages }
+    global.setLocaleMessage(next, messages)
+    global.locale.value = next
     document.documentElement.dir = localeDirection(next)
     document.documentElement.lang = next
     document.title = `${t('appName')} · ${t('appSubtitle')}`
@@ -78,7 +120,6 @@ export const useI18nStore = defineStore('i18n', () => {
     if (wanted.value !== next) return
     unavailableLocale.value = messages ? null : next
     if (messages) apply(next, messages)
-    else if (!shown.value) apply('en', en)
   }
 
   const ready = show(wanted.value)
@@ -93,7 +134,6 @@ export const useI18nStore = defineStore('i18n', () => {
   function setLocale(newLocale: Locale) {
     if (!site.value.enabled.includes(newLocale)) return
     chosen.value = newLocale
-    localStorage.setItem(LOCALE_KEY, newLocale)
   }
 
   /** Applies the site's language setting; a saved interface choice that is no longer offered gives way to the site default. */
@@ -101,26 +141,15 @@ export const useI18nStore = defineStore('i18n', () => {
     site.value = languages
   }
 
-  function t(key: MessageKey, params?: Record<string, string | number>): string {
-    const { messages } = shown.value!
-    return messages[key].replace(/\{(\w+)\}/g, (token, name: string) => {
-      if (params && Object.hasOwn(params, name)) return String(params[name])
-      return name === 'appName' ? messages.appName : token
-    })
+  /** A file size in kilobytes, megabytes or gigabytes, each 1,024 of the one before. */
+  function formatFileSize(bytes: number) {
+    const [size, unit] = bytes >= gibibyte ? [gibibyte, 'gigabyte'] : bytes >= mebibyte ? [mebibyte, 'megabyte'] : [kibibyte, 'kilobyte']
+    return n(bytes / size, { style: 'unit', unit, maximumFractionDigits: 1 })
   }
 
-  function formatNumber(value: number, options?: Intl.NumberFormatOptions) {
-    return new Intl.NumberFormat(locale.value, options).format(value)
-  }
-
-  /** A date in the interface language; options with a `timeStyle` add the time. */
-  function formatDate(value: number, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) {
-    return new Intl.DateTimeFormat(locale.value, options).format(value)
-  }
-
-  /** A moment in the interface language: its date and time of day, as records and reports show it. */
-  function formatDateTime(value: number) {
-    return formatDate(value, { dateStyle: 'medium', timeStyle: 'short' })
+  /** A duration in whole minutes, abbreviated as the interface language writes it: “90 min”. */
+  function formatMinutes(minutes: number) {
+    return n(minutes, { style: 'unit', unit: 'minute', unitDisplay: 'short' })
   }
 
   /** Items joined as a list in the interface language: “a, b and c” for a `conjunction`, “a, b or c” for a `disjunction`. */
@@ -133,14 +162,5 @@ export const useI18nStore = defineStore('i18n', () => {
     return new Intl.DisplayNames(locale.value, { type: 'language' }).of(code) ?? code
   }
 
-  function formatFileSize(bytes: number) {
-    const kilobyte = 1024
-    const megabyte = kilobyte ** 2
-    const large = bytes >= megabyte
-    return formatNumber(bytes / (large ? megabyte : kilobyte), {
-      style: 'unit', unit: large ? 'megabyte' : 'kilobyte', maximumFractionDigits: 1,
-    })
-  }
-
-  return { ready, locale, unavailableLocale, retry, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, formatNumber, formatDate, formatDateTime, formatFileSize, formatList, languageName }
+  return { ready, locale, unavailableLocale, retry, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, n, d, formatFileSize, formatMinutes, formatList, languageName }
 })

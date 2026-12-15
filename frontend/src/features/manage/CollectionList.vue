@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { hasPermission, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
+import { canManage, type HostedAccount, type ManagedCollection, type ManagerWorkspace } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Card } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
@@ -16,7 +16,7 @@ const props = defineProps<{ actor: HostedAccount; workspace: ManagerWorkspace }>
 const emit = defineEmits<{ change: [collection: ManagedCollection] }>()
 const i18n = useI18nStore()
 const router = useRouter()
-const canCreate = computed(() => hasPermission(props.actor, 'content.write'))
+const canCreate = computed(() => canManage(props.actor, 'content.write'))
 const link = (id: string) => ({ name: 'manager-collection', params: { id } })
 
 /** A new collection joins the workspace, then opens. */

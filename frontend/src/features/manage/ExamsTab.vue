@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import type { ExamSetChoice, ExamSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -10,19 +9,18 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
-import { Skeleton } from '@/ui/components/skeleton'
-import { manager } from './api'
+import LoadingState from '@/ui/LoadingState.vue'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
+import { managerApi } from './api'
 import ExamEditor from './ExamEditor.vue'
-import { useManagerRoute } from './useManagerRoute'
-import { withSavedRow } from './savedRow'
+import { useCollectionItem } from './collectionItem'
+import { byTitle, withSavedRow } from './savedRow'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{ collectionId: string; canWrite: boolean; canPublish: boolean }>()
 const emit = defineEmits<{ published: [] }>()
 const i18n = useI18nStore()
-const route = useRoute()
-const { param } = useManagerRoute()
-const selected = param('exam')
+const { selected, link } = useCollectionItem('exams')
 const { busy, message, run } = useRequestTask()
 const exams = ref<ExamSummary[]>()
 const sets = ref<ExamSetChoice[]>([])
@@ -30,7 +28,7 @@ const created = ref('')
 
 function load() {
   return run(async signal => {
-    const result = await manager(signal).exams(props.collectionId)
+    const result = await managerApi.exams(props.collectionId, signal)
     if (signal.aborted) return
     exams.value = result.exams
     sets.value = result.sets
@@ -39,7 +37,7 @@ function load() {
 
 function saved(exam: ExamSummary) {
   if (selected.value === 'new') created.value = exam.id
-  if (exams.value) exams.value = withSavedRow(exams.value, exam, i18n.locale)
+  if (exams.value) exams.value = withSavedRow(exams.value, exam, i18n.locale, byTitle)
 }
 
 function published(exam: ExamSummary) {
@@ -48,7 +46,6 @@ function published(exam: ExamSummary) {
 }
 
 onMounted(load)
-const link = (id: string) => ({ query: { ...route.query, exam: id } })
 </script>
 
 <template>
@@ -65,23 +62,28 @@ const link = (id: string) => ({ query: { ...route.query, exam: id } })
     </CardHeader>
     <CardContent>
       <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-        <Button variant="outline" size="sm" :disabled="busy" @click="load()">{{ i18n.t('savedRetry') }}</Button>
+        <Button variant="outline" size="sm" :disabled="busy" @click="load()">{{ i18n.t('commonRetry') }}</Button>
       </WorkspaceNotice>
-      <div v-else-if="!exams" class="grid gap-2" role="status" :aria-label="i18n.t('managerLoading')">
-        <Skeleton v-for="n in 2" :key="n" class="h-12 w-full" />
-      </div>
-      <ul v-else-if="exams.length" class="divide-y border-y">
-        <li v-for="exam in exams" :key="exam.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-          <div class="min-w-0 space-y-1">
-            <RouterLink :to="link(exam.id)" class="font-medium wrap-anywhere underline-offset-4 hover:underline" v-bind="i18n.content">{{ exam.title }}</RouterLink>
-            <ul class="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
-              <li>{{ i18n.t('catalogQuestionCount', { n: exam.questionCount }) }}</li>
-              <li>{{ i18n.t('examMinutes', { n: exam.minutes }) }}</li>
-            </ul>
-          </div>
-          <PublicationBadge :revision="exam.revision" :published-revision="exam.publishedRevision" />
-        </li>
-      </ul>
+      <LoadingState v-else-if="!exams" />
+      <Table v-else-if="exams.length" :aria-label="i18n.t('navExams')">
+        <TableHeader>
+          <TableRow>
+            <TableHead>{{ i18n.t('examTitleLabel') }}</TableHead>
+            <TableHead class="text-end">{{ i18n.t('collectionStatusColumn') }}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-for="exam in exams" :key="exam.id">
+            <TableCell class="font-medium whitespace-normal">
+              <RouterLink :to="link(exam.id)" class="underline-offset-4 hover:underline"><bdi v-bind="i18n.content">{{ exam.title }}</bdi></RouterLink>
+              <div class="text-xs font-normal text-muted-foreground">
+                {{ i18n.t('catalogQuestionCount', exam.questionCount) }} · {{ i18n.formatMinutes(exam.minutes) }}
+              </div>
+            </TableCell>
+            <TableCell class="text-end"><PublicationBadge :revision="exam.revision" :published-revision="exam.publishedRevision" /></TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
       <Empty v-else>
         <EmptyHeader>
           <EmptyMedia variant="icon"><domain.exam aria-hidden="true" /></EmptyMedia>

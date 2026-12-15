@@ -19,7 +19,7 @@ const answeredPositions = computed(() => new Set(props.answered))
           :aria-current="n - 1 === position ? 'step' : undefined"
           :aria-label="i18n.t(answeredPositions.has(n - 1) ? 'examNavAnswered' : 'examNavUnanswered', { n })"
           :disabled="disabled" @click="emit('move', n - 1)">
-          {{ i18n.formatNumber(n) }}
+          {{ i18n.n(n) }}
           <Check v-if="answeredPositions.has(n - 1)" class="size-3!" aria-hidden="true" />
           <Circle v-else class="size-2.5! text-muted-foreground" aria-hidden="true" />
         </Button>

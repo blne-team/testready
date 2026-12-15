@@ -1,87 +1,47 @@
-import { Hono } from 'hono'
-import { z } from 'zod'
-import { newId, tutorLimits } from '@testready/shared'
+import { tutorLimits, type TutorKind } from '@testready/shared'
 import { learningAccess, liveAccount } from '../platform/access-sql'
-import { reviewableAnswer } from '../catalog/repository'
-import { hostedRoute } from '../platform/authorization'
-
-import type { App, RequestContext } from '../platform/http'
+import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
-import { readableLearning } from '../platform/learning-visibility'
-import { tutorOperations, type TutorSource } from './materials'
-import { idParam, notFound, parsed, trimmedField } from '../platform/request'
+import { tutorOperations } from './materials'
 
-export const tutorControlRoutes = new Hono<App>()
-const route = hostedRoute(tutorControlRoutes)
-const liveRun = `id = ?3 AND user_id = ?1 AND expires_at > ?4 AND state = 'running'`
-const tutorGrants = Object.entries(tutorOperations)
-  .map(([kind, operation]) => `(kind = '${kind}' AND ${liveAccount('?1', learningAccess(operation), '?2')})`).join(' OR ')
-const accessible = `(${tutorGrants}) AND
-  (session_id IS NULL OR EXISTS (SELECT 1 FROM learning_sessions s WHERE s.id = session_id AND s.user_id = ?1))
-  AND CASE kind
-    WHEN 'search' THEN 1
-    WHEN 'practice' THEN ${reviewableAnswer('?1', 'resource_id', 'active_tutor_runs.question_id')}
-    WHEN 'learning' THEN EXISTS (
-      SELECT 1 FROM learnings g JOIN collections c ON c.id = g.collection_id WHERE g.id = resource_id
-        AND ${readableLearning('g', 'c', '?1', 'audience')}
-    )
-  END`
-const args = async (c: RequestContext) =>
-  [c.get('actor').id, await sessionDigest(c), idParam(c, 'id'), Date.now()] as const
-
-const steerBody = z.strictObject({ text: trimmedField(tutorLimits.steerChars) })
-
-route('POST', '/tutor/runs/:id/steers', 'session', async c => {
-  const { text } = await parsed(c, steerBody)
-  const values = await args(c)
-  const [result, run] = await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO tutor_steers (id, run_id, user_id, text, created_at)
-      SELECT ?5, id, user_id, ?6, ?4 FROM active_tutor_runs
-      WHERE ${liveRun} AND ${accessible}
-        AND (SELECT COUNT(*) FROM tutor_steers WHERE run_id = ?3) < ?7`)
-      .bind(...values, newId(), text, tutorLimits.steers),
-    c.env.DB.prepare(`SELECT 1 FROM active_tutor_runs WHERE ${liveRun} AND ${accessible}`).bind(...values),
-  ])
-  if (result.meta.changes) return c.body(null, 204)
-  return run.results.length ? c.json({ error: 'tutor_steer_limit' }, 429) : notFound(c)
-})
-
-route('POST', '/tutor/runs/:id/stop', 'session', async c => {
-  const result = await c.env.DB.prepare(`UPDATE active_tutor_runs SET state = 'stopped'
-    WHERE ${liveRun} AND ${liveAccount('?1', '1', '?2')}`).bind(...await args(c)).run()
-  return result.meta.changes ? c.body(null, 204) : notFound(c)
-})
-
-export function activeTutorRun(c: RequestContext, id: string, source: TutorSource, sessionId: string | undefined) {
+/**
+ * The controls of one active tutor run in conversation `conversationId` (`active_tutor_runs`): the learner's steers,
+ * claimed between tool rounds, and stop, which aborts inference. The routes that post them are the conversation store's.
+ */
+export function activeTutorRun(c: RequestContext, id: string, kind: TutorKind, conversationId: string) {
   const { DB } = c.env
   const user = c.get('actor').id
-  const kind = source.kind
-  const resource = kind === 'practice' ? source.attemptId : kind === 'learning' ? source.learningId : null
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let open = false
 
+  /**
+   * Aborts the run once the learner stopped it or it expired. A failed read leaves the run going and fails the caller: the
+   * run's own checks then end it with the error, and the scheduled check logs it and checks again.
+   */
   async function checkStop(schedule = false) {
-    try {
-      const row = await DB.prepare('SELECT state FROM active_tutor_runs WHERE id = ? AND expires_at > ?')
-        .bind(id, Date.now()).first<{ state: string }>()
-      if (!row || row.state === 'stopped') controller.abort()
-      else if (schedule && open && row.state === 'running') timer = setTimeout(() => void checkStop(true), tutorLimits.stopCheckMs)
-    } catch {
-      controller.abort()
-    }
+    const row = await DB.prepare('SELECT state FROM active_tutor_runs WHERE id = ? AND expires_at > ?')
+      .bind(id, Date.now()).first<{ state: string }>()
+    if (!row || row.state === 'stopped') controller.abort()
+    else if (schedule && open && row.state === 'running') scheduleCheck()
+  }
+  function scheduleCheck() {
+    timer = setTimeout(() => void checkStop(true).catch(error => {
+      console.error('TestReady could not check whether a tutor run was stopped', error)
+      if (open) scheduleCheck()
+    }), tutorLimits.stopCheckMs)
   }
 
   return {
     signal: controller.signal,
     checkStop,
     async start() {
-      const inserted = await DB.prepare(`INSERT INTO active_tutor_runs (id, user_id, kind, expires_at, resource_id, question_id, session_id)
-        SELECT ?3, ?1, ?4, ?5, ?6, ?7, ?8 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
-        .bind(user, await sessionDigest(c), id, kind, Date.now() + tutorLimits.activeMs, resource, kind === 'practice' ? source.questionId : null, sessionId ?? null).run()
+      const inserted = await DB.prepare(`INSERT INTO active_tutor_runs (id, user_id, kind, conversation_id, expires_at)
+        SELECT ?3, ?1, ?4, ?5, ?6 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
+        .bind(user, await sessionDigest(c), id, kind, conversationId, Date.now() + tutorLimits.activeMs).run()
       if (!inserted.meta.changes) return false
       open = true
-      timer = setTimeout(() => void checkStop(true), tutorLimits.stopCheckMs)
+      scheduleCheck()
       return true
     },
     async claim() {

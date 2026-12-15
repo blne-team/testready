@@ -2,7 +2,6 @@ import { once } from 'node:events'
 import { createServer as createHttpServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { createServer as createViteServer } from 'vite'
-import '../../scripts/fetch-ocr-models.mjs'
 
 export async function startPreviewFrontend({ host, port, workerUrl }) {
   // Match the frontend CLI's working directory for Tailwind's content paths.

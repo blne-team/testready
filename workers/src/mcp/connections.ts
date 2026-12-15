@@ -1,12 +1,15 @@
 import { Hono } from 'hono'
 import { agentLimits, newId, type AgentAccess, type AgentConnection, dayMs } from '@testready/shared'
+import type { AccountSignInMethods } from '@testready/shared'
 import { hostedRoute } from '../platform/authorization'
-import type { App, RequestContext } from '../platform/http'
+import type { App } from '../platform/http'
+import { revokeAgentGrants } from '../platform/agent-endpoints'
 import { sessionToken } from '../platform/identity'
 import { activeSession, browserAccount } from '../platform/access-sql'
 import { auditDetailSql, auditStatement } from '../platform/audit'
 import { digest, randomToken } from '../platform/digest'
 import { idParam, notFound } from '../platform/request'
+import { accountIdentities, accountPasskeys } from '../sign-in/account-routes'
 
 /** The live agent sessions of account `account`. */
 const liveAgents = (account: string) => `FROM sessions agent WHERE agent.user_id = ${account} AND agent.agent_id IS NOT NULL
@@ -72,27 +75,23 @@ export class AgentConnections {
   }
 }
 
-/** Revokes the OAuth grants the library holds for agent `agentId` of account `userId`, ending its tokens at the door. */
-async function revokeGrants(c: RequestContext, userId: string, agentId: string) {
-  const oauth = c.env.OAUTH_PROVIDER
-  let cursor: string | undefined
-  do {
-    const page = await oauth.listUserGrants(userId, { cursor })
-    for (const grant of page.items) if (grant.metadata?.agentId === agentId) await oauth.revokeGrant(grant.id, userId)
-    cursor = page.cursor
-  } while (cursor)
-}
-
-/** The account's connected agents, listed and disconnected from Settings in a browser. */
+/**
+ * Mounted at `/account`: how Settings reads the account's sign-in methods (passkeys, linked identities and connected agents)
+ * in one request, and disconnects an agent. Only a browser session of the account reaches them.
+ */
 export const agentConnectionRoutes = new Hono<App>()
 const route = hostedRoute(agentConnectionRoutes)
 
-route('GET', '/', 'session', async c => c.json({ agents: await new AgentConnections(c.env.DB).list(sessionToken(c)) }))
+route('GET', '/sign-in-methods', 'session', async c => {
+  const [passkeys, identities, agents] = await Promise.all([accountPasskeys(c), accountIdentities(c),
+    new AgentConnections(c.env.DB).list(sessionToken(c))])
+  return c.json({ passkeys, identities, agents } satisfies AccountSignInMethods)
+})
 
-route('DELETE', '/:id', 'session', async c => {
+route('DELETE', '/agents/:id', 'session', async c => {
   const id = idParam(c, 'id')
   const account = c.get('actor').id
   if (!await new AgentConnections(c.env.DB).disconnect(account, sessionToken(c), id)) return notFound(c)
-  await revokeGrants(c, account, id)
+  await revokeAgentGrants(c.env.OAUTH_PROVIDER, account, id)
   return c.body(null, 204)
 })

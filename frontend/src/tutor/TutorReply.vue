@@ -1,61 +1,40 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, PenTool, StickyNote, Undo2 } from '@lucide/vue'
-import type { RecordingMoment, TutorCanvasAction, TutorCitation, TutorReply } from '@testready/shared'
+import { ref } from 'vue'
+import { Check, Undo2 } from '@lucide/vue'
+import type { TutorReply } from '@testready/shared'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import ReadAloud from './ReadAloud.vue'
+import { useCitationSheet } from './citations'
 import { Button } from '@/ui/components/button'
 import { useI18nStore } from '@/i18n/store'
 
 const props = defineProps<{
   reply: TutorReply
-  saveToCanvas?: (output: string, action: TutorCanvasAction) => Promise<boolean>
-  discardDrawing?: (output: string) => Promise<boolean>
-  seekMedia?: (moment: RecordingMoment) => boolean
-  pauseMedia?: () => void
+  saveToBoard?: (proposal: string) => Promise<boolean>
+  discardDrawing?: (proposal: string) => Promise<boolean>
 }>()
 const i18n = useI18nStore()
-const applied = ref(false)
-const pinned = ref(false)
+const citations = useCitationSheet()
 const saving = ref(false)
-const labels = computed(() => props.reply.canvas?.shapes.filter(shape => shape.text.trim()).map(shape => shape.text.trim()).slice(0, 6) ?? [])
-const canSave = computed(() => !!props.reply.canvasOutputId && !!props.saveToCanvas)
-const drawing = computed(() => !!props.reply.canvas && props.reply.canvas.shapes.length + props.reply.canvas.updates.length > 0)
-
-async function save(action: TutorCanvasAction) {
-  if (!props.reply.canvasOutputId || !props.saveToCanvas || saving.value) return
+async function apply(change: (id: string) => Promise<boolean>) {
+  if (!props.reply.proposalId || saving.value) return
   saving.value = true
   try {
-    if (await props.saveToCanvas(props.reply.canvasOutputId, action)) {
-      if (action === 'note') pinned.value = true
-      else applied.value = true
-    }
+    await change(props.reply.proposalId)
   } finally {
     saving.value = false
-  }
-}
-
-async function undo() {
-  if (!props.reply.canvasOutputId || !props.discardDrawing || saving.value) return
-  saving.value = true
-  try {
-    await props.discardDrawing(props.reply.canvasOutputId)
-  } finally {
-    saving.value = false
-  }
-}
-
-function openSource(event: MouseEvent, source: TutorCitation) {
-  if (source.media && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && props.seekMedia?.(source.media)) {
-    event.preventDefault()
   }
 }
 </script>
 
 <template>
   <div class="max-w-[72ch] min-w-0 leading-relaxed wrap-anywhere">
+    <p v-if="reply.pageNotCreated" class="text-sm font-medium">{{ i18n.t('boardPageNotCreated') }}</p>
     <MarkdownText v-if="reply.explanation" :text="reply.explanation" :lang="i18n.locale" tutor />
-    <ReadAloud :text="reply.explanation" :locale="i18n.locale" @start="pauseMedia?.()" />
+    <p v-else-if="!reply.drawing && reply.proposalId && !reply.proposal && !reply.images?.length" class="text-sm text-muted-foreground">
+      {{ i18n.t('boardTutorDrew') }}
+    </p>
+    <ReadAloud v-if="reply.explanation" :text="reply.explanation" :locale="i18n.locale" />
     <ul v-if="reply.images?.length" class="space-y-3" :class="{ 'mt-3': reply.explanation }">
       <li v-for="image in reply.images" :key="image.src">
         <figure>
@@ -65,36 +44,23 @@ function openSource(event: MouseEvent, source: TutorCitation) {
         </figure>
       </li>
     </ul>
-    <section v-if="reply.canvas && canSave && (drawing || reply.canvas.note)" class="my-4 grid gap-3 rounded-lg border bg-muted/40 p-3" :aria-label="i18n.t('canvasProposal')">
-      <div v-if="reply.canvas.note" class="grid gap-2">
-        <p class="text-sm wrap-break-word whitespace-pre-line" dir="auto">{{ reply.canvas.note }}</p>
-        <div>
-          <Button variant="outline" size="sm" :disabled="pinned || saving" @click="save('note')">
-            <Check v-if="pinned" aria-hidden="true" /><StickyNote v-else aria-hidden="true" />{{ i18n.t(pinned ? 'canvasPinned' : 'canvasPin') }}
-          </Button>
-        </div>
-      </div>
-      <div v-if="drawing" class="grid gap-2" :class="{ 'border-t pt-3': reply.canvas.note }">
-        <p class="text-sm text-muted-foreground">{{ i18n.t('canvasProposalCount', { added: reply.canvas.shapes.length, edited: reply.canvas.updates.length }) }}</p>
-        <p v-if="labels.length" class="text-sm wrap-break-word">{{ labels.join(' · ') }}</p>
-        <div class="flex flex-wrap gap-2">
-          <Button size="sm" :disabled="applied || saving" @click="save('drawing')">
-            <Check v-if="applied" aria-hidden="true" /><PenTool v-else aria-hidden="true" />{{ i18n.t(applied ? 'canvasApplied' : 'canvasKeep') }}
-          </Button>
-          <Button v-if="!applied && discardDrawing" size="sm" variant="outline" :disabled="saving" @click="undo">
-            <Undo2 aria-hidden="true" />{{ i18n.t('canvasUndoAll') }}
-          </Button>
-        </div>
+    <section v-if="reply.proposal && reply.proposalId && saveToBoard" class="my-3 grid gap-2" :aria-label="i18n.t('boardProposal')">
+      <div class="flex flex-wrap gap-2">
+        <Button size="sm" class="pointer-coarse:h-10" :disabled="saving" @click="apply(saveToBoard)">
+          <Check aria-hidden="true" />{{ i18n.t('boardKeep') }}
+        </Button>
+        <Button v-if="discardDrawing" size="sm" class="pointer-coarse:h-10" variant="outline" :disabled="saving" @click="apply(discardDrawing)">
+          <Undo2 aria-hidden="true" />{{ i18n.t('boardUndoAll') }}
+        </Button>
       </div>
     </section>
     <section v-if="reply.citations?.length" class="mt-4 border-t pt-3 text-sm">
       <h3 class="mb-1 font-medium">{{ i18n.t('workspaceTutorSources') }}</h3>
       <ul class="space-y-1">
-        <li v-for="source in reply.citations" :key="source.number">
-          <a :href="source.href" :target="source.media ? undefined : '_blank'" rel="noopener noreferrer" class="text-primary underline underline-offset-2"
-            @click="openSource($event, source)">
-            [{{ source.number }}] {{ [source.title, source.edition, source.locator].filter(Boolean).join(' · ') }}
-          </a>
+        <li v-for="citation in reply.citations" :key="citation.number">
+          <button type="button" class="text-start text-primary underline underline-offset-2 wrap-anywhere" @click="citations.open({ source: citation.source, number: citation.number })">
+            [{{ citation.number }}] {{ [citation.title, citation.edition, citation.locator].filter(Boolean).join(' · ') }}
+          </button>
         </li>
       </ul>
     </section>

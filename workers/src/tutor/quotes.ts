@@ -1,4 +1,4 @@
-import { tutorCitationMarks } from '@testready/shared'
+import { tutorCitationMarks, tutorLimits } from '@testready/shared'
 
 /**
  * Quotation checks for tutor replies. A span the reply puts in quotation marks right before `[[source:N]]` claims to be
@@ -8,13 +8,11 @@ import { tutorCitationMarks } from '@testready/shared'
 
 /** Opening and closing marks of the quotation styles a reply may use. */
 const quotationMarks = [['"', '"'], ['“', '”'], ['„', '“'], ['‘', '’'], ['«', '»'], ['「', '」'], ['『', '』']] as const
-/** The longest span checked as one quotation; longer quoted text is left as written. */
-const quotationChars = 1000
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const citations = `((?:\\s*${tutorCitationMarks.sources.source})+)`
 const quoted = new RegExp(`(?:${quotationMarks.map(([open, close]) =>
-  `${escaped(open)}([^${escaped(close)}\\n]{1,${quotationChars}})${escaped(close)}`).join('|')})(?=${citations})`, 'g')
+  `${escaped(open)}([^${escaped(close)}\\n]{1,${tutorLimits.quotationChars}})${escaped(close)}`).join('|')})(?=${citations})`, 'g')
 
 /** Text compared as words: Unicode-normalized, typographic quotes and dashes made plain, whitespace collapsed, case folded. */
 function comparable(text: string) {

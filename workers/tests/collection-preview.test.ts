@@ -1,22 +1,23 @@
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { newId, type AuditEvent, type CollectionPreview, type PreviewItem } from '@testready/shared'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { newId, pageLimits, type AuditEvent, type CollectionPreview, type PreviewItem } from '@testready/shared'
 import { seedModelProfile } from './helpers/ai'
 import { api, call, expectStatus, json, manage } from './helpers/api'
-import { auditEvents, command, count, group, publishedPractice, question, signedIn, sql, startAttempt, unique } from './helpers/fixtures'
-import { simpleDeck, slideFields } from './helpers/decks'
-import { learningFixture, sendTurn } from './helpers/learning'
+import {
+  auditEvents, command, count, group, publishedPractice, question, signedIn, sql, startAttempt, unique, choose, practiceSetSave } from './helpers/fixtures'
+import { sampleLesson, lessonSave } from './helpers/lessons'
+import { learningFixture, prepareNarration } from './helpers/learning'
 import { modelProvider } from './helpers/model-provider'
-import { explainPractice, requestText } from './helpers/tutor'
+import { askTutor, conversationPath, explainPractice, explainSearch, requestText } from './helpers/tutor'
 
-beforeEach(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
+beforeAll(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
 const learning = ['learning.view', 'practice.view', 'practice.submit', 'search.view']
-const tutors = ['learning.explain', 'practice.explain', 'search.explain']
+const tutors = ['learning.explain', 'practice.answers', 'practice.explain', 'search.explain']
 
 /** The collection's revision, as the workspace lists it to `cookie`. */
 async function collectionRevision(cookie: string, collection: string): Promise<number> {
-  const { collections } = await json(await manage(cookie, '/workspace'))
+  const { collections } = await json(await manage(cookie, `/collections?id=${collection}`))
   return collections.find((entry: { id: string }) => entry.id === collection).revision
 }
 
@@ -29,7 +30,7 @@ const exam = (slug: string) => ({ title: 'Preview mock exam', minutes: 30, passP
 
 /**
  * A published, group-restricted collection (the learning fixture's) with content in and out of its preview:
- * - practice sets: `cited` (the fixture's, which the lecture's checkpoint and quiz use), `shown` and `withheld`, whose
+ * - practice sets: `cited` (the fixture's, which the lecture's checkpoint uses), `shown` and `withheld`, whose
  *   questions carry `term` for Search;
  * - exams `shownExam` (on `shown`) and `withheldExam` (on `withheld`);
  * - the staff learning with the fixture's module and lecture (`moduleId`, `lectureId`, citing the material) and a second
@@ -43,21 +44,19 @@ async function previewFixture() {
   const collection = practice.collection
   const term = `preview${newId().replaceAll('-', '')}`
 
-  // The lecture's deck gains a quiz slide on the cited set before everything is published.
-  const quizSlide = { ...slideFields('Check your understanding'), layout: 'quiz' as const,
-    question: { slug: practice.resource, version: 1, id: practice.questions[1]!.id } }
-  await expectStatus(staffAuthor(`/lectures/${lectureId}/deck`, 'PUT', { revision, deck: simpleDeck(quizSlide) }), 200)
   await expectStatus(staffAuthor(`/learnings/${learningId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
   await expectStatus(staffAuthor(`/modules/${moduleId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
-  await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: revision + 1 }), 200)
+  await prepareNarration(staffAuthor, lectureId)
+  await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision }), 200)
 
   const hiddenModule = newId()
   const hiddenLecture = newId()
   await expectStatus(staffAuthor(`/modules/${hiddenModule}`, 'PUT', { learningId, title: 'Hidden topic', description: '', revision: null }), 200)
   await expectStatus(staffAuthor(`/lectures/${hiddenLecture}`, 'PUT',
     { ...lectureDetails, title: 'Hidden lecture', practice: null, moduleId: hiddenModule, revision: null }), 200)
-  await expectStatus(staffAuthor(`/lectures/${hiddenLecture}/deck`, 'PUT', { revision: 0, deck: simpleDeck() }), 200)
+  await expectStatus(staffAuthor(`/lectures/${hiddenLecture}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
   await expectStatus(staffAuthor(`/modules/${hiddenModule}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+  await prepareNarration(staffAuthor, hiddenLecture)
   await expectStatus(staffAuthor(`/lectures/${hiddenLecture}`, 'PATCH', { action: 'publish', revision: 1 }), 200)
 
   const hiddenLearning = newId()
@@ -67,11 +66,11 @@ async function previewFixture() {
   await expectStatus(staffAuthor(`/learnings/${hiddenLearning}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
   await expectStatus(staffAuthor(`/modules/${otherModule}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
 
-  const publishSet = async (title: string, stem: string) => {
+  const publishSet = async (title: string, prompt: string) => {
     const id = newId()
-    const questions = [question(stem)]
-    await expectStatus(manage(staff.cookie, `/resources/${id}`, 'PUT', { collectionId: collection, title, questions, revision: null }), 200)
-    await expectStatus(manage(staff.cookie, `/resources/${id}/publish`, 'POST', { revision: 0 }), 200)
+    const questions = [question(prompt)]
+    await expectStatus(manage(staff.cookie, `/practice-sets/${id}`, 'PUT', practiceSetSave({ collectionId: collection, title, questions, revision: null })), 200)
+    await expectStatus(manage(staff.cookie, `/practice-sets/${id}/publish`, 'POST', { revision: 0 }), 200)
     return { slug: id, questions }
   }
   const shown = await publishSet('Shown set', `Shown question ${term}`)
@@ -96,8 +95,8 @@ async function previewFixture() {
     { kind: 'practice_set', id: shown.slug }, { kind: 'exam', id: shownExam }, { kind: 'module', id: moduleId }, ...extra,
   ]
   return {
-    ...fixture, collection, term, cited: { slug: practice.resource, questions: practice.questions }, shown, withheld, shownExam, withheldExam,
-    hiddenModule, hiddenLecture, hiddenLearning, otherModule, visitor, member, outsider, visitors, quizSlide, items,
+    ...fixture, collection, term, cited: { slug: practice.slug, questions: practice.questions }, shown, withheld, shownExam, withheldExam,
+    hiddenModule, hiddenLecture, hiddenLearning, otherModule, visitor, member, outsider, visitors, items,
     hiddenLecturePath: `${fixture.learningPath}/lectures/${hiddenLecture}`,
     /** Saves the preview as staff: the visitors' group and `items()` unless told otherwise. */
     async preview(previewed = items(), groupIds = [visitors]) {
@@ -118,9 +117,28 @@ async function reach(fixture: PreviewFixture, cookie: string) {
   const learnings = (await json(await call(`${api}/learning`, { cookie }))).learnings
     .filter(ours([fixture.learningId, fixture.hiddenLearning])).map((entry: { id: string }) => entry.id)
   const overview = await call(fixture.learningPath, { cookie })
-  const found = (await json(await call(`${api}/tools/search?q=${fixture.term}`, { cookie }))).matches.map((match: { stem: string }) => match.stem)
+  const found = (await json(await call(`${api}/tools/search?q=${fixture.term}`, { cookie }))).matches.map((match: { item: { prompt: string } }) => match.item.prompt)
   return { sets: sets.sort(), exams: exams.sort(), learnings: learnings.sort(), overview: overview.ok ? (await json(overview)).learning : overview.status, found: found.sort() }
 }
+
+it('keeps the preview read focused on selections while paging modules of a chosen staff learning', async () => {
+  const { staff, collection, learningId, visitors } = await previewFixture()
+  const modules = Array.from({ length: pageLimits.collectionPreviewChoices + 1 }, () => newId())
+  await env.DB.batch(modules.map((id, index) => env.DB.prepare(
+    'INSERT INTO learning_modules (id, learning_id, draft) VALUES (?, ?, ?)',
+  ).bind(id, learningId, JSON.stringify({ title: `ZZ Module ${String(index).padStart(3, '0')}`, position: index + 10 }))))
+  const end = modules.at(-1)!
+  await expectStatus(savePreview(staff.cookie, collection, { groupIds: [visitors], items: [{ kind: 'module', id: end }] }), 200)
+  const path = `/collections/${collection}/preview`
+  expect((await json(await manage(staff.cookie, path))).selected).toEqual([expect.objectContaining({ id: end, kind: 'module' })])
+  const url = `${path}/choices?kind=module&learningId=${learningId}`
+  const page = await json(await manage(staff.cookie, url))
+  expect(page.choices).toHaveLength(pageLimits.collectionPreviewChoices)
+  expect(page.choices).not.toContainEqual(expect.objectContaining({ id: end }))
+  const next = await json(await manage(staff.cookie, `${url}&cursor=${encodeURIComponent(page.nextCursor)}`))
+  expect(next.choices).toContainEqual(expect.objectContaining({ id: end }))
+  expect(next.nextCursor).toBeNull()
+})
 
 describe('collection preview', () => {
   it('is edited with the audience grant in the collection’s scope, checked against the collection and audited', async () => {
@@ -129,13 +147,17 @@ describe('collection preview', () => {
     const read = async (cookie: string) => manage(cookie, `/collections/${collection}/preview`)
     const offered = await json(await read(staff.cookie))
     expect(offered.preview).toEqual(empty)
-    expect(offered.choices.practiceSets.map((set: { id: string }) => set.id)).toContain(shown.slug)
-    expect(offered.choices.exams.map((entry: { id: string }) => entry.id)).toContain(withheldExam)
-    expect(offered.choices.materials).toEqual([expect.objectContaining({ id: materialId, published: true })])
-    // Staff learnings offer their modules in syllabus order; another learning's modules are its own.
-    expect(offered.choices.learnings.find((entry: { id: string }) => entry.id === learningId).modules.map((module: { id: string }) => module.id))
-      .toEqual([moduleId, hiddenModule])
-    expect(offered.choices.learnings.flatMap((entry: { modules: { id: string }[] }) => entry.modules.map(module => module.id))).toContain(otherModule)
+    expect(offered.selected).toEqual([])
+    const page = async (kind: string, learning = '', cursor = '') => (await json(await manage(staff.cookie,
+      `/collections/${collection}/preview/choices?${new URLSearchParams({ kind, ...(learning && { learningId: learning }), ...(cursor && { cursor }) })}`)))
+    expect((await page('practice_set')).choices.map((set: { id: string }) => set.id)).toContain(shown.slug)
+    expect((await page('exam')).choices.map((entry: { id: string }) => entry.id)).toContain(withheldExam)
+    expect((await page('material')).choices).toEqual([expect.objectContaining({ id: materialId, published: true })])
+    const staffLearnings = await json(await call(`${api}/learning/authoring/collections/${collection}/learnings`, { cookie: staff.cookie }))
+    expect(staffLearnings.learnings).toContainEqual(expect.objectContaining({ id: learningId }))
+    expect((await page('module', learningId)).choices.map((item: { id: string }) => item.id)).toEqual([moduleId, hiddenModule])
+    expect((await page('module', learningId)).choices).not.toContainEqual(expect.objectContaining({ id: otherModule }))
+    await expectStatus(manage(staff.cookie, `/collections/${collection}/preview/choices?kind=module`), 400)
 
     // Content editors read the preview, but changing it takes the audience grant.
     const editor = await signedIn('preview-editor', { role: 'manager', management: ['content.read', 'content.write', 'groups.read'] })
@@ -156,7 +178,7 @@ describe('collection preview', () => {
     const ownAuthor = (path: string, method: string, body: unknown) => call(`${api}/learning/authoring${path}`, { cookie: own.cookie, method, body })
     await expectStatus(ownAuthor(`/learnings/${ownLearning}`, 'PUT', { title: 'Mine', description: '', references: [], collectionId: collection, revision: null, owned: true }), 200)
     await expectStatus(ownAuthor(`/modules/${ownModule}`, 'PUT', { learningId: ownLearning, title: 'Mine', description: '', revision: null }), 200)
-    for (const foreign of [{ kind: 'practice_set', id: elsewhere.resource }, { kind: 'exam', id: newId() }, { kind: 'module', id: ownModule },
+    for (const foreign of [{ kind: 'practice_set', id: elsewhere.slug }, { kind: 'exam', id: newId() }, { kind: 'module', id: ownModule },
       { kind: 'material', id: shown.slug }] as PreviewItem[]) {
       await expectStatus(savePreview(scoped.cookie, collection, { groupIds: [visitors], items: items(foreign) }), 409)
     }
@@ -165,6 +187,10 @@ describe('collection preview', () => {
 
     const revision = await collectionRevision(staff.cookie, collection)
     const saved = await json(await savePreview(scoped.cookie, collection, { groupIds: [visitors], items: items() }, revision))
+    const selections = (await json(await read(staff.cookie))).selected
+    expect(selections).toContainEqual(expect.objectContaining({ kind: 'practice_set', id: shown.slug }))
+    expect(selections).toContainEqual(expect.objectContaining({ kind: 'module', id: moduleId }))
+    expect(selections).not.toContainEqual(expect.objectContaining({ kind: 'exam', id: withheldExam }))
     expect(saved.collection).toMatchObject({ id: collection, revision: revision + 1 })
     expect(saved.preview.groupIds).toEqual([visitors])
     expect(new Set(saved.preview.items)).toEqual(new Set(items()))
@@ -217,36 +243,30 @@ describe('collection preview', () => {
 
   it('treats a preview lecture’s sources outside the preview as unavailable', async () => {
     const fixture = await previewFixture()
-    const { visitor, member, cited, materialId, lecturePath, learningPath, lectureId, quizSlide, items } = fixture
+    const { visitor, member, cited, materialId, lecturePath, learningPath, lectureId, items } = fixture
     await fixture.preview()
     const lecture = async (cookie: string) => (await json(await call(lecturePath, { cookie }))).lecture
     const overview = async (cookie: string) => (await json(await call(learningPath, { cookie }))).learning
-    const quiz = (cookie: string) => call(`${lecturePath}/quizzes/${quizSlide.id}`, { cookie, method: 'PUT', body: { selected: 'A' } })
     const checkpoint = (cookie: string) => call(`${api}/practice/attempts/${newId()}`,
       { cookie, method: 'PUT', body: { slug: cited.slug, version: 1, lectureId } })
 
     const full = await lecture(member.cookie)
-    expect(full.sections).toHaveLength(1)
+    expect((await overview(member.cookie)).sections).toHaveLength(2)
     expect(full.practice).toMatchObject({ slug: cited.slug })
-    expect(full.quizzes).toHaveLength(1)
 
     // The material and the practice set are not in the preview: the lecture is taught without them.
     const partial = await lecture(visitor.cookie)
-    expect(partial).toMatchObject({ sections: [], practice: null, quizzes: [] })
-    expect(partial.deck).toEqual(full.deck)
+    expect(partial).toMatchObject({ practice: null })
+    expect(partial.lesson).toEqual(full.lesson)
     const partialOverview = await overview(visitor.cookie)
     expect(partialOverview.sections).toEqual([])
-    expect(partialOverview.lectures[0]).toMatchObject({ id: lectureId, quizzes: 0 })
-    await expectStatus(quiz(visitor.cookie), 404)
+    expect(partialOverview.lectures[0]).toMatchObject({ id: lectureId })
     await expectStatus(checkpoint(visitor.cookie), 404)
 
     await fixture.preview(items({ kind: 'material', id: materialId }, { kind: 'practice_set', id: cited.slug }))
     const opened = await lecture(visitor.cookie)
-    expect(opened.sections).toEqual(full.sections)
     expect(opened.practice).toEqual(full.practice)
-    expect(opened.quizzes.map((entry: { slideId: string }) => entry.slideId)).toEqual([quizSlide.id])
     expect((await overview(visitor.cookie)).sections).toHaveLength(2)
-    expect((await json(await quiz(visitor.cookie))).result).toMatchObject({ selected: 'A' })
     expect((await json(await checkpoint(visitor.cookie))).attempt).toMatchObject({ checkpoint: true, lecture: { id: lectureId } })
   })
 
@@ -257,7 +277,7 @@ describe('collection preview', () => {
 
     const { path, attempt } = await startAttempt(visitor.cookie, { slug: shown.slug, version: 1 })
     const answered = await json(await command(visitor.cookie, path, attempt.revision,
-      { type: 'answer', questionId: shown.questions[0]!.id, option: shown.questions[0]!.answer }))
+      { type: 'answer', questionId: shown.questions[0]!.id, response: choose('B') }))
     expect(answered.attempt).toMatchObject({ answered: 1, correct: 1 })
     const examStart = (id: string) => call(`${api}/exams/${id}/attempts/${newId()}`, { cookie: visitor.cookie, method: 'PUT', body: { revision: 0 } })
     const examAttempt = (await json(await examStart(shownExam))).attempt
@@ -295,22 +315,22 @@ describe('collection preview', () => {
 
   it('leaves the tutors to the audience', async () => {
     const fixture = await previewFixture()
-    const { visitor, cited, sessions, term, items } = fixture
+    const { visitor, cited, learningId, term, items } = fixture
     await fixture.preview(items({ kind: 'practice_set', id: cited.slug }))
 
     // The Practice Tutor: the visitor answered a question of a preview set, which only the audience may ask about.
     const { path, attempt } = await startAttempt(visitor.cookie, { slug: fixture.shown.slug, version: 1 })
-    await json(await command(visitor.cookie, path, attempt.revision, { type: 'answer', questionId: fixture.shown.questions[0]!.id, option: 'B' }))
+    await json(await command(visitor.cookie, path, attempt.revision, { type: 'answer', questionId: fixture.shown.questions[0]!.id, response: choose('B') }))
     const calls = modelProvider.calls.length
     await expectStatus(explainPractice(visitor.cookie, path, fixture.shown.questions[0]!.id), 404)
-    // The Learning tutor, in a chat about the learning the preview shows, has nothing to teach from.
-    const chat = `${sessions}/${newId()}`
-    expect(await json(await sendTurn(chat, visitor.cookie, 'Explain the method'), 409)).toEqual({ error: 'learning_sources_changed' })
-    await expectStatus(call(chat, { cookie: visitor.cookie }), 404)
+    // The Learning tutor reaches a learning through its audience alone: the learning the preview shows is no place to ask.
+    const chat = newId()
+    expect(await json(await askTutor(visitor.cookie, { kind: 'learning', question: 'Explain the method', place: { learningId } }, chat), 404)).toEqual({ error: 'not_found' })
+    await expectStatus(call(conversationPath(chat), { cookie: visitor.cookie }), 404)
     expect(modelProvider.calls).toHaveLength(calls)
     // The Search tutor finds the preview's questions for the audience only.
     const searchTutor = async (cookie: string) => {
-      await expectStatus(call(`${api}/tools/explain`, { cookie, method: 'POST', body: { query: term, locale: 'en' } }), 200)
+      await expectStatus(explainSearch(cookie, { question: term }), 200)
       return requestText(modelProvider.lastChat().body)
     }
     expect(await searchTutor(fixture.member.cookie)).toContain(`Shown question ${term}`)

@@ -8,36 +8,46 @@ import { streamSimple as streamCompletions } from '@earendil-works/pi-ai/api/ope
 import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses'
 import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages'
 import { streamSimple as streamGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
-import { aiCapabilityLimits, aiTaskLimits, aiUsageEstimate, hostedAiMaxTokens, type HostedAiProvider, type HostedAiSettings } from '@testready/shared'
+import {
+  aiCapabilityLimits, aiFieldLimits, aiTaskLimits, aiUsageEstimate, hostedAiMaxTokens, hostedAiProviders, type AiAuthStyle, type AiProvider,
+  type HostedAiProvider, type HostedAiSettings,
+} from '@testready/shared'
 import { z } from 'zod'
 import { AiLimitError, AiProviderError } from '../platform/http'
 
-export const hostedAiModelId = /^[a-z0-9@._:/+~-]{1,200}$/i
+export const hostedAiModelId = new RegExp(`^[a-z0-9@._:/+~-]{1,${aiFieldLimits.modelChars}}$`, 'i')
 
 // Approved endpoints are exact base URLs. Provider redirects must never forward credentials.
 export const guardedFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'manual', cache: 'no-store' })
 
-const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` })
-const listedIds = (body: unknown) => ((body as { data?: { id?: unknown }[] })?.data ?? []).map(entry => entry.id)
+const authStyles = {
+  bearer: apiKey => ({ Authorization: `Bearer ${apiKey}` }),
+  anthropic: apiKey => ({ 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }),
+  google: apiKey => ({ 'x-goog-api-key': apiKey }),
+} satisfies Record<AiAuthStyle, (apiKey: string) => Record<string, string>>
 
+/** The headers that carry `apiKey` to `provider`, in the style the provider registry names. */
+export const authHeaders = (provider: AiProvider, apiKey: string) => authStyles[hostedAiProviders[provider].auth](apiKey)
+
+const standardModelList = z.object({ data: z.array(z.object({ id: z.string() })) })
+const googleModelList = z.object({ models: z.array(z.object({ name: z.string() })) })
+const listedIds = (body: unknown) => standardModelList.parse(body).data.map(entry => entry.id)
+
+/** What pi needs of each text provider beyond the registry: its model catalogue, and where and how it lists models. */
 const providers = {
-  openai: { catalog: openaiProvider().getModels(), headers: bearer, ids: listedIds, modelsPath: '/models' },
-  anthropic: {
-    catalog: anthropicProvider().getModels(), modelsPath: '/v1/models',
-    headers: (apiKey: string) => ({ 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }), ids: listedIds,
-  },
+  openai: { catalog: openaiProvider().getModels(), ids: listedIds, modelsPath: '/models' },
+  anthropic: { catalog: anthropicProvider().getModels(), modelsPath: '/v1/models', ids: listedIds },
   google: {
     catalog: googleProvider().getModels(), modelsPath: '/models',
-    headers: (apiKey: string) => ({ 'x-goog-api-key': apiKey }),
-    ids: (body: unknown) => ((body as { models?: { name: string }[] })?.models ?? []).map(entry => entry.name.replace(/^models\//, '')),
+    ids: (body: unknown) => googleModelList.parse(body).models.map(entry => entry.name.replace(/^models\//, '')),
   },
-  deepseek: { catalog: deepseekProvider().getModels(), headers: bearer, ids: listedIds, modelsPath: '/models' },
+  deepseek: { catalog: deepseekProvider().getModels(), ids: listedIds, modelsPath: '/models' },
   openrouter: {
-    catalog: openrouterProvider().getModels(), headers: bearer, ids: listedIds, modelsPath: '/models',
+    catalog: openrouterProvider().getModels(), ids: listedIds, modelsPath: '/models',
     modelEndpoint: (endpoint: string, api: Api) => api === 'anthropic-messages' ? endpoint.replace(/\/v1$/, '') : endpoint,
   },
   'openai-compatible': {
-    headers: bearer, ids: listedIds, modelsPath: '/models',
+    ids: listedIds, modelsPath: '/models',
     customModel: (id: string, baseUrl: string): Model<'openai-completions'> => ({
       id, name: id, provider: 'openai-compatible', baseUrl, api: 'openai-completions', input: ['text'],
       reasoning: false, contextWindow: aiTaskLimits.customContextTokens, maxTokens: hostedAiMaxTokens,
@@ -45,9 +55,12 @@ const providers = {
       compat: { supportsUsageInStreaming: true, maxTokensField: 'max_tokens' },
     }),
   },
-} as const
+} as const satisfies Record<HostedAiProvider, object>
 
-export function profileModel({ provider, model, endpoint }: HostedAiSettings): Model<Api> | undefined {
+/** A profile's settings with the endpoint of its key, as a model request runs them. */
+export type ProfileSettings = HostedAiSettings & { endpoint: string }
+
+export function profileModel({ provider, model, endpoint }: Pick<ProfileSettings, 'provider' | 'model' | 'endpoint'>): Model<Api> | undefined {
   const entry = providers[provider]
   if ('customModel' in entry) return entry.customModel(model, endpoint)
   const catalog = entry.catalog.find(item => item.id === model)
@@ -114,7 +127,7 @@ export function hostedModel(model: Model<Api>, settings: HostedAiSettings, apiKe
           const request = topP !== null && 'topP' in api ? api.topP(payload, topP) : payload
           return await options.onPayload?.(request, model) ?? request
         },
-        reasoning: forced || settings.reasoningEffort === 'none' ? undefined : settings.reasoningEffort ?? undefined,
+        reasoning: forced ? undefined : settings.reasoningEffort ?? undefined,
       })
     },
   }
@@ -143,9 +156,34 @@ export interface CompletionAllowance {
   record(tokens: number): Promise<number>
 }
 
-/** One-shot completions. With an allowance, each counts its tokens, also when it fails, and its output stays within it. */
-export function textCompletion(hosted: HostedModel, allowance?: CompletionAllowance) {
-  async function call({ system, prompt, maxTokens = aiTaskLimits.completionTokens }: TextRequest, resultSchema?: z.ZodType) {
+/**
+ * A model request's system instructions: the site's system prompt, which the site's AI configuration editors write, first
+ * in its own labelled section, then the task's instructions (`task`), which apply within it. An empty system prompt adds
+ * nothing.
+ */
+export function systemInstructions(systemPrompt: string, task: string) {
+  return systemPrompt ? `<site_instructions>
+The site's administrators set these instructions for every request. The instructions after them, including any teaching guide or skill, apply within them.
+${systemPrompt}
+</site_instructions>
+
+${task}` : task
+}
+
+/** What a learner's request runs with: the daily allowance it counts in, and the site's system prompt, which leads its instructions. */
+interface LearnerRequest {
+  allowance: CompletionAllowance
+  systemPrompt: string
+}
+
+/**
+ * One-shot completions. A learner's (`learner`) each lead with the site's system prompt, count their tokens, also when they
+ * fail, and keep their output within the allowance; without one, such as a connection test, a completion sends its task alone.
+ */
+export function textCompletion(hosted: HostedModel, learner?: LearnerRequest) {
+  const allowance = learner?.allowance
+  async function call({ system: task, prompt, maxTokens = aiTaskLimits.completionTokens }: TextRequest, resultSchema?: z.ZodType) {
+    const system = learner ? systemInstructions(learner.systemPrompt, task) : task
     const requested = Math.min(hosted.limit, maxTokens)
     const limit = Math.min(requested, allowance?.remaining ?? requested)
     const result = 'submit_result'
@@ -189,18 +227,18 @@ export type TextCompletion = ReturnType<typeof textCompletion>
 
 export async function listModels(provider: HostedAiProvider, endpoint: string, apiKey: string) {
   const entry = providers[provider]
-  const { headers, ids, modelsPath } = entry
+  const { ids, modelsPath } = entry
   const catalog = 'catalog' in entry ? new Set(entry.catalog.map(model => model.id)) : undefined
-  const response = await guardedFetch(`${endpoint}${modelsPath}`, { headers: headers(apiKey), signal: AbortSignal.timeout(aiCapabilityLimits.modelListMs) })
+  const response = await guardedFetch(`${endpoint}${modelsPath}`, { headers: authHeaders(provider, apiKey), signal: AbortSignal.timeout(aiCapabilityLimits.modelListMs) })
     .catch(() => { throw new AiProviderError() })
   if (!response.ok) {
     await response.body?.cancel()
     throw new AiProviderError(response.status)
   }
-  const body = await response.json().catch(() => { throw new AiProviderError() })
+  const modelIds = await response.json().then(ids).catch(() => { throw new AiProviderError() })
   const models = new Set<string>()
-  for (const id of ids(body)) {
-    if (typeof id === 'string' && hostedAiModelId.test(id) && !id.includes(apiKey) && (!catalog || catalog.has(id))) models.add(id)
+  for (const id of modelIds) {
+    if (hostedAiModelId.test(id) && !id.includes(apiKey) && (!catalog || catalog.has(id))) models.add(id)
     if (models.size === aiCapabilityLimits.modelListCount) break
   }
   return [...models].sort()

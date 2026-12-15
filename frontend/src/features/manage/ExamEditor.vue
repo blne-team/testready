@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import BackLink from '@/ui/BackLink.vue'
 import { computed, onMounted, ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
-import { ArrowLeft, Plus, Trash2 } from '@lucide/vue'
+import { Plus, Trash2 } from '@lucide/vue'
 import { examDefaults, examLimits, newId, type ExamDraft, type ExamSetChoice, type ExamSummary } from '@testready/shared'
+import { useDraft } from '@/app/useDraft'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import LoadingState from '@/ui/LoadingState.vue'
 import PublicationActions from '@/ui/PublicationActions.vue'
 import PublicationBadge from '@/ui/PublicationBadge.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -15,17 +18,16 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/ui/compo
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
-import { Skeleton } from '@/ui/components/skeleton'
 import { Spinner } from '@/ui/components/spinner'
-import { manager } from './api'
+import { managerApi } from './api'
 import { draftStatus } from './draftStatus'
-import { useManagerRoute } from './useManagerRoute'
+import { useCollectionItem } from './collectionItem'
 
 const props = defineProps<{ collectionId: string; examId: string; sets: readonly ExamSetChoice[]; canWrite: boolean; canPublish: boolean }>()
 const emit = defineEmits<{ saved: [exam: ExamSummary]; published: [exam: ExamSummary]; refresh: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { open } = useManagerRoute()
+const { open, link } = useCollectionItem('exams')
 const { busy, message, failure, run } = useRequestTask()
 
 type Draft = Omit<ExamDraft, 'revision' | 'sections'> & {
@@ -33,11 +35,10 @@ type Draft = Omit<ExamDraft, 'revision' | 'sections'> & {
   sections: { key: string; slug: string; count: number }[]
 }
 
-const draft = ref<Draft>()
-const saved = ref('')
+const saved = ref<Draft>()
+const { draft, dirty, reset, commit } = useDraft(saved)
 const submitted = ref(false)
 const savedId = ref<string>()
-const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== saved.value)
 const conflict = computed(() => failure.value?.status === 409)
 const total = computed(() => draft.value?.sections.reduce((sum, section) => sum + section.count, 0) ?? 0)
 const setBySlug = computed(() => new Map(props.sets.map(set => [set.slug, set])))
@@ -54,8 +55,12 @@ const publishBlocker = computed(() => dirty.value ? 'examSaveBeforePublishing' :
 const withdrawal = { label: 'learningWithdraw', description: 'examWithdrawConfirm' } as const
 
 function install(exam: Draft) {
-  draft.value = exam
-  saved.value = JSON.stringify(exam)
+  commit(exam)
+  submitted.value = false
+}
+
+function discard() {
+  reset()
   submitted.value = false
 }
 
@@ -66,7 +71,7 @@ function installSaved(exam: ExamDraft) {
 }
 
 async function load(signal: AbortSignal, examId = savedId.value ?? props.examId) {
-  const { exam } = await manager(signal).exam(examId)
+  const { exam } = await managerApi.exam(examId, signal)
   if (signal.aborted) return
   if (exam.collectionId !== props.collectionId) throw new Error('Exam is outside this collection')
   installSaved(exam)
@@ -97,16 +102,16 @@ function save() {
       !titleValid.value || !minutesValid.value || !passValid.value || !sectionsValid.value) return
   const { id, title, collectionId, minutes, passPercent, sections, revision } = exam
   return run(async signal => {
-    const { exam: savedExam } = await manager(signal).saveExam(id, {
+    const { exam: savedExam } = await managerApi.saveExam(id, {
       title: title.trim(), collectionId, minutes, passPercent, revision, sections: sections.map(({ slug, count }) => ({ slug, count })),
-    })
+    }, signal)
     if (signal.aborted) return
     installSaved(savedExam)
     const { sections: _sections, ...summary } = savedExam
     emit('saved', summary)
     toast.success(i18n.t('managerSaved'))
-    if (props.examId === 'new') await open({ exam: id }, { replace: true })
-  }, 'savedSaveError')
+    if (props.examId === 'new') await open(id, { replace: true })
+  }, 'commonSaveError')
 }
 
 function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
@@ -115,13 +120,13 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
       (action === 'publish' && publishBlocker.value)) return
   const revision = exam.revision
   return run(async signal => {
-    const { exam: summary } = await manager(signal).examStatus(exam.id, revision, action)
+    const { exam: summary } = await managerApi.examStatus(exam.id, revision, action, signal)
     if (signal.aborted) return
-    install({ ...exam, revision: summary.revision, publishedRevision: summary.publishedRevision })
+    install({ ...saved.value!, revision: summary.revision, publishedRevision: summary.publishedRevision })
     done?.()
     emit('published', summary)
     toast.success(i18n.t(action === 'publish' ? 'examPublished' : 'examWithdrawn'))
-  }, 'savedSaveError')
+  }, 'commonSaveError')
 }
 
 function addSection() {
@@ -147,24 +152,22 @@ async function refreshConflict(done: () => void) {
 
 <template>
   <div class="grid min-w-0 gap-4">
-    <DiscardChangesGuard :dirty="dirty" :same-view="(to, from) => to.path === from.path && to.query.exam === from.query.exam" />
-    <Button variant="ghost" size="sm" class="-ms-2 justify-self-start" @click="open({ exam: undefined })">
-      <ArrowLeft aria-hidden="true" class="rtl:rotate-180" />{{ i18n.t('navExams') }}
-    </Button>
+    <DiscardChangesGuard :dirty="dirty" :same-view="(to, from) => to.path === from.path" />
+    <BackLink :to="link()" :label="i18n.t('navExams')" />
     <WorkspaceNotice v-if="message" :text="i18n.t(conflict ? 'examEditConflict' : message)" tone="error">
-      <ConfirmAction v-if="conflict && dirty && (savedId || examId !== 'new')" :title="i18n.t('examReloadDraft')"
-        :description="i18n.t('managerDiscardChangesEffect')" :confirm-label="i18n.t('examReloadDraft')" :busy="busy"
+      <ConfirmAction v-if="conflict && dirty && (savedId || examId !== 'new')" :title="i18n.t('commonReload')"
+        :description="i18n.t('commonDiscardChangesEffect')" :confirm-label="i18n.t('commonReload')" :busy="busy"
         :error="message && !conflict ? i18n.t(message) : null" @confirm="refreshConflict">
-        <Button size="sm" variant="outline" :disabled="busy">{{ i18n.t('examReloadDraft') }}</Button>
+        <Button size="sm" variant="outline" :disabled="busy">{{ i18n.t('commonReload') }}</Button>
       </ConfirmAction>
       <Button v-else-if="conflict" size="sm" variant="outline" :disabled="busy" @click="refreshConflict(() => {})">
-        {{ i18n.t(examId === 'new' && !savedId ? 'examRefreshSets' : 'examReloadDraft') }}
+        {{ i18n.t(examId === 'new' && !savedId ? 'examRefreshSets' : 'commonReload') }}
       </Button>
       <Button v-else-if="!draft || (!dirty && savedId)" size="sm" variant="outline" :disabled="busy" @click="reload()">
-        {{ i18n.t('savedRetry') }}
+        {{ i18n.t('commonRetry') }}
       </Button>
     </WorkspaceNotice>
-    <Skeleton v-if="!draft && !message" class="h-48 max-w-3xl" role="status" :aria-label="i18n.t('managerLoading')" />
+    <LoadingState v-if="!draft && !message" />
     <Card v-if="draft" class="max-w-3xl">
       <form class="contents" novalidate @submit.prevent="save">
         <CardHeader>
@@ -237,6 +240,7 @@ async function refreshConflict(done: () => void) {
           <Button v-if="canWrite" type="submit" :disabled="busy || !dirty || conflict">
             <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerSaveDraft') }}
           </Button>
+          <Button v-if="canWrite && dirty" variant="ghost" type="button" :disabled="busy" @click="discard">{{ i18n.t('commonDiscardChanges') }}</Button>
           <PublicationActions :revision="draft.revision" :published-revision="draft.publishedRevision" :can-publish="canPublish"
             :busy="busy" :publish-disabled="conflict" :withdraw-disabled="dirty || conflict" :publish-blocker="publishBlocker"
             :withdrawal="withdrawal" :error="message && i18n.t(message)" hide-badge @status="setStatus" />

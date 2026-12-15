@@ -1,0 +1,102 @@
+import { z } from 'zod'
+import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
+import type { AccountLink, AccountStatus } from './accounts.ts'
+import type { AccountAiAllowance } from './hosted-ai.ts'
+import type { AccountQuotas, GroupQuotas } from './quotas.ts'
+
+/** What the manager workspace opens with: the first page of learner groups and collections the account may see. */
+export interface ManagerWorkspace {
+  groups: LearnerGroup[]
+  groupsCursor: string | null
+  collections: ManagedCollection[]
+  collectionsCursor: string | null
+}
+
+export interface ManagedAccount {
+  id: string
+  name: string
+  email: string | null
+  role: AccountRole
+  status: AccountStatus
+  /** When the account's unclaimed invitation or recovery link expires; null when it has none. */
+  linkExpiresAt: number | null
+  groupIds: string[] | null
+  permissions: AccountPermission[] | null
+  accessRevision: number | null
+  groupDelegations: GroupDelegation[] | null
+  collectionDelegations: CollectionDelegation[] | null
+  /** The account's daily tutor allowance, for readers of the AI configuration; null for others. */
+  aiAllowance: AccountAiAllowance | null
+  /** The account's quotas and the storage it uses, for the owner; null for others. */
+  quotas: AccountQuotas | null
+}
+
+export interface LearnerGroup {
+  id: string
+  name: string
+  permissions: LearnerPermission[] | null
+  permissionRevision: number | null
+  hasAiAssignment: boolean
+  /** The group's quotas, for the owner; null for others and for a group without quotas of its own. */
+  quotas: GroupQuotas | null
+}
+
+export interface ManagedGroupMember { id: string; name: string; email: string | null; role: AccountRole }
+
+/** Who a collection is for: everyone signed in, or the members of its learner groups. */
+export const collectionAudiences = ['signed_in', 'groups'] as const
+type CollectionAudience = typeof collectionAudiences[number]
+
+export interface ManagedCollection {
+  id: string
+  title: string
+  audience: CollectionAudience
+  groupIds: string[] | null
+  revision: number
+  status: 'draft' | 'published' | 'archived'
+  /** Whether the collection has a published practice set, study material or learning, which publishing it requires. */
+  hasPublishedContent: boolean
+}
+
+/** `GET /manager/collections/writable`: a collection whose content the account may write, as a page that saves into one lists it. */
+export type WritableCollection = Pick<ManagedCollection, 'id' | 'title'>
+
+export const collectionLimits = { title: 150, audienceGroups: 50 } as const
+/** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */
+export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254, accountName: 120, email: 254, invitationGroups: 50 } as const
+
+/**
+ * The account an invitation creates: its name and an optional contact email. Staff invitations and the operator's owner
+ * script (`workers/scripts/owner-link.mjs`) read them alike.
+ */
+export const invitedAccountFields = {
+  name: z.string().trim().min(1).max(peopleLimits.accountName),
+  email: z.string().trim().max(peopleLimits.email).pipe(z.email()).nullable(),
+}
+
+/** A person staff invite: their name, an optional contact email, and the groups they join. */
+export interface InvitationInput {
+  name: string
+  email: string | null
+  groupIds: string[]
+}
+
+/** An invited account and its invitation link, which the response carries only once. */
+export interface Invitation {
+  account: ManagedAccount
+  link: AccountLink
+}
+
+/**
+ * `POST /manager/accounts/:id/recovery`: a recovery link for an active account, which can first remove every passkey and
+ * linked identity of the account (ending its sessions) in the same write, as when a device was lost or taken.
+ */
+export interface RecoveryRequest {
+  removeSignInMethods: boolean
+}
+
+/** What a change to an account's role, permissions or delegations answers: the access revision the account is now at. */
+export interface AccountAccessChange { accessRevision: number }
+/** What a change to a group's learner permissions answers: the permission revision the group is now at. */
+export interface GroupPolicyChange { permissionRevision: number }
+export type AccountAction = 'suspend' | 'reactivate' | 'revoke_sessions' | 'grant_manager' | 'remove_manager'

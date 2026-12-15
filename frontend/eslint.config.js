@@ -2,7 +2,7 @@ import pluginVue from 'eslint-plugin-vue'
 import tseslint from 'typescript-eslint'
 
 /**
- * Design-system guard (`pnpm lint:ui`). Pages are built from shadcn-vue components in src/ui/components, lucide icons
+ * Design-system guard (`pnpm --dir frontend run lint`). Pages are built from shadcn-vue components in src/ui/components, lucide icons
  * and the theme tokens in src/ui/theme.css. These rules keep the legacy Material component classes, heroicons,
  * inline styles and raw --md-* colour values from coming back.
  */

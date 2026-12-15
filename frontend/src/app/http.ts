@@ -1,33 +1,84 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
+import { createSHA256 } from 'hash-wasm'
 import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser'
-import type {
-  HostedErrorCode, HostedSession, LearningCanvas, ProviderSignInStart, SavedAttempt, TutorStreamError, TutorStreamEvent,
+import {
+  kibibyte, type HostedErrorCode, type HostedSession, type ProviderSignInStart, type QuotaUse, type SavedAttempt, type TutorStreamError,
+  type TutorStreamEvent,
 } from '@testready/shared'
 const apiPrefix = '/api/v1'
 export const apiUrl = (path: string) => `${apiPrefix}${path}`
 
+/** A request path with its query: values that are empty, null or undefined are left out, as is a query with none left. */
+export function withQuery(path: string, query: Record<string, string | number | null | undefined>) {
+  const entries = Object.entries(query).filter((entry): entry is [string, string | number] => entry[1] !== undefined && entry[1] !== null && entry[1] !== '')
+  return entries.length ? `${path}?${new URLSearchParams(entries.map(([key, value]) => [key, String(value)]))}` : path
+}
 
-/** A failed request: its HTTP status, the Worker's error code when it sent one, and a practice attempt's current state on conflict. */
+
+/**
+ * What an error body carries besides its code: a practice attempt's current state on conflict; a quota's limit and use;
+ * the largest body or file a route takes (`maxBytes`); and what a lesson save named that the lecture lacks or repeats.
+ */
+export interface HostedErrorDetails extends Partial<QuotaUse> {
+  attempt?: SavedAttempt
+  maxBytes?: number
+  images?: string[]
+  ids?: string[]
+  pages?: string[]
+}
+
+/** A failed request: its HTTP status, the Worker's error code when it sent one, and the details its body carried. */
 export class HostedRequestError extends Error {
-  constructor(readonly status: number, private readonly body?: { error?: HostedErrorCode; attempt?: SavedAttempt; canvas?: LearningCanvas }) {
+  constructor(readonly status: number, private readonly body: { error?: HostedErrorCode } & HostedErrorDetails = {}) {
     super(`Request failed (${status})`)
   }
 
-  get code() { return this.body?.error }
-  get attempt() { return this.body?.attempt }
-  get canvas() { return this.body?.canvas }
+  get code() { return this.body.error }
+  get attempt() { return this.body.attempt }
+  /** The details of the error's body, such as the limit it names. */
+  get details(): HostedErrorDetails { return this.body }
 }
 
-export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown): Promise<T> {
+/**
+ * The most request body a browser carries on past the page's end (fetch's `keepalive` quota, 64 KiB). A save sent as the
+ * page goes away (`keepalive`) within it outlives the page; a larger one is sent as it is, which a closing tab may cancel.
+ */
+const keepaliveBodyBytes = 64 * kibibyte
+
+/**
+ * `keepalive`: the request is sent as the page goes away, such as a learner's place in a lecture or their board saved as
+ * they leave; it is only for that save, as every request sent with it shares the one quota. `headers` go with a binary
+ * payload, such as the digest of an uploaded file.
+ */
+export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown,
+  { keepalive = false, headers = {} }: { keepalive?: boolean; headers?: Record<string, string> } = {}): Promise<T> {
+  const json = payload === undefined || payload instanceof FormData || payload instanceof Blob ? undefined : JSON.stringify(payload)
   const response = await fetch(apiUrl(path), {
     signal, method, credentials: 'same-origin', cache: 'no-store',
-    ...(payload instanceof Blob ? { headers: { 'Content-Type': payload.type }, body: payload } : payload === undefined ? {} : {
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    ...(payload instanceof FormData ? { body: payload } : payload instanceof Blob ? { headers: { 'Content-Type': payload.type, ...headers }, body: payload } : json === undefined ? {} : {
+      headers: { 'Content-Type': 'application/json' }, body: json,
+      keepalive: keepalive && new Blob([json]).size <= keepaliveBodyBytes,
     }),
   })
   if (response.status === 204) return undefined as T
   if (!response.ok) throw await requestError(response)
   return response.json()
+}
+
+/**
+ * Uploads `file` as a stored file with `PUT` to `path`: its bytes with their media type and their SHA-256 in hex, which R2
+ * checks as it stores them, so a retry of the same bytes is recognised without the Worker hashing them.
+ */
+export async function putStoredFile<T>(path: string, file: Blob, signal: AbortSignal): Promise<T> {
+  return hostedRequest<T>(path, signal, 'PUT', file, { headers: { 'X-Content-SHA256': await fileDigest(file) } })
+}
+
+/** The SHA-256 of `file`'s bytes in hex, as a stored file's upload declares it, read as a stream so it is never held whole. */
+async function fileDigest(file: Blob) {
+  const hash = await createSHA256()
+  const reader = file.stream().getReader()
+  for (let next = await reader.read(); !next.done; next = await reader.read()) hash.update(next.value)
+  return hash.digest('hex')
 }
 
 /** Posts JSON and returns a binary response body, such as synthesized audio. */
@@ -41,9 +92,9 @@ export async function hostedBinary(path: string, signal: AbortSignal, payload: u
 }
 
 async function requestError(response: Response) {
-  const error: { error?: HostedErrorCode; attempt?: SavedAttempt; canvas?: LearningCanvas } | undefined =
+  const body: { error?: HostedErrorCode } & HostedErrorDetails | undefined =
     response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined
-  return new HostedRequestError(response.status, error)
+  return new HostedRequestError(response.status, body)
 }
 
 export type TutorStreamUpdate = TutorStreamEvent | { runId: string }
@@ -65,7 +116,7 @@ export async function hostedStream<T>(path: string, signal: AbortSignal, payload
   try {
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       const { event, data } = next.value
-      if (event === 'text' || event === 'reset' || event === 'canvas') onText(JSON.parse(data) as TutorStreamEvent)
+      if (event === 'text' || event === 'reset' || event === 'proposal') onText(JSON.parse(data) as TutorStreamEvent)
       if (event === 'reply') return JSON.parse(data) as T
       if (event === 'error') {
         const { status, error } = JSON.parse(data) as TutorStreamError

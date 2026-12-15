@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId } from 'vue'
 import { Upload } from '@lucide/vue'
-import { newId, practiceSetBytes, practiceSetFileSchema, practiceSetLimits, questionImageLimits } from '@testready/shared'
+import { newId, practiceSetFileSchema, practiceSetImportLimits } from '@testready/shared'
+import { prepareStoredImage } from '@/app/storedImages'
 import { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Field } from '@/ui/components/field'
 import { Progress } from '@/ui/components/progress'
 import { Spinner } from '@/ui/components/spinner'
+import FilePicker from '@/ui/FilePicker.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager, type ResourceForm } from './api'
+import type { PracticeSetForm } from '@testready/shared'
+import { contentApi, practiceSetChanges } from '@/app/contentApi'
+import { managerApi } from './api'
 import { importProblems } from './importIssues'
 
 /** An image of the file to store before the draft names it: its id, its question's number and its data URL. */
@@ -19,7 +24,9 @@ interface ImportImage { id: string; number: number; data: string }
 
 /**
  * Imports a practice set file as a new draft of the collection. The browser validates the file with the schema the Worker
- * uses, stores each image, then saves the draft. A retry keeps the draft and image ids, so it repeats only what is missing.
+ * uses, stores each image as every stored image is prepared (`prepareStoredImage`), then saves the draft in as many requests as
+ * its questions need. A retry keeps the draft and image ids and the revision the save reached, so it repeats only what is
+ * missing.
  */
 const props = defineProps<{ collectionId: string }>()
 const emit = defineEmits<{ imported: [id: string] }>()
@@ -27,24 +34,30 @@ const i18n = useI18nStore()
 const id = useId()
 const { busy, message, run } = useRequestTask()
 const open = ref(false)
-const fileInput = ref<HTMLInputElement>()
 const filename = ref('')
 const issues = ref<string[]>([])
-const plan = shallowRef<{ draft: ResourceForm; images: ImportImage[] }>()
+const plan = shallowRef<{ draft: PracticeSetForm; images: ImportImage[]; revision: number | null }>()
 /** Images already stored, by id; storing one again is harmless but slow. */
 const stored = ref(new Set<string>())
 const saving = ref(false)
 const failedQuestion = ref<number>()
 
-const uploadConcurrency = 4
-const issueLimit = 10
+const { uploadConcurrency, shownIssues } = practiceSetImportLimits
 const example = JSON.stringify({
   title: 'Circuit fundamentals',
-  questions: [{ type: 'single_choice', stem: 'Which unit measures resistance?', options: ['Ohm', 'Volt'], answer: 'A' }],
+  questions: [{
+    item: {
+      prompt: 'Which unit measures resistance?',
+      interaction: { kind: 'choice', options: [{ text: 'Ohm', correct: true }, { text: 'Volt', feedback: 'The volt measures potential difference.' }] },
+      explanation: 'Resistance is measured in ohms.',
+    },
+  }],
 }, null, 2)
-const progress = computed(() => i18n.t('practiceSetImportProgress', { uploaded: stored.value.size, total: plan.value?.images.length ?? 0 }))
+const progress = computed(() => i18n.t('practiceSetImportProgress', { uploaded: stored.value.size }, plan.value?.images.length ?? 0))
 const requestError = computed(() => message.value && (failedQuestion.value
-  ? i18n.t('practiceSetImportImageFailed', { number: failedQuestion.value, message: i18n.t('practiceImageUploadFailed') })
+  ? i18n.t('practiceSetImportImageFailed', {
+    number: failedQuestion.value, message: i18n.t(message.value === 'practiceSetImportFailed' ? 'practiceImageUploadFailed' : message.value),
+  })
   : i18n.t(message.value)))
 
 function clearFile() {
@@ -68,14 +81,7 @@ function imageBlob(data: string) {
   return new Blob([Uint8Array.from(atob(encoded), character => character.charCodeAt(0))], { type: header.slice('data:'.length, header.indexOf(';')) })
 }
 
-/** The decoded size of a base64 data URL. */
-const dataBytes = (data: string) => Math.floor((data.length - data.indexOf(',') - 1) * 3 / 4)
-
-async function readFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+async function readFile(file: File) {
   clearFile()
   filename.value = file.name
   let json: unknown
@@ -87,10 +93,10 @@ async function readFile(event: Event) {
   }
   const parsed = practiceSetFileSchema.safeParse(json)
   if (!parsed.success) {
-    const problems = importProblems(json, parsed.error.issues, i18n.t)
-    issues.value = problems.slice(0, issueLimit)
-    const more = problems.length - issueLimit
-    if (more > 0) issues.value.push(i18n.t('practiceSetImportMoreIssues', { count: more }))
+    const problems = importProblems(json, parsed.error.issues, i18n)
+    issues.value = problems.slice(0, shownIssues)
+    const more = problems.length - shownIssues
+    if (more > 0) issues.value.push(i18n.t('practiceSetImportMoreIssues', more))
     return
   }
 
@@ -100,25 +106,21 @@ async function readFile(event: Event) {
     images.push({ id: newId(), number: index + 1, data: image.data })
     return { id: newId(), ...question, image: { id: images.at(-1)!.id, description: image.description } }
   })
-  const limit = i18n.formatFileSize(questionImageLimits.bytes)
-  issues.value = images.filter(image => dataBytes(image.data) > questionImageLimits.bytes).slice(0, issueLimit)
-    .map(image => i18n.t('importQuestionProblem', { number: image.number, problem: i18n.t('importImageLarge', { limit }) }))
-  if (practiceSetBytes(questions) > practiceSetLimits.bytes) issues.value.push(i18n.t('practiceSetTooLarge', { limit: i18n.formatFileSize(practiceSetLimits.bytes) }))
-  if (issues.value.length) return
   plan.value = {
     draft: { id: newId(), collectionId: props.collectionId, title: parsed.data.title, questions, revision: null, publishedRevision: null },
-    images,
+    images, revision: null,
   }
 }
 
 /** Stores the images not yet stored, a few at a time; the first failure names its question and stops the rest. */
-async function storeImages(api: ReturnType<typeof manager>, images: ImportImage[], signal: AbortSignal) {
+async function storeImages(images: ImportImage[], signal: AbortSignal) {
   const pending = images.filter(image => !stored.value.has(image.id))
   let failure: { error: unknown; number: number } | undefined
   async function next() {
     for (let image = pending.shift(); image && !failure && !signal.aborted; image = pending.shift()) {
       try {
-        await api.uploadQuestionImage(props.collectionId, image.id, imageBlob(image.data))
+        const { blob } = await prepareStoredImage(imageBlob(image.data))
+        await managerApi.uploadQuestionImage(props.collectionId, image.id, blob, signal)
         stored.value = new Set(stored.value).add(image.id)
       } catch (error) {
         failure ??= { error, number: image.number }
@@ -132,25 +134,39 @@ async function storeImages(api: ReturnType<typeof manager>, images: ImportImage[
   }
 }
 
+/**
+ * Saves the import's questions from the revision an earlier attempt reached. A conflict means an earlier request saved
+ * before its answer was lost: the save repeats from the draft's revision, as repeating a change is harmless. A draft that
+ * is missing, as when an image's claim lapsed, fails the import, and a retry stores the images again.
+ */
+async function saveDraft(current: NonNullable<typeof plan.value>, signal: AbortSignal) {
+  const changes = practiceSetChanges(current.draft, [])
+  const save = () => contentApi.savePracticeSet({ ...current.draft, revision: current.revision }, changes, signal, ({ revision }) => {
+    current.revision = revision
+  })
+  try {
+    await save()
+  } catch (error) {
+    if (!(error instanceof HostedRequestError && error.status === 409)) throw error
+    const { practiceSet } = await managerApi.practiceSet(current.draft.id, null, signal).catch(() => {
+      stored.value = new Set()
+      throw error
+    })
+    current.revision = practiceSet.revision
+    await save()
+  }
+}
+
 function importSet() {
   const current = plan.value
   if (!current || busy.value) return
   return run(async signal => {
     failedQuestion.value = undefined
-    const api = manager(signal)
-    await storeImages(api, current.images, signal)
+    await storeImages(current.images, signal)
     if (signal.aborted) return
     saving.value = true
     try {
-      await api.saveResource(current.draft)
-    } catch (error) {
-      // A conflict on this import's new draft id means an earlier attempt saved it before its answer was lost, unless the
-      // draft is missing, as when an image's claim lapsed; then the import fails and a retry stores the images again.
-      if (!(error instanceof HostedRequestError && error.status === 409)) throw error
-      await api.resource(current.draft.id).catch(() => {
-        stored.value = new Set()
-        throw error
-      })
+      await saveDraft(current, signal)
     } finally {
       saving.value = false
     }
@@ -176,17 +192,16 @@ function importSet() {
       </DialogHeader>
       <form class="grid min-w-0 gap-4" @submit.prevent="importSet">
         <Field orientation="horizontal" class="flex-wrap">
-          <input ref="fileInput" type="file" accept=".json,application/json" hidden :disabled="busy" @change="readFile">
-          <Button variant="outline" type="button" :disabled="busy" :aria-describedby="filename ? id : undefined" @click="fileInput?.click()">
-            {{ i18n.t('practiceSetImportFile') }}
-          </Button>
+          <FilePicker accept=".json,application/json" :label="i18n.t('practiceSetImportFile')" :disabled="busy"
+            :aria-describedby="filename ? id : undefined" @select="readFile" />
           <span v-if="filename" :id="id" class="min-w-0 text-sm wrap-anywhere text-muted-foreground" dir="auto">{{ filename }}</span>
         </Field>
 
         <div v-if="plan" class="grid gap-1 rounded-lg border p-3" role="status">
           <p class="font-medium wrap-anywhere" v-bind="i18n.content">{{ plan.draft.title }}</p>
           <p class="text-sm text-muted-foreground">
-            {{ i18n.t('practiceSetImportSummary', { questions: plan.draft.questions.length, images: plan.images.length }) }}
+            {{ i18n.t('practiceSetImportSummary', {
+              questions: i18n.t('catalogQuestionCount', plan.draft.questions.length), images: i18n.t('practiceSetImportImages', plan.images.length) }) }}
           </p>
         </div>
         <div v-if="issues.length" role="alert">
@@ -208,10 +223,10 @@ function importSet() {
         </details>
 
         <DialogFooter>
-          <Button variant="outline" type="button" :disabled="busy" @click="setOpen(false)">{{ i18n.t('practiceCancel') }}</Button>
+          <Button variant="outline" type="button" :disabled="busy" @click="setOpen(false)">{{ i18n.t('commonCancel') }}</Button>
           <Button type="submit" :disabled="busy || !plan || !!issues.length">
             <Spinner v-if="busy" aria-hidden="true" />
-            {{ i18n.t(message ? 'savedRetry' : 'practiceSetImportSubmit') }}
+            {{ i18n.t(message ? 'commonRetry' : 'practiceSetImportSubmit') }}
           </Button>
         </DialogFooter>
       </form>

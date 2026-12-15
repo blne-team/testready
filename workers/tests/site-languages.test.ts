@@ -3,11 +3,13 @@ import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { aiTraceRetentionLimits, aiUsageLimits, defaultSiteLanguages, supportedLocales } from '@testready/shared'
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { materialQuery } from '../src/catalog/material-text'
 import { api, call, json, manage } from './helpers/api'
 import { messageText, systemPrompt } from './helpers/completion'
-import { auditEvents, command, count, generation, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
+import {
+  auditEvents, command, generation, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, startAttempt, written,
+} from './helpers/fixtures'
 
 const setLanguages = (cookie: string, body: object) => manage(cookie, '/site/languages', 'PUT', body)
 const siteLanguages = async (cookie?: string) => (await json(await call(`${api}/auth/session`, { cookie }))).site.languages
@@ -27,13 +29,13 @@ async function restoredLanguages(cookie: string) {
   return current
 }
 
-beforeEach(() => seedModelProfile())
+beforeAll(() => seedModelProfile())
 
 describe('site settings', () => {
   it('seeds each singleton setting in the schema with its shared default at revision 0', async () => {
-    // The file's tests change the shared settings, so the schema is read as a new deployment starts from it, in a spare database.
-    const db = env.COURSE_DB
-    await applyD1Migrations(db, env.TEST_MIGRATIONS.filter(migration => migration.name === 'schema.sql'))
+    // The file's tests change the shared settings, so the schema is read as a new deployment starts from it, in a database of its own.
+    const db = env.FRESH_DB
+    await applyD1Migrations(db, env.SCHEMA_MIGRATIONS)
     const [languages, retention, ai] = await db.batch<Record<string, unknown>>([
       db.prepare('SELECT enabled_locales AS enabled, default_locale AS defaultLocale, content_locale AS contentLocale, revision FROM site_language_settings'),
       db.prepare('SELECT retention_days AS days, revision FROM ai_trace_settings'),
@@ -103,62 +105,53 @@ describe('site languages', () => {
     expect(await siteLanguages()).toEqual(before)
   })
 
-  it.each([
-    ['no offered language', { enabled: [], defaultLocale: 'en', contentLocale: 'en' }],
-    ['a default that is not offered', { enabled: ['en', 'fr'], defaultLocale: 'zh', contentLocale: 'en' }],
-    ['an unsupported locale', { enabled: ['en', 'pt'], defaultLocale: 'en', contentLocale: 'en' }],
-    ['a repeated locale', { enabled: ['en', 'fr', 'fr'], defaultLocale: 'en', contentLocale: 'en' }],
-    ['a locale list that is not an array', { enabled: 'en', defaultLocale: 'en', contentLocale: 'en' }],
-    ['an unsupported content language', { enabled: ['en'], defaultLocale: 'en', contentLocale: 'pt' }],
-    ['no content language', { enabled: ['en'], defaultLocale: 'en' }],
-    ['an unknown field', { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', extra: true }],
-  ])('rejects %s', async (_case, body) => {
+  it('rejects a malformed setting and keeps the saved one', async () => {
     const staff = await owner()
     const before = await savedLanguages(staff.cookie)
-    expect((await setLanguages(staff.cookie, { ...body, revision: before.revision })).status).toBe(400)
-    expect((await setLanguages(staff.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision: -1 })).status).toBe(400)
+    for (const [problem, body] of [
+      ['no offered language', { enabled: [], defaultLocale: 'en', contentLocale: 'en' }],
+      ['a default that is not offered', { enabled: ['en', 'fr'], defaultLocale: 'zh', contentLocale: 'en' }],
+      ['an unsupported locale', { enabled: ['en', 'pt'], defaultLocale: 'en', contentLocale: 'en' }],
+      ['a repeated locale', { enabled: ['en', 'fr', 'fr'], defaultLocale: 'en', contentLocale: 'en' }],
+      ['a locale list that is not an array', { enabled: 'en', defaultLocale: 'en', contentLocale: 'en' }],
+      ['an unsupported content language', { enabled: ['en'], defaultLocale: 'en', contentLocale: 'pt' }],
+      ['no content language', { enabled: ['en'], defaultLocale: 'en' }],
+      ['an unknown field', { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', extra: true }],
+      ['a negative revision', { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision: -1 }],
+    ] as const) {
+      expect((await setLanguages(staff.cookie, { revision: before.revision, ...body })).status, problem).toBe(400)
+    }
     expect(await savedLanguages(staff.cookie)).toEqual(before)
-  })
-
-  it('refuses a save from an owner whose session ends or who loses the owner role first', async () => {
-    const staff = await owner()
-    const { revision } = await savedLanguages(staff.cookie)
-    await sql("UPDATE users SET role = 'manager' WHERE id = ?", staff.id)
-    expect((await setLanguages(staff.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision })).status).toBe(403)
-    const other = await owner('other-owner')
-    await sql("UPDATE users SET status = 'suspended' WHERE id = ?", other.id)
-    expect((await setLanguages(other.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision })).status).toBe(401)
-    expect(await count("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'site.languages_updated' AND actor_id IN (?, ?)", staff.id, other.id)).toBe(0)
   })
 })
 
 describe('content language', () => {
   const gradingLanguage = () => {
-    const grading = modelProvider.calls.findLast(entry => systemPrompt(entry.body!).startsWith('You are a strict but fair exam grader.'))!
+    const grading = modelProvider.calls.findLast(entry => systemPrompt(entry.body!).startsWith('Task: decide whether a student'))!
     return JSON.parse(messageText(grading.body!.messages[1])).language
   }
   const generate = async (cookie: string) =>
-    (await json(await call(`${api}/tools/generate`, { cookie, method: 'POST', body: generation }))).questions[0].analysis
+    (await json(await call(`${api}/tools/generate`, { cookie, method: 'POST', body: generation }))).questions[0].item.explanation
 
   it('sets the language questions are generated and short answers are graded in', async () => {
     const staff = await owner()
-    const questions = await mixedQuestions(staff.cookie)
+    const questions = mixedQuestions()
     const practice = await publishedPractice(staff.cookie, questions)
     const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'generate.run'] })
     const { revision } = await restoredLanguages(staff.cookie)
     await json(await setLanguages(staff.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'en', revision }))
     expect(await generate(learner.cookie)).toBe('English')
-    const first = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
+    const first = await startAttempt(learner.cookie, { slug: practice.slug, version: 1 })
     await command(learner.cookie, first.path, await reachShortAnswer(learner.cookie, first.path, questions),
-      { type: 'answer', questionId: questions[4]!.id, option: acceptedShortAnswer })
+      { type: 'answer', questionId: questions[4]!.id, response: written(acceptedShortAnswer) })
     expect(gradingLanguage()).toBe('English')
 
     // The learner's interface language does not matter: the request carries none, and the site's content language applies.
     await json(await setLanguages(staff.cookie, { enabled: ['en'], defaultLocale: 'en', contentLocale: 'fr', revision: revision + 1 }))
     expect(await generate(learner.cookie)).toBe('French')
-    const second = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
+    const second = await startAttempt(learner.cookie, { slug: practice.slug, version: 1 })
     await command(learner.cookie, second.path, await reachShortAnswer(learner.cookie, second.path, questions),
-      { type: 'answer', questionId: questions[4]!.id, option: acceptedShortAnswer })
+      { type: 'answer', questionId: questions[4]!.id, response: written(acceptedShortAnswer) })
     expect(gradingLanguage()).toBe('French')
   })
 

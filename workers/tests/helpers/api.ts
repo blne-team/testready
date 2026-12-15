@@ -2,8 +2,9 @@ import { env } from 'cloudflare:workers'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { expect } from 'vitest'
 import { newId } from '@testready/shared'
-import { issueLinkStatement } from '../../src/platform/account-links'
+import { issueLinkStatement } from '../../src/sign-in/account-links'
 import { digest, randomToken } from '../../src/platform/digest'
+import { IdentityRepository } from '../../src/platform/identity'
 import { type IdentityClaims, identityProvider } from './identity-provider'
 import { type CeremonyFault, TestPasskey } from './passkeys'
 
@@ -51,13 +52,21 @@ export async function settledTutorReply(response: Response) {
 }
 
 /** Sends a non-JSON request body, such as an upload or a recording. */
-export function upload(path: string, cookie: string, type: string, body: BodyInit, method = 'POST') {
-  return env.SITE.fetch(new Request(`${origin}${path}`, { method, headers: { Origin: origin, Cookie: cookie, 'Content-Type': type }, body }))
+export async function upload(path: string, cookie: string, type: string, body: BodyInit, method = 'POST') {
+  // A stored file's bytes go with their SHA-256, as the browser sends them and R2 verifies them.
+  const digest: Record<string, string> = body instanceof Uint8Array ? { 'X-Content-SHA256': Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', body.slice())),
+    byte => byte.toString(16).padStart(2, '0')).join('') } : {}
+  return env.SITE.fetch(new Request(`${origin}${path}`, { method, headers: { Origin: origin, Cookie: cookie, 'Content-Type': type, ...digest }, body }))
 }
 
 /** Calls a staff route under `/api/v1/manager`. */
 export function manage(cookie: string, path: string, method = 'GET', body?: unknown) {
   return call(`${api}/manager${path}`, { cookie, method, body })
+}
+
+/** Opens the section a tutor reply's citation names, from its `source`, as the browser's citation sheet does. */
+export function openCitation(cookie: string, source: unknown) {
+  return call(`${api}/tools/citations`, { cookie, method: 'POST', body: source })
 }
 
 /** Reads a JSON response body after checking its status, so a failure shows the response. */
@@ -74,20 +83,25 @@ export async function streamStatus(response: Promise<Response>) {
   return resolved.status
 }
 
-/** Checks a response status and shows the body when it differs. */
+/**
+ * Checks a response status, showing the body when it differs (as text when it is text, else its size and type), and
+ * drains the body.
+ */
 export async function expectStatus(response: Response | Promise<Response>, status: number) {
   const resolved = await response
-  expect(resolved.status, resolved.status === status ? undefined : await resolved.text()).toBe(status)
-  return resolved
+  const type = resolved.headers.get('Content-Type')
+  const shown = !type || /^(text\/|application\/json)/.test(type) ? await resolved.text() : `${(await resolved.arrayBuffer()).byteLength} bytes of ${type}`
+  expect(resolved.status, shown).toBe(status)
 }
 
 const sessionCookieName = '__Host-testready_session='
 const loginCookieName = '__Host-testready_login='
 const providerCookieName = '__Host-testready_provider='
-/** The `name=value` of cookie `name` that `response` sets, when it sets one with a value. */
-const cookieOf = (response: Response, name: string) =>
+/** The `name=value` of the cookie whose name starts with `name` that `response` sets, when it sets one with a value. */
+export const cookieOf = (response: Response, name: string) =>
   response.headers.getSetCookie().map(value => value.split(';')[0]!).find(value => value.startsWith(name) && value.length > name.length)
-const cookies = (...values: (string | undefined)[]) => values.filter(Boolean).join('; ') || undefined
+/** One Cookie header value of the cookies given. */
+export const cookies = (...values: (string | undefined)[]) => values.filter(Boolean).join('; ') || undefined
 
 /** The token in one-time link `url`. */
 export const linkToken = (url: string) => url.slice(url.indexOf('#/join/') + '#/join/'.length)
@@ -166,7 +180,12 @@ export async function providerSignIn(subject: string, { purpose = 'sign_in', tok
 
 /** The passkey of each person a test signed in, by subject, so signing in again reaches the same account. */
 const people = new Map<string, TestPasskey>()
-export const forgetPeople = () => people.clear()
+/** The account of each person a test signed in without a ceremony, by subject, so signing in again reaches it. */
+const accounts = new Map<string, string>()
+export const forgetPeople = () => {
+  people.clear()
+  accounts.clear()
+}
 
 /**
  * Signs in `subject` and returns the session cookie: the first time, by inviting a new account named `subject` and
@@ -186,9 +205,29 @@ export async function session(subject: string) {
   return cookie!
 }
 
+/**
+ * Signs `subject` in without a sign-in ceremony, for tests that are not about signing in: an active account named
+ * `subject` the first time, and a new browser session started by the platform's own session statement, as a sign-in batch
+ * starts one. The account's id and session cookie. Tests of signing in use `session`, which runs the real ceremonies.
+ */
+export async function directSession(subject: string) {
+  const known = accounts.get(subject)
+  const id = known ?? newId()
+  const token = randomToken()
+  await env.DB.batch([
+    ...known ? [] : [env.DB.prepare(`INSERT INTO users (id, name, status) VALUES (?, ?, 'active')`).bind(id, subject)],
+    await new IdentityRepository(env.DB).sessionStatement(token, '?', [id]),
+  ])
+  accounts.set(subject, id)
+  return { id, cookie: `${sessionCookieName}${token}` }
+}
+
 export const sessionToken = (cookie: string) => cookie.slice(sessionCookieName.length)
 
 /** The signed-in account, as the client sees it. */
 export async function account(cookie: string) {
   return (await json(await call(`${api}/auth/session`, { cookie }))).account
 }
+
+/** A request body's size in UTF-8 bytes, as the Worker's body limit counts it. */
+export const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length

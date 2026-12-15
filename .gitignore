@@ -8,14 +8,9 @@ workers/.dev.vars*
 .DS_Store
 *.log
 test/
-.superpowers/
-.opencode/
 .worktrees/
 .env
 *.tar.gz
-
-# OCR model assets (downloaded by scripts/fetch-ocr-models.mjs)
-frontend/public/ocr/
 
 # Internal tooling (not part of the open-source release)
 .codegraph/
@@ -23,7 +18,4 @@ docs/
 opencode.json
 .secrets/
 .agents/
-skills-lock.json
-scripts/cf-seo/
-.workbuddy-ai/
 .kb/

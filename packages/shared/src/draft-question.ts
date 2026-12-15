@@ -1,122 +1,151 @@
 import { z } from 'zod'
-import { draftQuestionChoices, draftQuestionLimits, draftQuestionTypes, optionLetters, practiceSetLimits } from './saas.ts'
-import { QuestionType, trueFalseAnswers } from './types.ts'
+import { refusedAs } from './errors.ts'
+import { packBatches } from './batches.ts'
+import { practiceSetLimits } from './limits.ts'
+import { item, type Item } from './item.ts'
+import type { Question } from './question.ts'
 import { questionImageLimits } from './practice.ts'
 import { uuidPattern } from './ids.ts'
-import { rasterDataUrl } from './tutor-media.ts'
 
-/** A letter label such as `A.`, `(B)` or `C、` in imported or generated options. */
-const optionLabel = new RegExp(`^\\s*[（(]?\\s*[${optionLetters.join('')}]\\s*[.、．:：)）]\\s*`, 'i')
-
-type ChoiceType = typeof QuestionType.SingleChoice | typeof QuestionType.MultiChoice
-
-/** The stored true/false answer a typed answer names, in any case: `TRUE` names `True`. */
-const trueFalseAnswer = (answer: string) => Object.values(trueFalseAnswers).find(value => value.toLowerCase() === answer.trim().toLowerCase())
-
-/** The option letters a choice answer names, written with any case, spaces or commas: `a, c` names `AC`. */
-const choiceLetters = (answer: string) => answer.toUpperCase().replace(/[\s,]/g, '')
-
-/** What makes a question's answer or options wrong for its type; `canonicalDraftQuestion` accepts a question with none. */
-export type DraftAnswerIssue =
-  | { problem: 'true_false_answer' }
-  | { problem: 'option_count'; count: number }
-  | { problem: 'option_empty' | 'option_long'; index: number }
-  | { problem: 'answer_letters' | 'answer_repeated' | 'answer_single'; answer: string }
-  | { problem: 'answer_range'; answer: string; optionCount: number }
-
-function choiceIssue(letters: string, type: ChoiceType, optionCount: number): DraftAnswerIssue | null {
-  if (!letters || [...letters].some(letter => !optionLetters.includes(letter))) return { problem: 'answer_letters', answer: letters }
-  if (new Set(letters).size !== letters.length) return { problem: 'answer_repeated', answer: letters }
-  if (type === QuestionType.SingleChoice && letters.length > 1) return { problem: 'answer_single', answer: letters }
-  if ([...letters].some(letter => optionLetters.indexOf(letter) >= optionCount)) return { problem: 'answer_range', answer: letters, optionCount }
-  return null
+/**
+ * A practice set's draft in the manager workspace, and the revision learners practise when it is published. The draft's
+ * questions are rows, which `GET /manager/practice-sets/:id` reads a page at a time (`PracticeSetPage`).
+ */
+export interface PracticeSetSummary {
+  id: string
+  collectionId: string
+  title: string
+  revision: number
+  publishedRevision: number | null
+  questionCount: number
+}
+/** A page of a practice set's draft: the draft and its questions after the page whose `nextCursor` it was asked with. */
+export interface PracticeSetPage {
+  practiceSet: PracticeSetSummary
+  questions: Question[]
+  nextCursor: string | null
+}
+/** A practice set as the browser edits it, every question in order: `revision` is null for a new draft. */
+export interface PracticeSetForm extends Omit<PracticeSetSummary, 'revision' | 'questionCount'> {
+  revision: number | null
+  questions: Question[]
 }
 
 /**
- * Whether `letters` answers a choice question with `optionCount` options: distinct option letters, each naming an option,
- * and exactly one for a single-choice question.
+ * The common forms of a question, which Generate asks for and the practice-set editor starts a question from: each is an
+ * item interaction, and true or false is a choice of two options.
  */
-export function isChoiceAnswer(letters: string, type: ChoiceType, optionCount: number) {
-  return choiceIssue(letters, type, optionCount) === null
-}
+export const itemFormats = ['single_choice', 'multi_choice', 'true_false', 'fill_blank', 'short_answer'] as const
+export type ItemFormat = typeof itemFormats[number]
 
-/** Every way a question's answer and options break the rule for its type, as `canonicalDraftQuestion` applies it. */
-export function draftAnswerIssues(type: QuestionType, answer: string, options: readonly string[]): DraftAnswerIssue[] {
-  if (type === QuestionType.TrueFalse) return trueFalseAnswer(answer) ? [] : [{ problem: 'true_false_answer' }]
-  if (type !== QuestionType.SingleChoice && type !== QuestionType.MultiChoice) return []
-  const issues: DraftAnswerIssue[] = []
-  if (options.length < draftQuestionChoices.min || options.length > draftQuestionChoices.max) issues.push({ problem: 'option_count', count: options.length })
-  options.forEach((option, index) => {
-    if (!option.trim()) issues.push({ problem: 'option_empty', index })
-    else if (option.length > draftQuestionLimits.option) issues.push({ problem: 'option_long', index })
-  })
-  const choice = choiceIssue(choiceLetters(answer), type, options.length)
-  // An answer that is not letters is shown as written; with no options at all, the option count says what is wrong.
-  if (choice?.problem === 'answer_letters') issues.push({ ...choice, answer: answer.trim() })
-  else if (choice && (choice.problem !== 'answer_range' || options.length)) issues.push(choice)
-  return issues
-}
-
-/** The fields of a question as staff type it in the editor, before `canonicalDraftQuestion`. */
-export const draftQuestionFields = z.object({
-  type: z.enum(draftQuestionTypes),
-  stem: z.string().trim().min(1).max(draftQuestionLimits.stem),
-  answer: z.string().trim().min(1).max(draftQuestionLimits.answer),
-  analysis: z.string().trim().max(draftQuestionLimits.analysis),
-  options: z.array(z.string()),
-})
-
-type DraftQuestionFields = z.output<typeof draftQuestionFields>
-
-/**
- * Canonicalizes validated question fields while carrying through the caller's id or image. Each `draftAnswerIssues`
- * problem becomes a custom issue with the problem in its `params`.
- */
-export function canonicalDraftQuestion<T extends DraftQuestionFields>(question: T, context: z.RefinementCtx):
-  Omit<T, 'answer' | 'options'> & Pick<DraftQuestionFields, 'answer' | 'options'> {
-  const { type, answer, options } = question
-  const issues = draftAnswerIssues(type, answer, options)
-  if (issues.length) {
-    for (const issue of issues) context.addIssue({ code: 'custom', message: 'The options and answer must match the question type.', params: issue })
-    return z.NEVER
+/** Whether `item` has the form `format` names. */
+export function hasFormat(format: ItemFormat, { interaction }: Item) {
+  switch (format) {
+    case 'single_choice': return interaction.kind === 'choice' && !interaction.multiple
+    case 'multi_choice': return interaction.kind === 'choice' && interaction.multiple
+    case 'true_false': return interaction.kind === 'choice' && !interaction.multiple && interaction.options.length === 2
+    case 'fill_blank': return interaction.kind === 'textEntry'
+    case 'short_answer': return interaction.kind === 'extendedText'
   }
-  if (type === QuestionType.TrueFalse) return { ...question, options: [], answer: trueFalseAnswer(answer)! }
-  if (type === QuestionType.FillBlank || type === QuestionType.ShortAnswer) return { ...question, options: [] }
-  return { ...question, options: options.map(option => option.trim()), answer: [...choiceLetters(answer)].sort().join('') }
 }
 
-/**
- * Options a file or a model wrote with letter labels such as `A.`, which the app shows itself. Options staff type are
- * kept as written, so `B. Franklin` stays intact once imported.
- */
-const labelledOptions = z.array(z.string()).transform(options => options.map(option => option.replace(optionLabel, '').trim() || option.trim()))
+export const difficulties = ['easy', 'medium', 'hard'] as const
+export type Difficulty = typeof difficulties[number]
 
-/** A question a model generated, without its id or image, in the form used by grading. */
-export const draftQuestionSchema = draftQuestionFields.extend({ options: labelledOptions }).transform(canonicalDraftQuestion)
+/** A request to generate draft questions: the source text to write them from, how many of each form, and how hard. */
+export interface DraftGenerationInput {
+  source: string
+  sourceName: string
+  typeCounts: Partial<Record<ItemFormat, number>>
+  difficulty: Difficulty
+}
+
+/** What Generate asks for until the person changes it: four single-choice questions of medium difficulty. */
+export const defaultDraftGeneration = {
+  typeCounts: { single_choice: 4 }, difficulty: 'medium',
+} as const satisfies Pick<DraftGenerationInput, 'typeCounts' | 'difficulty'>
 
 const imageDescription = z.string().trim().max(questionImageLimits.descriptionChars)
 
 /** A stored question image: its id and the text description that screen readers and the tutor use in its place. */
-export const questionImageSchema = z.strictObject({ id: z.string().regex(uuidPattern), description: imageDescription })
+const questionImageSchema = z.strictObject({ id: z.string().regex(uuidPattern), description: imageDescription })
 
-/** The size in bytes of a practice set's questions as stored, which `practiceSetLimits.bytes` caps. */
-export function practiceSetBytes(questions: unknown[]) {
-  return new TextEncoder().encode(JSON.stringify(questions)).length
+const questionId = z.string().regex(uuidPattern)
+/** A practice-set question as staff save it: its id, its item, and an optional image uploaded to the collection first. */
+export const questionSchema = z.strictObject({ id: questionId, item, image: questionImageSchema.optional() })
+const position = z.number().int().min(0)
+
+/**
+ * One request of a practice set's save (`PUT /manager/practice-sets/:id`), at most `practiceSetLimits.batchBytes` of JSON
+ * and `practiceSetLimits.batchQuestions` questions:
+ * the title, and changes to the draft's question rows, each at its position in the set: `questions` added or changed,
+ * `moved` to another position, `removed`. `revision` is null for the request that creates the draft, else the revision the
+ * request before it answered, so a save of several requests applies them in order. Each change is to its own question.
+ */
+export const practiceSetBatch = z.strictObject({
+  collectionId: z.string().regex(uuidPattern),
+  title: z.string().trim().min(1).max(practiceSetLimits.title),
+  revision: z.number().int().min(0).nullable(),
+  questions: z.array(questionSchema.extend({ position }))
+    .refine(questions => questions.length <= practiceSetLimits.batchQuestions, refusedAs('practice_set_batch_too_large')),
+  moved: z.array(z.strictObject({ id: questionId, position })),
+  removed: z.array(questionId),
+}).refine(({ questions, moved, removed }) => {
+  const ids = [...questions.map(({ id }) => id), ...moved.map(({ id }) => id), ...removed]
+  return new Set(ids).size === ids.length
+})
+export type PracticeSetBatch = z.output<typeof practiceSetBatch>
+
+/** The changes of a practice set's save, before they are split into requests. */
+export type PracticeSetChanges = Pick<PracticeSetBatch, 'questions' | 'moved' | 'removed'>
+/** One request of a save without its revision, which the request before it answers. */
+export type PracticeSetRequest = Omit<PracticeSetBatch, 'revision'>
+
+/** One change of a save, under the request field that carries it. */
+type PracticeSetChange = { [K in keyof PracticeSetChanges]: { key: K; change: PracticeSetChanges[K][number] } }[keyof PracticeSetChanges]
+
+/**
+ * Splits a save's changes into requests of at most `practiceSetLimits.batchBytes` and `batchQuestions` changes each, in
+ * order (removals, moves, then questions), each with the draft's title: at least one request, so a title change alone is
+ * saved, and a change larger than a request alone in its own, which the Worker refuses as `practice_set_batch_too_large`.
+ */
+export function practiceSetRequests(draft: Pick<PracticeSetBatch, 'collectionId' | 'title'>, { questions, moved, removed }: PracticeSetChanges) {
+  const fresh = (): PracticeSetRequest => ({ ...draft, questions: [], moved: [], removed: [] })
+  const changes: PracticeSetChange[] = [
+    ...removed.map(change => ({ key: 'removed' as const, change })),
+    ...moved.map(change => ({ key: 'moved' as const, change })),
+    ...questions.map(change => ({ key: 'questions' as const, change })),
+  ]
+  const batches = packBatches(changes, {
+    envelopeBytes: new TextEncoder().encode(JSON.stringify({ ...fresh(), revision: Number.MAX_SAFE_INTEGER })).length,
+    maxBytes: practiceSetLimits.batchBytes, maxEntries: practiceSetLimits.batchQuestions,
+    entryBytes: ({ change }) => new TextEncoder().encode(JSON.stringify(change)).length + 1,
+  })
+  return (batches.length ? batches : [[]]).map(batch => {
+    const request = fresh()
+    for (const { key, change } of batch) (request[key] as PracticeSetChange['change'][]).push(change)
+    return request
+  })
 }
 
 /**
- * A practice set file staff import: a title and its questions, each with an optional image as
- * a base64 data URL. The importer stores each image before it saves the set, which the Worker validates again.
+ * A padded base64 `data:` URL of an image of any format the browser reads, SVG drawings among them; the importer stores
+ * it as every stored image is prepared.
  */
-export const practiceSetFileSchema = z.object({
+const imageDataUrl = z.string().regex(/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+={0,2}$/i)
+  .refine(data => (data.length - data.indexOf(',') - 1) % 4 === 0)
+
+/**
+ * A practice set file staff import: a title and its questions, each an item with an optional image as a base64 data URL.
+ * The importer stores each image before it saves the set, which the Worker validates again.
+ */
+export const practiceSetFileSchema = z.strictObject({
   title: z.string().trim().min(1).max(practiceSetLimits.title),
-  questions: z.array(z.object({
-    ...draftQuestionFields.shape,
-    analysis: draftQuestionFields.shape.analysis.default(''),
-    options: labelledOptions.default([]),
-    image: z.object({
-      data: z.string().refine(data => rasterDataUrl(data) !== undefined),
+  questions: z.array(z.strictObject({
+    item,
+    image: z.strictObject({
+      data: imageDataUrl,
       description: imageDescription.default(''),
     }).optional(),
-  }).transform(canonicalDraftQuestion)).min(1).max(practiceSetLimits.questions),
+  })).min(1),
 })

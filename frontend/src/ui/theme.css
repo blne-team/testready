@@ -33,6 +33,40 @@
   --sidebar-accent-foreground: rgb(var(--md-on-secondary-container));
   --sidebar-border: rgb(var(--md-outline-variant));
   --sidebar-ring: rgb(var(--md-primary));
+  /*
+   * What a video plays on, and what an image with transparent parts (a diagram drawn on white) lies on, the same in both
+   * themes, as the media were made for them.
+   */
+  --media-backdrop: #000000;
+  --figure-backdrop: #ffffff;
+  /* A lesson board is a chalkboard in both themes, so its chalk colours stay readable whatever the app theme. */
+  --board: #1f2c28;
+  --board-foreground: #f1efe6;
+  --board-muted: #b8c4bd;
+  --board-panel: #283833;
+  --board-line: #4d5f58;
+  --board-accent: #f2d35b;
+  --board-blue: #8ec5ff;
+  --board-green: #b9d89a;
+  --board-red: #ff9fb2;
+  --board-violet: #d4bcff;
+}
+
+/*
+ * The plain board around a lesson's pages (and a learner's own board) is paper: the same board colours, in shades that
+ * read on a light surface.
+ */
+.board-paper {
+  --board: #ffffff;
+  --board-foreground: #344054;
+  --board-muted: #667085;
+  --board-panel: #f2f4f7;
+  --board-line: #d0d5dd;
+  --board-accent: #835200;
+  --board-blue: #245fba;
+  --board-green: #197555;
+  --board-red: #b42318;
+  --board-violet: #6944a7;
 }
 
 @media (min-width: 40rem) {
@@ -42,6 +76,7 @@
 @theme inline {
   /* The source colour of the accent named by the nearest `data-accent`, for showing an accent itself. */
   --color-accent-source: rgb(var(--md-source));
+  --color-accent-source-foreground: rgb(var(--md-on-source));
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -73,6 +108,18 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-media-backdrop: var(--media-backdrop);
+  --color-figure-backdrop: var(--figure-backdrop);
+  --color-board: var(--board);
+  --color-board-foreground: var(--board-foreground);
+  --color-board-muted: var(--board-muted);
+  --color-board-panel: var(--board-panel);
+  --color-board-line: var(--board-line);
+  --color-board-accent: var(--board-accent);
+  --color-board-blue: var(--board-blue);
+  --color-board-green: var(--board-green);
+  --color-board-red: var(--board-red);
+  --color-board-violet: var(--board-violet);
 }
 
 @layer base {

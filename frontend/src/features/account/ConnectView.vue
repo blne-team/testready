@@ -2,8 +2,6 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { agentAccessLevels, type AgentAccess, type AgentConsentDecision, type AgentConsentRequest } from '@testready/shared'
-import SignInPrompt from '@/app/SignInPrompt.vue'
-import { useHostedSession } from '@/app/session'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import PageHeader from '@/ui/PageHeader.vue'
@@ -12,11 +10,11 @@ import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
+import LoadingState from '@/ui/LoadingState.vue'
 import { accountApi } from './api'
-import { agentAccessLabels } from './agentAccess'
+import { agentAccessLabels } from '@/app/agentAccess'
 
 const route = useRoute()
-const session = useHostedSession()
 const i18n = useI18nStore()
 const request = computed(() => typeof route.query.request === 'string' ? route.query.request : '')
 const consent = shallowRef<AgentConsentRequest>()
@@ -26,12 +24,10 @@ const { busy, message, failure, run } = useRequestTask()
 /** A request the Worker rejects as invalid or denies cannot succeed on a retry. */
 const canRetry = computed(() => !consent.value && failure.value?.code !== 'agent_request_invalid' && failure.value?.status !== 403)
 
-/** Reads the session first, then asks the Worker what the agent requests of the signed-in account. */
+/** Asks the Worker what the agent requests of the signed-in account. */
 function load() {
   return run(async signal => {
     consent.value = undefined
-    const account = await session.read()
-    if (!account || signal.aborted) return
     const current = await accountApi.consent(request.value, signal)
     if (signal.aborted) return
     access.value = current.requested
@@ -39,7 +35,7 @@ function load() {
   }, 'agentConnectLoadError')
 }
 
-watch([request, () => session.account?.id], ([query]) => {
+watch(request, query => {
   if (query) void load()
 }, { immediate: true })
 
@@ -62,16 +58,13 @@ function decide(decision: AgentConsentDecision['decision']) {
       <WorkspaceNotice tone="error" :text="i18n.t('agentConnectInvalid')" />
       <Button variant="outline" as-child><RouterLink :to="{ name: 'settings', hash: '#connected-agents' }">{{ i18n.t('settingsAgentsHeading') }}</RouterLink></Button>
     </template>
-    <SignInPrompt v-else-if="session.account === null" prompt="agentConnectSignIn" />
     <template v-else>
       <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
         <Button v-if="canRetry" variant="outline" size="sm" :disabled="busy" @click="load">
-          {{ i18n.t('savedRetry') }}
+          {{ i18n.t('commonRetry') }}
         </Button>
       </WorkspaceNotice>
-      <p v-if="!consent && !message" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner />{{ i18n.t(session.account ? 'agentConnectLoading' : 'agentConnectChecking') }}
-      </p>
+      <LoadingState v-if="!consent && !message" :label="i18n.t('agentConnectLoading')" />
       <Card v-if="consent">
         <CardContent class="grid gap-5">
           <dl class="grid gap-3 text-sm">

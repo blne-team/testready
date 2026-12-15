@@ -1,40 +1,68 @@
-import { uuidPattern, type MaterialReference } from '@testready/shared'
+import equal from 'fast-deep-equal'
+import { z } from 'zod'
+import { materialReference, type CitationPlace, type CitationSource, type CitedSection } from '@testready/shared'
+import { LearningBoardRepository } from '../learning/boards'
 import { LearningRepository } from '../learning/repository'
-import { citedPassage } from '../catalog/materials'
+import { citedSection as citedRow, type CitationScope } from '../catalog/materials'
 import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
+import { idField } from '../platform/request'
 import { PracticeRepository } from '../practice/repository'
-import { tutorOperations } from '../tutor/materials'
+import { tutorScope } from '../tutor/materials'
 
-// Opening a citation reauthorizes the tutor scope that produced it, the exact passage revision and its collection audience.
-export async function citedMaterial(c: RequestContext, id: string, revision: number, position: number) {
-  const scope = c.req.query('scope') ?? 'search'
-  if (!Object.hasOwn(tutorOperations, scope)) return null
-  const kind = scope as keyof typeof tutorOperations
-  const scopeId = c.req.query('id') ?? ''
-  const questionId = c.req.query('question') ?? ''
+const citationPlace = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('search') }),
+  z.strictObject({ kind: z.literal('practice'), attemptId: idField, questionId: idField }),
+  z.strictObject({ kind: z.literal('learning'), learningId: idField, lectureId: idField.nullable() }),
+  z.strictObject({ kind: z.literal('lesson'), learningId: idField, lectureId: idField }),
+  z.strictObject({ kind: z.literal('board'), learningId: idField, boardId: idField }),
+]) satisfies z.ZodType<CitationPlace>
+
+/** The body of `POST /tools/citations`: a cited section and the place it is opened from (`CitationSource`). */
+export const citationSourceBody = materialReference.extend({ place: citationPlace }).strict() satisfies z.ZodType<CitationSource>
+
+/**
+ * What the place may cite, resolved now: a tutor conversation's as the tutor scoped it (Search, the learner's reviewed
+ * practice question, or a learning or lecture with the learner's own materials in the learning), the sections a lecture's
+ * published lesson cites, or for an item of the learner's board any material they read in the board's learning. Null when
+ * the place is out of the learner's reach.
+ */
+async function placeScope(c: RequestContext, place: CitationPlace): Promise<CitationScope | null> {
   const learning = new LearningRepository(c)
-  const lectureId = c.req.query('lecture')
-  async function resolve(): Promise<{ references?: MaterialReference[]; bank?: string } | null> {
-    if (kind === 'search') return {}
-    if (!uuidPattern.test(scopeId)) return null
-    if (kind === 'learning') {
-      if (lectureId === undefined) return await learning.learningTeaching(scopeId).then(teaching => teaching && { references: teaching.references })
-      if (!uuidPattern.test(lectureId)) return null
-      const lecture = await learning.lectureTeaching(scopeId, lectureId)
-      return lecture && { references: lecture.publication.references }
+  switch (place.kind) {
+    case 'search': return tutorScope({ kind: 'search' })
+    case 'learning': {
+      const teaching = place.lectureId === null
+        ? await learning.learningTeaching(place.learningId)
+        : await learning.lectureReferences(place.learningId, place.lectureId).then(references => references && { references })
+      return teaching && tutorScope({ kind: 'learning', learningId: place.learningId, lectureId: place.lectureId, references: teaching.references })
     }
-    if (!uuidPattern.test(questionId)) return null
-    const reviewed = await new PracticeRepository(c).reviewedQuestion(scopeId, questionId)
-    if (!reviewed) return null
-    const { references } = await learning.practiceTeaching({ slug: reviewed.bankSlug, version: reviewed.bankVersion }, questionId, reviewed.lectureId)
-    return references.length ? { references } : { bank: reviewed.bankSlug }
+    case 'practice': {
+      const reviewed = await new PracticeRepository(c).reviewedQuestion(place.attemptId, place.questionId)
+      if (!reviewed) return null
+      const references = await learning.practiceReferences({ slug: reviewed.bankSlug, version: reviewed.bankVersion }, place.questionId, reviewed.lectureId)
+      return tutorScope({ ...place, bankSlug: reviewed.bankSlug, references })
+    }
+    case 'lesson': {
+      const references = await learning.lessonCitations(place.learningId, place.lectureId)
+      return references && { operation: 'learning.read', reach: 'preview', references, bank: null, learningId: null }
+    }
+    case 'board': {
+      const board = await new LearningBoardRepository(c).boardDetails({ learningId: place.learningId, id: place.boardId })
+      return board && { operation: 'learning.read', reach: 'preview', references: null, bank: null, learningId: place.learningId }
+    }
   }
-  const authorization = await resolve()
-  if (!authorization) return null
-  const result = await citedPassage(c.env.DB, c.get('actor').id, await sessionDigest(c), {
-    operation: tutorOperations[kind], references: authorization.references ?? null, bank: authorization.bank ?? null,
-  }, { id, revision, position })
-  if (result && kind !== 'search' && JSON.stringify(authorization) !== JSON.stringify(await resolve())) return null
-  return result
+}
+
+/**
+ * The cited section, when the learner may still read it where it was cited: the exact revision of a material within the
+ * place's scope (`placeScope`), which is resolved again after the section is read so a scope that changed meanwhile
+ * answers nothing. The one citation rule (`citableMaterial`) decides access in SQL for both scopes of material.
+ */
+export async function citedSection(c: RequestContext, { place, ...reference }: CitationSource): Promise<CitedSection | null> {
+  const scope = await placeScope(c, place)
+  if (!scope) return null
+  const row = await citedRow(c.env.DB, c.get('actor').id, await sessionDigest(c), scope, reference)
+  if (!row || (place.kind !== 'search' && !equal(scope, await placeScope(c, place)))) return null
+  return { ...row, own: row.own === 1 }
 }

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, Search } from '@lucide/vue'
-import { accountStatuses, hasPermission, peopleLimits, type AccountStatus, type HostedAccount, type LearnerGroup, type ManagedAccount, type ManagedCollection } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
+import { accountStatuses, canManage, peopleLimits, type AccountStatus, type HostedAccount, type LearnerGroup, type ManagedAccount, type ManagedCollection } from '@testready/shared'
+import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
+import { managerLinks } from '@/app/navigation'
+import { usePagedList } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
 import { Button } from '@/ui/components/button'
 import { CardHeader } from '@/ui/components/card'
@@ -11,48 +14,52 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/components/input-group'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
-import { Skeleton } from '@/ui/components/skeleton'
+import LoadingState from '@/ui/LoadingState.vue'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager } from './api'
+import { managerApi } from './api'
 import AccessDirectory from './AccessDirectory.vue'
 import AccountAccessPanel from './AccountAccessPanel.vue'
 import AccountBadges from './AccountBadges.vue'
 import InviteDialog from './InviteDialog.vue'
-import { useManagerRoute } from './useManagerRoute'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{ actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[] }>()
 const i18n = useI18nStore()
-const statusLabels = { invited: 'managerInvited', active: 'managerActive', suspended: 'managerSuspended' } as const satisfies Record<AccountStatus, MessageKey>
+const statusLabels = { invited: 'managerInvited', active: 'managerActive', suspended: 'managerSuspended' } as const satisfies Record<AccountStatus, TextKey>
 const isAccountStatus = (value: unknown): value is AccountStatus => accountStatuses.some(status => status === value)
-const canInvite = computed(() => hasPermission(props.actor, 'accounts.invite'))
-const { param, open } = useManagerRoute()
-const { busy, message, run } = useRequestTask()
+const canInvite = computed(() => canManage(props.actor, 'accounts.invite'))
+const route = useRoute()
+const router = useRouter()
+const task = useRequestTask()
+const { busy, message, run } = task
 const search = ref('')
-const query = ref('')
-/** The status the list shows; empty shows every account. `listed` is the one the loaded rows match. */
+/** The status the list shows; empty shows every account. */
 const status = ref<AccountStatus | ''>('')
-const listed = ref<AccountStatus | ''>('')
-const accounts = ref<ManagedAccount[]>([])
-const next = ref<string | null>(null)
-const ready = ref(false)
+/** A search of the directory: its words and its status, empty for every status. */
+interface DirectorySearch { query: string; status: AccountStatus | '' }
+/** The search the next first page reads, and the one the listed accounts match. */
+let wanted: DirectorySearch = { query: '', status: '' }
+const listedSearch = ref<DirectorySearch>(wanted)
+const directory = usePagedList('accounts', (from, signal) => {
+  const { query, status: filter } = from === null ? wanted : listedSearch.value
+  return managerApi.accounts(query, filter || undefined, from, signal)
+}, { task, error: 'managerLoadAccountsError', onPage: (_page, appended) => { if (!appended) listedSearch.value = wanted } })
+const accounts = computed(() => directory.rows.value ?? [])
+const { cursor: next, more } = directory
+const ready = computed(() => !!directory.rows.value)
+const query = computed(() => listedSearch.value.query)
+const listed = computed(() => listedSearch.value.status)
 const updating = ref(false)
-const selectedId = param('account')
-const selected = computed(() => accounts.value.find(row => row.id === selectedId.value))
+/** The account open beside the list, which its address names; it stays open while a search lists other accounts. */
+const selectedId = computed(() => typeof route.params.accountId === 'string' ? route.params.accountId : '')
+const opened = ref<ManagedAccount>()
+const selected = computed(() => accounts.value.find(row => row.id === selectedId.value) ?? (opened.value?.id === selectedId.value ? opened.value : undefined))
 
 function searchAccounts() {
-  if (updating.value) return
-  return run(async signal => {
-    const value = search.value.trim()
-    const filter = status.value
-    const result = await manager(signal).accounts(value, filter || undefined)
-    accounts.value = result.accounts
-    next.value = result.nextCursor
-    query.value = value
-    listed.value = filter
-    ready.value = true
-  }, 'managerLoadAccountsError')
+  if (updating.value || busy.value) return
+  wanted = { query: search.value.trim(), status: status.value }
+  return directory.load()
 }
 
 /** The status filter's choice: one of the account statuses, or every account for the empty option. */
@@ -61,40 +68,35 @@ function filterBy(value: unknown) {
   return searchAccounts()
 }
 
-function more() {
-  return run(async signal => {
-    if (!next.value) return
-    const result = await manager(signal).accounts(query.value, listed.value || undefined, next.value)
-    accounts.value.push(...result.accounts)
-    next.value = result.nextCursor
-  }, 'managerLoadAccountsError')
-}
+onMounted(directory.load)
 
-/** A linked account outside the first page is looked up by its exact ID so the URL restores the selection. */
-onMounted(() => run(async signal => {
-  const result = await manager(signal).accounts('')
-  accounts.value = result.accounts
-  next.value = result.nextCursor
-  ready.value = true
+/**
+ * An account the address names that the loaded list lacks (a link to an account beyond the first page, or one opened
+ * before a search that does not list it) is looked up by its exact ID, which the directory search matches.
+ */
+watch([selectedId, ready], () => {
   const id = selectedId.value
-  if (id && !result.accounts.some(row => row.id === id)) {
-    const match = (await manager(signal).accounts(id)).accounts.find(row => row.id === id)
-    if (match) accounts.value = [match, ...accounts.value]
-  }
-}, 'managerLoadAccountsError'))
+  if (!ready.value || !id || selected.value) return
+  void run(async signal => {
+    opened.value = (await managerApi.accounts(id, undefined, null, signal)).accounts.find(row => row.id === id)
+  }, 'managerLoadAccountsError')
+}, { immediate: true })
 
 function updateAccount(updated: ManagedAccount) {
-  accounts.value = accounts.value.map(row => row.id === updated.id ? updated : row)
+  directory.rows.value = accounts.value.map(row => row.id === updated.id ? updated : row)
+  if (opened.value?.id === updated.id) opened.value = updated
 }
 
 function addAccount(account: ManagedAccount) {
-  if (!listed.value || listed.value === account.status) accounts.value = [account, ...accounts.value]
-  void open({ account: account.id })
+  if (!listed.value || listed.value === account.status) directory.rows.value = [account, ...accounts.value]
+  else opened.value = account
+  void router.push(managerLinks.user(account.id))
 }
 
 function removeAccount(id: string) {
-  accounts.value = accounts.value.filter(row => row.id !== id)
-  open({ account: undefined })
+  directory.rows.value = accounts.value.filter(row => row.id !== id)
+  opened.value = undefined
+  void router.push(managerLinks.user())
 }
 </script>
 
@@ -103,7 +105,7 @@ function removeAccount(id: string) {
     <InviteDialog v-if="canInvite" :actor="actor" :groups="groups" @invited="addAccount" />
   </PageHeader>
   <AccessDirectory :selection="selected?.id" :label="i18n.t('managerUsers')" :back-label="i18n.t('managerBackToUsers')"
-    :busy="busy || updating" @back="open({ account: undefined })">
+    :back-to="managerLinks.user()">
     <template #directory>
       <CardHeader class="border-b py-4">
         <form role="search" class="grid gap-2" @submit.prevent="searchAccounts">
@@ -122,16 +124,19 @@ function removeAccount(id: string) {
         </form>
       </CardHeader>
       <div class="grid gap-2 p-2" :aria-busy="busy">
-        <div v-if="busy && !accounts.length" class="grid gap-2 p-2" role="status" :aria-label="i18n.t('managerLoadingAccounts')">
-          <Skeleton v-for="index in 3" :key="index" class="h-12 w-full" />
-        </div>
+        <LoadingState v-if="busy && !accounts.length" :label="i18n.t('managerLoadingAccounts')" />
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-          <Button v-if="!ready" variant="outline" size="sm" type="button" @click="searchAccounts">{{ i18n.t('savedRetry') }}</Button>
+          <Button v-if="!ready" variant="outline" size="sm" type="button" @click="searchAccounts">{{ i18n.t('commonRetry') }}</Button>
         </WorkspaceNotice>
-        <p v-else-if="ready && !accounts.length" class="px-2 py-3 text-sm text-muted-foreground">{{ i18n.t(query || listed ? 'managerNoAccounts' : 'managerNoUsersYet') }}</p>
+        <Empty v-else-if="ready && !accounts.length" class="p-4">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><domain.accounts aria-hidden="true" /></EmptyMedia>
+            <EmptyTitle class="text-sm">{{ i18n.t(query || listed ? 'managerNoAccounts' : 'managerNoUsersYet') }}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
         <ItemGroup v-if="accounts.length">
           <Item v-for="row in accounts" :key="row.id" as-child size="sm" :variant="selectedId === row.id ? 'muted' : 'default'">
-            <RouterLink :to="{ query: { section: 'users', account: row.id } }" :aria-current="selectedId === row.id ? 'true' : undefined">
+            <RouterLink :to="managerLinks.user(row.id)" :aria-current="selectedId === row.id ? 'true' : undefined">
               <ItemMedia variant="icon"><domain.account aria-hidden="true" /></ItemMedia>
               <ItemContent class="min-w-0">
                 <ItemTitle class="w-full truncate"><bdi>{{ row.name }}</bdi></ItemTitle>

@@ -9,7 +9,7 @@ export function useAiSettings() {
 
   function load() {
     return task.run(async signal => {
-      const result = await aiApi(signal).settings()
+      const result = await aiApi.settings(signal)
       if (!signal.aborted) snapshot.value = result
     }, 'workspaceAiLoadError')
   }

@@ -1,103 +1,95 @@
 import { z } from 'zod'
-import { canLearn, inlineTutorImage, newId, requestBodyLimits, tutorImageDataLimit, tutorLimits, tutorPassageLimits, type CanvasItem, type QuestionMatch, type TutorConversationReply, type TutorImage, type TutorReply, type TutorStreamEvent, type TutorTurn, dayMs, type findLocale } from '@testready/shared'
-import { AiLimitError, AiProviderError, errorBody, requestBodyLimit } from '../platform/http'
-import { createImage } from '../ai/capabilities'
-import { learnerModel, learnerModelErrorStatus, type LearnerModel } from '../ai/learner-model'
-import { boardTools, type BoardMedia } from './canvas'
+import {
+  inlineTutorImage, newId, requestBodyLimits, tutorImageDataLimit, tutorLimits, tutorPassageLimits, type BoardProposal,
+  type QuestionMatch, type TutorImage, type MaterialReference, type TutorReply, type TutorStreamEvent, type TutorTurn, type findLocale,
+} from '@testready/shared'
+import { AiLimitError, AiProviderError, errorBody, fail, requestBodyLimit } from '../platform/http'
+import { generateImage, imageGenerationRefusal } from '../ai/capabilities'
+import { routeCompletion, type LearnerModel } from '../ai/learner-model'
+import { boardTools, type WorkingBoard } from './board-tools'
 import { activeTutorRun } from './control'
 import { learningAccess, liveAccount, savesConversations } from '../platform/access-sql'
 import { denied, reauthorize } from '../platform/authorization'
-import { traceRetentionDays } from '../platform/trace-retention'
 
 import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
-import {
-  explainWithTutor, tutorCatalog, tutorInstructions, tutorPracticeRecord, type TutorExecutionTrace, type TutorImageTool, type TutorPurpose,
-  type TutorRunContent,
-} from './agent'
-import type { CatalogEvidence } from './history'
-import { tutorMaterials, tutorOperations, uniqueVersions, type MaterialVersion, type Passage, type TutorMediaPassage, type TutorSource } from './materials'
+import { explainWithTutor, tutorInstructions, type TutorExecutionTrace, type TutorImageTool, type TutorPurpose, type TutorRunContent } from './agent'
+import { tutorCatalog, tutorMistakes, type CatalogEvidence } from './catalog-tools'
+import { tutorMaterials, tutorOperations, uniqueVersions, type Passage, type TutorSource } from './materials'
 import { enabledTutorSkills } from './skills'
 
 type TutorTurnResult = {
   reply: TutorReply
-  materials: MaterialVersion[]
+  materials: MaterialReference[]
   catalog: CatalogEvidence[]
   matches?: QuestionMatch[]
 }
 
-interface TutorConversation {
-  /** The follow-up message and the turns before it; absent for a conversation's first question. */
-  prompt?: { message: string; history: TutorTurn[] }
-  /** Evidence the earlier turns relied on, rechecked before the reply is released. */
-  previous: { materials: MaterialVersion[]; catalog: CatalogEvidence[] }
-  /** Records the answered turn and returns the reply for the learner, or null when the conversation moved on. */
-  record(result: TutorTurnResult): Promise<object | null>
+/**
+ * The learner's board a question is asked on, which the tutor reads and draws on: its items as the tutor sees them, the
+ * lesson's objects at their measured boxes when it is a lecture's, the learner's selection on it, and the evidence of the
+ * tutor items kept on it, which what the tutor draws there also rests on. An image the tutor generates is stored with the
+ * board (`storeImage`) so it can place it, and what it proposes is staged there (`stage`), the proposal's one record,
+ * which the reply names.
+ */
+interface TutorBoard extends WorkingBoard {
+  evidence: MaterialReference[]
+  storeImage(id: string, bytes: Uint8Array): Promise<boolean>
+  /** Stages the proposal on the board, resting on `evidence`; its id, or undefined when the board is out of reach. */
+  stage(proposal: BoardProposal, evidence: MaterialReference[]): Promise<string | undefined>
 }
 
-interface HostedTutorQuestion {
-  /** The conversation the question continues, read once the learner's model is known to be available. */
-  conversation: (run: TutorRun) => Promise<TutorConversation | null>
-  contextChanged?: 'learning_sources_changed'
-  recordConflict?: 'conversation_changed'
+/**
+ * A question for the tutor in one conversation. Its kind supplies the source, context and checks; the conversation store
+ * supplies the message, the earlier turns and the evidence they relied on, and records the answered turn with the run that
+ * answered it, where the kind's rule decides whether what the turn rests on is still in the learner's reach.
+ */
+export interface HostedTutorQuestion {
+  /** The conversation the question is asked in, which the run's controls name. */
+  conversationId: string
+  /** This turn's question, or the request the tutor answers on the learner's behalf. */
+  message: string
+  /** The earlier turns that go with the question, oldest first. */
+  history: TutorTurn[]
+  /** The material versions the earlier turns relied on, which a proposal on the board rests on with this turn's. */
+  earlier: MaterialReference[]
+  /** Records the answered turn and returns what the learner receives, or the refusal when it was not recorded. */
+  record(run: TutorRun, result: TutorTurnResult): Promise<object | Response>
   /** Details of what the question is about, kept in the run's trace. */
   traceDetail?: object
   source: TutorSource
-  sessionId?: string
-  /**
-   * The board a question comes from, with the learner's selection; the tutor may then propose a note and a drawing.
-   * `storeImage` keeps a generated image with the board so the tutor can place it; clips play `recording`.
-   */
-  board?: { items: CanvasItem[]; selection: string[]; recording?: BoardMedia['recording']; storeImage: (id: string, bytes: Uint8Array) => Promise<boolean> }
+  /** The board the question is asked on, which turns the board tools on. */
+  board?: TutorBoard
   teachingGuide?: string | null
   /** The learner's interface language, which the reply is written in. */
   locale: NonNullable<ReturnType<typeof findLocale>>
-  /** What the conversation's first explanation answers: the learner's first question, or a request on their behalf. */
-  opening: string
   /** What the conversation is about, added to the learner's message to retrieve passages and related questions. */
   topic: string
   /** An image the learner attached, read with `tutorImageField`. */
   image?: TutorImageInput
   /** Data that stays the same for the whole conversation, such as the lecture or the answered question. */
   context?: Record<string, unknown>
-  /** Data about this turn only, such as a playback time or the selected board items. */
+  /** Data about this turn only, such as the board as the learner sees it. */
   turnData?: Record<string, unknown>
-  /** Passages of what the learner is looking at as they ask: the recording near a moment, or a page of slides. */
-  focus?: (Passage | TutorMediaPassage)[]
+  /** Passages of what the learner is looking at as they ask, such as a material page. */
+  focus?: Passage[]
   searchCatalog: boolean
+  /**
+   * Whether what the question was prepared from is unchanged, checked before each model request so a run whose context
+   * changed stops early; the recorded turn is decided by the kind's `readable` rule alone.
+   */
   stillAvailable?: () => Promise<boolean>
-  canvasOutput?: {
-    selectedEvidence: MaterialVersion[]
-    stage: (reply: TutorReply, evidence: MaterialVersion[]) => Promise<string | undefined>
-  }
 }
 
 /** An image a learner attaches to a tutor question: an inline raster image, as its media type and base64 data. */
 export const tutorImageField = z.string().transform((value, context) =>
   inlineTutorImage(value) ?? (context.addIssue({ code: 'custom', message: 'Not an inline raster image' }), z.NEVER))
-export type TutorImageInput = z.output<typeof tutorImageField>
+type TutorImageInput = z.output<typeof tutorImageField>
 
 /** A tutor request: the question and its context, plus one inline image. */
 export const tutorRequestLimit = requestBodyLimit(tutorImageDataLimit + requestBodyLimits.tools, 'tutor_request_too_large')
 /** A learning-tool request without an image, such as a generation request or a tutor report. */
 export const toolsRequestLimit = requestBodyLimit(requestBodyLimits.tools)
-
-/** The site's run and conversation retention in milliseconds, as SQL; managers set the days in AI settings. */
-const traceRetentionMs = `(${traceRetentionDays} * ${dayMs})`
-
-/**
- * Removes expired conversation turns, and tutor runs older than the site's retention; a run whose conversation is still
- * open is kept, without its saved content, until the conversation expires, because its turn depends on it.
- */
-export function removeExpiredTutorRuns(db: D1Database, now = Date.now()) {
-  return db.batch([
-    db.prepare('DELETE FROM tutor_turns WHERE expires_at <= ?1').bind(now),
-    db.prepare(`UPDATE tutor_runs SET content = NULL WHERE content IS NOT NULL AND started_at <= ?1 - ${traceRetentionMs}`).bind(now),
-    db.prepare(`DELETE FROM tutor_runs AS run WHERE started_at <= ?1 - ${traceRetentionMs}
-      AND NOT EXISTS (SELECT 1 FROM tutor_turns turn WHERE turn.id = run.id)`).bind(now),
-    db.prepare('DELETE FROM active_tutor_runs WHERE expires_at <= ?1').bind(now),
-  ])
-}
 
 /**
  * Serializes run content for storage, within `tutorLimits.storedContentChars`: content beyond it keeps its shape without
@@ -113,12 +105,8 @@ function storedContent(content: TutorRunContent | undefined) {
   return reduced.map(value => JSON.stringify(value)).find(json => json.length <= tutorLimits.storedContentChars) ?? null
 }
 
-/** SQL that keeps `value` only when the run's learner allows saving AI conversations. */
+/** SQL that keeps `value`, the run's content, only when the run's learner allows saving AI conversations. */
 const consentedContent = (user: string, value: string) => `CASE WHEN ${savesConversations(user)} THEN ${value} END`
-
-export const consentedSteers = (user: string, reply: string) =>
-  `CASE WHEN ${savesConversations(user)} THEN ${reply}
-    ELSE json_remove(${reply}, '$.steers') END`
 
 /**
  * A tutor run's record in `tutor_runs`, of every kind: its model, tools, retrieval references and status, for evaluation.
@@ -128,8 +116,11 @@ export const consentedSteers = (user: string, reply: string) =>
 export interface TutorRun {
   id: string
   start(capture: () => object): Promise<void>
-  /** Runs `turn` in the batch that finalizes the run as answered; false, leaving the run open, when `turn` wrote nothing. */
-  commit(turn: D1PreparedStatement): Promise<boolean>
+  /**
+   * Runs `statements`, which record the run's turn (the `tutor_turns` row with the run's id), in the batch that finalizes
+   * the run as answered: whether they recorded the turn (otherwise the run stays open), with each statement's result.
+   */
+  commit(statements: D1PreparedStatement[]): Promise<{ recorded: boolean; results: D1Result[] }>
   finish(status: number): Promise<void>
 }
 
@@ -142,7 +133,7 @@ function tutorRun(c: RequestContext, kind: TutorSource['kind'], locale: string, 
   const finalize = (status: number, answered: boolean) => {
     const { content, ...trace } = capture!() as TutorExecutionTrace
     return DB.prepare(`UPDATE tutor_runs SET status = ?1, trace = ?2, content = ${consentedContent('user_id', '?3')}
-      WHERE id = ?4${answered ? ' AND changes() = 1' : ''}`)
+      WHERE id = ?4${answered ? ' AND EXISTS (SELECT 1 FROM tutor_turns WHERE id = ?4)' : ''}`)
       .bind(status, JSON.stringify({ ...trace, ...detail, elapsedMs: Date.now() - startedAt }), storedContent(content), id)
   }
   return {
@@ -153,10 +144,10 @@ function tutorRun(c: RequestContext, kind: TutorSource['kind'], locale: string, 
         SELECT ?3, ?1, ?4, ?5, ?6, ?7 WHERE ${liveAccount('?1', learningAccess(tutorOperations[kind]), '?2')}`)
         .bind(c.get('actor').id, await sessionDigest(c), id, kind, locale, startedAt, JSON.stringify({ ...observe(), ...detail })).run()
     },
-    async commit(turn) {
-      const [result] = await DB.batch([turn, finalize(200, true)])
-      committed = result!.meta.changes === 1
-      return committed
+    async commit(statements) {
+      const results = await DB.batch([...statements, finalize(200, true)])
+      committed = results.at(-1)!.meta.changes === 1
+      return { recorded: committed, results: results.slice(0, -1) }
     },
     async finish(status) {
       if (capture && !committed) await finalize(status, false).run()
@@ -165,23 +156,22 @@ function tutorRun(c: RequestContext, kind: TutorSource['kind'], locale: string, 
 }
 
 /**
- * Image generation for one reply, when the deployment has an image provider and the learner may use it. With `store`,
+ * Image generation for one reply, when the site has an image provider and the learner may use it. With `store`,
  * each image is also kept with the board and its id returned, so the tutor can place it there.
  */
-function tutorImages(c: RequestContext, store?: (bytes: Uint8Array) => Promise<string | undefined>): (TutorImageTool & { attached: TutorImage[] }) | undefined {
-  const config = c.get('aiMedia').image
-  if (!config || !canLearn(c.get('actor'), 'ai.image')) return undefined
+async function tutorImages(c: RequestContext, store?: (id: string, bytes: Uint8Array) => Promise<boolean>): Promise<(TutorImageTool & { attached: TutorImage[] }) | undefined> {
+  if (await imageGenerationRefusal(c)) return undefined
   const attached: TutorImage[] = []
   return {
     attached,
     async generate(prompt, abortSignal) {
       if (attached.length >= tutorLimits.imagesPerReply) return { error: 'This reply already has the maximum number of images.' }
-      if (!(await c.env.LEARNING_AI_LIMIT.limit({ key: c.get('actor').id })).success) return { error: 'Image generation is rate limited. Answer without a new image.' }
-      const image = await createImage(config, prompt, abortSignal)
+      const image = await generateImage(c, prompt, abortSignal, store)
+      if (image === 'rate_limited') return { error: 'Image generation is rate limited. Answer without a new image.' }
+      if (typeof image === 'string') return { error: 'Image generation is not available. Answer without a new image.' }
       attached.push({ src: image.src, alt: prompt.slice(0, tutorLimits.imageAltChars) })
       if (!store) return { attached: attached.length }
-      const id = await store(image.bytes)
-      return id ? { attached: attached.length, image: id } : { error: 'The board has no room for another image; the image is shown with the reply.' }
+      return image.stored ? { attached: attached.length, image: image.id } : { error: 'The board has no room for another image; the image is shown with the reply.' }
     },
   }
 }
@@ -192,11 +182,11 @@ function tutorImages(c: RequestContext, store?: (bytes: Uint8Array) => Promise<s
  */
 export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion) {
   const run = tutorRun(c, input.source.kind, input.locale.code, input.traceDetail)
-  const active = activeTutorRun(c, run.id, input.source, input.sessionId)
+  const active = activeTutorRun(c, run.id, input.source.kind, input.conversationId)
   const trace: TutorExecutionTrace & { model?: object } = { modelRounds: [], toolCalls: [] }
   async function answer(onText: (event: TutorStreamEvent) => void, open: () => void) {
-    const learner = await learnerModel(c.env, c.get('actor').id)
-    if ('error' in learner) return c.json({ error: learner.error }, learnerModelErrorStatus[learner.error])
+    const learner = await routeCompletion(c)
+    if ('response' in learner) return learner.response
     let status = 503
     try {
       const response = await answerTutor(c, input, learner, run, trace, active, onText, open)
@@ -205,15 +195,15 @@ export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion)
     } catch (error) {
       if (active.signal.aborted) {
         status = 409
-        return c.json({ error: 'tutor_stopped' }, 409)
+        return fail(c, 'tutor_stopped', 409)
       }
       if (error instanceof AiLimitError) status = error.status
       else if (error instanceof AiProviderError) status = 502
       throw error
     } finally {
       await Promise.all([
-        active.close().catch(() => console.error('TestReady could not close active tutor run')),
-        run.finish(status).catch(() => console.error('TestReady could not finalize tutor run')),
+        active.close().catch(error => console.error('TestReady could not close active tutor run', error)),
+        run.finish(status).catch(error => console.error('TestReady could not finalize tutor run', error)),
       ])
     }
   }
@@ -221,7 +211,7 @@ export async function hostedTutor(c: RequestContext, input: HostedTutorQuestion)
 }
 
 /** Streams an active tutor run. Preparation errors keep their HTTP status and JSON body. */
-export async function streamTutor(c: RequestContext, id: string,
+async function streamTutor(c: RequestContext, id: string,
   run: (onText: (event: TutorStreamEvent) => void, open: () => void) => Promise<Response>) {
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
   const writer = writable.getWriter()
@@ -235,7 +225,7 @@ export async function streamTutor(c: RequestContext, id: string,
   }
   let open!: () => void
   const answering = new Promise<'answering'>(resolve => { open = () => resolve('answering') })
-  const result = run(event => send('canvas' in event ? 'canvas' : 'reset' in event ? 'reset' : 'text', event), open)
+  const result = run(event => send('proposal' in event ? 'proposal' : 'reset' in event ? 'reset' : 'text', event), open)
   const first = await Promise.race([result, answering]).catch(async error => {
     await writer.close()
     throw error
@@ -278,23 +268,19 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learne
   onText: (event: TutorStreamEvent) => void, open: () => void) {
   const search = input.source.kind === 'search'
   const operation = tutorOperations[input.source.kind]
-  const unavailable = () => c.json({ error: input.source.kind === 'practice' ? 'attempt_not_found' : 'not_found' }, 404)
 
   const catalog = input.searchCatalog ? tutorCatalog(c) : undefined
   const materials = tutorMaterials(c, input.source)
-  const practice = tutorPracticeRecord(c)
-  const [history, skills] = await Promise.all([input.conversation(run), enabledTutorSkills(c.env.DB)])
-  const expired = () => c.json({ error: input.contextChanged ?? 'tutor_context_changed' }, 409)
-  if (!history) return expired()
-  if (history.previous.catalog.length && (!catalog || !await catalog.stillAccessible(history.previous.catalog))) return expired()
+  const mistakes = tutorMistakes(c)
+  const skills = await enabledTutorSkills(c.env.DB)
+  const expired = () => fail(c, 'tutor_context_changed', 409)
+  const { message, board } = input
 
   trace.model = learner.trace
   await run.start(() => ({ ...trace, materials: materials.referencesUsed(), catalog: catalog?.references() ?? [] }))
 
-  const followUp = history.prompt
-  const message = followUp?.message ?? input.opening
   const retrieval = [...new Set([message, input.topic])].join('\n')
-  const media = materials.register(input.focus ?? [])
+  const focus = materials.register(input.focus ?? [])
   const [matches, studyMaterials, available] = await Promise.all([
     search && catalog ? catalog.lookup(input.topic) : undefined,
     materials.lookup(retrieval, tutorPassageLimits.initial),
@@ -302,21 +288,17 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learne
   ])
   const assigned = input.source.kind === 'practice' || (!studyMaterials.length && input.source.kind === 'learning')
     ? await materials.assignedPassages() : []
-  const passages = [...new Map([...media, ...assigned, ...studyMaterials].map(passage => [passage.number, passage])).values()]
-  if (input.stillAvailable && !await input.stillAvailable()) return input.contextChanged ? expired() : unavailable()
-  if (!await materials.stillAccessible(history.previous.materials)) return expired()
+  const passages = [...new Map([...focus, ...assigned, ...studyMaterials].map(passage => [passage.number, passage])).values()]
+  if (input.stillAvailable && !await input.stillAvailable()) return expired()
 
-  const { board } = input
   const generatedImages: string[] = []
-  const keep = board?.storeImage
-  const storeImage = keep && (async (bytes: Uint8Array) => {
-    const id = newId()
-    if (!await keep(id, bytes)) return
+  const storeImage = board && (async (id: string, bytes: Uint8Array) => {
+    if (!await board.storeImage(id, bytes)) return false
     generatedImages.push(id)
-    return id
+    return true
   })
-  const images = tutorImages(c, storeImage)
-  const canvas = board ? boardTools(board.items, board.selection, onText, { generatedImages, recording: board.recording }) : undefined
+  const images = board?.newPage ? undefined : await tutorImages(c, storeImage)
+  const drawing = board ? boardTools(board, input.locale.code, onText, generatedImages) : undefined
   const searchable = available || passages.length ? materials : undefined
   if (!await active.start()) return (await reauthorize(c, operation)).response ?? denied(c)
   open()
@@ -324,11 +306,11 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learne
   try {
     raw = await explainWithTutor(learner, {
       instructions: tutorInstructions({
-        kind: tutorPurpose(input), language: input.locale.name, guide: input.teachingGuide, skills,
-        catalog: !!catalog, materials: !!searchable, practice: !!practice, images: !!images, drawing: !!canvas,
+        systemPrompt: learner.systemPrompt, kind: tutorPurpose(input), language: input.locale.name, guide: input.teachingGuide, skills,
+        catalog: !!catalog, materials: !!searchable, mistakes: !!mistakes, images: !!images, drawing: drawing?.instructions,
       }),
       context: input.context,
-      history: followUp?.history ?? [],
+      history: input.history,
       message,
       turnData: {
         ...input.turnData,
@@ -336,54 +318,47 @@ async function answerTutor(c: RequestContext, input: HostedTutorQuestion, learne
         ...(passages.length && { studyMaterials: passages }),
       },
       image: input.image,
-      maxTokens: canvas ? tutorLimits.drawingReplyTokens : tutorLimits.replyTokens,
+      maxTokens: drawing ? tutorLimits.drawingReplyTokens : tutorLimits.replyTokens,
       onText, signal: active.signal, claimSteers: active.claim, seal: active.seal, checkStop: active.checkStop,
       beforeRequest: async () => {
         await active.checkStop()
         const access = await reauthorize(c, operation)
         if (access.response) throw new TutorRunEnded(access.response)
-        if (input.stillAvailable && !await input.stillAvailable()) throw new TutorRunEnded(input.contextChanged ? expired() : unavailable())
+        if (input.stillAvailable && !await input.stillAvailable()) throw new TutorRunEnded(expired())
       },
-    }, { skills, canvas, catalog, practice, images, materials: searchable, trace })
+    }, { skills, drawing, catalog, mistakes, images, materials: searchable, trace })
   } catch (error) {
     if (error instanceof TutorRunEnded) return error.response
     throw error
   }
   if (images?.attached.length) raw.images = images.attached
-  const proposal = canvas?.proposal()
-  if (proposal && (proposal.note || proposal.shapes.length || proposal.updates.length)) raw.canvas = proposal
 
   const evidence = await catalog?.evidence() ?? []
   const access = await reauthorize(c, operation)
   if (access.response) return access.response
-  if (!await materials.stillAccessible(history.previous.materials) ||
-      (catalog && !await catalog.stillAccessible([...history.previous.catalog, ...evidence])) ||
-      (practice && !await practice.stillAccessible())) return input.contextChanged ? expired() : denied(c)
-  if (input.stillAvailable && !await input.stillAvailable()) return input.contextChanged ? expired() : unavailable()
+  if (mistakes && !await mistakes.stillAccessible()) return expired()
 
   const reply = materials.cite(raw)
-  if (!reply.explanation.trim() && !reply.images?.length && !reply.canvas) throw new AiProviderError()
-  const versions = materials.versions()
-  const selectedEvidence = input.canvasOutput?.selectedEvidence ?? []
-  const derived = uniqueVersions([...history.previous.materials, ...versions, ...selectedEvidence])
-  if (input.canvasOutput && reply.canvas) {
-    const id = await input.canvasOutput.stage(reply, derived)
-    if (id) reply.canvasOutputId = id
-  }
-  const response = await history.record({ reply, materials: uniqueVersions([...versions, ...selectedEvidence]), catalog: evidence, matches })
-  if (response) return c.json(response)
-  return (await reauthorize(c, operation)).response ?? (input.recordConflict
-    ? c.json({ error: input.recordConflict }, 409) : expired())
+  const versions = uniqueVersions([...materials.versions(), ...board?.evidence ?? []])
+  // What the tutor drew is staged on the board, its one record, resting on every source the conversation used.
+  const drawn = drawing?.proposal()
+  const proposed = board && drawn && (drawn.shapes.length || drawn.updates.length) ? drawn : undefined
+  const proposalId = proposed && await board!.stage(proposed, uniqueVersions([...input.earlier, ...versions]))
+  if (proposed && !proposalId) return expired()
+  const answered: TutorReply = proposalId ? { ...reply, proposalId, proposal: proposed } : reply
+  if (board?.newPage && !proposalId) answered.pageNotCreated = true
+  if (!answered.explanation.trim() && !answered.images?.length && !answered.proposal) throw new AiProviderError()
+  const response = await input.record(run, { reply: answered, materials: versions, catalog: evidence, matches })
+  if (response instanceof Response) return response
+  return c.json(response)
 }
 
-/** A reply as stored: within `storedReplyChars`, and without generated images, only the fact that the reply had them. */
-export function storedTutorReply(reply: TutorReply): TutorReply {
-  const { images, ...stored } = reply
+/**
+ * A reply as stored: within `storedReplyChars`, without generated images, only the fact that the reply had them, and
+ * without its proposal, which the board keeps and the reply names.
+ */
+export function storedTutorReply(reply: TutorReply): Omit<TutorReply, 'proposal'> {
+  const { images, proposal: _proposal, ...stored } = reply
   const bounded = { ...stored, explanation: reply.explanation.slice(0, tutorLimits.storedReplyChars) }
   return images?.length ? { ...bounded, omittedInlineImages: true } : bounded
-}
-
-export function conversationReply(reply: TutorReply, turnId: string, matches?: QuestionMatch[]) {
-  const result: TutorConversationReply = { ...reply, turnId }
-  return matches ? { ...result, matches } : result
 }

@@ -6,7 +6,8 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
 import { Field, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Textarea } from '@/ui/components/textarea'
@@ -19,17 +20,16 @@ import { authoring } from './api'
 import { syllabusOrder, updateSyllabusLecture } from './syllabus'
 import { upsert } from '../upsert'
 
-const props = defineProps<{ locked: boolean }>()
 const workspace = defineModel<LearningWorkspace>({ required: true })
 const i18n = useI18nStore()
 const { busy, failure, message, run } = useRequestTask()
-defineExpose({ busy })
-const locked = computed(() => busy.value || props.locked)
+const locked = busy
 const editorOpen = ref(false)
-const editor = ref<{
-  entity: 'modules' | 'lectures'; id: string; title: string; description: string
-  revision: number | null; moduleId?: string
-}>()
+/** A module to add or edit, or a lecture to add, which the lecture's own editor fills in later. */
+const editor = ref<
+  | { entity: 'modules'; id: string; title: string; description: string; revision: number | null }
+  | { entity: 'lectures'; id: string; title: string; moduleId: string }
+>()
 const rename = ref<{ id: string; title: string }>()
 const removing = ref(false)
 const removal = shallowRef<{ entity: 'modules' | 'lectures'; id: string; title: string }>()
@@ -38,17 +38,13 @@ const withdrawal = shallowRef<{ entity: 'modules' | 'lectures'; id: string; revi
 
 function openModule(module?: AuthoredModule) {
   message.value = null
-  editor.value = module ? { ...module, entity: 'modules' } : {
-    entity: 'modules', id: newId(), title: '',
-    description: '', revision: null,
-  }
+  editor.value = module ? { ...module, entity: 'modules' } : { entity: 'modules', id: newId(), title: '', description: '', revision: null }
   editorOpen.value = true
 }
 
 function newLecture(moduleId: string) {
   message.value = null
-  editor.value = { entity: 'lectures', id: newId(), title: '',
-    description: '', revision: null, moduleId }
+  editor.value = { entity: 'lectures', id: newId(), title: '', moduleId }
   editorOpen.value = true
 }
 
@@ -66,8 +62,8 @@ function save() {
       const { module } = await authoring.saveModule(draft.id, { ...input, description: draft.description.trim(), revision: draft.revision }, signal)
       if (signal.aborted) return
       saveModule(module)
-    } else if (draft.moduleId) {
-      const result = await authoring.saveLecture(draft.id, { ...input, moduleId: draft.moduleId, revision: null, objectives: '', references: [], links: [], practice: null }, signal)
+    } else {
+      const result = await authoring.saveLecture(draft.id, { ...input, moduleId: draft.moduleId, revision: null, objectives: '', references: [], practice: null }, signal)
       if (signal.aborted) return
       workspace.value = updateSyllabusLecture(workspace.value, result.lecture, result.modules)
     }
@@ -135,8 +131,8 @@ function saveRename() {
     return
   }
   return run(async signal => {
-    const { id, learningId, revision, objectives, links, references, practice } = item
-    const saved = await authoring.saveLecture(id, { learningId, revision, title, objectives, links, references, practice }, signal)
+    const { id, learningId, revision, objectives, references, practice } = item
+    const saved = await authoring.saveLecture(id, { learningId, revision, title, objectives, references, practice }, signal)
     if (signal.aborted) return
     workspace.value = updateSyllabusLecture(workspace.value, saved.lecture, saved.modules)
     rename.value = undefined
@@ -180,7 +176,7 @@ function remove() {
     </div>
     <WorkspaceNotice v-if="message && !editorOpen" tone="error" :text="i18n.t(message)">
       <Button v-if="failure?.code === 'management_conflict'" type="button" variant="outline" size="sm" :disabled="locked"
-        @click="reload">{{ i18n.t('savedRetry') }}</Button>
+        @click="reload">{{ i18n.t('commonRetry') }}</Button>
     </WorkspaceNotice>
     <OutlineTree :modules="workspace.modules" :lectures="workspace.lectures">
       <template #module="{ module }">
@@ -212,7 +208,7 @@ function remove() {
             <Input v-model="rename.title" class="min-w-28 flex-1" required :maxlength="learningLimits.title" :disabled="locked"
               :aria-label="i18n.t('lectureTitleField')" v-bind="i18n.content" />
             <Button type="submit" size="sm" :disabled="locked || !rename.title.trim()">{{ i18n.t('learningSave') }}</Button>
-            <Button type="button" size="sm" variant="ghost" :disabled="locked" @click="rename = undefined">{{ i18n.t('contentDiscard') }}</Button>
+            <Button type="button" size="sm" variant="ghost" :disabled="locked" @click="rename = undefined">{{ i18n.t('commonDiscardChanges') }}</Button>
           </form>
           <template v-else>
             <Button as-child variant="link" class="h-auto min-w-0 flex-1 basis-32 justify-start px-0 py-2 text-start whitespace-normal">

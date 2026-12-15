@@ -1,15 +1,19 @@
 <script setup lang="ts">
+import BackLink from '@/ui/BackLink.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, ChevronDown, Download, Flag } from '@lucide/vue'
-import type { PracticeTutorReport, PracticeTutorReportSummary } from '@testready/shared'
+import { ChevronDown, Download, Flag } from '@lucide/vue'
+import { itemText, responseText, type TutorKind, type TutorReport } from '@testready/shared'
+import { managerLinks } from '@/app/navigation'
+import { usePagedList } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import type { TextKey } from '@/i18n/messages'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/ui/components/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
-import { Skeleton } from '@/ui/components/skeleton'
+import LoadingState from '@/ui/LoadingState.vue'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
 import { downloadFile } from '@/ui/download'
 import MarkdownText from '@/ui/MarkdownText.vue'
@@ -18,31 +22,22 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { dataApi } from './api'
 
 /**
- * Practice Tutor exchanges that learners shared for review. The list loads once; opening a report (`?report=`) reads it
- * from the Worker, which records the read in the owner-only audit history.
+ * Tutor exchanges that learners shared for review, from Search, Practice and Learning. The list loads once; opening a
+ * report (its path, `managerLinks.tutorReport`) reads it from the Worker, which records the read in the owner-only audit
+ * history.
  */
 const i18n = useI18nStore()
 const route = useRoute()
-const reports = ref<PracticeTutorReportSummary[]>()
-const cursor = ref<string | null>(null)
-const selected = ref<PracticeTutorReport>()
+const selected = ref<TutorReport>()
 const heading = ref<HTMLElement>()
-const listTask = useRequestTask()
+const { rows: reports, cursor, task: listTask, load, more, retry } = usePagedList('reports', dataApi.tutorReports)
 const reportTask = useRequestTask()
-const reportId = computed(() => typeof route.query.report === 'string' ? route.query.report : '')
-
-function load(from?: string) {
-  return listTask.run(async signal => {
-    const page = await dataApi(signal).tutorReports(from)
-    reports.value = from ? [...(reports.value ?? []), ...page.reports] : page.reports
-    cursor.value = page.nextCursor
-  }, 'requestLoadFailed')
-}
+const reportId = computed(() => typeof route.params.reportId === 'string' ? route.params.reportId : '')
 
 function openReport(id: string) {
   selected.value = undefined
   return reportTask.run(async signal => {
-    const report = await dataApi(signal).tutorReport(id)
+    const report = await dataApi.tutorReport(id, signal)
     if (signal.aborted) return
     selected.value = report
     await nextTick()
@@ -50,11 +45,14 @@ function openReport(id: string) {
   }, 'workspaceTutorReportLoadError')
 }
 
-function download(report: PracticeTutorReport) {
-  downloadFile(`practice-tutor-report-${report.id}.json`, new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+/** Where each kind of conversation takes place, as learners know it. */
+const kindLabels: Record<TutorKind, TextKey> = { search: 'navSearch', practice: 'savedPracticeTitle', learning: 'learningTitle' }
+
+function download(report: TutorReport) {
+  downloadFile(`tutor-report-${report.id}.json`, new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
 }
 
-const reportLink = (id?: string) => ({ query: { ...route.query, report: id } })
+const reportLink = (id?: string) => managerLinks.tutorReport(id)
 
 watch(reportId, id => {
   if (id) void openReport(id)
@@ -65,51 +63,47 @@ watch(reportId, id => {
 <template>
   <section class="grid min-w-0 gap-6">
     <template v-if="reportId">
-      <Button variant="ghost" size="sm" as-child class="-ms-2 justify-self-start">
-        <RouterLink :to="reportLink()"><ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('workspaceTutorReports') }}</RouterLink>
-      </Button>
+      <BackLink :to="reportLink()" :label="i18n.t('workspaceTutorReports')" />
       <WorkspaceNotice v-if="reportTask.message.value" tone="error" :text="i18n.t(reportTask.message.value)">
-        <Button variant="outline" size="sm" type="button" :disabled="reportTask.busy.value" @click="openReport(reportId)">{{ i18n.t('savedRetry') }}</Button>
+        <Button variant="outline" size="sm" type="button" :disabled="reportTask.busy.value" @click="openReport(reportId)">{{ i18n.t('commonRetry') }}</Button>
       </WorkspaceNotice>
-      <div v-else-if="!selected" class="grid gap-4" role="status" :aria-label="i18n.t('managerLoading')">
-        <Skeleton class="h-8 w-64" />
-        <Skeleton class="h-48 w-full" />
-      </div>
+      <LoadingState v-else-if="!selected" />
       <article v-else class="grid min-w-0 gap-4 wrap-break-word">
         <header class="flex flex-wrap items-end justify-between gap-3">
           <div class="grid gap-1">
             <h1 ref="heading" tabindex="-1" class="text-2xl font-semibold tracking-tight outline-none">{{ i18n.t('workspaceTutorReportDetail') }}</h1>
-            <p class="text-sm text-muted-foreground">{{ selected.locale }} · {{ i18n.formatDateTime(selected.reportedAt) }}</p>
+            <p class="text-sm text-muted-foreground">{{ [i18n.t(kindLabels[selected.kind]), selected.title, selected.locale, i18n.d(selected.reportedAt, 'dateTime')].join(' · ') }}</p>
           </div>
           <Button variant="outline" type="button" @click="download(selected)"><Download aria-hidden="true" />{{ i18n.t('workspaceTutorDownloadReport') }}</Button>
         </header>
-        <Card>
-          <CardHeader><CardTitle>{{ i18n.t('workspaceTutorQuestion') }}</CardTitle></CardHeader>
-          <CardContent class="grid gap-3">
-            <MarkdownText :text="selected.stem" />
-            <ol v-if="selected.options.length" class="list-[upper-alpha] ps-6">
-              <li v-for="(option, index) in selected.options" :key="index"><MarkdownText :text="option" /></li>
-            </ol>
-          </CardContent>
-        </Card>
-        <div class="grid gap-4 lg:grid-cols-2">
+        <div v-if="selected.context.kind === 'practice'" class="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader><CardTitle>{{ i18n.t('workspaceTutorQuestion') }}</CardTitle></CardHeader>
+            <CardContent><MarkdownText :text="itemText(selected.context.item)" /></CardContent>
+          </Card>
           <Card>
             <CardHeader><CardTitle>{{ i18n.t('workspaceTutorLearnerAnswer') }}</CardTitle></CardHeader>
-            <CardContent class="grid gap-3">
-              <p class="whitespace-pre-wrap">{{ selected.learnerAnswer }}</p>
-              <p v-if="selected.message" class="border-t pt-3 whitespace-pre-wrap">
-                <span class="font-medium">{{ i18n.t('workspaceTutorLearnerMessage') }}</span> {{ selected.message }}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>{{ i18n.t('workspaceTutorReferenceAnswer') }}</CardTitle></CardHeader>
-            <CardContent class="grid gap-3">
-              <MarkdownText :text="selected.expectedAnswer" />
-              <MarkdownText :text="selected.referenceAnalysis" />
-            </CardContent>
+            <CardContent><MarkdownText :text="responseText(selected.context.item, selected.context.response)" /></CardContent>
           </Card>
         </div>
+        <Card v-else-if="selected.context.kind === 'learning'">
+          <CardHeader><CardTitle>{{ i18n.t('learningTitle') }}</CardTitle></CardHeader>
+          <CardContent>
+            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+              <dt class="text-muted-foreground">{{ i18n.t('learningTitle') }}</dt><dd>{{ selected.context.learning }}</dd>
+              <template v-if="selected.context.lecture">
+                <dt class="text-muted-foreground">{{ i18n.t('workspaceTutorReportLecture') }}</dt><dd>{{ selected.context.lecture }}</dd>
+              </template>
+              <template v-if="selected.context.board">
+                <dt class="text-muted-foreground">{{ i18n.t('board') }}</dt><dd>{{ selected.context.board }}</dd>
+              </template>
+            </dl>
+          </CardContent>
+        </Card>
+        <Card v-if="selected.question">
+          <CardHeader><CardTitle>{{ i18n.t('workspaceTutorLearnerMessage') }}</CardTitle></CardHeader>
+          <CardContent><p class="whitespace-pre-wrap">{{ selected.question }}</p></CardContent>
+        </Card>
         <Card>
           <CardHeader><CardTitle>{{ i18n.t('workspaceAiExplanation') }}</CardTitle></CardHeader>
           <CardContent class="grid gap-3">
@@ -121,7 +115,7 @@ watch(reportId, id => {
             </ol>
           </CardContent>
         </Card>
-        <Collapsible class="rounded-xl border">
+        <Collapsible v-if="selected.trace" class="rounded-xl border">
           <CollapsibleTrigger as-child>
             <Button variant="ghost" type="button" class="group w-full justify-between px-6 py-5 font-semibold">
               {{ i18n.t('workspaceTutorExecutionTrace') }}
@@ -137,11 +131,9 @@ watch(reportId, id => {
     <template v-else>
       <PageHeader :title="i18n.t('workspaceTutorReports')" :description="i18n.t('workspaceTutorReportsIntro')" />
       <WorkspaceNotice v-if="listTask.message.value" tone="error" :text="i18n.t(listTask.message.value)">
-        <Button variant="outline" size="sm" type="button" :disabled="listTask.busy.value" @click="load(reports ? cursor ?? undefined : undefined)">{{ i18n.t('savedRetry') }}</Button>
+        <Button variant="outline" size="sm" type="button" :disabled="listTask.busy.value" @click="retry">{{ i18n.t('commonRetry') }}</Button>
       </WorkspaceNotice>
-      <div v-if="!reports && !listTask.message.value" class="grid gap-2" role="status" :aria-label="i18n.t('managerLoading')">
-        <Skeleton v-for="index in 3" :key="index" class="h-12 w-full" />
-      </div>
+      <LoadingState v-if="!reports && !listTask.message.value" />
       <Empty v-else-if="reports && !reports.length" class="border">
         <EmptyHeader>
           <EmptyMedia variant="icon"><Flag aria-hidden="true" /></EmptyMedia>
@@ -153,23 +145,25 @@ watch(reportId, id => {
         <Table :aria-label="i18n.t('workspaceTutorReports')">
           <TableHeader>
             <TableRow>
-              <TableHead class="ps-4">{{ i18n.t('workspaceTutorReportSet') }}</TableHead>
+              <TableHead class="ps-4">{{ i18n.t('workspaceTutorReportConversation') }}</TableHead>
+              <TableHead>{{ i18n.t('workspaceTutorReportKind') }}</TableHead>
               <TableHead>{{ i18n.t('settingsLanguage') }}</TableHead>
               <TableHead class="pe-4">{{ i18n.t('workspaceTutorReportedAt') }}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableRow v-for="item in reports" :key="item.id">
-              <TableCell class="ps-4 font-medium whitespace-normal break-all">
-                <RouterLink :to="reportLink(item.id)" class="underline-offset-4 hover:underline">{{ item.bankSlug }}</RouterLink>
+              <TableCell class="ps-4 font-medium whitespace-normal wrap-anywhere">
+                <RouterLink :to="reportLink(item.id)" class="underline-offset-4 hover:underline" dir="auto">{{ item.title }}</RouterLink>
               </TableCell>
+              <TableCell>{{ i18n.t(kindLabels[item.kind]) }}</TableCell>
               <TableCell>{{ item.locale }}</TableCell>
-              <TableCell class="pe-4 text-muted-foreground tabular-nums">{{ i18n.formatDateTime(item.reportedAt) }}</TableCell>
+              <TableCell class="pe-4 text-muted-foreground tabular-nums">{{ i18n.d(item.reportedAt, 'dateTime') }}</TableCell>
             </TableRow>
           </TableBody>
         </Table>
       </Card>
-      <Button v-if="cursor" variant="outline" type="button" class="justify-self-start" :disabled="listTask.busy.value" @click="load(cursor)">
+      <Button v-if="cursor" variant="outline" type="button" class="justify-self-start" :disabled="listTask.busy.value" @click="more">
         {{ i18n.t('workspaceTutorMoreReports') }}
       </Button>
     </template>

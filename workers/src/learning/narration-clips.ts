@@ -1,58 +1,60 @@
-import { newId, type LectureDeck, type LectureNarration, type Locale } from '@testready/shared'
+import { lessonSteps, narrationLimits, speechParts, type LessonDocument, type LessonNarration } from '@testready/shared'
 import type { AiMedia } from '../ai/capabilities'
-import { contentLocaleSql } from '../platform/site-languages'
+import { digest } from '../platform/digest'
+import { lessonStepsOf, type LessonCopy } from '../platform/lesson-pages'
 
-/**
- * Prepared lecture narration: one clip per beat, named by the SHA-256 of what decides its audio and claimed for each
- * lecture whose deck says it (`lecture_narration`). Each synthesis is stored in the private LECTURE_RECORDINGS bucket
- * under a fresh key, which its claims record: a key the sweep finds unclaimed is never claimed again.
- */
-export const narrationObjectKey = () => `narration/${newId()}`
+/** The site's speech provider, model and voice, which decide a clip's audio with its language and text. */
+export type NarrationVoice = NonNullable<AiMedia['speech']>
 
-/** What decides a clip's audio besides its text: the deployment's speech provider, model and voice, and the content language. */
-export interface NarrationVoice { speech: NonNullable<AiMedia['speech']>; language: Locale }
+/** A clip's name: the SHA-256 (hex) of the provider, model, voice, language and text that decide its audio. */
+export const narrationClip = /^[0-9a-f]{64}$/
+const clipOf = (voice: NarrationVoice, language: string, text: string) =>
+  digest(JSON.stringify([voice.provider, voice.model, voice.voice ?? null, language, text]))
 
-export const narrationVoice = (speech: AiMedia['speech'], language: Locale): NarrationVoice | null => speech ? { speech, language } : null
+/** A step of a lesson as its narration reads it: its id and what it says. */
+export interface SpokenStep { id: string; say: string }
 
-async function clipOf({ speech, language }: NarrationVoice, text: string) {
-  const named = JSON.stringify([speech.provider, speech.model, speech.voice ?? null, language, text])
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(named)))
-  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
-}
+/** The steps of `lesson` in playing order, as their narration reads them. */
+const spokenSteps = (lesson: LessonDocument): SpokenStep[] => lessonSteps(lesson).map(({ step }) => ({ id: step.id, say: step.say }))
 
-/** Each slide of `deck` with the clip of each of its beats, in beat order. */
-export function deckClips(voice: NarrationVoice, deck: LectureDeck) {
-  return Promise.all(deck.slides.map(async slide => ({
-    id: slide.id,
-    beats: await Promise.all(slide.narration.map(async ({ say }) => ({ say, clip: await clipOf(voice, say) }))),
+/** Each step of `steps` that says something, with the parts it says in language `language` and the clip of each. */
+export function lessonClips(voice: NarrationVoice, language: string, steps: readonly SpokenStep[]) {
+  return Promise.all(steps.filter(step => step.say).map(async step => ({
+    id: step.id,
+    parts: await Promise.all(speechParts(step.say, narrationLimits.clipChars).map(async say => ({ say, clip: await clipOf(voice, language, say) }))),
   })))
 }
 
-/** The narration of `deck` from the clips its lecture claims: each slide whose every beat has its clip. */
-export async function deckNarration(voice: NarrationVoice | null, deck: LectureDeck | null, claimed: string[]): Promise<LectureNarration | null> {
-  if (!voice || !deck) return null
+/**
+ * The narration of the steps `steps` of a lesson in language `language` from the clips its lecture claims: the clips of
+ * each step whose every clip is claimed, or null for none.
+ */
+export async function lessonNarration(voice: NarrationVoice | undefined, language: string, steps: readonly SpokenStep[],
+  claimed: readonly string[]): Promise<LessonNarration | null> {
+  if (!voice) return null
   const kept = new Set(claimed)
-  const slides = (await deckClips(voice, deck)).filter(slide => slide.beats.every(beat => kept.has(beat.clip)))
-  return slides.length ? Object.fromEntries(slides.map(slide => [slide.id, slide.beats.map(beat => beat.clip)])) : null
+  const voiced = (await lessonClips(voice, language, steps)).filter(step => step.parts.every(part => kept.has(part.clip)))
+  return voiced.length ? Object.fromEntries(voiced.map(step => [step.id, step.parts.map(part => part.clip)])) : null
 }
 
-/** Columns read beside lecture `lecture` (a SQL expression) for its narration: the clips it claims and the content language. */
-export const narrationColumns = (lecture: string) => `(SELECT json_group_array(n.clip) FROM lecture_narration n WHERE n.lecture_id = ${lecture}) AS clips,
-  ${contentLocaleSql} AS contentLocale`
-export interface NarrationColumns { clips: string; contentLocale: Locale }
+/** The clips lecture `lecture` (a SQL expression) claims, as a JSON array column named `clips`. */
+export const narrationColumn = (lecture: string) => `(SELECT json_group_array(n.clip) FROM lecture_narration n WHERE n.lecture_id = ${lecture}) AS clips`
 
-/** The narration of `deck` with the deployment's `speech` provider, from the row's `narrationColumns`. */
-export const narrationOf = (speech: AiMedia['speech'], deck: LectureDeck | null, row: NarrationColumns) =>
-  deckNarration(narrationVoice(speech, row.contentLocale), deck, JSON.parse(row.clips) as string[])
+/** The narration of `lesson` with the site's `speech` provider, from the row's `narrationColumn`. */
+export const narrationOf = (speech: NarrationVoice | undefined, lesson: LessonDocument | null, clips: string) =>
+  lesson ? lessonNarration(speech, lesson.lang, spokenSteps(lesson), JSON.parse(clips) as string[]) : Promise.resolve(null)
 
-/** A beat of the deck in lecture snapshot `snapshot` says `text` (both SQL expressions). */
-export const says = (snapshot: string, text: string) => `EXISTS (SELECT 1 FROM json_each(${snapshot}, '$.deck.slides') slide,
-  json_each(slide.value, '$.narration') beat WHERE json_extract(beat.value, '$.say') = ${text})`
+/** A step of the lesson in `copy` of lecture `lecture` says `text`, a part of its narration (SQL expressions). */
+export const says = (lecture: string, copy: LessonCopy, text: string) =>
+  `EXISTS (SELECT 1 FROM ${lessonStepsOf(lecture, copy)} WHERE instr(json_extract(step.value, '$.say'), ${text}) > 0)`
 
 /** The draft or the publication of lecture `l` says the text of claim `n`. */
-export const lectureSays = (l = 'l', n = 'n') => `(${says(`${l}.draft`, `${n}.said`)} OR ${says(`${l}.publication`, `${n}.said`)})`
+export const lectureSays = (l = 'l', n = 'n') => `(${says(`${l}.id`, 'draft', `${n}.said`)} OR ${says(`${l}.id`, 'publication', `${n}.said`)})`
 
-/** D1 claim cleanup and the live R2 keys for the sweep of the LECTURE_RECORDINGS bucket. */
-export const unsaidNarration = `DELETE FROM lecture_narration AS n
-  WHERE NOT EXISTS (SELECT 1 FROM learning_lectures l WHERE l.id = n.lecture_id AND ${lectureSays()})`
-export const claimedNarration = `SELECT DISTINCT object_key AS key FROM lecture_narration WHERE object_key IN (SELECT value FROM json_each(?1))`
+/**
+ * Prepared lesson narration: stored files, one clip per part of a step's narration, content-addressed by the SHA-256 of
+ * what decides its audio, so identical narration is synthesized once and shared; each lecture whose lesson says a clip
+ * names it (`lecture_narration`). SQL on the claim `file`: a lecture naming it says its text in its draft or publication.
+ */
+export const narrationClipUse = `EXISTS (SELECT 1 FROM lecture_narration n JOIN learning_lectures l ON l.id = n.lecture_id
+  WHERE n.clip = file.key AND ${lectureSays('l', 'n')})`

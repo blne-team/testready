@@ -1,15 +1,18 @@
 import type { Handler, Hono } from 'hono'
-import { agentMay, type AgentAccess } from '@testready/shared'
+import { agentAccessLevels, type AgentAccess } from '@testready/shared'
 import { agentSession, IdentityRepository, sessionToken } from './identity'
-import { defaultBodyLimit, hasBodyLimit, type Actor, type App, type RequestContext } from './http'
-import { allows, groupOperations, hasOperation, type Operation } from './policy'
+import { defaultBodyLimit, fail, hasBodyLimit, type Actor, type App, type RequestContext } from './http'
+import { allows, groupScoped, type Operation } from './policy'
 import { idParam, notFound } from './request'
+
+/** Whether an agent connected with `access` may use a route open to agents at `required`. */
+export const agentMay = (access: AgentAccess, required: AgentAccess) =>
+  agentAccessLevels.indexOf(access) >= agentAccessLevels.indexOf(required)
 
 /** The account a request acts for, and for an agent's session the access the person granted it. */
 export async function sessionAccount(c: RequestContext): Promise<Actor | null> {
   const token = sessionToken(c)
-  const account = token ? await new IdentityRepository(c.env.DB).actor(token, agentSession(c)) : null
-  return account && { ...account, aiCapabilities: c.get('aiCapabilities') }
+  return token ? new IdentityRepository(c.env.DB).actor(token, agentSession(c)) : null
 }
 
 /** Whether `actor` may use `operation` on this request with its grants. */
@@ -18,20 +21,31 @@ function permits(c: RequestContext, actor: Actor, operation: Operation) {
 }
 
 export function denied(c: RequestContext) {
-  return c.json({ error: 'not_allowed' }, 403)
+  return fail(c, 'not_allowed', 403)
 }
 
 function groupScope(c: RequestContext, operation: Operation) {
-  return hasOperation(groupOperations, operation) ? idParam(c, 'id') : undefined
+  return groupScoped(operation) ? idParam(c, 'id') : undefined
 }
 
 export async function reauthorize(c: RequestContext, operation: Operation) {
   const account = await sessionAccount(c)
   if (!account || account.id !== c.get('actor').id) {
-    return { account: null, response: c.json({ error: 'sign_in_required' }, 401) }
+    return { account: null, response: fail(c, 'sign_in_required', 401) }
   }
   if (!permits(c, account, operation)) return { account: null, response: denied(c) }
   return { account, response: null }
+}
+
+/**
+ * The answer to a guarded write that changed nothing: 401 or 403 when the account lost the route's required
+ * access, else 404 when `inReach` says the record is gone or out of the account's reach, and 409
+ * `management_conflict` when it is there and moved on since the editor read it.
+ */
+export async function unchanged(c: RequestContext, inReach?: (account: Actor) => Promise<boolean>) {
+  const { account, response } = await reauthorize(c, c.get('operation'))
+  if (response) return response
+  return !inReach || await inReach(account) ? fail(c, 'management_conflict', 409) : notFound(c)
 }
 
 /**
@@ -44,9 +58,9 @@ export interface RouteOptions {
 
 type RouteArguments<Path extends string> = [RouteOptions, ...Handler<App, Path>[]] | Handler<App, Path>[]
 
-export function hostedRoute(router: Hono<App>, { hideForbidden = false } = {}) {
+export function hostedRoute(router: Hono<App>) {
   return <Path extends string>(
-    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | ('PUT' | 'PATCH' | 'DELETE')[],
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: Path,
     operation: Operation,
     ...rest: RouteArguments<Path>
@@ -55,19 +69,16 @@ export function hostedRoute(router: Hono<App>, { hideForbidden = false } = {}) {
     const authorize: Handler<App, Path> = async (c, next) => {
       if (operation !== 'public') {
         const actor = await sessionAccount(c)
-        if (!actor) return c.json({ error: 'sign_in_required' }, 401)
+        if (!actor) return fail(c, 'sign_in_required', 401)
         const agentAllowed = !actor.agentAccess || (!!options.agent && agentMay(actor.agentAccess, options.agent))
-        if (!agentAllowed || !permits(c, actor, operation)) {
-          return hideForbidden ? notFound(c) : denied(c)
-        }
+        if (!agentAllowed || !permits(c, actor, operation)) return denied(c)
         c.set('actor', actor)
       }
       c.set('operation', operation)
       await next()
     }
-    const methods = typeof method === 'string' ? [method] : method
     // Every request that can carry a body is size-limited; routes that accept more name their own limit.
-    const limit = methods.some(name => name !== 'GET') && !handlers.some(hasBodyLimit) ? [defaultBodyLimit as Handler<App, Path>] : []
-    router.on(methods, path, authorize, ...limit, ...handlers)
+    const limit = method !== 'GET' && !handlers.some(hasBodyLimit) ? [defaultBodyLimit as Handler<App, Path>] : []
+    router.on(method, path, authorize, ...limit, ...handlers)
   }
 }

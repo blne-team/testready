@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { MessageKey } from '@/i18n/messages'
+import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import PublicationBadge from './PublicationBadge.vue'
 import ConfirmAction from './ConfirmAction.vue'
 import { Button } from './components/button'
 
-type Withdrawal = { label: MessageKey; description: MessageKey; target?: string; destructive?: boolean }
+type Withdrawal = { label: TextKey; description: TextKey; target?: string; destructive?: boolean }
 /**
  * The publication state of a draft-and-publish record with its Publish and Withdraw actions. Publish is the primary action
  * while a saved draft is ready to go live. With `publishConfirmation`, publishing first asks for confirmation with that
@@ -19,10 +19,10 @@ const props = withDefaults(defineProps<{
   busy: boolean
   publishDisabled?: boolean
   withdrawDisabled?: boolean
-  publishLabel?: MessageKey
+  publishLabel?: TextKey
   publishConfirmation?: string
   withdrawal?: Withdrawal | false
-  publishBlocker?: MessageKey
+  publishBlocker?: TextKey
   error?: string | null
   hideBadge?: boolean
 }>(), {

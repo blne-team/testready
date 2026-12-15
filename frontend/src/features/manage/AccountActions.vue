@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { RequestMessage } from '@/app/useRequestTask'
 import { computed } from 'vue'
 import type { AccountAction, ManagedAccount } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
+import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -11,11 +12,11 @@ import ConfirmAction from '@/ui/ConfirmAction.vue'
  * effect, after the link actions the panel passes in its slot. Suspending, deleting and revoking an invitation sit apart,
  * in `AccountDangerZone`.
  */
-const props = defineProps<{ row: ManagedAccount; owner: boolean; canChangeStatus: boolean; canRevoke: boolean; busy: boolean; error: MessageKey | null }>()
+const props = defineProps<{ row: ManagedAccount; owner: boolean; canChangeStatus: boolean; canRevoke: boolean; busy: boolean; error: RequestMessage | null }>()
 const emit = defineEmits<{ confirm: [action: AccountAction, done: () => void]; open: [] }>()
 const i18n = useI18nStore()
 type HeaderAction = Exclude<AccountAction, 'suspend'>
-const labels: Record<HeaderAction, [MessageKey, MessageKey]> = {
+const labels: Record<HeaderAction, [TextKey, TextKey]> = {
   reactivate: ['managerReactivate', 'managerReactivateEffect'],
   revoke_sessions: ['managerRevoke', 'managerRevokeEffect'],
   grant_manager: ['managerGrant', 'managerGrantEffect'],

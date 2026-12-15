@@ -1,119 +1,85 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronDown, Pencil, Plus, SquarePen } from '@lucide/vue'
-import type { LearnerMaterialSummary, LearningOverview } from '@testready/shared'
-import { useRequestTask } from '@/app/useRequestTask'
+import { ArrowLeft, Plus } from '@lucide/vue'
+import type { LearningOverview, OwnMaterial } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import { Button } from '@/ui/components/button'
 import { SidebarGroup, SidebarGroupAction, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/ui/components/sidebar'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import AddMaterialDialog from './AddMaterialDialog.vue'
-import ChatList from './ChatList.vue'
-import LectureSyllabusStatus from './LectureSyllabusStatus.vue'
-import NewBoardDialog from './NewBoardDialog.vue'
-import { latestCompletedCheckpoints } from './checkpointResults'
-import { syllabusModules } from './outline'
-import { materialKey } from './materialKey'
+import AddMaterialDialog from './materials/AddMaterialDialog.vue'
+import LectureOutlineEntry from './LectureOutlineEntry.vue'
+import OutlineTree from './OutlineTree.vue'
+import NewBoardDialog from './boards/NewBoardDialog.vue'
+import { latestCompletedCheckpoints } from './records/checkpointResults'
 import { useLearningStore } from './store'
-import { boardRoute, chatPageRoute, editorRoute, lectureRoute, materialRoute, ownMaterialRoute, overviewRoute, recordsRoute } from './routes'
+import { boardRoute, lectureRoute, materialRoute, overviewRoute, recordsRoute } from './routes'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 const props = defineProps<{
   learningId: string; overview?: LearningOverview; lectureId?: string; boardId?: string
-  canUseBoards: boolean; canAsk: boolean
+  canUseBoards: boolean
 }>()
 const i18n = useI18nStore()
 const sidebar = useSidebar()
 const route = useRoute()
 const router = useRouter()
 const overviews = useLearningStore()
-const chatList = useRequestTask()
 const naming = ref(false)
 const addingMaterial = ref(false)
-const chatsOpen = ref(false)
-const chatPage = computed(() => overviews.chatList(props.learningId))
-const nextChat = computed(() => chatPage.value?.nextCursor ?? undefined)
-const loadedChats = ref(false)
-const loadingMore = ref(false)
 
-const modules = computed(() => props.overview ? syllabusModules(props.overview.modules, props.overview.lectures) : [])
 const checkpoints = computed(() => latestCompletedCheckpoints(props.overview?.attempts ?? []))
-const lectureNames = computed(() => new Map(props.overview?.lectures.map(lecture => [lecture.id, lecture.title])))
 const sidebarHome = computed(() => route.name === 'learning-overview')
 
-function loadChats(more = false) {
-  loadingMore.value = more
-  void chatList.run(async signal => {
-    await overviews.loadChats(props.learningId, more ? nextChat.value : undefined, signal)
-    if (!signal.aborted) loadedChats.value = true
-  })
-}
-
-function toggleChats() {
-  chatsOpen.value = !chatsOpen.value
-  if (chatsOpen.value && !loadedChats.value) loadChats()
-}
-
-
 /** A material the learner just added opens, and the phone's sidebar sheet makes way for it. */
-function openAdded(material: LearnerMaterialSummary) {
+function openAdded(material: OwnMaterial) {
   overviews.saveMaterial(props.learningId, material)
   sidebar.setOpenMobile(false)
-  void router.push(ownMaterialRoute(props.learningId, material.id))
+  void router.push(materialRoute(props.learningId, { materialId: material.id, revision: 0 }))
 }
+
+/** Whether the reader shows the material at `revision`, at `sectionId` when one is given. */
+const reading = (materialId: string, revision: number, sectionId?: string) => route.name === 'learning-material'
+  && route.params.materialId === materialId && route.params.revision === String(revision) && (!sectionId || route.params.sectionId === sectionId)
 </script>
 
 <template>
   <SidebarGroup>
     <SidebarMenu>
       <SidebarMenuItem>
-        <SidebarMenuButton as-child :tooltip="i18n.t('learningTitle')">
-          <RouterLink :to="{ name: 'learning' }">
-            <domain.learnings aria-hidden="true" /><span>{{ i18n.t('learningTitle') }}</span>
+        <SidebarMenuButton as-child size="sm" class="text-muted-foreground" :tooltip="i18n.t('learningTitle')">
+          <RouterLink :to="{ name: 'learning' }"><ArrowLeft class="rtl:rotate-180" aria-hidden="true" /><span>{{ i18n.t('learningTitle') }}</span></RouterLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      <SidebarMenuItem v-if="overview">
+        <SidebarMenuButton as-child :is-active="sidebarHome" :tooltip="overview.title"
+          class="h-auto min-h-10 items-start py-2 group-data-[collapsible=icon]:items-center">
+          <RouterLink :to="overviewRoute(overview.id)" :aria-current="sidebarHome ? 'page' : undefined">
+            <domain.learning class="mt-0.5 group-data-[collapsible=icon]:mt-0" aria-hidden="true" />
+            <h2 class="line-clamp-3 min-w-0 flex-1 text-base leading-snug font-semibold wrap-anywhere group-data-[collapsible=icon]:sr-only"
+              v-bind="i18n.content">{{ overview.title }}</h2>
           </RouterLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
       <SidebarMenuItem v-if="overview">
-        <SidebarMenuButton as-child :is-active="sidebarHome" :tooltip="overview.title">
-          <RouterLink :to="overviewRoute(overview.id)" :aria-current-value="sidebarHome ? 'page' : 'false'" v-bind="i18n.content"><domain.learning aria-hidden="true" /><span>{{ overview.title }}</span></RouterLink>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-      <SidebarMenuItem v-if="overview?.canEdit">
-        <SidebarMenuButton as-child :tooltip="i18n.t('learningEdit')">
-          <RouterLink :to="editorRoute(learningId, !overview.owned)"><Pencil aria-hidden="true" /><span>{{ i18n.t('learningEdit') }}</span></RouterLink>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-      <SidebarMenuItem v-if="overview">
-        <SidebarMenuButton as-child :is-active="route.name === 'learning-records'" :tooltip="i18n.t('learningCheckpointResults')">
-          <RouterLink :to="recordsRoute(learningId)"><domain.checkpointResults aria-hidden="true" /><span>{{ i18n.t('learningCheckpointResults') }}</span></RouterLink>
+        <SidebarMenuButton as-child :is-active="route.name === 'learning-records'" :tooltip="i18n.t('learningRecords')">
+          <RouterLink :to="recordsRoute(learningId)"><domain.checkpointResults aria-hidden="true" /><span>{{ i18n.t('learningRecords') }}</span></RouterLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
   </SidebarGroup>
 
   <template v-if="overview">
-    <SidebarGroup v-if="modules.length" :aria-label="i18n.t('learningOutline')">
+    <SidebarGroup v-if="overview.modules.length" :aria-label="i18n.t('learningOutline')">
       <SidebarGroupLabel>{{ i18n.t('learningOutline') }}</SidebarGroupLabel>
-      <div v-for="module in modules" :key="module.id">
-        <h3 class="px-2 py-1 text-xs font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden"
-          v-bind="i18n.content">{{ module.title }}</h3>
-        <SidebarMenu>
-          <SidebarMenuItem v-for="lecture in module.lectures" :key="lecture.id">
-            <SidebarMenuButton as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title"
-              class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center">
-              <RouterLink :to="lectureRoute(overview.id, lecture.id)" :aria-current="lectureId === lecture.id ? 'page' : undefined">
-                <Check v-if="lecture.completed" class="text-primary" role="img" :aria-label="i18n.t('lectureCompleted')" />
-                <domain.lecture v-else aria-hidden="true" />
-                <span class="min-w-0 flex-1 group-data-[collapsible=icon]:sr-only">
-                  <span class="block truncate" v-bind="i18n.content">{{ lecture.title }}</span>
-                  <LectureSyllabusStatus :lecture="lecture" :checkpoint="checkpoints.get(lecture.id)" />
-                </span>
-              </RouterLink>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </div>
+      <OutlineTree :modules="overview.modules" :lectures="overview.lectures" sidebar>
+        <template #lecture="{ lecture }">
+          <SidebarMenuButton as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title"
+            class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center">
+            <RouterLink :to="lectureRoute(overview.id, lecture.id)" :aria-current="lectureId === lecture.id ? 'page' : undefined">
+              <LectureOutlineEntry :title="lecture.title" :completed="lecture.completed" :checkpoint="checkpoints.get(lecture.id)" compact />
+            </RouterLink>
+          </SidebarMenuButton>
+        </template>
+      </OutlineTree>
     </SidebarGroup>
 
     <SidebarGroup v-if="canUseBoards">
@@ -130,52 +96,27 @@ function openAdded(material: LearnerMaterialSummary) {
     </SidebarGroup>
 
     <SidebarGroup v-if="canUseBoards || overview.sections.length || overview.materials.length">
-      <SidebarGroupLabel>{{ i18n.t('canvasMaterials') }}</SidebarGroupLabel>
+      <SidebarGroupLabel>{{ i18n.t('boardMaterials') }}</SidebarGroupLabel>
       <SidebarGroupAction v-if="canUseBoards" as="button" type="button" :aria-label="i18n.t('learningMaterialAdd')" :title="i18n.t('learningMaterialAdd')" @click="addingMaterial = true"><Plus aria-hidden="true" /></SidebarGroupAction>
       <SidebarMenu>
-        <SidebarMenuItem v-for="item in overview.sections" :key="materialKey(item)">
-          <SidebarMenuButton as-child :is-active="route.params.key === materialKey(item)" :tooltip="[item.title, item.locator].filter(Boolean).join(' · ')">
-            <RouterLink :to="materialRoute(learningId, materialKey(item))" v-bind="i18n.content">
-              <domain.material aria-hidden="true" /><span>{{ item.locator || item.title }}</span>
+        <SidebarMenuItem v-for="item in overview.sections" :key="`${item.materialId}:${item.id}`">
+          <SidebarMenuButton as-child :is-active="reading(item.materialId, item.revision, item.id)" :tooltip="[item.title, item.locator].filter(Boolean).join(' · ')">
+            <RouterLink :to="materialRoute(learningId, item, item.id)" v-bind="i18n.content">
+              <domain.material aria-hidden="true" /><span>{{ [item.title, item.locator].filter(Boolean).join(' · ') }}</span>
             </RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem v-for="source in overview.materials" :key="source.id">
-          <SidebarMenuButton as-child :is-active="route.name === 'learning-own-material' && route.params.id === source.id" :tooltip="source.title">
-            <RouterLink :to="ownMaterialRoute(learningId, source.id)"><domain.material aria-hidden="true" /><span dir="auto">{{ source.title }}</span></RouterLink>
+          <SidebarMenuButton as-child :is-active="reading(source.id, 0)" :tooltip="source.title">
+            <RouterLink :to="materialRoute(learningId, { materialId: source.id, revision: 0 })"><domain.material aria-hidden="true" /><span dir="auto">{{ source.title }}</span></RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
       <p v-if="!overview.sections.length && !overview.materials.length" class="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">{{ i18n.t('learningNoSources') }}</p>
     </SidebarGroup>
 
-    <SidebarGroup>
-      <SidebarGroupLabel as-child>
-        <button type="button" class="justify-between pe-8 hover:bg-sidebar-accent focus-visible:ring-2" :aria-expanded="chatsOpen" @click="toggleChats">
-          {{ i18n.t('learningChats') }}<ChevronDown class="size-4 transition-transform motion-reduce:transition-none" :class="{ 'rotate-180': chatsOpen }" aria-hidden="true" />
-        </button>
-      </SidebarGroupLabel>
-      <SidebarGroupAction v-if="canAsk" as-child :title="i18n.t('workspaceTutorNewChat')">
-        <RouterLink :to="chatPageRoute(learningId)" :aria-label="i18n.t('workspaceTutorNewChat')"><SquarePen aria-hidden="true" /></RouterLink>
-      </SidebarGroupAction>
-      <SidebarMenu class="hidden group-data-[collapsible=icon]:block">
-        <SidebarMenuItem>
-          <SidebarMenuButton :tooltip="i18n.t('learningChats')" @click="sidebar.setOpen(true); if (!chatsOpen) toggleChats()">
-            <domain.chats aria-hidden="true" /><span>{{ i18n.t('learningChats') }}</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <div v-if="chatsOpen" class="grid gap-1 px-2 group-data-[collapsible=icon]:hidden">
-        <WorkspaceNotice v-if="chatList.message.value" :text="i18n.t(chatList.message.value)" tone="error">
-          <Button size="sm" variant="outline" @click="loadChats(loadingMore)">{{ i18n.t('savedRetry') }}</Button>
-        </WorkspaceNotice>
-        <ChatList v-else :chats="chatPage?.sessions" :busy="chatList.busy.value" :more="!!nextChat" :active="route.params.chatId as string | undefined"
-          :describe="item => item.lectureId ? lectureNames.get(item.lectureId) : overview?.boards.find(board => board.id === item.boardId)?.title" @more="loadChats(true)" />
-      </div>
-    </SidebarGroup>
-
     <NewBoardDialog v-if="canUseBoards" v-model:open="naming" :learning-id="overview.id" />
-    <AddMaterialDialog v-if="canUseBoards" v-model:open="addingMaterial" :learning-id="overview.id" :count="overview.materials.length"
+    <AddMaterialDialog v-if="canUseBoards" v-model:open="addingMaterial" :learning-id="overview.id"
       @added="openAdded" />
   </template>
 </template>

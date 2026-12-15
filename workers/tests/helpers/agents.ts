@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect } from 'vitest'
-import type { AgentAccess, AgentConsentDecision, AgentConsentOutcome, AgentConsentRequest } from '@testready/shared'
-import { api, origin, rawCall } from './api'
+import { accountPages, type AgentAccess, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
+import { api, cookieOf, cookies, origin, rawCall } from './api'
 
 export const redirectUri = 'https://agent.example/callback'
 
@@ -31,16 +31,12 @@ export function authorizePath(clientId: string, challenge: string, scope: string
   })}`
 }
 
-/** Cookies a response sets, as one Cookie header value with `cookie` before them. */
-export const withCookies = (cookie: string, response: Response) =>
-  [cookie, ...response.headers.getSetCookie().map(value => value.split(';')[0]!)].join('; ')
-
 /** The agent's authorization request the app's connect page receives, from where the authorization endpoint sends the person. */
 export async function connectRequest(path: string) {
   const response = await rawCall(path)
   expect(response.status).toBe(302)
   const location = new URL(response.headers.get('Location')!, origin)
-  expect(location.pathname + location.hash.split('?')[0]).toBe('/#/connect')
+  expect(location.pathname + location.hash.split('?')[0]).toBe(`/#${accountPages.connect}`)
   return new URLSearchParams(location.hash.split('?')[1]).get('request')!
 }
 
@@ -53,7 +49,7 @@ export async function openConsent(cookie: string, path: string) {
   const text = await response.clone().text()
   expect(response.status, text).toBe(200)
   const consent = JSON.parse(text) as AgentConsentRequest
-  return { response, consent, handle: consent.handle, cookie: withCookies(cookie, response) }
+  return { response, consent, handle: consent.handle, cookie: cookies(cookie, cookieOf(response, '__Host-oauth-'))! }
 }
 
 /** Answers consent with `decision` and the access the person chose, as the connect page posts it. */
@@ -71,6 +67,14 @@ export async function exchangeCode(clientId: string, code: string, verifier: str
   const text = await response.text()
   expect(response.status, text).toBe(200)
   return JSON.parse(text) as { access_token: string; refresh_token?: string; scope: string }
+}
+
+/** Exchanges a refresh token for new tokens, as the client does when its access token expires; the token endpoint's response. */
+export function refreshTokens(clientId: string, refreshToken: string) {
+  return env.SITE.fetch(new Request(`${origin}${api}/oauth/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId }),
+  }))
 }
 
 /** Connects an agent for the signed-in `cookie` at `access`, end to end, and returns its access token. */

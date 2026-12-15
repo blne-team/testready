@@ -3,8 +3,10 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './app/router'
 import { useI18nStore } from './i18n/store'
+import 'highlight.js/styles/github.css'
+import 'highlight.js/styles/github-dark.css'
+import '@fontsource-variable/inter'
 import './assets/main.css'
-import './assets/fonts.css'
 
 const app = createApp(App)
 const pinia = createPinia()

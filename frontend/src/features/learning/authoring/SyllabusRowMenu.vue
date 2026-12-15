@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Ellipsis, EyeOff, Trash2 } from '@lucide/vue'
-import type { MessageKey } from '@/i18n/messages'
+import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
 
 /** The less frequent actions on one syllabus row, withdrawing and deleting, kept out of the row in an overflow menu. */
-defineProps<{ title: string; canWithdraw: boolean; canDelete: boolean; deleteLabel: MessageKey; disabled: boolean }>()
+defineProps<{ title: string; canWithdraw: boolean; canDelete: boolean; deleteLabel: TextKey; disabled: boolean }>()
 const emit = defineEmits<{ withdraw: []; delete: [] }>()
 const i18n = useI18nStore()
 </script>

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
+import { managerLinks } from '@/app/navigation'
 import { toast } from 'vue-sonner'
 import { Plus, ShieldCheck } from '@lucide/vue'
-import { hasGroupPermission, hasPermission, learnerPermissions, managerPermissions } from '@testready/shared'
+import { hasGroupPermission, canManage, learnerPermissions, managerPermissions, mayManageAccount } from '@testready/shared'
 import type { AccountAction, HostedAccount, LearnerGroup, LearnerPermission, ManagedAccount, ManagedCollection, ManagerPermission } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
-import { useRequestTask } from '@/app/useRequestTask'
+import type { TextKey } from '@/i18n/messages'
+import { useRequestTask, type RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/components/alert'
 import { Button } from '@/ui/components/button'
@@ -14,22 +15,24 @@ import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/components/item'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager } from './api'
+import { managerApi } from './api'
 import AccountActions from './AccountActions.vue'
 import AccountLinkDialog from './AccountLinkDialog.vue'
 import AccountDangerZone from './AccountDangerZone.vue'
+import AccountAiAllowance from './AccountAiAllowance.vue'
+import AccountQuotas from './AccountQuotas.vue'
 import AccountBadges from './AccountBadges.vue'
 import CollectionDelegationEditor from './CollectionDelegationEditor.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import GroupDelegationEditor from './GroupDelegationEditor.vue'
-import LearnerGrantsEditor from './LearnerGrantsEditor.vue'
-import StaffGrantsEditor from './StaffGrantsEditor.vue'
+import GrantChecklist from './GrantChecklist.vue'
+import { checklist, staffPermissionSections, staffPresets } from './permissionLabels'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 /**
  * One account: identity and status with the actions the actor may take (for an invited account a new invitation link, for
  * an active one a recovery link), group memberships with an audience check for
- * a collection, direct learning grants, for managers their site-wide, group and collection staff grants, and last the
+ * a collection, direct learning grants, the daily tutor allowance, for managers their site-wide, group and collection staff grants, and last the
  * danger zone (revoke an invitation, suspend, delete). Fields the actor cannot read arrive as null and their sections are omitted.
  */
 const props = defineProps<{ row: ManagedAccount; actor: HostedAccount; groups: LearnerGroup[]; collections: ManagedCollection[]; loading: boolean }>()
@@ -42,35 +45,49 @@ const delegating = ref(false)
 const linking = ref(false)
 const locked = computed(() => busy.value || props.loading || delegating.value || linking.value)
 const feedback = ref<'membership' | 'learner' | 'staff' | 'action'>('membership')
-const error = (area: typeof feedback.value): MessageKey | null =>
+const error = (area: typeof feedback.value): RequestMessage | null =>
   feedback.value === area && message.value ? message.value : null
 const groupToAdd = ref('')
 const collectionChoice = ref('')
 
 const isCurrent = computed(() => props.row.id === props.actor.id)
 const isOwner = computed(() => props.actor.role === 'owner')
-const canManageAccount = computed(() => !isCurrent.value && (props.row.role === 'learner' || (isOwner.value && props.row.role === 'manager')))
+const canManageAccount = computed(() => mayManageAccount(props.actor, props.row))
 /** The one-time link the actor may issue the account: a new invitation while it is invited, recovery once it is active. */
 const linkPurpose = computed(() => {
   if (!canManageAccount.value) return null
-  if (props.row.status === 'invited') return hasPermission(props.actor, 'accounts.invite') ? 'invitation' : null
-  if (props.row.status === 'active') return hasPermission(props.actor, 'accounts.recovery.write') ? 'recovery' : null
+  if (props.row.status === 'invited') return canManage(props.actor, 'accounts.invite') ? 'invitation' : null
+  if (props.row.status === 'active') return canManage(props.actor, 'accounts.recovery.write') ? 'recovery' : null
   return null
 })
 const memberships = computed(() => props.groups.filter(group => props.row.groupIds?.includes(group.id)))
 const canManageMembership = (groupId: string) => canManageAccount.value && hasGroupPermission(props.actor, groupId, 'groups.members.write')
-const canCreateGroups = computed(() => hasPermission(props.actor, 'groups.create'))
+const canCreateGroups = computed(() => canManage(props.actor, 'groups.create'))
 const availableGroups = computed(() => props.groups.filter(group => canManageMembership(group.id) && !props.row.groupIds?.includes(group.id)))
 const learnerGrants = computed(() => learnerPermissions.filter(permission => props.row.permissions?.includes(permission)))
 const staffGrants = computed(() => managerPermissions.filter(permission => props.row.permissions?.includes(permission)))
+/** The groups each learning grant comes from, for the learner checklist. */
 const inheritedGrants = computed(() => {
   const grants: Partial<Record<LearnerPermission, string[]>> = {}
   for (const group of memberships.value) for (const permission of group.permissions ?? []) (grants[permission] ??= []).push(group.name)
   return grants
 })
+const inheritedPermissions = computed(() => learnerPermissions.filter(permission => inheritedGrants.value[permission]?.length))
+/** Whether every membership's policy is visible, so a grant's missing prerequisite can be told. */
 const grantsComplete = computed(() => props.row.groupIds !== null && memberships.value.length === props.row.groupIds.length &&
   memberships.value.every(group => group.permissions !== null))
-const collectionResult = computed<MessageKey | undefined>(() => {
+const learnerGrantsHint = computed(() => [
+  i18n.t(isOwner.value ? 'managerDirectGrantsHint' : 'managerOwnerEditsPolicy'),
+  ...grantsComplete.value ? [] : [i18n.t('managerInheritedGrantsWithheld')],
+].join(' '))
+function learnerSources(permission: LearnerPermission, granted: boolean) {
+  const groups = inheritedGrants.value[permission]
+  return [
+    ...granted ? [i18n.t('permissionDirectSource')] : [],
+    ...groups?.length ? [i18n.t('permissionInheritedSource', { groups: i18n.formatList(groups, 'conjunction') })] : [],
+  ]
+}
+const collectionResult = computed<TextKey | undefined>(() => {
   const collection = props.collections.find(row => row.id === collectionChoice.value)
   if (!collection) return
   if (props.row.status === 'suspended') return 'permissionCollectionAccountSuspended'
@@ -86,12 +103,12 @@ function changeMembership(groupId: string, add: boolean, done?: () => void) {
   feedback.value = 'membership'
   return run(async signal => {
     const row = props.row
-    await manager(signal).membership(groupId, row.id, add)
+    await (add ? managerApi.enroll(groupId, row.id, signal) : managerApi.removeMember(groupId, row.id, signal))
     emit('change', { ...row, groupIds: add ? [...row.groupIds!, groupId] : row.groupIds!.filter(value => value !== groupId) })
     groupToAdd.value = ''
     done?.()
     toast.success(i18n.t('managerSaved'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 
 function savePermissions(permissions: (LearnerPermission | ManagerPermission)[], area: 'learner' | 'staff') {
@@ -100,32 +117,32 @@ function savePermissions(permissions: (LearnerPermission | ManagerPermission)[],
   if (revision === null) return
   feedback.value = area
   return run(async signal => {
-    const { accessRevision } = await manager(signal).permissions(row.id, permissions, revision)
+    const { accessRevision } = await managerApi.permissions(row.id, permissions, revision, signal)
     emit('change', { ...row, permissions, accessRevision })
     toast.success(i18n.t('managerSaved'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 
 function deleteAccount(done: () => void) {
   const row = props.row
   feedback.value = 'action'
   return run(async signal => {
-    await manager(signal).deleteAccount(row.id)
+    await managerApi.deleteAccount(row.id, signal)
     done()
     emit('remove', row.id)
     toast.success(i18n.t('managerAccountDeleted'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 
 function revokeInvitation(done: () => void) {
   const row = props.row
   feedback.value = 'action'
   return run(async signal => {
-    await manager(signal).revokeInvitation(row.id)
+    await managerApi.revokeInvitation(row.id, signal)
     done()
     emit('remove', row.id)
     toast.success(i18n.t('managerInvitationRevoked'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 
 function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', done: () => void) {
@@ -137,18 +154,18 @@ function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', d
   feedback.value = 'action'
   return run(async signal => {
     if (roleChange) {
-      const { accessRevision } = await manager(signal).accountRole(row.id, action, row.accessRevision!)
+      const { accessRevision } = await managerApi.accountRole(row.id, action, row.accessRevision!, signal)
       emit('change', action === 'grant_manager' ? { ...row, accessRevision, role: 'manager' } : {
         ...row, accessRevision, role: 'learner', groupDelegations: row.groupDelegations === null ? null : [],
         collectionDelegations: row.collectionDelegations === null ? null : [], permissions: row.permissions === null ? null : learnerGrants.value,
       })
     } else {
-      await manager(signal).accountControl(row.id, action)
+      await managerApi.accountControl(row.id, action, signal)
       if (action !== 'revoke_sessions') emit('change', { ...row, status: action === 'suspend' ? 'suspended' : 'active' })
     }
     done()
     toast.success(i18n.t('managerSaved'))
-  }, 'managerUpdateError')
+  }, 'commonSaveError')
 }
 </script>
 
@@ -167,8 +184,8 @@ function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', d
         </div>
       </CardHeader>
       <CardFooter v-if="canManageAccount" class="border-t">
-        <AccountActions :row="row" :owner="isOwner" :busy="locked" :can-change-status="hasPermission(actor, 'accounts.status.write')"
-          :can-revoke="hasPermission(actor, 'accounts.sessions.revoke')" :error="error('action')" @open="message = null" @confirm="changeAccount">
+        <AccountActions :row="row" :owner="isOwner" :busy="locked" :can-change-status="canManage(actor, 'accounts.status.write')"
+          :can-revoke="canManage(actor, 'accounts.sessions.revoke')" :error="error('action')" @open="message = null" @confirm="changeAccount">
           <AccountLinkDialog v-if="linkPurpose" :row="row" :purpose="linkPurpose" :locked="locked" @change="emit('change', $event)"
             @busy-change="linking = $event; emit('busy-change', $event)" />
         </AccountActions>
@@ -200,7 +217,7 @@ function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', d
         <p v-else class="text-sm text-muted-foreground">{{ i18n.t('managerNoMemberships') }}</p>
         <p v-if="canManageAccount && row.status !== 'suspended' && !groups.length" class="text-sm text-muted-foreground">
           {{ i18n.t('managerNoGroupsToJoin') }}
-          <RouterLink v-if="canCreateGroups" :to="{ name: 'manager', query: { section: 'groups' } }" class="font-medium text-primary underline-offset-4 hover:underline">
+          <RouterLink v-if="canCreateGroups" :to="managerLinks.group()" class="font-medium text-primary underline-offset-4 hover:underline">
             {{ i18n.t('managerCreateGroupLink') }}
           </RouterLink>
         </p>
@@ -236,12 +253,19 @@ function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', d
       <AlertDescription>{{ i18n.t('managerOwnerAccess') }}</AlertDescription>
     </Alert>
     <template v-else-if="row.permissions !== null">
-      <LearnerGrantsEditor :permissions="learnerGrants" account :group-grants="inheritedGrants" :grants-complete="grantsComplete" :busy="locked"
-        :read-only="!isOwner" :error="error('learner')" @save="permissions => savePermissions([...staffGrants, ...permissions], 'learner')" />
-      <StaffGrantsEditor v-if="row.role === 'manager'" :permissions="staffGrants" :busy="locked" :read-only="!isOwner" :error="error('staff')"
+      <GrantChecklist :title="i18n.t('workspacePermissions')" :description="learnerGrantsHint" :sections="checklist(learnerPermissions)"
+        :saved="learnerGrants" :inherited="inheritedPermissions" :note-missing="grantsComplete" :sources="learnerSources" :busy="locked"
+        :read-only="!isOwner" :error="error('learner') && i18n.t(error('learner')!)"
+        @save="permissions => savePermissions([...staffGrants, ...permissions], 'learner')" />
+      <GrantChecklist v-if="row.role === 'manager'" :title="i18n.t('managerStaffPermissions')"
+        :description="`${i18n.t('managerSiteGrantsHint')} ${i18n.t('permissionCollectionSiteScope')}`" :sections="staffPermissionSections"
+        :presets="staffPresets" :saved="staffGrants" :busy="locked" :read-only="!isOwner" :error="error('staff') && i18n.t(error('staff')!)"
         @save="permissions => savePermissions([...permissions, ...learnerGrants], 'staff')" />
     </template>
 
+    <AccountAiAllowance v-if="row.aiAllowance" :account-id="row.id" :allowance="row.aiAllowance" :can-edit="canManage(actor, 'ai.config.write')"
+      :locked="locked" @change="aiAllowance => emit('change', { ...row, aiAllowance })" />
+    <AccountQuotas v-if="row.quotas" :account-id="row.id" :quotas="row.quotas" :locked="locked" @change="quotas => emit('change', { ...row, quotas })" />
     <GroupDelegationEditor v-if="row.role === 'manager' && row.groupDelegations !== null" :account="row" :groups="groups" :locked="locked" :read-only="!isOwner"
       @change="(groupDelegations, accessRevision) => emit('change', { ...row, groupDelegations, accessRevision })"
       @busy-change="delegating = $event; emit('busy-change', $event)" />
@@ -249,8 +273,8 @@ function changeAccount(action: AccountAction | 'revoke_invitation' | 'delete', d
       @change="(collectionDelegations, accessRevision) => emit('change', { ...row, collectionDelegations, accessRevision })"
       @busy-change="delegating = $event; emit('busy-change', $event)" />
     <AccountDangerZone v-if="canManageAccount" :row="row" :busy="locked" :error="error('action')"
-      :can-revoke-invitation="row.status === 'invited' && hasPermission(actor, 'accounts.invite')"
-      :can-suspend="hasPermission(actor, 'accounts.status.write') && row.status === 'active'" :can-delete="isOwner && row.status !== 'invited'"
+      :can-revoke-invitation="row.status === 'invited' && canManage(actor, 'accounts.invite')"
+      :can-suspend="canManage(actor, 'accounts.status.write') && row.status === 'active'" :can-delete="isOwner && row.status !== 'invited'"
       @open="message = null" @confirm="changeAccount" />
   </article>
 </template>

@@ -1,6 +1,9 @@
 /**
- * Every `error` code the application Worker returns in a JSON error body or a tutor stream `error` event. The HTTP status
- * carries the class of failure; the code tells the client which message or recovery applies.
+ * Every `error` code the Workers return in a JSON error body or a tutor stream `error` event. The HTTP status carries the
+ * class of failure; the code tells the client which message or recovery applies. The Worker answers errors only through
+ * its typed `fail` and `errorBody`, so the type checks each code it sends; `tests/hostedErrorCodes.test.ts` checks that
+ * the list keeps no code the Worker no longer sends.
+ * @internal
  */
 export const hostedErrorCodes = [
   // Requests and sessions
@@ -11,26 +14,61 @@ export const hostedErrorCodes = [
   // in (a passkey or a linked identity), which cannot be removed; an account at its passkey limit
   'sign_in_failed', 'link_invalid', 'passkey_failed', 'last_sign_in_method', 'passkey_limit',
   // Agents: a consent request or answer that is malformed, expired or already used; too many agents; an MCP request
-  // whose agent session ended, in OAuth's own words so the client connects again
-  'agent_request_invalid', 'agent_limit', 'invalid_token',
+  // whose agent session ended, in OAuth's own words so the client connects again; an MCP request or an image sent
+  // through it past its bound (`agentRequestLimits`, with `maxBytes`)
+  'agent_request_invalid', 'agent_limit', 'invalid_token', 'agent_request_too_large', 'agent_image_too_large',
   // Staff workspace
   'management_conflict', 'already_member', 'cannot_delete_account', 'email_taken',
   // A sign-in provider whose issuer another provider of the site has, or whose OpenID Connect metadata could not be read
   'sign_in_provider_taken', 'sign_in_provider_unreachable',
-  // Practice; `no_mistakes` when a learner practises mistakes in a set with none left; `exam_changed` when an exam was
+  // Practice; `no_mistakes` when a learner practises their mistakes, or makes a Mistake board, with none open; `exam_changed` when an exam was
   // withdrawn or republished since the learner opened it
-  'attempt_not_found', 'attempt_conflict', 'invalid_action', 'no_mistakes', 'exam_changed',
-  // Learning
-  'lecture_changed', 'canvas_changed', 'details_changed', 'conversation_changed', 'learning_sources_changed',
-  'material_limit', 'learning_limit', 'board_limit', 'syllabus_limit', 'image_limit', 'session_limit',
-  // AI and the tutor; `tutor_reply_limit` when a tutor run used its steps or its reply's output budget before answering
-  'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_api_key_required', 'ai_endpoint_unavailable',
-  'ai_credential_name_taken', 'ai_profile_name_taken', 'ai_priority_taken', 'ai_provider_auth', 'ai_provider_settings',
+  'attempt_not_found', 'attempt_conflict', 'invalid_action', 'no_mistakes', 'mistake_board_too_large', 'exam_changed',
+  // Learning; `answer_limit` when a learner gave a question stop as many answers as one revision of a lesson takes;
+  // `board_save_too_large` when one save of a board's changes exceeds `requestBodyLimits.board`, and
+  // `plot_expressions_too_long` when the plot expressions of one save or one lesson page exceed
+  // `plotLimits.saveExpressionChars`
+  'lecture_changed', 'answer_limit', 'board_changed', 'board_save_too_large', 'plot_expressions_too_long', 'details_changed', 'learning_sources_changed',
+  'syllabus_limit',
+  // An account's quotas (`LearnerQuotas`), each answered with the quota (`limit`) and how much is used (`used`, `QuotaUse`):
+  // its stored files and its stored text in bytes, its own learnings, its own boards in a learning; and a written answer
+  // longer than the account's model grades
+  'file_storage_limit', 'text_storage_limit', 'learning_limit', 'board_limit', 'answer_too_long',
+  // A lesson save that shows an image the lecture does not hold (`images`), repeats an id within the lesson (`ids`), or orders
+  // a page it neither writes nor has (`pages`); one larger than a lesson save's body (`maxBytes`, `requestBodyLimits.lesson`)
+  'lesson_image_unknown', 'lesson_id_taken', 'lesson_page_unknown', 'lesson_too_large',
+  // Tutor conversations: a question that does not follow the last turn, or a retried submission that differs from the
+  // recorded one; a conversation at its turn limit; an account at its conversation limit
+  'conversation_changed', 'conversation_full', 'conversation_limit',
+  // AI and the tutor; `ai_credential_in_use` when a key to delete is still named by a profile or media capability, and
+  // `ai_profile_in_use` when a profile to delete is the site default or assigned to a group; `tutor_context_changed` when
+  // what a conversation rests on changed; `tutor_reply_limit` when a tutor run used its steps or its reply's output budget
+  // before answering
+  'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_endpoint_unavailable', 'ai_endpoint_mismatch',
+  'ai_credential_name_taken', 'ai_credential_in_use', 'ai_profile_name_taken', 'ai_profile_in_use', 'ai_provider_auth', 'ai_provider_settings',
   'ai_provider_failed', 'tutor_context_changed', 'tutor_stopped', 'tutor_steer_limit', 'tutor_reply_limit', 'tutor_request_too_large',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',
-  // The speech provider failed while a lecture's narration was prepared, before publishing or on request
-  'narration_failed',
+  // A lecture's narration could not be prepared: the speech provider failed, or a clip could not be claimed yet; and a
+  // lecture published before every clip of its narration is prepared
+  'narration_failed', 'narration_incomplete',
+  // A stored file's key already holds other bytes; a file never changes under its key
+  'stored_file_conflict',
+  // An image larger than the site's upload limit (`imageUploadBytes`, with `maxBytes`); a practice set save request larger
+  // than one batch (`practiceSetLimits.batchBytes`, with `maxBytes`) or of more questions (`batchQuestions`)
+  'image_too_large', 'practice_set_batch_too_large',
+  // A material's details past their limits (`materialLimits`); a section longer than one batch of text, or a batch past
+  // its limits (`materialSectionLimits`); an original larger than the site's upload limit (with `maxBytes`); a batch
+  // of a material's save that a newer save replaced, or that does not follow the sections written so far; a
+  // transcription round of more clips than one takes, or a clip longer than a segment (`materialTranscriptLimits`)
+  'material_title_too_long', 'material_edition_too_long', 'material_locator_too_long', 'material_file_name_too_long',
+  'material_section_too_long', 'material_batch_too_large', 'material_file_too_large', 'material_save_changed',
+  'transcript_round_too_large', 'transcript_clip_too_long',
 ] as const
 
 export type HostedErrorCode = typeof hostedErrorCodes[number]
 
+/**
+ * The options of a schema's refinement that refuse a value past a limit of the contract with the error `code` naming it
+ * (such as `material_locator_too_long`), rather than `invalid_request`: the Worker answers it with 400 and the code.
+ */
+export const refusedAs = (code: HostedErrorCode) => ({ params: { limit: code }, abort: true }) as const

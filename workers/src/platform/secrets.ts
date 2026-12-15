@@ -1,9 +1,24 @@
+import { fromBase64, toBase64 } from './digest'
 import type { Bindings } from './http'
 
 /**
- * Secrets the site stores in D1, such as AI provider keys and sign-in providers' client secrets, sealed with AES-GCM under
- * the deployment's `CONFIG_ENCRYPTION_KEY` (32 random bytes in base64). Each secret is bound to a context naming what it
- * belongs to, so a sealed value cannot be moved to another record.
+ * Secrets the site stores in D1, AI provider keys and sign-in providers' client secrets, sealed with AES-GCM under the
+ * deployment's `CONFIG_ENCRYPTION_KEY` (32 random bytes in base64). Every sealed secret is bound to its owner: the kind
+ * of record, the record's id and what the secret is good for (an AI key's endpoint, a client secret's issuer), so a
+ * sealed value opens for no other record and no other endpoint or issuer.
+ */
+export interface SecretOwner {
+  kind: 'ai_credential' | 'sign_in_provider'
+  id: string
+  /** What the secret is sent to: an AI key's endpoint, or a sign-in provider's issuer. */
+  audience: string
+}
+
+const context = ({ kind, id, audience }: SecretOwner) => new TextEncoder().encode(`${kind}\n${id}\n${audience}`)
+
+/**
+ * The deployment's `CONFIG_ENCRYPTION_KEY`, or null when it has none, in which case the site stores no secrets: no AI
+ * endpoint is usable and no sign-in provider can be added. A malformed value is a deployment error.
  */
 export function configEncryptionSecret(env: Bindings) {
   const secret = env.CONFIG_ENCRYPTION_KEY
@@ -12,26 +27,32 @@ export function configEncryptionSecret(env: Bindings) {
   return secret
 }
 
-export async function importEncryptionKey(value: string) {
-  const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0))
-  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
+function encryptionKey(env: Bindings) {
+  const secret = configEncryptionSecret(env)
+  if (!secret) throw new Error('CONFIG_ENCRYPTION_KEY is not set, so the site cannot store secrets')
+  return crypto.subtle.importKey('raw', fromBase64(secret), 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
-const encoder = new TextEncoder()
-
-export async function seal(key: CryptoKey, context: string, plaintext: string) {
+/** Secret `plaintext` of `owner`, sealed for storage. */
+export async function sealSecret(env: Bindings, owner: SecretOwner, plaintext: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: encoder.encode(context) }, key, encoder.encode(plaintext),
+    { name: 'AES-GCM', iv, additionalData: context(owner) }, await encryptionKey(env), new TextEncoder().encode(plaintext),
   )
-  return `${btoa(String.fromCharCode(...iv))}.${btoa(String.fromCharCode(...new Uint8Array(ciphertext)))}`
+  return `${toBase64(iv)}.${toBase64(new Uint8Array(ciphertext))}`
 }
 
-export async function unseal(key: CryptoKey, context: string, sealed: string) {
+/**
+ * The secret `sealed` holds for `owner`. A value that does not open, because `CONFIG_ENCRYPTION_KEY` changed since it was
+ * sealed or it was moved to another record, is a deployment error: the message names the record, never the secret.
+ */
+export async function openSecret(env: Bindings, owner: SecretOwner, sealed: string) {
   const [iv, ciphertext] = sealed.split('.')
-  const bytes = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0))
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: bytes(iv!), additionalData: encoder.encode(context) }, key, bytes(ciphertext!),
-  )
-  return new TextDecoder().decode(plaintext)
+  const key = await encryptionKey(env)
+  try {
+    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(iv!), additionalData: context(owner) }, key, fromBase64(ciphertext!))
+    return new TextDecoder().decode(plaintext)
+  } catch {
+    throw new Error(`The stored ${owner.kind} ${owner.id} does not open with CONFIG_ENCRYPTION_KEY; enter it again`)
+  }
 }

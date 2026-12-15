@@ -1,10 +1,10 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { AuthorizationError, authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider'
-import { agentAccessLevels, type AgentAccess, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
+import { accountPages, agentAccessLevels, type AgentAccess, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
 import { agentEndpoints } from '../platform/agent-endpoints'
 import { hostedRoute } from '../platform/authorization'
-import type { App, RequestContext } from '../platform/http'
+import { fail, type App, type RequestContext } from '../platform/http'
 import { sessionToken } from '../platform/identity'
 import { parsed } from '../platform/request'
 import { AgentConnections } from './connections'
@@ -27,7 +27,7 @@ async function validRequest<T>(c: RequestContext, run: () => Promise<T>) {
   try {
     return await run()
   } catch (error) {
-    if (error instanceof AuthorizationError) return c.json({ error: 'agent_request_invalid' }, 400)
+    if (error instanceof AuthorizationError) return fail(c, 'agent_request_invalid', 400)
     throw error
   }
 }
@@ -42,7 +42,7 @@ const route = hostedRoute(consentRoutes)
 
 route('GET', '/oauth/authorize', 'public', c => {
   const query = new URL(c.req.url).search.slice(1)
-  return c.redirect(`/#/connect?request=${encodeURIComponent(query)}`, 302)
+  return c.redirect(`/#${accountPages.connect}?request=${encodeURIComponent(query)}`, 302)
 })
 
 /** `?<the agent's authorization request>`: who is asking, where access goes, and the one-use handle to answer with. */
@@ -75,8 +75,8 @@ route('POST', '/oauth/consent', 'session', async c => {
     // or deny it, which tells the agent.
     const connections = new AgentConnections(c.env.DB)
     const refusal = await connections.refusal(sessionToken(c))
-    if (refusal === 'signed_out') return c.json({ error: 'sign_in_required' }, 401)
-    if (refusal === 'limit') return c.json({ error: 'agent_limit' }, 409)
+    if (refusal === 'signed_out') return fail(c, 'sign_in_required', 401)
+    if (refusal === 'limit') return fail(c, 'agent_limit', 409)
     const approved = await oauth.approveConsent(c.req.raw, handle, { scope: grantedScopes(level) })
     sendCookies(c, approved.headers)
     const details = await oauth.describeConsent(approved.request)

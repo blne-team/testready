@@ -1,9 +1,10 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { findLocale, uuidPattern, type AuditAction } from '@testready/shared'
+import { findLocale, pageLimits, uuidPattern, type AuditAction, type HostedErrorCode } from '@testready/shared'
 import { auditStatement, type AuditChange, type AuditCondition } from './audit'
-import { badRequest, type RequestContext } from './http'
+import { badRequest, fail, LimitRefusal, type RequestContext } from './http'
 import { sessionDigest } from './identity'
+import { fromBase64, toBase64 } from './digest'
 
 /**
  * Request plumbing shared by every route: reading a route's parameters and body, answering for a missing record, and
@@ -48,7 +49,7 @@ export abstract class AccountRepository {
 }
 
 /** The answer for an item that does not exist or is out of the account's reach; the two are not told apart. */
-export const notFound = (c: RequestContext) => c.json({ error: 'not_found' }, 404)
+export const notFound = (c: RequestContext) => fail(c, 'not_found', 404)
 
 /** A route parameter that names a record by its id (a UUID); 400 otherwise. */
 export const idParam = (c: RequestContext, name: string) => {
@@ -81,6 +82,39 @@ export function keysetCursor(value: string | undefined): KeysetCursor | null {
 
 export const cursorOf = (time: number, id: string) => `${time}:${id}`
 
+/**
+ * A cursor for a list paged in an order of its own, such as by titles and then the id: the sort values of a page's last
+ * row, as base64url JSON. `sortCursor` reads a list's `cursor` query value with its `size` values (null when absent, 400
+ * when malformed), `sortCursorOf` writes the cursor of a page's last row, and `afterCursor` is the SQL that keeps the rows
+ * after it in the list's order (`columns`, each with its collation).
+ */
+export type SortCursor = (string | number)[]
+
+export function sortCursor(value: string | undefined, size?: number): SortCursor | null {
+  if (value === undefined) return null
+  if (value.length > pageLimits.cursorChars) badRequest()
+  let values: unknown
+  try {
+    values = JSON.parse(new TextDecoder().decode(fromBase64(value, 'base64url')))
+  } catch {
+    badRequest()
+  }
+  const schema = z.array(z.union([z.string(), z.number()]))
+  return parseValue(size === undefined ? schema : schema.length(size), values)
+}
+
+export const sortCursorOf = (...values: SortCursor) => toBase64(Uint8Array.from(new TextEncoder().encode(JSON.stringify(values))), 'base64url')
+
+/** SQL and its arguments: the row of sort `columns` comes after `cursor` (`sortCursor`), or any row without one. */
+export const afterCursor = (columns: string[], cursor: SortCursor | null) => cursor
+  ? { sql: `(${columns.join(', ')}) > (${columns.map(() => '?').join(', ')})`, args: cursor }
+  : { sql: '1', args: [] }
+
+/** The `cursor` query value of a list paged by id alone (the id of the last row before): null when absent, 400 when not an id. */
+export const idCursor = (value: string | undefined) => value === undefined ? null : uuidPattern.test(value) ? value : badRequest()
+/** The `cursor` query value of a page that continues after a position (a list in position order), or null for the first page. */
+export const positionCursor = (value: string | undefined) => value === undefined ? null : numberParam(value, 0)
+
 /** Zod fields for route bodies: a record id, and a revision the client read (`.nullable()` for one not created yet). */
 export const idField = z.string().regex(uuidPattern)
 export const revisionField = z.number().int().min(0)
@@ -96,6 +130,9 @@ export const idsField = (max: number) => z.array(idField).max(max).refine(ids =>
 export function parseValue<T extends z.ZodType>(schema: T, value: unknown, details = false): z.output<T> {
   const result = schema.safeParse(value)
   if (result.success) return result.data
+  // A value past a named limit (`refusedAs`) is refused with that limit's code.
+  const limit = result.error.issues.find(issue => issue.code === 'custom' && issue.params?.limit)
+  if (limit?.code === 'custom') throw new LimitRefusal(limit.params!.limit as HostedErrorCode)
   if (details) throw new RequestValidationError(result.error)
   return badRequest()
 }

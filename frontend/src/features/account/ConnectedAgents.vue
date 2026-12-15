@@ -1,52 +1,36 @@
 <script setup lang="ts">
-import { shallowRef, useId } from 'vue'
-import { Copy } from '@lucide/vue'
+import { useId } from 'vue'
 import type { AgentConnection } from '@testready/shared'
 import { toast } from 'vue-sonner'
 import { apiUrl } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
-import { agentAccessLabels } from './agentAccess'
+import { agentAccessLabels } from '@/app/agentAccess'
 import { useI18nStore } from '@/i18n/store'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
-import { Spinner } from '@/ui/components/spinner'
+import CopyButton from '@/ui/CopyButton.vue'
 import { accountApi } from './api'
 
+/**
+ * The MCP server's address to give an agent, and the agents the account connected, each with Disconnect. A disconnect
+ * that fails says so in its dialog, until the dialog opens or closes again.
+ */
+const agents = defineModel<AgentConnection[]>('agents', { required: true })
 const i18n = useI18nStore()
 const id = useId()
 const address = `${location.origin}${apiUrl('/mcp')}`
-const agents = shallowRef<AgentConnection[]>()
 const { busy, message, run } = useRequestTask()
-
-function load() {
-  return run(async signal => {
-    const response = await accountApi.agents(signal)
-    if (!signal.aborted) agents.value = response.agents
-  }, 'settingsAgentsLoadError')
-}
 
 function disconnect(agent: AgentConnection, done: () => void) {
   return run(async signal => {
     await accountApi.disconnectAgent(agent.id, signal)
     if (signal.aborted) return
     done()
-    agents.value = agents.value?.filter(connection => connection.id !== agent.id)
+    agents.value = agents.value.filter(connection => connection.id !== agent.id)
     toast.success(i18n.t('settingsAgentDisconnected'))
   }, 'settingsAgentDisconnectError')
 }
-
-async function copyAddress() {
-  try {
-    await navigator.clipboard.writeText(address)
-    toast.success(i18n.t('settingsAgentAddressCopied'))
-  } catch {
-    toast.error(i18n.t('settingsAgentAddressCopyError'))
-  }
-}
-
-void load()
 </script>
 
 <template>
@@ -57,23 +41,13 @@ void load()
         <h3 class="text-sm font-medium">{{ i18n.t('settingsAgentAddress') }}</h3>
         <div class="flex flex-wrap items-center gap-2">
           <code dir="ltr" class="min-w-0 flex-1 basis-48 select-all rounded-md bg-muted px-3 py-2 text-xs wrap-anywhere sm:text-sm">{{ address }}</code>
-          <Button variant="outline" size="sm" @click="copyAddress">
-            <Copy aria-hidden="true" />{{ i18n.t('settingsAgentAddressCopy') }}
-          </Button>
+          <CopyButton size="sm" :text="address" :label="i18n.t('settingsAgentAddressCopy')" />
         </div>
       </CardContent>
-      <CardContent v-if="busy && !agents" class="border-t py-5">
-        <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{{ i18n.t('settingsAgentsLoading') }}</p>
-      </CardContent>
-      <CardContent v-if="message" class="border-t py-5">
-        <WorkspaceNotice tone="error" :text="i18n.t(message)">
-          <Button v-if="!agents" variant="outline" size="sm" @click="load">{{ i18n.t('savedRetry') }}</Button>
-        </WorkspaceNotice>
-      </CardContent>
-      <CardContent v-if="agents?.length === 0" class="border-t py-5 text-sm text-muted-foreground">
+      <CardContent v-if="agents.length === 0" class="border-t py-5 text-sm text-muted-foreground">
         {{ i18n.t('settingsAgentsEmpty') }}
       </CardContent>
-      <ul v-if="agents?.length">
+      <ul v-if="agents.length">
         <li v-for="agent in agents" :key="agent.id" class="border-t">
           <CardContent class="flex flex-wrap items-start justify-between gap-3 py-5">
             <div class="min-w-0 flex-1 basis-56 space-y-2">
@@ -82,14 +56,14 @@ void load()
                 <dt class="text-muted-foreground">{{ i18n.t('settingsAgentRedirectHost') }}</dt>
                 <dd class="wrap-anywhere"><bdi>{{ agent.redirectHost }}</bdi></dd>
                 <dt class="text-muted-foreground">{{ i18n.t('settingsAgentConnectedAt') }}</dt>
-                <dd><time :datetime="new Date(agent.createdAt).toISOString()">{{ i18n.formatDateTime(agent.createdAt) }}</time></dd>
+                <dd><time :datetime="new Date(agent.createdAt).toISOString()">{{ i18n.d(agent.createdAt, 'dateTime') }}</time></dd>
                 <dt class="text-muted-foreground">{{ i18n.t('agentAccess') }}</dt>
                 <dd>{{ i18n.t(agentAccessLabels[agent.access]) }}</dd>
               </dl>
             </div>
             <ConfirmAction :title="i18n.t('settingsAgentDisconnectTitle', { name: agent.clientName })"
               :description="i18n.t('settingsAgentDisconnectDescription')" :confirm-label="i18n.t('settingsAgentDisconnect')"
-              :busy="busy" :error="message && i18n.t(message)" destructive @confirm="done => disconnect(agent, done)">
+              :busy="busy" :error="message && i18n.t(message)" destructive @confirm="done => disconnect(agent, done)" @update:open="message = null">
               <Button variant="outline" size="sm" :disabled="busy" :aria-label="i18n.t('settingsAgentDisconnectTitle', { name: agent.clientName })">
                 {{ i18n.t('settingsAgentDisconnect') }}
               </Button>

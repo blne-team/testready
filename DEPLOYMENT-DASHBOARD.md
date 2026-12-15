@@ -2,8 +2,8 @@
 
 This guide sets up one TestReady environment with the Cloudflare dashboard and your Git host's website, without running
 Wrangler on your own machine. It produces the same deployment as the [command-line guide](DEPLOYMENT.md): a public site
-Worker with the Vue app, a private application Worker joined to it by a Service Binding, one D1 database, four private R2
-buckets, a KV namespace for agent OAuth, the rate limits, the daily cleanup, passkey sign-in
+Worker with the Vue app, a private application Worker joined to it by a Service Binding, one D1 database, one private R2
+bucket, a KV namespace for agent OAuth, the rate limits, the daily cleanup, passkey sign-in
 and your custom domain. Repeat it for each environment (staging, production) with separate resources and names.
 
 ## How the dashboard deployment works
@@ -16,7 +16,7 @@ recommends treating it as the
 [source of truth](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth), and a deploy
 replaces variables, routes and cron triggers changed in the dashboard.
 
-So you do these parts in the dashboard: create the database, buckets and namespace;
+So you do these parts in the dashboard: create the database, bucket and namespace;
 initialize the database; connect both Workers to the repository; store the secrets; add the custom domain. You write two
 small configuration files in your copy of the repository, using your Git host's web editor. Some settings exist only in
 that file:
@@ -26,7 +26,7 @@ that file:
 | Rate limits (`LOGIN_LIMIT`, `ATTEMPT_START_LIMIT`, `SEARCH_LIMIT`, `LEARNING_AI_LIMIT`) | Rate limiting bindings are [configured only in the Wrangler configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) and are not shown in the dashboard. |
 | Static assets and `run_worker_first` | [Static assets](https://developers.cloudflare.com/workers/static-assets/) are uploaded by `wrangler deploy` from the `[assets]` section. |
 | D1, R2, KV and Service bindings, `nodejs_compat`, the cron trigger, logs, `workers_dev = false`, `preview_urls = false` | Each deploy applies them from the file. Adding them in the dashboard instead would be replaced or drift from the repository. |
-| Plain variables (`APP_ORIGIN`, `AI_ALLOWED_ENDPOINTS`, `AI_CAPABILITIES`) | A deploy [overrides variables changed in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth). |
+| Plain variables (`APP_ORIGIN`, `AI_ALLOWED_ENDPOINTS`) | A deploy [overrides variables changed in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth). |
 
 Secrets are the exception: you store them in the dashboard, and deploys keep them.
 
@@ -36,14 +36,14 @@ You need:
 
 - A Cloudflare account with Workers, D1 and R2 available. R2 needs a subscription: open
   **Storage & databases > R2 > Overview** and complete the checkout ([R2 get started](https://developers.cloudflare.com/r2/get-started/)).
+  The Workers Free plan is enough (see [DEPLOYMENT.md](DEPLOYMENT.md#before-you-start)).
 - A domain whose DNS zone is on Cloudflare, for the site's custom domain, for example `learn.example.com`.
 - A GitHub or GitLab account with your own copy of this repository. On GitHub, **fork** it: you can later bring in new
   releases with **Sync fork**. The configuration files you add hold identifiers and addresses, not secrets (Cloudflare
   describes [KV namespace IDs](https://developers.cloudflare.com/kv/concepts/kv-namespaces/) as public and bound to your
   account). If you prefer not to publish them, use a private repository instead.
 
-Nothing runs on your machine. Cloudflare's build environment provides Node.js 24, which meets `frontend/package.json`,
-and downloads the pinned OCR models during the build.
+Nothing runs on your machine. Cloudflare's build environment provides Node.js 24, which meets the root `package.json`.
 
 The steps use the example names from [DEPLOYMENT.md](DEPLOYMENT.md#before-you-start). Choose your own and use them
 consistently.
@@ -54,38 +54,34 @@ consistently.
 | Site Worker | `testready` |
 | Application Worker | `testready-app` |
 | D1 database | `testready-prod` |
-| R2 bucket for lecture recordings | `testready-prod-lecture-recordings` |
-| R2 bucket for board and lecture slide images | `testready-prod-board-media` |
-| R2 bucket for material documents | `testready-prod-material-documents` |
-| R2 bucket for practice question images | `testready-prod-question-media` |
+| R2 bucket for stored files | `testready-prod-files` |
 | KV namespace for agent OAuth | `testready-prod-oauth` |
 | Application configuration file | `workers/app.prod.toml` |
 | Site configuration file | `workers/site.prod.toml` |
 
-Do not name the configuration files `*.local.toml`: the repository ignores that pattern, which is meant for the
-command-line guide's local files.
+Name them `*.prod.toml` as in the table; `*.local.toml` is the command-line guide's naming. `.gitignore` lists both
+patterns, so neither lands in the upstream repository by accident.
 
 ## 1. Create the database and storage
 
 1. **D1.** Open the **D1 SQL database** page, create a database named `testready-prod` and leave the location hint at its
    default. Copy the database ID (a UUID) from the database's page.
    [D1 get started](https://developers.cloudflare.com/d1/get-started/)
-2. **R2.** On **Storage & databases > R2 > Overview**, create the four buckets from the table. Leave them private: do not
+2. **R2.** On **Storage & databases > R2 > Overview**, create the bucket from the table. Leave it private: do not
    turn on public access or a public development URL. The application Worker checks access for every file it serves.
    [Create R2 buckets](https://developers.cloudflare.com/r2/buckets/create-buckets/)
 3. **KV.** Open the **Workers KV** page, select **Create instance**, name it `testready-prod-oauth` and select
    **Create**. Copy its ID from the namespace list. The namespace holds the OAuth clients, grants and tokens of agents
    people connect through the MCP server. [KV get started](https://developers.cloudflare.com/kv/get-started/)
 
-**Confirm:** the D1 page lists `testready-prod`, R2 lists four buckets with public access off, and Workers KV lists
+**Confirm:** the D1 page lists `testready-prod`, R2 lists the bucket with public access off, and Workers KV lists
 `testready-prod-oauth`. You have the database ID and the namespace ID.
 
 ## 2. Write the environment's Worker configuration
 
 In your copy of the repository on GitHub or GitLab, create two files in the `workers` folder with the web editor (on
-GitHub: **Add file > Create new file**) and commit them to your production branch, normally `main`. Use a **private**
-copy: these files name your database, buckets and namespace, and the public repository ignores them (`.gitignore` lists
-`workers/*.prod.toml`), so a clone only commits them with `git add -f`.
+GitHub: **Add file > Create new file**) and commit them to your production branch, normally `main`. `.gitignore` lists `workers/*.prod.toml` so they never reach the
+upstream repository; the web editor commits them anyway, and a local clone needs `git add -f`.
 
 **`workers/app.prod.toml`**: paste the contents of `workers/wrangler.app.example.toml`, then set:
 
@@ -94,14 +90,13 @@ copy: these files name your database, buckets and namespace, and the public repo
 | `name` | `testready-app`. It must equal the application Worker's name in step 4. |
 | `APP_ORIGIN` | The site address, such as `https://learn.example.com`, with no trailing slash. The API rejects requests for any other origin, and passkeys belong to its host: moving the site to another host invalidates every passkey, and each person then needs a recovery link. |
 | `database_name`, `database_id` | `testready-prod` and its ID from step 1. |
-| `bucket_name` of `LECTURE_RECORDINGS`, `BOARD_MEDIA`, `MATERIAL_DOCUMENTS`, `QUESTION_MEDIA` | The matching bucket from step 1. Keep them separate: the daily cleanup of each bucket removes what its own records no longer use. |
+| `bucket_name` of `FILES` | The bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `id` of `OAUTH_KV` | The namespace ID from step 1. |
 | `namespace_id` of each `[[ratelimits]]` | A number unique within your Cloudflare account, as a string such as `"2002"`. Give every environment its own numbers. |
-| `AI_CAPABILITIES` | Optional, and commented out in the example. To offer speech and transcription with Fish Audio, uncomment it and store the `FISH_API_KEY` secret in step 5. |
 | `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
 
 Keep `compatibility_flags = ["nodejs_compat"]`, `workers_dev = false`, `preview_urls = false`, the `[triggers]` cron (it
-runs the daily cleanup of expired records and unused media) and `[observability.logs]`.
+runs the daily cleanup of expired records and unused stored files) and `[observability.logs]`.
 
 **`workers/site.prod.toml`**: paste the contents of `workers/wrangler.toml`, then set:
 
@@ -136,7 +131,9 @@ exist. Delete the database, create a new empty one, put its new ID in `workers/a
 the single command in [DEPLOYMENT.md step 4](DEPLOYMENT.md#4-initialize-the-database), run once from any machine with
 Wrangler.
 
-A new environment is an empty platform: it has no collections, study materials, practice sets, exams or learnings. Once
+A new environment is an empty platform: it has no collections, study materials, practice sets, exams, learnings or tutor
+skills (the repository's `tutor-skills/` folder holds examples, which an admin imports under **Manage → AI → Tutor skills**
+with **Import SKILL.md**). Once
 you are the owner (step 7), add content in the manager workspace: create a collection and choose its audience, import or
 write its practice sets, add study materials, define exams, and author learnings from them; publish each part for
 learners to see it. A connected agent can also read your collections and draft learnings over MCP (see
@@ -147,11 +144,15 @@ learners to see it. A connected agent can also read your collections and draft l
 The command-line script deploys nothing unless the release checks pass. Here the build command runs the same checks,
 `pnpm check`, as `scripts/deploy-cf.sh` does, so a failing check stops the build before the deploy command runs:
 
-1. the shared contract tests,
-2. the Worker type check,
-3. the frontend design-system guard and unused-code check,
-4. the OCR model download (checksum-verified) and the type-checked frontend build,
-5. the Worker/D1 integration tests.
+1. the shared contract tests and their type check,
+2. the Worker type check (source and tests),
+3. the module boundary check,
+4. the frontend design-system guard and the frontend tests,
+5. the unused-code check (in every package, and in production code alone),
+6. the third-party licence check (the list matches the dependencies, and every licence is on the allowlist: permissive
+   licences and MPL-2.0, never GPL, AGPL, LGPL or other strong copyleft),
+7. the type-checked frontend build,
+8. the Worker tests: unit tests in Node, then the Worker/D1 integration tests.
 
 Create the Worker from the repository: in **Workers & Pages**, select **Create application**, choose **GitHub** or
 **GitLab**, authorize Cloudflare's access to your copy of the repository if asked, select it and enter these settings
@@ -178,9 +179,9 @@ Cloudflare's references: [build configuration](https://developers.cloudflare.com
 [several Workers from one repository](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/).
 
 **Confirm:** the Worker's **Deployments** tab, under **View build history**, shows a successful build. **Settings >
-Bindings** lists `DB`, `OAUTH_KV` and the four R2 buckets, and **Settings > Triggers > Cron Triggers** shows
+Bindings** lists `DB`, `OAUTH_KV` and the `FILES` R2 bucket, and **Settings > Triggers > Cron Triggers** shows
 `15 4 * * *`. The rate limits do not appear in the dashboard. **Domains & Routes** is empty: the application Worker has
-no public URL. Until step 5, its requests fail without the secrets; nothing public reaches it yet.
+no public URL. Until step 5 it has no `CONFIG_ENCRYPTION_KEY`, so AI and sign-in providers stay unavailable; nothing public reaches it yet.
 
 ## 5. Store the secrets
 
@@ -191,10 +192,9 @@ choose the **Secret** type, enter each name and value, and select **Deploy**.
 | Secret | Value |
 | --- | --- |
 | `CONFIG_ENCRYPTION_KEY` | A random 32-byte key in base64 (44 characters ending in `=`). It encrypts the secrets staff save in TestReady: AI provider keys and sign-in providers' client secrets. Generate it with `openssl rand -base64 32`, or in your browser's developer console with `btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))`. |
-| `FISH_API_KEY` | Only if you enabled `AI_CAPABILITIES` with Fish Audio: the Fish Audio API key. |
 
 Keep a secure copy of `CONFIG_ENCRYPTION_KEY`. Restoring a database backup needs the key that was in use when the
-backup was taken. Add the optional AI secrets in [Configure AI](#configure-ai) now or later.
+backup was taken.
 
 Add only secrets here, not plain-text variables: the next build replaces dashboard variables with the configuration
 file's `[vars]`. Secrets stay until you delete them.
@@ -249,17 +249,20 @@ Record who created the owner, the account ID the script printed and when, in you
 - The application Worker has no public URL: its **Domains & Routes** list is empty.
 - Both Workers' logs are under **Observability** on each Worker's page
   ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)).
-- As the owner, open **Site → Languages** and choose the offered languages and the content language.
+- As the owner, open **Site → Languages** and choose the offered languages and the content language, then **Site →
+  Limits** to check the largest upload, how much of a board the tutor reads and the default quotas of every account.
 - Add test content: a collection with a practice set and a study material, and a learning with one lecture that has a
-  deck and a checkpoint; publish them. Invite a test learner under **People → Users**, open their link in another browser
-  profile to create their passkey, and grant them Practice and Learning. On a
-  phone and a desktop browser, study the deck, take the checkpoint and open its Mistake board.
+  lesson and a checkpoint; publish them. For the lesson, import a lesson file: any lecture editor's **Download lesson
+  file** gives one, such as a sample lecture's in the local preview (`pnpm preview:local`). Invite a
+  test learner under **People → Users**, open their link in another browser profile to create their passkey, and grant
+  them Practice and Learning. On a phone and a desktop browser, study the lesson, take the checkpoint and open its
+  Mistake board.
 - If you configured AI, save a model profile under **AI → Models** and ask the tutor a question.
 - Copy the MCP address from **Settings → Connected agents**, connect an agent to it, and check that it appears there and
   that **Disconnect** removes it.
 
 Before opening the site to learners, work through the
-[release checks](SAAS_DESIGN.md#implementation-sequence-and-release-gates).
+[release checks](design/saas.md#implementation-sequence-and-release-gates).
 
 ## Configure AI
 
@@ -269,19 +272,18 @@ means is in [DEPLOYMENT.md → Configure AI](DEPLOYMENT.md#configure-ai); here i
 | Setting | Where |
 | --- | --- |
 | `AI_ALLOWED_ENDPOINTS` | `[vars]` in `workers/app.prod.toml`: a comma-separated list of exact HTTPS base URLs, such as `"https://api.openai.com/v1,https://api.anthropic.com"`. Leave it unset to disable external providers. Prefer exact URLs to `*` in production. |
-| `AI_CAPABILITIES` | `[vars]` in `workers/app.prod.toml`, in the JSON form the example shows. Omit a capability to leave it off. |
-| `AI_PROVIDER_KEYS` (optional) | A dashboard secret on the application Worker, for example `{"https://api.openai.com/v1":{"Primary":"<secret>"}}`. Staff normally enter provider keys in **AI → Models** instead. |
-| Each capability's `apiKeySecret`, such as `FISH_API_KEY` | A dashboard secret on the application Worker with that name. |
+| Provider keys, model profiles, and speech, transcription and image settings | **AI → Models** in TestReady's manager workspace. Approve the endpoints of the media providers too, such as `https://api.fish.audio/v1`. |
 
 Change a `[vars]` setting by editing the file in your repository and committing it; the push rebuilds and redeploys the
-application Worker. Add secrets as in step 5; a secret takes effect when you select **Deploy**. Learners also need the
+application Worker. Learners also need the
 **Listen to tutor replies read aloud** (`speech.use`) or **Let the tutor create images** (`images.generate`) grant.
 
 ### Rotate the encryption key
 
 Replace the `CONFIG_ENCRYPTION_KEY` secret's value under **Variables and Secrets** and select **Deploy**. Then follow
-[DEPLOYMENT.md → Rotate the encryption key](DEPLOYMENT.md#rotate-the-encryption-key): open each saved profile in
-**AI → Models** and choose **Rotate stored API key**.
+[DEPLOYMENT.md → Rotate the encryption key](DEPLOYMENT.md#rotate-the-encryption-key): in **AI → Models**, choose **Replace key** on each
+API key, and under **Manage → Site → Sign-in** edit each provider and enter its client secret again (an empty field keeps
+the old secret, which no longer opens).
 
 ## Update an existing environment
 
@@ -311,7 +313,7 @@ versions. The next push deploys again, so pause pushes to the production branch 
 
 Rolling back code does not undo database changes. Restoring data uses D1 Time Travel, which Cloudflare documents only
 through Wrangler: follow [DEPLOYMENT.md → Roll back](DEPLOYMENT.md#roll-back) and the recovery steps in
-[SAAS_DESIGN.md](SAAS_DESIGN.md) (revoke restored sessions and reapply account deletions made after the restore point
+[design/saas.md](design/saas.md) (revoke restored sessions and reapply account deletions made after the restore point
 before reopening the site). A restore also needs the `CONFIG_ENCRYPTION_KEY` that was in use at that time.
 [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 
@@ -339,9 +341,9 @@ Follow [DEPLOYMENT.md → Hand over or recover the owner](DEPLOYMENT.md#hand-ove
 | The browser offers no passkey, or creating one fails | `APP_ORIGIN`'s host differs from the address in the browser (passkeys belong to that host), or the person's passkey was made for another environment. Issue a recovery link. |
 | **Continue with …** ends with "Sign-in didn't complete" | See the same row in [DEPLOYMENT.md → Troubleshooting](DEPLOYMENT.md#troubleshooting). |
 | A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
-| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, or `CONFIG_ENCRYPTION_KEY` changed. |
-| Every API request, or every AI request, fails with `500 internal_error` | An AI setting is invalid. The application Worker's **Observability** log entry `TestReady request failed` names it and where it is wrong, never its value: `AI_CAPABILITIES` (including a capability whose `apiKeySecret` is not stored; fails every request), `AI_PROVIDER_KEYS`, `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`. Correct the file and commit, or replace the secret. |
-| Lecture recordings, material documents, board or question images, or AI requests fail with `500 internal_error` | A required binding (`LECTURE_RECORDINGS`, `MATERIAL_DOCUMENTS`, `BOARD_MEDIA`, `QUESTION_MEDIA` or `LEARNING_AI_LIMIT`) is missing from `workers/app.prod.toml`; copy them from `workers/wrangler.app.example.toml`. |
+| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
+| Every AI request fails with `500 internal_error` | An AI setting is invalid, or a stored key no longer opens. The application Worker's **Observability** log entry `TestReady request failed` names `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`, never a value; a key that does not open (because `CONFIG_ENCRYPTION_KEY` changed) is named by its id: enter it again in **AI → Models**. |
+| Lecture narration, materials' original files, board, lesson or question images, or AI requests fail with `500 internal_error` | A required binding (`FILES` or `LEARNING_AI_LIMIT`) is missing from `workers/app.prod.toml`; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | `run_worker_first` in `workers/site.prod.toml` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | A build stops before deploying | A release check failed; the build log names the failing test or type error. |
 | The build fails while installing dependencies | `PNPM_VERSION` is not set on that Worker's build. |

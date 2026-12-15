@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { TooltipProvider } from 'reka-ui'
-import { useEventListener, useMediaQuery } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import { cn } from 'cn'
 import { Separator } from '@/ui/components/separator'
 import { Sidebar, SidebarContent, SidebarRail } from '@/ui/components/sidebar'
-import { provideSidebarContext, SIDEBAR_KEYBOARD_SHORTCUT, SIDEBAR_MOBILE_BREAKPOINT } from '@/ui/components/sidebar/utils'
+import { provideSidebarContext, SIDEBAR_KEYBOARD_SHORTCUT } from '@/ui/components/sidebar/utils'
+import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import CloseSidebarOnNavigate from './CloseSidebarOnNavigate.vue'
 import SidebarToggle from './SidebarToggle.vue'
 
@@ -22,7 +22,7 @@ import SidebarToggle from './SidebarToggle.vue'
 const props = defineProps<{ label: string; collapsed?: boolean; fill?: boolean }>()
 const open = ref(!props.collapsed && leftOpen.value)
 const openMobile = ref(false)
-const isMobile = useMediaQuery(`(max-width: ${SIDEBAR_MOBILE_BREAKPOINT - 1}px)`)
+const { sidebarSheet: isMobile } = useLayoutBreakpoints()
 watch(() => props.collapsed, collapsed => { open.value = !collapsed && leftOpen.value })
 
 function setOpen(value: boolean) {
@@ -55,28 +55,27 @@ const leftOpen = ref(true)
 
 <template>
   <!-- The generated provider's frame, with its sidebar widths as `--sidebar-width` and `--sidebar-width-icon`. -->
-  <TooltipProvider :delay-duration="0">
-    <div data-slot="sidebar-wrapper" :class="cn('group/sidebar-wrapper flex w-full [--sidebar-width:16rem] [--sidebar-width-icon:3rem]',
-      fill ? 'min-h-0 flex-1' : 'min-h-[calc(100svh-var(--site-header-height))]')">
-      <CloseSidebarOnNavigate />
-      <Sidebar collapsible="icon" class="top-(--site-header-height) h-[calc(100svh-var(--site-header-height))]!">
-        <SidebarContent>
-          <nav :aria-label="label"><slot name="sidebar" /></nav>
-        </SidebarContent>
-        <SidebarRail />
-      </Sidebar>
-      <!-- The page's main landmark is the shell's; this column is a plain container. -->
-      <div data-slot="sidebar-inset" :class="cn('relative flex w-full min-w-0 flex-1 flex-col bg-background', fill && 'min-h-0')">
-        <header v-if="$slots.toolbar" class="sticky top-(--site-header-height) z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
-          <SidebarToggle class="-ms-1" />
-          <Separator orientation="vertical" class="me-2 data-[orientation=vertical]:h-4" />
-          <div class="min-w-0 flex-1"><slot name="toolbar" /></div>
-        </header>
-        <slot v-if="fill" />
-        <div v-else class="flex min-w-0 flex-1 flex-col gap-6 p-4 md:p-6">
-          <slot />
-        </div>
+  <div data-slot="sidebar-wrapper" :class="cn('group/sidebar-wrapper flex w-full [--sidebar-width:16rem] [--sidebar-width-icon:3rem]',
+    fill ? 'min-h-0 flex-1' : 'min-h-[calc(100svh-var(--site-header-height))]')">
+    <CloseSidebarOnNavigate />
+    <Sidebar collapsible="icon" class="top-(--site-header-height) h-[calc(100svh-var(--site-header-height))]!">
+      <SidebarContent>
+        <nav :aria-label="label"><slot name="sidebar" /></nav>
+      </SidebarContent>
+      <SidebarRail />
+    </Sidebar>
+    <!-- The page's main landmark is the shell's; this column is a plain container. -->
+    <div data-slot="sidebar-inset" :class="cn('relative flex w-full min-w-0 flex-1 flex-col bg-background', fill && 'min-h-0')">
+      <header v-if="$slots.toolbar" class="sticky top-(--site-header-height) z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
+        <SidebarToggle class="-ms-1" />
+        <!-- A toolbar with nothing in it for this page shows the toggle alone. -->
+        <Separator orientation="vertical" class="me-2 data-[orientation=vertical]:h-4 [&:has(+div:empty)]:hidden" />
+        <div class="min-w-0 flex-1"><slot name="toolbar" /></div>
+      </header>
+      <slot v-if="fill" />
+      <div v-else class="flex min-w-0 flex-1 flex-col gap-6 p-4 md:p-6">
+        <slot />
       </div>
     </div>
-  </TooltipProvider>
+  </div>
 </template>

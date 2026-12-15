@@ -1,81 +1,92 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { draftAnswerIssues, isChoiceAnswer, practiceSetBytes, practiceSetFileSchema } from '../src/draft-question.ts'
-import { draftQuestionChoices, optionLetters, practiceSetLimits } from '../src/saas.ts'
+import { hasFormat, practiceSetBatch, practiceSetFileSchema, practiceSetRequests } from '../src/draft-question.ts'
+import { itemLimits, optionLetters } from '../src/item.ts'
+import { practiceSetLimits } from '../src/limits.ts'
+
+/** A request body's size in UTF-8 bytes, as the Worker's body limit counts it. */
+const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
 
 /** The PNG signature and the start of its header chunk. */
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
 
-test('an imported practice set is read in the canonical draft form', () => {
+test('an imported practice set reads each question as an item, with its option ids by letter', () => {
   const parsed = practiceSetFileSchema.parse({
     title: ' Bank 1 ',
     questions: [
-      { type: 'single_choice', stem: 'Which one?', options: ['a.  First', 'b.  Second'], answer: 'b', image: { data: png } },
-      { type: 'true_false', stem: 'Is it?', answer: 'TRUE', analysis: 'Because.' },
+      { item: { prompt: 'Which one?', interaction: { kind: 'choice', options: [{ text: 'First' }, { text: 'Second', correct: true }] } }, image: { data: png } },
+      { item: { prompt: 'Is it?', interaction: { kind: 'choice', options: [{ text: 'True', correct: true }, { text: 'False' }] }, explanation: ' Because. ' } },
     ],
   })
   assert.equal(parsed.title, 'Bank 1')
   assert.deepEqual(parsed.questions[0], {
-    type: 'single_choice', stem: 'Which one?', options: ['First', 'Second'], answer: 'B', analysis: '', image: { data: png, description: '' },
+    item: { prompt: 'Which one?', interaction: { kind: 'choice', multiple: false, options: [
+      { id: 'a', text: 'First', correct: false }, { id: 'b', text: 'Second', correct: true },
+    ] } },
+    image: { data: png, description: '' },
   })
-  assert.deepEqual(parsed.questions[1], { type: 'true_false', stem: 'Is it?', options: [], answer: 'True', analysis: 'Because.' })
+  assert.equal(parsed.questions[1]!.item.explanation, 'Because.')
+  assert.equal(hasFormat('true_false', parsed.questions[1]!.item), true)
 })
 
 test('an import names the question and field of each problem', () => {
+  const choice = (correct: boolean) => ({ kind: 'choice', options: [{ text: 'A', correct }, { text: 'B' }] })
   const result = practiceSetFileSchema.safeParse({
     title: 'Bank',
     questions: [
-      { type: 'single_choice', stem: 'Fine', options: ['A', 'B'], answer: 'A' },
-      { type: 'single_choice', stem: 'Answer out of range', options: ['A', 'B'], answer: 'C' },
-      { type: 'single_choice', stem: 'Not an image', options: ['A', 'B'], answer: 'A', image: { data: 'data:text/html;base64,PGI+' } },
+      { item: { prompt: 'Fine', interaction: choice(true) } },
+      { item: { prompt: 'No correct option', interaction: choice(false) } },
+      { item: { prompt: 'Not an image', interaction: choice(true) }, image: { data: 'data:text/html;base64,PGI+' } },
     ],
   })
   assert.equal(result.success, false)
-  assert.deepEqual(result.error.issues.map(issue => issue.path.slice(0, 2)), [['questions', 1], ['questions', 2]])
+  assert.deepEqual(result.error.issues.map(issue => issue.path.join('.')), ['questions.1.item.interaction.options', 'questions.2.image.data'])
 })
 
-test('each answer problem is reported with what staff need to fix it', () => {
-  assert.deepEqual(draftAnswerIssues('true_false', 'Maybe', []), [{ problem: 'true_false_answer' }])
-  assert.deepEqual(draftAnswerIssues('single_choice', 'A, B', ['One', ' ']), [
-    { problem: 'option_empty', index: 1 }, { problem: 'answer_single', answer: 'AB' },
-  ])
-  assert.deepEqual(draftAnswerIssues('multi_choice', 'ac', ['One', 'Two']), [{ problem: 'answer_range', answer: 'AC', optionCount: 2 }])
-  assert.deepEqual(draftAnswerIssues('multi_choice', 'A1', ['One', 'Two']), [{ problem: 'answer_letters', answer: 'A1' }])
-  assert.deepEqual(draftAnswerIssues('multi_choice', 'AA', ['One', 'Two']), [{ problem: 'answer_repeated', answer: 'AA' }])
-  assert.deepEqual(draftAnswerIssues('single_choice', 'A', []), [{ problem: 'option_count', count: 0 }])
-  assert.deepEqual(draftAnswerIssues('short_answer', 'Anything', []), [])
-
-  const result = practiceSetFileSchema.safeParse({ title: 'Bank', questions: [{ type: 'true_false', stem: 'Is it?', answer: 'Maybe' }] })
-  assert.equal(result.success, false)
-  assert.deepEqual(result.error.issues.map(issue => issue.code === 'custom' ? issue.params : null), [{ problem: 'true_false_answer' }])
-})
-
-test('option letters cover every option a choice question can have', () => {
-  assert.equal(optionLetters.length, draftQuestionChoices.max)
-  assert.equal(optionLetters.join(''), 'ABCDEFGH')
-  assert.equal(isChoiceAnswer('H', 'single_choice', draftQuestionChoices.max), true)
-  assert.equal(isChoiceAnswer('I', 'single_choice', draftQuestionChoices.max), false)
-})
-
-test('a practice set holds at most the question limit', () => {
-  const question = { type: 'fill_blank', stem: 'Blank', answer: 'x' }
-  assert.equal(practiceSetFileSchema.safeParse({ title: 'Bank', questions: Array(practiceSetLimits.questions).fill(question) }).success, true)
-  assert.equal(practiceSetFileSchema.safeParse({ title: 'Bank', questions: Array(practiceSetLimits.questions + 1).fill(question) }).success, false)
-  assert.equal(practiceSetBytes([{ stem: 'é' }]), JSON.stringify([{ stem: 'é' }]).length + 1)
-})
-
-test('an import rejects malformed base64 and images that are not what they claim before uploading any', () => {
-  const jpeg = png.replace('image/png', 'image/jpeg')
-  for (const data of ['A', 'AA=', 'A===', 'AAAA====', 'iVBORw0KGgoAAAANSUhEUg'].map(encoded => `data:image/png;base64,${encoded}`).concat(jpeg)) {
-    const question = { type: 'fill_blank', stem: 'Blank', answer: 'x', image: { data } }
-    assert.equal(practiceSetFileSchema.safeParse({ title: 'Bank', questions: [question] }).success, false)
+test('a practice set holds any number of questions, saved in requests within the batch size', () => {
+  const question = { item: { prompt: 'Blank', interaction: { kind: 'textEntry', blanks: [{ accepted: ['x'] }] } } }
+  const parsed = practiceSetFileSchema.parse({ title: 'Bank', questions: Array(5000).fill(question) })
+  assert.equal(parsed.questions.length, 5000)
+  const draft = { collectionId: '019b1a2c-0000-7000-8000-000000000000', title: 'Bank' }
+  const questions = parsed.questions.map(({ item }, position) => ({ id: `019b1a2c-0000-7000-8000-${String(position).padStart(12, '0')}`, item, position }))
+  const requests = practiceSetRequests(draft, { questions, moved: [], removed: ['019b1a2c-0000-7000-9000-000000000000'] })
+  assert.ok(requests.length > 1)
+  for (const request of requests) {
+    assert.ok(jsonBytes({ ...request, revision: Number.MAX_SAFE_INTEGER }) <= practiceSetLimits.batchBytes)
+    assert.ok(request.questions.length <= practiceSetLimits.batchQuestions)
+    assert.ok(practiceSetBatch.safeParse({ ...request, revision: 0 }).success)
   }
+  assert.deepEqual(requests.flatMap(request => request.questions.map(({ position }) => position)), questions.map(({ position }) => position))
+  assert.deepEqual(requests[0]!.removed, ['019b1a2c-0000-7000-9000-000000000000'])
+  // A request of more questions than a batch takes is refused by name.
+  const tooMany = practiceSetBatch.safeParse({ ...draft, revision: 0, questions: questions.slice(0, practiceSetLimits.batchQuestions + 1), moved: [], removed: [] })
+  assert.deepEqual((tooMany.error?.issues[0] as { params?: unknown } | undefined)?.params, { limit: 'practice_set_batch_too_large' })
+  // A title change alone is one request.
+  assert.deepEqual(practiceSetRequests(draft, { questions: [], moved: [], removed: [] }), [{ ...draft, questions: [], moved: [], removed: [] }])
 })
 
-test('option labels are removed from files and model output, not from options staff type', async () => {
-  const { canonicalDraftQuestion, draftQuestionFields, draftQuestionSchema } = await import('../src/draft-question.ts')
-  const question = { type: 'single_choice', stem: 'Who flew a kite?', options: ['A. B. Franklin', 'B. Volta'], answer: 'a', analysis: '' }
-  assert.deepEqual(draftQuestionSchema.parse(question).options, ['B. Franklin', 'Volta'])
-  const typed = draftQuestionFields.transform(canonicalDraftQuestion).parse({ ...question, options: ['B. Franklin', ' Volta '] })
-  assert.deepEqual([typed.options, typed.answer], [['B. Franklin', 'Volta'], 'A'])
+test('the largest question fits one request, in the widest characters a text takes', () => {
+  const wide = (chars: number) => '界'.repeat(chars)
+  const largest = {
+    id: '019b1a2c-0000-7000-8000-000000000000', position: 0,
+    item: {
+      prompt: wide(itemLimits.promptChars), hint: wide(itemLimits.hintChars), explanation: wide(itemLimits.explanationChars),
+      interaction: { kind: 'choice' as const, multiple: false, options: optionLetters.map((letter, index) =>
+        ({ id: letter.toLowerCase(), text: wide(itemLimits.optionChars), correct: index === 0, feedback: wide(itemLimits.feedbackChars) })) },
+    },
+  }
+  const request = { collectionId: largest.id, title: wide(practiceSetLimits.title), revision: Number.MAX_SAFE_INTEGER, questions: [largest], moved: [], removed: [] }
+  assert.equal(practiceSetBatch.safeParse(request).success, true)
+  assert.ok(jsonBytes(request) <= practiceSetLimits.batchBytes)
+})
+
+test('an import takes images of any format as padded base64, and rejects malformed base64 before uploading any', () => {
+  const svg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>')}`
+  const question = (data: string) => ({ item: { prompt: 'Blank', interaction: { kind: 'textEntry', blanks: [{ accepted: ['x'] }] } }, image: { data } })
+  for (const data of [png, svg, png.replace('image/png', 'image/heic')]) {
+    assert.equal(practiceSetFileSchema.safeParse({ title: 'Bank', questions: [question(data)] }).success, true, data)
+  }
+  for (const data of ['A', 'AA=', 'A===', 'AAAA====', 'iVBORw0KGgoAAAANSUhEUg'].map(encoded => `data:image/png;base64,${encoded}`)) {
+    assert.equal(practiceSetFileSchema.safeParse({ title: 'Bank', questions: [question(data)] }).success, false, data)
+  }
 })

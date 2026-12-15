@@ -30,10 +30,11 @@ export interface PreviewChoice {
   published: boolean
 }
 
-/** What a collection's preview can offer: its practice sets (by slug), exams, materials, and its staff learnings' modules. */
-export interface CollectionPreviewChoices {
-  practiceSets: PreviewChoice[]
-  exams: PreviewChoice[]
-  materials: PreviewChoice[]
-  learnings: (PreviewChoice & { modules: PreviewChoice[] })[]
+export interface SelectedPreviewChoice extends PreviewChoice {
+  kind: PreviewItemKind
+}
+
+export interface PreviewChoicePage {
+  choices: PreviewChoice[]
+  nextCursor: string | null
 }

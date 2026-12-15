@@ -3,25 +3,15 @@ packages:
   - 'frontend'
   - 'workers'
 allowBuilds:
-  core-js-pure: false
+  # Its install script checks the platform's native binary, fetching it when the optional package is missing; Vite and
+  # the Worker build run it.
   esbuild: true
+  # Its install script only warns when a dependent names it in another version scheme; nothing here needs that.
   protobufjs: false
+  # Its one install script asks for donations (opencollective-postinstall).
+  tesseract.js: false
+  # Its install script checks the platform's runtime binary as esbuild's does; local previews and the Worker tests run on it.
   workerd: true
 overrides:
-  # Patched releases for advisories in transitive dependencies (mammoth, vue-router build helpers, mermaid).
-  "@xmldom/xmldom": ">=0.8.15"
-  "postcss": ">=8.5.23"
-  "nanoid@3": "^3.3.18"
-  "source-map-js": ">=1.2.2"
+  # Mermaid asks for KaTeX 0.16; it renders its math with the KaTeX the app's Markdown uses, so the site ships one copy.
   "katex": "^0.18.2"
-  "miniflare>ws": "^8.23.1"
-# Releases newer than the minimum release age that the Worker toolchain and pi pins require.
-minimumReleaseAgeExclude:
-  - '@cloudflare/workers-utils@0.60.0'
-  - miniflare@5.20261129.0-beta || 5.20261201.0-beta
-  - wrangler@4.170.0
-  - '@cloudflare/vitest-plugin@1.10.3'
-  - '@earendil-works/pi-agent-core@1.8.0'
-  - '@earendil-works/pi-ai@1.8.0'
-  - '@earendil-works/pi-schema@1.8.0'
-  - '@earendil-works/pi-telemetry@1.8.0'

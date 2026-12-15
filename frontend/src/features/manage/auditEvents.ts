@@ -1,12 +1,17 @@
-import { hostedAiProviders, previewItemKinds, type AgentAccess, type AuditAction, type AuditEvent, type Locale, type ManagerWorkspace, type PreviewItem, type PreviewItemKind } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
-import { learnerPermissionLabels, staffPermissionLabels } from './permissionLabels'
+import { hostedAiProviders, isAccountPermission, previewItemKinds, type AuditAction, type AuditEvent, type LearnerQuotas, type Locale, type ManagerWorkspace, type PreviewItem, type PreviewItemKind } from '@testready/shared'
+import { roleLabels } from '@/app/roles'
+import type { TextKey } from '@/i18n/messages'
+import type { Translate } from '@/i18n/store'
+import { permissionLabels } from './permissionLabels'
+import { mediaLabels } from '@/app/mediaLabels'
+import { agentAccessLabels } from '@/app/agentAccess'
 
 /** What audit entries are worded with: the interface language's messages, numbers and language names. */
 export interface AuditWords {
-  t: (key: MessageKey, params?: Record<string, string | number>) => string
-  formatNumber: (value: number) => string
+  t: Translate
+  n: (value: number) => string
   languageName: (code: Locale) => string
+  formatFileSize: (bytes: number) => string
 }
 
 /** One labelled fact about an audit event, such as the permissions it granted or the groups it added. */
@@ -49,15 +54,13 @@ const actionLabels = {
   'collection.published': 'auditActionCollectionPublished',
   'collection.archived': 'auditActionCollectionArchived',
   'collection.preview_updated': 'auditActionCollectionPreviewUpdated',
-  'resource.created': 'auditActionResourceCreated',
-  'resource.updated': 'auditActionResourceUpdated',
-  'resource.published': 'auditActionResourcePublished',
-  'resource.withdrawn': 'auditActionResourceWithdrawn',
+  'practice_set.created': 'auditActionPracticeSetCreated',
+  'practice_set.updated': 'auditActionPracticeSetUpdated',
+  'practice_set.published': 'auditActionPracticeSetPublished',
   'material.created': 'auditActionMaterialCreated',
   'material.updated': 'auditActionMaterialUpdated',
   'material.published': 'auditActionMaterialPublished',
   'material.withdrawn': 'auditActionMaterialWithdrawn',
-  'material.document_attached': 'auditActionMaterialDocumentAttached',
   'exam.created': 'auditActionExamCreated',
   'exam.updated': 'auditActionExamUpdated',
   'exam.published': 'auditActionExamPublished',
@@ -68,7 +71,6 @@ const actionLabels = {
   'learning.withdrawn': 'auditActionLearningWithdrawn',
   'learning.deleted': 'auditActionLearningDeleted',
   'learning.syllabus_ordered': 'auditActionLearningSyllabusOrdered',
-  'learning.planned': 'auditActionLearningPlanned',
   'module.created': 'auditActionModuleCreated',
   'module.updated': 'auditActionModuleUpdated',
   'module.published': 'auditActionModulePublished',
@@ -79,11 +81,7 @@ const actionLabels = {
   'lecture.published': 'auditActionLecturePublished',
   'lecture.withdrawn': 'auditActionLectureWithdrawn',
   'lecture.deleted': 'auditActionLectureDeleted',
-  'lecture.canvas_updated': 'auditActionLectureCanvasUpdated',
-  'lecture.drafted': 'auditActionLectureDrafted',
-  'lecture.deck_written': 'auditActionLectureDeckWritten',
-  'lecture.media_attached': 'auditActionLectureMediaAttached',
-  'lecture.media_removed': 'auditActionLectureMediaRemoved',
+  'lecture.lesson_written': 'auditActionLectureLessonWritten',
   'lecture.narration_prepared': 'auditActionLectureNarrationPrepared',
   'lecture.image_generated': 'auditActionLectureImageGenerated',
   'lecture.image_uploaded': 'auditActionLectureImageUploaded',
@@ -98,25 +96,35 @@ const actionLabels = {
   'site.sign_in_provider_saved': 'auditActionSiteSignInProviderSaved',
   'site.sign_in_provider_removed': 'auditActionSiteSignInProviderRemoved',
   'ai.trace_retention_updated': 'auditActionAiTraceRetentionUpdated',
+  'site.limits_updated': 'auditActionSiteLimitsUpdated',
+  'site.group_quotas_updated': 'auditActionSiteGroupQuotasUpdated',
+  'site.account_quotas_updated': 'auditActionSiteAccountQuotasUpdated',
   'ai.configuration_updated': 'auditActionAiConfigurationUpdated',
+  'ai.profile_deleted': 'auditActionAiProfileDeleted',
   'ai.daily_tokens_updated': 'auditActionAiDailyTokensUpdated',
+  'ai.system_prompt_updated': 'auditActionAiSystemPromptUpdated',
+  'ai.credential_added': 'auditActionAiCredentialAdded',
   'ai.credential_rotated': 'auditActionAiCredentialRotated',
+  'ai.credential_deleted': 'auditActionAiCredentialDeleted',
+  'ai.media_saved': 'auditActionAiMediaSaved',
+  'ai.media_removed': 'auditActionAiMediaRemoved',
   'ai.group_assignment_updated': 'auditActionAiGroupAssignmentUpdated',
+  'ai.account_allowance_updated': 'auditActionAiAccountAllowanceUpdated',
   'ai.tutor_skill_saved': 'auditActionAiTutorSkillSaved',
-  'practice_tutor.report_read': 'auditActionPracticeTutorReportRead',
-} as const satisfies Record<AuditAction, MessageKey>
+  'tutor.report_read': 'auditActionTutorReportRead',
+} as const satisfies Record<AuditAction, TextKey>
 
-const permissionLabels: Record<string, MessageKey> = { ...staffPermissionLabels, ...learnerPermissionLabels }
-const roleLabels = { learner: 'managerLearner', manager: 'managerStaff' } as const satisfies Record<'learner' | 'manager', MessageKey>
-const audienceLabels = { signed_in: 'managerEveryone', groups: 'managerGroupsOnly' } as const satisfies Record<string, MessageKey>
-const linkPurposeLabels = { invitation: 'auditLinkInvitation', recovery: 'auditLinkRecovery' } as const satisfies Record<'invitation' | 'recovery', MessageKey>
+const audienceLabels = { signed_in: 'managerEveryone', groups: 'managerGroupsOnly' } as const satisfies Record<string, TextKey>
+const linkPurposeLabels = { invitation: 'auditLinkInvitation', recovery: 'auditLinkRecovery' } as const satisfies Record<'invitation' | 'recovery', TextKey>
 /** Preview items by kind, as the collection's tabs name them. */
 export const previewKindLabels = {
-  practice_set: 'managerResources', exam: 'navExams', material: 'materialLibrary', module: 'auditPlannedModules',
-} as const satisfies Record<PreviewItemKind, MessageKey>
-const agentAccessLabels = { 'learning:read': 'agentAccessRead', 'learning:author': 'agentAccessAuthor' } as const satisfies Record<AgentAccess, MessageKey>
+  practice_set: 'managerPracticeSets', exam: 'navExams', material: 'materialLibrary', module: 'auditPlannedModules',
+} as const satisfies Record<PreviewItemKind, TextKey>
 /** Actions on site settings and AI configuration, whose target ids mean nothing to staff. */
-const settings = new Set<AuditAction>(['site.languages_updated', 'site.sign_in_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.configuration_updated', 'ai.credential_rotated'])
+const settings = new Set<AuditAction>([
+  'site.languages_updated', 'site.sign_in_updated', 'site.limits_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.system_prompt_updated',
+  'ai.configuration_updated', 'ai.profile_deleted', 'ai.credential_added', 'ai.credential_rotated', 'ai.credential_deleted', 'ai.media_saved', 'ai.media_removed',
+])
 
 /**
  * Names for the groups and collections an audit log mentions (accounts and content events carry their target's name):
@@ -143,10 +151,16 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
   const collection = (id: string) => names.collections.get(id) ?? t('auditCollectionUnavailable')
   const account = (event: AuditEvent) => event.targetName ?? event.targetEmail
   const permissions = (values: readonly string[]): AuditDetail => {
-    const labels = values.map(permission => permissionLabels[permission] ? t(permissionLabels[permission]) : permission)
+    const labels = values.map(permission => isAccountPermission(permission) ? t(permissionLabels[permission]) : permission)
     return { label: t('auditPermissions'), values: labels.length ? labels : [t('auditNone')] }
   }
-  const fact = (label: MessageKey | '', ...values: string[]): AuditDetail => ({ label: label && t(label), values })
+  const fact = (label: TextKey | '', ...values: string[]): AuditDetail => ({ label: label && t(label), values })
+  /** An account's quotas, each as its field names it. */
+  const quotas = (values: LearnerQuotas) => [
+    fact('quotaFiles', words.formatFileSize(values.fileBytes)), fact('quotaText', words.formatFileSize(values.textBytes)),
+    fact('quotaLearnings', words.n(values.learnings)),
+    fact('quotaBoards', words.n(values.boards)), fact('quotaAnswerChars', words.n(values.answerChars)),
+  ]
 
   function described(event: AuditEvent): Pick<AuditEntry, 'target' | 'details'> {
     switch (event.action) {
@@ -193,7 +207,7 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
         // Items are counted by kind: their titles live with the collection's content, which the log does not carry.
         const counted = (items: readonly PreviewItem[]) => previewItemKinds.flatMap(kind => {
           const count = items.filter(item => item.kind === kind).length
-          return count ? [`${t(previewKindLabels[kind])}: ${words.formatNumber(count)}`] : []
+          return count ? [`${t(previewKindLabels[kind])}: ${words.n(count)}`] : []
         })
         return {
           target: event.targetName ?? t('auditCollectionUnavailable'),
@@ -207,10 +221,6 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
       }
       case 'collection.published': case 'collection.archived':
         return { target: event.targetName ?? t('auditCollectionUnavailable'), details: [] }
-      case 'learning.planned':
-        return { target: event.targetName, details: [
-          fact('auditPlannedModules', words.formatNumber(event.detail.modules)), fact('auditPlannedLectures', words.formatNumber(event.detail.lectures)),
-        ] }
       case 'agent.connected': case 'agent.disconnected':
         return { target: event.detail.clientName, details: [
           fact('auditAgentRedirect', event.detail.redirectHost), fact('agentAccess', t(agentAccessLabels[event.detail.access])),
@@ -230,9 +240,23 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
       case 'site.sign_in_provider_saved': case 'site.sign_in_provider_removed':
         return { target: event.detail.name, details: [fact('siteSignInIssuer', event.detail.issuer)] }
       case 'ai.trace_retention_updated':
-        return { target: null, details: [fact('dataRetentionConversations', t('auditDays', { n: event.detail.days }))] }
+        return { target: null, details: [fact('dataRetentionPeriod', t('auditDays', event.detail.days))] }
+      case 'site.limits_updated': {
+        const { limits, quotas: defaults } = event.detail
+        return { target: null, details: [
+          fact('siteLimitUpload', words.formatFileSize(limits.uploadBytes)), fact('siteLimitTutorBoard', words.n(limits.tutorBoardTokens)),
+          fact('siteLimitTutorObject', words.n(limits.tutorObjectChars)), ...quotas(defaults),
+        ] }
+      }
+      case 'site.group_quotas_updated':
+        return { target: group(event.targetId), details: event.detail.quotas
+          ? [fact('quotaPriority', words.n(event.detail.quotas.priority)), ...quotas(event.detail.quotas)] : [fact('', t('quotaGroupNone'))] }
+      case 'site.account_quotas_updated':
+        return { target: account(event), details: event.detail.quotas ? quotas(event.detail.quotas) : [fact('', t('quotaFromGroupOrSite'))] }
       case 'ai.daily_tokens_updated':
-        return { target: null, details: [fact('aiDailyTokensLabel', words.formatNumber(event.detail.dailyTokens))] }
+        return { target: null, details: [fact('aiDailyTokensLabel', words.n(event.detail.dailyTokens))] }
+      case 'ai.system_prompt_updated':
+        return { target: null, details: [event.detail.chars ? fact('aiSystemPromptLength', words.n(event.detail.chars)) : fact('', t('aiSystemPromptNone'))] }
       case 'ai.configuration_updated': {
         const { provider, endpoint, model, makeDefault } = event.detail
         return { target: null, details: [
@@ -240,10 +264,27 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
           ...makeDefault ? [fact('', t('workspaceAiSiteDefault'))] : [],
         ] }
       }
-      case 'ai.group_assignment_updated': {
-        const { priority } = event.detail
-        return { target: group(event.targetId), details: [priority === null ? fact('', t('workspaceAiUsesDefault')) : fact('workspaceAiPriority', words.formatNumber(priority))] }
+      case 'ai.profile_deleted':
+        return { target: event.detail.name, details: [] }
+      case 'ai.credential_added': case 'ai.credential_deleted':
+        return { target: event.detail.name, details: [fact('configSectionEndpoint', event.detail.endpoint)] }
+      case 'ai.media_saved': {
+        const { capability, provider, endpoint, model, voice } = event.detail
+        return { target: t(mediaLabels[capability]), details: [
+          fact('workspaceAiProvider', hostedAiProviders[provider].name), fact('configSectionEndpoint', endpoint), fact('configSectionModel', model),
+          ...voice ? [fact('workspaceAiVoice', voice)] : [],
+        ] }
       }
+      case 'ai.media_removed':
+        return { target: t(mediaLabels[event.detail.capability]), details: [] }
+      case 'ai.group_assignment_updated': {
+        const { priority, dailyTokens } = event.detail
+        return { target: group(event.targetId), details: priority === null ? [fact('', t('workspaceAiUsesDefault'))]
+          : [fact('workspaceAiPriority', words.n(priority)), fact('workspaceAiGroupAllowance', words.n(dailyTokens!))] }
+      }
+      case 'ai.account_allowance_updated':
+        return { target: account(event), details: [event.detail.dailyTokens === null ? fact('', t('managerAiAllowanceInherited'))
+          : fact('managerAiAllowancePersonal', words.n(event.detail.dailyTokens))] }
       case 'ai.tutor_skill_saved':
         return { target: event.detail.name, details: [fact('', t(event.detail.enabled ? 'auditSkillOn' : 'tutorSkillOff'))] }
       default:

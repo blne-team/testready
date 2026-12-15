@@ -1,61 +1,56 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId } from 'vue'
-import { Sparkles, Upload } from '@lucide/vue'
+import { computed, ref, useId, watch } from 'vue'
 import { newId, tutorSkillLimits, type TutorSkill } from '@testready/shared'
+import { useDraft } from '@/app/useDraft'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import MarkdownText from '@/ui/MarkdownText.vue'
+import TutorTrial from '@/tutor/TutorTrial.vue'
+import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import FilePicker from '@/ui/FilePicker.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from '@/ui/components/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/ui/components/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSeparator } from '@/ui/components/field'
 import { Switch } from '@/ui/components/switch'
 import { Textarea } from '@/ui/components/textarea'
 import { tutorSkillsApi } from './api'
 
 /** Creates or changes a tutor skill, and tries the draft on a sample question before saving it. */
 const props = defineProps<{ skill: TutorSkill | null }>()
-const emit = defineEmits<{ close: []; saved: [skills: TutorSkill[]] }>()
+const emit = defineEmits<{ close: []; saved: [skills: TutorSkill[]]; reload: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const markdown = ref(props.skill?.markdown ?? '---\nname: \ndescription: \n---\n\n')
-const fileInput = ref<HTMLInputElement>()
+/** The skill as saved, or the outline of a new one; a reloaded skill replaces the draft. */
+const { draft, dirty, reset } = useDraft(() => ({
+  markdown: props.skill?.markdown ?? '---\nname: \ndescription: \n---\n\n',
+  enabled: props.skill?.enabled ?? true,
+}))
+watch(() => props.skill, reset)
 const fileError = ref(false)
-const enabled = ref(props.skill?.enabled ?? true)
-const question = ref('')
-const answer = shallowRef<string>()
+const submitted = ref(false)
 const saving = useRequestTask()
-const trying = useRequestTask()
-const busy = computed(() => saving.busy.value || trying.busy.value)
-async function importFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+const busy = saving.busy
+/** The draft to try: the skill as edited, once it has any text. */
+const trial = computed(() => draft.value.markdown.trim() ? { skill: draft.value.markdown } : null)
+async function importFile(file: File) {
   fileError.value = false
   try {
     const contents = await file.text()
     if (!contents.trim() || contents.length > tutorSkillLimits.markdown) throw new Error()
-    markdown.value = contents
+    draft.value.markdown = contents
   } catch {
     fileError.value = true
   }
 }
 
 function save() {
+  submitted.value = true
+  if (!draft.value.markdown.trim()) return
+  const { markdown, enabled } = draft.value
   void saving.run(async signal => {
-    const result = await tutorSkillsApi(signal).save(props.skill?.id ?? newId(),
-      { markdown: markdown.value, enabled: enabled.value, revision: props.skill?.revision ?? null })
+    const result = await tutorSkillsApi.save(props.skill?.id ?? newId(), { markdown, enabled, revision: props.skill?.revision ?? null }, signal)
     if (!signal.aborted) emit('saved', result.skills)
   }, 'tutorSkillSaveError')
-}
-
-function tryIt() {
-  answer.value = undefined
-  void trying.run(async signal => {
-    const result = await tutorSkillsApi(signal).trial({ markdown: markdown.value, question: question.value.trim(), locale: i18n.locale })
-    if (!signal.aborted) answer.value = result.explanation
-  }, 'tutorSkillTryError')
 }
 </script>
 
@@ -66,53 +61,38 @@ function tryIt() {
         <DialogTitle>{{ i18n.t(skill ? 'tutorSkillEditTitle' : 'tutorSkillNewTitle') }}</DialogTitle>
         <DialogDescription>{{ i18n.t('tutorSkillInstructionsHint') }}</DialogDescription>
       </DialogHeader>
-      <form :id="`${id}-form`" class="grid gap-6" :aria-busy="saving.busy.value" @submit.prevent="save">
+      <DiscardChangesGuard :dirty="dirty" />
+      <form :id="`${id}-form`" class="grid gap-6" :aria-busy="saving.busy.value" novalidate @submit.prevent="save">
         <FieldGroup>
-          <Field>
+          <Field :data-invalid="(submitted && !draft.markdown.trim()) || undefined">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <FieldLabel :for="`${id}-markdown`">{{ i18n.t('tutorSkillMarkdown') }}</FieldLabel>
-              <input ref="fileInput" type="file" accept=".md,text/markdown" hidden @change="importFile" />
-              <Button type="button" size="sm" variant="outline" :disabled="busy" @click="fileInput?.click()">
-                <Upload aria-hidden="true" />{{ i18n.t('tutorSkillImport') }}
-              </Button>
+              <FilePicker accept=".md,text/markdown" size="sm" :label="i18n.t('tutorSkillImport')" :disabled="busy" @select="importFile" />
             </div>
-            <Textarea :id="`${id}-markdown`" v-model="markdown" required rows="12" :maxlength="tutorSkillLimits.markdown"
-              spellcheck="false" class="font-mono" :aria-describedby="`${id}-markdown-hint`" />
+            <Textarea :id="`${id}-markdown`" v-model="draft.markdown" rows="12" :maxlength="tutorSkillLimits.markdown"
+              spellcheck="false" class="font-mono" :aria-invalid="submitted && !draft.markdown.trim()" :aria-describedby="`${id}-markdown-hint`" />
             <FieldDescription :id="`${id}-markdown-hint`">{{ i18n.t('tutorSkillMarkdownHint') }}</FieldDescription>
+            <FieldError v-if="submitted && !draft.markdown.trim()">{{ i18n.t('contentFieldRequired') }}</FieldError>
             <WorkspaceNotice v-if="fileError" tone="error" :text="i18n.t('tutorSkillFileError')" />
           </Field>
           <Field orientation="horizontal">
-            <Switch :id="`${id}-enabled`" v-model="enabled" />
+            <Switch :id="`${id}-enabled`" v-model="draft.enabled" />
             <FieldLabel :for="`${id}-enabled`">{{ i18n.t('tutorSkillEnabled') }}</FieldLabel>
           </Field>
         </FieldGroup>
-        <WorkspaceNotice v-if="saving.message.value" tone="error" :text="i18n.t(saving.message.value)" />
+        <WorkspaceNotice v-if="saving.message.value" tone="error" :text="i18n.t(saving.message.value)">
+          <Button v-if="saving.failure.value?.status === 409" variant="outline" size="sm" type="button" :disabled="busy" @click="emit('reload')">
+            {{ i18n.t('commonReload') }}
+          </Button>
+        </WorkspaceNotice>
       </form>
 
       <FieldSeparator />
-      <form class="grid gap-3" :aria-busy="trying.busy.value" @submit.prevent="tryIt">
-        <Field>
-          <FieldLabel :for="`${id}-question`">{{ i18n.t('tutorSkillTryQuestion') }}</FieldLabel>
-          <Textarea :id="`${id}-question`" v-model="question" required rows="2" :maxlength="tutorSkillLimits.question"
-            :aria-describedby="`${id}-question-hint`" />
-          <FieldDescription :id="`${id}-question-hint`">{{ i18n.t('tutorSkillTryHint') }}</FieldDescription>
-        </Field>
-        <div>
-          <Button type="submit" variant="outline" :disabled="busy || !markdown.trim() || !question.trim()">
-            <Sparkles aria-hidden="true" />{{ i18n.t('tutorSkillTry') }}
-          </Button>
-        </div>
-        <p v-if="trying.busy.value" class="text-sm text-muted-foreground" role="status">{{ i18n.t('managerLoading') }}</p>
-        <WorkspaceNotice v-if="trying.message.value" tone="error" :text="i18n.t(trying.message.value)" />
-        <section v-if="answer" class="rounded-lg border bg-muted/40 p-3" :aria-label="i18n.t('tutorSkillTryAnswer')">
-          <h3 class="mb-2 text-sm font-medium">{{ i18n.t('tutorSkillTryAnswer') }}</h3>
-          <MarkdownText :text="answer" :lang="i18n.locale" tutor />
-        </section>
-      </form>
+      <TutorTrial :draft="trial" :hint="i18n.t('tutorSkillTryHint')" />
 
       <DialogFooter>
-        <Button variant="outline" :disabled="busy" @click="emit('close')">{{ i18n.t('practiceCancel') }}</Button>
-        <Button type="submit" :form="`${id}-form`" :disabled="busy || !markdown.trim()">{{ i18n.t('tutorSkillSave') }}</Button>
+        <Button variant="outline" type="button" :disabled="busy" @click="emit('close')">{{ i18n.t('commonCancel') }}</Button>
+        <Button type="submit" :form="`${id}-form`" :disabled="busy || (!!skill && !dirty)">{{ i18n.t('tutorSkillSave') }}</Button>
       </DialogFooter>
     </DialogScrollContent>
   </Dialog>

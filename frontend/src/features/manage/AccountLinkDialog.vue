@@ -6,11 +6,12 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Checkbox } from '@/ui/components/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { Spinner } from '@/ui/components/spinner'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager } from './api'
+import { managerApi } from './api'
 import IssuedLink from './IssuedLink.vue'
 
 /**
@@ -39,10 +40,9 @@ function reset(value: boolean) {
 function issue() {
   const row = props.row
   return run(async signal => {
-    const api = manager(signal)
     const issued = props.purpose === 'invitation'
-      ? await api.invitationLink(row.id)
-      : await api.recoveryLink(row.id, { removeSignInMethods: removeSignInMethods.value })
+      ? await managerApi.invitationLink(row.id, signal)
+      : await managerApi.recoveryLink(row.id, { removeSignInMethods: removeSignInMethods.value }, signal)
     if (signal.aborted) return
     link.value = issued
     emit('change', { ...row, linkExpiresAt: issued.expiresAt })
@@ -75,7 +75,7 @@ function issue() {
           <DialogTitle>{{ i18n.t(purpose === 'invitation' ? 'managerNewInvitationLink' : 'managerRecoveryLink') }}</DialogTitle>
           <DialogDescription>
             <bdi class="block font-medium wrap-break-word text-foreground">{{ row.name }}</bdi>
-            {{ purpose === 'invitation' ? i18n.t('managerNewInvitationLinkEffect') : i18n.t('managerRecoveryLinkEffect', { hours: recoveryHours }) }}
+            {{ purpose === 'invitation' ? i18n.t('managerNewInvitationLinkEffect') : i18n.t('managerRecoveryLinkEffect', { hours: i18n.t('managerRecoveryLinkHours', recoveryHours) }) }}
           </DialogDescription>
         </DialogHeader>
         <Field v-if="purpose === 'recovery'" orientation="horizontal">
@@ -87,6 +87,9 @@ function issue() {
         </Field>
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
         <DialogFooter>
+          <DialogClose as-child>
+            <Button type="button" variant="outline" :disabled="busy">{{ i18n.t('commonCancel') }}</Button>
+          </DialogClose>
           <Button type="submit" :variant="removeSignInMethods ? 'destructive' : 'default'" :disabled="busy">
             <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerIssueLink') }}
           </Button>

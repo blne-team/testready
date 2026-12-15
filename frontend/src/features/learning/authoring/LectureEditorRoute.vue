@@ -13,7 +13,7 @@ const id = route.params.lectureId as string
 const listed = workspace.value.lectures.some(lecture => lecture.id === id)
 const { data, message, failure, load } = useLearningResource(async signal => {
   if (!listed) return
-  const { lecture } = await authoring.lecture(id, signal)
+  const lecture = await authoring.lecture(id, signal)
   if (!signal.aborted) workspace.value = updateSyllabusLecture(workspace.value, lecture)
   return lecture
 })

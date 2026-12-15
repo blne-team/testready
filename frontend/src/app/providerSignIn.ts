@@ -5,7 +5,7 @@ import { useRequestTask } from './useRequestTask'
 /**
  * Sends the browser to an external provider's sign-in page: to sign in, to claim a one-time link or to link the provider
  * account in Settings. The provider brings the browser back to `/#/signed-in`, which returns to `returnTo`, or to the
- * start page when that path is longer than the Worker accepts.
+ * start page when that path is longer than the Worker accepts. A start that fails leaves its `failure` and `message`.
  */
 export function useProviderSignIn() {
   const task = useRequestTask()

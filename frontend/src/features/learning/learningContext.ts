@@ -13,7 +13,7 @@ export function useLearningOverview() {
   return computed(() => overview.value!)
 }
 
-/** For pages inside `LearningAccess`, which shows them only to a signed-in account. */
+/** What the signed-in account may do in a learning; the shell's `AccessGate` opens Learning's pages only to a signed-in account. */
 export function useLearningAccess() {
   const session = useHostedSession()
   const permits = (operation: Parameters<typeof canLearn>[1]) => computed(() => canLearn(session.account!, operation))

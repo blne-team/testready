@@ -6,7 +6,6 @@ import { Button } from '@/ui/components/button'
 import { FieldSeparator } from '@/ui/components/field'
 import { Spinner } from '@/ui/components/spinner'
 import { domainIcons as domain } from '@/ui/domainIcons'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import ProviderButtons from './ProviderButtons.vue'
 import { useHostedSession } from './session'
 import { useSignIn } from './useSignIn'
@@ -45,8 +44,6 @@ const joinHint = computed(() => {
       <ProviderButtons purpose="sign_in" :return-to="route.fullPath" label="signInContinueWith" :disabled="passkey.busy.value"
         @busy-change="providerBusy = $event" />
     </template>
-    <WorkspaceNotice v-if="passkey.message.value" tone="error" :text="i18n.t(passkey.message.value)" />
-    <WorkspaceNotice v-else-if="passkey.notice.value" :text="i18n.t(passkey.notice.value)" />
     <p class="text-sm text-muted-foreground">{{ joinHint }}</p>
   </div>
 </template>

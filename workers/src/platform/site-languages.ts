@@ -1,19 +1,17 @@
 import { z } from 'zod'
 import { findLocale, isLocale, supportedLocales, type Locale, type SiteLanguages, type SiteLanguageSettings } from '@testready/shared'
-import { ownerAccess } from './access-sql'
-import { auditStatement } from './audit'
+import { read, readAlone } from './reads'
 import { revisionField } from './request'
+import { saveSiteSetting, type SettingEditor } from './site-settings'
+
+type LanguagesRow = { enabled: string; defaultLocale: Locale; contentLocale: Locale; revision: number }
 
 /** The site's languages: one seeded row (schema.sql, `defaultSiteLanguages` at revision 0) that only an owner changes. */
-export async function readSiteLanguages(db: D1Database): Promise<SiteLanguageSettings> {
-  const row = (await db.prepare(`SELECT enabled_locales AS enabled, default_locale AS defaultLocale, content_locale AS contentLocale, revision
-    FROM site_language_settings WHERE id = 1`)
-    .first<{ enabled: string; defaultLocale: Locale; contentLocale: Locale; revision: number }>())!
-  return { ...row, enabled: JSON.parse(row.enabled) }
-}
+export const siteLanguagesRead = (db: D1Database) => read(db.prepare(`SELECT enabled_locales AS enabled, default_locale AS defaultLocale,
+  content_locale AS contentLocale, revision FROM site_language_settings WHERE id = 1`),
+([row]: LanguagesRow[]): SiteLanguageSettings => ({ ...row!, enabled: JSON.parse(row!.enabled) }))
 
-/** The site's content language as a SQL expression, for a read that needs it beside its rows. */
-export const contentLocaleSql = '(SELECT content_locale FROM site_language_settings WHERE id = 1)'
+export const readSiteLanguages = (db: D1Database) => readAlone(siteLanguagesRead(db))
 
 /** The language of the site's study content, for the prompts and text processing that depend on it. */
 export async function contentLanguage(db: D1Database) {
@@ -38,13 +36,9 @@ export const siteLanguagesBody = z.strictObject({
     revision,
   }))
 
-/** Saves the setting if `revision` is current and the session belongs to an owner; audits the change in the same batch. */
-export async function updateSiteLanguages(db: D1Database, languages: SiteLanguages, revision: number, actor: string, session: string) {
-  const [updated] = await db.batch([
-    db.prepare(`UPDATE site_language_settings SET enabled_locales = ?1, default_locale = ?2, content_locale = ?3, revision = revision + 1
-      WHERE id = 1 AND revision = ?4 AND ${ownerAccess('?5', '?6')}`)
-      .bind(JSON.stringify(languages.enabled), languages.defaultLocale, languages.contentLocale, revision, actor, session),
-    auditStatement(db, { actor, session, action: 'site.languages_updated', target: 'site_language_settings', detail: languages }),
-  ])
-  return updated!.meta.changes === 1
-}
+/** Saves the setting if `revision` is current and the session belongs to an owner, audited (`saveSiteSetting`). */
+export const updateSiteLanguages = (db: D1Database, editor: SettingEditor, languages: SiteLanguages, revision: number) =>
+  saveSiteSetting(db, editor, {
+    table: 'site_language_settings', revision, access: 'owner',
+    values: { enabled_locales: JSON.stringify(languages.enabled), default_locale: languages.defaultLocale, content_locale: languages.contentLocale },
+  }, { action: 'site.languages_updated', target: 'site_language_settings', detail: languages })

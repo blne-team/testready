@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { useSignedInAccount } from '@/app/signedInAccount'
-import { computed, onMounted, ref, useId } from 'vue'
+import { computed, onMounted, ref, useId, useTemplateRef } from 'vue'
+import { managerLinks } from '@/app/navigation'
 import { useRouter } from 'vue-router'
 import { Sparkles } from '@lucide/vue'
-import { canManageContent, Difficulty, documentReadBytes, hasPermission, learningToolLimits, newId, practiceSetLimits, QuestionType, type DraftGenerationInput, type ManagedCollection, type Question } from '@testready/shared'
+import {
+  canManageContent, defaultDraftGeneration, documentReadBytes, learningToolLimits, materialLimits, newId, practiceSetLimits,
+  type DraftGenerationInput, type Question, type WritableCollection,
+} from '@testready/shared'
+import { contentApi, practiceSetChanges } from '@/app/contentApi'
+import { useSignedInAccount } from '@/app/signedInAccount'
 import { generateApi } from './api'
-import GenerationQuestionTypes from './GenerationQuestionTypes.vue'
+import GenerationItemFormats from './GenerationItemFormats.vue'
 import GenerationDifficulty from './GenerationDifficulty.vue'
 import GenerationSource from './GenerationSource.vue'
-import { parseBrowserFile } from '@/ui/documentText'
+import { documentReading, readSections } from '@/ui/documentText'
+import TextRecognitionOffer from '@/ui/TextRecognitionOffer.vue'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
@@ -17,8 +23,9 @@ import { Field, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { NativeSelect } from '@/ui/components/native-select'
 import { Separator } from '@/ui/components/separator'
-import { Spinner } from '@/ui/components/spinner'
 import QuestionCard from '@/ui/question/QuestionCard.vue'
+import { previewProps } from '@/ui/question/questionPreview'
+import LoadingState from '@/ui/LoadingState.vue'
 import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 
@@ -28,21 +35,21 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
  */
 const account = useSignedInAccount()
 const i18n = useI18nStore()
+const recognition = useTemplateRef('recognition')
 const router = useRouter()
 const id = useId()
 const { busy, message, run } = useRequestTask()
 const source = ref('')
 const sourceName = ref('')
 const editingSource = ref(false)
-const typeCounts = ref<DraftGenerationInput['typeCounts']>({ [QuestionType.SingleChoice]: 4 })
+const typeCounts = ref<DraftGenerationInput['typeCounts']>({ ...defaultDraftGeneration.typeCounts })
 const totalQuestions = computed(() => Object.values(typeCounts.value).reduce((total, count) => total + count, 0))
-const difficulty = ref(Difficulty.Medium)
+const difficulty = ref<DraftGenerationInput['difficulty']>(defaultDraftGeneration.difficulty)
 const generation = ref<{ requested: number; questions: Question[] } | null>(null)
-const collections = ref<ManagedCollection[]>([])
+const collections = ref<WritableCollection[]>([])
 const collectionId = ref('')
 const draftTitle = ref('')
 const phase = ref<'reading' | 'generating' | 'saving' | null>(null)
-const canGenerate = computed(() => hasPermission(account.value, 'generate.run'))
 const canSave = computed(() => canManageContent(account.value, 'content.write'))
 const validInput = computed(() => source.value.trim().length > 0 && source.value.length <= learningToolLimits.sourceChars &&
   totalQuestions.value >= 1 && totalQuestions.value <= learningToolLimits.questions &&
@@ -50,33 +57,39 @@ const validInput = computed(() => source.value.trim().length > 0 && source.value
 
 function loadCollections() {
   if (canSave.value) return run(async signal => {
-    collections.value = (await generateApi.workspace(signal)).collections.filter(collection => canManageContent(account.value, 'content.write', collection.id))
+    const writable = await contentApi.writableCollections(signal)
+    if (!signal.aborted) collections.value = writable.collections
   }, 'requestLoadFailed')
 }
 onMounted(loadCollections)
 
 function importFile(file: File) {
   if (busy.value) return
-  if (file.size > documentReadBytes) {
-    message.value = 'workspaceFileLarge'
-    return
-  }
   phase.value = 'reading'
   void run(async signal => {
-    const contents = await parseBrowserFile(file)
+    if (file.size > documentReadBytes) {
+      message.value = { key: 'workspaceFileLarge', named: { size: i18n.formatFileSize(documentReadBytes) } }
+      return
+    }
+    if (file.name.length > materialLimits.fileName) {
+      message.value = { key: 'materialFileNameLong', count: materialLimits.fileName }
+      return
+    }
+    const sections = await readSections(file, documentReading(i18n, pages => recognition.value!.offer(pages)), signal)
     if (signal.aborted) return
-    if (!contents.trim() || contents.length > learningToolLimits.sourceChars) {
-      message.value = contents.trim() ? 'workspaceSourceTooLong' : 'workspaceFileUnreadable'
+    const contents = sections.map(section => section.text).join('\n\n')
+    if (!contents.trim()) {
+      message.value = 'workspaceFileUnreadable'
       return
     }
     source.value = contents
-    sourceName.value = file.name.slice(0, learningToolLimits.sourceNameChars)
-    editingSource.value = false
+    sourceName.value = file.name
+    editingSource.value = contents.length > learningToolLimits.sourceChars
   }, 'workspaceFileUnreadable').finally(() => { phase.value = null })
 }
 
 function generate() {
-  if (busy.value || !validInput.value || !canGenerate.value) return
+  if (busy.value || !validInput.value) return
   const requested = totalQuestions.value
   const request = { source: source.value.trim(), sourceName: sourceName.value, typeCounts: { ...typeCounts.value }, difficulty: difficulty.value }
   phase.value = 'generating'
@@ -95,8 +108,8 @@ function saveDraft() {
   const draft = { collectionId: collectionId.value, title: draftTitle.value.trim(), questions: output.questions }
   phase.value = 'saving'
   void run(async signal => {
-    await generateApi.saveDraft(id, draft, signal)
-    if (!signal.aborted) await router.push({ name: 'manager-collection', params: { id: draft.collectionId }, query: { resource: id } })
+    await contentApi.savePracticeSet({ id, ...draft, revision: null }, practiceSetChanges(draft, []), signal)
+    if (!signal.aborted) await router.push(managerLinks.collection(draft.collectionId, 'practice', id))
   }, 'genSaveFailed').finally(() => { phase.value = null })
 }
 </script>
@@ -104,8 +117,7 @@ function saveDraft() {
 <template>
   <div class="space-y-6">
     <PageHeader :title="i18n.t('genTitle')" :description="i18n.t('genSubtitle')" />
-    <WorkspaceNotice v-if="!canGenerate" :text="i18n.t('workspaceActionDenied')" />
-    <form v-else class="space-y-6" :aria-busy="busy" @submit.prevent="generate">
+    <form class="space-y-6" :aria-busy="busy" @submit.prevent="generate">
       <div class="grid gap-4 lg:grid-cols-2">
         <Card class="min-w-0">
           <CardHeader><CardTitle>{{ i18n.t('genSource') }}</CardTitle></CardHeader>
@@ -116,7 +128,7 @@ function saveDraft() {
         <Card class="min-w-0">
           <CardHeader><CardTitle>{{ i18n.t('genQuestions') }}</CardTitle></CardHeader>
           <CardContent class="space-y-5">
-            <GenerationQuestionTypes v-model="typeCounts" :max="learningToolLimits.questions" :disabled="busy" />
+            <GenerationItemFormats v-model="typeCounts" :max="learningToolLimits.questions" :disabled="busy" />
             <Separator />
             <GenerationDifficulty v-model="difficulty" :disabled="busy" />
           </CardContent>
@@ -130,21 +142,19 @@ function saveDraft() {
       </div>
     </form>
 
-    <p v-if="phase" role="status" class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-      <Spinner aria-hidden="true" />{{ i18n.t(phase === 'reading' ? 'workspaceReadingFile' : phase === 'generating' ? 'genGenerating' : 'savedSaving') }}
-    </p>
-    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message, { size: i18n.formatFileSize(documentReadBytes) })" />
+    <LoadingState v-if="phase" :label="i18n.t(phase === 'reading' ? 'workspaceReadingFile' : phase === 'generating' ? 'genGenerating' : 'savedSaving')" />
+    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
 
     <section v-if="generation" class="space-y-4" :aria-labelledby="`${id}-results`">
       <div class="space-y-1">
-        <h2 :id="`${id}-results`" class="text-xl font-semibold">{{ i18n.t('previewQuestionCount', { n: generation.questions.length }) }}</h2>
+        <h2 :id="`${id}-results`" class="text-xl font-semibold">{{ i18n.t('previewQuestionCount', generation.questions.length) }}</h2>
         <p class="text-sm text-muted-foreground">{{ i18n.t('workspaceDraftReview') }}</p>
       </div>
       <WorkspaceNotice v-if="generation.questions.length < generation.requested"
         :text="i18n.t('workspaceGenerationShort', { actual: generation.questions.length, expected: generation.requested })" />
       <ol class="space-y-4">
         <li v-for="(question, index) in generation.questions" :key="question.id || index">
-          <QuestionCard :question="question" :question-number="index + 1" :user-answer="null" :is-correct="null" submitted />
+          <QuestionCard v-bind="previewProps(question)" :question-number="index + 1" />
         </li>
       </ol>
 
@@ -155,7 +165,7 @@ function saveDraft() {
           </CardHeader>
           <CardContent class="grid gap-4 py-4 sm:grid-cols-2">
             <Field>
-              <FieldLabel :for="`${id}-title`">{{ i18n.t('managerResourceTitle') }}</FieldLabel>
+              <FieldLabel :for="`${id}-title`">{{ i18n.t('managerPracticeSetTitle') }}</FieldLabel>
               <Input :id="`${id}-title`" v-model="draftTitle" required :maxlength="practiceSetLimits.title" :disabled="busy" />
             </Field>
             <Field>
@@ -172,8 +182,9 @@ function saveDraft() {
         </form>
       </Card>
       <WorkspaceNotice v-else-if="canSave" :text="i18n.t('workspaceCreateCollection')">
-        <Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'manager', query: { section: 'collections' } }">{{ i18n.t('managerCollections') }}</RouterLink></Button>
+        <Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'manager-collections' }">{{ i18n.t('managerCollections') }}</RouterLink></Button>
       </WorkspaceNotice>
     </section>
+    <TextRecognitionOffer ref="recognition" />
   </div>
 </template>

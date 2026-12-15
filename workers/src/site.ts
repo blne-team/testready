@@ -1,4 +1,6 @@
+import { dayMs, secondMs, type HostedErrorCode } from '@testready/shared'
 import { AGENT_SESSION_HEADER, agentEndpoints } from './platform/agent-endpoints'
+import { apiBase, signInLimits } from './platform/auth-endpoints'
 
 interface Bindings {
   APP: Fetcher
@@ -6,19 +8,13 @@ interface Bindings {
 }
 
 /**
- * The unauthenticated sign-in requests, each limited per address under its own key of the sign-in limit: a person's
- * passkey sign-in, reading and claiming a one-time link, starting a sign-in with an external provider, an agent
- * registering itself, and an agent exchanging or refreshing its tokens.
+ * HSTS for everything the site serves: a year, with subdomains. Static assets declare the same header in
+ * `frontend/public/_headers`, which the security tests keep equal to this.
  */
-const signInRequests: Record<string, string> = {
-  '/api/v1/auth/passkey/options': 'sign-in-challenge',
-  '/api/v1/auth/passkey': 'sign-in',
-  '/api/v1/auth/link': 'account-link',
-  '/api/v1/auth/link/claim': 'account-link-claim',
-  '/api/v1/auth/provider/start': 'provider-sign-in',
-  [agentEndpoints.register]: 'agent-registration',
-  [agentEndpoints.token]: 'agent-token',
-}
+const strictTransportSecurity = `max-age=${365 * dayMs / secondMs}; includeSubDomains`
+
+/** An error the site answers itself, in the application Worker's shape. */
+const failure = (error: HostedErrorCode, status: number) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } })
 
 /**
  * The site runs before its static assets only for the paths `run_worker_first` names in wrangler.toml: the API, and the
@@ -28,23 +24,21 @@ const signInRequests: Record<string, string> = {
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname
-    const limited = request.method === 'POST' ? signInRequests[path] : undefined
+    const limited = request.method === 'POST' && Object.hasOwn(signInLimits, path) ? signInLimits[path] : undefined
     if (limited) {
       // Cloudflare sets the client's address on every request it delivers; without one, there is no address to limit.
       const ip = request.headers.get('CF-Connecting-IP')
-      if (!ip) return Response.json({ error: 'invalid_request' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
-      if (!(await env.LOGIN_LIMIT.limit({ key: `${limited}:${ip}` })).success) {
-        return Response.json({ error: 'rate_limited' }, { status: 429, headers: { 'Cache-Control': 'no-store' } })
-      }
+      if (!ip) return failure('invalid_request', 400)
+      if (!(await env.LOGIN_LIMIT.limit({ key: `${limited}:${ip}` })).success) return failure('rate_limited', 429)
     }
     // Only the application Worker's own MCP requests may carry an agent's session; never one from outside.
     const headers = new Headers(request.headers)
     headers.delete(AGENT_SESSION_HEADER)
     const forwarded = new Request(request, { headers })
-    const response = path.startsWith('/api/v1/') || agentEndpoints.discovery.some(prefix => path.startsWith(prefix)) ? await env.APP.fetch(forwarded)
-      : Response.json({ error: 'not_found' }, { status: 404 })
+    const response = path.startsWith(`${apiBase}/`) || Object.values(agentEndpoints.discovery).some(prefix => path.startsWith(prefix)) ? await env.APP.fetch(forwarded)
+      : failure('not_found', 404)
     const secured = new Response(response.body, response)
-    secured.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    secured.headers.set('Strict-Transport-Security', strictTransportSecurity)
     return secured
   },
 } satisfies ExportedHandler<Bindings>

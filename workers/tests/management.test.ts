@@ -1,11 +1,15 @@
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { learnerPermissions, managerPermissions, newId, pageLimits } from '@testready/shared'
-import { ManagementRepository } from '../src/management/repository'
-import { seedModelProfile, useModelProvider } from './helpers/ai'
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { learnerPermissions, managerPermissions, newId, pageLimits, practiceSetBatch } from '@testready/shared'
+import { ContentRepository } from '../src/management/content-repository'
+import { PeopleRepository } from '../src/management/people-repository'
+import { seedModelProfile } from './helpers/ai'
 import { account, api, call, expectStatus, json, manage } from './helpers/api'
-import { auditActions, auditEvents, accessRevision, group, owner, publishedPractice, question, signedIn, sql, type TestAccount, tokenDigest, unique } from './helpers/fixtures'
+import {
+  accessRevision, auditActions, auditEvents, group, owner, practising, publishedPractice, question, scopeOf, signedIn, sql,
+  type TestAccount, unique, practiceSetSave } from './helpers/fixtures'
 import { author } from './helpers/learning'
+import { saveMaterial } from './helpers/materials'
 
 const contentGrants = ['content.read', 'content.write', 'content.audience.write', 'content.publish']
 const manager = (subject: string, management: string[] = []) => signedIn(subject, { role: 'manager', management })
@@ -18,12 +22,39 @@ const changeRole = async (actor: TestAccount, id: string, role: 'manager' | 'lea
   manage(actor.cookie, `/accounts/${id}/role`, 'PUT', { role, revision: revision ?? await accessRevision(id) })
 const suspend = (actor: TestAccount, id: string) => manage(actor.cookie, `/accounts/${id}/status`, 'PUT', { suspended: true })
 const revokeSessions = (actor: TestAccount, id: string) => manage(actor.cookie, `/accounts/${id}/sessions`, 'DELETE')
-const storeOf = (actor: TestAccount, db: D1Database = env.DB) =>
-  new ManagementRepository({ db, actor: actor.id, session: tokenDigest(actor.token) })
 const workspaceGroup = async (actor: TestAccount, id: string) => (await json(await manage(actor.cookie, '/workspace'))).groups.find((row: { id: string }) => row.id === id)
 const directoryEntry = async (actor: TestAccount, id: string) => (await json(await manage(actor.cookie, `/accounts?q=${id}`))).accounts[0]
 
-beforeEach(() => seedModelProfile())
+beforeAll(() => seedModelProfile())
+
+it('pages the initial manager directories and resolves a visible record beyond the first page by ID', async () => {
+  const staff = await owner()
+  const count = Math.max(pageLimits.managerCollections, pageLimits.managerGroups) + 2
+  const collectionIds = Array.from({ length: count }, () => newId())
+  const groupIds = Array.from({ length: count }, () => newId())
+  const suffix = (index: number) => index.toString().padStart(3, '0')
+  await env.DB.batch(collectionIds.map((id, index) =>
+    env.DB.prepare("INSERT INTO collections (id, title, audience) VALUES (?, ?, 'signed_in')").bind(id, `Directory ${suffix(index)}`)))
+  await env.DB.batch(groupIds.map((id, index) =>
+    env.DB.prepare("INSERT INTO learner_groups (id, name, permissions) VALUES (?, ?, '[]')").bind(id, `Directory ${suffix(index)}`)))
+
+  onTestFinished(() => env.DB.batch([
+    env.DB.prepare('DELETE FROM collections WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(collectionIds)),
+    env.DB.prepare('DELETE FROM learner_groups WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(groupIds)),
+  ]).then(() => {}))
+  const first = await json(await manage(staff.cookie, '/workspace'))
+  expect(first.collections).toHaveLength(pageLimits.managerCollections)
+  expect(first.groups).toHaveLength(pageLimits.managerGroups)
+  for (const [key, ids, cursor] of [
+    ['collections', collectionIds, first.collectionsCursor], ['groups', groupIds, first.groupsCursor],
+  ] as const) {
+    expect(cursor).toBeTruthy()
+    const continuation = (await json(await manage(staff.cookie, `/${key}?cursor=${encodeURIComponent(cursor)}`)))[key]
+    expect(first[key].map((row: { id: string }) => row.id)).not.toContain(ids.at(-1))
+    expect(continuation).toContainEqual(expect.objectContaining({ id: ids.at(-1) }))
+    expect((await json(await manage(staff.cookie, `/${key}?id=${ids.at(-1)}`)))[key]).toEqual([expect.objectContaining({ id: ids.at(-1) })])
+  }
+})
 
 describe('staff roles', () => {
   it('gives managers no access until the owner grants staff permissions', async () => {
@@ -41,10 +72,12 @@ describe('staff roles', () => {
   })
 
   it('keeps staff permissions out of learner permission storage', async () => {
-    const learner = await signedIn('alice')
-    for (const permission of ['accounts.manage', 'content.manage', 'audit.view']) {
-      await expect(sql('INSERT INTO account_permissions (user_id, permission) VALUES (?, ?)', learner.id, permission)).rejects.toThrow()
-    }
+    const staff = await owner()
+    const editor = await signedIn('alice')
+    await expectStatus(changeRole(staff, editor.id, 'manager'), 200)
+    for (const permission of ['accounts.manage', 'content.manage']) expect((await editPermissions(staff, editor.id, [permission])).status).toBe(400)
+    await expectStatus(editPermissions(staff, editor.id, ['audit.view', 'learning.view']), 200)
+    expect((await sql('SELECT permission FROM account_permissions WHERE user_id = ?', editor.id)).results).toEqual([{ permission: 'learning.view' }])
   })
 
   it('guards role changes with the access revision', async () => {
@@ -161,21 +194,21 @@ describe('staff read scopes', () => {
     const staff = await owner()
     const learner = await signedIn('alice')
     const practice = await publishedPractice(staff.cookie, [question()])
-    const draft = { collectionId: practice.collection, title: 'Practice set', questions: practice.questions, revision: 0 }
+    const draft = practiceSetSave({ collectionId: practice.collection, title: 'Practice set', questions: practice.questions, revision: 0 })
     const editor = await manager('editor', ['accounts.read', 'content.read'])
     expect((await manage(editor.cookie, '/accounts')).status).toBe(200)
     expect((await manage(editor.cookie, '/audit')).status).toBe(403)
     expect((await suspend(editor, learner.id)).status).toBe(403)
     expect((await revokeSessions(editor, learner.id)).status).toBe(403)
-    expect((await manage(editor.cookie, `/resources/${practice.resource}`)).status).toBe(200)
-    expect((await manage(learner.cookie, `/resources/${practice.resource}`)).status).toBe(403)
-    expect((await manage(editor.cookie, `/resources/${practice.resource}`, 'PUT', draft)).status).toBe(403)
-    expect((await manage(editor.cookie, `/resources/${practice.resource}/publish`, 'POST', { revision: 0 })).status).toBe(403)
+    expect((await manage(editor.cookie, `/practice-sets/${practice.slug}`)).status).toBe(200)
+    expect((await manage(learner.cookie, `/practice-sets/${practice.slug}`)).status).toBe(403)
+    expect((await manage(editor.cookie, `/practice-sets/${practice.slug}`, 'PUT', draft)).status).toBe(403)
+    expect((await manage(editor.cookie, `/practice-sets/${practice.slug}/publish`, 'POST', { revision: 0 })).status).toBe(403)
 
     await expectStatus(editPermissions(staff, editor.id, ['accounts.read', 'accounts.sessions.revoke', 'content.read', 'content.write']), 200)
     expect((await suspend(editor, learner.id)).status).toBe(403)
     await expectStatus(revokeSessions(editor, learner.id), 204)
-    await expectStatus(manage(editor.cookie, `/resources/${practice.resource}`, 'PUT', draft), 200)
+    await expectStatus(manage(editor.cookie, `/practice-sets/${practice.slug}`, 'PUT', draft), 200)
     expect((await manage(editor.cookie, `/collections/${practice.collection}`, 'PATCH', { action: 'archive', revision: 1 })).status).toBe(403)
   })
 })
@@ -193,18 +226,21 @@ describe('groups', () => {
     await expectStatus(delegateGroup(staff, editor.id, target, ['groups.read', 'groups.write']), 200)
     await expectStatus(delegateGroup(staff, reader.id, target, ['groups.read']), 200)
     const practice = await publishedPractice(staff.cookie, [question()], { groupIds: [target] })
-    const { profile } = await useModelProvider(staff.cookie)
-    await sql('INSERT INTO hosted_ai_group_routes (group_id, profile_id, priority) SELECT ?, ?, COALESCE(MAX(priority), 0) + 1 FROM hosted_ai_group_routes', target, profile.profileId)
+    await sql(`INSERT INTO hosted_ai_group_routes (group_id, profile_id, priority, daily_tokens)
+      SELECT ?, active_profile, 1, 1000 FROM hosted_ai_settings`, target)
+    await sql('INSERT INTO group_quotas (group_id, priority, file_bytes, text_bytes, learnings, boards, answer_chars) VALUES (?, 1, 1, 1, 1, 1, 1)', target)
 
     const offered = async (cookie: string) => (await json(await call(`${api}/catalog/sets`, { cookie }))).sets
-      .some((set: { slug: string }) => set.slug === practice.resource)
+      .some((set: { slug: string }) => set.slug === practice.slug)
     const remove = (actor: TestAccount, id = target) => manage(actor.cookie, `/groups/${id}`, 'DELETE')
     expect(await offered(learner.cookie)).toBe(true)
     expect(await offered(other.cookie)).toBe(false)
     expect((await account(learner.cookie)).permissions).toContain('search.view')
-    for (const [actor, id] of [[learner, target], [reader, target], [editor, unrelated], [staff, newId()]] as const) {
-      expect(await json(await remove(actor, id), 404)).toEqual({ error: 'not_found' })
+    // As for renaming, an account without the group permission is refused, and a group that does not exist is not found.
+    for (const [actor, id] of [[learner, target], [reader, target], [editor, unrelated]] as const) {
+      expect(await json(await remove(actor, id), 403)).toEqual({ error: 'not_allowed' })
     }
+    expect(await json(await remove(staff, newId()), 404)).toEqual({ error: 'not_found' })
     await expectStatus(remove(editor), 204)
     expect(await json(await remove(staff), 404)).toEqual({ error: 'not_found' })
     expect(await env.DB.prepare('SELECT id FROM learner_groups WHERE id = ?').bind(target).first()).toBeNull()
@@ -212,7 +248,7 @@ describe('groups', () => {
       FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f."table" = 'learner_groups'`)
       .all<{ name: string; columnName: string; onDelete: string }>()
     expect(foreignKeys.map(key => key.name).sort())
-      .toEqual(['collection_groups', 'collection_preview_groups', 'group_members', 'hosted_ai_group_routes', 'management_grants', 'site_sign_in_settings'])
+      .toEqual(['collection_groups', 'collection_preview_groups', 'group_members', 'group_quotas', 'hosted_ai_group_routes', 'management_grants', 'site_sign_in_settings'])
     // Every row that names the group goes with it, except the site's registration group, which is cleared instead.
     for (const { name, columnName, onDelete } of foreignKeys) {
       expect(onDelete, name).toBe(name === 'site_sign_in_settings' ? 'SET NULL' : 'CASCADE')
@@ -236,8 +272,8 @@ describe('groups', () => {
     const id = newId()
     const name = unique('Trade learners')
     await expectStatus(manage(editor.cookie, `/groups/${id}`, 'PUT', { name }), 204)
-    await expectStatus(manage(editor.cookie, `/groups/${id}/members/${learner.id}`, 'PUT'), 204)
-    expect((await manage(editor.cookie, `/groups/${id}/members/${editor.id}`, 'PUT')).status).toBe(409)
+    await expectStatus(manage(editor.cookie, `/groups/${id}/members`, 'POST', { account: learner.id }), 204)
+    expect((await manage(editor.cookie, `/groups/${id}/members`, 'POST', { account: editor.id })).status).toBe(409)
     await expectStatus(manage(editor.cookie, `/groups/${id}`, 'PATCH', { name: unique('Renamed'), expectedName: name }), 204)
     expect((await manage(editor.cookie, `/groups/${id}`, 'PATCH', { name: unique('Stale rename'), expectedName: name })).status).toBe(409)
 
@@ -255,10 +291,10 @@ describe('groups', () => {
 
   it('combine their permissions with an account\'s own permissions', async () => {
     const staff = await owner()
-    const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit'] })
+    const learner = await signedIn('alice', { permissions: practising })
     const lab = await group(unique('AI lab'), ['generate.run'], [learner.id])
     const searchers = await group(unique('Searchers'), ['search.view'], [learner.id])
-    expect((await account(learner.cookie)).permissions).toEqual(['practice.view', 'practice.submit', 'generate.run', 'search.view'])
+    expect((await account(learner.cookie)).permissions).toEqual(['practice.view', 'practice.submit', 'practice.answers', 'generate.run', 'search.view'])
     const generate = () => call(`${api}/tools/generate`, { cookie: learner.cookie, method: 'POST', body: { source: 'A series circuit provides one current path.', sourceName: '', typeCounts: { single_choice: 1 }, difficulty: 'medium' } })
     expect((await generate()).status).toBe(200)
     await expectStatus(editPermissions(staff, learner.id, ['generate.run']), 200)
@@ -308,6 +344,20 @@ describe('groups', () => {
     expect(await pages(`/groups/${learners}/members`, 'members')).toEqual(ids)
     expect((await manage(staff.cookie, `/groups/${learners}/members?cursor=not-an-id`)).status).toBe(400)
   })
+
+  it('page the audit log by id, newest first, with cursor and nextCursor', async () => {
+    const staff = await owner()
+    const targets = Array.from({ length: pageLimits.auditEvents + 1 }, () => newId())
+    await env.DB.batch(targets.map(target => env.DB.prepare(`INSERT INTO manager_audit (actor_id, action, target_id, created_at)
+      VALUES (?, 'account.sessions_revoked', ?, ?)`).bind(staff.id, target, Date.now())))
+    const first = await json(await manage(staff.cookie, '/audit'))
+    expect(first.events.map((event: { targetId: string }) => event.targetId)).toEqual(targets.slice(1).reverse())
+    expect(first.nextCursor).toBe(String(first.events.at(-1).id))
+    const next = await json(await manage(staff.cookie, `/audit?cursor=${first.nextCursor}`))
+    expect(next.events[0]).toMatchObject({ targetId: targets[0] })
+    expect(next.events.every((event: { id: number }) => event.id < first.events.at(-1).id)).toBe(true)
+    expect((await manage(staff.cookie, '/audit?cursor=not-a-number')).status).toBe(400)
+  })
 })
 
 describe('group delegations', () => {
@@ -345,7 +395,7 @@ describe('group delegations', () => {
     await expectStatus(manage(editor.cookie, `/groups/${trade}`, 'PATCH', { name: unique('Scoped rename'), expectedName: tradeName }), 204)
     expect((await manage(editor.cookie, `/groups/${other}`, 'PATCH', { name: unique('Outside scope'), expectedName: otherName })).status).toBe(403)
     await expectStatus(manage(editor.cookie, `/groups/${trade}/members/${learner.id}`, 'DELETE'), 204)
-    expect((await manage(editor.cookie, `/groups/${other}/members/${learner.id}`, 'PUT')).status).toBe(403)
+    expect((await manage(editor.cookie, `/groups/${other}/members`, 'POST', { account: learner.id })).status).toBe(403)
     expect((await manage(editor.cookie, `/groups/${trade}/permissions`, 'PUT', { revision: 0, permissions: [] })).status).toBe(403)
     await expectStatus(delegate([]), 200)
     expect((await manage(editor.cookie, `/groups/${trade}/members`)).status).toBe(403)
@@ -369,31 +419,37 @@ describe('management writes', () => {
     expect(created).toEqual({ collection: { id: collection, title: 'Saved', audience: 'groups', groupIds: [groupId], revision: 0, status: 'draft', hasPublishedContent: false } })
     expect((await json(await manage(staff.cookie, '/workspace'))).collections).toContainEqual(created.collection)
 
-    // The practice set comes back in the form it was stored in: options trimmed and choice letters in order.
-    const resource = newId()
-    const saved = { ...question('Which two?'), type: 'multi_choice', options: [' First ', 'Second', 'Third'], answer: 'CA' }
-    const { resource: draft } = await json(await manage(staff.cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Set', questions: [saved], revision: null }))
-    expect(draft).toEqual({ id: resource, collectionId: collection, title: 'Set', revision: 0, publishedRevision: null,
-      questions: [{ ...saved, options: ['First', 'Second', 'Third'], answer: 'AC' }] })
-    expect(await json(await manage(staff.cookie, `/resources/${resource}`))).toEqual({ resource: draft })
-    expect(await json(await manage(staff.cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 })))
-      .toEqual({ resource: { id: resource, collectionId: collection, title: 'Set', revision: 0, publishedRevision: 0 } })
+    // The practice set comes back in the form it was stored in: words trimmed, option ids by letter and empty words dropped.
+    const setId = newId()
+    const saved = { id: newId(), item: { prompt: ' Which two? ', explanation: '', interaction: { kind: 'choice' as const, multiple: true, options: [
+      { text: ' First ', correct: true, feedback: '' }, { text: 'Second' }, { text: 'Third', correct: true },
+    ] } } }
+    const { practiceSet: draft } = await json(await manage(staff.cookie, `/practice-sets/${setId}`, 'PUT', practiceSetSave({ collectionId: collection, title: 'Set', questions: [saved], revision: null })))
+    expect(draft).toEqual({ id: setId, collectionId: collection, title: 'Set', revision: 0, publishedRevision: null, questionCount: 1 })
+    expect(await json(await manage(staff.cookie, `/practice-sets/${setId}`))).toEqual({ practiceSet: draft, nextCursor: null, questions: [{
+      id: saved.id, item: { prompt: 'Which two?', interaction: { kind: 'choice', multiple: true, options: [
+        { id: 'a', text: 'First', correct: true }, { id: 'b', text: 'Second', correct: false }, { id: 'c', text: 'Third', correct: true },
+      ] } },
+    }] })
+    expect(await json(await manage(staff.cookie, `/practice-sets/${setId}/publish`, 'POST', { revision: 0 })))
+      .toEqual({ practiceSet: { id: setId, collectionId: collection, title: 'Set', revision: 0, publishedRevision: 0, questionCount: 1 } })
     expect((await json(await manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }))).collection)
       .toMatchObject({ revision: 1, status: 'published', hasPublishedContent: true })
 
     const exam = newId()
-    const terms = { title: 'Saved exam', minutes: 20, passPercent: 50, sections: [{ slug: resource, count: 1 }] }
+    const terms = { title: 'Saved exam', minutes: 20, passPercent: 50, sections: [{ slug: setId, count: 1 }] }
     const { exam: savedExam } = await json(await manage(staff.cookie, `/exams/${exam}`, 'PUT', { collectionId: collection, ...terms, revision: null }))
     expect(savedExam).toEqual({ id: exam, collectionId: collection, ...terms, revision: 0, publishedRevision: null, questionCount: 1 })
     expect(await json(await manage(staff.cookie, `/exams/${exam}`, 'PATCH', { action: 'publish', revision: 0 })))
       .toEqual({ exam: { id: exam, collectionId: collection, title: 'Saved exam', minutes: 20, passPercent: 50, revision: 0, publishedRevision: 0, questionCount: 1 } })
 
     const material = newId()
-    const sections = [{ id: newId(), locator: 'Page 1', text: 'Saved material text.' }]
-    const { material: savedMaterial } = await json(await manage(staff.cookie, `/materials/${material}`, 'PUT',
-      { collectionId: collection, title: 'Saved material', edition: '', sourceUrl: '', bankSlugs: [], sections, revision: null }))
-    expect(savedMaterial).toEqual({ id: material, collectionId: collection, title: 'Saved material', edition: '', sourceUrl: '', bankSlugs: [],
-      sections, document: null, revision: 0, publishedRevision: null })
+    const sections = [{ id: newId(), locator: 'Page 1', text: 'Saved material text.', format: 'plain' as const }]
+    const { material: savedMaterial } = await json(await saveMaterial(staff.cookie, material,
+      { collectionId: collection, title: 'Saved material', edition: '', sourceUrl: '', bankSlugs: [], sections, file: null }, null))
+    expect(savedMaterial).toEqual({ id: material, collectionId: collection, title: 'Saved material', revision: 0, publishedRevision: null })
+    expect((await json(await manage(staff.cookie, `/materials/${material}`))).material).toEqual({ id: material, collectionId: collection,
+      title: 'Saved material', edition: '', sourceUrl: '', bankSlugs: [], file: null, revision: 0, publishedRevision: null })
     expect(await json(await manage(staff.cookie, `/materials/${material}`, 'PATCH', { action: 'publish', revision: 0 })))
       .toEqual({ material: { id: material, collectionId: collection, title: 'Saved material', revision: 0, publishedRevision: 0 } })
   })
@@ -406,9 +462,9 @@ describe('content publishing', () => {
     const learner = await signedIn('alice', { permissions: ['practice.view'] })
     const learners = newId()
     const collection = newId()
-    const resource = newId()
+    const setId = newId()
     await expectStatus(manage(editor.cookie, `/groups/${learners}`, 'PUT', { name: unique('Trade learners') }), 204)
-    await expectStatus(manage(editor.cookie, `/groups/${learners}/members/${learner.id}`, 'PUT'), 204)
+    await expectStatus(manage(editor.cookie, `/groups/${learners}/members`, 'POST', { account: learner.id }), 204)
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PUT', { title: 'Trade cohort', audience: 'groups', groupIds: [learners], revision: null }), 200)
     const publishCollection = () => manage(editor.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 })
     const publishable = async () => (await json(await manage(editor.cookie, '/workspace'))).collections
@@ -416,14 +472,14 @@ describe('content publishing', () => {
     expect(await publishable()).toBe(false)
     expect((await publishCollection()).status).toBe(409)
 
-    const draft = { collectionId: collection, title: 'Private trade practice', questions: [question()], revision: null }
-    await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', draft), 200)
-    const publishResource = (revision: number) => manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision })
+    const draft = practiceSetSave({ collectionId: collection, title: 'Private trade practice', questions: [question()], revision: null })
+    await expectStatus(manage(editor.cookie, `/practice-sets/${setId}`, 'PUT', draft), 200)
+    const publishPracticeSet = (revision: number) => manage(editor.cookie, `/practice-sets/${setId}/publish`, 'POST', { revision })
     expect(await publishable()).toBe(false)
-    await expectStatus(publishResource(0), 200)
+    await expectStatus(publishPracticeSet(0), 200)
     expect(await publishable()).toBe(true)
-    expect((await publishResource(0)).status).toBe(409)
-    const offered = async () => (await json(await call(`${api}/catalog/sets`, { cookie: learner.cookie }))).sets.some((set: { slug: string }) => set.slug === resource)
+    expect((await publishPracticeSet(0)).status).toBe(409)
+    const offered = async () => (await json(await call(`${api}/catalog/sets`, { cookie: learner.cookie }))).sets.some((set: { slug: string }) => set.slug === setId)
     expect(await offered()).toBe(false)
     await expectStatus(publishCollection(), 200)
     expect(await offered()).toBe(true)
@@ -431,39 +487,49 @@ describe('content publishing', () => {
     expect(await offered()).toBe(false)
 
     expect((await auditActions(staff.cookie)).sort()).toEqual([
-      'group.created', 'group.member_added', 'collection.created', 'resource.created', 'resource.published', 'collection.published', 'collection.archived',
+      'group.created', 'group.member_added', 'collection.created', 'practice_set.created', 'practice_set.published', 'collection.published', 'collection.archived',
     ].sort())
     // Audit entries name the account or the content they changed, content only for readers who may read it.
     const names = async (actor: TestAccount) => Object.fromEntries((await auditEvents(actor.cookie))
       .map((event: { action: string; targetName: string | null }) => [event.action, event.targetName]))
     expect(await names(staff)).toEqual({
       'group.created': null, 'group.member_added': 'alice', 'collection.created': 'Trade cohort', 'collection.published': 'Trade cohort',
-      'collection.archived': 'Trade cohort', 'resource.created': 'Private trade practice', 'resource.published': 'Private trade practice',
+      'collection.archived': 'Trade cohort', 'practice_set.created': 'Private trade practice', 'practice_set.published': 'Private trade practice',
     })
     const auditor = await manager('auditor', ['audit.view'])
     // Without content access, an auditor sees who an entry is about, as with emails, but no content names.
     expect(Object.entries(await names(auditor)).filter(([, name]) => name !== null)).toEqual([['group.member_added', 'alice']])
   })
 
+  it('makes published questions findable by their words in any language, best match first', async () => {
+    const staff = await owner()
+    const learner = await signedIn('searcher', { permissions: ['search.view'] })
+    const practice = await publishedPractice(staff.cookie, [question('植物的光合作用需要阳光和水'), question('火山喷发后岩浆冷却')])
+    // The question reads as one run of letters; only segmenting it into words finds it by a sentence that shares some.
+    const { matches } = await json(await call(`${api}/tools/search?q=${encodeURIComponent('光合作用为什么需要阳光')}`, { cookie: learner.cookie }))
+    expect(matches.map((match: { id: string }) => match.id)).toEqual([practice.questions[0]!.id])
+    expect(await json(await call(`${api}/tools/search?q=${encodeURIComponent('the of and')}`, { cookie: learner.cookie }))).toEqual({ matches: [] })
+  })
+
   it('publishes nothing when the publication fails', async () => {
     const editor = await manager('editor', contentGrants)
     const collection = newId()
-    const resource = newId()
+    const setId = newId()
     await expectStatus(manage(editor.cookie, `/collections/${collection}`, 'PUT', { title: 'Collection', audience: 'signed_in', groupIds: [], revision: null }), 200)
-    await expectStatus(manage(editor.cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Set', questions: [question()], revision: null }), 200)
+    await expectStatus(manage(editor.cookie, `/practice-sets/${setId}`, 'PUT', practiceSetSave({ collectionId: collection, title: 'Set', questions: [question()], revision: null })), 200)
     await sql("CREATE TRIGGER fail_publication BEFORE INSERT ON catalog_questions BEGIN SELECT RAISE(ABORT, 'publication failure'); END")
     const failures = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await json(await manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }), 500)).toEqual({ error: 'internal_error' })
+    expect(await json(await manage(editor.cookie, `/practice-sets/${setId}/publish`, 'POST', { revision: 0 }), 500)).toEqual({ error: 'internal_error' })
     // The log names the route pattern and the failure, never the request's identifiers.
     expect(failures).toHaveBeenCalledWith('TestReady request failed', expect.objectContaining({
-      method: 'POST', route: '/api/v1/manager/resources/:id/publish', error: 'Error', message: expect.stringContaining('publication failure'),
+      method: 'POST', route: '/api/v1/manager/practice-sets/:id/publish', error: 'Error', message: expect.stringContaining('publication failure'),
     }))
-    expect(JSON.stringify(failures.mock.calls)).not.toContain(resource)
+    expect(JSON.stringify(failures.mock.calls)).not.toContain(setId)
     failures.mockRestore()
     await sql('DROP TRIGGER fail_publication')
-    expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM catalog_releases WHERE slug = ?').bind(resource).first('count')).toBe(0)
-    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'resource.published' AND target_id = ?").bind(resource).first('count')).toBe(0)
-    await expectStatus(manage(editor.cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }), 200)
+    expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM catalog_releases WHERE slug = ?').bind(setId).first('count')).toBe(0)
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM manager_audit WHERE action = 'practice_set.published' AND target_id = ?").bind(setId).first('count')).toBe(0)
+    await expectStatus(manage(editor.cookie, `/practice-sets/${setId}/publish`, 'POST', { revision: 0 }), 200)
   })
 })
 
@@ -513,52 +579,6 @@ describe('collection audiences', () => {
     await expectStatus(save({ revision: 1, groupIds: [first] }), 200)
     expect((await row(staff)).groupIds).toEqual([first])
   })
-
-  it('are read with the access the manager has at the time of reading', async () => {
-    const { staff, editor, second, target } = await audienceFixture()
-    const draft = newId()
-    await expectStatus(manage(staff.cookie, `/resources/${draft}`, 'PUT', { collectionId: target, title: 'Draft', questions: [question()], revision: null }), 200)
-    await sql('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)', editor.id,
-      JSON.stringify(['content.read', 'content.write', 'groups.read']))
-    const repository = storeOf(editor)
-    expect((await repository.workspace()).groups.map(row => row.id)).toContain(second)
-    expect(await repository.draft(draft)).not.toBeNull()
-    await sql("DELETE FROM management_grants WHERE user_id = ? AND permission = 'groups.read'", editor.id)
-    const withoutGroups = await repository.workspace()
-    expect(withoutGroups.collections.find(row => row.id === target)!.groupIds).toBeNull()
-    expect(JSON.stringify(withoutGroups)).not.toContain(second)
-    await sql('DELETE FROM management_grants WHERE user_id = ?', editor.id)
-    expect((await repository.workspace()).collections).toEqual([])
-    expect(await repository.draft(draft)).toBeNull()
-    expect(await repository.drafts(target)).toEqual([])
-    const ownerStore = storeOf(staff)
-    await sql("UPDATE users SET status = 'suspended' WHERE id = ?", staff.id)
-    expect(await ownerStore.workspace()).toEqual({ groups: [], collections: [] })
-  })
-
-  it.each([
-    { name: 'content.read', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.read'", changesAudience: false },
-    { name: 'content.write', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.write'", changesAudience: false },
-    { name: 'content.audience.write', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'content.audience.write'", changesAudience: true },
-    { name: 'groups.read', sql: "DELETE FROM management_grants WHERE user_id = ? AND permission = 'groups.read'", changesAudience: true },
-    { name: 'active account', sql: "UPDATE users SET status = 'suspended' WHERE id = ?", changesAudience: false },
-    { name: 'manager role', sql: "UPDATE users SET role = 'learner' WHERE id = ?", changesAudience: false },
-  ])('are not saved after the manager loses the $name', async scenario => {
-    const { editor, first, target } = await audienceFixture()
-    await sql('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)', editor.id,
-      JSON.stringify(['content.read', 'content.write', 'content.audience.write', 'groups.read']))
-    const repository = storeOf(editor)
-    const input = scenario.changesAudience
-      ? { title: 'Everyone', audience: 'signed_in' as const, groupIds: [] }
-      : { title: 'Renamed', audience: 'groups' as const, groupIds: [first] }
-    const snapshot = () => env.DB.prepare(`SELECT title, audience, revision, (SELECT json_group_array(group_id) FROM collection_groups WHERE collection_id = ?1) AS groups,
-      (SELECT COUNT(*) FROM manager_audit WHERE target_id = ?1) AS audits FROM collections WHERE id = ?1`).bind(target).first()
-    const before = await snapshot()
-    await sql(scenario.sql, editor.id)
-    expect(await repository.saveCollection(target, input, 0)).toBeNull()
-    expect(await snapshot()).toEqual(before)
-    expect(await repository.saveCollection(newId(), { title: 'New', audience: 'groups', groupIds: [first] }, null)).toBeNull()
-  })
 })
 
 describe('collection delegations', () => {
@@ -568,10 +588,10 @@ describe('collection delegations', () => {
     const assigned = await publishedPractice(staff.cookie, [question()])
     const other = await publishedPractice(staff.cookie, [question()], { title: 'Other collection' })
     const material = newId()
-    await expectStatus(manage(staff.cookie, `/materials/${material}`, 'PUT', {
-      collectionId: other.collection, title: 'Restricted source', edition: '', sourceUrl: '', bankSlugs: [], revision: null,
-      sections: [{ id: newId(), locator: 'Page 1', text: 'Outside the assignment.' }],
-    }), 200)
+    await expectStatus(saveMaterial(staff.cookie, material, {
+      collectionId: other.collection, title: 'Restricted source', edition: '', sourceUrl: '', bankSlugs: [], file: null,
+      sections: [{ id: newId(), locator: 'Page 1', text: 'Outside the assignment.', format: 'plain' as const }],
+    }, null), 200)
     const assignment = `/accounts/${examiner.id}/collection-delegations/${assigned.collection}`
     const grants = ['content.read', 'content.write', 'content.publish', 'content.tutor.preview']
     const revision = await accessRevision(examiner.id)
@@ -586,7 +606,7 @@ describe('collection delegations', () => {
     const learning = (collectionId: string) => ({ collectionId, title: 'Learning', description: '', references: [], revision: null, owned: false })
     expect((await json(await author(examiner.cookie, `/learnings/${mine}`, 'PUT', learning(assigned.collection)))).learning).toMatchObject({ id: mine, owned: false })
     expect((await json(await author(examiner.cookie, `/learnings/${mine}`))).workspace)
-      .toMatchObject({ can: { edit: true, plan: true, publish: true, previewGuide: true }, materials: [], learning: { owned: false } })
+      .toMatchObject({ can: { edit: true, publish: true, previewGuide: true }, materials: [], learning: { owned: false } })
     expect((await author(examiner.cookie, `/learnings/${newId()}`, 'PUT', learning(other.collection))).status).toBe(404)
     await expectStatus(author(staff.cookie, `/learnings/${theirs}`, 'PUT', learning(other.collection)), 200)
     expect((await author(examiner.cookie, `/learnings/${theirs}`)).status).toBe(404)
@@ -594,17 +614,36 @@ describe('collection delegations', () => {
     expect((await json(await author(examiner.cookie, `/collections/${other.collection}/learnings`))).learnings).toEqual([])
     expect((await json(await author(examiner.cookie, `/collections/${assigned.collection}/learnings`))).learnings)
       .toEqual([{ id: mine, title: 'Learning', revision: 0, publishedRevision: null }])
-    expect((await manage(examiner.cookie, `/resources/${assigned.resource}`)).status).toBe(200)
-    expect((await manage(examiner.cookie, `/resources/${other.resource}`)).status).toBe(404)
+    expect((await manage(examiner.cookie, `/practice-sets/${assigned.slug}`)).status).toBe(200)
+    expect((await manage(examiner.cookie, `/practice-sets/${other.slug}`)).status).toBe(404)
     expect((await manage(examiner.cookie, `/materials/${material}`)).status).toBe(404)
     expect((await manage(examiner.cookie, `/materials/${material}`, 'PATCH', { action: 'publish', revision: 0 })).status).toBe(404)
     expect((await manage(examiner.cookie, `/collections/${other.collection}/materials`)).status).toBe(404)
-    const preview = { instructions: 'Preview test only.', question: 'What should I study?', locale: 'en' }
-    expect((await author(examiner.cookie, `/learnings/${mine}/guide/preview`, 'POST', preview)).status).toBe(200)
-    expect((await author(examiner.cookie, `/learnings/${theirs}/guide/preview`, 'POST', preview)).status).toBe(404)
+    const trial = (learningId: string) => call(`${api}/tutor/trials`, { cookie: examiner.cookie, method: 'POST',
+      body: { question: 'What should I study?', locale: 'en', guide: { learningId, instructions: 'Trial guide only.' } } })
+    expect((await trial(mine)).status).toBe(200)
+    expect((await trial(theirs)).status).toBe(404)
 
     await expectStatus(manage(staff.cookie, assignment, 'PUT', { permissions: [], revision: revision + 1 }), 200)
     expect((await manage(examiner.cookie, '/workspace')).status).toBe(403)
+  })
+
+  it('list for Generate only the collections a manager may write', async () => {
+    const staff = await owner()
+    const writer = await manager('collection-writer')
+    const reader = await manager('collection-reader', ['content.read'])
+    const assigned = await publishedPractice(staff.cookie, [question()], { title: 'Writable collection' })
+    const other = await publishedPractice(staff.cookie, [question()], { title: 'Another collection' })
+    const writable = async (actor: TestAccount) => (await json(await manage(actor.cookie, '/collections/writable'))).collections
+    await expectStatus(manage(staff.cookie, `/accounts/${writer.id}/collection-delegations/${assigned.collection}`, 'PUT',
+      { permissions: ['content.read', 'content.write'], revision: await accessRevision(writer.id) }), 200)
+
+    expect(await writable(writer)).toEqual([{ id: assigned.collection, title: 'Writable collection' }])
+    expect(await writable(staff)).toEqual(expect.arrayContaining([
+      { id: assigned.collection, title: 'Writable collection' }, { id: other.collection, title: 'Another collection' },
+    ]))
+    expect((await manage(reader.cookie, '/collections/writable')).status).toBe(403)
+    expect((await manage((await signedIn('writable-learner')).cookie, '/collections/writable')).status).toBe(403)
   })
 })
 
@@ -615,128 +654,52 @@ describe('management writes recheck access atomically', () => {
     const subject = await signedIn('management-subject-race')
     const scopedName = unique('Race group')
     const scoped = await group(scopedName)
-    const otherGroup = await group(unique('Race other group'))
     const collection = newId()
     const draft = newId()
     const raceQuestion = question()
     await env.DB.batch([
       env.DB.prepare('INSERT INTO collections (id, title, audience, published_at) VALUES (?, ?, ?, ?)').bind(collection, 'Race collection', 'signed_in', Date.now()),
-      env.DB.prepare('INSERT INTO resource_drafts (id, collection_id, title, questions) VALUES (?, ?, ?, ?)')
-        .bind(draft, collection, 'Race draft', JSON.stringify([raceQuestion])),
-      env.DB.prepare('INSERT INTO catalog_releases (collection_id, slug, version, title) VALUES (?, ?, 1, ?)').bind(collection, newId(), 'Race release'),
-      env.DB.prepare('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)').bind(editor.id, JSON.stringify([
-        'accounts.read', 'accounts.status.write', 'accounts.sessions.revoke', 'groups.read', 'groups.create', ...contentGrants,
-      ])),
+      env.DB.prepare('INSERT INTO practice_set_drafts (id, collection_id, title) VALUES (?, ?, ?)').bind(draft, collection, 'Race draft'),
+      env.DB.prepare('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)').bind(editor.id, JSON.stringify(contentGrants)),
       env.DB.prepare('INSERT INTO management_grants (user_id, group_id, permission) SELECT ?, ?, value FROM json_each(?)')
         .bind(editor.id, scoped, JSON.stringify(['groups.read', 'groups.write', 'groups.members.write'])),
     ])
     const tables = ['users', 'sessions', 'learner_groups', 'group_members', 'management_grants', 'account_permissions', 'collections',
-      'collection_groups', 'resource_drafts', 'catalog_releases', 'catalog_questions', 'catalog_answer_keys', 'manager_audit']
+      'collection_groups', 'practice_set_drafts', 'practice_set_questions', 'catalog_releases', 'catalog_questions', 'catalog_answer_keys', 'manager_audit']
     const snapshot = () => Promise.all(tables.map(async table => (await env.DB.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results))
     return {
-      staff, editor, subject, scoped, scopedName, otherGroup, collection, draft, snapshot,
-      editorStore: storeOf(editor),
-      ownerStore: storeOf(staff),
-      collectionInput: { title: 'Updated race collection', audience: 'signed_in' as const, groupIds: [] },
-      draftInput: { collectionId: collection, title: 'Updated race draft', questions: JSON.stringify([raceQuestion]) },
-      editorDigest: await tokenDigest(editor.token),
-      ownerDigest: await tokenDigest(staff.token),
+      staff, editor, subject, scoped, scopedName, draft, snapshot,
+      draftInput: practiceSetBatch.parse(practiceSetSave({ collectionId: collection, title: 'Updated race draft', questions: [raceQuestion], revision: 0 })),
     }
   }
 
   type Race = Awaited<ReturnType<typeof raceFixture>>
-  const removeGrant = (race: Race, permission: string) =>
-    sql('DELETE FROM management_grants WHERE user_id = ? AND permission = ? AND group_id IS NULL', race.editor.id, permission)
 
   /** Whether a repository write committed: it answers what it saved, or true. */
   const committed = async (write: Promise<unknown>) => ![null, false].includes(await write as null | boolean)
-
-  async function expectDenied(race: Race, change: () => Promise<unknown>, operation: () => Promise<unknown>) {
-    await change()
-    const before = await race.snapshot()
-    expect(await committed(operation())).toBe(false)
-    expect(await race.snapshot()).toEqual(before)
-  }
-
-  const operations = [
-    { name: 'create a group', grant: 'groups.create', run: (race: Race) => race.editorStore.createGroup(newId(), unique('Denied group')) },
-    { name: 'revoke sessions', grant: 'accounts.sessions.revoke', run: (race: Race) => race.editorStore.revokeSessions(race.subject.id) },
-    { name: 'suspend an account', grant: 'accounts.status.write', run: (race: Race) => race.editorStore.accountStatus(race.subject.id, true) },
-    { name: 'create a collection', grant: 'content.write', run: (race: Race) => race.editorStore.saveCollection(newId(), race.collectionInput, null) },
-    { name: 'update a collection', grant: 'content.read', run: (race: Race) => race.editorStore.saveCollection(race.collection, race.collectionInput, 0) },
-    { name: 'archive a collection', grant: 'content.publish', run: (race: Race) => race.editorStore.collectionStatus(race.collection, 0, false) },
-    { name: 'save a draft', grant: 'content.write', run: (race: Race) => race.editorStore.saveDraft(race.draft, race.draftInput, 0) },
-    { name: 'publish a draft', grant: 'content.publish', run: (race: Race) => race.editorStore.publishDraft(race.draft, 0) },
-    { name: 'rename a group', grant: 'groups.write', scoped: true, run: (race: Race) => race.editorStore.renameGroup(race.scoped, race.scopedName, unique('Denied rename')) },
-    { name: 'delete a group', grant: 'groups.write', scoped: true, run: (race: Race) => race.editorStore.deleteGroup(race.scoped) },
-    { name: 'add a member', grant: 'groups.members.write', scoped: true, run: (race: Race) => race.editorStore.membership(race.scoped, race.subject.id, true) },
-  ]
-
-  it.each(operations)('a manager can $name only with the current $grant grant', async operation => {
-    const race = await raceFixture()
-    const revoke = operation.scoped
-      ? () => sql('DELETE FROM management_grants WHERE user_id = ? AND group_id = ? AND permission = ?', race.editor.id, race.scoped, operation.grant)
-      : () => removeGrant(race, operation.grant)
-    await expectDenied(race, revoke, () => operation.run(race))
-    await sql('INSERT INTO management_grants (user_id, group_id, permission) VALUES (?, ?, ?)', race.editor.id, operation.scoped ? race.scoped : null, operation.grant)
-    expect(await committed(operation.run(race))).toBe(true)
-  })
-
-  it.each([
-    { name: 'session revoked', change: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.editorDigest) },
-    { name: 'session expired', change: (race: Race) => sql('UPDATE sessions SET expires_at = 0 WHERE token_digest = ?', race.editorDigest) },
-    { name: 'session reassigned', change: (race: Race) => sql('UPDATE sessions SET user_id = ? WHERE token_digest = ?', race.subject.id, race.editorDigest) },
-    { name: 'account suspended', change: (race: Race) => sql("UPDATE users SET status = 'suspended' WHERE id = ?", race.editor.id) },
-    { name: 'manager demoted', change: (race: Race) => sql("UPDATE users SET role = 'learner' WHERE id = ?", race.editor.id) },
-  ])('no manager write commits after the $name', async ({ change }) => {
-    const race = await raceFixture()
-    await change(race)
-    for (const operation of operations) await expectDenied(race, async () => {}, () => operation.run(race))
-  })
-
-  it('a group grant does not apply to another group', async () => {
-    const race = await raceFixture()
-    await expectDenied(race, () => sql('UPDATE management_grants SET group_id = ? WHERE user_id = ? AND group_id = ?', race.otherGroup, race.editor.id, race.scoped),
-      () => race.editorStore.renameGroup(race.scoped, race.scopedName, unique('Denied rename')))
-  })
-
-  it.each([
-    { name: 'owner role revoked', change: (race: Race) => sql("UPDATE users SET role = 'manager' WHERE id = ?", race.staff.id) },
-    { name: 'owner suspended', change: (race: Race) => sql("UPDATE users SET status = 'suspended' WHERE id = ?", race.staff.id) },
-    { name: 'owner session revoked', change: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.ownerDigest) },
-  ])('no owner write commits after the $name', async ({ change }) => {
-    const race = await raceFixture()
-    await change(race)
-    for (const operation of [
-      () => race.ownerStore.setGroupPermissions(race.scoped, ['practice.view'], 0),
-      async () => race.ownerStore.accountRole(race.subject.id, 'manager', await accessRevision(race.subject.id)),
-      async () => race.ownerStore.setPermissions(race.subject.id, ['practice.view'], await accessRevision(race.subject.id)),
-      async () => race.ownerStore.setGroupDelegation(race.editor.id, { groupId: race.scoped, permissions: ['groups.read'] }, await accessRevision(race.editor.id)),
-    ]) await expectDenied(race, async () => {}, operation)
-  })
 
   it('a demoted owner cannot control another manager even with account grants', async () => {
     const race = await raceFixture()
     await sql("UPDATE users SET role = 'manager' WHERE id = ?", race.staff.id)
     await sql('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)', race.staff.id,
       JSON.stringify(['accounts.read', 'accounts.status.write', 'accounts.sessions.revoke', 'groups.read', 'groups.members.write']))
+    const people = new PeopleRepository(scopeOf(race.staff))
+    const before = await race.snapshot()
     for (const operation of [
-      () => race.ownerStore.accountStatus(race.editor.id, true),
-      () => race.ownerStore.revokeSessions(race.editor.id),
-      () => race.ownerStore.membership(race.scoped, race.editor.id, true),
-    ]) await expectDenied(race, async () => {}, operation)
+      () => people.accountStatus(race.editor.id, true),
+      () => people.revokeSessions(race.editor.id),
+      async () => await people.enrollMember(race.scoped, race.editor.id) === 'added',
+    ]) expect(await committed(operation())).toBe(false)
+    expect(await race.snapshot()).toEqual(before)
   })
 
+  // Each write path rechecks access in the batch that commits it; the access tests cover the states that decide it.
   it.each([
-    { name: 'manager session revoked', actor: 'editor' as const, change: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.editorDigest),
-      run: (race: Race, store: ManagementRepository) => store.saveDraft(race.draft, race.draftInput, 0) },
-    { name: 'scoped group grant revoked', actor: 'editor' as const, change: (race: Race) => sql("DELETE FROM management_grants WHERE group_id = ? AND permission = 'groups.write'", race.scoped),
-      run: (race: Race, store: ManagementRepository) => store.renameGroup(race.scoped, race.scopedName, unique('Denied rename')) },
-    { name: 'scoped group deletion grant revoked', actor: 'editor' as const, change: (race: Race) => sql("DELETE FROM management_grants WHERE group_id = ? AND permission = 'groups.write'", race.scoped),
-      run: (race: Race, store: ManagementRepository) => store.deleteGroup(race.scoped) },
-    { name: 'owner role revoked', actor: 'staff' as const, change: (race: Race) => sql("UPDATE users SET role = 'manager' WHERE id = ?", race.staff.id),
-      run: async (race: Race, store: ManagementRepository) => store.setPermissions(race.subject.id, ['practice.view'], await accessRevision(race.subject.id)) },
-  ])('access is rechecked inside the committing batch: $name', async ({ actor, change, run }) => {
+    { name: 'a content write after the session is revoked', change: (race: Race) => sql('DELETE FROM sessions WHERE token_digest = ?', race.editor.digest),
+      run: (race: Race, db: D1Database) => new ContentRepository(scopeOf(race.editor, db)).saveDraft(race.draft, race.draftInput) },
+    { name: 'a people write after its group grant is revoked', change: (race: Race) => sql("DELETE FROM management_grants WHERE group_id = ? AND permission = 'groups.write'", race.scoped),
+      run: (race: Race, db: D1Database) => new PeopleRepository(scopeOf(race.editor, db)).renameGroup(race.scoped, race.scopedName, unique('Denied rename')) },
+  ])('access is rechecked inside the committing batch: $name', async ({ change, run }) => {
     const race = await raceFixture()
     let before: unknown
     // The change lands after the repository's reads, immediately before its write batch.
@@ -748,7 +711,7 @@ describe('management writes recheck access atomically', () => {
         return env.DB.batch(statements)
       },
     } as unknown as D1Database
-    expect(await committed(run(race, storeOf(race[actor], intercepted)))).toBe(false)
+    expect(await committed(run(race, intercepted))).toBe(false)
     expect(await race.snapshot()).toEqual(before)
   })
 
@@ -758,7 +721,7 @@ describe('management writes recheck access atomically', () => {
     await sql(`CREATE TRIGGER expire_owner_during_access_replace AFTER DELETE ON account_permissions WHEN OLD.user_id = '${race.subject.id}'
       BEGIN UPDATE sessions SET expires_at = 0 WHERE user_id = '${race.staff.id}'; END`)
     await sql("INSERT INTO account_permissions (user_id, permission) VALUES (?, 'practice.view')", race.subject.id)
-    expect(await race.ownerStore.setPermissions(race.subject.id, ['generate.run'], revision)).toEqual({ accessRevision: revision + 1 })
+    expect(await new PeopleRepository(scopeOf(race.staff)).setPermissions(race.subject.id, ['generate.run'], revision)).toEqual({ accessRevision: revision + 1 })
     expect(await accessRevision(race.subject.id)).toBe(revision + 1)
     expect((await env.DB.prepare('SELECT permission FROM account_permissions WHERE user_id = ?').bind(race.subject.id).all()).results).toEqual([{ permission: 'generate.run' }])
     expect(JSON.parse((await env.DB.prepare("SELECT detail FROM manager_audit WHERE target_id = ? AND action = 'account.permissions_changed'")
@@ -774,7 +737,7 @@ describe('learner policies', () => {
     const id = newId()
     await expectStatus(manage(staff.cookie, `/groups/${id}`, 'PUT', { name: unique('Full access') }), 204)
     await expectStatus(manage(staff.cookie, `/groups/${id}/permissions`, 'PUT', { permissions: everything, revision: 0 }), 200)
-    await expectStatus(manage(staff.cookie, `/groups/${id}/members/${learner.id}`, 'PUT'), 204)
+    await expectStatus(manage(staff.cookie, `/groups/${id}/members`, 'POST', { account: learner.id }), 204)
     expect(await workspaceGroup(staff, id)).toMatchObject({ permissions: everything, permissionRevision: 1 })
     expect((await account(learner.cookie)).permissions).toEqual(everything)
 

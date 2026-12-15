@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { watch } from 'vue'
 import { LogIn } from '@lucide/vue'
 import { cn } from 'cn'
-import { toast } from 'vue-sonner'
 import { useI18nStore } from '@/i18n/store'
 import { Button, buttonVariants } from '@/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Separator } from '@/ui/components/separator'
 import { Skeleton } from '@/ui/components/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/components/tooltip'
@@ -25,9 +24,7 @@ import SignInOptions from './SignInOptions.vue'
 const i18n = useI18nStore()
 const session = useHostedSession()
 const { learner, manager, isCurrent } = useSiteNavigation()
-const { busy: signingIn, message, notice, signIn } = useSignIn()
-watch(message, key => key && toast.error(i18n.t(key)))
-watch(notice, key => key && toast.info(i18n.t(key)))
+const { busy: signingIn, signIn } = useSignIn()
 
 const linkClass = (current: boolean) => cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-muted-foreground',
   current && 'bg-secondary text-secondary-foreground hover:bg-secondary hover:text-secondary-foreground')

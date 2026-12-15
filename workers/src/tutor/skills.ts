@@ -1,11 +1,9 @@
-import matter from '@11ty/gray-matter'
-import { z } from 'zod'
-
-import { tutorSkillLimits, tutorSkillName, tutorSkillNameChars, type TutorSkill, type TutorSkillInput, dayMs } from '@testready/shared'
+import { tutorSkillLimits, type TutorSkill, type TutorSkillInput, dayMs } from '@testready/shared'
 import { liveAccount, siteStaffAccess } from '../platform/access-sql'
 
 import { auditStatement } from '../platform/audit'
 import { AccountRepository } from '../platform/request'
+import { decodeSkill, enabledRoom } from './skill-file'
 
 /**
  * Tutor skills follow the Agent Skills pattern: the agent sees each enabled skill's name and description, and loads the
@@ -19,29 +17,6 @@ export interface TutorSkillEntry {
   description: string
   instructions: string
 }
-
-function decodeSkill(markdown: string) {
-  const { data, content } = matter(markdown, { language: 'yaml' })
-  return { name: data.name as unknown, description: data.description as unknown, instructions: content.trim() }
-}
-
-/** A skill's `SKILL.md` in a route body, read as its name, description and instructions; the name is how the tutor calls it. */
-export const skillMarkdownField = z.string().max(tutorSkillLimits.markdown).transform((markdown, context) => {
-  const invalid = () => (context.addIssue({ code: 'custom', message: 'Not a valid skill' }), z.NEVER)
-  let decoded: ReturnType<typeof decodeSkill>
-  try {
-    decoded = decodeSkill(markdown)
-  } catch {
-    return invalid()
-  }
-  const { name } = decoded
-  const description = typeof decoded.description === 'string' ? decoded.description.trim() : ''
-  const { instructions } = decoded
-  if (typeof name !== 'string' || name.length > tutorSkillNameChars || !tutorSkillName.test(name) ||
-    !description || description.length > tutorSkillLimits.description ||
-    !instructions || instructions.length > tutorSkillLimits.instructions) return invalid()
-  return { markdown, name, description, instructions }
-})
 
 /** The enabled skills, read once per tutor run. */
 export async function enabledTutorSkills(db: D1Database) {
@@ -58,9 +33,16 @@ export function skillCatalog(skills: TutorSkillEntry[]) {
   return skills.map(skill => `- ${skill.name}: ${skill.description}`).join('\n')
 }
 
-const toolCalls = "json_each(r.trace, '$.toolCalls') call"
-const usedSkill = "json_extract(call.value, '$.name') = 'use_skill' AND json_extract(call.value, '$.skillId') = s.id"
-const skillUses = `(SELECT COUNT(*) FROM tutor_runs r, ${toolCalls} WHERE r.started_at > ?3 AND ${usedSkill})`
+/** The skills tutor runs `r` loaded, one row (`skill`, the skill's id) per `use_skill` call their traces record. */
+const loadedSkills = `json_each(r.trace, '$.toolCalls') call ON json_extract(call.value, '$.name') = 'use_skill'`
+/**
+ * How often the tutor loaded each skill in runs started since ?3, and how many replies reported since then came from runs
+ * that loaded it: each counted once, over every skill, by skill id.
+ */
+const skillUsage = `uses AS (SELECT json_extract(call.value, '$.skillId') AS skill, COUNT(*) AS count
+    FROM tutor_runs r JOIN ${loadedSkills} WHERE r.started_at > ?3 GROUP BY skill),
+  reports AS (SELECT json_extract(call.value, '$.skillId') AS skill, COUNT(DISTINCT t.id) AS count
+    FROM tutor_turns t JOIN tutor_runs r ON r.id = t.id JOIN ${loadedSkills} WHERE t.reported_at > ?3 GROUP BY skill)`
 
 type SkillRow = Omit<TutorSkill, 'enabled' | 'description'> & { enabled: number }
 type SkillSaveResult = 'saved' | 'conflict' | 'tutor_skill_name_taken' | 'tutor_skill_limit'
@@ -70,26 +52,25 @@ export class TutorSkillRepository extends AccountRepository {
 
   async list(): Promise<TutorSkill[]> {
     const since = Date.now() - tutorSkillLimits.usageDays * dayMs
-    const { results } = await this.db.prepare(`SELECT s.id, s.name, s.markdown, s.enabled, s.revision,
-        s.updated_at AS updatedAt, ${skillUses} AS uses,
-        (SELECT COUNT(*) FROM tutor_turns t JOIN tutor_runs r ON r.id = t.id
-          WHERE t.reported_at > ?3 AND EXISTS (SELECT 1 FROM ${toolCalls} WHERE ${usedSkill})) AS reports
-      FROM tutor_skills s WHERE ${liveAccount('?1', siteStaffAccess('ai.config.read'), '?2')}
-      ORDER BY s.name`).bind(...await this.args(), since).all<SkillRow>()
+    const { results } = await this.db.prepare(`WITH ${skillUsage}
+      SELECT s.id, s.name, s.markdown, s.enabled, s.revision, s.updated_at AS updatedAt,
+        COALESCE(uses.count, 0) AS uses, COALESCE(reports.count, 0) AS reports
+      FROM tutor_skills s LEFT JOIN uses ON uses.skill = s.id LEFT JOIN reports ON reports.skill = s.id
+      WHERE ${liveAccount('?1', siteStaffAccess('ai.config.read'), '?2')} ORDER BY s.name`).bind(...await this.args(), since).all<SkillRow>()
     return results.map(row => ({ ...row, description: decodeSkill(row.markdown).description as string, enabled: row.enabled === 1 }))
   }
 
   /** Creates (`revision` null) or replaces a skill, checking its revision, unique name and the enabled limit; audited. */
   async save(id: string, input: TutorSkillInput & { name: string }): Promise<SkillSaveResult> {
     const access = liveAccount('?6', siteStaffAccess('ai.config.write'), '?7')
-    const capacity = `(?4 = 0 OR (SELECT COUNT(*) FROM tutor_skills WHERE enabled = 1 AND id <> ?1) < ${tutorSkillLimits.enabled})`
+    const capacity = `(?4 = 0 OR ${enabledRoom})`
     const uniqueName = 'NOT EXISTS (SELECT 1 FROM tutor_skills WHERE name = ?2 AND id <> ?1)'
     const write = input.revision === null
-      ? `INSERT INTO tutor_skills (id, name, markdown, enabled, revision, updated_at, updated_by)
-          SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6 WHERE ?8 IS NULL AND ${access} AND ${capacity} AND ${uniqueName}
+      ? `INSERT INTO tutor_skills (id, name, markdown, enabled, revision, updated_at)
+          SELECT ?1, ?2, ?3, ?4, 0, ?5 WHERE ?8 IS NULL AND ${access} AND ${capacity} AND ${uniqueName}
           ON CONFLICT(id) DO NOTHING`
       : `UPDATE tutor_skills SET name = ?2, markdown = ?3, enabled = ?4, revision = revision + 1,
-          updated_at = ?5, updated_by = ?6 WHERE id = ?1 AND revision = ?8 AND ${access} AND ${capacity} AND ${uniqueName}`
+          updated_at = ?5 WHERE id = ?1 AND revision = ?8 AND ${access} AND ${capacity} AND ${uniqueName}`
     const { name, markdown, enabled, revision } = input
     const [actor, token] = await this.args()
     const [result] = await this.db.batch([

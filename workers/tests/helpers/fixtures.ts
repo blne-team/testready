@@ -1,6 +1,12 @@
 import { env } from 'cloudflare:workers'
-import { newId, QuestionType, type AuditEvent, type Question } from '@testready/shared'
-import { account, api, call, json, manage, session, sessionToken } from './api'
+import { item, learnerQuotaDefaults, newId, practiceSetRequests, type AttemptReviewPage, type AuditEvent, type PracticeSetChanges, type SavedQuestion, type ItemInput, type ItemResponse, type LearnerQuotas, type Question } from '@testready/shared'
+import { digest } from '../../src/platform/digest'
+import type { AccountScope } from '../../src/platform/request'
+import { account, api, call, directSession, expectStatus, json, manage, session, sessionToken } from './api'
+
+/** The learner grants of the Search tutor, and of practice. */
+export const searching = ['search.view', 'search.explain']
+export const practising = ['practice.view', 'practice.submit', 'practice.answers']
 
 /** Account roles and grants set up directly in D1, so a test can start from the access it is about. */
 export interface AccountSetup {
@@ -9,40 +15,56 @@ export interface AccountSetup {
   permissions?: string[]
   /** Account-wide staff permissions. */
   management?: string[]
+  /** Signs in through the real passkey ceremony, for tests about the account's sign-in methods. */
+  passkey?: boolean
 }
 
 export interface TestAccount {
   cookie: string
   id: string
-  /** The raw session token, as a repository sees it. */
-  token: string
+  /** The digest of the session token, as the session is stored. */
+  digest: string
 }
 
-/** Signs in a new account for `subject` and gives it the requested role and grants. */
-export async function signedIn(subject: string, { role, permissions = [], management = [] }: AccountSetup = {}): Promise<TestAccount> {
-  const cookie = await session(subject)
-  const { id } = await account(cookie)
+/**
+ * Signs in an account for `subject` (a new one the first time in a test) and gives it the requested role and grants. It
+ * skips the sign-in ceremonies, which the identity tests cover, since every other test only needs a signed-in session.
+ */
+export async function signedIn(subject: string, { role, permissions = [], management = [], passkey }: AccountSetup = {}): Promise<TestAccount> {
+  const { id, cookie } = passkey ? await ceremonySession(subject) : await directSession(subject)
   const statements = [
     env.DB.prepare('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)').bind(id, JSON.stringify(permissions)),
     env.DB.prepare('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)').bind(id, JSON.stringify(management)),
   ]
   if (role) statements.push(env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(role, id))
   await env.DB.batch(statements)
-  return { cookie, id, token: sessionToken(cookie) }
+  return { cookie, id, digest: await digest(sessionToken(cookie)) }
 }
 
-export const owner = (subject = 'owner') => signedIn(subject, { role: 'owner' })
+export const owner = (subject = 'owner', setup: Omit<AccountSetup, 'role'> = {}) => signedIn(subject, { ...setup, role: 'owner' })
 
-export async function tokenDigest(token: string) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))
-  return [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('')
+async function ceremonySession(subject: string) {
+  const cookie = await session(subject)
+  return { id: (await account(cookie)).id, cookie }
 }
+
+/** The scope a repository acts in for `account`'s session, as a request gives it, on database `db`. */
+export const scopeOf = (account: TestAccount, db: D1Database = env.DB): AccountScope =>
+  ({ db, actor: account.id, session: Promise.resolve(account.digest) })
 
 export async function accessRevision(id: string) {
   return (await env.DB.prepare('SELECT access_revision FROM users WHERE id = ?').bind(id).first<number>('access_revision'))!
 }
 
 export const sql = (query: string, ...args: unknown[]) => env.DB.prepare(query).bind(...args).run()
+
+/** Gives account `userId` quotas of its own: the site's defaults with `quotas` in their place. */
+export const ownQuotas = (userId: string, quotas: Partial<LearnerQuotas>) => {
+  const { fileBytes, textBytes, learnings, boards, answerChars } = { ...learnerQuotaDefaults, ...quotas }
+  return sql(`INSERT INTO account_quotas (user_id, file_bytes, text_bytes, learnings, boards, answer_chars) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET file_bytes = excluded.file_bytes, text_bytes = excluded.text_bytes, learnings = excluded.learnings,
+      boards = excluded.boards, answer_chars = excluded.answer_chars`, userId, fileBytes, textBytes, learnings, boards, answerChars)
+}
 
 /**
  * A value for a field the site keeps unique, such as a group, profile or skill name or an email's local part: `label`
@@ -86,61 +108,100 @@ export const ids = (rows: { id: string }[]) => rows.map(row => row.id)
 export async function group(name: string, permissions: string[] = [], members: string[] = []) {
   const id = newId()
   const { cookie } = await signedIn('group-administrator', { role: 'owner' })
-  await expectNoContent(manage(cookie, `/groups/${id}`, 'PUT', { name }))
-  if (permissions.length) await expectSaved(manage(cookie, `/groups/${id}/permissions`, 'PUT', { permissions, revision: 0 }))
-  for (const member of members) await expectNoContent(manage(cookie, `/groups/${id}/members/${member}`, 'PUT'))
+  await expectStatus(manage(cookie, `/groups/${id}`, 'PUT', { name }), 204)
+  if (permissions.length) await expectStatus(manage(cookie, `/groups/${id}/permissions`, 'PUT', { permissions, revision: 0 }), 200)
+  for (const member of members) await expectStatus(manage(cookie, `/groups/${id}/members`, 'POST', { account: member }), 204)
   return id
 }
 
 export const generation = { source: 'A series circuit provides one current path.', sourceName: '', typeCounts: { single_choice: 2 }, difficulty: 'medium' }
 
+/** A question of a practice set with a new id: `written` read as an import reads it. */
+export const asQuestion = (written: ItemInput): Question => ({ id: newId(), item: item.parse(written) })
 
-/** One generated question of each type, normalized by the application. */
-export async function mixedQuestions(cookie: string): Promise<Question[]> {
-  const typeCounts = { single_choice: 1, multi_choice: 1, true_false: 1, fill_blank: 1, short_answer: 1 }
-  return (await json(await call(`${api}/tools/generate`, { cookie, method: 'POST', body: { ...generation, typeCounts } }))).questions
-}
+/** A choice of options `texts`, the ones at `correct` right; `multiple` lets the learner choose several. */
+export const choiceItem = (prompt: string, texts: string[], correct: number[], multiple = false, explanation = ''): ItemInput =>
+  ({ prompt, explanation, interaction: { kind: 'choice', multiple, options: texts.map((text, index) => ({ text, correct: correct.includes(index) })) } })
+
+/** Responses to a question: options chosen by letter (`'AC'`), blanks typed, or a written answer. */
+export const choose = (letters: string): ItemResponse => ({ kind: 'choice', selected: [...letters.toLowerCase()].sort() })
+export const typed = (...values: string[]): ItemResponse => ({ kind: 'textEntry', values })
+export const written = (text: string): ItemResponse => ({ kind: 'extendedText', text })
+
+/** One question of each form, as the application stores them; the written answer is judged by the model. */
+export const mixedQuestions = (): Question[] => [
+  asQuestion(choiceItem('What is constant in a series circuit?', ['Current', 'Power'], [0], false, 'One path carries one current.')),
+  asQuestion(choiceItem('Which statements describe a series circuit?', ['One path', 'Two paths', 'Equal current'], [0, 2], true)),
+  asQuestion(choiceItem('A series circuit has parallel paths.', ['True', 'False'], [1])),
+  asQuestion({ prompt: 'The unit of resistance is the ___.', interaction: { kind: 'textEntry', blanks: [{ accepted: ['ohm'] }] } }),
+  asQuestion({ prompt: 'Why must a circuit be closed?', interaction: { kind: 'extendedText', reference: 'A closed path is needed.' } }),
+]
+
+/**
+ * A practice set save request (`practiceSetBatch`) that writes `questions` at their positions in one request, as the
+ * editor's first save of a set does.
+ */
+export const practiceSetSave = ({ questions, ...draft }: { collectionId: string; title: string; questions: { id: string; item: ItemInput }[]; revision: number | null }) =>
+  ({ ...draft, questions: questions.map((question, position) => ({ ...question, position })), moved: [], removed: [] })
 
 export interface Practice {
   collection: string
-  resource: string
+  slug: string
   questions: Question[]
 }
 
-/** Publishes `questions` as a practice resource in a new published collection, through the staff API. */
+/** Publishes `questions` as a practice set in a new published collection, through the staff API. */
 export async function publishedPractice(cookie: string, questions: Question[], audience: { groupIds?: string[]; title?: string } = {}): Promise<Practice> {
   const collection = newId()
-  const resource = newId()
+  const slug = newId()
   const groupIds = audience.groupIds ?? []
-  await expectSaved(manage(cookie, `/collections/${collection}`, 'PUT', {
+  await expectStatus(manage(cookie, `/collections/${collection}`, 'PUT', {
     title: audience.title ?? 'Practice collection', audience: groupIds.length ? 'groups' : 'signed_in', groupIds, revision: null,
-  }))
-  await expectSaved(manage(cookie, `/resources/${resource}`, 'PUT', { collectionId: collection, title: 'Practice set', questions, revision: null }))
-  await expectSaved(manage(cookie, `/resources/${resource}/publish`, 'POST', { revision: 0 }))
-  await expectSaved(manage(cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }))
-  return { collection, resource, questions }
+  }), 200)
+  // The set is saved in the requests the editor sends (`practiceSetRequests`), each at the revision the one before answered.
+  const { questions: positioned } = practiceSetSave({ collectionId: collection, title: 'Practice set', questions, revision: null })
+  let revision: number | null = null
+  for (const request of practiceSetRequests({ collectionId: collection, title: 'Practice set' }, { questions: positioned as PracticeSetChanges['questions'], moved: [], removed: [] })) {
+    revision = (await json(await manage(cookie, `/practice-sets/${slug}`, 'PUT', { ...request, revision }))).practiceSet.revision
+  }
+  await expectStatus(manage(cookie, `/practice-sets/${slug}/publish`, 'POST', { revision }), 200)
+  await expectStatus(manage(cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+  return { collection, slug, questions }
 }
 
-async function expectNoContent(response: Promise<Response>) {
-  const resolved = await response
-  if (resolved.status !== 204) throw new Error(`Expected 204 but received ${resolved.status}: ${await resolved.text()}`)
+export const question = (prompt = 'Original question'): Question => asQuestion(choiceItem(prompt, ['First', 'Second'], [1], false, 'Explanation'))
+
+/**
+ * Sends the request that starts practice attempt `id` with `body`: a set's release, and the mode or the lecture whose
+ * checkpoint it is. The attempt's path and id, and the response.
+ */
+export function attemptStart(cookie: string, body: object, id = newId()) {
+  const path = `${api}/practice/attempts/${id}`
+  return { path, id, response: call(path, { cookie, method: 'PUT', body }) }
 }
 
-/** Checks that a write answered the record it saved. */
-async function expectSaved(response: Promise<Response>) {
-  const resolved = await response
-  if (resolved.status !== 200) throw new Error(`Expected 200 but received ${resolved.status}: ${await resolved.text()}`)
-  await resolved.body?.cancel()
-}
-
-export const question = (stem = 'Original question'): Question =>
-  ({ id: newId(), type: QuestionType.SingleChoice, stem, options: ['First', 'Second'], answer: 'B', analysis: 'Explanation' })
-
-/** Starts a practice attempt at a new path and returns the path and the attempt. */
+/** Starts a practice attempt of `set` at a new path: its path and id, and the attempt. */
 export async function startAttempt(cookie: string, set: { slug: string; version: number }) {
-  const path = `${api}/practice/attempts/${newId()}`
-  const { attempt } = await json(await call(path, { cookie, method: 'PUT', body: set }))
-  return { path, attempt, id: path.split('/').at(-1)! }
+  const { path, id, response } = attemptStart(cookie, set)
+  return { path, id, attempt: (await json(await response)).attempt }
+}
+
+/**
+ * Every question of a finished attempt's review, read page by page as the browser reads it, from the attempt's address
+ * `path`; a `SavedQuestion` each.
+ */
+export async function reviewOf(cookie: string, path: string) {
+  const questions: SavedQuestion[] = []
+  let cursor: string | null = null
+  do {
+    const page: AttemptReviewPage = await json(await call(`${path}/review${cursor === null ? '' : `?cursor=${cursor}`}`, { cookie }))
+    for (const question of page.questions) {
+      if (question.state !== 'available') throw new Error(`Question ${question.position} is unavailable`)
+      questions.push(question)
+    }
+    cursor = page.nextCursor
+  } while (cursor !== null)
+  return questions
 }
 
 /** Sends an attempt command and returns the updated attempt. */
@@ -148,11 +209,11 @@ export function command(cookie: string, path: string, expectedRevision: number, 
   return call(path, { cookie, method: 'PATCH', body: { expectedRevision, mutationId, action } })
 }
 
-/** Answers the first four mixed questions (single choice wrongly) and moves to the short answer; returns the revision. */
+/** Answers the first four mixed questions (single choice wrongly) and moves to the written answer; returns the revision. */
 export async function reachShortAnswer(cookie: string, path: string, questions: Question[]) {
   let revision = 0
-  for (const [position, option] of ['B', 'CA', 'B', 'ＯＨＭ。'].entries()) {
-    revision = (await json(await command(cookie, path, revision, { type: 'answer', questionId: questions[position]!.id, option }))).attempt.revision
+  for (const [position, response] of [choose('B'), choose('CA'), choose('B'), typed('ＯＨＭ。')].entries()) {
+    revision = (await json(await command(cookie, path, revision, { type: 'answer', questionId: questions[position]!.id, response }))).attempt.revision
     revision = (await json(await command(cookie, path, revision, { type: 'move', position: position + 1 }))).attempt.revision
   }
   return revision

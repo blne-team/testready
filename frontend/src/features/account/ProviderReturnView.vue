@@ -4,9 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { providerSignInResults, type ProviderSignInResult } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
-import type { MessageKey } from '@/i18n/messages'
+import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
-import { Spinner } from '@/ui/components/spinner'
+import LoadingState from '@/ui/LoadingState.vue'
 
 /**
  * Where an external provider's sign-in comes back to (`/#/signed-in?result=…&to=…`): reports how it ended and returns to
@@ -27,7 +27,7 @@ const outcomes = {
   already_linked: { tone: 'error', message: 'providerAlreadyLinked' },
   link_invalid: { tone: 'error', message: 'joinLinkInvalid' },
   failed: { tone: 'error', message: 'signInFailed' },
-} as const satisfies Record<ProviderSignInResult, { tone: 'success' | 'error'; message: MessageKey }>
+} as const satisfies Record<ProviderSignInResult, { tone: 'success' | 'error'; message: TextKey }>
 
 const isResult = (value: unknown): value is ProviderSignInResult => providerSignInResults.some(result => result === value)
 const { result, to } = route.query
@@ -43,5 +43,5 @@ onMounted(() => {
 </script>
 
 <template>
-  <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{{ i18n.t('providerFinishing') }}</p>
+  <LoadingState :label="i18n.t('providerFinishing')" />
 </template>

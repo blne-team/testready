@@ -1,23 +1,27 @@
 import { seedModelProfile } from './helpers/ai'
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { agentLimits, newId, type AgentAccess, dayMs } from '@testready/shared'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { agentLimits, agentRequestLimits, newId, sectionBatches, type AgentAccess, type MaterialSection, dayMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
-import { account, api, call, expectStatus, json, manage, origin, rawCall } from './helpers/api'
-import { messageText, systemPrompt, toolCall } from './helpers/completion'
-import { grant, owner, signedIn, sql, tokenDigest, type TestAccount } from './helpers/fixtures'
-import { learningFixture, sourceText } from './helpers/learning'
-import { labelledDeck, simpleDeck, slideFields } from './helpers/decks'
+import { mcpHandler } from '../src/mcp/server'
+import { account, api, call, expectStatus, json, manage, origin, rawCall, sessionToken } from './helpers/api'
+import { longSections } from './helpers/materials'
+import { tutorImage } from './helpers/tutor'
+import { digest } from '../src/platform/digest'
+import { grant, owner, signedIn, sql, type TestAccount } from './helpers/fixtures'
+import { draftLecture, learningFixture, lectureFixture, sourceText } from './helpers/learning'
+import { lessonImage, sampleLesson, firstPage, lessonSave } from './helpers/lessons'
 import { imageProvider } from './helpers/image-provider'
-import { modelProvider } from './helpers/model-provider'
 import {
-  answerConsent, authorizePath, callTool, connectAgent, connectRequest, exchangeCode, initialize, mcp, openConsent, pkce, redirectUri, registerClient,
+  answerConsent, authorizePath, callTool, connectAgent, connectRequest, exchangeCode, initialize, mcp, openConsent, pkce, redirectUri, refreshTokens, registerClient,
 } from './helpers/agents'
 
-beforeEach(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
+beforeAll(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
-const readTools = ['list_learnings', 'list_collection_learnings', 'get_learning', 'read_sections', 'list_questions', 'get_lecture']
-const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lecture_deck', 'generate_slide_image', 'prepare_narration', 'plan_syllabus', 'draft_lecture']
+const readTools = ['list_learnings', 'list_collection_learnings', 'get_learning', 'read_sections', 'list_questions', 'get_lecture',
+  'list_collection_materials', 'read_material']
+const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lesson', 'generate_lesson_image',
+  'prepare_narration', 'save_material', 'add_own_material', 'write_material_sections', 'upload_lesson_image']
 
 /**
  * An agent session for `who`, recorded directly, with a token the test knows. Agents only ever get this token inside the
@@ -28,7 +32,7 @@ async function agentSession(who: TestAccount, access: AgentAccess, expiresAt = D
   const agentId = newId()
   const token = `agent-${newId()}`
   await sql(`INSERT INTO sessions (token_digest, user_id, expires_at, agent_id, agent_client_name, agent_redirect_host, agent_access, agent_created_at)
-    VALUES (?, ?, ?, ?, 'Direct agent', 'agent.example', ?, ?)`, await tokenDigest(token), who.id, expiresAt, agentId, access, Date.now())
+    VALUES (?, ?, ?, ?, 'Direct agent', 'agent.example', ?, ?)`, await digest(token), who.id, expiresAt, agentId, access, Date.now())
   return { agentId, token }
 }
 
@@ -38,6 +42,39 @@ function asAgent(token: string, path: string, method = 'GET', body?: unknown) {
     method, headers: { Origin: origin, 'Content-Type': 'application/json', [AGENT_SESSION_HEADER]: token },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   }))
+}
+
+/**
+ * Writes `sections` into the save `save` of material `materialId` through MCP, in the batches the editor sends them in
+ * (`learningId` for an own material); answers each batch's tool result.
+ */
+async function writeSectionsAsAgent(token: string, materialId: string, save: string, sections: MaterialSection[], learningId?: string) {
+  const batches = sectionBatches(sections)
+  const results = []
+  let from = 0
+  for (const [index, batch] of batches.entries()) {
+    results.push(await callTool(token, 'write_material_sections', { materialId, learningId, save, from, sections: batch, last: index === batches.length - 1 }))
+    from += batch.length
+  }
+  return results
+}
+
+/** Every section of material `materialId` at `revision`, read through MCP a page at a time; answers the pages read. */
+async function readMaterialAsAgent(token: string, materialId: string, revision: number) {
+  const pages = []
+  for (let from: number | null = 0; from !== null;) {
+    const page = await callTool(token, 'read_material', { materialId, revision, ...from > 0 && { from } })
+    expect(page.isError).toBe(false)
+    pages.push(page.body)
+    from = page.body.next
+  }
+  return pages
+}
+
+/** The lesson a `get_lecture` call answers whose first page of pages holds every page: its header with those pages. */
+const lessonRead = ({ body }: { body: { lecture: { lesson: object }; lesson: { pages: unknown[]; nextCursor: string | null } } }) => {
+  expect(body.lesson.nextCursor).toBeNull()
+  return { ...body.lecture.lesson, pages: body.lesson.pages }
 }
 
 const listedTools = async (token: string) => ((await mcp(token, 'tools/list')).data.result.tools as { name: string }[]).map(tool => tool.name).sort()
@@ -138,42 +175,30 @@ describe('connecting an agent', () => {
 })
 
 describe('agents authoring through MCP', () => {
-  function scriptAgents() {
-    modelProvider.script(request => {
-      if (systemPrompt(request).startsWith('You design the syllabus')) {
-        return { tool_calls: [toolCall('plan', 'submit_result', {
-          modules: [{ title: 'Agent module', description: '', lectures: [{ title: 'Agent lecture', objectives: 'Explain the method.', sources: ['S1'], questions: [] }] }],
-          gaps: ['Grounding'],
-        })] }
-      }
-      if (systemPrompt(request).startsWith('You are an expert teacher')) {
-        expect(messageText(request.messages[1])).toContain('Lecture: Study and practise')
-        return { tool_calls: [toolCall('draft', 'submit_result', labelledDeck())] }
-      }
-      return undefined
-    })
-  }
-
-  it('never shows an agent the account\'s study chats', async () => {
+  it('never shows an agent the account\'s tutor conversations', async () => {
     const { reader, learningId, author } = await learningFixture()
     await expectStatus(author(`/learnings/${learningId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
-    await sql(`INSERT INTO learning_sessions (id, user_id, learning_id, title, goal, updated_at) VALUES (?, ?, ?, 'A private chat', 'My goal', ?)`,
-      newId(), reader.id, learningId, Date.now())
-    expect((await json(await call('/api/v1/learning', { cookie: reader.cookie }))).recentSessions).toHaveLength(1)
+    const conversation = newId()
+    await sql(`INSERT INTO tutor_conversations (id, user_id, kind, learning_id, title, updated_at) VALUES (?, ?, 'learning', ?, 'A private chat', ?)`,
+      conversation, reader.id, learningId, Date.now())
+    const recent = '/tutor/conversations/recent?kind=learning'
+    expect((await json(await call(`/api/v1${recent}`, { cookie: reader.cookie }))).conversations).toHaveLength(1)
     const { token } = await agentSession(reader, 'learning:read')
-    expect((await json(await asAgent(token, '/learning'))).recentSessions).toEqual([])
+    // The learnings an agent lists are the person's, as the person sees them; the conversations are never the agent's.
+    expect(await json(await asAgent(token, '/learning'))).toEqual(await json(await call('/api/v1/learning', { cookie: reader.cookie })))
+    expect((await asAgent(token, recent)).status).toBe(403)
+    expect((await asAgent(token, `/tutor/conversations/${conversation}`)).status).toBe(403)
   })
 
   it('reads the account\'s learnings and sources, and proposes drafts with the account\'s own permissions', async () => {
     const { staff, practice, learningId, lectureId, reference } = await learningFixture()
-    scriptAgents()
     const { token } = await connectAgent(staff.cookie, 'learning:author')
     const init = await initialize(token)
     expect(init.data.result.serverInfo.name).toBe('TestReady')
     const tools = (await mcp(token, 'tools/list')).data.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[]
     expect(tools.map(tool => tool.name).sort()).toEqual([...readTools, ...authorTools].sort())
-    // Tools that replace a lecture's deck say so.
-    expect(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort()).toEqual(['draft_lecture', 'write_lecture_deck'])
+    // The tools that replace a lecture's lesson or a material's draft say so.
+    expect(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort()).toEqual(['save_material', 'write_lesson'])
     expect(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort()).toEqual([...readTools].sort())
 
     expect((await callTool(token, 'list_learnings', {})).body).toMatchObject({ learnings: expect.any(Array), collections: expect.any(Array) })
@@ -183,7 +208,7 @@ describe('agents authoring through MCP', () => {
     expect(workspace.learning).toMatchObject({ id: learningId, owned: false })
     const sections = (await callTool(token, 'read_sections', { learningId, sections: [reference] })).body.sections
     expect(sections).toEqual([expect.objectContaining({ ...reference, text: sourceText, locator: 'Page 2' })])
-    expect((await callTool(token, 'list_questions', { learningId, slug: practice.resource, version: 1 })).body.questions)
+    expect((await callTool(token, 'list_questions', { learningId, slug: practice.slug, version: 1 })).body.questions)
       .toHaveLength(practice.questions.length)
 
     // Proposals: a staff learning is a draft for people to publish, and the audit log names the agent that wrote it.
@@ -198,11 +223,11 @@ describe('agents authoring through MCP', () => {
     const renamed = await callTool(token, 'save_module', { learningId: created.id, moduleId: module.id, title: 'Foundations', description: '', revision: 0 })
     expect(renamed.body.module).toMatchObject({ id: module.id, title: 'Foundations' })
     const lecture = await callTool(token, 'create_lecture', { learningId: created.id, moduleId: module.id, title: 'First lecture',
-      objectives: 'Explain the method.', references: [], links: [], practice: null })
+      objectives: 'Explain the method.', references: [], practice: null })
     expect(lecture.body.lecture).toMatchObject({ title: 'First lecture', position: 1, revision: 0 })
-    // Links are the route's contract: HTTPS only.
-    expect((await mcp(token, 'tools/call', { name: 'create_lecture', arguments: { learningId: created.id, moduleId: module.id, title: 'Insecure',
-      objectives: '', references: [], links: [{ title: 'Plain', url: 'http://example.test/' }], practice: null } })).data.result.isError).toBe(true)
+    // The tool's arguments are the route's contract: a field it does not name is refused.
+    expect((await mcp(token, 'tools/call', { name: 'create_lecture', arguments: { learningId: created.id, moduleId: module.id, title: 'Unknown field',
+      objectives: '', references: [], practice: null, summary: 'Not a lecture field' } })).data.result.isError).toBe(true)
     // The agent orders the syllabus in one change, at the revisions it read.
     const second = (await callTool(token, 'save_module', { learningId: created.id, title: 'Next', description: '', revision: null })).body.module
     const ordered = await callTool(token, 'order_syllabus', { learningId: created.id, modules: [
@@ -211,64 +236,157 @@ describe('agents authoring through MCP', () => {
     expect(ordered.body.lectures).toEqual([expect.objectContaining({ id: lecture.body.lecture.id, moduleId: second.id, position: 1, revision: 1 })])
     expect(ordered.body.modules.map((entry: { id: string }) => entry.id)).toEqual([second.id, module.id])
 
-    const { lecture: draft } = (await callTool(token, 'get_lecture', { lectureId })).body
-    expect(draft.deck.slides).toHaveLength(4)
+    const read = await callTool(token, 'get_lecture', { lectureId })
+    const draft = read.body.lecture
+    expect(lessonRead(read)).toEqual(sampleLesson())
     await grant(staff.id, 'images.generate')
-    const art = await callTool(token, 'generate_slide_image', { lectureId, prompt: 'Draw a single labelled winding.' })
+    const art = await callTool(token, 'generate_lesson_image', { lectureId, prompt: 'Draw a single labelled winding.' })
     expect(art.isError).toBe(false)
     expect(imageProvider.prompts).toEqual(['Draw a single labelled winding.'])
-    const deck = simpleDeck(
-      { ...slideFields('A winding'), layout: 'visual', caption: '', sources: [reference], visual: { kind: 'image', media: art.body.id, alt: 'One winding.' } },
-      { ...slideFields('Check'), layout: 'quiz', question: { slug: practice.resource, version: 1, id: practice.questions[1]!.id } },
-    )
-    const invalid = structuredClone(deck)
-    invalid.slides[3]!.narration = [{ say: 'Too short.', focus: 'visual' }]
-    const invalidTool = await mcp(token, 'tools/call', { name: 'write_lecture_deck', arguments: { lectureId, revision: draft.revision, deck: invalid } })
-    expect(invalidTool.data.result.isError).toBe(true)
-    expect(invalidTool.data.result.content[0].text).toContain('deck.slides[3].narration')
-    expect(invalidTool.data.result.content[0].text).toContain('The narration is shorter than 25 words')
-    const written = await callTool(token, 'write_lecture_deck', { lectureId, revision: draft.revision, deck })
-    expect(written).toMatchObject({ isError: false, body: { lecture: { revision: draft.revision + 1, deck } } })
-    expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.deck).toEqual(deck)
-    const listedDeck = tools.find(tool => tool.name === 'write_lecture_deck')
-    expect(JSON.stringify(listedDeck)).toContain('"slides"')
-    expect(JSON.stringify(listedDeck)).toContain('"maxLength":70')
+    const lesson = sampleLesson(lessonImage(art.body.id))
 
-    // The agents run TestReady's own planner and drafter for it.
-    const planned = await callTool(token, 'plan_syllabus', { learningId, instructions: '' })
-    expect(planned.body.gaps).toEqual(['Grounding'])
-    expect(planned.body.workspace.modules.map((entry: { title: string }) => entry.title)).toContain('Agent module')
-    const drafted = await callTool(token, 'draft_lecture', { lectureId, revision: written.body.lecture.revision, instructions: '' })
-    expect(drafted.body.lecture.deck.slides[0]).toMatchObject({ layout: 'title', title: 'The winding method' })
+    // An invalid lesson comes back with the path of each problem, and changes nothing.
+    const invalid = structuredClone(lesson)
+    firstPage(invalid).steps[0]!.ops.push({ op: 'emphasize', id: 'primary', mark: 'circle' })
+    const invalidTool = await mcp(token, 'tools/call', { name: 'write_lesson', arguments: { lectureId, ...lessonSave(draft.revision, invalid) } })
+    expect(invalidTool.data.result.isError).toBe(true)
+    expect(invalidTool.data.result.content[0].text).toMatch(/"primary" is not on the board yet at pages\[0\]\.steps\[0\]\.ops\[1\]/)
+    expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.revision).toBe(draft.revision)
+
+    // A valid lesson saves, with the layout warnings it still has for the agent to fix.
+    const crowded = structuredClone(lesson)
+    firstPage(crowded).objects.at(-1)!.box = { x: 15, y: 12, width: 40, height: 40 }
+    const written = await callTool(token, 'write_lesson', { lectureId, ...lessonSave(draft.revision, crowded) })
+    expect(written).toEqual({ isError: false, body: { revision: draft.revision + 1, warnings: [{ ids: ['primary', 'picture'], message: expect.any(String) }] } })
+    expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(crowded)
+    const fixed = await callTool(token, 'write_lesson', { lectureId, ...lessonSave(draft.revision + 1, lesson) })
+    expect(fixed.body).toEqual({ revision: draft.revision + 2, warnings: [] })
+    expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(lesson)
+    // A cursor reads the pages after the one it names, at the draft revision now.
+    expect((await callTool(token, 'get_lecture', { lectureId, cursor: '0' })).body).toMatchObject({ revision: draft.revision + 2, pages: [], nextCursor: null })
+    expect((await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.lesson_written' AND target_id = ? ORDER BY rowid")
+      .bind(lectureId).all()).results.map(row => row.agent_name)).toEqual([null, 'Study Agent', 'Study Agent'])
+    // Its input schema is the lesson's own, described for the agent.
+    const listed = tools.find(tool => tool.name === 'write_lesson')
+    expect(JSON.stringify(listed)).toContain('"pages"')
+    expect(JSON.stringify(listed)).toContain('"ask"')
 
     // A refused request comes back as a tool error carrying the API's error.
     expect(await callTool(token, 'get_learning', { learningId: newId() })).toEqual({ isError: true, body: { error: 'not_found' } })
-    expect(await callTool(token, 'draft_lecture', { lectureId, revision: 0, instructions: '' })).toEqual({ isError: true, body: { error: 'management_conflict' } })
+    expect(await callTool(token, 'write_lesson', { lectureId, ...lessonSave(0, lesson) })).toEqual({ isError: true, body: { error: 'management_conflict' } })
   })
 
   it('prepares a lecture\'s narration for an authoring agent', async () => {
-    const { staff, lectureId, revision, deck } = await learningFixture()
+    const { staff, lectureId, revision } = await lectureFixture()
     const { token } = await connectAgent(staff.cookie, 'learning:author')
     await initialize(token)
     const prepared = await callTool(token, 'prepare_narration', { lectureId })
     expect(prepared.isError).toBe(false)
-    expect(prepared.body).toEqual({ revision, narration: Object.fromEntries(deck.slides.map(slide => [slide.id, [expect.stringMatching(/^[0-9a-f]{64}$/)]])) })
-    expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.narration).toEqual(prepared.body.narration)
+    const clip = expect.stringMatching(/^[0-9a-f]{64}$/)
+    expect(prepared.body).toEqual({ revision, narration: { s1: [clip], s2: [clip] }, remaining: 0 })
+    expect((await callTool(token, 'get_lecture', { lectureId })).body.lesson.narration).toEqual(prepared.body.narration)
     expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.narration_prepared' AND target_id = ?").bind(lectureId).first('agent_name'))
       .toBe('Study Agent')
   })
 
-  it('keeps a lecture\'s recording when an agent saves its details', async () => {
-    const { staff, lectureId, lectureDetails, author: staffAuthor } = await learningFixture()
-    const media = { id: newId(), contentType: 'audio/mpeg', durationMs: 60_000, cues: [{ startMs: 0, endMs: 10_000, text: 'Welcome to the method.' }] }
-    await sql("UPDATE learning_lectures SET draft = json_set(draft, '$.media', json(?)) WHERE id = ?", JSON.stringify(media), lectureId)
+  it('keeps a lecture\'s lesson when an agent saves its details', async () => {
+    const { staff, lectureId, lectureDetails, lesson, author: staffAuthor } = await lectureFixture()
     const { token } = await connectAgent(staff.cookie, 'learning:author')
     await initialize(token)
     const { lecture: draft } = (await callTool(token, 'get_lecture', { lectureId })).body
     const saved = await callTool(token, 'save_lecture', { ...lectureDetails, lectureId, title: 'Renamed by an agent', revision: draft.revision })
     expect(saved.isError).toBe(false)
-    const { lecture } = await json(await staffAuthor(`/lectures/${lectureId}`))
-    expect(lecture).toMatchObject({ title: 'Renamed by an agent', media })
+    expect(await draftLecture(staffAuthor, lectureId)).toMatchObject({ title: 'Renamed by an agent', lesson })
+  })
+
+  it('brings a collection\'s material in batches, reads it back, and uploads an author\'s own image', async () => {
+    const { staff, practice, lectureId, revision } = await learningFixture()
+    const { token } = await connectAgent(staff.cookie, 'learning:author')
+    await initialize(token)
+
+    // A material too long for one request: its details, then its sections in three batches, as the editor saves it.
+    const sections = longSections(3, 10_000)
+    expect(sectionBatches(sections)).toHaveLength(3)
+    const details = { collectionId: practice.collection, title: 'Agent notes', edition: '', sourceUrl: '', bankSlugs: [practice.slug], file: null }
+    const begun = await callTool(token, 'save_material', { ...details, revision: null })
+    expect(begun).toEqual({ isError: false, body: { materialId: expect.any(String), revision: 0, save: expect.any(String) } })
+    const { materialId, save } = begun.body
+    const first = { materialId, save, from: 0, sections: [sections[0]], last: false }
+    expect(await callTool(token, 'write_material_sections', first)).toEqual({ isError: false, body: { written: 1 } })
+    // A batch sent again answers as before; one that does not follow the sections written changes nothing.
+    expect(await callTool(token, 'write_material_sections', first)).toEqual({ isError: false, body: { written: 1 } })
+    expect(await callTool(token, 'write_material_sections', { materialId, save, from: 2, sections: [sections[2]], last: true }))
+      .toEqual({ isError: true, body: { error: 'material_save_changed' } })
+    expect(await callTool(token, 'write_material_sections', { materialId, save, from: 1, sections: [sections[1]], last: false }))
+      .toEqual({ isError: false, body: { written: 2 } })
+    const done = await callTool(token, 'write_material_sections', { materialId, save, from: 2, sections: [sections[2]], last: true })
+    expect(done).toEqual({ isError: false, body: { material: expect.objectContaining({ id: materialId, title: 'Agent notes', revision: 0, publishedRevision: null }) } })
+    expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'material.created' AND target_id = ?").bind(materialId).first('agent_name'))
+      .toBe('Study Agent')
+
+    // The draft is listed with its revision, and reads back, page by page as the read pages it, as written.
+    const listed = (await callTool(token, 'list_collection_materials', { collectionId: practice.collection })).body
+    expect(listed.materials).toContainEqual(expect.objectContaining({ id: materialId, revision: 0, publishedRevision: null }))
+    expect(listed.banks).toContainEqual(expect.objectContaining({ slug: practice.slug }))
+    const pages = await readMaterialAsAgent(token, materialId, 0)
+    const { collectionId: _collection, ...read } = details
+    expect(pages[0].material).toEqual({ ...read, id: materialId, revision: 0, own: false })
+    expect(pages.flatMap(page => page.sections)).toEqual(sections)
+
+    // Saving the draft again replaces its sections, at the revision it was read at.
+    expect(await callTool(token, 'save_material', { ...details, materialId, revision: 1 })).toEqual({ isError: true, body: { error: 'management_conflict' } })
+    const again = await callTool(token, 'save_material', { ...details, materialId, title: 'Agent notes, revised', revision: 0 })
+    expect(again.body).toEqual({ materialId, revision: 1, save: expect.any(String) })
+    expect((await writeSectionsAsAgent(token, materialId, again.body.save, [sections[1]!])).at(-1)!.body.material).toMatchObject({ revision: 1 })
+    expect((await readMaterialAsAgent(token, materialId, 1)).flatMap(page => page.sections)).toEqual([sections[1]])
+
+    // An image the author has, sent inline: stored as the editor's upload is, and shown by the lesson.
+    const image = await callTool(token, 'upload_lesson_image', { lectureId, image: tutorImage.split(',')[1] })
+    expect(image).toEqual({ isError: false, body: { id: expect.any(String) } })
+    const lesson = sampleLesson(lessonImage(image.body.id))
+    expect((await callTool(token, 'write_lesson', { lectureId, ...lessonSave(revision, lesson) })).isError).toBe(false)
+    expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(lesson)
+    expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.image_uploaded' AND target_id = ?").bind(lectureId).first('agent_name'))
+      .toBe('Study Agent')
+    // Bytes of another format, an image past what one MCP request decodes, and a request past its bound are refused by name.
+    expect(await callTool(token, 'upload_lesson_image', { lectureId, image: btoa('Not an image, only words.') }))
+      .toEqual({ isError: true, body: { error: 'invalid_request' } })
+    const large = new Uint8Array(agentRequestLimits.imageBytes + 1)
+    large.set(Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0)))
+    expect(await callTool(token, 'upload_lesson_image', { lectureId, image: btoa(Array.from(large, byte => String.fromCharCode(byte)).join('')) }))
+      .toEqual({ isError: true, body: { error: 'agent_image_too_large', maxBytes: agentRequestLimits.imageBytes } })
+    const tooLarge = await mcp(token, 'tools/call', { name: 'upload_lesson_image', arguments: { lectureId, image: 'A'.repeat(agentRequestLimits.requestBytes) } })
+    expect([tooLarge.status, JSON.parse(tooLarge.text)]).toEqual([413, { error: 'agent_request_too_large', maxBytes: agentRequestLimits.requestBytes }])
+  })
+
+  it('adds a material of the person\'s own to their learning, which no one else reads, and leaves a collection\'s to its staff', async () => {
+    const { practice, readers, peer } = await learningFixture()
+    const creator = await signedIn('agent-material-owner', { permissions: ['learning.view', 'learning.create', 'learning.boards'] })
+    await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, creator.id)
+    const { token } = await connectAgent(creator.cookie, 'learning:author')
+    await initialize(token)
+    const own = (await callTool(token, 'create_learning', { collectionId: practice.collection, title: 'My plan', description: '', owned: true, references: [] })).body.learning
+
+    // Without content rights on the collection, its materials are not the agent's to save or list.
+    expect(await callTool(token, 'save_material', { collectionId: practice.collection, revision: null, title: 'Not mine', edition: '', sourceUrl: '',
+      bankSlugs: [], file: null })).toEqual({ isError: true, body: { error: 'not_allowed' } })
+    expect(await callTool(token, 'list_collection_materials', { collectionId: practice.collection })).toEqual({ isError: true, body: { error: 'not_allowed' } })
+
+    const begun = await callTool(token, 'add_own_material', { learningId: own.id, title: 'My notes' })
+    expect(begun.body).toEqual({ materialId: expect.any(String), revision: 0, save: expect.any(String) })
+    const { materialId, save } = begun.body
+    const sections = longSections(3, 10_000, 'Note')
+    const written = await writeSectionsAsAgent(token, materialId, save, sections, own.id)
+    expect(written.map(result => result.body)).toEqual([{ written: 1 }, { written: 2 }, { material: { id: materialId, title: 'My notes', file: null } }])
+    const pages = await readMaterialAsAgent(token, materialId, 0)
+    expect(pages[0].material).toMatchObject({ id: materialId, title: 'My notes', own: true, file: null })
+    expect(pages.flatMap(page => page.sections)).toEqual(sections)
+    // An own material is added once and never changes.
+    expect(await callTool(token, 'add_own_material', { learningId: own.id, materialId, title: 'Renamed' }))
+      .toEqual({ isError: true, body: { error: 'material_save_changed' } })
+    // Another person's agent reads none of it.
+    const other = await agentSession(peer, 'learning:author')
+    expect((await asAgent(other.token, `/catalog/materials/${materialId}/revisions/0`)).status).toBe(404)
   })
 
   it('acts within the account\'s own permissions: a learner proposes only their own learning', async () => {
@@ -287,7 +405,7 @@ describe('agents authoring through MCP', () => {
 
 describe('agents propose, people publish', () => {
   it('opens to agents exactly the routes the tools call, at the access each needs', async () => {
-    const { staff, learningId, lectureId, sourceCollection } = await learningFixture()
+    const { staff, learningId, lectureId, sourceCollection, materialId } = await learningFixture()
     const { token } = await agentSession(staff, 'learning:author')
     expect((await asAgent(token, `/learning/authoring/learnings/${learningId}`)).status).toBe(200)
     expect((await asAgent(token, '/learning')).status).toBe(200)
@@ -295,16 +413,24 @@ describe('agents propose, people publish', () => {
       [`/learning/authoring/learnings/${learningId}`, 'PATCH', { action: 'publish', revision: 0 }],
       [`/learning/authoring/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: 1 }],
       [`/learning/authoring/lectures/${lectureId}`, 'DELETE'],
-      [`/learning/authoring/lectures/${lectureId}/media?revision=1`, 'DELETE'],
-      [`/learning/authoring/lectures/${lectureId}/canvas`, 'PUT', { revision: 1, items: [] }],
-      [`/learning/authoring/learnings/${learningId}/guide/preview`, 'POST', { guide: 'Be brief.', question: 'Why?' }],
+      [`/learning/learnings/${learningId}/boards/${newId()}`, 'PUT', { lectureId }],
+      ['/tutor/trials', 'POST', { guide: { learningId, instructions: 'Be brief.' }, question: 'Why?', locale: 'en' }],
+      ['/tutor/conversations/recent?kind=learning', 'GET'],
+      ['/account/export', 'GET'],
       [`/learning/learnings/${learningId}`, 'GET'],
-      [`/learning/learnings/${learningId}/sessions`, 'GET'],
-      [`/manager/collections/${sourceCollection}/resources`, 'GET'],
+      [`/tutor/conversations?kind=learning&learningId=${learningId}`, 'GET'],
+      [`/tutor/conversations/${newId()}/turns`, 'POST', { kind: 'learning', previous: 0, submissionId: newId(), question: 'Why?', locale: 'en' }],
+      [`/manager/collections/${sourceCollection}/practice-sets`, 'GET'],
       ['/manager/workspace', 'GET'],
-      ['/account/agents', 'GET'],
+      ['/account/sign-in-methods', 'GET'],
       ['/account/preferences', 'PUT', { saveAiConversations: false }],
       ['/practice/attempts', 'GET'],
+      // Agents send materials' text; people upload originals, publish materials and remove their own.
+      [`/manager/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }],
+      [`/manager/materials/${materialId}`, 'GET'],
+      [`/manager/collections/${sourceCollection}/material-files/${newId()}/uploads`, 'POST', { name: 'a.pdf', type: 'application/pdf', bytes: 10 }],
+      [`/learning/learnings/${learningId}/material-files/${newId()}/uploads`, 'POST', { name: 'a.pdf', type: 'application/pdf', bytes: 10 }],
+      [`/learning/learnings/${learningId}/materials/${newId()}`, 'DELETE'],
     ]
     for (const [path, method, body] of closed) expect([path, method, (await asAgent(token, path, method, body)).status]).toEqual([path, method, 403])
     // The session endpoint shows only a browser's own session.
@@ -312,11 +438,77 @@ describe('agents propose, people publish', () => {
 
     // Reading access reads and writes nothing.
     const reader = await agentSession(staff, 'learning:read')
-    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/deck`, 'PUT', { revision: 2, deck: simpleDeck() })).status).toBe(403)
+    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/lesson`, 'PUT', lessonSave(1, sampleLesson()))).status).toBe(403)
     expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/images`, 'POST', { prompt: 'A diagram' })).status).toBe(403)
+    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/images/${newId()}`, 'PUT')).status).toBe(403)
+    expect((await asAgent(reader.token, `/manager/materials/${newId()}`, 'PUT', { collectionId: sourceCollection, revision: null, title: 'Notes',
+      edition: '', sourceUrl: '', bankSlugs: [], file: null })).status).toBe(403)
+    expect((await asAgent(reader.token, `/manager/materials/${materialId}/sections`, 'PUT', { save: newId(), from: 0, sections: [], last: true })).status).toBe(403)
+    expect((await asAgent(reader.token, `/learning/learnings/${learningId}/materials/${newId()}`, 'PUT', { title: 'Mine', file: null })).status).toBe(403)
+    expect((await asAgent(reader.token, `/catalog/materials/${materialId}/revisions/0`)).status).toBe(200)
     expect((await asAgent(reader.token, `/learning/authoring/learnings/${learningId}`)).status).toBe(200)
     expect((await asAgent(reader.token, `/learning/authoring/learnings/${learningId}`, 'PUT',
       { title: 'Renamed', description: '', references: [], revision: 0 })).status).toBe(403)
+  })
+
+  it('sends every tool\'s request to a route the application Worker serves', async () => {
+    const { token } = await agentSession(await owner(), 'learning:author')
+    // The MCP server in front of a stand-in application that records each request a tool makes.
+    const requests: { method: string; url: string }[] = []
+    const handler = mcpHandler(request => {
+      requests.push({ method: request.method, url: request.url })
+      return Response.json({})
+    })
+    const rpc = async (method: string, params: object = {}) => {
+      const response = await handler.fetch(new Request(`${origin}${api}/mcp`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }), env, { props: { sessionToken: token }, waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext)
+      const text = await response.text()
+      expect(response.status, text).toBe(200)
+      return JSON.parse(text.split('\n').find(line => line.startsWith('data: '))?.slice(6) ?? text).result
+    }
+    const page = 'p1'
+    const lecture = { learningId: newId(), title: 'Lecture', objectives: '', references: [], practice: null }
+    const material = { collectionId: newId(), revision: null, title: 'Notes', edition: '', sourceUrl: '', bankSlugs: [], file: null }
+    const batch = { materialId: newId(), save: newId(), from: 0, sections: [{ id: newId(), locator: 'p. 1', text: 'Text', format: 'plain' }], last: true }
+    // Each tool with arguments that take each way its request is built.
+    const calls: [string, object][] = [
+      ['list_learnings', {}], ['list_learnings', { cursor: 'next' }],
+      ['list_collection_learnings', { collectionId: newId() }], ['list_collection_learnings', { collectionId: newId(), cursor: 'next' }],
+      ['get_learning', { learningId: newId() }],
+      ['read_sections', { learningId: newId(), sections: [{ materialId: newId(), revision: 1, sectionId: newId() }] }],
+      ['list_questions', { learningId: newId(), slug: newId(), version: 1 }],
+      ['get_lecture', { lectureId: newId() }],
+      ['list_collection_materials', { collectionId: newId() }],
+      ['read_material', { materialId: newId(), revision: 1 }], ['read_material', { materialId: newId(), revision: 1, from: 2 }],
+      ['create_learning', { title: 'Learning', description: '', references: [], collectionId: newId(), owned: false }],
+      ['save_module', { learningId: newId(), title: 'Module', description: '', revision: null }],
+      ['save_module', { moduleId: newId(), learningId: newId(), title: 'Module', description: '', revision: 0 }],
+      ['create_lecture', { ...lecture, moduleId: newId() }],
+      ['save_lecture', { ...lecture, lectureId: newId(), revision: 0 }],
+      ['order_syllabus', { learningId: newId(), modules: [] }],
+      ['write_lesson', { lectureId: newId(), revision: 0, lang: 'en', order: [page], pages: [] }],
+      ['save_material', material], ['save_material', { ...material, materialId: newId(), revision: 0 }],
+      ['add_own_material', { learningId: newId(), title: 'Mine' }], ['add_own_material', { learningId: newId(), materialId: newId(), title: 'Mine' }],
+      ['write_material_sections', batch], ['write_material_sections', { ...batch, learningId: newId() }],
+      ['upload_lesson_image', { lectureId: newId(), image: tutorImage.split(',')[1] }],
+      ['generate_lesson_image', { lectureId: newId(), prompt: 'A diagram' }],
+      ['prepare_narration', { lectureId: newId() }],
+    ]
+    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name)
+    expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(listed.sort())
+    for (const [name, args] of calls) {
+      const result = await rpc('tools/call', { name, arguments: args })
+      expect(result.isError, `${name}: ${JSON.stringify(result)}`).toBe(false)
+    }
+    expect(requests).toHaveLength(calls.length)
+    // Unsigned, a route the application serves asks for a session; a path or method it does not serve is not found.
+    for (const { method, url } of requests) {
+      const response = await env.APP.fetch(new Request(url, { method, headers: { Origin: origin } }))
+      expect([method, url, response.status]).toEqual([method, url, 401])
+    }
+    expect((await env.APP.fetch(new Request(`${origin}${api}/learning/authoring/lecture/${newId()}`, { headers: { Origin: origin } }))).status).toBe(404)
   })
 })
 
@@ -327,12 +519,12 @@ describe('agent connections over time', () => {
     await initialize(token)
     expect((await callTool(token, 'list_learnings', {})).isError).toBe(false)
 
-    const { agents } = await json(await call(`${api}/account/agents`, { cookie: me.cookie }))
+    const { agents } = await json(await call(`${api}/account/sign-in-methods`, { cookie: me.cookie }))
     expect(agents).toEqual([{ id: expect.any(String), clientName: 'Revocable Agent', redirectHost: 'agent.example', access: 'learning:read', createdAt: expect.any(Number) }])
     const other = await signedIn('other-person', { permissions: ['learning.view'] })
     expect((await call(`${api}/account/agents/${agents[0].id}`, { cookie: other.cookie, method: 'DELETE' })).status).toBe(404)
     expect((await call(`${api}/account/agents/${agents[0].id}`, { cookie: me.cookie, method: 'DELETE' })).status).toBe(204)
-    expect((await json(await call(`${api}/account/agents`, { cookie: me.cookie }))).agents).toEqual([])
+    expect((await json(await call(`${api}/account/sign-in-methods`, { cookie: me.cookie }))).agents).toEqual([])
     expect((await mcp(token, 'tools/list')).status).toBe(401)
     expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM sessions WHERE user_id = ? AND agent_id IS NOT NULL').bind(me.id).first('count')).toBe(0)
     expect((await agentAudits(me.id)).map(event => event.action)).toEqual(['agent.connected', 'agent.disconnected'])
@@ -345,7 +537,7 @@ describe('agent connections over time', () => {
     await initialize(expired.token)
     await sql('UPDATE sessions SET expires_at = ? WHERE user_id = ? AND agent_id IS NOT NULL', Date.now() - 1, expiring.id)
     await expectInvalidToken(expired.token)
-    expect((await json(await call(`${api}/account/agents`, { cookie: expiring.cookie }))).agents).toEqual([])
+    expect((await json(await call(`${api}/account/sign-in-methods`, { cookie: expiring.cookie }))).agents).toEqual([])
 
     const revoked = await signedIn('revoked-owner', { permissions: ['learning.view'] })
     const { token } = await connectAgent(revoked.cookie, 'learning:read')
@@ -356,6 +548,42 @@ describe('agent connections over time', () => {
     const suspendedAgent = await connectAgent(suspended.cookie, 'learning:read')
     await sql("UPDATE users SET status = 'suspended' WHERE id = ?", suspended.id)
     await expectInvalidToken(suspendedAgent.token)
+  })
+
+  it('revokes an agent\'s OAuth grant wherever its session ends, so no refresh token outlives it', async () => {
+    const staff = await owner('grant-staff')
+    const person = (name: string) => signedIn(name, { permissions: ['learning.view'] })
+    /** The status and error the token endpoint answers `agent`'s refresh token with. */
+    const refreshed = async ({ clientId, tokens }: Awaited<ReturnType<typeof connectAgent>>) => {
+      const response = await refreshTokens(clientId, tokens.refresh_token!)
+      return [response.status, (await response.json() as { error?: string }).error]
+    }
+    const revoked = [400, 'invalid_grant']
+
+    // Disconnecting one agent revokes its grant alone.
+    const me = await person('grant-owner')
+    const [kept, disconnected] = [await connectAgent(me.cookie, 'learning:read', 'Kept Agent'), await connectAgent(me.cookie, 'learning:read', 'Gone Agent')]
+    const { agents } = await json(await call(`${api}/account/sign-in-methods`, { cookie: me.cookie }))
+    const gone = agents.find((agent: { clientName: string }) => agent.clientName === 'Gone Agent')
+    await expectStatus(call(`${api}/account/agents/${gone.id}`, { cookie: me.cookie, method: 'DELETE' }), 204)
+    expect(await refreshed(disconnected)).toEqual(revoked)
+    expect((await refreshed(kept))[0]).toBe(200)
+
+    // Staff ending the account's sessions, suspending it, recovering it without its sign-in methods or deleting it revokes them all.
+    const ends = [
+      (id: string) => manage(staff.cookie, `/accounts/${id}/sessions`, 'DELETE'),
+      (id: string) => manage(staff.cookie, `/accounts/${id}/status`, 'PUT', { suspended: true }),
+      (id: string) => manage(staff.cookie, `/accounts/${id}/recovery`, 'POST', { removeSignInMethods: true }),
+      (id: string) => manage(staff.cookie, `/accounts/${id}`, 'DELETE'),
+    ]
+    for (const [index, end] of ends.entries()) {
+      const account = await person(`grant-account-${index}`)
+      const agent = await connectAgent(account.cookie, 'learning:read')
+      const response = await end(account.id)
+      expect(response.status, String(index)).toBeLessThan(300)
+      await response.arrayBuffer()
+      expect(await refreshed(agent), String(index)).toEqual(revoked)
+    }
   })
 
   it('limits the agents one account connects, counting only live ones', async () => {
@@ -384,7 +612,7 @@ describe('agent session trust', () => {
     const cookieName = me.cookie.split('=')[0]
     expect((await call(`${api}/learning`, { cookie: `${cookieName}=${token}` })).status).toBe(401)
     expect((await json(await call(`${api}/auth/session`, { cookie: `${cookieName}=${token}` }))).account).toBeNull()
-    expect((await asAgent(me.token, '/learning')).status).toBe(401)
+    expect((await asAgent(sessionToken(me.cookie), '/learning')).status).toBe(401)
     expect(Object.keys(await account(me.cookie))).not.toContain('agentAccess')
   })
 })

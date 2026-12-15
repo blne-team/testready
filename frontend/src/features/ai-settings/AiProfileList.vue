@@ -1,67 +1,76 @@
 <script setup lang="ts">
-import { Plus } from '@lucide/vue'
-import { aiEndpointLabel, hostedAiProviders, type HostedAiSettingsView } from '@testready/shared'
-import { aiSettingsRoute } from '@/app/navigation'
+import { computed } from 'vue'
+import { ChevronRight, CircleOff, Plus } from '@lucide/vue'
+import { hostedAiProviders, type HostedAiSettingsView } from '@testready/shared'
+import { aiEndpointLabel } from './endpointLabel'
+import { managerLinks } from '@/app/navigation'
 import { useI18nStore } from '@/i18n/store'
+import { domainIcons } from '@/ui/domainIcons'
+import PageHeader from '@/ui/PageHeader.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/components/alert'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/ui/components/card'
-import { Empty, EmptyDescription, EmptyHeader } from '@/ui/components/empty'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
-import AiDefaultSummary from './AiDefaultSummary.vue'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
+import AiAddKeyDialog from './AiAddKeyDialog.vue'
 
-defineProps<{ snapshot: HostedAiSettingsView; canEdit: boolean }>()
+const props = defineProps<{ snapshot: HostedAiSettingsView; canEdit: boolean }>()
+const emit = defineEmits<{ saved: [view: HostedAiSettingsView]; reload: [] }>()
 const i18n = useI18nStore()
 const connection = (profile: HostedAiSettingsView['profiles'][number]) =>
   profile.endpoint ? aiEndpointLabel(profile.endpoint) : hostedAiProviders[profile.provider].name
+const groupsOnly = computed(() => props.snapshot.profiles.some(profile => profile.assigned))
 </script>
 
 <template>
-  <div class="grid gap-6">
-    <AiDefaultSummary :snapshot="snapshot" />
-    <Card>
-      <CardHeader>
-        <CardTitle id="ai-profile-list-title">{{ i18n.t('workspaceAiProfiles') }}</CardTitle>
-        <CardAction v-if="canEdit">
-          <Button as-child>
-            <RouterLink :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">
-              <Plus aria-hidden="true" />{{ i18n.t('workspaceAiNewProfile') }}
-            </RouterLink>
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        <Table v-if="snapshot.profiles.length" aria-labelledby="ai-profile-list-title">
-          <TableHeader>
-            <TableRow>
-              <TableHead>{{ i18n.t('workspaceAiProfileName') }}</TableHead>
-              <TableHead>{{ i18n.t('configSectionModel') }}</TableHead>
-              <TableHead>{{ i18n.t('workspaceAiUsage') }}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="profile in snapshot.profiles" :key="profile.id">
-              <TableCell class="font-medium">
-                <RouterLink class="underline-offset-4 hover:underline" :to="{ ...aiSettingsRoute, query: { profile: profile.id } }">{{ profile.name }}</RouterLink>
-              </TableCell>
-              <TableCell>
-                <div>{{ profile.model }}</div>
-                <div class="text-xs text-muted-foreground">{{ connection(profile) }}</div>
-              </TableCell>
-              <TableCell class="space-x-1">
-                <Badge v-if="profile.id === snapshot.defaultProfileId">{{ i18n.t('workspaceAiSiteDefault') }}</Badge>
+  <section class="grid min-w-0 gap-6">
+    <PageHeader :title="i18n.t('workspaceAiProfiles')" :description="snapshot.profiles.length ? i18n.t('workspaceAiMakeDefaultHint') : undefined">
+      <Button v-if="canEdit && snapshot.profiles.length" as-child>
+        <RouterLink :to="managerLinks.aiProfile('new')"><Plus aria-hidden="true" />{{ i18n.t('workspaceAiNewProfile') }}</RouterLink>
+      </Button>
+    </PageHeader>
+    <Empty v-if="!snapshot.profiles.length" class="border border-solid bg-card">
+      <EmptyHeader>
+        <EmptyMedia variant="icon" class="bg-secondary text-secondary-foreground"><domainIcons.modelProfile aria-hidden="true" /></EmptyMedia>
+        <EmptyTitle>{{ i18n.t('workspaceAiNoProfiles') }}</EmptyTitle>
+        <EmptyDescription>{{ i18n.t(!canEdit ? 'workspaceAiOffForEveryone' : snapshot.credentials.length ? 'workspaceAiProfilesEmpty' : 'aiFirstKey') }}</EmptyDescription>
+      </EmptyHeader>
+      <template v-if="canEdit">
+        <AiAddKeyDialog v-if="!snapshot.credentials.length" :snapshot="snapshot" @saved="emit('saved', $event)" @reload="emit('reload')" />
+        <Button v-else as-child>
+          <RouterLink :to="managerLinks.aiProfile('new')"><Plus aria-hidden="true" />{{ i18n.t('workspaceAiNewProfile') }}</RouterLink>
+        </Button>
+      </template>
+    </Empty>
+    <template v-else>
+      <Alert v-if="!snapshot.defaultProfileId" role="status">
+        <CircleOff aria-hidden="true" />
+        <AlertTitle>{{ i18n.t(groupsOnly ? 'workspaceAiOffOutsideGroupsTitle' : 'workspaceAiOffTitle') }}</AlertTitle>
+        <AlertDescription>{{ i18n.t(groupsOnly ? 'workspaceAiOffOutsideGroups' : 'workspaceAiOffForEveryone') }}</AlertDescription>
+      </Alert>
+      <ul class="@container divide-y border-y">
+        <li v-for="profile in snapshot.profiles" :key="profile.id">
+          <RouterLink :to="managerLinks.aiProfile(profile.id)"
+            class="flex items-center gap-3 rounded-md px-2 py-4 text-sm hover:bg-muted focus-visible:outline-ring">
+            <domainIcons.modelProfile class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div class="grid min-w-0 flex-1 items-center gap-2 wrap-anywhere @2xl:grid-cols-3">
+              <bdi class="font-medium">{{ profile.name }}</bdi>
+              <div>
+                <bdi>{{ profile.model }}</bdi>
+                <div class="text-muted-foreground">{{ connection(profile) }}</div>
+              </div>
+              <div class="flex flex-wrap gap-1">
+                <template v-if="profile.id === snapshot.defaultProfileId">
+                  <Badge>{{ i18n.t('workspaceAiSiteDefault') }}</Badge>
+                  <Badge v-if="!snapshot.available" variant="destructive">{{ i18n.t('workspaceAiDefaultUnavailable') }}</Badge>
+                </template>
                 <Badge v-if="profile.assigned" variant="secondary">{{ i18n.t('workspaceAiUsedByGroups') }}</Badge>
-                <span v-if="profile.id !== snapshot.defaultProfileId && !profile.assigned" class="text-muted-foreground">{{ i18n.t('workspaceAiUnassigned') }}</span>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-        <Empty v-else>
-          <EmptyHeader>
-            <EmptyDescription>{{ i18n.t(canEdit ? 'workspaceAiProfilesEmpty' : 'workspaceAiNoProfiles') }}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </CardContent>
-    </Card>
-  </div>
+                <span v-else-if="profile.id !== snapshot.defaultProfileId" class="text-muted-foreground">{{ i18n.t('workspaceAiUnassigned') }}</span>
+              </div>
+            </div>
+            <ChevronRight class="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+          </RouterLink>
+        </li>
+      </ul>
+    </template>
+  </section>
 </template>

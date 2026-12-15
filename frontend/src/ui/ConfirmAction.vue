@@ -33,7 +33,7 @@ const i18n = useI18nStore()
       </AlertDialogHeader>
       <WorkspaceNotice v-if="error" tone="error" :text="error" />
       <AlertDialogFooter>
-        <AlertDialogCancel :disabled="busy">{{ cancelLabel ?? i18n.t('practiceCancel') }}</AlertDialogCancel>
+        <AlertDialogCancel :disabled="busy">{{ cancelLabel ?? i18n.t('commonCancel') }}</AlertDialogCancel>
         <Button type="button" :variant="destructive ? 'destructive' : 'default'" :disabled="busy" @click="emit('confirm', () => { open = false })">
           <Spinner v-if="busy" aria-hidden="true" />{{ confirmLabel }}
         </Button>

@@ -1,42 +1,42 @@
-import type { CanvasItem } from './learning-canvas'
-import type { LectureDeck, LectureNarration } from './lecture-deck'
-import type { QuestionImage, QuestionType } from './types'
-import type { TutorReply } from './tutor-media'
-import { dayMs, type CatalogVersion, type QuizResult } from './saas.ts'
-import type { MaterialDocument, StudyMaterialSection } from './study-material'
-import type { LectureRecording } from './lecture-recording'
+import type { BoardItemsPage } from './board.ts'
+import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonLayoutWarning, LessonNarration } from './lesson.ts'
+import type { Item, ItemResponse } from './item.ts'
+import type { CatalogVersion } from './practice.ts'
+import type { LearnerQuestion } from './question.ts'
+import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } from './material.ts'
 
 /**
  * Learning bounds. A syllabus has two levels: modules, each holding lectures. `modules` and `lectures` cap one learning,
- * `owned` the learnings an account creates for itself, `boards` and `materials` what a learner adds to one learning, and
- * `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists.
+ * and `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists, of which its front
+ * page shows the latest `recentCheckpoints` completed ones. A learning or lecture cites at most `references` sections,
+ * whose text an author or agent reads `sectionReads` at a time. How many learnings and boards an account keeps, and how
+ * much it stores, are its quotas (`LearnerQuotas`).
  */
 export const learningLimits = {
-  title: 150, description: 4000, objectives: 2000, goal: 2000, references: 16, links: 12, questions: 50, guide: 4000, url: 2000,
-  modules: 40, lectures: 240, owned: 20, boards: 50, materials: 24, checkpointAttempts: 100,
+  title: 150, description: 4000, objectives: 2000, goal: 2000, references: 300, sectionReads: 16, questions: 200, guide: 4000,
+  modules: 200, lectures: 2000, checkpointAttempts: 100, recentCheckpoints: 3,
 } as const
 
-/** One section of a published study material, at the revision a learning or lecture cites. */
-export interface MaterialReference {
-  materialId: string
-  revision: number
-  sectionId: string
-}
+/**
+ * The largest `PUT /learning/authoring/learnings/:id/syllabus` body: every module and lecture of the largest learning, each
+ * an id and a revision of at most `syllabusEntryBytes` with the list around it.
+ */
+const syllabusEntryBytes = 96
+export const syllabusBodyBytes = (learningLimits.modules + learningLimits.lectures) * syllabusEntryBytes
 
-export interface LectureLink {
-  title: string
-  url: string
-}
-
-/** A cited section with its text, as a learner reads it. */
-export interface LearningMaterial extends StudyMaterialSection {
+/**
+ * A cited section as a learning's overview lists it, without its text, which its reader and document viewer read with
+ * the material: a learning cites up to `learningLimits.references` sections.
+ */
+export interface LearningMaterial extends Omit<MaterialSection, 'text' | 'format'> {
   materialId: string
   revision: number
   title: string
   edition: string
   sourceUrl: string
-  /** The material's original document, which a slides player shows at the section's page. */
-  document: MaterialDocument | null
+  /** The material's original, which a document viewer shows at the section's page (`viewerPage`). */
+  file: MaterialFile | null
+  viewerPage: number
 }
 
 export interface LearningInput {
@@ -76,17 +76,8 @@ export interface LectureInput {
   title: string
   objectives: string
   references: MaterialReference[]
-  links: LectureLink[]
   /** Questions of one release of the collection's practice sets that check the lecture; the lecture keeps that release. */
   practice: (CatalogVersion & { questionIds: string[] }) | null
-}
-
-/**
- * A lecture save: its details, and with `media` its recording's edited transcript. A save without `media` keeps the
- * recording; a recording comes only from an upload and goes only by removing it.
- */
-export interface LectureSave extends LectureInput {
-  media?: LectureRecording
 }
 
 export interface LectureSummary {
@@ -107,22 +98,16 @@ export interface LearningBoardSummary {
   detailsRevision: number
 }
 
-/** A learner's board with the learning it belongs to. */
+/**
+ * A learner's board with the learning it belongs to. A lecture's board (`lectureId`) takes the lecture's title and has no
+ * goal; it is not renamed or deleted on its own, and goes with its lecture. A Mistake board (`mistakes`) is one of the
+ * learner's own, laid out from their open mistakes in the learning when they made it.
+ */
 export interface LearningBoard extends LearningBoardSummary {
   learningId: string
   learningTitle: string
-}
-
-export interface LearnerMaterialSummary {
-  id: string
-  title: string
-}
-
-/** A learner material with its section text, read in the app. */
-export interface LearnerMaterial {
-  id: string
-  title: string
-  sections: { locator: string; text: string }[]
+  lectureId: string | null
+  mistakes: boolean
 }
 
 /** A practice attempt a lecture's checkpoint started. */
@@ -134,21 +119,36 @@ export interface LectureAttempt {
   correct: number
   questionCount: number
   updatedAt: number
-  /** The learner's Mistake board made from this attempt, if they made one. */
-  mistakeBoardId: string | null
+}
+
+/**
+ * One of the learner's open mistakes in a learning (`GET /learning/learnings/:id/mistakes`, see `mistakeLimits`): a
+ * question stop of a lecture's lesson or a question of its checkpoint, as the lecture asks it now, with the lecture it is
+ * from and the learner's latest answer to it, which was wrong. `key` (the item with its key) and the tutor's judgement
+ * of a written answer (`aiFeedback`) come only with `practice.answers`.
+ */
+export interface LearningMistake {
+  lecture: { id: string; title: string }
+  source: 'lesson' | 'checkpoint'
+  question: LearnerQuestion
+  response: ItemResponse
+  answeredAt: number
+  key: Item | null
+  aiFeedback?: string
 }
 
 /** What a learner sees of one learning: its syllabus and progress, and what they added to it. */
 export interface LearningOverview extends LearningSummary {
   revision: number
   modules: (ModuleSummary & { description: string })[]
-  /** Each lecture with the learner's progress: completion, and how many of its quizzes they answered correctly. */
-  lectures: (LectureSummary & { completed: boolean; quizzes: number; quizzesCorrect: number })[]
+  /** Each lecture with whether the learner completed it. */
+  /** Each lecture with the learner's progress: `started` once they have a saved place in it, `completed` once they reached its end. */
+  lectures: (LectureSummary & { completed: boolean; started: boolean })[]
   /** The sections the learning cites that the learner can read. */
   sections: LearningMaterial[]
   boards: LearningBoardSummary[]
   /** The learner's own materials in the learning. */
-  materials: LearnerMaterialSummary[]
+  materials: OwnMaterial[]
   /** The learner's checkpoint attempts in the learning, newest first: at most `learningLimits.checkpointAttempts`. */
   attempts: LectureAttempt[]
   /** Whether the account can open the learning's editor. */
@@ -156,24 +156,11 @@ export interface LearningOverview extends LearningSummary {
 }
 
 export interface LearningLecture extends Omit<LectureInput, 'references' | 'practice'>, LectureSummary {
-  media: LectureRecording | null
-  /** The sections the lecture cites that the learner can read. */
-  sections: LearningMaterial[]
   practice: (CatalogVersion & { title: string }) | null
-  completed: boolean
-  /** The published deck the lecture teaches from. */
-  deck: LectureDeck
-  /** The published deck's prepared narration; null when the site has no speech provider or none is prepared. */
-  narration: LectureNarration | null
-  /** The deck's quiz slides, each with the learner's latest graded answer. */
-  quizzes: LectureQuiz[]
-}
-
-export interface LectureQuiz {
-  /** The quiz slide of the deck. */
-  slideId: string
-  question: { id: string; type: QuestionType; stem: string; options: string[]; image?: QuestionImage }
-  result: QuizResult | null
+  /** The published lesson the lecture teaches, as learners get it: its questions without their keys. */
+  lesson: LearnerLesson
+  /** The published lesson's prepared narration; null when the site has no speech provider or none is prepared. */
+  narration: LessonNarration | null
 }
 
 export interface TutorGuideDraft {
@@ -201,19 +188,15 @@ export interface AuthoredModule extends ModuleSummary, ModuleInput {
   removable: boolean
 }
 
-/** A lecture in the editor's syllabus. Every lecture write returns it with the lecture's recording (`AuthoredLectureMedia`). */
+/** A lecture in the editor's syllabus, as every lecture write returns it. */
 export interface AuthoredLecture extends LectureSummary, LectureInput {
   publishedRevision: number | null
   removable: boolean
 }
 
-export interface AuthoredLectureMedia extends AuthoredLecture {
-  media: LectureRecording | null
-}
-
 /** What a lecture save returns: the lecture, and every module of its learning. */
 export interface LectureChange {
-  lecture: AuthoredLectureMedia
+  lecture: AuthoredLecture
   modules: AuthoredModule[]
 }
 
@@ -232,41 +215,75 @@ export interface SyllabusChange {
   lectures: AuthoredLecture[]
 }
 
-export interface LectureDraft extends LectureInput, AuthoredLectureMedia {
-  /** The author's items on the lecture canvas, around the deck. */
-  items: CanvasItem[]
-  /** The deck the lecture teaches from; a lecture is published only with one. */
-  deck: LectureDeck | null
-  /** The draft deck's narration prepared so far; null when none is (or the site has no speech provider). */
-  narration: LectureNarration | null
+/**
+ * A lecture draft as its editor works on it, made from its read (`LectureDraftRead`) and the rest of its lesson's pages
+ * (`DraftLessonPages`).
+ */
+export interface LectureDraft extends AuthoredLecture {
+  /** The lesson the lecture teaches; a lecture is published only with one. */
+  lesson: LessonDocument | null
+  /** The draft lesson's narration prepared so far; null when none is (or the site has no speech provider). */
+  narration: LessonNarration | null
 }
 
 /**
- * What a lecture's publication or withdrawal returns: its whole draft, with the narration publishing prepared, and every
- * module of its learning, whose `removable` it may change.
+ * A page of a draft lesson's pages as its author reads them, in order, at the draft revision `revision`: at most
+ * `pageLimits.lessonPages` pages, fewer once they hold `pageLimits.lessonBytes` (at least one; none without a lesson),
+ * with the prepared narration of their steps (null when none is). `nextCursor` continues the lesson
+ * (`GET /learning/authoring/lectures/:id/lesson?cursor=`), null on its last page.
+ */
+export interface DraftLessonPages {
+  revision: number
+  pages: LessonDocument['pages']
+  narration: LessonNarration | null
+  nextCursor: string | null
+}
+
+/**
+ * `GET /learning/authoring/lectures/:id` as it answers: the lecture draft with its lesson's header (null until it has a
+ * lesson) and the first page of its pages. The editor reads the rest of the pages and makes the `LectureDraft` it edits.
+ */
+export interface LectureDraftRead {
+  lecture: AuthoredLecture & { lesson: LessonHeader | null }
+  lesson: DraftLessonPages
+}
+
+/**
+ * What a lecture's publication or withdrawal returns: the lecture as the editor lists it, and every module of its
+ * learning, whose `removable` it may change.
  */
 export interface LectureStatusChange {
-  lecture: LectureDraft
+  lecture: AuthoredLecture
   modules: AuthoredModule[]
 }
 
 /**
- * `POST /learning/authoring/lectures/:id/narration`: the narration of the draft deck at `revision`, once the clips it
- * lacked are synthesized. Each clip is served at `/learning/authoring/lectures/:id/narration/:clip`.
+ * `PUT /learning/authoring/lectures/:id/lesson` saves pages of the draft lesson at the revision the author read and answers
+ * the lecture's new revision with the layout warnings the pages it wrote still have.
  */
-export interface PreparedNarration {
+export interface LessonChange {
   revision: number
-  narration: LectureNarration | null
+  warnings: LessonLayoutWarning[]
 }
 
 /**
- * What the AI drafter made of a lecture's deck: the saved draft, and what the drafter named that the lecture may not use
- * and was left out (the source, question and recording labels the model supplied).
+ * `POST /learning/authoring/lectures/:id/narration`: the narration of the draft lesson at `revision` once one round of the
+ * clips it lacked is synthesized (at most `narrationLimits.clipsPerRequest`), and how many clips it still lacks
+ * (`remaining`), which the next round prepares. Each clip is served at `/learning/authoring/lectures/:id/narration/:clip`.
  */
-export interface LectureDraftResult {
-  lecture: LectureDraft
-  unknown: string[]
+export interface PreparedNarration {
+  revision: number
+  narration: LessonNarration | null
+  remaining: number
 }
+
+/**
+ * Images authors add to a lecture's lesson, each a stored image. A lecture holds any number: images its draft and
+ * publication no longer show are swept. Those in a learner's own learning count toward the learner's stored files
+ * (`LearnerQuotas.fileBytes`). An image the site generates for its author is drawn from a prompt of at most
+ * `promptChars`.
+ */
+export const lectureImageLimits = { promptChars: 600 } as const
 
 /** A learning in its collection's list of learnings, for staff. */
 export interface ManagedLearning {
@@ -274,6 +291,12 @@ export interface ManagedLearning {
   title: string
   revision: number
   publishedRevision: number | null
+}
+
+/** A page of a collection's staff learnings (`GET /learning/authoring/collections/:id/learnings?cursor=`). */
+export interface ManagedLearningPage {
+  learnings: ManagedLearning[]
+  nextCursor: string | null
 }
 
 /**
@@ -284,152 +307,119 @@ export interface LearningWorkspace {
   learning: LearningDraft
   modules: AuthoredModule[]
   lectures: AuthoredLecture[]
-  materials: { id: string; revision: number; title: string; edition: string; document: MaterialDocument | null; sections: Omit<StudyMaterialSection, 'text'>[] }[]
+  /**
+   * The published materials of the learning's collection, at their published revision; the editor lists a material's
+   * sections in pages (`MaterialSectionPage`) as the author chooses one to cite.
+   */
+  materials: { id: string; revision: number; title: string; edition: string; file: MaterialFile | null }[]
+  /** The sections the learning and its lectures cite in their drafts, each with its locator, while its revision is published. */
+  cited: (MaterialReference & { locator: string })[]
   banks: (CatalogVersion & { title: string })[]
   guide: TutorGuideDraft | null
   /**
-   * What the author may do: edit drafts; ask the AI to plan and draft; publish and withdraw (staff with publishing rights;
-   * a learner's own learning is live as saved); prepare lecture narration with the site's speech provider (staff editors,
-   * or the owner with read-aloud granted); and preview the guide with the tutor.
+   * What the author may do: edit drafts; publish and withdraw (staff with publishing rights; a learner's own learning is
+   * live as saved); prepare lecture narration with the site's speech provider (staff editors, or the owner with
+   * read-aloud granted); and preview the guide with the tutor.
    */
-  can: { edit: boolean; plan: boolean; publish: boolean; narrate: boolean; previewGuide: boolean }
+  can: { edit: boolean; publish: boolean; narrate: boolean; previewGuide: boolean }
 }
 
 /**
- * Bounds of an AI syllabus plan: its modules, the lectures in each, and the gaps it names. A planned lecture is saved
- * without a deck, which the drafter writes within `lectureDraftLimits`. The planner reads at most `materialChars` of the collection's material text, `sectionChars` of any
- * one section (at least `minSectionChars` when many share the budget) and `questions` question stems of `stemChars`, and
- * answers within `outputTokens`. A saved plan's request is kept for `replayMs`, while a retry of it returns the same plan.
+ * A page of the sections of a published material of a learning's collection, as its editor lists them to cite one
+ * (`GET /learning/authoring/learnings/:id/materials/:materialId/revisions/:revision/sections?cursor=`): their ids and
+ * locators in order, `pageLimits.materialSections` at a time; `nextCursor` is null on the last page.
  */
-export const learningPlanLimits = {
-  modules: 8, lectures: 8, gaps: 8, gapChars: 400, instructionsChars: 2000,
-  materialChars: 24_000, sectionChars: 1500, minSectionChars: 200, questions: 200, stemChars: 240, outputTokens: 12_000,
-  replayMs: dayMs,
-} as const
-
-/**
- * Bounds of the AI lecture drafter, whose deck follows `deckLimits`: the author's instructions, the material and question
- * bank text it reads (at least `minPassageChars` of each section), its answer's tokens, and how many illustrations it may
- * have the site's image provider draw for one deck.
- */
-export const lectureDraftLimits = {
-  instructionsChars: 2000, passageChars: 16_000, minPassageChars: 300, questions: 80, stemChars: 240, outputTokens: 24_000,
-  illustrations: 3, illustrationPromptChars: 600,
-} as const
-
-/** A staff test of a draft tutor guide answers within `outputTokens`. */
-export const guidePreviewLimits = { outputTokens: 1000 } as const
-
-/**
- * What the author asks the planner for. `requestId`, a new id per request that a retry reuses, makes a plan save at most
- * once: a retry of a saved plan returns the same syllabus and gaps.
- */
-export interface LearningPlanRequest {
-  instructions: string
-  requestId: string
+export interface MaterialSectionPage {
+  sections: Omit<MaterialSection, 'text' | 'format'>[]
+  nextCursor: string | null
 }
 
 /**
- * `recent` is how many of the learner's latest chats the Learning home lists; `sessions` caps the chats one account keeps
- * across all its learnings.
+ * A page of the questions of a practice set release in a learning's collection, in order, as a lecture's checkpoint picker
+ * lists them (`GET /learning/authoring/learnings/:id/questions?slug=&version=&cursor=`): at most
+ * `pageLimits.releaseQuestions`, fewer once the page holds `pageLimits.releaseQuestionBytes` of prompts (at least one);
+ * `nextCursor` is null on the last page.
  */
-export const learningSessionLimits = { title: 80, goal: 2000, listPage: 24, transcriptPage: 20, recent: 3, sessions: 500 } as const
-
-/** A new session needs no details: it is titled from its first question. A lecture or one of the learner's boards can anchor it. */
-export interface LearningSessionInput {
-  goal: string
-  lectureId?: string
-  boardId?: string
+export interface ReleaseQuestionPage {
+  questions: { id: string; prompt: string }[]
+  nextCursor: string | null
 }
 
-export interface LearningSessionSummary {
+/** A collection the account can create a learning of its own from. */
+export interface LearningCollection {
   id: string
-  learningId: string
-  /** Empty until the first question is recorded. */
   title: string
-  goal: string
-  lectureId: string | null
-  boardId: string | null
-  updatedAt: number
 }
 
-export interface LearningSessionSources {
-  citedSections: string[]
-  ownMaterials: string[]
-}
-
-export interface LearningSessionSource {
-  key: string
-  title: string
-  locator?: string
-  ownMaterial?: true
-}
-
-export interface LearningSessionTurn {
-  index: number
-  question: string
-  reply: TutorReply | null
-  objects: CanvasItem[]
-}
-
-export interface LearningSessionPage {
-  session: LearningSessionSummary
-  turns: LearningSessionTurn[]
-  before?: number
-  sources: LearningSessionSource[]
-  selection: LearningSessionSources
-  contextAvailable: boolean
-}
-
-/** A recorded study question. The first question of a new chat creates the chat, and the reply carries its page. */
-export interface LearningSessionTurnResult {
-  turn: LearningSessionTurn
-  page?: LearningSessionPage
-}
-
-export interface LearningSessionList {
-  sessions: LearningSessionSummary[]
+/** A page of the learnings the account can open (`GET /learning/learnings?cursor=`), with the cursor of the next, null on the last. */
+export interface LearningPage {
+  learnings: LearningSummary[]
   nextCursor: string | null
 }
 
-/** A titled session from any of the learner's learnings, with the names the learner recognises it by. */
-export interface RecentLearningSession extends LearningSessionSummary {
-  learningTitle: string
-  /** The lecture or board the session is about, when it has one. */
-  anchorTitle: string | null
+/** A page of the collections the account can create a learning of its own from (`GET /learning/collections?cursor=`). */
+export interface LearningCollectionPage {
+  collections: LearningCollection[]
+  nextCursor: string | null
 }
-
-export interface LearningHome {
-  learnings: LearningSummary[]
-  recentSessions: RecentLearningSession[]
-  /** Collections the account can create a learning of its own from; empty without `learning.create`. */
-  collections: { id: string; title: string }[]
-}
-
-/** Records in one page of the learning data export. */
-export const learningExportLimits = { page: 8 } as const
 
 /**
- * One exported record. Pages list the records of each kind in turn, in the order of this union. Learnings the account
- * created are exported whole, as their drafts with their tutor guide; of staff learnings, only what the learner added.
+ * `GET /learning`: the first page of the learnings the account can open, and of the collections it can create a learning
+ * of its own from (empty without `learning.create`), each with the cursor of its next page.
  */
-export type LearningExportRecord =
-  | { kind: 'learning'; id: string; collectionId: string; title: string; description: string; references: MaterialReference[]; guide: string | null }
-  | { kind: 'module'; id: string; learningId: string; title: string; position: number; description: string }
-  | ({ kind: 'lecture'; id: string; learningId: string; moduleId: string; position: number; items: CanvasItem[]; deck: LectureDeck | null } & LectureInput)
-  | { kind: 'material'; id: string; learningId: string; title: string; sections: { id: string; locator: string; text: string }[] }
-  | { kind: 'board'; id: string; learningId: string; title: string; goal: string; items: CanvasItem[] }
-  | { kind: 'lecture_board'; lectureId: string; items: CanvasItem[] }
-  /** Tutor notes and drawings the learner kept on a lecture or one of their boards, as last edited. */
-  | { kind: 'tutor_canvas'; id: string; canvas: 'lecture' | 'board'; canvasId: string; notes: CanvasItem[] | null; drawing: CanvasItem[] | null }
-  | { kind: 'progress'; lectureId: string; revision: number; completed: boolean }
-  /** The learner's latest graded answer to a quiz slide on a lecture. */
-  | { kind: 'quiz_answer'; lectureId: string; slideId: string; questionId: string; selected: string; correct: boolean; aiFeedback: string | null; answeredAt: number }
-  | { kind: 'session'; id: string; learningId: string; title: string; goal: string; updatedAt: number }
-  | { kind: 'session_question'; sessionId: string; index: number; question: string }
+export interface LearningHome extends LearningPage {
+  collections: LearningCollection[]
+  nextCollectionsCursor: string | null
+}
 
-export interface LearningExportPage {
-  accountId: string
-  records: LearningExportRecord[]
+/**
+ * A published lecture as the browser plays it, made from its read (`LectureRead`) and the rest of its lesson's pages
+ * (`LearnerLessonPages`): the lecture with its whole lesson and narration, and the learner's board on it, the board its
+ * lesson's pages sit on, once the learner has one. The learner's first change creates it with the board create call
+ * naming the lecture; from then on it is read and saved as any of their boards. `content` is a page of its items.
+ */
+export interface LecturePage {
+  lecture: LearningLecture
+  board: { id: string; content: BoardItemsPage } | null
+  /** Where the learner left the lesson at the lecture's published revision; null when they have not started it. */
+  position: LessonPosition | null
+}
+
+/**
+ * A page of a published lesson's pages as a learner reads them, in order, at the published revision `revision`: at most
+ * `pageLimits.lessonPages` pages, fewer once they hold `pageLimits.lessonBytes` (at least one), with the prepared
+ * narration of their steps (null when the site has no speech provider or none is prepared) and the learner's answers to
+ * their question stops at the revision. `nextCursor` continues the lesson (`GET …/lectures/:lectureId/lesson?cursor=`),
+ * null on its last page; a page of another revision means another was published since, and the lecture is read again.
+ */
+export interface LearnerLessonPages {
+  revision: number
+  pages: LearnerLesson['pages']
+  narration: LessonNarration | null
+  answers: LessonPosition['answers']
   nextCursor: string | null
+}
+
+/**
+ * `GET /learning/learnings/:id/lectures/:lectureId` as it answers: the lecture with its lesson's header and first page of
+ * pages (`lesson`), the learner's board on it, and the step they left the lesson at (null when they have not started it).
+ * The browser reads the rest of the pages and makes the `LecturePage` it plays.
+ */
+export interface LectureRead {
+  lecture: Omit<LearningLecture, 'lesson' | 'narration'> & { lesson: Omit<LearnerLesson, 'pages'> }
+  lesson: LearnerLessonPages
+  board: LecturePage['board']
+  step: number | null
+}
+
+/**
+ * Where a learner is in a lecture's lesson: how many of its steps are on their board (`step`, from 0), which
+ * `PUT …/lectures/:lectureId/progress` saves with the published revision the learner read, and the question stops they
+ * answered correctly at that revision (`answers`, by question id), from the answers the Worker recorded. The lesson
+ * resumes there. Reaching the last step, every question stop on the way answered, completes the lecture, which stays
+ * completed at that revision whatever the learner does next.
+ */
+export interface LessonPosition {
+  step: number
+  answers: Record<string, LessonAnswer>
 }

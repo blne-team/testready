@@ -1,4 +1,4 @@
-import { collectionAccess, contentAccess, previewAccess, previewItem, type ContentReach } from './access-sql'
+import { collectionAccess, contentAccess, learningAccess, liveAccount, previewAccess, previewItem, type ContentReach } from './access-sql'
 
 /**
  * A learning `g` in collection `c` the account `account` (by default `?1`) may read: the collection is live, and the
@@ -7,7 +7,7 @@ import { collectionAccess, contentAccess, previewAccess, previewItem, type Conte
  * published preview module, and only those modules (`visibleModule`). Callers check the account's grants.
  */
 export const readableLearning = (g = 'g', c = 'c', account = '?1', reach: ContentReach = 'preview') => `${c}.id = ${g}.collection_id
-  AND ${c}.archived_at IS NULL AND ${g}.published_revision IS NOT NULL AND (${g}.owner_id IS NULL OR ${g}.owner_id = ${account})
+  AND ${g}.published_revision IS NOT NULL AND (${g}.owner_id IS NULL OR ${g}.owner_id = ${account})
   AND (${collectionAccess(account, c)}${reach === 'preview' ? ` OR (${g}.owner_id IS NULL AND ${previewAccess(account, c, `EXISTS (
     SELECT 1 FROM learning_modules previewed WHERE previewed.learning_id = ${g}.id AND previewed.published_revision IS NOT NULL
       AND ${previewItem(c, 'module', 'previewed.id')})`)})` : ''})`
@@ -27,6 +27,30 @@ export const visibleModule = (m = 'm', account = '?1') => `${m}.published_revisi
 export const visibleLecture = (l = 'l', account = '?1') => `${l}.published_revision IS NOT NULL
   AND EXISTS (SELECT 1 FROM learning_modules v WHERE v.id = ${l}.published_module_id AND ${visibleModule('v', account)})`
 
+/** A learner operation on a learning's content. */
+type LearnerOperation = 'learning.read' | 'ai.learning_explain' | 'learning.boards'
+/** The tutor reaches a collection's content through its audience alone; reading and boards also reach its preview. */
+const reachOf = (operation: LearnerOperation): ContentReach => operation === 'ai.learning_explain' ? 'audience' : 'preview'
+
+/**
+ * Learning `g` in collection `c` is one the learner ?1, signed in with session ?2, can use for `operation`: readable
+ * (`readableLearning`) through `reach`, with the operation's grants.
+ */
+export const learningRead = (operation: 'learning.read' | 'ai.learning_explain' = 'learning.read', reach = reachOf(operation)) =>
+  `${readableLearning('g', 'c', '?1', reach)} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+
+/**
+ * Lecture `l` of learning `g` in collection `c` is published where the learner ?1, signed in with session ?2, can use it
+ * for `operation`: through the collection's audience, or its preview unless the tutor uses it.
+ */
+export const lectureRead = (operation: LearnerOperation = 'learning.read', reach = reachOf(operation)) =>
+  `${visibleLecture()} AND ${readableLearning('g', 'c', '?1', reach)} AND ${liveAccount('?1', learningAccess(operation), '?2')}`
+
 /** The published lecture `l`, its learning `g` and collection `c`. */
 export const lectureFrom = 'FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id'
 export const learningFrom = 'FROM learnings g JOIN collections c ON c.id = g.collection_id'
+
+/** Learning `g` in collection `c` is learning ?3, which the learner ?1, signed in with session ?2, can add boards and materials of their own to. */
+export const ownWorkAllowed = `g.id = ?3 AND ${readableLearning()} AND ${liveAccount('?1', learningAccess('learning.boards'), '?2')}`
+/** The learning ?3 the learner ?1 can add boards and materials of their own to. */
+export const ownWorkLearning = `SELECT g.id ${learningFrom} WHERE ${ownWorkAllowed}`

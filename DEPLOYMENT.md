@@ -9,7 +9,7 @@ TestReady runs as two Workers:
 - **The site Worker** (public) serves the Vue app on your domain, limits sign-in attempts and agent OAuth requests, and
   forwards `/api/v1/*` and the agent OAuth discovery paths to the application Worker through a Service Binding.
 - **The application Worker** (private, no public route) runs the API and the MCP server for agents. It holds the D1
-  database, four private R2 buckets (lecture recordings, board and lecture slide images, material documents and practice question images), a KV namespace for agent
+  database, one private R2 bucket for every stored file (lecture narration clips, board and lesson images, materials' original files and practice question images), a KV namespace for agent
   OAuth, the rate limits, the AI settings and a daily cleanup job.
 
 People sign in with passkeys, and TestReady admits them itself: staff invite each person in the manager workspace and
@@ -21,9 +21,11 @@ also offers sign-in with Google or Microsoft for people whose computer cannot ke
 
 You need:
 
-- A Cloudflare account with Workers, D1 and R2 available.
+- A Cloudflare account with Workers, D1 and R2 available. The Workers Free plan is enough: TestReady keeps each request
+  within its limits, such as 50 subrequests (`workerLimits` in `packages/shared/src/limits.ts`). On that plan a D1
+  database holds 500 MB; the stored-text quotas under **Site → Limits** bound how much of it learners fill.
 - A domain whose DNS zone is on Cloudflare, for the site's custom domain, for example `learn.example.com`.
-- Node.js 22.18 or later (or 24.12 or later), as `frontend/package.json` requires, and pnpm, on a machine that can reach the internet: the build downloads pinned OCR models.
+- Node.js 24.12 or later, as the root `package.json` requires, and pnpm.
 - A clone of this repository.
 
 From the repository root, install the dependencies and sign Wrangler in to your account:
@@ -44,25 +46,19 @@ The commands below use these example names. Choose your own and use them consist
 | Site Worker | `testready` |
 | Application Worker | `testready-app` |
 | D1 database | `testready-prod` |
-| R2 bucket for lecture recordings | `testready-prod-lecture-recordings` |
-| R2 bucket for board and lecture slide images | `testready-prod-board-media` |
-| R2 bucket for material documents | `testready-prod-material-documents` |
-| R2 bucket for practice question images | `testready-prod-question-media` |
+| R2 bucket for stored files | `testready-prod-files` |
 | KV namespace for agent OAuth | `testready-prod-oauth` |
 
 ## 1. Create the database and storage
 
 ```sh
 $WRANGLER d1 create testready-prod
-$WRANGLER r2 bucket create testready-prod-lecture-recordings
-$WRANGLER r2 bucket create testready-prod-board-media
-$WRANGLER r2 bucket create testready-prod-material-documents
-$WRANGLER r2 bucket create testready-prod-question-media
+$WRANGLER r2 bucket create testready-prod-files
 $WRANGLER kv namespace create testready-prod-oauth
 ```
 
 `d1 create` prints the database ID and `kv namespace create` the namespace ID; keep both for step 2. The namespace holds
-the OAuth clients, grants and tokens of agents people connect through the MCP server. Leave all four buckets private:
+the OAuth clients, grants and tokens of agents people connect through the MCP server. Leave the bucket private:
 the application Worker checks access for every file it serves.
 
 ## 2. Write the environment's Worker configuration
@@ -84,13 +80,13 @@ In the **application** configuration (`app.prod.local.toml`), set:
 | `name` | The application Worker's name, such as `testready-app`. |
 | `APP_ORIGIN` | The site address, such as `https://learn.example.com`, with no trailing slash. The API rejects requests for any other origin, and passkeys belong to its host: moving the site to another host invalidates every passkey, and each person then needs a recovery link. |
 | `database_name`, `database_id` | The D1 database from step 1. |
-| `LECTURE_RECORDINGS`, `BOARD_MEDIA`, `MATERIAL_DOCUMENTS`, `QUESTION_MEDIA` `bucket_name` | The four R2 buckets from step 1. Keep them separate: the daily cleanup of each bucket removes what its own records no longer use. |
+| `FILES` `bucket_name` | The R2 bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `OAUTH_KV` `id` | The KV namespace from step 1. Agents connect at `<APP_ORIGIN>/api/v1/mcp`; the site forwards the OAuth discovery paths to the application Worker. |
 | `namespace_id` of each rate limit | A number unique within your Cloudflare account. Give every environment its own numbers. |
-| `AI_ALLOWED_ENDPOINTS`, `AI_CAPABILITIES` | Optional; see [Configure AI](#configure-ai). |
+| `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
 
 Keep `workers_dev = false`, `preview_urls = false` and the daily cron trigger. The cron runs the cleanup of expired
-records and unused media.
+records and unused stored files.
 
 In the **site** configuration (`site.prod.local.toml`), set:
 
@@ -113,7 +109,8 @@ openssl rand -base64 32 | $WRANGLER secret put CONFIG_ENCRYPTION_KEY --config "$
 ```
 
 Keep a secure copy of `CONFIG_ENCRYPTION_KEY`. Restoring a database backup needs the key that was in use when the
-backup was taken. Add the optional AI secrets described in [Configure AI](#configure-ai) now or later.
+backup was taken. AI needs no other secret: staff enter provider keys in **Manage → AI → Models**, which stores them in D1 sealed with
+this key; the deployment only approves endpoints with `AI_ALLOWED_ENDPOINTS` ([Configure AI](#configure-ai)).
 
 ## 4. Initialize the database
 
@@ -126,7 +123,9 @@ $WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file workers
 Do not run it again on a database that has data: the schema creates tables and fails if they exist. To change the schema
 of a live environment, see [Update an existing environment](#update-an-existing-environment).
 
-A new environment is an empty platform: it has no collections, study materials, practice sets, exams or learnings. Once
+A new environment is an empty platform: it has no collections, study materials, practice sets, exams, learnings or tutor
+skills (the repository's `tutor-skills/` folder holds examples, which an admin imports under **Manage → AI → Tutor skills**
+with **Import SKILL.md**). Once
 you are the owner (step 6), add content in the manager workspace: create a collection and choose its audience, import or
 write its practice sets, add study materials, define exams, and author learnings from them; publish each part for learners
 to see it. A connected agent can also read your collections and draft learnings over MCP (see
@@ -140,11 +139,15 @@ bash scripts/deploy-cf.sh "$TESTREADY_APP_CONFIG" "$TESTREADY_SITE_CONFIG"
 
 The script deploys nothing unless these release checks pass (`pnpm check`, the same checks GitHub Actions runs):
 
-1. the shared contract tests,
-2. the Worker type check,
-3. the frontend design-system guard and unused-code check,
-4. the OCR model download (checksum-verified) and the type-checked frontend build,
-5. the Worker/D1 integration tests.
+1. the shared contract tests and their type check,
+2. the Worker type check (source and tests),
+3. the module boundary check,
+4. the frontend design-system guard and the frontend tests,
+5. the unused-code check (in every package, and in production code alone),
+6. the third-party licence check (the list matches the dependencies, and every licence is on the allowlist: permissive
+   licences and MPL-2.0, never GPL, AGPL, LGPL or other strong copyleft),
+7. the type-checked frontend build,
+8. the Worker tests: unit tests in Node, then the Worker/D1 integration tests.
 
 It then deploys the application Worker, then the site Worker. The first deploy also creates the custom domain and its
 certificate, which can take a few minutes to become active.
@@ -169,23 +172,26 @@ Record who created the owner, the account ID the script printed and when, in you
 - Signing in with your passkey and signing out work, and the site's address bar never shows `workers.dev`.
 - `https://learn.example.com/api/v1/health` returns `{"ok":true}`.
 - The application Worker has no public URL: in the dashboard its **Domains & Routes** list is empty.
-- As the owner, open **Site → Languages** and choose the offered languages and the content language.
+- As the owner, open **Site → Languages** and choose the offered languages and the content language, then **Site →
+  Limits** to check the largest upload, how much of a board the tutor reads and the default quotas of every account.
 - Add test content: a collection with a practice set and a study material, and a learning with one lecture that has a
-  deck and a checkpoint; publish them. Invite a test learner under **People → Users**, open their link in another browser
-  profile to create their passkey, and grant them Practice and Learning. On a
-  phone and a desktop browser, study the deck, take the checkpoint and open its Mistake board.
+  lesson and a checkpoint; publish them. For the lesson, import a lesson file: any lecture editor's **Download lesson
+  file** gives one, such as a sample lecture's in the local preview (`pnpm preview:local`). Invite a
+  test learner under **People → Users**, open their link in another browser profile to create their passkey, and grant
+  them Practice and Learning. On a phone and a desktop browser, study the lesson, take the checkpoint and open its
+  Mistake board.
 - If you configured AI, save a model profile under **AI → Models** and ask the tutor a question.
 - Copy the MCP address from **Settings → Connected agents**, connect an agent to it, and check that it appears there and
   that **Disconnect** removes it.
 
 Before opening the site to learners, work through the
-[release checks](SAAS_DESIGN.md#implementation-sequence-and-release-gates).
+[release checks](design/saas.md#implementation-sequence-and-release-gates).
 
 ## Configure AI
 
 AI features stay off until the deployment allows provider endpoints and staff save a model profile. The deployment
-decides which endpoints and media capabilities exist; staff choose models and keys inside TestReady (see
-[AI settings](GUIDE.md#ai-settings)).
+decides which endpoints may be used; staff enter keys and choose models and media capabilities inside TestReady (see
+[AI settings](GUIDE.md#ai-settings)), and `CONFIG_ENCRYPTION_KEY` seals the keys they save.
 
 ### Provider endpoints
 
@@ -201,43 +207,33 @@ settings (`ai.config.write`) can send learner prompts, uploaded study text and t
 Endpoints must use HTTPS with a DNS hostname; IP addresses, ports, query strings and embedded credentials are rejected,
 and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` and `SEARCH_LIMIT` rate limits.
 
-Staff normally enter provider keys in **AI → Models**, where they are encrypted with `CONFIG_ENCRYPTION_KEY`. To keep a
-key on the server instead, store it in the optional `AI_PROVIDER_KEYS` secret, which maps exact base URLs to named keys:
-
-```sh
-echo '{"https://api.openai.com/v1":{"Primary":"<secret>"}}' | $WRANGLER secret put AI_PROVIDER_KEYS --config "$TESTREADY_APP_CONFIG"
-```
+Staff enter provider keys in **AI → Models**, each for one endpoint, where they are sealed with `CONFIG_ENCRYPTION_KEY`
+and never shown again. A key whose endpoint the deployment no longer approves stays unused.
 
 ### Speech, transcription and images
 
-Each optional media capability is an entry in `AI_CAPABILITIES` with a provider, a model and `apiKeySecret`, the name of
-the secret that holds its key. Speech and transcription support `fish-audio`, `openai` and `google`. Image generation
-uses `pi-image` with the gateway's HTTPS `baseURL`. Omit a capability to leave it off.
-
-```toml
-AI_CAPABILITIES = '''{
-  "speech": { "provider": "fish-audio", "model": "s2.1-pro", "apiKeySecret": "FISH_API_KEY" },
-  "transcription": { "provider": "fish-audio", "model": "transcribe-2-pro", "apiKeySecret": "FISH_API_KEY" }
-}'''
-```
-
-```sh
-$WRANGLER secret put FISH_API_KEY --config "$TESTREADY_APP_CONFIG"
-```
+Staff turn each media capability on in **AI → Models** with a provider, one of the stored keys and a model: speech and
+transcription use Fish Audio, OpenAI or Google, and image generation a `pi-image` gateway. Their endpoints follow the same
+`AI_ALLOWED_ENDPOINTS` policy as text models, so approve them too, for example `https://api.fish.audio/v1`.
 
 Learners also need the **Listen to tutor replies read aloud** (`speech.use`) or **Let the tutor create images**
-(`images.generate`) grant. Images the tutor makes on a learning board are stored in the `BOARD_MEDIA` bucket.
+(`images.generate`) grant. Images the tutor makes on a learning board, and those an author generates for a lesson, are stored in the `FILES` bucket.
 
-The speech provider also voices lecture narration. Publishing a lecture synthesizes each beat its deck does not yet have
-a clip for, once, and stores the clips in `LECTURE_RECORDINGS`; every learner who can read the lecture plays them. A clip
-is named by the provider, model, voice, content language and text, so changing the voice or content language means
-lectures play without audio until they are published (or prepared) again.
+The speech provider also voices lecture narration, which is prepared before a lecture is published: the lecture
+editor's **Prepare narration** (which **Publish** runs first for an author who may prepare it) or an agent's
+`prepare_narration` synthesizes the clips the lesson lacks in rounds, at most `narrationLimits.clipsPerRequest` clips a
+request, and stores them in `FILES`. A step's narration is said in as many clips as its length needs, split between sentences. Publishing synthesizes nothing:
+it is refused (`narration_incomplete`, with the clips that remain) until every clip is prepared, and a site without a
+speech provider publishes without narration. Every learner who can read the lecture plays the clips. A clip is named by
+the provider, model, voice, the lesson's language and its text, so after a change of speech provider, model or voice,
+published lectures play without audio, with captions only, and each lecture's narration must be prepared again before
+its next publish.
 
 ### Rotate the encryption key
 
-Put a new value with the same command as in step 3. Keys saved under the old value can no longer be decrypted: the
-Worker logs `Stored AI credential could not be decrypted`, and AI features that use them report that an API key is
-required. Open each saved profile in **AI → Models** and choose **Rotate stored API key** to enter its key again. Rotate
+Put a new value with the same command as in step 3. Keys saved under the old value no longer open: AI requests that use
+them fail, and the Worker log names each key by its id. In **AI → Models**, choose **Replace key** on each API key to
+enter it again, and save each sign-in provider's client secret again under **Site → Sign-in**. Rotate
 during a quiet period, and keep the old value only as long as you may restore a backup taken before the rotation.
 
 ## Sign-in with Google or Microsoft
@@ -262,7 +258,7 @@ saved and keeps the secret encrypted with `CONFIG_ENCRYPTION_KEY`; nobody can re
   client secret under **Certificates & secrets**. On the Sign-in page choose **Microsoft**.
   [Microsoft identity platform and OpenID Connect](https://learn.microsoft.com/entra/identity-platform/v2-protocols-oidc)
 - **Another OpenID Connect provider**, such as one organization's Microsoft tenant
-  (`https://login.microsoftonline.com/<tenant-id>/v2.0`): choose **Other** and give its issuer. Tick *This provider
+  (`https://login.microsoftonline.com/<tenant-id>/v2.0`): choose **Other OpenID Connect provider** and give its issuer. Tick *This provider
   verifies every email it reports* only when that is true. The multi-tenant Microsoft `common` and `organizations`
   endpoints have no single issuer and are not supported.
 
@@ -275,19 +271,31 @@ accounts to groups by hand.
 
 ## Update an existing environment
 
-To ship a new version, pull it, install the dependencies and run the deploy script again (step 5).
+Pull the new version and install the dependencies. Before running the deploy script (step 5), compare the deployed
+schema with `workers/schema.sql`. That file initializes an empty database. TestReady has no migration runner.
 
-TestReady has no migration runner: `workers/schema.sql` describes a new database. When a release changes the schema,
-apply the new tables, columns and indexes to the live database before deploying it. Compare `workers/schema.sql` with
-the previous release, write the additions to a file and run it with
-`$WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file <file>`. Try it on staging first.
+For additive changes, test the additions on staging first, then apply the reviewed SQL file with
+`$WRANGLER d1 execute DB --remote --config "$TESTREADY_APP_CONFIG" --file <file>`.
+
+If the deployed schema still separates `study_materials` and `learner_materials` or records practice in
+`practice_attempts`, creating the new tables alone would leave existing data behind. This release includes no
+conversion for those layouts. Before upgrading, rehearse the data conversion and rollback on a staging copy.
+Verify that learners can still open their private materials, original files and attempt history, and that
+published collections still reach only their assigned audiences.
+
+For [board conversations](design/board-conversation.md), check `PRAGMA table_info(tutor_proposals)` before updating
+an existing database. If the table exists without `kept_at`, apply `ALTER TABLE tutor_proposals ADD COLUMN kept_at INTEGER`
+before deploying the application Worker. Existing proposals remain pending. Drawings that earlier releases removed
+on Keep cannot be recovered from those turns. Verify that keeping a new drawing leaves it playable on reopening and
+that a second Keep is refused. Once a drawing has been kept, any rollback must preserve the check for `kept_at IS NULL`
+on pending proposals.
 
 ## Roll back
 
 `$WRANGLER rollback --config "$TESTREADY_APP_CONFIG"` returns the application Worker to its previous version; do the
 same with the site configuration if the frontend changed. Rolling back code does not undo database changes. To restore
 data, use D1 Time Travel (`$WRANGLER d1 time-travel restore`) and follow the recovery steps in
-[SAAS_DESIGN.md](SAAS_DESIGN.md): revoke restored sessions and reapply account deletions made after the restore point
+[design/saas.md](design/saas.md): revoke restored sessions and reapply account deletions made after the restore point
 before reopening the site. A restore also needs the `CONFIG_ENCRYPTION_KEY` that was in use at that time.
 
 ## Admit and remove people
@@ -329,8 +337,8 @@ step 6 and send them the link; it works once and expires after a day.
 | The browser offers no passkey, or creating one fails | `APP_ORIGIN`'s host differs from the address in the browser (passkeys belong to that host), or the person's passkey was made for another environment. Issue a recovery link. |
 | **Continue with …** ends with "Sign-in didn't complete" | The provider's redirect URI is not exactly `<APP_ORIGIN>/api/v1/auth/provider/callback`, the client secret is wrong, or the issuer is not the provider's exact issuer. The Worker log's `TestReady provider sign-in failed` entry names the error. Correct the client secret by editing the provider on **Site → Sign-in**. |
 | A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
-| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, or `CONFIG_ENCRYPTION_KEY` changed. |
-| Every API request, or every AI request, fails with `500 internal_error` | An AI deployment variable is invalid. The Worker log's `TestReady request failed` entry names it and where it is wrong, never its value: `AI_CAPABILITIES` (fails every request), `AI_PROVIDER_KEYS`, `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`. Correct it in the application configuration and deploy again, or put the secret again. |
-| Lecture recordings, material documents, board or question images, or AI requests fail with `500 internal_error` | A required binding (`LECTURE_RECORDINGS`, `MATERIAL_DOCUMENTS`, `BOARD_MEDIA`, `QUESTION_MEDIA` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
+| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
+| Every AI request fails with `500 internal_error` | An AI deployment setting is invalid, or a stored key no longer opens. The Worker log's `TestReady request failed` entry names `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`, never a value; a key that does not open (because `CONFIG_ENCRYPTION_KEY` changed) is named by its id: enter it again in **AI → Models**. |
+| Lecture narration, materials' original files, board, lesson or question images, or AI requests fail with `500 internal_error` | A required binding (`FILES` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | The site configuration's `run_worker_first` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | The deploy script stops before deploying | A release check failed; its output names the failing test or type error. |

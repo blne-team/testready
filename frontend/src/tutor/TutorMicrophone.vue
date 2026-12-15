@@ -2,17 +2,18 @@
 import { onUnmounted, ref } from 'vue'
 import { Mic, Square } from '@lucide/vue'
 import { InputGroupButton } from '@/ui/components/input-group'
-import { tutorRecordingHeader, tutorRecordingLimits } from '@testready/shared'
+import { tutorRecordingLimits } from '@testready/shared'
+import { silenceSpeech } from '@/ui/speechOutput'
 import { useHostedSession } from '@/app/session'
-import type { MessageKey } from '@/i18n/messages'
+import { requestMessage, type RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 
 const props = defineProps<{ request: (audio: Blob, signal: AbortSignal) => Promise<{ text: string }>; disabled?: boolean }>()
-const emit = defineEmits<{ start: []; text: [text: string] }>()
+const emit = defineEmits<{ text: [text: string] }>()
 const session = useHostedSession()
 const i18n = useI18nStore()
 const phase = ref<'idle' | 'permission' | 'recording' | 'transcribing'>('idle')
-const error = ref<MessageKey>()
+const error = ref<RequestMessage>()
 let controller: AbortController | undefined
 let timer: number | undefined
 let recorder: MediaRecorder | undefined
@@ -27,35 +28,27 @@ function release() {
 
 onUnmounted(() => { controller?.abort(); release() })
 
-async function recordingWav(audio: Blob) {
-  const { sampleRate, durationMs } = tutorRecordingLimits
-  const decoder = new OfflineAudioContext(1, 1, sampleRate)
-  const decoded = await decoder.decodeAudioData(await audio.arrayBuffer())
-  const channel = decoded.getChannelData(0)
-  const count = Math.min(channel.length, Math.floor(sampleRate * durationMs / 1000))
-  const samples = new DataView(new ArrayBuffer(count * 2))
-  for (let index = 0; index < count; index++) {
-    const value = Math.max(-1, Math.min(1, channel[index]!))
-    samples.setInt16(index * 2, value < 0 ? value * 32768 : value * 32767, true)
-  }
-  return new Blob([tutorRecordingHeader(count), samples], { type: 'audio/wav' })
-}
+/** The bit rate the browser records speech at before it is decoded into a speech clip. */
+const recordingBitsPerSecond = 48_000
 
 async function finish(audio: Blob, signal: AbortSignal) {
   release()
   if (signal.aborted) return
   phase.value = 'transcribing'
   try {
-    const wav = await recordingWav(audio)
+    // The recording as a speech clip, at most `tutorRecordingLimits.durationMs` long; an empty one has no text. The
+    // decoder and encoder load the first time someone speaks.
+    const { speechClip } = await import('@/ui/speech')
+    const clip = await speechClip(audio, tutorRecordingLimits.durationMs)
     if (signal.aborted) return
-    const { text } = await props.request(wav, signal)
+    const { text } = clip ? await props.request(clip, signal) : { text: '' }
     if (signal.aborted) return
     if (text) emit('text', text)
     else error.value = 'tutorVoiceEmpty'
   } catch (cause) {
     if (signal.aborted) return
     session.handleDenied(cause)
-    error.value = 'tutorVoiceError'
+    error.value = requestMessage(cause, 'tutorVoiceError')
   } finally {
     if (!signal.aborted) phase.value = 'idle'
   }
@@ -72,12 +65,13 @@ async function toggle() {
   phase.value = 'permission'
   controller = new AbortController()
   const { signal } = controller
-  emit('start')
+  // Whatever the page plays (narration, a reply read aloud) stops while the learner speaks.
+  silenceSpeech()
   try {
     const input = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, channelCount: 1 }, video: false })
     if (signal.aborted) { input.getTracks().forEach(track => track.stop()); return }
     stream = input
-    const active = new MediaRecorder(input, { audioBitsPerSecond: 48_000 })
+    const active = new MediaRecorder(input, { audioBitsPerSecond: recordingBitsPerSecond })
     recorder = active
     const parts: Blob[] = []
     active.ondataavailable = ({ data }) => { if (data.size) parts.push(data) }

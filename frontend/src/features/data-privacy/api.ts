@@ -1,15 +1,12 @@
-import type { AiTraceRetention, PracticeTutorReport, PracticeTutorReportSummary } from '@testready/shared'
-import { hostedRequest } from '@/app/http'
+import type { AiTraceRetention, TutorReport, TutorReportSummary } from '@testready/shared'
+import { hostedRequest, withQuery } from '@/app/http'
+import { saveSessionSettings } from '@/app/session'
 
 /** Owner-only site data policy and the records it governs. */
-export function dataApi(signal: AbortSignal) {
-  const request = <T>(path: string, method = 'GET', body?: unknown) => hostedRequest<T>(`/manager/data${path}`, signal, method, body)
-  return {
-    retention: () => request<AiTraceRetention>('/retention'),
-    saveRetention: (input: AiTraceRetention) => request<AiTraceRetention>('/retention', 'PUT', input),
-    tutorReports: (cursor?: string) => request<{ reports: PracticeTutorReportSummary[]; nextCursor: string | null }>(
-      `/tutor-reports${cursor ? '?' + new URLSearchParams({ cursor }) : ''}`,
-    ),
-    tutorReport: (id: string) => request<PracticeTutorReport>(`/tutor-reports/${encodeURIComponent(id)}`),
-  }
+export const dataApi = {
+  retention: (signal: AbortSignal) => hostedRequest<AiTraceRetention>('/manager/data/retention', signal),
+  saveRetention: (input: AiTraceRetention, signal: AbortSignal) => saveSessionSettings<AiTraceRetention>('/manager/data/retention', signal, 'PUT', input),
+  tutorReports: (cursor: string | null, signal: AbortSignal) =>
+    hostedRequest<{ reports: TutorReportSummary[]; nextCursor: string | null }>(withQuery('/manager/data/tutor-reports', { cursor }), signal),
+  tutorReport: (id: string, signal: AbortSignal) => hostedRequest<TutorReport>(`/manager/data/tutor-reports/${encodeURIComponent(id)}`, signal),
 }

@@ -1,0 +1,76 @@
+import type { LinkedIdentity, Passkey } from './accounts.ts'
+import { requestBodyLimits } from './limits.ts'
+import { materialBatchBodyBytes } from './material.ts'
+
+/**
+ * How much an agent connected through the MCP server may do for the account, within the account's own grants, from least to
+ * most: `learning:author` includes `learning:read`. Agents read and propose drafts; only people publish. The levels are also
+ * the OAuth scopes agents request, and the person connecting the agent picks one.
+ */
+export const agentAccessLevels = ['learning:read', 'learning:author'] as const
+export type AgentAccess = typeof agentAccessLevels[number]
+/**
+ * Agent access: `sessionDays` keeps an agent connected without a new sign-in, `connections` caps an account's connected
+ * agents, and `accessTokenMinutes` is how long one OAuth access token lasts before the agent refreshes it.
+ */
+export const agentLimits = { sessionDays: 30, connections: 20, accessTokenMinutes: 60 } as const
+
+/** The base64 characters that carry `bytes` bytes, padded. */
+const base64Chars = (bytes: number) => Math.ceil(bytes / 3) * 4
+
+const agentImageBytes = 1_000_000
+/**
+ * What one MCP request carries. MCP has no binary transport, so an image an author has goes inline as base64 in a tool's
+ * arguments, at most `imageBytes` decoded (larger is refused as `agent_image_too_large` with `maxBytes`): reading the
+ * request, checking its base64, decoding it and hashing the image take about 3 ms of CPU per MB on the Workers runtime
+ * (`workers/tests/cpu-budget.test.ts`), so this stays well inside the 10 ms the Workers Free plan gives a request. The
+ * lecture editor streams larger images, up to the size the site stores. `requestBytes` is the largest MCP request
+ * (larger is refused as `agent_request_too_large` with `maxBytes`): the largest body a tool sends, a save of a lesson's
+ * pages, a batch of a material's sections or an image in base64, with room for the JSON-RPC envelope.
+ */
+export const agentRequestLimits = {
+  imageBytes: agentImageBytes,
+  requestBytes: Math.max(requestBodyLimits.lesson, materialBatchBodyBytes, base64Chars(agentImageBytes)) + requestBodyLimits.default,
+} as const
+
+/** An agent the account connected, as Settings lists it. `id` names the connection, not its session. */
+export interface AgentConnection {
+  id: string
+  clientName: string
+  redirectHost: string
+  access: AgentAccess
+  createdAt: number
+}
+
+/**
+ * `GET /account/sign-in-methods`: how the signed-in account is reached, as Settings shows it in one read: its passkeys, the
+ * identities it linked at sign-in providers, and the agents it connected.
+ */
+export interface AccountSignInMethods {
+  passkeys: Passkey[]
+  identities: LinkedIdentity[]
+  agents: AgentConnection[]
+}
+
+/**
+ * `GET /oauth/consent?<the agent's authorization request>`: what the person is asked to allow. `client.name` is the name
+ * the agent registered itself with, unverified; access goes to `client.redirectHost`, and `client.loopback` marks an app on
+ * the person's own computer. `handle` answers the request once, from this browser.
+ */
+export interface AgentConsentRequest {
+  handle: string
+  client: { name: string; redirectHost: string; loopback: boolean }
+  requested: AgentAccess
+}
+
+/** `POST /oauth/consent`: the person's answer, and the access they chose when allowing. */
+export interface AgentConsentDecision {
+  handle: string
+  decision: 'allow' | 'deny'
+  access: AgentAccess
+}
+
+/** The answer to a consent decision: where to send the browser, back to the agent. */
+export interface AgentConsentOutcome {
+  redirectTo: string
+}

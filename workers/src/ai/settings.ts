@@ -1,117 +1,99 @@
-import { normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile, type HostedAiProfileInput, type HostedAiSettings, type HostedAiSettingsView, type NewHostedAiCredential } from '@testready/shared'
-import { configEncryptionSecret } from '../platform/secrets'
+import { z } from 'zod'
+import {
+  aiEndpointError, aiSystemPromptLimits, hostedAiProviders, type AccountAiAllowance, type AccountAiAllowanceInput, type AiCapability, type AiCredential, type AiCredentialInput,
+  type AiEndpointPolicy, type AiMediaInput, type AiMediaSetting, type AiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile,
+  type AuditAction, type HostedAiProfileInput, type HostedAiProvider, type HostedAiSettings, type HostedAiSettingsView,
+} from '@testready/shared'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
-import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
-import { auditStatement } from '../platform/audit'
-import { digest } from '../platform/digest'
+import { auditStatement, type AuditChange, type AuditEntry } from '../platform/audit'
 import type { Bindings } from '../platform/http'
-import { HostedAiCredentials } from './credentials'
+import { settingRowWrite, type SettingEditor } from '../platform/site-settings'
+import { endpointPolicy, openCredential, sealCredential } from './credentials'
+import { accountAllowance, accountAllowanceOf } from './learner-model'
+import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
+
+type ProfileRow = Omit<HostedAiProfile, 'assigned'>
+type CredentialRow = AiCredential & { sealedKey: string }
+
+/** Why a provider cannot connect with the selected key or model. */
+export type AiConfigurationError = NonNullable<ReturnType<typeof aiEndpointError>> | 'ai_provider_settings'
+
+const profileColumns = `p.id, p.name, p.provider, p.credential_id AS credentialId, c.endpoint, p.model, p.max_tokens AS maxTokens,
+  p.temperature, p.top_p AS topP, p.reasoning_effort AS reasoningEffort, p.timeout_seconds AS timeoutSeconds, p.retries`
 
 /**
- * `AI_ALLOWED_ENDPOINTS`: `*` lets managers enter any public HTTPS endpoint; otherwise a comma-separated list of base URLs.
- * An entry that is not a public HTTPS base URL is a deployment error, reported on every request that reads it.
+ * SQL: the AI configuration is still at the revision the editor read, and the editor's session is live with
+ * `ai.config.write` and `access` (SQL over the editor as `actor`). Ends every guarded change, which `guarded` binds.
  */
-function endpointPolicy(env: Bindings): AiEndpointPolicy {
-  const entries = (env.AI_ALLOWED_ENDPOINTS ?? '').split(',').map(value => value.trim()).filter(Boolean)
-  const endpoints = entries.filter(value => value !== '*').map(value => {
-    const endpoint = normalizeAiEndpoint(value)
-    if (!endpoint) throw new Error('AI_ALLOWED_ENDPOINTS lists an entry that is not a public HTTPS base URL')
-    return endpoint
-  })
-  return { any: entries.includes('*'), endpoints: [...new Set(endpoints)] }
-}
+const editable = (access = '1') => `(SELECT revision FROM hosted_ai_settings WHERE id = 1) = ?
+  AND ${liveAccount('?', `${siteStaffAccess('ai.config.write')} AND ${access}`, '?')}`
 
-type StoredProfile = { id: string; settings: string }
-type EndpointKeys = { endpoint: string; encryptedKeys: string }
-type SavedProfile = Omit<HostedAiProfile, 'assigned'>
+/** The site's system prompt as an editor saves it: trimmed, within `aiSystemPromptLimits`; empty sends none. */
+export const systemPromptField = z.string().trim().max(aiSystemPromptLimits.chars)
 
-export type AiConfigurationError = 'ai_endpoint_unavailable' | 'ai_api_key_required' | 'ai_credential_name_taken' | 'ai_provider_settings' | 'ai_unavailable'
-
+/**
+ * The site's AI configuration as AI configuration editors manage it in Manage → AI, at one revision: the keys, the model
+ * profiles and the site default, the media capabilities, group assignments, the default daily allowance and the site's
+ * system prompt. Every change
+ * is a guarded write: it applies only at the revision the editor read, while the editor may still change the
+ * configuration, moves the revision on and is audited in the same batch.
+ */
 export class HostedAiConfiguration {
-  private readonly endpointPolicy: AiEndpointPolicy
-  private readonly credentials: HostedAiCredentials
-
   private constructor(
     private readonly env: Bindings,
     readonly revision: number,
     readonly defaultProfileId: string | null,
-    private readonly current: HostedAiSettings | null,
-    private readonly profiles: SavedProfile[],
-    keys: EndpointKeys[],
-    private readonly selectedProfileId: string | null = null,
-    /** Tutor tokens each account may use per UTC day; read only by `manage`. */
-    readonly dailyTokens = 0,
-  ) {
-    const secret = configEncryptionSecret(env)
-    this.endpointPolicy = secret ? endpointPolicy(env) : { any: false, endpoints: [] }
-    this.credentials = new HostedAiCredentials(env.AI_PROVIDER_KEYS, secret, this.endpointPolicy, keys)
-  }
+    private readonly dailyTokens: number,
+    private readonly systemPrompt: string,
+    private readonly policy: AiEndpointPolicy,
+    private readonly profiles: ProfileRow[],
+    private readonly credentials: CredentialRow[],
+    private readonly media: AiMediaSetting[],
+    private readonly assignments: { groupId: string; profileId: string }[],
+  ) {}
 
   static async manage(env: Bindings) {
-    const [site, profiles, keys] = await env.DB.batch<StoredProfile & EndpointKeys & { revision: number; activeId: string | null; dailyTokens: number }>([
-      env.DB.prepare('SELECT revision, active_profile AS activeId, daily_tokens AS dailyTokens FROM hosted_ai_settings WHERE id = 1'),
-      env.DB.prepare('SELECT id, settings FROM hosted_ai_profiles'),
-      env.DB.prepare('SELECT endpoint, encrypted_keys AS encryptedKeys FROM hosted_ai_endpoint_keys'),
+    const { DB } = env
+    const [site, profiles, credentials, media, routes] = await DB.batch([
+      DB.prepare(`SELECT revision, active_profile AS defaultProfileId, daily_tokens AS dailyTokens, system_prompt AS systemPrompt
+        FROM hosted_ai_settings WHERE id = 1`),
+      DB.prepare(`SELECT ${profileColumns} FROM hosted_ai_profiles p JOIN ai_credentials c ON c.id = p.credential_id ORDER BY p.name, p.id`),
+      DB.prepare(`SELECT id, endpoint, name, created_at AS createdAt, updated_at AS updatedAt, sealed_key AS sealedKey
+        FROM ai_credentials ORDER BY name, id`),
+      DB.prepare(`SELECT m.capability, m.provider, m.credential_id AS credentialId, c.endpoint, m.model, m.voice
+        FROM ai_media_settings m JOIN ai_credentials c ON c.id = m.credential_id`),
+      DB.prepare('SELECT group_id AS groupId, profile_id AS profileId FROM hosted_ai_group_routes'),
     ])
-    const settings = site.results[0]!
-    const activeId = settings.activeId
-    const rows = profiles.results.map(({ id, settings }) => {
-      const profile = JSON.parse(settings) as HostedAiSettings & { name: string }
-      return { ...profile, id }
-    })
-    const active = rows.find(profile => profile.id === activeId)
-    return new HostedAiConfiguration(env, settings.revision, active?.id ?? null, active ?? null,
-      rows, keys.results, null, settings.dailyTokens)
+    const { revision, defaultProfileId, dailyTokens, systemPrompt } = site!.results[0] as
+      { revision: number; defaultProfileId: string | null; dailyTokens: number; systemPrompt: string }
+    return new HostedAiConfiguration(env, revision, defaultProfileId, dailyTokens, systemPrompt, endpointPolicy(env), profiles!.results as ProfileRow[],
+      credentials!.results as CredentialRow[], media!.results as AiMediaSetting[], routes!.results as { groupId: string; profileId: string }[])
   }
 
-  static async forLearner(env: Bindings, userId: string) {
-    const row = await env.DB.prepare(`
-      SELECT p.id, p.settings, e.encrypted_keys AS encryptedKeys
-      FROM hosted_ai_settings s JOIN hosted_ai_profiles p ON p.id = COALESCE((
-        SELECT route.profile_id FROM group_members member
-        JOIN hosted_ai_group_routes route ON route.group_id = member.group_id
-        WHERE member.user_id = ? ORDER BY route.priority LIMIT 1
-      ), s.active_profile)
-      LEFT JOIN hosted_ai_endpoint_keys e ON e.endpoint = json_extract(p.settings, '$.endpoint')
-      WHERE s.id = 1
-    `).bind(userId).first<StoredProfile & { encryptedKeys: string | null }>()
-    const settings = row ? JSON.parse(row.settings) as HostedAiSettings : null
-    const keys = settings && row?.encryptedKeys ? [{ endpoint: settings.endpoint, encryptedKeys: row.encryptedKeys }] : []
-    return new HostedAiConfiguration(env, 0, null, settings, [], keys, row?.id ?? null)
+  /** Whether `profile` can run: pi still lists its model, and the deployment approves its key's endpoint. */
+  private runs(profile: ProfileRow) {
+    return !!profileModel(profile) && !aiEndpointError(this.policy, profile.provider, profile.endpoint)
   }
 
-  get traceConfiguration() {
-    const { model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries } = this.current!
-    return { profileId: this.selectedProfileId, model, provider, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries }
-  }
-
-  /** Whether learners can use the profile: its model is still in pi's catalogue and its credential is configured. */
-  get available() {
-    return !!this.current && !!profileModel(this.current) && this.credentials.has(this.current.endpoint, this.current.credentialId)
-  }
-
-  get acceptsImages() {
-    return this.available && profileModel(this.current!)?.input.includes('image') === true
-  }
-
-  async view(actorId: string, session: string): Promise<HostedAiSettingsView> {
+  /** The configuration as editor `editor` may read it, with the groups it may see and assign. */
+  async view({ actor, session }: SettingEditor): Promise<HostedAiSettingsView> {
     const { results: groups } = await this.env.DB.prepare(`
-      SELECT g.id, g.name, route.profile_id AS profileId, route.priority,
+      SELECT g.id, g.name, route.profile_id AS profileId, route.priority, route.daily_tokens AS dailyTokens,
         ${this.groupWriteAccess('g.id')} AS canAssign
       FROM learner_groups g LEFT JOIN hosted_ai_group_routes route ON route.group_id = g.id
       WHERE ${liveAccount('?1', `${siteStaffAccess('ai.config.read')} AND ${groupStaffAccess('groups.read', 'g.id')}`, '?2')}
       ORDER BY g.name, g.id
-    `)
-      .bind(actorId, await digest(session)).all<Omit<HostedAiGroupRoute, 'canAssign'> & { canAssign: number }>()
-    const assigned = new Set(groups.map(group => group.profileId))
+    `).bind(actor, session).all<Omit<HostedAiGroupRoute, 'canAssign'> & { canAssign: number }>()
+    const defaultProfile = this.profiles.find(profile => profile.id === this.defaultProfileId)
     return {
-      revision: this.revision, available: this.available,
-      defaultProfileId: this.defaultProfileId,
-      endpointPolicy: this.endpointPolicy, credentials: this.credentials.options,
-      profiles: this.profiles.map(profile => ({ ...profile, assigned: assigned.has(profile.id) }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+      revision: this.revision, available: !!defaultProfile && this.runs(defaultProfile),
+      defaultProfileId: this.defaultProfileId, endpointPolicy: this.policy,
+      credentials: this.credentials.map(({ sealedKey: _key, ...credential }) => credential),
+      profiles: this.profiles.map(profile => ({ ...profile, assigned: this.assigned(profile.id) })),
+      media: this.media,
       groups: groups.map(group => ({ ...group, canAssign: group.canAssign === 1 })),
       dailyTokens: this.dailyTokens,
+      systemPrompt: this.systemPrompt,
     }
   }
 
@@ -123,128 +105,238 @@ export class HostedAiConfiguration {
     return this.profiles.some(profile => profile.id !== id && profile.name.toLowerCase() === name.toLowerCase())
   }
 
-  async listModels(provider: HostedAiProvider, endpoint: string, credentialId: string | null, newCredential?: NewHostedAiCredential) {
-    const credential = await this.credentials.resolve(endpoint, credentialId, newCredential)
-    return credential.error ? credential : { models: await listModels(provider, endpoint, credential.apiKey) } as const
+  credentialNameInUse(endpoint: string, name: string) {
+    return this.credentials.some(credential => credential.endpoint === endpoint && credential.name === name)
   }
 
-  async connect(settings = this.current, newCredential?: NewHostedAiCredential): Promise<
-    { model: HostedModel; complete: TextCompletion; error?: never } | { model?: never; complete?: never; error: AiConfigurationError }
-  > {
-    if (!settings) return { error: 'ai_unavailable' }
-    const metadata = profileModel(settings)
+  /** Stored credential `id` with its key opened, when the deployment approves its endpoint; null when there is none. */
+  private async key(provider: AiProvider, id: string): Promise<{ endpoint: string; apiKey: string } | { error: AiConfigurationError } | null> {
+    const credential = this.credentials.find(row => row.id === id)
+    if (!credential) return null
+    const error = aiEndpointError(this.policy, provider, credential.endpoint)
+    if (error) return { error }
+    return { endpoint: credential.endpoint, apiKey: await openCredential(this.env, { ...credential, credentialId: id }) }
+  }
+
+  /** The models `provider` lists for key `credentialId`, or null when there is no such key. */
+  async listModels(provider: HostedAiProvider, credentialId: string) {
+    const key = await this.key(provider, credentialId)
+    if (!key || 'error' in key) return key
+    return { models: await listModels(provider, key.endpoint, key.apiKey) }
+  }
+
+  /** A completion on `settings`, to test them with before they are saved; null when their key does not exist. */
+  async connect(settings: HostedAiSettings): Promise<{ model: HostedModel; complete: TextCompletion } | { error: AiConfigurationError } | null> {
+    const key = await this.key(settings.provider, settings.credentialId)
+    if (!key || 'error' in key) return key
+    const metadata = profileModel({ ...settings, endpoint: key.endpoint })
     if (!metadata) return { error: 'ai_provider_settings' }
-    const credential = await this.credentials.resolve(settings.endpoint, settings.credentialId, newCredential)
-    if (credential.error) return credential
-    const model = hostedModel(metadata, settings, credential.apiKey)
+    const model = hostedModel(metadata, settings, key.apiKey)
     return { model, complete: textCompletion(model) }
   }
 
-  async saveProfile(profile: Pick<HostedAiProfileInput, 'profileId' | 'name' | 'makeDefault' | 'newCredential'>,
-    settings: HostedAiSettings, actorId: string, session: string) {
-    const { profileId, name, makeDefault, newCredential } = profile
-    const credential = newCredential ? await this.credentials.add(settings.endpoint, newCredential) : null
-    if (credential) settings = { ...settings, credentialId: credential.id }
+  /**
+   * The one write of the AI configuration: runs `change` (whose SQL ends with the `editable` guard, after its own `args`),
+   * then moves the revision on with the site default `defaultProfile` when given, and records `audit`, each only when the
+   * change was made.
+   */
+  private async guarded<A extends AuditAction>({ actor, session }: SettingEditor, change: { sql: string; args: unknown[] },
+    audit: AuditChange<A>, defaultProfile?: string) {
     const { DB } = this.env
-    const token = await digest(session)
     const [updated] = await DB.batch([
-      DB.prepare(`
-        INSERT INTO hosted_ai_profiles (id, settings)
-        SELECT ?1, ?2
-        WHERE (SELECT revision FROM hosted_ai_settings WHERE id = 1) = ?3 AND ${liveAccount('?4', siteStaffAccess('ai.config.write'), '?5')}
-        ON CONFLICT(id) DO UPDATE SET settings = excluded.settings
-      `).bind(profileId, JSON.stringify({ ...settings, name }), this.revision, actorId, token),
-      DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = ?1 WHERE id = 1 AND changes() = 1')
-        .bind(makeDefault ? profileId : this.defaultProfileId),
-      auditStatement(DB, { actor: actorId, session: token, action: 'ai.configuration_updated', target: profileId, detail: {
-        provider: settings.provider, endpoint: settings.endpoint, model: settings.model, credentialId: settings.credentialId, makeDefault,
-      } }),
-      ...(credential ? [DB.prepare(`
-        INSERT INTO hosted_ai_endpoint_keys (endpoint, encrypted_keys)
-        SELECT ?, ? WHERE changes() = 1
-        ON CONFLICT(endpoint) DO UPDATE SET encrypted_keys = excluded.encrypted_keys
-      `).bind(settings.endpoint, credential.encryptedKeys)] : []),
+      DB.prepare(change.sql).bind(...change.args, this.revision, actor, session),
+      DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = COALESCE(?, active_profile) WHERE id = 1 AND changes() > 0')
+        .bind(defaultProfile ?? null),
+      auditStatement(DB, { ...audit, actor, session } as AuditEntry<A>),
     ])
-    return updated.meta.changes === 1
+    return updated!.meta.changes > 0
   }
 
-  /** Sets the daily AI token allowance if `revision` is current and the session may edit AI configuration; audited. */
-  static async saveDailyTokens(db: D1Database, input: { dailyTokens: number; revision: number }, actorId: string, session: string) {
-    const token = await digest(session)
-    const [updated] = await db.batch([
-      db.prepare(`UPDATE hosted_ai_settings SET revision = revision + 1, daily_tokens = ?2
-        WHERE id = 1 AND revision = ?1 AND ${liveAccount('?3', siteStaffAccess('ai.config.write'), '?4')}`)
-        .bind(input.revision, input.dailyTokens, actorId, token),
-      auditStatement(db, { actor: actorId, session: token, action: 'ai.daily_tokens_updated', target: 'hosted_ai_settings', detail: { dailyTokens: input.dailyTokens } }),
-    ])
-    return updated!.meta.changes === 1
+  /** Whether a group is assigned profile `id`. */
+  private assigned(id: string) {
+    return this.assignments.some(assignment => assignment.profileId === id)
+  }
+
+  async saveProfile(id: string, input: HostedAiProfileInput, editor: SettingEditor) {
+    const { name, makeDefault, provider, credentialId, model, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries } = input
+    const endpoint = this.credentials.find(credential => credential.id === credentialId)!.endpoint
+    return this.guarded(editor, {
+      sql: `INSERT INTO hosted_ai_profiles (id, name, provider, credential_id, model, max_tokens, temperature, top_p, reasoning_effort,
+          timeout_seconds, retries)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${editable()}
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, provider = excluded.provider, credential_id = excluded.credential_id,
+          model = excluded.model, max_tokens = excluded.max_tokens, temperature = excluded.temperature, top_p = excluded.top_p,
+          reasoning_effort = excluded.reasoning_effort, timeout_seconds = excluded.timeout_seconds, retries = excluded.retries`,
+      args: [id, name, provider, credentialId, model, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries],
+    }, { action: 'ai.configuration_updated', target: id, detail: { provider, endpoint, model, credentialId, makeDefault } }, makeDefault ? id : undefined)
+  }
+
+  /** Whether profile `id` is the site default or assigned to a group, which keeps it from being deleted. */
+  profileInUse(id: string) {
+    return this.defaultProfileId === id || this.assigned(id)
+  }
+
+  /** Deletes profile `id` while it is neither the site default nor assigned to a group. */
+  deleteProfile(id: string, editor: SettingEditor) {
+    const { name } = this.profiles.find(profile => profile.id === id)!
+    return this.guarded(editor, {
+      sql: `DELETE FROM hosted_ai_profiles WHERE id = ? AND id IS NOT (SELECT active_profile FROM hosted_ai_settings WHERE id = 1)
+        AND NOT EXISTS (SELECT 1 FROM hosted_ai_group_routes WHERE profile_id = ?) AND ${editable()}`,
+      args: [id, id],
+    }, { action: 'ai.profile_deleted', target: id, detail: { name } })
+  }
+
+  /** Seals and stores a new key for `endpoint`. */
+  async addCredential({ id, endpoint, name, apiKey }: AiCredentialInput, editor: SettingEditor) {
+    const sealedKey = await sealCredential(this.env, id, endpoint, apiKey)
+    const now = Date.now()
+    return this.guarded(editor, {
+      sql: `INSERT INTO ai_credentials (id, endpoint, name, sealed_key, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${editable()}`,
+      args: [id, endpoint, name, sealedKey, now, now],
+    }, { action: 'ai.credential_added', target: id, detail: { name, endpoint } })
+  }
+
+  hasCredential(id: string) {
+    return this.credentials.some(credential => credential.id === id)
+  }
+
+  /** Whether a profile or media capability names credential `id`, which keeps it from being deleted. */
+  credentialInUse(id: string) {
+    return this.profiles.some(profile => profile.credentialId === id) || this.media.some(setting => setting.credentialId === id)
   }
 
   /**
-   * The re-encrypted credential and a completion for each profile that uses it, to test the new key with; null when no
-   * profile uses the stored credential, or `ai_provider_settings` when one names a model pi no longer lists.
+   * Replacing credential `id` with `apiKey`: the key sealed for storage and a completion for each profile that uses it, to
+   * verify the new key with; null when there is no such key, or `ai_provider_settings` when a profile names a model pi no
+   * longer lists. Speech and transcription are tested with the same probes as a media save.
    */
   async prepareCredentialRotation(id: string, apiKey: string) {
-    const credential = await this.credentials.replace(id, apiKey)
+    const credential = this.credentials.find(row => row.id === id)
     if (!credential) return null
-    const profiles = this.profiles.filter(profile => profile.credentialId === id && profile.endpoint === credential.endpoint)
-    if (!profiles.length) return null
+    const profiles = this.profiles.filter(row => row.credentialId === id)
+    const audio = this.media.filter(setting => setting.credentialId === id && setting.capability !== 'image')
+    for (const { provider } of [...profiles, ...audio]) {
+      const error = aiEndpointError(this.policy, provider, credential.endpoint)
+      if (error) return { error } as const
+    }
     const completions: TextCompletion[] = []
     for (const profile of profiles) {
       const model = profileModel(profile)
       if (!model) return { error: 'ai_provider_settings' } as const
       completions.push(textCompletion(hostedModel(model, profile, apiKey)))
     }
-    return { ...credential, completions }
+    return { sealedKey: await sealCredential(this.env, id, credential.endpoint, apiKey), completions, audio }
   }
 
-  async rotateCredential(id: string, credential: { endpoint: string; encryptedKeys: string }, actorId: string, session: string) {
-    const { DB } = this.env
-    const token = await digest(session)
-    const [updated] = await DB.batch([
-      DB.prepare(`UPDATE hosted_ai_settings SET revision = revision + 1 WHERE id = 1 AND revision = ?1
-        AND ${liveAccount('?2', siteStaffAccess('ai.config.write'), '?3')}`)
-        .bind(this.revision, actorId, token),
-      DB.prepare(`INSERT INTO hosted_ai_endpoint_keys (endpoint, encrypted_keys)
-        SELECT ?, ? WHERE changes() = 1
-        ON CONFLICT(endpoint) DO UPDATE SET encrypted_keys = excluded.encrypted_keys`)
-        .bind(credential.endpoint, credential.encryptedKeys),
-      auditStatement(DB, { actor: actorId, session: token, action: 'ai.credential_rotated', target: id }),
-    ])
-    return updated.meta.changes === 1
+  rotateCredential(id: string, sealedKey: string, editor: SettingEditor) {
+    return this.guarded(editor, {
+      sql: `UPDATE ai_credentials SET sealed_key = ?, updated_at = ? WHERE id = ? AND ${editable()}`, args: [sealedKey, Date.now(), id],
+    }, { action: 'ai.credential_rotated', target: id })
+  }
+
+  /** Deletes credential `id` while no profile or media capability names it. */
+  deleteCredential(id: string, editor: SettingEditor) {
+    const { name, endpoint } = this.credentials.find(credential => credential.id === id)!
+    return this.guarded(editor, {
+      sql: `DELETE FROM ai_credentials WHERE id = ? AND NOT EXISTS (SELECT 1 FROM hosted_ai_profiles WHERE credential_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM ai_media_settings WHERE credential_id = ?) AND ${editable()}`,
+      args: [id, id, id],
+    }, { action: 'ai.credential_deleted', target: id, detail: { name, endpoint } })
+  }
+
+  /** Resolve the key and voice once so the save stores exactly the settings tested. */
+  async prepareMedia(capability: AiCapability, input: Omit<AiMediaInput, 'revision'>) {
+    const key = await this.key(input.provider, input.credentialId)
+    if (!key || 'error' in key) return key
+    const voice = capability === 'speech' ? input.voice ?? hostedAiProviders[input.provider].voice : null
+    return { setting: { ...input, capability, endpoint: key.endpoint, voice }, apiKey: key.apiKey }
+  }
+
+  saveMedia({ capability, provider, credentialId, endpoint, model, voice }: AiMediaSetting, editor: SettingEditor) {
+    return this.guarded(editor, {
+      sql: `INSERT INTO ai_media_settings (capability, provider, credential_id, model, voice) SELECT ?, ?, ?, ?, ? WHERE ${editable()}
+        ON CONFLICT(capability) DO UPDATE SET provider = excluded.provider, credential_id = excluded.credential_id,
+          model = excluded.model, voice = excluded.voice`,
+      args: [capability, provider, credentialId, model, voice],
+    }, { action: 'ai.media_saved', target: capability, detail: { capability, provider, credentialId, endpoint, model, voice } })
+  }
+
+  offers(capability: AiCapability) {
+    return this.media.some(setting => setting.capability === capability)
+  }
+
+  removeMedia(capability: AiCapability, editor: SettingEditor) {
+    return this.guarded(editor, { sql: `DELETE FROM ai_media_settings WHERE capability = ? AND ${editable()}`, args: [capability] },
+      { action: 'ai.media_removed', target: capability, detail: { capability } })
+  }
+
+  /** Sets the site default daily allowance. */
+  saveDailyTokens(dailyTokens: number, editor: SettingEditor) {
+    return this.guarded(editor, { sql: `UPDATE hosted_ai_settings SET daily_tokens = ? WHERE id = 1 AND ${editable()}`, args: [dailyTokens] },
+      { action: 'ai.daily_tokens_updated', target: 'hosted_ai_settings', detail: { dailyTokens } })
+  }
+
+  /** Sets the site's system prompt; audited by its length. */
+  saveSystemPrompt(systemPrompt: string, editor: SettingEditor) {
+    return this.guarded(editor, { sql: `UPDATE hosted_ai_settings SET system_prompt = ? WHERE id = 1 AND ${editable()}`, args: [systemPrompt] },
+      { action: 'ai.system_prompt_updated', target: 'hosted_ai_settings', detail: { chars: systemPrompt.length } })
   }
 
   private groupWriteAccess(groupId: string) {
     return liveAccount('?1', `${siteStaffAccess('ai.config.write')} AND ${groupStaffAccess('groups.write', groupId)}`, '?2')
   }
 
-  async canAssignGroup(groupId: string, actorId: string, session: string) {
+  /** Whether editor `editor` may assign group `groupId`: it may edit the AI configuration and write the group. */
+  async canAssignGroup(groupId: string, { actor, session }: SettingEditor) {
     const row = await this.env.DB.prepare(`
       SELECT 1 FROM learner_groups g WHERE ${this.groupWriteAccess('g.id')} AND g.id = ?3
-    `).bind(actorId, await digest(session), groupId).first()
+    `).bind(actor, session, groupId).first()
     return !!row
   }
 
-  async assignGroup(groupId: string, input: HostedAiGroupRouteInput, actorId: string, session: string) {
-    const { DB } = this.env
-    const token = await digest(session)
-    const match = `${this.groupWriteAccess('?3')} AND (SELECT revision FROM hosted_ai_settings WHERE id = 1) = ?4`
-    const change = input.profileId === null
-      ? DB.prepare(`DELETE FROM hosted_ai_group_routes WHERE group_id = ?3 AND ${match}`)
-        .bind(actorId, token, groupId, input.revision)
-      : DB.prepare(`
-        INSERT INTO hosted_ai_group_routes (group_id, profile_id, priority)
-        SELECT ?3, ?5, ?6 WHERE ${match} AND EXISTS (SELECT 1 FROM learner_groups WHERE id = ?3)
-          AND EXISTS (SELECT 1 FROM hosted_ai_profiles WHERE id = ?5)
-          AND NOT EXISTS (SELECT 1 FROM hosted_ai_group_routes WHERE priority = ?6 AND group_id != ?3)
-        ON CONFLICT(group_id) DO UPDATE SET profile_id = excluded.profile_id, priority = excluded.priority
-      `).bind(actorId, token, groupId, input.revision, input.profileId, input.priority)
-    const [updated] = await DB.batch([
-      change,
-      DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1 WHERE id = 1 AND changes() = 1'),
-      auditStatement(DB, { actor: actorId, session: token, action: 'ai.group_assignment_updated', target: groupId,
-        detail: { profileId: input.profileId, priority: input.priority } }),
-    ])
-    return updated.meta.changes === 1
+  /** Whether group `groupId` has a profile assigned. */
+  groupAssigned(groupId: string) {
+    return this.assignments.some(assignment => assignment.groupId === groupId)
   }
+
+  /**
+   * Sets group `groupId`'s profile, priority and daily allowance, or removes its assignment when `profileId` is null, as
+   * an editor who may also write the group; the profile must exist.
+   */
+  assignGroup(groupId: string, { profileId, priority, dailyTokens }: Omit<HostedAiGroupRouteInput, 'revision'>, editor: SettingEditor) {
+    const audit = { action: 'ai.group_assignment_updated', target: groupId, detail: { profileId, priority, dailyTokens } } as const
+    if (profileId === null) {
+      return this.guarded(editor, {
+        sql: `DELETE FROM hosted_ai_group_routes WHERE group_id = ?
+          AND ${editable(groupStaffAccess('groups.write', 'hosted_ai_group_routes.group_id'))}`,
+        args: [groupId],
+      }, audit)
+    }
+    return this.guarded(editor, {
+      sql: `INSERT INTO hosted_ai_group_routes (group_id, profile_id, priority, daily_tokens)
+        SELECT g.id, ?, ?, ? FROM learner_groups g WHERE g.id = ? AND EXISTS (SELECT 1 FROM hosted_ai_profiles WHERE id = ?)
+          AND ${editable(groupStaffAccess('groups.write', 'g.id'))}
+        ON CONFLICT(group_id) DO UPDATE SET profile_id = excluded.profile_id, priority = excluded.priority, daily_tokens = excluded.daily_tokens`,
+      args: [profileId, priority, dailyTokens, groupId, profileId],
+    }, audit)
+  }
+}
+
+/**
+ * Sets account `accountId`'s own daily allowance (null removes it), when it still is `expected`, as an editor of the AI
+ * configuration who may read the account directory; audited. The allowance the account has now, or null when nothing changed.
+ * An account's allowance is edited in the account directory, not in the AI configuration's view, so it is guarded by the
+ * value the editor read and leaves the configuration's revision alone: setting one never makes an open AI page stale.
+ */
+export async function saveAccountAllowance(db: D1Database, accountId: string, { dailyTokens, expected }: AccountAiAllowanceInput,
+  editor: SettingEditor): Promise<AccountAiAllowance | null> {
+  const [updated, , allowance] = await db.batch([
+    ...settingRowWrite(db, editor, {
+      table: 'ai_account_allowances', key: 'user_id', id: accountId, parent: 'SELECT 1 FROM users WHERE id = ?1',
+      access: ['ai.config.write', 'accounts.read'],
+    }, dailyTokens === null ? null : { daily_tokens: dailyTokens }, expected === null ? null : { daily_tokens: expected },
+    { action: 'ai.account_allowance_updated', target: accountId, detail: { dailyTokens } }),
+    db.prepare(`SELECT ${accountAllowance('?1')} AS allowance`).bind(accountId),
+  ])
+  return updated!.meta.changes > 0 ? accountAllowanceOf((allowance!.results[0] as { allowance: string }).allowance) : null
 }

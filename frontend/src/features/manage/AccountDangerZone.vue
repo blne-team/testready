@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import type { RequestMessage } from '@/app/useRequestTask'
 import { computed, ref, useId, watch } from 'vue'
 import type { ManagedAccount } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -20,7 +20,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
  * invitation or suspending an account, each confirmed with its effect, and (for the owner) deleting it, confirmed by typing
  * the account's email or ID.
  */
-const props = defineProps<{ row: ManagedAccount; canRevokeInvitation: boolean; canSuspend: boolean; canDelete: boolean; busy: boolean; error: MessageKey | null }>()
+const props = defineProps<{ row: ManagedAccount; canRevokeInvitation: boolean; canSuspend: boolean; canDelete: boolean; busy: boolean; error: RequestMessage | null }>()
 const emit = defineEmits<{ confirm: [action: 'revoke_invitation' | 'suspend' | 'delete', done: () => void]; open: [] }>()
 const i18n = useI18nStore()
 const id = useId()
@@ -107,7 +107,7 @@ function remove() {
           </Field>
           <WorkspaceNotice v-if="error" tone="error" :text="i18n.t(error)" />
           <AlertDialogFooter>
-            <AlertDialogCancel :disabled="busy">{{ i18n.t('practiceCancel') }}</AlertDialogCancel>
+            <AlertDialogCancel :disabled="busy">{{ i18n.t('commonCancel') }}</AlertDialogCancel>
             <Button type="submit" variant="destructive" :disabled="busy || !confirmed">
               <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerDeleteAccount') }}
             </Button>

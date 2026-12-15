@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { ArrowLeft } from '@lucide/vue'
-import { Button } from '@/ui/components/button'
+import type { RouteLocationRaw } from 'vue-router'
+import BackLink from '@/ui/BackLink.vue'
 import { Card } from '@/ui/components/card'
 
 /**
  * A directory of records beside the selected record. On narrow screens one pane shows at a time. Opening a record moves
  * focus to its heading (`data-access-heading`); going back returns focus to the record's row.
  */
-const props = defineProps<{ selection?: string; label: string; backLabel: string; busy?: boolean }>()
-const emit = defineEmits<{ back: [] }>()
+const props = defineProps<{ selection?: string; label: string; backLabel: string; backTo: RouteLocationRaw }>()
 const directory = ref<HTMLElement>()
 const detail = ref<HTMLElement>()
 let returnFocus: HTMLElement | null | undefined
@@ -32,9 +31,8 @@ watch(() => props.selection, async selection => {
   }
 })
 
-function back() {
+function rememberRow() {
   returnFocus = directory.value?.querySelector<HTMLElement>('[aria-current="true"]')
-  emit('back')
 }
 </script>
 
@@ -46,9 +44,7 @@ function back() {
       </Card>
     </section>
     <div ref="detail" class="grid min-w-0 scroll-mt-32 gap-4" :class="{ 'max-lg:hidden': !selection }">
-      <Button v-if="selection" variant="ghost" size="sm" type="button" class="-ms-2 justify-self-start lg:hidden" :disabled="busy" @click="back">
-        <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ backLabel }}
-      </Button>
+      <BackLink v-if="selection" class="lg:hidden" :to="backTo" :label="backLabel" @click="rememberRow" />
       <slot />
     </div>
   </div>

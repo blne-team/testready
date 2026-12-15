@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useClipboard } from '@vueuse/core'
 import { useI18nStore } from '@/i18n/store'
 import { renderInlineMarkdown, renderMarkdown } from './markdown'
 import { renderMermaid } from './mermaid'
@@ -16,6 +17,10 @@ const props = defineProps<{
   /** Inline (span) rendering without block wrappers. */
   inline?: boolean
   tutor?: boolean
+  /** TeX macros for its formulas, such as a lesson's. */
+  macros?: Record<string, string>
+  /** Classes for the tagged parts of its formulas, by part name. */
+  parts?: Readonly<Record<string, string>>
 }>()
 
 const i18n = useI18nStore()
@@ -24,14 +29,24 @@ const rootEl = ref<HTMLElement | null>(null)
 const html = computed(() => {
   const labels = {
     copyLabel: i18n.t('mdCopy'),
-    copiedLabel: i18n.t('mdCopied'),
     tutorImages: props.tutor ? { imageLabel: i18n.t('workspaceTutorImage'), linkLabel: i18n.t('workspaceTutorImageLink') } : undefined,
+    macros: props.macros,
+    parts: props.parts,
   }
   return props.inline
     ? renderInlineMarkdown(props.text, labels)
     : renderMarkdown(props.text, { ...labels, streaming: props.streaming })
 })
 
+const clipboard = useClipboard({ legacy: true })
+/** The code block's copy button that copied last, which says Copied while the clipboard reports the copy. */
+let copiedButton: HTMLElement | undefined
+
+function settleCopyButton() {
+  if (copiedButton) copiedButton.textContent = i18n.t('mdCopy')
+  copiedButton = undefined
+}
+watch(clipboard.copied, copied => { if (!copied) settleCopyButton() })
 let diagramGeneration = 0
 const { isDark } = useTheme()
 
@@ -95,16 +110,10 @@ async function handleClick(event: MouseEvent) {
     event.stopPropagation()
     const code = copyButton.closest('.md-code-block')?.querySelector('code')?.textContent ?? ''
     if (!code) return
-    try {
-      await navigator.clipboard.writeText(code)
-      const original = copyButton.textContent
-      copyButton.textContent = copyButton.dataset.copyLabel!
-      window.setTimeout(() => {
-        copyButton.textContent = original
-      }, 1600)
-    } catch {
-      /* clipboard unavailable */
-    }
+    await clipboard.copy(code)
+    settleCopyButton()
+    copiedButton = copyButton
+    copyButton.textContent = i18n.t('commonCopied')
     return
   }
 
@@ -125,12 +134,6 @@ onBeforeUnmount(() => { diagramGeneration += 1 })
 </script>
 
 <template>
-  <component
-    :is="inline ? 'span' : 'div'"
-    ref="rootEl"
-    class="markdown-body"
-    :class="{ 'markdown-inline': inline }"
-    v-html="html"
-    @click="handleClick"
-  />
+  <span v-if="inline" ref="rootEl" class="markdown-body markdown-inline" @click="handleClick" v-html="html" />
+  <div v-else ref="rootEl" class="markdown-body" @click="handleClick" v-html="html" />
 </template>

@@ -6,12 +6,13 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Checkbox } from '@/ui/components/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
-import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
+import DialogContent from '@/ui/DialogContent.vue'
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Spinner } from '@/ui/components/spinner'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager } from './api'
+import { managerApi } from './api'
 import IssuedLink from './IssuedLink.vue'
 
 /**
@@ -26,6 +27,7 @@ const open = ref(false)
 const name = ref('')
 const email = ref('')
 const groupIds = ref<string[]>([])
+const submitted = ref(false)
 const invitation = shallowRef<Invitation>()
 const { busy, message, run } = useRequestTask()
 const enrollable = computed(() => props.groups.filter(group => hasGroupPermission(props.actor, group.id, 'groups.members.write')))
@@ -37,6 +39,7 @@ function reset(value: boolean) {
   name.value = ''
   email.value = ''
   groupIds.value = []
+  submitted.value = false
   invitation.value = undefined
   message.value = null
 }
@@ -47,9 +50,10 @@ function toggle(groupId: string, checked: boolean) {
 
 function submit() {
   const input = { name: name.value.trim(), email: email.value.trim() || null, groupIds: [...groupIds.value] }
+  submitted.value = true
   if (!input.name || busy.value) return
   return run(async signal => {
-    const result = await manager(signal).invite(input)
+    const result = await managerApi.invite(input, signal)
     if (signal.aborted) return
     invitation.value = result
     emit('invited', result.account)
@@ -73,14 +77,16 @@ function submit() {
           <Button type="button" @click="open = false">{{ i18n.t('managerLinkDone') }}</Button>
         </DialogFooter>
       </div>
-      <form v-else class="grid gap-6" @submit.prevent="submit">
+      <form v-else class="grid gap-6" novalidate @submit.prevent="submit">
         <DialogHeader>
           <DialogTitle>{{ i18n.t('managerInviteTitle') }}</DialogTitle>
           <DialogDescription>{{ i18n.t('managerInviteDescription') }}</DialogDescription>
         </DialogHeader>
-        <Field>
+        <Field :data-invalid="(submitted && !name.trim()) || undefined">
           <FieldLabel :for="`${id}-name`">{{ i18n.t('managerAccountName') }}</FieldLabel>
-          <Input :id="`${id}-name`" v-model="name" :maxlength="peopleLimits.accountName" required autocomplete="off" :disabled="busy" />
+          <Input :id="`${id}-name`" v-model="name" :maxlength="peopleLimits.accountName" autocomplete="off" :disabled="busy"
+            :aria-invalid="submitted && !name.trim()" />
+          <FieldError v-if="submitted && !name.trim()">{{ i18n.t('contentFieldRequired') }}</FieldError>
         </Field>
         <Field>
           <FieldLabel :for="`${id}-email`">{{ i18n.t('managerAccountEmail') }}</FieldLabel>
@@ -99,11 +105,14 @@ function submit() {
               <FieldLabel :for="`${id}-group-${group.id}`" class="font-normal wrap-anywhere"><bdi>{{ group.name }}</bdi></FieldLabel>
             </Field>
           </div>
-          <FieldDescription v-if="atGroupLimit">{{ i18n.t('managerInviteGroupsLimit', { n: peopleLimits.invitationGroups }) }}</FieldDescription>
+          <FieldDescription v-if="atGroupLimit">{{ i18n.t('managerInviteGroupsLimit', peopleLimits.invitationGroups) }}</FieldDescription>
         </FieldSet>
         <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
         <DialogFooter>
-          <Button type="submit" :disabled="busy || !name.trim()">
+          <DialogClose as-child>
+            <Button type="button" variant="outline" :disabled="busy">{{ i18n.t('commonCancel') }}</Button>
+          </DialogClose>
+          <Button type="submit" :disabled="busy">
             <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerInviteSubmit') }}
           </Button>
         </DialogFooter>

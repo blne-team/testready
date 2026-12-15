@@ -1,6 +1,6 @@
 import {
-  BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
-  GraduationCap, IdCard, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessagesSquare, Presentation, Puzzle, Rows3, Search, PanelsTopLeft,
+  AudioLines, BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
+  GraduationCap, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessagesSquare, Mic, Presentation, Puzzle, Search,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
 
@@ -20,14 +20,12 @@ export const domainIcons = {
   // Learning
   learning: BookMarked,
   lecture: Presentation,
-  slideReader: Rows3,
-  deck: PanelsTopLeft,
   checkpoint: ClipboardCheck,
   checkpointResults: ClipboardList,
   board: LayoutTemplate,
   mistakeBoard: ListX,
   material: FileText,
-  slides: GalleryHorizontalEnd,
+  document: GalleryHorizontalEnd,
   chats: MessagesSquare,
   // Content and people
   collection: Library,
@@ -39,5 +37,9 @@ export const domainIcons = {
   linkedIdentity: IdCard,
   // AI
   modelProfile: Cpu,
+  aiKey: Key,
+  speech: AudioLines,
+  transcription: Mic,
+  imageGeneration: ImageSparkles,
   tutorSkill: Puzzle,
 } as const

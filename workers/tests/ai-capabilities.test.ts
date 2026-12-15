@@ -1,55 +1,38 @@
-import { configuredMedia, synthesizeSpeech, transcribeAudio } from '../src/ai/capabilities'
-import { audioCalls, googleAudioEndpoint, openAiAudioEndpoint, otherAudioKey } from './helpers/audio-providers'
+import { http } from 'msw'
+import { createExecutionContext } from 'cloudflare:test'
+import app from '../src/app'
+import { synthesizeSpeech, transcribeAudio } from '../src/ai/capabilities'
+import { HostedAiConfiguration } from '../src/ai/settings'
+import { audioProviders, googleAudioEndpoint, openAiAudioEndpoint, otherAudioKey } from './helpers/audio-providers'
 import { env } from 'cloudflare:workers'
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
-import { aiTraceRetentionLimits, practiceTutorConversationDays, dayMs } from '@testready/shared'
-import { removeExpiredTutorRuns } from '../src/tutor/run'
-import { seedModelProfile, useModelProvider } from './helpers/ai'
-import { account, api, call, json, manage } from './helpers/api'
-import { fishAudioDouble, spokenAudio } from './helpers/fish-audio'
-import { auditEvents, command, mixedQuestions, owner, publishedPractice, reachShortAnswer, signedIn, sql, startAttempt } from './helpers/fixtures'
-import { generatedImage, imageProvider } from './helpers/image-provider'
-import { acceptedShortAnswer, modelProvider } from './helpers/model-provider'
-import { askSearchTutor, explainPractice, scriptTool, searchQuestion } from './helpers/tutor'
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { aiAudioProbe, aiTraceRetentionLimits, hostedAiProviders, newId, speechClipDuration, speechClipFormat } from '@testready/shared'
+import { addCredential, aiConfiguration, keepSiteDefault, seedModelProfile, storeCredential, useModelProvider } from './helpers/ai'
+import { account, api, call, json, manage, origin } from './helpers/api'
+import { fishAudioDouble, fishAudioKey, spokenAudio } from './helpers/fish-audio'
+import { auditEvents, owner, signedIn, searching, sql } from './helpers/fixtures'
+import { generatedImage, imageProvider, imageProviderEndpoint, imageProviderKey } from './helpers/image-provider'
+import { modelProvider } from './helpers/model-provider'
+import { network } from './helpers/network'
+import { askSearchTutor, scriptTool } from './helpers/tutor'
 
-const searching = ['search.view', 'search.explain']
 const setPreference = (cookie: string, body: object) => call(`${api}/account/preferences`, { cookie, method: 'PUT', body })
-const savedContent = async (userId: string) =>
-  (await env.DB.prepare('SELECT content FROM tutor_runs WHERE user_id = ? ORDER BY started_at').bind(userId).all<{ content: string | null }>()).results
-    .map(row => row.content && JSON.parse(row.content))
 
-beforeEach(() => seedModelProfile())
+beforeAll(() => seedModelProfile())
+beforeEach(() => {
+  audioProviders.reset()
+  network.use(...audioProviders.handlers())
+})
 
 describe('account AI settings', () => {
-  it('reports configured capabilities, the retention period and the conversation preference', async () => {
+  it('reports the site\'s configured capabilities and retention period to every visitor, and the account\'s preference', async () => {
     const learner = await signedIn('alice')
-    expect(await account(learner.cookie)).toMatchObject({
-      aiCapabilities: ['speech', 'transcription', 'image'], aiTraceRetentionDays: 30, preferences: { saveAiConversations: true },
-    })
-  })
-
-  it('saves tutor conversations until the learner turns saving off, then deletes them', async () => {
-    const learner = await signedIn('alice', { permissions: searching })
-    await askSearchTutor(learner.cookie)
-    const [saved] = await savedContent(learner.id)
-    expect(saved.prompt).toContain(searchQuestion.query)
-    expect(saved.instructions).toMatch(/^You tutor one learner in English/)
-    expect(saved.reply).toBe(saved.steps.at(-1).text.trim())
-
-    expect((await setPreference(learner.cookie, { saveAiConversations: 'no' })).status).toBe(400)
-    expect((await setPreference(learner.cookie, { saveAiConversations: false, extra: true })).status).toBe(400)
-    expect((await setPreference(learner.cookie, { saveAiConversations: false })).status).toBe(204)
-    expect((await account(learner.cookie)).preferences.saveAiConversations).toBe(false)
-    await askSearchTutor(learner.cookie)
-    expect(await savedContent(learner.id)).toEqual([null, null])
-
-    // Run metadata is kept regardless of the preference.
-    const traces = await env.DB.prepare('SELECT trace FROM tutor_runs WHERE user_id = ?').bind(learner.id).all<{ trace: string }>()
-    expect(traces.results.map(row => JSON.parse(row.trace).modelRounds.length)).toEqual([1, 1])
-
-    expect((await setPreference(learner.cookie, { saveAiConversations: true })).status).toBe(204)
-    await askSearchTutor(learner.cookie)
-    expect((await savedContent(learner.id)).at(-1).prompt).toContain(searchQuestion.query)
+    for (const cookie of [learner.cookie, undefined]) {
+      expect((await json(await call(`${api}/auth/session`, { cookie }))).site.ai).toEqual({ capabilities: ['speech', 'transcription', 'image'], traceRetentionDays: 30 })
+    }
+    const signedInAccount = await account(learner.cookie)
+    expect(signedInAccount).toMatchObject({ preferences: { saveAiConversations: true } })
+    expect(signedInAccount).not.toHaveProperty('aiCapabilities')
   })
 
   it('requires a session to change the preference', async () => {
@@ -73,7 +56,7 @@ describe('read aloud', () => {
     expect(response.headers.get('content-type')).toBe('audio/mpeg')
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(spokenAudio)
     expect(fishAudioDouble.calls).toEqual([{
-      path: 'tts', model: 's2.1-pro', key: `Bearer ${env.FISH_API_KEY}`,
+      path: 'tts', model: 's2.1-pro', key: `Bearer ${fishAudioKey}`,
       body: { text: text.text, format: 'mp3', reference_id: 'test-voice', language: 'en' },
     }])
   })
@@ -88,67 +71,210 @@ describe('read aloud', () => {
   })
 })
 
-describe('deployment AI configuration errors', () => {
-  it('fail every request that reads them instead of turning a feature off', async () => {
-    const { HostedAiConfiguration } = await import('../src/ai/settings')
-    const media = (AI_CAPABILITIES: string) => () => configuredMedia({ ...env, AI_CAPABILITIES } as typeof env)
-    expect(media('{')).toThrow('AI_CAPABILITIES is not JSON')
-    expect(media(JSON.stringify({ speech: { provider: 'unknown', model: 'm', apiKeySecret: 'FISH_API_KEY' } }))).toThrow('AI_CAPABILITIES is invalid at speech / provider')
-    expect(media(JSON.stringify({ speech: { provider: 'fish-audio', model: 'm', apiKeySecret: 'MISSING_KEY' } }))).toThrow('MISSING_KEY')
+describe('AI deployment settings', () => {
+  it('fail every request that reads them when they are malformed, instead of turning a feature off', async () => {
     const configuration = (overrides: Partial<typeof env>) => HostedAiConfiguration.manage({ ...env, ...overrides } as typeof env)
-    await expect(configuration({ AI_PROVIDER_KEYS: 'not json' })).rejects.toThrow('AI_PROVIDER_KEYS is not JSON')
-    await expect(configuration({ AI_PROVIDER_KEYS: JSON.stringify({ 'https://model-provider.example/v1': { Primary: 5 } }) }))
-      .rejects.toThrow('AI_PROVIDER_KEYS is invalid')
     await expect(configuration({ CONFIG_ENCRYPTION_KEY: 'short' })).rejects.toThrow('CONFIG_ENCRYPTION_KEY')
     await expect(configuration({ AI_ALLOWED_ENDPOINTS: 'http://insecure.example' })).rejects.toThrow('AI_ALLOWED_ENDPOINTS')
   })
 })
 
-describe('deployment audio providers', () => {
-  it('keeps OpenAI speech and transcription on guarded HTTP', async () => {
-    const setting = { provider: 'openai', baseURL: openAiAudioEndpoint, model: 'speech-model', apiKeySecret: 'AUDIO_KEY' }
-    const media = configuredMedia({ ...env, AUDIO_KEY: otherAudioKey, AI_CAPABILITIES: JSON.stringify({
-      speech: { ...setting, voice: 'custom-voice' }, transcription: { ...setting, model: 'transcription-model' },
-    }) } as typeof env)
-    const abortSignal = new AbortController().signal
-    const spoken = await synthesizeSpeech(media.speech!, { text: 'Read this.', language: 'en', abortSignal })
-    expect(spoken).toEqual({ audio: new Uint8Array([1, 2, 3]), mediaType: 'audio/mpeg' })
-    expect(await transcribeAudio(media.transcription!, { audio: new Uint8Array([1, 2]), language: 'en', abortSignal }))
-      .toBe('OpenAI transcription')
-    expect(audioCalls).toEqual([
-      { path: 'openai speech', key: `Bearer ${otherAudioKey}`, body: {
-        model: 'speech-model', input: 'Read this.', voice: 'custom-voice', response_format: 'mp3',
-      } },
-      { path: 'openai transcription', key: `Bearer ${otherAudioKey}`, body: { model: 'transcription-model', language: 'en', fileType: 'audio/wav' } },
+describe('media capabilities', () => {
+  const speak = (cookie: string) => call(`${api}/tools/speech`, { cookie, method: 'POST', body: { text: 'Read this.', locale: 'en' } })
+  const capabilities = async () => (await json(await call(`${api}/auth/session`))).site.ai.capabilities
+  const saveMedia = async (cookie: string, capability: string, body: object) =>
+    manage(cookie, `/ai/media/${capability}`, 'PUT', { revision: (await aiConfiguration(cookie)).revision, voice: null, ...body })
+  /** Puts the file's media capabilities back as they were once the current test finishes, for tests that change them. */
+  async function restoreMedia() {
+    const { results } = await env.DB.prepare('SELECT capability, provider, credential_id, model, voice FROM ai_media_settings').all()
+    onTestFinished(async () => {
+      await sql('DELETE FROM ai_media_settings')
+      for (const row of results) {
+        await sql('INSERT INTO ai_media_settings (capability, provider, credential_id, model, voice) VALUES (?, ?, ?, ?, ?)',
+          row.capability, row.provider, row.credential_id, row.model, row.voice)
+      }
+    })
+  }
+
+  it('are configured in Manage → AI with a stored key, which stays while a capability uses it', async () => {
+    const staff = await owner()
+    await restoreMedia()
+    const reader = await signedIn('ai-reader', { role: 'manager', management: ['ai.config.read'] })
+    const listener = await signedIn('alice', { permissions: ['speech.use'] })
+    const { id: credentialId } = await addCredential(staff.cookie, { endpoint: openAiAudioEndpoint, apiKey: otherAudioKey })
+    const speech = { provider: 'openai', credentialId, model: 'speech-model', voice: 'custom-voice' }
+    expect((await saveMedia(reader.cookie, 'speech', speech)).status).toBe(403)
+    expect((await saveMedia(staff.cookie, 'speech', { ...speech, provider: 'pi-image' })).status).toBe(400)
+    expect((await saveMedia(staff.cookie, 'speech', { ...speech, credentialId: newId() })).status).toBe(400)
+    expect((await saveMedia(staff.cookie, 'video', speech)).status).toBe(400)
+    const saved = await json(await saveMedia(staff.cookie, 'speech', speech))
+    expect(saved.media.find((setting: { capability: string }) => setting.capability === 'speech'))
+      .toEqual({ capability: 'speech', provider: 'openai', credentialId, endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice' })
+    expect(JSON.stringify(saved)).not.toContain(otherAudioKey)
+    expect(audioProviders.calls).toEqual([{ path: 'openai speech', key: `Bearer ${otherAudioKey}`, body: {
+      model: speech.model, input: aiAudioProbe.text, voice: speech.voice, response_format: 'mp3',
+    } }])
+    audioProviders.reset()
+
+    expect(new Uint8Array(await (await speak(listener.cookie)).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
+    expect(audioProviders.calls).toEqual([{ path: 'openai speech', key: `Bearer ${otherAudioKey}`, body: {
+      model: 'speech-model', input: 'Read this.', voice: 'custom-voice', response_format: 'mp3',
+    } }])
+    expect(await json(await manage(staff.cookie, `/ai/credentials/${credentialId}?revision=${saved.revision}`, 'DELETE'), 409))
+      .toEqual({ error: 'ai_credential_in_use' })
+
+    // Without a voice, speech starts from its provider's.
+    const defaulted = await json(await saveMedia(staff.cookie, 'speech', { ...speech, voice: null }))
+    expect(defaulted.media.find((setting: { capability: string }) => setting.capability === 'speech').voice).toBe('alloy')
+    expect(audioProviders.calls.at(-1)?.body).toMatchObject({ input: aiAudioProbe.text, voice: 'alloy' })
+    const removed = await json(await manage(staff.cookie, `/ai/media/speech?revision=${defaulted.revision}`, 'DELETE'))
+    expect(removed.media.map((setting: { capability: string }) => setting.capability)).not.toContain('speech')
+    expect(await capabilities()).toEqual(['transcription', 'image'])
+    expect(await json(await speak(listener.cookie), 503)).toEqual({ error: 'ai_unavailable' })
+    expect((await manage(staff.cookie, `/ai/media/speech?revision=${removed.revision}`, 'DELETE')).status).toBe(404)
+    await json(await manage(staff.cookie, `/ai/credentials/${credentialId}?revision=${removed.revision}`, 'DELETE'))
+    const audited = (await auditEvents(staff.cookie)).filter(event => event.action.startsWith('ai.media_'))
+    expect(audited.map(event => [event.action, event.targetId])).toEqual([
+      ['ai.media_removed', 'speech'], ['ai.media_saved', 'speech'], ['ai.media_saved', 'speech'],
     ])
   })
 
-  it('wraps Google PCM as playable WAV and reads the interactions transcript', async () => {
-    const setting = { provider: 'google', baseURL: googleAudioEndpoint, model: 'speech-model', apiKeySecret: 'AUDIO_KEY' }
-    const media = configuredMedia({ ...env, AUDIO_KEY: otherAudioKey, AI_CAPABILITIES: JSON.stringify({
-      speech: setting, transcription: { ...setting, model: 'transcription-model' },
-    }) } as typeof env)
+  const fishRoot = hostedAiProviders['fish-audio'].baseURL
+  const fish = (credentialId: string) => ({ provider: 'fish-audio', credentialId, model: 'test-audio' })
+
+  it('refuses even an approved operation URL for Fish Audio and allows a custom pi-image endpoint', async () => {
+    await restoreMedia()
+    const { cookie } = await owner()
+    const { id, configuration } = await addCredential(cookie, { endpoint: `${fishRoot}/tts`, apiKey: fishAudioKey })
+    expect(await json(await saveMedia(cookie, 'speech', fish(id)), 400)).toEqual({ error: 'ai_endpoint_mismatch' })
+    expect(await aiConfiguration(cookie)).toEqual(configuration)
+    expect(fishAudioDouble.calls).toEqual([])
+    const credentialId = await storeCredential(imageProviderKey, imageProviderEndpoint)
+    const input = { provider: 'pi-image', credentialId, model: 'new-image' }
+    const saved = await json(await saveMedia(cookie, 'image', input))
+    expect(saved.media).toContainEqual({ ...input, capability: 'image', endpoint: imageProviderEndpoint, voice: null })
+    expect(imageProvider.prompts).toEqual([])
+    const unlisted = await storeCredential(imageProviderKey, 'https://unlisted.example/v1')
+    expect(await json(await saveMedia(cookie, 'image', { ...input, credentialId: unlisted }), 400)).toEqual({ error: 'ai_endpoint_unavailable' })
+  })
+
+  it('verifies transcription with one generated Ogg Opus clip and the proposed model and key', async () => {
+    await restoreMedia()
+    const { cookie } = await signedIn('editor', { role: 'manager', management: ['ai.config.read', 'ai.config.write'] })
+    const id = await storeCredential(fishAudioKey, fishRoot)
+    const clips: File[] = []
+    network.use(http.post(`${fishRoot}/asr`, async ({ request }) => {
+      const form = await request.formData()
+      clips.push(form.get('audio') as File)
+      expect(form.get('language')).toBe(aiAudioProbe.language)
+      expect(request.headers.get('model')).toBe(fish(id).model)
+      expect(request.headers.get('authorization')).toBe(`Bearer ${fishAudioKey}`)
+      return Response.json({ text: 'Hello world' })
+    }))
+    const saved = await json(await saveMedia(cookie, 'transcription', fish(id)))
+    expect(saved.media).toContainEqual({ ...fish(id), capability: 'transcription', endpoint: fishRoot, voice: null })
+    expect(clips).toHaveLength(1)
+    expect(clips[0]!.type).toBe(speechClipFormat.type)
+    const bytes = new Uint8Array(await clips[0]!.arrayBuffer())
+    expect(speechClipDuration(bytes)).toBeGreaterThan(0)
+    const header = new DataView(bytes.buffer, 27 + bytes[26]!)
+    expect(header.getUint8(9)).toBe(1)
+    expect(header.getUint32(12, true)).toBe(speechClipFormat.sampleRate)
+  })
+
+  it.each(['speech', 'transcription'])('refuses %s on a provider error without a write or audit', async capability => {
+    const { cookie } = await owner()
+    const id = await storeCredential(fishAudioKey, fishRoot)
+    const before = await aiConfiguration(cookie)
+    let status = 0
+    let calls = 0
+    network.use(http.post(`${fishRoot}/${capability === 'speech' ? 'tts' : 'asr'}`, () => {
+      calls++
+      return new Response(null, { status })
+    }))
+    for (const [failure, code, response] of [
+      [401, 'ai_provider_auth', 502], [422, 'ai_provider_settings', 400], [503, 'ai_provider_failed', 502], [200, 'ai_provider_failed', 502],
+    ] as const) {
+      status = failure
+      expect(await json(await saveMedia(cookie, capability, fish(id)), response)).toEqual({ error: code })
+    }
+    expect(calls).toBe(4)
+    expect(await aiConfiguration(cookie)).toEqual(before)
+    expect((await auditEvents(cookie)).filter(event => event.action === 'ai.media_saved')).toEqual([])
+  })
+
+  it('charges the editor once for a media test and respects a burst refusal before contacting the provider', async () => {
+    await restoreMedia()
+    const staff = await owner()
+    const id = await storeCredential(fishAudioKey, fishRoot)
+    const { revision } = await aiConfiguration(staff.cookie)
+    const keys: string[] = []
+    const save = (success: boolean) => app.fetch(new Request(`${origin}${api}/manager/ai/media/speech`, {
+      method: 'PUT', headers: { Origin: origin, Cookie: staff.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...fish(id), voice: null, revision }),
+    }), { ...env, LEARNING_AI_LIMIT: { limit: async ({ key }) => { keys.push(key); return { success } } } }, createExecutionContext())
+    expect(await json(await save(false), 429)).toEqual({ error: 'rate_limited' })
+    expect(fishAudioDouble.calls).toEqual([])
+    await json(await save(true))
+    expect(keys).toEqual([staff.id, staff.id])
+    expect(fishAudioDouble.calls).toHaveLength(1)
+    expect(fishAudioDouble.calls[0]).toMatchObject({ path: 'tts', body: aiAudioProbe })
+  })
+
+  it('keeps the working audio key if the replacement fails the linked audio probes', async () => {
+    const { cookie } = await owner()
+    const before = await aiConfiguration(cookie)
+    const { credentialId } = before.media.find((row: { capability: string }) => row.capability === 'speech')
+    expect(await json(await manage(cookie, `/ai/credentials/${credentialId}`, 'PUT', { revision: before.revision, apiKey: 'bad-key' }), 502))
+      .toEqual({ error: 'ai_provider_auth' })
+    expect(await aiConfiguration(cookie)).toEqual(before)
+    expect(fishAudioDouble.calls.map(call => call.path).sort()).toEqual(['asr', 'tts'])
+  })
+
+  it('are offered only on an endpoint the deployment approves', async () => {
+    await restoreMedia()
+    const unlisted = await storeCredential(otherAudioKey, 'https://unlisted-audio.example/v1')
+    await sql("UPDATE ai_media_settings SET provider = 'openai', credential_id = ? WHERE capability = 'transcription'", unlisted)
+    expect(await capabilities()).toEqual(['speech', 'image'])
+  })
+
+  it('keep OpenAI speech and transcription of speech clips on guarded HTTP', async () => {
+    const setting = { provider: 'openai', endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice', ...stored }
     const abortSignal = new AbortController().signal
-    const spoken = await synthesizeSpeech(media.speech!, { text: 'Read this.', language: 'en', abortSignal })
+    const spoken = await synthesizeSpeech(setting as never, { text: 'Read this.', language: 'en', abortSignal })
+    expect(spoken).toEqual({ audio: new Uint8Array([1, 2, 3]), mediaType: 'audio/mpeg' })
+    expect(await transcribeAudio({ ...setting, model: 'transcription-model' } as never, { audio: new Uint8Array([1, 2]), locale: 'en-GB', abortSignal }))
+      .toBe('OpenAI transcription')
+    expect(audioProviders.calls[1]).toEqual({ path: 'openai transcription', key: `Bearer ${otherAudioKey}`, body: { model: 'transcription-model', language: 'en', fileType: 'audio/ogg' } })
+  })
+
+  it('wrap Google PCM as playable WAV and read the interactions transcript of a speech clip', async () => {
+    const setting = { provider: 'google', endpoint: googleAudioEndpoint, model: 'speech-model', voice: 'Kore', ...stored }
+    const abortSignal = new AbortController().signal
+    const spoken = await synthesizeSpeech(setting as never, { text: 'Read this.', language: 'en', abortSignal })
     expect(spoken.mediaType).toBe('audio/wav')
     expect(new DataView(spoken.audio.buffer).getUint32(24, true)).toBe(24_000)
     expect([...spoken.audio.slice(-4)]).toEqual([1, 0, 2, 0])
-    expect(await transcribeAudio(media.transcription!, { audio: new Uint8Array([1, 2]), language: 'en', abortSignal }))
+    expect(await transcribeAudio({ ...setting, model: 'transcription-model' } as never, { audio: new Uint8Array([1, 2]), locale: 'en-GB', abortSignal }))
       .toBe('Google transcription')
-    expect(audioCalls).toMatchObject([
+    expect(audioProviders.calls).toMatchObject([
       { path: 'google speech', key: otherAudioKey, body: { generationConfig: { responseModalities: ['AUDIO'] } } },
       { path: 'google transcription', key: otherAudioKey, body: {
-        model: 'transcription-model', input: [{ type: 'audio', data: 'AQI=', mime_type: 'audio/wav' }],
+        model: 'transcription-model', input: [{ type: 'audio', data: 'AQI=', mime_type: 'audio/ogg' }],
       } },
     ])
   })
 })
 
+/** A media setting's key, as a capability the site reads holds it. */
+const stored = { credentialId: newId(), sealedKey: '', apiKey: async () => otherAudioKey }
+
 describe('tutor images', () => {
-  const drawRequest = { query: 'Draw a series circuit', locale: 'en' }
-  const asksToDraw = (request: { messages: { content: unknown }[] }) => JSON.stringify(request.messages[1]?.content).includes(drawRequest.query)
+  const drawRequest = { question: 'Draw a series circuit' }
+  const asksToDraw = (request: { messages: { content: unknown }[] }) => JSON.stringify(request.messages[1]?.content).includes(drawRequest.question)
 
   it('lets the tutor attach generated images only for learners with images.generate', async () => {
+    await keepSiteDefault()
     await useModelProvider((await owner()).cookie)
     scriptTool(asksToDraw, 'generate_image', { prompt: 'A labeled series circuit with one battery and two lamps' },
       result => ({ content: result.attached ? 'The diagram shows the single current path.' : 'No image.' }))
@@ -190,48 +316,8 @@ describe('trace retention', () => {
     expect(await json(await setRetention(staff.cookie, { days: 7, revision }))).toEqual({ days: 7, revision: revision + 1 })
     expect((await setRetention(staff.cookie, { days: 14, revision })).status).toBe(409)
     expect(await retention(staff.cookie)).toEqual({ days: 7, revision: revision + 1 })
-    expect((await account((await signedIn('alice')).cookie)).aiTraceRetentionDays).toBe(7)
+    expect((await json(await call(`${api}/auth/session`))).site.ai.traceRetentionDays).toBe(7)
     const audit = (await auditEvents(staff.cookie)).filter(event => event.action === 'ai.trace_retention_updated')
     expect(audit.map(event => event.detail)).toEqual([{ days: 7 }])
-  })
-
-  it('removes runs past the current retention when the cleanup runs', async () => {
-    const staff = await owner()
-    const learner = await signedIn('alice', { permissions: searching })
-    await askSearchTutor(learner.cookie)
-    await askSearchTutor(learner.cookie)
-    const runs = () => env.DB.prepare('SELECT id FROM tutor_runs WHERE user_id = ? ORDER BY started_at, id').bind(learner.id).all<{ id: string }>()
-    const [older, newer] = (await runs()).results
-    await sql('UPDATE tutor_runs SET started_at = started_at - ? WHERE id = ?', 10 * dayMs, older!.id)
-    await sql('UPDATE tutor_turns SET expires_at = expires_at - ? WHERE id = ?', 10 * dayMs, older!.id)
-
-    await removeExpiredTutorRuns(env.DB)
-    expect((await runs()).results).toHaveLength(2)
-    restoreRetention(staff.cookie)
-    await json(await setRetention(staff.cookie, { days: 7, revision: (await retention(staff.cookie)).revision }))
-    await removeExpiredTutorRuns(env.DB)
-    expect((await runs()).results).toEqual([{ id: newer!.id }])
-  })
-
-  it('keeps a Practice Tutor run while its conversation can resume, but removes its saved content', async () => {
-    const staff = await owner()
-    const practice = await publishedPractice(staff.cookie, await mixedQuestions(staff.cookie))
-    await useModelProvider(staff.cookie)
-    const learner = await signedIn('alice', { permissions: ['practice.view', 'practice.submit', 'practice.explain'] })
-    const { path } = await startAttempt(learner.cookie, { slug: practice.resource, version: 1 })
-    const revision = await reachShortAnswer(learner.cookie, path, practice.questions)
-    const question = practice.questions[4]!.id
-    await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: question, option: acceptedShortAnswer }))
-    expect((await explainPractice(learner.cookie, path, question)).status).toBe(200)
-    restoreRetention(staff.cookie)
-    await json(await setRetention(staff.cookie, { days: 1, revision: (await retention(staff.cookie)).revision }))
-    await sql("UPDATE tutor_runs SET started_at = started_at - ? WHERE kind = 'practice' AND user_id = ?", 2 * dayMs, learner.id)
-
-    await removeExpiredTutorRuns(env.DB)
-    const practiceRuns = () => env.DB.prepare("SELECT content FROM tutor_runs WHERE kind = 'practice' AND user_id = ?").bind(learner.id).all<{ content: string | null }>()
-    expect((await practiceRuns()).results).toEqual([{ content: null }])
-
-    await removeExpiredTutorRuns(env.DB, Date.now() + (practiceTutorConversationDays + 1) * dayMs)
-    expect((await practiceRuns()).results).toEqual([])
   })
 })

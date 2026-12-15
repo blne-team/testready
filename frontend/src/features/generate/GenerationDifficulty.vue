@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { Difficulty, findLocale } from '@testready/shared'
+import { findLocale, type Difficulty } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { NativeSelect } from '@/ui/components/native-select'
@@ -11,9 +11,9 @@ const difficulty = defineModel<Difficulty>({ required: true })
 const i18n = useI18nStore()
 const id = useId()
 const difficulties = [
-  { value: Difficulty.Easy, label: 'diffEasy' },
-  { value: Difficulty.Medium, label: 'diffMedium' },
-  { value: Difficulty.Hard, label: 'diffHard' },
+  { value: 'easy', label: 'diffEasy' },
+  { value: 'medium', label: 'diffMedium' },
+  { value: 'hard', label: 'diffHard' },
 ] as const
 const language = computed(() => findLocale(i18n.contentLocale)?.nativeName ?? i18n.contentLocale)
 </script>

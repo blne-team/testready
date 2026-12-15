@@ -1,48 +1,56 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import BackLink from '@/ui/BackLink.vue'
+import { computed, nextTick, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronLeft, ChevronRight, CircleAlert, Image, Plus, Trash2 } from '@lucide/vue'
-import { draftQuestionChoices, newId, pageLimits, practiceSetBytes, practiceSetLimits, QuestionType, type Question, type ResourceSummary } from '@testready/shared'
+import { item, newId, practiceSetLimits, questionSchema, type Question, type PracticeSetSummary } from '@testready/shared'
+import { readWhole } from '@/app/paging'
+import { useDraft } from '@/app/useDraft'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 import { Field, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import { Skeleton } from '@/ui/components/skeleton'
 import { Spinner } from '@/ui/components/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs'
 import QuestionCard from '@/ui/question/QuestionCard.vue'
-import { questionTypeLabels } from '@/ui/question/questionTypes'
+import { interactionLabel } from '@/ui/question/itemLabels'
+import { previewProps } from '@/ui/question/questionPreview'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
+import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
+import LoadingState from '@/ui/LoadingState.vue'
 import PublicationActions from '@/ui/PublicationActions.vue'
 import PublicationBadge from '@/ui/PublicationBadge.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { manager, questionImageUrl, type ResourceForm } from './api'
+import { catalogImageUrl } from '@/app/catalogFiles'
+import type { PracticeSetForm } from '@testready/shared'
+import { contentApi, practiceSetChanges } from '@/app/contentApi'
+import { managerApi } from './api'
 import PracticeQuestionFields from './PracticeQuestionFields.vue'
 import { draftStatus } from './draftStatus'
-import { useManagerRoute } from './useManagerRoute'
+import { useCollectionItem } from './collectionItem'
 
-const props = defineProps<{ collectionId: string; resourceId: string; canWrite: boolean; canPublish: boolean }>()
-const emit = defineEmits<{ saved: [resource: ResourceSummary]; published: [resource: ResourceSummary] }>()
+const props = defineProps<{ collectionId: string; practiceSetId: string; canWrite: boolean; canPublish: boolean }>()
+const emit = defineEmits<{ saved: [practiceSet: PracticeSetSummary]; published: [practiceSet: PracticeSetSummary] }>()
 const i18n = useI18nStore()
 const id = useId()
-const { open } = useManagerRoute()
-const { busy, message, run } = useRequestTask()
+const { open, link } = useCollectionItem('practice')
+const { busy, message, failure, run } = useRequestTask()
 
-const pageSize = pageLimits.practiceSetQuestions
-const desktop = useMediaQuery('(min-width: 64rem)')
-const draft = ref<ResourceForm>()
-const dirty = ref(false)
+const { listBesideRecord } = useLayoutBreakpoints()
+const saved = ref<PracticeSetForm>()
+const { draft, dirty, reset, commit } = useDraft(saved)
+const conflict = computed(() => failure.value?.status === 409)
 const uploading = ref(false)
 const titleField = ref<HTMLElement>()
 const list = ref<HTMLOListElement>()
 const detail = ref<HTMLElement>()
 const detailHeading = ref<HTMLHeadingElement>()
 const showErrors = ref(false)
-const tooLarge = ref(false)
+/** The questions as the Worker holds them, which a save sends the changes from; none for a draft not saved yet. */
+const storedQuestions = shallowRef<Question[]>([])
 const mode = ref<'edit' | 'preview'>(props.canWrite ? 'edit' : 'preview')
 
 const selectedId = ref('')
@@ -55,10 +63,10 @@ const selectedQuestion = computed(() => questions.value[selectedIndex.value])
 const filteredQuestions = computed(() => {
   const query = filter.value.trim().toLocaleLowerCase(i18n.contentLocale)
   return questions.value.map((question, index) => ({ question, index }))
-    .filter(({ question }) => !query || question.stem.toLocaleLowerCase(i18n.contentLocale).includes(query))
+    .filter(({ question }) => !query || question.item.prompt.toLocaleLowerCase(i18n.contentLocale).includes(query))
 })
-const pageCount = computed(() => Math.max(1, Math.ceil(filteredQuestions.value.length / pageSize)))
-const pageRows = computed(() => filteredQuestions.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredQuestions.value.length / practiceSetLimits.editorPage)))
+const pageRows = computed(() => filteredQuestions.value.slice((page.value - 1) * practiceSetLimits.editorPage, page.value * practiceSetLimits.editorPage))
 watch(filter, () => {
   if (list.value) list.value.scrollTop = 0
 })
@@ -67,9 +75,15 @@ watch(page, () => {
   if (list.value) list.value.scrollTop = 0
 })
 
-function incomplete(question: Question) {
-  return !question.stem.trim() || !question.answer.trim() || question.options.some(option => !option.trim())
+/** A question as it is saved: a blank's empty lines are no accepted answers. */
+function asSaved(question: Question): Question {
+  const { interaction } = question.item
+  if (interaction.kind !== 'textEntry') return question
+  return { ...question, item: { ...question.item, interaction: { ...interaction, blanks: interaction.blanks.map(blank => ({ accepted: blank.accepted.filter(answer => answer.trim()) })) } } }
 }
+
+/** Whether the question is not yet a valid item, as the Worker checks it. */
+const incomplete = (question: Question) => !item.safeParse(asSaved(question).item).success
 
 const firstInvalid = computed(() => questions.value.find(incomplete))
 const missingTitle = computed(() => !draft.value?.title.trim())
@@ -78,27 +92,42 @@ const locked = computed(() => busy.value || uploading.value)
 const publishable = computed(() => !!draft.value && draft.value.revision !== null && draft.value.revision !== draft.value.publishedRevision && !dirty.value)
 const status = computed(() => publishable.value ? 'practiceSetReadyToPublish' : draftStatus(draft.value?.revision ?? null, dirty.value))
 
-function markChanged() {
-  dirty.value = true
-  tooLarge.value = false
-}
-
 function blankQuestion(): Question {
-  return { id: newId(), type: QuestionType.SingleChoice, stem: '', options: Array.from({ length: draftQuestionChoices.min }, () => ''), answer: 'A', analysis: '' }
+  return { id: newId(), item: { prompt: '', interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: '', correct: true }, { id: 'b', text: '', correct: false }] } } }
 }
 
-async function load(signal: AbortSignal, resourceId = props.resourceId) {
-  const { resource } = await manager(signal).resource(resourceId)
+/** The draft with every question, read a page at a time; a save between two pages starts the read over. */
+async function readDraft(practiceSetId: string, signal: AbortSignal): Promise<PracticeSetForm> {
+  const { first, rows: questions } = await readWhole((cursor, abort) => managerApi.practiceSet(practiceSetId, cursor, abort),
+    page => ({ revision: page.practiceSet.revision, rows: page.questions }), signal)
+  const { questionCount: _count, ...summary } = first.practiceSet
+  return { ...summary, questions }
+}
+
+async function load(signal: AbortSignal, practiceSetId = props.practiceSetId) {
+  const practiceSet = await readDraft(practiceSetId, signal)
   if (signal.aborted) return
-  draft.value = resource
-  if (!selectedQuestion.value) selectedId.value = resource.questions[0]?.id ?? ''
-  dirty.value = false
+  commit(practiceSet)
+  storedQuestions.value = practiceSet.questions
+  showErrors.value = false
+  if (!selectedQuestion.value) selectedId.value = practiceSet.questions[0]?.id ?? ''
+}
+
+/** After a conflict: the set as it is saved now replaces the draft. */
+function reload() {
+  return run(signal => load(signal, saved.value?.id ?? props.practiceSetId), 'practiceSetUnavailable')
+}
+
+function discard() {
+  reset()
+  showErrors.value = false
+  if (!selectedQuestion.value) selectedId.value = questions.value[0]?.id ?? ''
 }
 
 onMounted(() => {
-  if (props.resourceId !== 'new') return void run(load, 'practiceSetUnavailable')
+  if (props.practiceSetId !== 'new') return void run(load, 'practiceSetUnavailable')
   const question = blankQuestion()
-  draft.value = { id: newId(), collectionId: props.collectionId, title: '', questions: [question], revision: null, publishedRevision: null }
+  commit({ id: newId(), collectionId: props.collectionId, title: '', questions: [question], revision: null, publishedRevision: null })
   selectedId.value = question.id
 })
 
@@ -108,7 +137,7 @@ function revealInList(questionId: string) {
     filter.value = ''
     index = filteredQuestions.value.findIndex(({ question }) => question.id === questionId)
   }
-  if (index >= 0) page.value = Math.floor(index / pageSize) + 1
+  if (index >= 0) page.value = Math.floor(index / practiceSetLimits.editorPage) + 1
 }
 
 function scrollToSelectedRow() {
@@ -142,13 +171,12 @@ function filterQuestions() {
 
 function navigateQuestion(offset: number) {
   const question = questions.value[selectedIndex.value + offset]
-  if (question) void selectQuestion(question, !desktop.value)
+  if (question) void selectQuestion(question, !listBesideRecord.value)
 }
 
 function addQuestion() {
   const question = blankQuestion()
   draft.value?.questions.push(question)
-  markChanged()
   mode.value = 'edit'
   void selectQuestion(question)
 }
@@ -156,7 +184,6 @@ function addQuestion() {
 function removeQuestion(done: () => void) {
   const index = selectedIndex.value
   draft.value?.questions.splice(index, 1)
-  markChanged()
   done()
   const next = questions.value[index] ?? questions.value[index - 1]
   if (next) void selectQuestion(next)
@@ -168,7 +195,6 @@ async function moveQuestion(offset: number) {
   if (!items || index < 0 || !items[index + offset]) return
   const [question] = items.splice(index, 1)
   items.splice(index + offset, 0, question!)
-  markChanged()
   revealInList(selectedId.value)
   await nextTick()
   scrollToSelectedRow()
@@ -189,62 +215,56 @@ async function showInvalid() {
 }
 
 function save() {
-  const resource = draft.value
-  if (!resource || !props.canWrite || locked.value) return
+  const practiceSet = draft.value
+  if (!practiceSet || !props.canWrite || locked.value) return
   if (missingTitle.value || firstInvalid.value) return void showInvalid()
-  tooLarge.value = practiceSetBytes(resource.questions) > practiceSetLimits.bytes
-  if (tooLarge.value) return
   return run(async signal => {
-    const { resource: saved } = await manager(signal).saveResource(resource)
+    // The stored form of the questions, as the Worker keeps them, such as trimmed options.
+    const form = { ...practiceSet, questions: practiceSet.questions.map(question => questionSchema.parse(asSaved(question))) }
+    const summary = await contentApi.savePracticeSet(form, practiceSetChanges(form, storedQuestions.value), signal, ({ revision }) => {
+      // A save that fails midway is repeated from the revision it reached.
+      if (saved.value) saved.value.revision = revision
+      if (draft.value) draft.value.revision = revision
+    })
     if (signal.aborted) return
-    // The saved set is the stored form of the questions, such as trimmed options.
-    draft.value = saved
-    dirty.value = false
+    commit({ ...form, revision: summary.revision, publishedRevision: summary.publishedRevision })
+    storedQuestions.value = form.questions
     showErrors.value = false
-    const { questions: _questions, ...summary } = saved
     emit('saved', summary)
     toast.success(i18n.t('practiceSetSaved'))
-    if (props.resourceId === 'new') await open({ resource: resource.id }, { replace: true })
-  }, 'managerUpdateError')
+    if (props.practiceSetId === 'new') await open(practiceSet.id, { replace: true })
+  }, 'commonSaveError')
 }
 
 function publish(_action: 'publish' | 'withdraw', done?: () => void) {
-  const resource = draft.value
-  if (!resource || resource.revision === null || !publishable.value || !props.canPublish || locked.value) return
-  const revision = resource.revision
+  const practiceSet = draft.value
+  if (!practiceSet || practiceSet.revision === null || !publishable.value || !props.canPublish || locked.value) return
+  const revision = practiceSet.revision
   return run(async signal => {
-    const { resource: summary } = await manager(signal).publishResource(resource.id, revision)
+    const { practiceSet: summary } = await managerApi.publishPracticeSet(practiceSet.id, revision, signal)
     if (signal.aborted) return
-    resource.revision = summary.revision
-    resource.publishedRevision = summary.publishedRevision
+    commit({ ...practiceSet, revision: summary.revision, publishedRevision: summary.publishedRevision })
     done?.()
     emit('published', summary)
     toast.success(i18n.t('practiceSetPublished'))
-  }, 'managerUpdateError')
-}
-
-function back() {
-  void open({ resource: undefined })
+  }, 'commonSaveError')
 }
 </script>
 
 <template>
   <div class="grid min-w-0 gap-4">
-    <Button variant="ghost" size="sm" type="button" class="-ms-2 justify-self-start" @click="back">
-      <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('managerResources') }}
-    </Button>
-    <WorkspaceNotice v-if="!draft && message" tone="error" :text="i18n.t(message)" />
-    <div v-else-if="!draft" class="grid gap-4" role="status" :aria-label="i18n.t('managerLoading')">
-      <Skeleton class="h-40 w-full" />
-      <Skeleton class="h-64 w-full" />
-    </div>
+    <BackLink :to="link()" :label="i18n.t('managerPracticeSets')" />
+    <WorkspaceNotice v-if="!draft && message" tone="error" :text="i18n.t(message)">
+      <Button variant="outline" size="sm" type="button" :disabled="busy" @click="reload">{{ i18n.t('commonRetry') }}</Button>
+    </WorkspaceNotice>
+    <LoadingState v-else-if="!draft" />
     <form v-else class="grid min-w-0 gap-4" novalidate @submit.prevent="save">
       <DiscardChangesGuard :dirty="canWrite && dirty" />
       <Card class="gap-3 py-3 sm:gap-4 sm:py-4">
         <CardHeader class="px-4 sm:px-6">
           <CardTitle class="text-lg wrap-break-word">
             <bdi v-if="draft.title.trim()" v-bind="i18n.content">{{ draft.title.trim() }}</bdi>
-            <template v-else>{{ i18n.t('managerNewResource') }}</template>
+            <template v-else>{{ i18n.t('managerNewPracticeSet') }}</template>
           </CardTitle>
           <CardDescription>{{ i18n.t('practiceSetQuestionCount', { n: draft.questions.length }) }}</CardDescription>
           <CardAction><PublicationBadge :revision="draft.revision" :published-revision="draft.publishedRevision" /></CardAction>
@@ -252,10 +272,9 @@ function back() {
         <CardContent class="px-4 sm:px-6">
           <fieldset ref="titleField" class="min-w-0" :disabled="busy || !canWrite">
             <Field :data-invalid="titleInvalid || undefined">
-              <FieldLabel :for="id + '-title'">{{ i18n.t('managerResourceTitle') }}</FieldLabel>
-              <Input :id="id + '-title'" v-model="draft.title" v-bind="i18n.content" :maxlength="practiceSetLimits.title" required
-                :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? id + '-title-error' : undefined"
-                @update:model-value="markChanged" />
+              <FieldLabel :for="id + '-title'">{{ i18n.t('managerPracticeSetTitle') }}</FieldLabel>
+              <Input :id="id + '-title'" v-model="draft.title" v-bind="i18n.content" :maxlength="practiceSetLimits.title"
+                :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? id + '-title-error' : undefined" />
               <FieldError v-if="titleInvalid" :id="id + '-title-error'">{{ i18n.t('contentFieldRequired') }}</FieldError>
             </Field>
           </fieldset>
@@ -268,8 +287,7 @@ function back() {
             <CardHeader class="gap-3 px-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle :id="id + '-questions'" class="text-base">{{ i18n.t('practiceSetQuestions') }}</CardTitle>
-                <Button v-if="canWrite" variant="outline" size="sm" type="button"
-                  :disabled="locked || questions.length >= practiceSetLimits.questions" @click="addQuestion">
+                <Button v-if="canWrite" variant="outline" size="sm" type="button" :disabled="locked" @click="addQuestion">
                   <Plus aria-hidden="true" />{{ i18n.t('managerAddQuestion') }}
                 </Button>
               </div>
@@ -285,8 +303,8 @@ function back() {
                     @click="selectQuestion(question)">
                     <span class="w-8 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{{ index + 1 }}</span>
                     <span class="grid min-w-0 flex-1 gap-0.5">
-                      <span class="truncate text-xs text-muted-foreground">{{ i18n.t(questionTypeLabels[question.type]) }}</span>
-                      <span v-if="question.stem.trim()" class="truncate" v-bind="i18n.content">{{ question.stem }}</span>
+                      <span class="truncate text-xs text-muted-foreground">{{ i18n.t(interactionLabel(question.item)) }}</span>
+                      <span v-if="question.item.prompt.trim()" class="truncate" v-bind="i18n.content">{{ question.item.prompt }}</span>
                       <span v-else class="truncate">{{ i18n.t('practiceSetBlankQuestion') }}</span>
                     </span>
                     <span v-if="question.image" :title="i18n.t('practiceSetQuestionHasImage')">
@@ -367,35 +385,35 @@ function back() {
               <Card class="py-4">
                 <CardContent class="px-4 sm:px-6">
                   <fieldset class="min-w-0" :disabled="busy">
-                    <PracticeQuestionFields :key="selectedQuestion.id" :question="selectedQuestion" :collection-id="collectionId"
-                      :disabled="busy" :show-errors="showErrors" @changed="markChanged" @uploading="uploading = $event" />
+                    <PracticeQuestionFields :key="selectedQuestion.id" v-model:question="draft.questions[selectedIndex]!" :collection-id="collectionId"
+                      :disabled="busy" :show-errors="showErrors" @uploading="uploading = $event" />
                   </fieldset>
                 </CardContent>
               </Card>
             </TabsContent>
             <TabsContent v-if="mode === 'preview'" value="preview" class="min-w-0">
-              <QuestionCard :key="selectedQuestion.id" :question="selectedQuestion" :question-number="selectedIndex + 1"
-                :image-src="selectedQuestion.image ? questionImageUrl(selectedQuestion.image.id) : undefined"
-                :user-answer="null" :is-correct="null" submitted />
+              <QuestionCard :key="selectedQuestion.id" v-bind="previewProps(asSaved(selectedQuestion))" :question-number="selectedIndex + 1"
+                :image-src="selectedQuestion.image ? catalogImageUrl(selectedQuestion.image.id) : undefined" />
             </TabsContent>
           </Tabs>
         </section>
         <p v-else class="hidden text-sm text-muted-foreground lg:block">{{ i18n.t('practiceSetNoSelection') }}</p>
       </div>
 
-      <WorkspaceNotice v-if="showErrors && (missingTitle || firstInvalid)" tone="error" :text="i18n.t('managerInvalid')" />
-      <WorkspaceNotice v-else-if="tooLarge" tone="error"
-        :text="i18n.t('practiceSetTooLarge', { limit: i18n.formatFileSize(practiceSetLimits.bytes) })" />
-      <WorkspaceNotice v-else-if="message" tone="error" :text="i18n.t(message)" />
+      <WorkspaceNotice v-if="showErrors && (missingTitle || firstInvalid)" tone="error" :text="i18n.t('requestInvalid')" />
+      <WorkspaceNotice v-else-if="message" tone="error" :text="i18n.t(message)">
+        <Button v-if="conflict" variant="outline" size="sm" type="button" :disabled="busy" @click="reload">{{ i18n.t('commonReload') }}</Button>
+      </WorkspaceNotice>
       <div v-if="canWrite || canPublish"
         class="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-3 md:sticky md:bottom-4 md:z-10">
         <Button v-if="canWrite" type="submit" :variant="draft.revision === null || dirty ? 'default' : 'outline'"
           :disabled="locked || (draft.revision !== null && !dirty)">
           <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('managerSaveDraft') }}
         </Button>
+        <Button v-if="canWrite && dirty" variant="ghost" type="button" :disabled="locked" @click="discard">{{ i18n.t('commonDiscardChanges') }}</Button>
         <PublicationActions :revision="draft.revision" :published-revision="draft.publishedRevision"
-          :can-publish="canPublish" :busy="busy" :publish-disabled="locked || !publishable" publish-label="managerPublishResource"
-          :publish-confirmation="i18n.t('practiceSetPublishConfirm', { n: draft.questions.length })"
+          :can-publish="canPublish" :busy="busy" :publish-disabled="locked || !publishable" publish-label="managerPublishPracticeSet"
+          :publish-confirmation="i18n.t('practiceSetPublishConfirm', { questions: i18n.t('practiceSetPublishQuestions', draft.questions.length) })"
           :withdrawal="false" hide-badge :error="message && i18n.t(message)" @status="publish" />
         <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(status) }}</span>
       </div>

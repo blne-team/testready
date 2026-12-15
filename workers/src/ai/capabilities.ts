@@ -1,98 +1,116 @@
+import PQueue from 'p-queue'
 import { generateImages } from '@earendil-works/pi-ai/api/pi-image'
-import { z } from 'zod'
-import { aiCapabilities, aiCapabilityLimits, hostedAiProviders, inlineTutorImage, type AiCapability } from '@testready/shared'
-import type { Bindings } from '../platform/http'
+import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, canLearn, inlineTutorImage, newId, type AiCapability, type AiMediaSetting, type AiProviderFor } from '@testready/shared'
+import type { Bindings, RequestContext } from '../platform/http'
+import { read, readAlone, type Read } from '../platform/reads'
 import { fishAudio } from './fish-audio'
 import { googleAudio, openAiAudio } from './audio'
-import { guardedFetch, hostedAiModelId } from './model'
+import { guardedFetch } from './model'
+import { withinAiBurst, type AiAdmission } from './burst'
+import { transcriptionProbe } from './transcription-probe'
+import { approvedEndpoint, openCredential, sealedCredentialColumns, type SealedCredential } from './credentials'
+import { fromBase64 } from '../platform/digest'
 import { AiProviderError } from '../platform/http'
 
-const fields = {
-  model: z.string().regex(hostedAiModelId),
-  apiKeySecret: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
-}
-const endpoint = z.url().startsWith('https://').transform(url => url.replace(/\/+$/, ''))
-const audioProviders = {
-  'fish-audio': { adapter: fishAudio, baseURL: 'https://api.fish.audio/v1', voice: undefined },
-  openai: { adapter: openAiAudio, baseURL: hostedAiProviders.openai.baseURL, voice: 'alloy' },
-  google: { adapter: googleAudio, baseURL: hostedAiProviders.google.baseURL, voice: 'Kore' },
-}
-const audioProvider = z.enum(Object.keys(audioProviders) as (keyof typeof audioProviders)[])
-const audioConfig = z.strictObject({ ...fields, provider: audioProvider, baseURL: endpoint.optional() })
-const configuration = z.strictObject({
-  speech: audioConfig.extend({ voice: z.string().max(200).optional() }).transform(value => {
-    const provider = audioProviders[value.provider]
-    return { ...value, baseURL: value.baseURL ?? provider.baseURL, voice: value.voice ?? provider.voice }
-  }).optional(),
-  transcription: audioConfig.transform(value => ({
-    ...value, baseURL: value.baseURL ?? audioProviders[value.provider].baseURL,
-  })).optional(),
-  image: z.strictObject({ ...fields, provider: z.literal('pi-image'), baseURL: endpoint }).optional(),
-})
+/** The adapter that speaks each speech and transcription provider's API. */
+const audioAdapters = { 'fish-audio': fishAudio, openai: openAiAudio, google: googleAudio } satisfies Record<AiProviderFor<'speech' | 'transcription'>, unknown>
 
-/** The deployment's media providers with their keys, set on each request by the app (`c.get('aiMedia')`). */
-export type AiMedia = ReturnType<typeof parseMedia>
+/** A media capability as the site configures it (`ai_media_settings`): its provider, model and voice, and its key. */
+interface MediaSetting<C extends AiCapability> {
+  endpoint: string
+  provider: AiProviderFor<C>
+  model: string
+  voice: string | null
+  /** Opens the capability's key, for a request to its provider. */
+  apiKey(): Promise<string>
+}
+
+/** The media capabilities the site offers: each one configured on an endpoint the deployment still approves. */
+export type AiMedia = { [C in AiCapability]?: MediaSetting<C> }
+
 declare module 'hono' {
-  interface ContextVariableMap { aiMedia: AiMedia }
+  interface ContextVariableMap { aiMedia?: Promise<AiMedia> }
 }
 
-function parseMedia(env: Bindings) {
-  let value: unknown
-  try {
-    value = JSON.parse(env.AI_CAPABILITIES ?? '{}')
-  } catch {
-    throw new Error('AI_CAPABILITIES is not JSON')
-  }
-  const parsed = configuration.safeParse(value)
-  if (!parsed.success) throw new Error(`AI_CAPABILITIES is invalid at ${parsed.error.issues.map(issue => issue.path.join(' / ') || '(top level)').join(', ')}`)
-  const bindings = env as unknown as Record<string, unknown>
-  function withKey<T extends { apiKeySecret: string }>(capability: string, setting: T | undefined) {
-    if (!setting) return undefined
-    const key = bindings[setting.apiKeySecret]
-    if (typeof key !== 'string' || !key) throw new Error(`AI_CAPABILITIES ${capability} names the secret ${setting.apiKeySecret}, which is not set`)
-    return { ...setting, apiKey: key }
-  }
-  const config = parsed.data
-  return {
-    speech: withKey('speech', config.speech), transcription: withKey('transcription', config.transcription), image: withKey('image', config.image),
-  }
+type MediaRow = SealedCredential & { capability: AiCapability; provider: AiProviderFor<AiCapability>; model: string; voice: string | null }
+
+/** The read of the site's media capabilities, with their sealed keys. */
+function mediaRead(env: Bindings): Read<AiMedia> {
+  return read(env.DB.prepare(`SELECT m.capability, m.provider, m.model, m.voice, ${sealedCredentialColumns('c')}
+    FROM ai_media_settings m JOIN ai_credentials c ON c.id = m.credential_id`), (rows: MediaRow[]) => Object.fromEntries(rows
+    .filter(row => approvedEndpoint(env, row))
+    .map(row => [row.capability, { ...row, apiKey: () => openCredential(env, row) }])) as AiMedia)
 }
 
-const parsedMedia = new WeakMap<Bindings, AiMedia>()
+/** The read of the media capabilities the site offers, as every visitor's session reports them. */
+export const offeredCapabilitiesRead = (env: Bindings): Read<AiCapability[]> => {
+  const media = mediaRead(env)
+  return read(media.statement, rows => aiCapabilities.filter(capability => media.value(rows)[capability]))
+}
 
-/**
- * The media capabilities `AI_CAPABILITIES` configures, read once per set of bindings. An invalid value, or a capability
- * whose key secret is missing, is a deployment error: every request fails with it logged until the configuration is fixed.
- */
-export function configuredMedia(env: Bindings): AiMedia {
-  let media = parsedMedia.get(env)
-  if (!media) parsedMedia.set(env, media = parseMedia(env))
+/** The site's media capabilities, read once per request when a route first needs them. */
+export function siteMedia(c: RequestContext): Promise<AiMedia> {
+  let media = c.get('aiMedia')
+  if (!media) c.set('aiMedia', media = readAlone(mediaRead(c.env)))
   return media
-}
-
-export function configuredCapabilities(media: AiMedia): AiCapability[] {
-  return aiCapabilities.filter(capability => media[capability])
 }
 
 const deadline = (milliseconds: number, signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(milliseconds)])
 
-export function synthesizeSpeech(config: NonNullable<AiMedia['speech']>,
-  input: { text: string; language: string; abortSignal: AbortSignal }) {
-  return audioProviders[config.provider].adapter.speech(config, input.text, input.language, deadline(aiCapabilityLimits.speechMs, input.abortSignal))
+/** Every media call, including a configuration test, needs the account's burst admission. */
+type AdmittedMedia<C extends AiCapability> = MediaSetting<C> & { admission: AiAdmission }
+
+/**
+ * Admits `setting` for the request's account when it is within its AI burst limit (`withinAiBurst`), counting the
+ * request; null when the limit refuses. One admission covers the provider calls one request makes with it, such as a
+ * lesson's narration clips or a recording's segments.
+ */
+export async function admitMedia<C extends AiCapability>(c: RequestContext, setting: MediaSetting<C>): Promise<AdmittedMedia<C> | null> {
+  const admission = await withinAiBurst(c.env, c.get('actor').id)
+  return admission ? { ...setting, admission } : null
 }
 
-export function transcribeAudio(config: NonNullable<AiMedia['transcription']>,
-  input: { audio: Uint8Array; language: string; abortSignal: AbortSignal }) {
-  return audioProviders[config.provider].adapter.transcription(config, input.audio, input.language, deadline(aiCapabilityLimits.transcriptionMs, input.abortSignal))
+const audioRequest = async (setting: MediaSetting<'speech' | 'transcription'>) => ({ ...setting, apiKey: await setting.apiKey() })
+
+export async function synthesizeSpeech(setting: AdmittedMedia<'speech'>, input: { text: string; language: string; abortSignal: AbortSignal }) {
+  return audioAdapters[setting.provider].speech(await audioRequest(setting), input.text, input.language, deadline(aiCapabilityLimits.speechMs, input.abortSignal))
 }
+
+/**
+ * Transcribes speech in the language of `locale` (a BCP 47 tag; providers take its primary language subtag) with the
+ * site's transcription provider.
+ */
+export async function transcribeAudio(setting: AdmittedMedia<'transcription'>, input: { audio: Uint8Array; locale: string; abortSignal: AbortSignal }) {
+  return audioAdapters[setting.provider].transcription(await audioRequest(setting), input.audio, input.locale.split('-')[0]!,
+    deadline(aiCapabilityLimits.transcriptionMs, input.abortSignal))
+}
+
+/** Use the same adapters, settings and deadlines as a learner. A successful probe must produce speech or text. */
+export async function probeAudio(setting: AiMediaSetting, apiKey: string, admission: AiAdmission, abortSignal: AbortSignal) {
+  const { provider, capability } = setting
+  if (!(provider in audioAdapters)) throw new AiProviderError()
+  const audio: AdmittedMedia<'speech' | 'transcription'> = { ...setting, provider: provider as keyof typeof audioAdapters, apiKey: async () => apiKey, admission }
+  const { text, language } = aiAudioProbe
+  if (capability === 'speech') {
+    const result = await synthesizeSpeech(audio, { text, language, abortSignal })
+    if (!result.audio.length) throw new AiProviderError()
+  } else {
+    const transcript = await transcribeAudio(audio, { audio: transcriptionProbe(), locale: language, abortSignal })
+    if (!transcript) throw new AiProviderError()
+  }
+}
+
+/** Estimated daily allowance cost for audio and transcript when the provider reports no token usage. */
+export const transcriptionTokens = (durationMs: number, text: string) =>
+  Math.ceil(durationMs / 1000 * aiUsageEstimate.audioTokensPerSecond + text.length / aiUsageEstimate.charsPerToken)
 
 /** Creates one image from a prompt: a raster image within the tutor's inline image size, as a data URL and as bytes. */
-export async function createImage(config: NonNullable<AiMedia['image']>, prompt: string, signal: AbortSignal) {
+async function createImage(setting: AdmittedMedia<'image'>, prompt: string, signal: AbortSignal) {
   const result = await generateImages({
-    type: 'image', api: 'pi-image', provider: config.provider, id: config.model, name: config.model, baseUrl: config.baseURL,
+    type: 'image', api: 'pi-image', provider: setting.provider, id: setting.model, name: setting.model, baseUrl: setting.endpoint,
     input: ['text'], output: ['image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   }, { input: [{ type: 'text', text: prompt }] }, {
-    apiKey: config.apiKey, fetch: guardedFetch, signal: deadline(aiCapabilityLimits.imageMs, signal),
+    apiKey: await setting.apiKey(), fetch: guardedFetch, signal: deadline(aiCapabilityLimits.imageMs, signal),
   })
   if (result.stopReason !== 'stop') throw new AiProviderError()
   const image = result.output.find(part => part.type === 'image')
@@ -100,6 +118,58 @@ export async function createImage(config: NonNullable<AiMedia['image']>, prompt:
   if (!inline) throw new AiProviderError()
   return {
     src: `data:${inline.mimeType};base64,${inline.data}`,
-    bytes: Uint8Array.from(atob(inline.data), character => character.charCodeAt(0)),
+    bytes: fromBase64(inline.data),
   }
+}
+
+/** Why no image was generated: the account may not generate images, the site has no image provider, or the burst limit refused. */
+export type ImageRefusal = 'not_allowed' | 'unavailable' | 'rate_limited'
+
+/**
+ * Why the request's account cannot generate images with the site's image provider, or null when it can: the check
+ * `generateImage` makes first, and a tutor run makes before offering its image tool.
+ */
+export async function imageGenerationRefusal(c: RequestContext): Promise<Exclude<ImageRefusal, 'rate_limited'> | null> {
+  if (!canLearn(c.get('actor'), 'ai.image')) return 'not_allowed'
+  return (await siteMedia(c)).image ? null : 'unavailable'
+}
+
+/**
+ * Generates an image from `prompt` for the request's account and stores it under a new id with `store`, its kind's own
+ * store: the one path by which an image a model makes becomes a stored file, for the tutor's board images and an
+ * author's lesson images alike. Answers the image as a data URL with its id and what `store` answered (nothing without a
+ * `store`, for an image only shown with a reply), or why none was made.
+ */
+export async function generateImage<T>(c: RequestContext, prompt: string, signal: AbortSignal,
+  store?: (id: string, bytes: Uint8Array) => Promise<T>): Promise<ImageRefusal | { id: string; src: string; stored: T | undefined }> {
+  const refused = await imageGenerationRefusal(c)
+  if (refused) return refused
+  const setting = await admitMedia(c, (await siteMedia(c)).image!)
+  if (!setting) return 'rate_limited'
+  const image = await createImage(setting, prompt, signal)
+  const id = newId()
+  return { id, src: image.src, stored: await store?.(id, image.bytes) }
+}
+
+/**
+ * Runs `task` on each item (a provider request each), at most `limit` at a time, and stops starting tasks once one fails.
+ * Answers the first failure, after the tasks already started have settled.
+ */
+export async function runMediaQueue<T>(items: readonly T[], limit: number, task: (item: T) => Promise<void>) {
+  const queue = new PQueue({ concurrency: limit, autoStart: false })
+  let failure: { error: unknown } | undefined
+  for (const item of items) {
+    void queue.add(async () => {
+      try {
+        await task(item)
+      } catch (error) {
+        failure ??= { error }
+        queue.pause()
+        queue.clear()
+      }
+    })
+  }
+  queue.start()
+  await queue.onIdle()
+  return failure
 }

@@ -1,31 +1,28 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { QuestionType, canLearn, learningLimits, newId, practiceAnswerLimit, requestBodyLimits, type LearningCanvas, type LearningHome, type QuizResult } from '@testready/shared'
+import {
+  answerBodyBytes, boardChangesFields, changesEachItemOnce, itemResponse, learningLimits, lessonId, materialBatchBodyBytes, materialSectionBatch, mistakeLimits, ownMaterialInput, requestBodyLimits, type LearningCollectionPage, type LearningHome, type LearningPage,
+  withinPlotBudget, type BoardItemsPage, type LearnerLessonPages, type LearningMistake, type LectureRead, type LessonAnswer,
+} from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { gradeQuestion, judgeShortAnswer } from '../catalog/grading'
-import { learnerMaterialBody } from '../catalog/material-input'
-import { learnerModelErrorStatus } from '../ai/learner-model'
-import { contentLanguage } from '../platform/site-languages'
-import { sessionDigest } from '../platform/identity'
-import { studyPassagePage } from '../tutor/passage-page'
-import { speechLimit, transcribeTutorQuestion } from '../tutor/speech'
-import { BoardImages, boardImageUpload, uploadBoardImage } from './board-images'
-import { boardKinds, type BoardKind, type BoardRef } from './board-kinds'
-import { LearningBoardRepository } from './boards'
-import { CanvasTutorRepository, changeCanvasTutorOutput, removeCanvasTutorItems } from './canvas-tutor'
-import { exportLearning, readExportCursor } from './export'
-import { playRecording } from './lecture-recording'
-import { serveMaterialDocument } from '../catalog/material-documents'
-import { LearnerMaterialRepository } from './learner-materials'
-import { LearningRepository } from './repository'
-import { recentLearningSessions } from './session-repository'
-import { idParam as param, notFound, numberParam, optionalTrimmedField, parsed, revisionField, trimmedField } from '../platform/request'
+import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { materialFileRoutes } from '../catalog/material-files'
+import { Materials } from '../catalog/materials'
+import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
+import { imageUpload } from '../platform/stored-objects'
+import { BoardImages } from './board-images'
+import { fileUse } from './stored-file-uses'
+import { textUse } from './text-use'
+import { LearningBoardRepository, type BoardRef } from './boards'
+import { discardProposal, keepProposal } from './board-proposals'
+import { LearningMistakeRepository } from './mistakes'
+import { collectionCursor, learningCursor, LearningRepository } from './repository'
+import { idCursor, idField, idParam as param, notFound, optionalTrimmedField, parsed, positionCursor, revisionField, trimmedField } from '../platform/request'
 
 export const learningRoutes = new Hono<App>()
 const route = hostedRoute(learningRoutes)
 const size = requestBodyLimit(requestBodyLimits.learning)
-const canvasSize = requestBodyLimit(requestBodyLimits.canvas)
+const itemsSize = requestBodyLimit(requestBodyLimits.board, 'board_save_too_large')
 
 /**
  * A learner reaches a lecture or board only through its learning: `/learnings/:id/lectures/:lectureId` and
@@ -33,213 +30,214 @@ const canvasSize = requestBodyLimit(requestBodyLimits.canvas)
  */
 const lecturePath = '/learnings/:id/lectures/:lectureId'
 const boardPath = '/learnings/:id/boards/:boardId'
-const boardOf = (c: RequestContext, kind: BoardKind): BoardRef =>
-  ({ kind, learningId: param(c, 'id'), id: param(c, kind === 'lecture' ? 'lectureId' : 'boardId') })
-const lectureOf = (c: RequestContext) => boardOf(c, 'lecture')
+const lectureOf = (c: RequestContext) => ({ learningId: param(c, 'id'), id: param(c, 'lectureId') })
+const boardOf = (c: RequestContext): BoardRef => ({ learningId: param(c, 'id'), id: param(c, 'boardId') })
 
-const progressBody = z.strictObject({ revision: revisionField, completed: z.boolean() })
-const quizBody = z.strictObject({ selected: trimmedField(practiceAnswerLimit) })
-const newBoardBody = z.strictObject({ title: trimmedField(learningLimits.title) })
+/** `PUT …/lectures/:lectureId/progress`: how many steps of the lesson are on the learner's board, at the published revision they read. */
+const progressBody = z.strictObject({ revision: revisionField, step: z.number().int().min(0) })
+/** `POST …/lectures/:lectureId/answers`: an answer to a question stop of the lesson at the published revision the learner read. */
+const answerBody = z.strictObject({ revision: revisionField, questionId: lessonId, response: itemResponse })
+/** `PUT …/boards/:boardId`: a board of the learner's own with its title, or their board on a lecture of the learning. */
+const newBoardBody = z.union([z.strictObject({ title: trimmedField(learningLimits.title) }), z.strictObject({ lectureId: idField })])
+/** A Mistake board's title, and the label its notes name each source of a mistake with, in the learner's language. */
+const sourceLabel = trimmedField(mistakeLimits.sourceLabelChars)
+const mistakeBoardBody = z.strictObject({
+  title: trimmedField(learningLimits.title), sources: z.strictObject({ lesson: sourceLabel, checkpoint: sourceLabel }),
+})
+/** `PUT …/boards/:boardId/items`: a save of changes, once the plot expressions of the items it puts fit one save. */
+const itemsBody = withinPlotBudget(body => body.put,
+  z.strictObject({ revision: revisionField, ...boardChangesFields }).refine(changesEachItemOnce, { message: 'Each item is changed once' }))
 const boardDetailsBody = z.strictObject({
   title: trimmedField(learningLimits.title), goal: optionalTrimmedField(learningLimits.goal), detailsRevision: revisionField,
 })
 
-// The MCP tools list learnings here, so agents may read it. Agents never read the account's study chats, so an agent's
-// session gets the learnings without the recent chats.
-route('GET', '/', 'learning.read', { agent: 'learning:read' }, async c => {
-  const agent = c.get('actor').agentAccess !== null
-  const [home, recentSessions] = await Promise.all([new LearningRepository(c).home(), agent ? [] : recentLearningSessions(c)])
-  return c.json({ ...home, recentSessions } satisfies LearningHome)
-})
-
-route('GET', '/export', 'session', async c => {
-  const page = await exportLearning(c, readExportCursor(c.req.query('cursor')))
-  // An empty page is either an account with nothing to export or a session that ended; the export's SQL does not say which.
-  if (!page.records.length) {
-    const access = await reauthorize(c, 'session')
-    if (access.response) return access.response
-  }
-  return c.json(page)
-})
+// The first page of the learnings the account can open and of the collections it may start one in, then the next pages
+// of each; the MCP tools list learnings here too.
+route('GET', '/', 'learning.read', { agent: 'learning:read' }, async c => c.json(await new LearningRepository(c).home() satisfies LearningHome))
+route('GET', '/learnings', 'learning.read', { agent: 'learning:read' }, async c =>
+  c.json(await new LearningRepository(c).learningPage(learningCursor(c.req.query('cursor'))) satisfies LearningPage))
+route('GET', '/collections', 'learning.read', async c =>
+  c.json(await new LearningRepository(c).collectionPage(collectionCursor(c.req.query('cursor'))) satisfies LearningCollectionPage))
 
 route('GET', '/learnings/:id', 'learning.read', async c => {
   const learning = await new LearningRepository(c).overview(param(c, 'id'))
   return learning ? c.json({ learning }) : notFound(c)
 })
 
-// The lecture with the learner's layer over its canvas, so opening a lecture takes one request.
+// The learner's open mistakes in the learning, which its Records page shows.
+route('GET', '/learnings/:id/mistakes', 'learning.read', async c => {
+  const mistakes = await new LearningMistakeRepository(c).list(param(c, 'id'))
+  return mistakes ? c.json({ mistakes } satisfies { mistakes: LearningMistake[] }) : notFound(c)
+})
+
+// The lecture with the first page of its lesson's pages and the learner's board on it once they have one.
 route('GET', lecturePath, 'learning.read', async c => {
-  const board = lectureOf(c)
-  const page = await new LearningRepository(c).lecture(board.learningId, board.id)
-  return page ? c.json({ lecture: page.lecture, canvas: await new CanvasTutorRepository(c, board).project(page.canvas) }) : notFound(c)
-})
-
-route('GET', `${lecturePath}/media/:media`, 'learning.read', async c => {
   const { learningId, id } = lectureOf(c)
-  const media = param(c, 'media')
-  const revision = numberParam(c.req.query('revision'), 0)
-  return await new LearningRepository(c).canPlayMedia(learningId, id, media, revision) ? playRecording(c, id, media) : notFound(c)
+  const [lecture, board] = await Promise.all([
+    new LearningRepository(c).lecture(learningId, id), new LearningBoardRepository(c).lectureBoard(learningId, id),
+  ])
+  return lecture ? c.json({ ...lecture, board } satisfies LectureRead) : notFound(c)
 })
 
-// The document a slides player shows: a published material revision's original document, for learners who can read it.
-route('GET', '/documents/:material/:revision', 'learning.read', async c => {
-  const material = param(c, 'material')
-  const document = await new LearningRepository(c).document(material, numberParam(c.req.param('revision'), 0))
-  return document ? serveMaterialDocument(c, material, document) : notFound(c)
+// The page of the lesson's pages of the published revision after the page position `cursor` names, naming the revision.
+route('GET', `${lecturePath}/lesson`, 'learning.read', async c => {
+  const { learningId, id } = lectureOf(c)
+  const pages = await new LearningRepository(c).lessonPages(learningId, id, positionCursor(c.req.query('cursor')) ?? badRequest())
+  return pages ? c.json(pages satisfies LearnerLessonPages) : notFound(c)
 })
 
 route('PUT', `${lecturePath}/progress`, 'learning.read', size, async c => {
   const { learningId, id } = lectureOf(c)
-  const { revision, completed } = await parsed(c, progressBody)
-  const learning = new LearningRepository(c)
-  if (await learning.progress(learningId, id, revision, completed)) return c.body(null, 204)
+  const { revision, step } = await parsed(c, progressBody)
+  const saved = await new LearningRepository(c).savePosition(learningId, id, revision, step)
+  if (saved === 'saved') return c.body(null, 204)
+  if (saved === 'invalid') return badRequest()
   const access = await reauthorize(c, 'learning.read')
   if (access.response) return access.response
-  return await learning.lecture(learningId, id) ? c.json({ error: 'lecture_changed' }, 409) : notFound(c)
+  return saved === 'changed' ? fail(c, 'lecture_changed', 409) : notFound(c)
 })
 
 /**
- * Answers a quiz slide in the lecture deck. The Worker grades an objective answer against the key, and a short answer with
- * the learner's assigned model when they may use the Learning tutor; it records the latest answer and returns the
- * reference answer and analysis with the result.
+ * Grades an answer to a question stop and records it, as the one request a question stop makes; answers what the lesson
+ * says to it. A written answer is judged by the learner's model.
  */
-route('PUT', `${lecturePath}/quizzes/:slideId`, 'learning.read', size, async c => {
+route('POST', `${lecturePath}/answers`, 'learning.read', requestBodyLimit(answerBodyBytes), async c => {
   const { learningId, id } = lectureOf(c)
-  const slideId = param(c, 'slideId')
-  const { selected } = await parsed(c, quizBody)
-  const learning = new LearningRepository(c)
-  const quiz = await learning.quiz(learningId, id, slideId)
-  if (!quiz) return notFound(c)
-  // A short answer is graded by the model, which needs the Learning tutor grant, also when the answer is recorded.
-  const operation = quiz.type === QuestionType.ShortAnswer ? 'ai.learning_explain' : 'learning.read'
-  if (!canLearn(c.get('actor'), operation)) return c.json({ error: 'not_allowed' }, 403)
-  const graded = await gradeQuestion(quiz, selected, quiz, async input =>
-    judgeShortAnswer(c.env, c.get('actor').id, (await contentLanguage(c.env.DB)).name, input))
-  if (!graded) return badRequest()
-  if (typeof graded === 'string') return c.json({ error: graded }, learnerModelErrorStatus[graded])
-  if (!await learning.answerQuiz(learningId, id, slideId, quiz, { selected, ...graded }, operation)) {
-    const access = await reauthorize(c, operation)
-    return access.response ?? c.json({ error: 'lecture_changed' }, 409)
-  }
-  return c.json({ result: { selected, ...graded, answer: quiz.answer, analysis: quiz.analysis } satisfies QuizResult })
+  const { revision, questionId, response } = await parsed(c, answerBody)
+  const answer = await new LearningRepository(c).answer(learningId, id, revision, questionId, response,
+    writtenAnswerJudge(c.env, c.get('actor').id))
+  if (answer !== null && typeof answer === 'object') return c.json({ answer } satisfies { answer: LessonAnswer })
+  if (answer === 'invalid') return badRequest()
+  const access = await reauthorize(c, 'learning.read')
+  if (access.response) return access.response
+  if (answer === 'changed') return fail(c, 'lecture_changed', 409)
+  if (answer === 'limit') return fail(c, 'answer_limit', 409)
+  return answer === null ? notFound(c) : fail(c, answer, judgeRefusalStatus[answer])
 })
 
+/**
+ * The board API, the same for every board the learner has: reading and saving their items, images and the tutor's
+ * proposals. Routes admit `learning.read`; whether the learner may use the board is the board's own rule (`boardAccess`),
+ * checked in SQL.
+ */
+// A page of the board's items, after the item `cursor` names (`nextCursor` of the page before).
+route('GET', `${boardPath}/items`, 'learning.read', async c => {
+  const content = await new LearningBoardRepository(c).items(boardOf(c), idCursor(c.req.query('cursor')))
+  return content ? c.json({ content } satisfies { content: BoardItemsPage }) : notFound(c)
+})
 
 /**
- * The board API every kind of board shares: reading and saving the learner's items, images, the tutor's kept output, and
- * voice questions. A lecture board is the learner's layer over the lecture; a learner board is wholly theirs.
+ * Saves the learner's changes over the revision they read, answering the board's new revision. A board saved since
+ * answers `board_changed`, so the learner's change can be made again on the board as it is now; a change that would take
+ * the learner past their text quota, `text_storage_limit`.
  */
-for (const kind of ['lecture', 'board'] as const) {
-  const prefix = kind === 'lecture' ? lecturePath : boardPath
-  const rules = boardKinds[kind]
-  const project = (c: RequestContext, board: BoardRef, canvas: LearningCanvas) => new CanvasTutorRepository(c, board).project(canvas)
+route('PUT', `${boardPath}/items`, 'learning.read', itemsSize, async c => {
+  const { revision, put, remove } = await parsed(c, itemsBody)
+  const saved = await new LearningBoardRepository(c).saveItems(boardOf(c), revision, { put, remove })
+  if (!saved) return (await reauthorize(c, 'learning.read')).response ?? notFound(c)
+  if (saved === 'changed') return fail(c, 'board_changed', 409)
+  return 'text' in saved ? fail(c, 'text_storage_limit', 409, saved.text) : c.json(saved)
+})
 
-  route('GET', `${prefix}/canvas`, rules.operation, async c => {
-    const board = boardOf(c, kind)
-    const canvas = await rules.read(c, board)
-    return canvas ? c.json({ canvas: await project(c, board, canvas) }) : notFound(c)
-  })
-
-  route('PUT', `${prefix}/canvas`, rules.operation, canvasSize, async c => {
-    const board = boardOf(c, kind)
-    const { revision, items } = await parsed(c, rules.canvasBody)
-    const canvas = await rules.save(c, board, items, revision)
-    if (canvas) return c.json({ canvas: await project(c, board, canvas) })
-    const access = await reauthorize(c, rules.operation)
-    if (access.response) return access.response
-    const current = await rules.read(c, board)
-    return current ? c.json({ canvas: await project(c, board, current), error: 'canvas_changed' }, 409) : notFound(c)
-  })
-
-  route('PUT', `${prefix}/canvas/images/:image`, rules.operation, boardImageUpload, c => {
-    const board = boardOf(c, kind)
-    return uploadBoardImage(c, new BoardImages(c, kind, board))
-  })
-  route('GET', `${prefix}/canvas/images/:image`, rules.operation, c => new BoardImages(c, kind, boardOf(c, kind)).serve(param(c, 'image')))
-  route('DELETE', `${prefix}/canvas/tutor`, rules.operation, size, c => removeCanvasTutorItems(c, boardOf(c, kind)))
-  route(['PUT', 'PATCH', 'DELETE'], `${prefix}/canvas/tutor/:output/:action`, rules.operation, size, c => changeCanvasTutorOutput(c, boardOf(c, kind)))
-  // A voice question is for the tutor, which reaches the board's learning through its collection's audience alone.
-  route('POST', `${prefix}/transcribe`, 'ai.learning_explain', speechLimit, c => {
-    const board = boardOf(c, kind)
-    return transcribeTutorQuestion(c, async () => !!await c.env.DB.prepare(`${rules.scope(true)} SELECT 1 FROM board_scope`)
-      .bind(c.get('actor').id, await sessionDigest(c), board.id, board.learningId).first())
-  })
-}
+route('PUT', `${boardPath}/images/:image`, 'learning.read', imageUpload, c => new BoardImages(c, boardOf(c), fileUse).upload(param(c, 'image')))
+route('GET', `${boardPath}/images/:image`, 'learning.read', c => new BoardImages(c, boardOf(c), fileUse).serve(param(c, 'image')))
+route('PUT', `${boardPath}/proposals/:proposal`, 'learning.read', size, c => keepProposal(c, boardOf(c)))
+route('DELETE', `${boardPath}/proposals/:proposal`, 'learning.read', c => discardProposal(c, boardOf(c)))
 
 /**
- * The board just created, the same board on a replay, or why none was made. A Mistake board for an attempt that already
- * has one (`attemptId`) is that board, whatever id the request named.
+ * The board just created, the same board on a replay, or why none was made: `empty` when there was nothing to make it
+ * from. The learner's board on a lecture that they already have is that board, whatever id the request named: the board's
+ * unique lecture decides between concurrent creates.
  */
-async function createdBoard(c: RequestContext, learningId: string, id: string,
-  create: (boards: LearningBoardRepository) => Promise<unknown>, attemptId: string | null = null) {
+async function createdBoard(c: RequestContext, learningId: string, id: string, created: boolean, lectureId: string | null, empty = false) {
   const boards = new LearningBoardRepository(c)
-  const created = await create(boards)
-  if (created) return c.json({ board: created })
-  const existing = attemptId === null ? null : await boards.mistakeBoardOf(learningId, attemptId)
-  const board = await boards.board(learningId, existing ?? id)
+  const boardId = created || !lectureId ? id : await boards.lectureBoardId(learningId, lectureId) ?? id
+  const board = await boards.boardDetails({ learningId, id: boardId })
   if (board) {
-    const { learningId: _learning, learningTitle: _title, ...summary } = board.details
+    const { learningId: _learning, learningTitle: _title, lectureId: _lecture, mistakes: _mistakes, ...summary } = board
     return c.json({ board: summary })
   }
-  return await boards.atLimit(learningId) ? c.json({ error: 'board_limit' }, 409) : notFound(c)
+  if (lectureId) return (await reauthorize(c, 'learning.read')).response ?? notFound(c)
+  const access = await reauthorize(c, 'learning.boards')
+  if (access.response) return access.response
+  if (empty) return await boards.boardsAllowed(learningId) ? fail(c, 'no_mistakes', 409) : notFound(c)
+  const full = await boards.atLimit(learningId)
+  return full ? fail(c, 'board_limit', 409, full) : notFound(c)
 }
 
-route('PUT', boardPath, 'learning.boards', size, async c => {
-  const { title } = await parsed(c, newBoardBody)
-  const { learningId, id } = boardOf(c, 'board')
-  return createdBoard(c, learningId, id, boards => boards.create(learningId, id, title))
+route('PUT', boardPath, 'learning.read', size, async c => {
+  const place = await parsed(c, newBoardBody)
+  const { learningId, id } = boardOf(c)
+  const created = await new LearningBoardRepository(c).create(learningId, id, place)
+  return createdBoard(c, learningId, id, created, 'lectureId' in place ? place.lectureId : null)
 })
 
-// A Mistake board: the misses of one of the learner's checkpoint attempts in the learning, laid out to work through.
-route('PUT', `${boardPath}/mistakes/:attemptId`, 'learning.boards', size, async c => {
-  const { title } = await parsed(c, newBoardBody)
-  const { learningId, id } = boardOf(c, 'board')
-  const attemptId = param(c, 'attemptId')
-  return createdBoard(c, learningId, id, boards => boards.createMistakeBoard(learningId, id, attemptId, title), attemptId)
+/**
+ * A Mistake board: the learner's open mistakes in the learning as they are now, laid out to work through. `no_mistakes`
+ * when they have none, `text_storage_limit` when the board would take them past their text quota.
+ */
+route('PUT', `${boardPath}/mistakes`, 'learning.boards', size, async c => {
+  const { title, sources } = await parsed(c, mistakeBoardBody)
+  const { learningId, id } = boardOf(c)
+  const created = await new LearningBoardRepository(c).createMistakeBoard(learningId, id, title, sources)
+  if (created === 'page_limit') return fail(c, 'mistake_board_too_large', 413)
+  if (typeof created === 'object') return fail(c, 'text_storage_limit', 409, created.text)
+  return createdBoard(c, learningId, id, created === true, null, created === 'none')
 })
 
-route('GET', boardPath, 'learning.boards', async c => {
-  const ref = boardOf(c, 'board')
+route('GET', boardPath, 'learning.read', async c => {
+  const ref = boardOf(c)
   const board = await new LearningBoardRepository(c).board(ref.learningId, ref.id)
-  return board ? c.json({ details: board.details, canvas: await new CanvasTutorRepository(c, ref).project(board.canvas) }) : notFound(c)
+  return board ? c.json(board) : notFound(c)
 })
 
+// Only a board of the learner's own has a title and goal to change; a lecture's board takes the lecture's.
 route('PATCH', boardPath, 'learning.boards', size, async c => {
-  const { learningId, id } = boardOf(c, 'board')
+  const { learningId, id } = boardOf(c)
   const { title, goal, detailsRevision } = await parsed(c, boardDetailsBody)
   const boards = new LearningBoardRepository(c)
   const details = await boards.saveDetails(learningId, id, detailsRevision, title, goal)
   if (details) return c.json({ board: details })
-  return await boards.board(learningId, id) ? c.json({ error: 'details_changed' }, 409) : notFound(c)
+  const board = await boards.boardDetails({ learningId, id })
+  return board && board.lectureId === null ? fail(c, 'details_changed', 409) : notFound(c)
 })
 
+// A lecture's board goes with the lecture or the account, not on its own.
 route('DELETE', boardPath, 'learning.boards', async c => {
-  const { learningId, id } = boardOf(c, 'board')
+  const { learningId, id } = boardOf(c)
   return await new LearningBoardRepository(c).remove(learningId, id) ? c.body(null, 204) : notFound(c)
 })
 
-route('PUT', '/learnings/:id/materials/:materialId', 'learning.boards', requestBodyLimit(requestBodyLimits.learnerMaterial), async c => {
+/** The originals of the learner's own materials in a learning, stored before the material that names them is added. */
+materialFileRoutes(route, '/learnings/:id/material-files', 'learning.boards', learningId => ({ learningId, files: fileUse }))
+
+/**
+ * Begins adding one of the learner's own materials to the learning with its title and original (`MaterialSave`); its
+ * sections follow in batches, and the last adds it. A material added already never changes (`material_save_changed`).
+ */
+route('PUT', '/learnings/:id/materials/:materialId', 'learning.boards', { agent: 'learning:author' }, async c => {
+  const learningId = param(c, 'id')
   const materialId = param(c, 'materialId')
-  const { title, sections } = await parsed(c, learnerMaterialBody)
-  const materials = new LearnerMaterialRepository(c, param(c, 'id'))
-  // A replay of the same id returns the material already added.
-  await materials.add(materialId, { title, sections: sections.map(section => ({ id: newId(), ...section })) })
-  const material = await materials.summary(materialId)
-  if (material) return c.json({ material })
-  return await materials.atLimit() ? c.json({ error: 'material_limit' }, 409) : notFound(c)
+  const { title, file } = await parsed(c, ownMaterialInput)
+  const materials = new Materials(c)
+  const save = await materials.beginOwn(learningId, materialId, title, file)
+  if (save) return c.json(save)
+  return await materials.ownSummary(learningId, materialId) ? fail(c, 'material_save_changed', 409) : notFound(c)
 })
 
-route('GET', '/learnings/:id/materials/:materialId', 'learning.boards', async c => {
-  const material = await new LearnerMaterialRepository(c, param(c, 'id')).read(param(c, 'materialId'))
-  return material ? c.json({ material }) : notFound(c)
+/**
+ * A batch of an own material being added (`MaterialSectionBatch`): the sections written, and with the last the material
+ * as listed. A batch whose text would take the learner past their text quota is `text_storage_limit`.
+ */
+route('PUT', '/learnings/:id/materials/:materialId/sections', 'learning.boards', { agent: 'learning:author' }, requestBodyLimit(materialBatchBodyBytes, 'material_batch_too_large'), async c => {
+  const result = await new Materials(c).writeOwnSections(param(c, 'id'), param(c, 'materialId'), await parsed(c, materialSectionBatch), textUse)
+  if (!result) return notFound(c)
+  if (result === 'changed') return fail(c, 'material_save_changed', 409)
+  if (result === 'duplicate') return badRequest()
+  if ('text' in result) return fail(c, 'text_storage_limit', 409, result.text)
+  return c.json(result)
 })
 
 route('DELETE', '/learnings/:id/materials/:materialId', 'learning.boards', async c => {
-  return await new LearnerMaterialRepository(c, param(c, 'id')).remove(param(c, 'materialId')) ? c.body(null, 204) : notFound(c)
-})
-
-route('GET', '/learnings/:id/materials/:materialId/passages/:position', 'ai.learning_explain', async c => {
-  const position = numberParam(c.req.param('position'), 0)
-  const passage = await new LearnerMaterialRepository(c, param(c, 'id')).citedPassage(param(c, 'materialId'), position)
-  return passage ? c.html(studyPassagePage(passage)) : notFound(c)
+  return await new Materials(c).removeOwn(param(c, 'id'), param(c, 'materialId')) ? c.body(null, 204) : notFound(c)
 })

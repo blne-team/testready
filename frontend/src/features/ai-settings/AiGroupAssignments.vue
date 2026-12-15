@@ -1,15 +1,19 @@
 <script setup lang="ts">
+import type { RequestMessage } from '@/app/useRequestTask'
 import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
+import equal from 'fast-deep-equal'
+import { useDraft } from '@/app/useDraft'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
-import { hostedAiProfileLimits, type HostedAiGroupRouteInput, type HostedAiSettingsView } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
-import { aiAssignmentsRoute, aiSettingsRoute } from '@/app/navigation'
+import { aiUsageLimits, groupPriority, type HostedAiGroupRouteInput, type HostedAiSettingsView } from '@testready/shared'
+import { managerLinks } from '@/app/navigation'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { labelOrder } from '@/ui/listOrder'
+import { inRange } from '@/ui/NumberField.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/ui/components/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/components/table'
@@ -20,7 +24,7 @@ const props = defineProps<{
   suggestedProfile?: string
   canEdit: boolean
   busy: boolean
-  conflicted: boolean; canReload: boolean; message: MessageKey | null
+  conflicted: boolean; canReload: boolean; message: RequestMessage | null
 }>()
 const emit = defineEmits<{
   save: [groupId: string, input: HostedAiGroupRouteInput]
@@ -30,45 +34,50 @@ const emit = defineEmits<{
 const i18n = useI18nStore()
 const prefix = useId()
 const editorTitle = ref<ComponentPublicInstance | null>(null)
-const profileId = ref('')
-const priority = ref<number | ''>('')
 const suggested = computed(() => props.snapshot.profiles.find(item => item.id === props.suggestedProfile))
 const group = computed(() => props.snapshot.groups.find(item => item.id === props.groupId))
-const profile = computed(() => props.snapshot.profiles.find(item => item.id === profileId.value))
-const profileNames = computed(() => new Map(props.snapshot.profiles.map(item => [item.id, item.name])))
-const groups = computed(() => [...props.snapshot.groups].sort((a, b) =>
-  (a.priority ?? Infinity) - (b.priority ?? Infinity) || a.name.localeCompare(b.name, i18n.locale)))
 const editable = computed(() => props.canEdit && !!group.value?.canAssign)
-const validPriority = computed(() => typeof priority.value === 'number' && Number.isInteger(priority.value) &&
-  priority.value >= hostedAiProfileLimits.priority.min && priority.value <= hostedAiProfileLimits.priority.max)
-const changed = computed(() => !!group.value && (profileId.value !== (group.value.profileId ?? '') ||
-  (!!profileId.value && priority.value !== (group.value.priority ?? ''))))
-const dirty = computed(() => changed.value && (profileId.value !== initialProfileId || priority.value !== initialPriority))
-let initialProfileId = ''
-let initialPriority: number | '' = ''
+/** The group's assignment as saved, and as the editor opens it: an unassigned group starts from the suggested profile. */
+const saved = computed(() => ({
+  profileId: group.value?.profileId ?? '', priority: group.value?.priority ?? '' as number | '', dailyTokens: group.value?.dailyTokens ?? '' as number | '',
+}))
+const { draft, dirty, reset } = useDraft(() => !group.value?.profileId && editable.value && suggested.value
+  ? { profileId: suggested.value.id, priority: '' as number | '', dailyTokens: props.snapshot.dailyTokens as number | '' } : saved.value)
+const profile = computed(() => props.snapshot.profiles.find(item => item.id === draft.value.profileId))
+const submitted = ref(false)
+const profileNames = computed(() => new Map(props.snapshot.profiles.map(item => [item.id, item.name])))
+const groups = computed(() => {
+  const byName = labelOrder(i18n.locale, (group: HostedAiSettingsView['groups'][number]) => group.name)
+  return [...props.snapshot.groups].sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity) || byName(a, b))
+})
+const validPriority = computed(() => typeof draft.value.priority === 'number' && inRange(draft.value.priority, groupPriority))
+// A group being assigned starts from the site default allowance, which its learners have until then.
+watch(() => draft.value.profileId, profileId => {
+  if (profileId && draft.value.dailyTokens === '') draft.value.dailyTokens = props.snapshot.dailyTokens
+})
+const validTokens = computed(() => typeof draft.value.dailyTokens === 'number'
+  && inRange(draft.value.dailyTokens, { min: aiUsageLimits.minDailyTokens, max: aiUsageLimits.maxDailyTokens }))
+/** Whether saving would change the group's assignment; a group that uses the default has no priority or allowance. */
+const changed = computed(() => !!group.value && !equal(draft.value.profileId ? draft.value : { profileId: '', priority: '', dailyTokens: '' }, saved.value))
 
-watch([group, suggested, editable], ([selected, suggestion, canAssign]) => {
-  initialProfileId = selected?.profileId ?? (selected && canAssign ? suggestion?.id ?? '' : '')
-  initialPriority = selected?.priority ?? ''
-  profileId.value = initialProfileId
-  priority.value = initialPriority
-}, { immediate: true })
 watch(() => props.groupId, async () => {
+  reset()
+  submitted.value = false
   emit('clearMessage')
   await nextTick()
   ;(editorTitle.value?.$el as HTMLElement | undefined)?.focus()
 })
 
 const sameAssignment = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
-  to.query.group === from.query.group && to.query.profile === from.query.profile
+  to.params.groupId === from.params.groupId && to.query.profile === from.query.profile
 
 function save() {
-  if (!group.value || !editable.value || props.busy || props.conflicted || !changed.value || (profileId.value && !validPriority.value)) return
-  emit('save', group.value.id, {
-    profileId: profileId.value || null,
-    priority: profileId.value ? Number(priority.value) : null,
-    revision: props.snapshot.revision,
-  })
+  const { profileId, priority, dailyTokens } = draft.value
+  submitted.value = true
+  if (!group.value || !editable.value || props.busy || props.conflicted || !changed.value || (profileId && (!validPriority.value || !validTokens.value))) return
+  emit('save', group.value.id, profileId
+    ? { profileId, priority: Number(priority), dailyTokens: Number(dailyTokens), revision: props.snapshot.revision }
+    : { profileId: null, priority: null, dailyTokens: null, revision: props.snapshot.revision })
 }
 </script>
 
@@ -77,12 +86,12 @@ function save() {
     <DiscardChangesGuard :dirty="editable && (dirty || busy)" :same-view="sameAssignment" />
     <WorkspaceNotice v-if="!snapshot.profiles.length" :text="i18n.t('workspaceAiAssignmentNeedsProfile')">
       <Button v-if="canEdit" variant="outline" size="sm" as-child>
-        <RouterLink :to="{ ...aiSettingsRoute, query: { profile: 'new' } }">{{ i18n.t('workspaceAiNewProfile') }}</RouterLink>
+        <RouterLink :to="managerLinks.aiProfile('new')">{{ i18n.t('workspaceAiNewProfile') }}</RouterLink>
       </Button>
     </WorkspaceNotice>
     <WorkspaceNotice v-if="!groups.length" :text="i18n.t('workspaceAiNoGroups')">
       <Button variant="outline" size="sm" as-child>
-        <RouterLink :to="{ name: 'manager', query: { section: 'groups' } }">{{ i18n.t('managerGroups') }}</RouterLink>
+        <RouterLink :to="managerLinks.group()">{{ i18n.t('managerGroups') }}</RouterLink>
       </Button>
     </WorkspaceNotice>
 
@@ -99,16 +108,18 @@ function save() {
                 <TableHead>{{ i18n.t('workspaceAiGroup') }}</TableHead>
                 <TableHead>{{ i18n.t('workspaceAiProfile') }}</TableHead>
                 <TableHead class="text-end">{{ i18n.t('workspaceAiPriority') }}</TableHead>
+                <TableHead class="text-end">{{ i18n.t('workspaceAiGroupAllowance') }}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableRow v-for="item in groups" :key="item.id" :data-state="item.id === groupId ? 'selected' : undefined">
                 <TableCell class="font-medium">
                   <RouterLink class="underline-offset-4 hover:underline" :aria-current="item.id === groupId ? 'true' : undefined"
-                    :to="{ ...aiAssignmentsRoute, query: { group: item.id, profile: suggested?.id } }">{{ item.name }}</RouterLink>
+                    :to="managerLinks.aiGroup(item.id, suggested?.id)">{{ item.name }}</RouterLink>
                 </TableCell>
                 <TableCell>{{ profileNames.get(item.profileId ?? '') ?? i18n.t('workspaceAiUsesDefault') }}</TableCell>
                 <TableCell class="text-end tabular-nums"><span v-if="item.priority !== null">{{ item.priority }}</span><span v-else aria-hidden="true">—</span></TableCell>
+                <TableCell class="text-end tabular-nums"><span v-if="item.dailyTokens !== null">{{ i18n.n(item.dailyTokens) }}</span><span v-else aria-hidden="true">—</span></TableCell>
               </TableRow>
             </TableBody>
           </Table>
@@ -128,27 +139,42 @@ function save() {
               <FieldGroup>
                 <Field>
                   <FieldLabel :for="prefix + '-profile'">{{ i18n.t('workspaceAiProfile') }}</FieldLabel>
-                  <NativeSelect :id="prefix + '-profile'" v-model="profileId" :aria-describedby="profile ? prefix + '-model' : undefined"
+                  <NativeSelect :id="prefix + '-profile'" v-model="draft.profileId" :aria-describedby="profile ? prefix + '-model' : undefined"
                     @change="emit('clearMessage')">
                     <NativeSelectOption value="">{{ i18n.t('workspaceAiUsesDefault') }}</NativeSelectOption>
                     <NativeSelectOption v-for="item in snapshot.profiles" :key="item.id" :value="item.id">{{ item.name }}</NativeSelectOption>
                   </NativeSelect>
                   <FieldDescription v-if="profile" :id="prefix + '-model'">{{ profile.model }}</FieldDescription>
                 </Field>
-                <Field v-if="profileId">
+                <Field v-if="draft.profileId" :data-invalid="(submitted && !validPriority) || undefined">
                   <FieldLabel :for="prefix + '-priority'">{{ i18n.t('workspaceAiPriority') }}</FieldLabel>
-                  <Input :id="prefix + '-priority'" v-model="priority" type="number" required :min="hostedAiProfileLimits.priority.min" :max="hostedAiProfileLimits.priority.max"
-                    :aria-describedby="prefix + '-priority-help'" @input="emit('clearMessage')" />
+                  <Input :id="prefix + '-priority'" :model-value="draft.priority" type="number" :min="groupPriority.min"
+                    :max="groupPriority.max" :aria-invalid="submitted && !validPriority" :aria-describedby="prefix + '-priority-help'"
+                    @update:model-value="value => { draft.priority = value === '' ? '' : Number(value); emit('clearMessage') }" />
+                  <FieldError v-if="submitted && !validPriority">
+                    {{ i18n.t('commonNumberRange', { min: groupPriority.min, max: groupPriority.max }) }}
+                  </FieldError>
+                </Field>
+                <Field v-if="draft.profileId" :data-invalid="(submitted && !validTokens) || undefined">
+                  <FieldLabel :for="prefix + '-tokens'">{{ i18n.t('workspaceAiGroupAllowance') }}</FieldLabel>
+                  <Input :id="prefix + '-tokens'" :model-value="draft.dailyTokens" type="number" step="1" :min="aiUsageLimits.minDailyTokens"
+                    :max="aiUsageLimits.maxDailyTokens" :aria-invalid="submitted && !validTokens" :aria-describedby="prefix + '-tokens-help'"
+                    @update:model-value="value => { draft.dailyTokens = value === '' ? '' : Number(value); emit('clearMessage') }" />
+                  <FieldError v-if="submitted && !validTokens">
+                    {{ i18n.t('commonNumberRange', { min: i18n.n(aiUsageLimits.minDailyTokens), max: i18n.n(aiUsageLimits.maxDailyTokens) }) }}
+                  </FieldError>
+                  <FieldDescription v-else :id="prefix + '-tokens-help'">{{ i18n.t('workspaceAiGroupAllowanceHint') }}</FieldDescription>
                 </Field>
               </FieldGroup>
             </fieldset>
             <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
               <Button v-if="message && canReload" variant="outline" size="sm" type="button"
-                :disabled="busy" @click="emit('reload')">{{ i18n.t('workspaceAiReload') }}</Button>
+                :disabled="busy" @click="emit('reload')">{{ i18n.t('commonReload') }}</Button>
             </WorkspaceNotice>
           </CardContent>
           <CardFooter v-if="group && editable" class="flex flex-wrap items-center gap-2 border-t">
-            <Button type="submit" :disabled="busy || conflicted || !changed || (!!profileId && !validPriority)">{{ i18n.t('workspaceAiSaveRoute') }}</Button>
+            <Button type="submit" :disabled="busy || conflicted || !changed">{{ i18n.t('workspaceAiSaveRoute') }}</Button>
+            <Button v-if="dirty" variant="ghost" type="button" :disabled="busy" @click="reset">{{ i18n.t('commonDiscardChanges') }}</Button>
             <span v-if="busy" class="text-sm text-muted-foreground" role="status">{{ i18n.t('savedSaving') }}</span>
           </CardFooter>
         </form>

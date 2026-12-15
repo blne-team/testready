@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import type { RequestMessage } from '@/app/useRequestTask'
 import { computed, nextTick, ref, watch } from 'vue'
 import { tutorCitationMarks } from '@testready/shared'
-import type { MessageKey } from '@/i18n/messages'
-import type { TutorPrompt } from './useTutorConversation'
+import type { TutorPrompt } from './useConversation'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import TutorQuestion from './TutorQuestion.vue'
@@ -15,8 +15,9 @@ const props = defineProps<{
   steers?: string[]
   /** Reply text streamed so far; citations are resolved when the reply is recorded. */
   streaming?: string
-  failed?: { prompt: TutorPrompt; message: MessageKey; retryable: boolean }
+  failed?: { prompt: TutorPrompt; message: RequestMessage; retryable: boolean }
   busy: boolean
+  canvas?: boolean
   canRetry?: boolean
   canEdit?: boolean
 }>()
@@ -34,9 +35,10 @@ watch(() => props.failed, async failure => {
 
 <template>
   <div v-if="pending || failed" class="grid min-w-0 gap-3">
-    <TutorQuestion :text="(pending ?? failed?.prompt)?.text" :image="(pending ?? failed?.prompt)?.attachment?.preview" />
+    <TutorQuestion :canvas="canvas" :text="(pending ?? failed?.prompt)?.text" :image="(pending ?? failed?.prompt)?.attachment?.preview" />
     <template v-if="pending">
-      <TutorQuestion v-for="(steer, index) in steers" :key="index" :text="steer" />
+      <TutorQuestion v-for="(steer, index) in steers" :canvas="canvas" :key="index" :text="steer" />
+      <slot />
       <div v-if="streamedText" class="max-w-[72ch] min-w-0 leading-relaxed wrap-anywhere" aria-busy="true">
         <MarkdownText :text="streamedText" :lang="i18n.locale" streaming tutor />
       </div>
@@ -44,7 +46,7 @@ watch(() => props.failed, async failure => {
     </template>
     <div v-else-if="failed" ref="notice" tabindex="-1" class="outline-none">
       <WorkspaceNotice :text="i18n.t(failed.message)" tone="error">
-        <Button v-if="failed.retryable && canRetry" variant="outline" size="sm" :disabled="busy" @click="emit('retry')">{{ i18n.t('savedRetry') }}</Button>
+        <Button v-if="failed.retryable && canRetry" variant="outline" size="sm" :disabled="busy" @click="emit('retry')">{{ i18n.t('commonRetry') }}</Button>
         <Button v-if="canEdit" variant="ghost" size="sm" :disabled="busy" @click="emit('edit')">{{ i18n.t('workspaceTutorEditQuestion') }}</Button>
       </WorkspaceNotice>
     </div>

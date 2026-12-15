@@ -1,6 +1,6 @@
 // Exports a published staff learning from a local site's D1 database into a course pack (see `catalog/learning-pack.ts`),
 // which `catalog-sql.mjs --course <dir>` loads for local development: the learning, its tutor guide, modules and lectures
-// as the site stored them, written to `<dir>/learning.json`.
+// as the site stored them, with each lecture's lesson whole (its header and its pages), written to `<dir>/learning.json`.
 //
 //   node workers/scripts/export-learning.mjs <d1 sqlite file> <learning id> <output>
 //
@@ -9,6 +9,7 @@
 // narration with its own speech provider.
 import { writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
+import { joinLesson } from '@testready/shared'
 import { learningPack, packReleases } from './catalog/learning-pack.ts'
 
 const [database, learningId, output] = process.argv.slice(2)
@@ -28,21 +29,25 @@ const [learning] = rows('learnings', 'SELECT * FROM learnings WHERE id = ?', lea
 if (!learning) throw new Error(`No learning ${learningId}`)
 if (learning.owner_id !== null) throw new Error('Only a staff learning belongs in the course pack')
 const modules = rows('modules', "SELECT * FROM learning_modules WHERE learning_id = ? ORDER BY json_extract(draft, '$.position')", learningId)
+/** The pages of lecture `id`'s lesson in `copy`, in order, which the pack holds inside the lesson (see `catalog-sql.mjs`). */
+const lessonPages = (id, copy) => db.prepare('SELECT page FROM lecture_pages WHERE lecture_id = ? AND copy = ? ORDER BY position')
+  .all(id, copy).map(row => JSON.parse(row.page))
 const lectures = rows('lectures', `SELECT l.* FROM learning_lectures l JOIN learning_modules m ON m.id = l.module_id
   WHERE l.learning_id = ? ORDER BY json_extract(m.draft, '$.position'), json_extract(l.draft, '$.position')`, learningId)
+  .map(lecture => Object.fromEntries(Object.entries(lecture).map(([column, value]) => [column,
+    (column === 'draft' || column === 'publication') && value?.lesson ? { ...value, lesson: joinLesson(value.lesson, lessonPages(lecture.id, column)) } : value])))
 const guides = rows('guides', 'SELECT * FROM learning_guides WHERE learning_id = ?', learningId)
 
 const unpublished = [learning, ...guides, ...modules, ...lectures].filter(row => row.published_revision !== row.revision)
 if (unpublished.length) throw new Error(`Publish every change first: ${unpublished.length} record(s) have unpublished edits`)
 /**
- * What a pack cannot carry, anywhere in a record: a stored image, recording or document, which stays on the site that
- * stored it (pack materials keep no original document); and a material or practice set cited at another revision or
- * version than the pack publishes it at.
+ * What a pack cannot carry, anywhere in a record: a stored image, which stays on the site that stored it;
+ * and a material or practice set cited at another revision or version than the pack publishes it at.
  */
 function unportable(value, found = []) {
   if (Array.isArray(value)) value.forEach(entry => unportable(entry, found))
   else if (value && typeof value === 'object') {
-    if (['image', 'clip', 'page', 'slides'].includes(value.kind)) found.push(`a stored ${value.kind}`)
+    if (value.kind === 'image') found.push(`a stored image (${value.id})`)
     if (typeof value.materialId === 'string' && value.revision !== packReleases.materialRevision) {
       found.push(`material ${value.materialId} at revision ${value.revision}`)
     }
@@ -53,12 +58,11 @@ function unportable(value, found = []) {
 }
 const problems = [learning, ...guides, ...modules, ...lectures].flatMap(row => ['draft', 'publication'].flatMap(column => {
   const snapshot = row[column]
-  const found = [...snapshot?.media ? ['a lecture recording'] : [], ...unportable(snapshot)]
-  return found.map(problem => `"${row.draft?.title ?? 'tutor guide'}" (${column}): ${problem}`)
+  return unportable(snapshot).map(problem => `"${row.draft?.title ?? 'tutor guide'}" (${column}): ${problem}`)
 }))
 if (problems.length) {
-  throw new Error(`A course pack holds no stored images, recordings or documents, and publishes its materials at revision ${packReleases.materialRevision} and its practice sets as version ${packReleases.setVersion}. Change these, then publish: ${problems.join('; ')}`)
+  throw new Error(`A course pack holds no stored images, and publishes its materials at revision ${packReleases.materialRevision} and its practice sets as version ${packReleases.setVersion}. Change these, then publish: ${problems.join('; ')}`)
 }
 
 await writeFile(output, `${JSON.stringify({ learnings: [learning], guides, modules, lectures }, null, 1)}\n`)
-console.log(`${output}: ${modules.length} modules, ${lectures.length} lectures, ${lectures.reduce((sum, row) => sum + (row.publication?.deck?.slides.length ?? 0), 0)} slides`)
+console.log(`${output}: ${modules.length} modules, ${lectures.length} lectures, ${lectures.reduce((sum, row) => sum + (row.publication?.lesson?.pages.reduce((steps, page) => steps + page.steps.length, 0) ?? 0), 0)} lesson steps`)

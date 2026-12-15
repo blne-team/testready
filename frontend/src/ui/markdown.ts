@@ -3,7 +3,7 @@ import { shallowRef } from 'vue'
 import type { HLJSApi } from 'highlight.js'
 import type Katex from 'katex'
 import type KatexPlugin from '@vscode/markdown-it-katex'
-import { tutorImageSource } from '@testready/shared'
+import { lessonPartAttribute, tutorImageSource } from '@testready/shared'
 import MarkdownIt, { type Token } from 'markdown-it'
 import footnote from 'markdown-it-footnote'
 import taskLists from 'markdown-it-task-lists'
@@ -23,7 +23,8 @@ import sup from 'markdown-it-sup'
  * Math is rendered to a placeholder first and swapped in after sanitizing:
  * DOMPurify's MathML hardening strips `<semantics>`/`<annotation>` and would
  * leak raw TeX into the accessible tree. KaTeX output is generated locally
- * with `trust: false`, so it is safe to inject afterwards.
+ * and trusts no HTML command but `\htmlData{part=…}`, which tags a part of a
+ * formula with a `data-part` name, so it is safe to inject afterwards.
  *
  * KaTeX (with mhchem and the math parser) and highlight.js load on first use, as their own chunks: most text has neither
  * math delimiters nor a fenced code block with a language. Until a library arrives, math shows as written and code
@@ -31,12 +32,18 @@ import sup from 'markdown-it-sup'
  */
 
 export interface MarkdownRenderOptions {
-  /** While a reply streams, math is left literal so half-finished TeX never flashes KaTeX errors. */
+  /**
+   * While a reply streams, math is left literal so half-finished TeX never flashes KaTeX errors, and code is not
+   * highlighted, which would run again over the whole reply for every frame of it.
+   */
   streaming?: boolean
   /** Localized copy-button chrome. */
   copyLabel: string
-  copiedLabel: string
   tutorImages?: { imageLabel: string; linkLabel: string }
+  /** TeX macros for every formula, such as a lesson's own. */
+  macros?: Record<string, string>
+  /** Classes for the tagged parts of formulas (`\htmlData{part=name}`), by part name, such as a lesson step's marks. */
+  parts?: Readonly<Record<string, string>>
 }
 
 interface PendingMath {
@@ -191,8 +198,9 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
 
     const escapedLang = lang.replace(/[^\w-]/g, '')
     const highlights = escapedLang && !MATH_FENCE_LANGS.has(escapedLang)
-    const hljs = highlights ? highlighter.value : undefined
-    if (highlights && !hljs) loadHighlighter()
+    // A streaming reply shows its code as written: it is highlighted once, when the reply has settled.
+    const hljs = highlights && !env.streaming ? highlighter.value : undefined
+    if (highlights && !highlighter.value) loadHighlighter()
     const grammar = hljs?.getLanguage(escapedLang) ? escapedLang : ''
     const body = hljs && grammar
       ? hljs.highlight(source, { language: grammar, ignoreIllegals: true }).value
@@ -204,7 +212,7 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
     return (
       '<div class="md-code-block">' +
       `<div class="md-code-head">${langBadge}` +
-      `<button type="button" class="md-code-copy" data-code-copy data-copy-label="${md.utils.escapeHtml(env.copiedLabel)}">` +
+      '<button type="button" class="md-code-copy" data-code-copy>' +
       `${md.utils.escapeHtml(env.copyLabel)}</button>` +
       '</div>' +
       `<pre class="md-pre"><code class="hljs${grammar ? ` language-${grammar}` : ''}">${body}</code></pre>` +
@@ -212,14 +220,14 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
     )
   }
 
-  const finalize = (html: string): string => {
+  const finalize = (html: string, options: MarkdownRenderOptions): string => {
     const sanitized = DOMPurify.sanitize(html, PURIFY_OPTIONS)
     return sanitized.replace(
       /<span data-md-math="(\d+)"(?: data-md-display="1")?><\/span>/g,
       (_match, rawIndex: string) => {
         const item = pending[Number(rawIndex)]
         if (!item || !math) return ''
-        const formula = renderTex(math.katex, item.tex, item.display)
+        const formula = renderTex(math.katex, item.tex, item.display, options.macros, options.parts)
         return item.display ? `<span class="md-math-block">${formula}</span>` : formula
       },
     )
@@ -228,19 +236,33 @@ function createEngine(math: MathSupport | undefined, withDiagrams: boolean): Mar
   return {
     render(text, options) {
       pending.length = 0
-      return finalize(md.render(normalizeMathDelimiters(text), options))
+      return finalize(md.render(normalizeMathDelimiters(text), options), options)
     },
     renderInline(text, options) {
       pending.length = 0
-      return finalize(md.renderInline(normalizeMathDelimiters(text), options))
+      return finalize(md.renderInline(normalizeMathDelimiters(text), options), options)
     },
   }
 }
 
-/** KaTeX shows TeX it cannot parse as written, in its error colour, rather than throwing. */
-function renderTex(katex: typeof Katex, source: string, displayMode: boolean): string {
+/** The only HTML a formula may carry: a `data-part` name on a part of it (`\htmlData{part=name}{...}`). */
+const partName = /^[A-Za-z][A-Za-z0-9_-]*$/
+const trustParts = (context: { command: string; attributes?: Record<string, string> }) => context.command === '\\htmlData' &&
+  Object.entries(context.attributes ?? {}).every(([name, value]) => name === `data-${lessonPartAttribute}` && partName.test(value))
+
+/** A tagged part as KaTeX renders `\htmlData{part=name}`: a span with its classes and its part name. */
+const taggedPart = /<span class="([^"]*)" data-part="([^"]+)">/g
+
+/**
+ * KaTeX shows TeX it cannot parse as written, in its error colour, rather than throwing. Each render gets its own copy of
+ * the macros, because KaTeX records definitions a formula makes in the object it is given. The tagged parts named in
+ * `parts` take their classes as they render.
+ */
+function renderTex(katex: typeof Katex, source: string, displayMode: boolean, macros?: Record<string, string>, parts?: Readonly<Record<string, string>>): string {
   if (!source.trim()) return ''
-  return katex.renderToString(source, { displayMode, throwOnError: false, strict: 'ignore', trust: false })
+  const html = katex.renderToString(source, { displayMode, throwOnError: false, strict: 'ignore', trust: trustParts, macros: { ...macros } })
+  return parts ? html.replace(taggedPart, (tag, classes: string, name: string) =>
+    Object.hasOwn(parts, name) ? `<span class="${classes} ${parts[name]}" data-part="${name}">` : tag) : html
 }
 
 const plain = { settled: createEngine(undefined, true), inline: createEngine(undefined, false) }
@@ -257,15 +279,6 @@ export function renderMarkdown(text: string, options: MarkdownRenderOptions): st
   if (!text) return ''
   // Streaming text skips math and diagrams so half-finished TeX or diagram source never flashes errors.
   return options.streaming ? plain.inline.render(text, options) : settledEngines(text).settled.render(text, options)
-}
-
-/**
- * Render one display formula, such as a slide's, as Markdown renders `$$…$$`. Undefined until KaTeX has loaded, which
- * the first call starts; the caller renders again when it arrives.
- */
-export function renderDisplayMath(tex: string): string | undefined {
-  if (!mathSupport.value) loadMath()
-  return mathSupport.value && renderTex(mathSupport.value.katex, tex, true)
 }
 
 const wordsParser = new MarkdownIt()
@@ -286,6 +299,20 @@ export function markdownWords(markdown: string): string {
   collect(wordsParser.parse(markdown, {}))
   return words.join('')
 }
+
+/** The characters `plainMarkdown` writes as character references, which no Markdown rule nor `normalizeMathDelimiters` reads. */
+const literalReferences: Readonly<Record<string, string>> = { '\\': '&#92;', '[': '&#91;' }
+
+/**
+ * Plain text as Markdown that reads as written, as the board's text items take it: every character that is markup
+ * anywhere in a line (emphasis, code, links, math, tables, the marks of `markdown-it-mark`, `-sub` and `-sup`, entities)
+ * escaped, and a line's opening `#`, `>`, `-`, `+` and `1.` or `1)` too. A backslash and a `[` become character references,
+ * since `\[` and `\(` open math to `normalizeMathDelimiters`; each line's indent goes, which would make it a code block.
+ */
+export const plainMarkdown = (text: string) => text.split('\n').map(line => line.trimStart()
+  .replace(/[\\[`*_<$~^=|&]/g, character => literalReferences[character] ?? `\\${character}`)
+  .replace(/^[#>+-]/, '\\$&')
+  .replace(/^(\d+)([.)])/, '$1\\$2')).join('\n')
 
 /** Render a single line (option text, short answer) without block wrappers. */
 export function renderInlineMarkdown(text: string, options: MarkdownRenderOptions): string {

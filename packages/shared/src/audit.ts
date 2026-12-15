@@ -1,19 +1,22 @@
 import type { PreviewItem } from './collection-preview.ts'
 import type { SiteLanguages } from './locales.ts'
-import type {
-  AccountPermission, AccountRole, AgentAccess, CollectionDelegation, GroupDelegation, HostedAiSettings, LearnerPermission, ManagedCollection,
-  SiteRegistration,
-} from './saas.ts'
+import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
+import type { AgentAccess } from './agents.ts'
+import type { AiCapability, AiMediaSetting, HostedAiSettings } from './hosted-ai.ts'
+import type { ManagedCollection } from './management.ts'
+import type { SiteRegistration } from './site.ts'
+import type { GroupQuotas, LearnerQuotas, SiteLimits } from './quotas.ts'
 
 /** The draft revision a publication or withdrawal applied to, counted from 0. */
 interface AuditedRevision { revision: number }
-type ContentKind = 'resource' | 'material' | 'exam' | 'learning' | 'module' | 'lecture' | 'guide'
-type Publications = { [K in `${ContentKind}.${'published' | 'withdrawn'}`]: AuditedRevision }
+type ContentKind = 'practice_set' | 'material' | 'exam' | 'learning' | 'module' | 'lecture' | 'guide'
+/** Every kind is published; a practice set is published as releases and never withdrawn. */
+type Publications = { [K in `${ContentKind}.published` | `${Exclude<ContentKind, 'practice_set'>}.withdrawn`]: AuditedRevision }
 /** Content changes whose target names everything there is to know. */
 type ContentChanges = {
   [K in `${ContentKind}.${'created' | 'updated'}`
-    | `${'learning' | 'module' | 'lecture'}.deleted` | 'material.document_attached' | 'learning.syllabus_ordered'
-    | `lecture.${'canvas_updated' | 'drafted' | 'deck_written' | 'media_attached' | 'media_removed'}`]: null
+    | `${'learning' | 'module' | 'lecture'}.deleted` | 'learning.syllabus_ordered'
+    | 'lecture.lesson_written']: null
 }
 /** The connected agent an `agent.*` entry is about, as it was when the person connected or disconnected it. */
 interface AuditedAgent { clientName: string; redirectHost: string; access: AgentAccess }
@@ -65,7 +68,6 @@ export interface AuditDetails extends Publications, ContentChanges {
   'collection.archived': null
   /** The groups and items the change added to or removed from the collection's preview. */
   'collection.preview_updated': { addedGroupIds: string[]; removedGroupIds: string[]; addedItems: PreviewItem[]; removedItems: PreviewItem[] }
-  'learning.planned': { modules: number; lectures: number }
   'lecture.narration_prepared': AuditedRevision
   'lecture.image_generated': { imageId: string }
   'lecture.image_uploaded': { imageId: string }
@@ -77,13 +79,29 @@ export interface AuditDetails extends Publications, ContentChanges {
   'site.sign_in_provider_saved': { name: string; issuer: string }
   'site.sign_in_provider_removed': { name: string; issuer: string }
   'ai.trace_retention_updated': { days: number }
-  'ai.configuration_updated': Pick<HostedAiSettings, 'provider' | 'endpoint' | 'model' | 'credentialId'> & { makeDefault: boolean }
+  'site.limits_updated': Omit<SiteLimits, 'revision'>
+  /** The group's quotas after the change; null when it no longer has quotas of its own. */
+  'site.group_quotas_updated': { quotas: GroupQuotas | null }
+  /** The account's own quotas after the change; null when it follows its group or the site default again. */
+  'site.account_quotas_updated': { quotas: LearnerQuotas | null }
+  'ai.configuration_updated': Pick<HostedAiSettings, 'provider' | 'model' | 'credentialId'> & { endpoint: string; makeDefault: boolean }
+  'ai.profile_deleted': { name: string }
   'ai.daily_tokens_updated': { dailyTokens: number }
+  /** The length of the site's system prompt after the change, in characters; 0 when it was cleared. */
+  'ai.system_prompt_updated': { chars: number }
+  /** A key staff added or deleted, by its name and endpoint; the key itself is never recorded. */
+  'ai.credential_added': { name: string; endpoint: string }
   'ai.credential_rotated': null
-  /** The group's profile and priority after the change; both null when the assignment was removed. */
-  'ai.group_assignment_updated': { profileId: string | null; priority: number | null }
+  'ai.credential_deleted': { name: string; endpoint: string }
+  /** A media capability the site now offers with these settings, or no longer offers. */
+  'ai.media_saved': Pick<AiMediaSetting, 'capability' | 'provider' | 'credentialId' | 'endpoint' | 'model' | 'voice'>
+  'ai.media_removed': { capability: AiCapability }
+  /** The group's profile, priority and daily allowance after the change; all null when the assignment was removed. */
+  'ai.group_assignment_updated': { profileId: string | null; priority: number | null; dailyTokens: number | null }
+  /** The account's own daily allowance after the change; null when it follows its group or the site default again. */
+  'ai.account_allowance_updated': { dailyTokens: number | null }
   'ai.tutor_skill_saved': { name: string; enabled: boolean }
-  'practice_tutor.report_read': null
+  'tutor.report_read': null
 }
 
 export type AuditAction = keyof AuditDetails
@@ -112,3 +130,9 @@ interface AuditEventFields<A extends AuditAction> {
 
 /** A manager audit log entry, its detail typed by its action. */
 export type AuditEvent = { [A in AuditAction]: AuditEventFields<A> }[AuditAction]
+
+/** `GET /manager/audit`: a page of the entries the reader may read, newest first, and the cursor of the next (null on the last). */
+export interface AuditLogPage {
+  events: AuditEvent[]
+  nextCursor: string | null
+}

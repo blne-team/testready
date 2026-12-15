@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers'
 import { http } from 'msw'
 import { tutorImage } from './tutor'
 
-/** Image generation endpoint using the pi-image wire protocol. */
-const imagesEndpoint = 'https://pi-image.example/v1/image'
+/** The pi-image backend's base URL, and the key it accepts, which the test site's image capability stores. */
+export const imageProviderEndpoint = 'https://pi-image.example/v1'
+export const imageProviderKey = 'test-image-key'
+const imagesEndpoint = `${imageProviderEndpoint}/image`
 export const generatedImage = tutorImage
 
 class ImageProvider {
@@ -19,7 +20,7 @@ class ImageProvider {
   handlers() {
     return [
       http.post(imagesEndpoint, async ({ request }) => {
-        if (request.headers.get('Authorization') !== `Bearer ${env.PI_IMAGE_KEY}`) return Response.json({ error: { message: 'Invalid key' } }, { status: 401 })
+        if (request.headers.get('Authorization') !== `Bearer ${imageProviderKey}`) return Response.json({ error: { message: 'Invalid key' } }, { status: 401 })
         const body = await request.json() as { context: { input: { text: string }[] } }
         this.prompts.push(body.context.input[0]!.text)
         if (!this.available) return Response.json({ error: { message: 'Unavailable' } }, { status: 503 })

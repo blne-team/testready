@@ -3,7 +3,7 @@ import { useSignedInAccount } from '@/app/signedInAccount'
 import { computed, onMounted, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
 import { Download, Pencil, Plus } from '@lucide/vue'
-import { canWriteHostedAiConfig, tutorSkillLimits, type TutorSkill } from '@testready/shared'
+import { canManage, tutorSkillLimits, type TutorSkill } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { downloadFile } from '@/ui/download'
@@ -11,9 +11,10 @@ import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
-import { Empty, EmptyDescription, EmptyHeader } from '@/ui/components/empty'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/ui/components/empty'
+import { domainIcons as domain } from '@/ui/domainIcons'
+import LoadingState from '@/ui/LoadingState.vue'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemTitle } from '@/ui/components/item'
-import { Skeleton } from '@/ui/components/skeleton'
 import { Switch } from '@/ui/components/switch'
 import TutorSkillDialog from './TutorSkillDialog.vue'
 import { tutorSkillsApi } from './api'
@@ -27,12 +28,12 @@ const i18n = useI18nStore()
 const skills = shallowRef<TutorSkill[]>()
 /** The skill the dialog edits; `null` for a new one. */
 const editing = shallowRef<TutorSkill | null>()
-const canEdit = computed(() => canWriteHostedAiConfig(account.value))
+const canEdit = computed(() => canManage(account.value, 'ai.config.write'))
 const { busy, message, failure, run } = useRequestTask()
 
 function load() {
   return run(async signal => {
-    const result = await tutorSkillsApi(signal).list()
+    const result = await tutorSkillsApi.list(signal)
     if (!signal.aborted) skills.value = result.skills
   }, 'tutorSkillsLoadError')
 }
@@ -40,7 +41,7 @@ function load() {
 async function toggle(skill: TutorSkill, enabled: boolean) {
   await run(async signal => {
     const { id, markdown, revision } = skill
-    const result = await tutorSkillsApi(signal).save(id, { markdown, enabled, revision })
+    const result = await tutorSkillsApi.save(id, { markdown, enabled, revision }, signal)
     if (!signal.aborted) skills.value = result.skills
   }, 'tutorSkillSaveError')
   if (failure.value?.status !== 409) return
@@ -52,6 +53,13 @@ async function toggle(skill: TutorSkill, enabled: boolean) {
 
 function exportSkill(skill: TutorSkill) {
   downloadFile('SKILL.md', new Blob([skill.markdown], { type: 'text/markdown;charset=utf-8' }))
+}
+
+/** After a conflict in the dialog: the list and the skill being edited as they are saved now. */
+async function reloadEditing() {
+  const id = editing.value?.id
+  await load()
+  editing.value = skills.value?.find(skill => skill.id === id) ?? null
 }
 
 function saved(list: TutorSkill[]) {
@@ -70,11 +78,14 @@ onMounted(load)
     </PageHeader>
 
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-      <Button v-if="!skills" variant="outline" size="sm" :disabled="busy" @click="load">{{ i18n.t('savedRetry') }}</Button>
+      <Button v-if="!skills" variant="outline" size="sm" :disabled="busy" @click="load">{{ i18n.t('commonRetry') }}</Button>
     </WorkspaceNotice>
-    <Skeleton v-if="!skills && !message" class="h-48 w-full" role="status" :aria-label="i18n.t('managerLoading')" />
+    <LoadingState v-if="!skills && !message" />
     <Empty v-else-if="skills && !skills.length" class="border">
-      <EmptyHeader><EmptyDescription>{{ i18n.t('tutorSkillsEmpty') }}</EmptyDescription></EmptyHeader>
+      <EmptyHeader>
+        <EmptyMedia variant="icon"><domain.tutorSkill aria-hidden="true" /></EmptyMedia>
+        <EmptyDescription>{{ i18n.t('tutorSkillsEmpty') }}</EmptyDescription>
+      </EmptyHeader>
     </Empty>
     <ItemGroup v-else-if="skills" class="gap-3">
       <Item v-for="skill in skills" :key="skill.id" variant="outline" class="items-start">
@@ -85,9 +96,9 @@ onMounted(load)
           </ItemTitle>
           <ItemDescription class="line-clamp-none wrap-anywhere">{{ skill.description }}</ItemDescription>
           <ItemFooter class="flex-wrap justify-start gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span>{{ i18n.t('tutorSkillUses', { n: skill.uses, days: tutorSkillLimits.usageDays }) }}</span>
+            <span>{{ i18n.t('tutorSkillUses', { uses: i18n.t('tutorSkillUseCount', skill.uses), days: i18n.t('tutorSkillUseDays', tutorSkillLimits.usageDays) }) }}</span>
             <span>{{ i18n.t('tutorSkillReports', { n: skill.reports }) }}</span>
-            <span>{{ i18n.t('tutorSkillUpdated', { date: i18n.formatDate(skill.updatedAt) }) }}</span>
+            <span>{{ i18n.t('tutorSkillUpdated', { date: i18n.d(skill.updatedAt, 'date') }) }}</span>
           </ItemFooter>
         </ItemContent>
         <ItemActions>
@@ -105,6 +116,6 @@ onMounted(load)
       </Item>
     </ItemGroup>
 
-    <TutorSkillDialog v-if="editing !== undefined" :skill="editing" @close="editing = undefined" @saved="saved" />
+    <TutorSkillDialog v-if="editing !== undefined" :skill="editing" @close="editing = undefined" @saved="saved" @reload="reloadEditing" />
   </section>
 </template>

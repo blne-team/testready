@@ -7,13 +7,13 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
-import { Skeleton } from '@/ui/components/skeleton'
+import LoadingState from '@/ui/LoadingState.vue'
 import { formatExamClock } from './examClock'
 import { useExams } from './useExams'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 const i18n = useI18nStore()
-const { exams, expiresAt, now, read, start, canStart, confirming, confirm, refresh, startExam } = useExams()
+const { exams, cursor, expiresAt, now, read, start, canStart, confirming, confirm, refresh, more, startExam } = useExams()
 const { busy: loading, message: loadMessage } = read
 const { busy: starting, message: startMessage } = start
 
@@ -38,12 +38,10 @@ function latestResult(exam: LearnerExam) {
     <WorkspaceNotice v-if="!canStart" :text="i18n.t('examReadOnly')" />
     <WorkspaceNotice v-if="startMessage && !confirming" :text="i18n.t(startMessage)" tone="error" />
     <WorkspaceNotice v-if="loadMessage" :text="i18n.t(loadMessage)" tone="error">
-      <Button size="sm" variant="outline" :disabled="loading" @click="refresh">{{ i18n.t('savedRetry') }}</Button>
+      <Button size="sm" variant="outline" :disabled="loading" @click="refresh">{{ i18n.t('commonRetry') }}</Button>
     </WorkspaceNotice>
 
-    <div v-if="!exams && !loadMessage" role="status" :aria-label="i18n.t('savedLoading')" class="grid gap-4 sm:grid-cols-2">
-      <Skeleton v-for="n in 2" :key="n" class="h-44 rounded-xl" />
-    </div>
+    <LoadingState v-if="!exams && !loadMessage" />
     <Empty v-else-if="exams && !exams.length && !loadMessage" class="border">
       <EmptyHeader>
         <EmptyMedia variant="icon"><domain.exam aria-hidden="true" /></EmptyMedia>
@@ -60,9 +58,9 @@ function latestResult(exam: LearnerExam) {
           </CardHeader>
           <CardContent class="space-y-2 text-sm">
             <ul class="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-              <li>{{ i18n.t('catalogQuestionCount', { n: exam.questionCount }) }}</li>
-              <li>{{ i18n.t('examMinutes', { n: exam.minutes }) }}</li>
-              <li>{{ i18n.t('examPassMark', { percent: i18n.formatNumber(exam.passPercent / 100, { style: 'percent' }) }) }}</li>
+              <li>{{ i18n.t('catalogQuestionCount', exam.questionCount) }}</li>
+              <li>{{ i18n.formatMinutes(exam.minutes) }}</li>
+              <li>{{ i18n.t('examPassMark', { percent: i18n.n(exam.passPercent / 100, { style: 'percent' }) }) }}</li>
             </ul>
             <p v-if="exam.requiresAiGrading" class="text-muted-foreground">{{ i18n.t('practiceRequiresAiGrading') }}</p>
             <p v-if="latestResult(exam)" class="font-medium">{{ latestResult(exam) }}</p>
@@ -75,12 +73,12 @@ function latestResult(exam: LearnerExam) {
                 </RouterLink>
               </Button>
               <span class="text-sm tabular-nums text-muted-foreground">
-                {{ timeLeft(exam) ? i18n.t('examTimeRemaining', { time: formatExamClock(timeLeft(exam)!, i18n.formatNumber) }) : i18n.t('examTimeUp') }}
+                {{ timeLeft(exam) ? i18n.t('examTimeRemaining', { time: formatExamClock(timeLeft(exam)!, i18n.n) }) : i18n.t('examTimeUp') }}
               </span>
             </template>
             <template v-else>
               <ConfirmAction v-if="canStart" :open="confirming?.id === exam.id" :title="i18n.t('examStartTitle')" :target="exam.title"
-                :description="i18n.t('examStartRules', { n: exam.minutes })" :confirm-label="i18n.t('examStart')"
+                :description="i18n.t('examStartRules', { minutes: i18n.t('examStartMinutes', exam.minutes) })" :confirm-label="i18n.t('examStart')"
                 :busy="starting" :error="startMessage && i18n.t(startMessage)" @confirm="startExam"
                 @update:open="$event ? confirm(exam) : (confirming = null)">
                 <Button :disabled="loading || starting || !!loadMessage">{{ i18n.t('examStart') }}</Button>
@@ -95,5 +93,6 @@ function latestResult(exam: LearnerExam) {
         </Card>
       </li>
     </ul>
+    <Button v-if="exams?.length && cursor" variant="outline" class="justify-self-center" :disabled="loading" @click="more">{{ i18n.t('savedMore') }}</Button>
   </section>
 </template>

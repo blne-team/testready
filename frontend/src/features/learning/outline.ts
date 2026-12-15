@@ -4,11 +4,8 @@ export function inSyllabusOrder<T extends { position: number; id: string }>(item
   return [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
 }
 
-export function syllabusLectures<T extends LectureSummary>(modules: ModuleSummary[], lectures: T[]) {
-  return syllabusModules(modules, lectures).flatMap(module => module.lectures)
-}
-
-export function syllabusModules<T extends LectureSummary>(modules: ModuleSummary[], lectures: T[]) {
+/** Each module in syllabus order with its lectures in order. */
+export function syllabusModules<M extends ModuleSummary, T extends LectureSummary>(modules: M[], lectures: T[]) {
   return inSyllabusOrder(modules).map(module => ({
     ...module, lectures: inSyllabusOrder(lectures.filter(lecture => lecture.moduleId === module.id)),
   }))

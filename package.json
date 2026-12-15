@@ -3,15 +3,22 @@
   "private": true,
   "packageManager": "pnpm@12.18.0",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.12.0"
   },
   "type": "module",
   "scripts": {
-    "dev": "cd frontend && pnpm dev",
     "dev:local": "node workers/scripts/preview-local.mjs --watch",
     "build": "cd frontend && pnpm build",
     "preview:local": "pnpm build && node workers/scripts/preview-local.mjs",
     "licenses:report": "node scripts/third-party-licenses.mjs",
-    "check": "node --test packages/shared/tests/*.test.ts && pnpm --dir workers typecheck && pnpm --dir frontend run lint && pnpm --dir frontend run check:unused && pnpm --dir frontend run prebuild && pnpm --dir frontend run build && pnpm --dir workers test"
+    "boundaries": "depcruise --config .dependency-cruiser.cjs --output-type err workers/src frontend/src packages/shared/src",
+    "check:unused": "knip && knip --production",
+    "check:licenses": "node scripts/third-party-licenses.mjs --check",
+    "check": "pnpm --filter @testready/shared run test && pnpm --filter @testready/shared run typecheck && pnpm --filter testready-workers run typecheck && pnpm boundaries && pnpm --filter frontend run lint && pnpm --filter frontend run test && pnpm check:unused && pnpm check:licenses && pnpm --filter frontend run build && pnpm --filter testready-workers run test"
+  },
+  "devDependencies": {
+    "dependency-cruiser": "^18.9.1",
+    "knip": "^6.50.0",
+    "spdx-satisfies": "^6.0.1"
   }
 }

@@ -2,35 +2,39 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { Square, Volume2 } from '@lucide/vue'
 import { Button } from '@/ui/components/button'
-import { speechLimits, tutorCitationMarks, type Locale } from '@testready/shared'
-import { HostedRequestError } from '@/app/http'
+import { tutorCitationMarks, type Locale } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
+import { requestMessage, type RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { markdownWords } from '@/ui/markdown'
+import { claimSpeech, type SpeechClaim } from '@/ui/speechOutput'
 
-import { canReadAloud, createSpeechPlayback, requestSpeech } from './speech'
+import { canReadAloud, speakText } from './speech'
 
-/** Reads `text` aloud in `locale` with the site's speech provider: a tutor reply in the interface language, or site content in the content language. */
+/**
+ * Reads `text` aloud in `locale` with the site's speech provider, whole, in as many parts as it takes: a tutor reply in the
+ * interface language, or site content in the content language. It plays through the page's one speech output, so it stops
+ * a lesson's narration, and the microphone or another player stops it.
+ */
 const props = defineProps<{ text: string; locale: Locale; compact?: boolean }>()
-const emit = defineEmits<{ start: [] }>()
 const i18n = useI18nStore()
 const session = useHostedSession()
-const available = computed(() => canReadAloud(session.account))
+const available = computed(() => canReadAloud(session.account, session.siteAi.capabilities))
 const state = ref<'idle' | 'loading' | 'playing'>('idle')
-const failed = ref<'unavailable' | 'error'>()
+const failed = ref<RequestMessage>()
 let request: AbortController | undefined
-let playback: ReturnType<typeof createSpeechPlayback> | undefined
+let speech: SpeechClaim | undefined
 
 /** Markdown and citation markers are for reading, not listening. */
 function spokenText(markdown: string) {
-  return markdownWords(markdown).replace(tutorCitationMarks.citations, '').replace(/\s+/g, ' ').trim().slice(0, speechLimits.textChars)
+  return markdownWords(markdown).replace(tutorCitationMarks.citations, '').replace(/\s+/g, ' ').trim()
 }
 
 function stop() {
   request?.abort()
   request = undefined
-  playback?.close()
-  playback = undefined
+  speech?.release()
+  speech = undefined
   state.value = 'idle'
 }
 
@@ -41,23 +45,15 @@ async function toggle() {
   failed.value = undefined
   state.value = 'loading'
   const controller = request = new AbortController()
+  const claim = speech = claimSpeech(stop)
   try {
-    const player = playback = createSpeechPlayback()
-    const audio = await requestSpeech(text, props.locale, controller.signal)
-    const buffer = await player.decode(audio)
-    if (controller.signal.aborted) return
-    if (!player.play(buffer, stop)) {
-      stop()
-      failed.value = 'error'
-      return
-    }
-    emit('start')
-    state.value = 'playing'
+    await speakText(text, props.locale, claim, controller.signal, () => { state.value = 'playing' })
+    if (!controller.signal.aborted) stop()
   } catch (error) {
     if (controller.signal.aborted) return
     session.handleDenied(error)
     stop()
-    failed.value = error instanceof HostedRequestError && error.status === 503 ? 'unavailable' : 'error'
+    failed.value = requestMessage(error, 'tutorVoiceReadError')
   }
 }
 
@@ -72,7 +68,7 @@ onUnmounted(stop)
       {{ i18n.t(state === 'idle' ? 'tutorVoiceRead' : 'tutorVoiceStopReading') }}
     </Button>
     <p v-if="failed" class="text-xs text-destructive" role="alert">
-      {{ i18n.t(failed === 'unavailable' ? 'tutorReadAloudUnavailable' : 'tutorVoiceReadError') }}
+      {{ i18n.t(failed) }}
     </p>
   </div>
 </template>

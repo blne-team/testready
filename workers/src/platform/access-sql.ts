@@ -1,10 +1,15 @@
-import { dayMs, learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission, type PreviewItemKind } from '@testready/shared'
+import { learningOperations, requiredGrants, type CollectionManagementPermission, type GroupManagementPermission, type LearningOperation, type ManagerPermission, type PreviewItemKind } from '@testready/shared'
+
+/**
+ * The current time in epoch milliseconds, as SQL: the one clock of statements that compare stored times, which also holds
+ * inside a batch, where a time bound from the Worker would have been read before the batch ran.
+ */
+export const sqlNow = "CAST(unixepoch('subsec') * 1000 AS INTEGER)"
 
 export const activeAccount = (account: string) => `${account}.status = 'active'`
 /** Whether account `account` (a SQL expression) lets the site keep its tutor conversations (its Settings preference). */
 export const savesConversations = (account: string) => `(SELECT save_ai_conversations FROM users WHERE id = ${account}) = 1`
-export const activeSession = (session: string) =>
-  `${session}.expires_at > CAST((julianday('now') - 2440587.5) * ${dayMs} AS INTEGER)`
+export const activeSession = (session: string) => `${session}.expires_at > ${sqlNow}`
 
 export function learningGrantRows(account: string) {
   return `SELECT permission FROM account_permissions WHERE user_id = ${account}
@@ -62,9 +67,15 @@ export function groupStaffAccess(permission: GroupManagementPermission, groupId:
       AND reader.permission = 'groups.read' AND reader.group_id IS action.group_id))`)
 }
 
-// The account expression is supplied by repository code, either a bind or an owned row.
+/** Collection `collection` is live: published, and not archived. */
+const liveCollection = (collection: string) => `${collection}.published_at IS NOT NULL AND ${collection}.archived_at IS NULL`
+
+/**
+ * Account `account` is in the audience of live collection `collection` (SQL expressions supplied by repository code, a
+ * bind or an owned row): the audience is every signed-in account, or the members of the collection's groups.
+ */
 export function collectionAccess(account = '?', collection = 'c') {
-  return `${collection}.published_at IS NOT NULL AND (${collection}.audience = 'signed_in' OR EXISTS (
+  return `${liveCollection(collection)} AND (${collection}.audience = 'signed_in' OR EXISTS (
     SELECT 1 FROM collection_groups cg JOIN group_members gm ON gm.group_id = cg.group_id
     WHERE cg.collection_id = ${collection}.id AND gm.user_id = ${account}
   ))`
@@ -84,15 +95,26 @@ export const previewItem = (collection: string, kind: PreviewItemKind, item: str
  * Account `account` reads what `previewed` (a SQL condition built from `previewItem`) admits as a preview of collection
  * `collection`: the collection is published and live, and the account is a member of one of its preview groups.
  */
-export const previewAccess = (account: string, collection: string, previewed: string) => `(${collection}.published_at IS NOT NULL
-  AND ${collection}.archived_at IS NULL AND EXISTS (SELECT 1 FROM collection_preview_groups preview_group
+export const previewAccess = (account: string, collection: string, previewed: string) => `(${liveCollection(collection)}
+  AND EXISTS (SELECT 1 FROM collection_preview_groups preview_group
     JOIN group_members preview_member ON preview_member.group_id = preview_group.group_id
     WHERE preview_group.collection_id = ${collection}.id AND preview_member.user_id = ${account}) AND (${previewed}))`
 
 /**
- * Account `account` reads content of collection `collection` that `previewed` (a SQL condition built from `previewItem`)
- * admits as a preview item: through the audience, which reads all of the collection, or through the preview. Callers
- * check the account's grants, and that the collection is live where the audience reads it.
+ * Account `account` reads content of live collection `collection` that `previewed` (a SQL condition built from
+ * `previewItem`) admits as a preview item: through the audience, which reads all of the collection, or through the
+ * preview. Callers check the account's grants.
  */
 export const contentAccess = (account: string, collection: string, previewed: string) =>
   `((${collectionAccess(account, collection)}) OR ${previewAccess(account, collection, previewed)})`
+
+/**
+ * Material `m` (of either scope, `materials`) is one the account `account` reads at its publication: a collection's
+ * material in a live collection it reaches (`reach`: the audience, or also the preview when the material is a preview
+ * item), or its own material in learning `learning` (a SQL expression; NULL admits no own material). Callers check the
+ * account's grants, and that it still reads the learning an own material belongs to.
+ */
+export const materialAccess = (m: string, account: string, reach: ContentReach, learning: string) => `CASE WHEN ${m}.user_id IS NULL
+  THEN EXISTS (SELECT 1 FROM collections source WHERE source.id = ${m}.collection_id AND ${reach === 'preview'
+    ? contentAccess(account, 'source', previewItem('source', 'material', `${m}.id`)) : collectionAccess(account, 'source')})
+  ELSE ${m}.user_id = ${account} AND ${m}.learning_id IS ${learning} END`

@@ -1,110 +1,50 @@
-import { z } from 'zod'
-import { importEncryptionKey, seal, unseal } from '../platform/secrets'
-import { allowsAiEndpoint, newId, normalizeAiEndpoint, type AiEndpointPolicy, type HostedAiCredential, type NewHostedAiCredential } from '@testready/shared'
-
-export const aiKeyPattern = /^[!-~]{1,2048}$/
-export const aiCredentialNamePattern = /^[^\p{C}]{1,80}$/u
-export const aiCredentialIdPattern = /^[^\p{C}]{1,650}$/u
-
-type StoredKey = { id: string; name: string; ciphertext: string }
-type EndpointKeys = { endpoint: string; encryptedKeys: string }
-
-const deploymentCredentials = z.record(
-  z.string().refine(endpoint => normalizeAiEndpoint(endpoint) === endpoint, 'Not a normalized public HTTPS base URL'),
-  z.record(z.string().refine(name => name.trim() === name && aiCredentialNamePattern.test(name), 'Not a credential name'), z.string().regex(aiKeyPattern)),
-)
+import { aiEndpointError, aiFieldLimits, normalizeAiEndpoint, type AiEndpointPolicy, type AiProvider } from '@testready/shared'
+import type { Bindings } from '../platform/http'
+import { configEncryptionSecret, openSecret, sealSecret, type SecretOwner } from '../platform/secrets'
 
 /**
- * `AI_PROVIDER_KEYS`: named keys by exact endpoint base URL. A malformed value is a deployment error, reported on every
- * request that reads it; the message names the entry, never a key.
+ * Provider API keys (`ai_credentials`): each entered once in Manage → AI for one endpoint, sealed with
+ * `CONFIG_ENCRYPTION_KEY` to its id and endpoint, and named by the model profiles and media capabilities that use it.
  */
-function parseDeploymentCredentials(raw: string | undefined) {
-  if (!raw) return {}
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    throw new Error('AI_PROVIDER_KEYS is not JSON')
-  }
-  const parsed = deploymentCredentials.safeParse(value)
-  if (!parsed.success) throw new Error(`AI_PROVIDER_KEYS is invalid at ${parsed.error.issues.map(issue => issue.path.join(' / ') || '(top level)').join(', ')}`)
-  return parsed.data
+
+export const aiKeyPattern = new RegExp(`^[!-~]{1,${aiFieldLimits.apiKeyChars}}$`)
+export const aiCredentialNamePattern = new RegExp(`^[^\\p{C}]{1,${aiFieldLimits.nameChars}}$`, 'u')
+
+/**
+ * Which endpoints the site may use: `AI_ALLOWED_ENDPOINTS` is `*` for any public HTTPS endpoint, or a comma-separated list
+ * of base URLs. Without `CONFIG_ENCRYPTION_KEY` the site stores no keys, so it allows none. An entry that is not a public
+ * HTTPS base URL is a deployment error, reported on every request that reads it.
+ */
+export function endpointPolicy(env: Bindings): AiEndpointPolicy {
+  if (!configEncryptionSecret(env)) return { any: false, endpoints: [] }
+  const entries = (env.AI_ALLOWED_ENDPOINTS ?? '').split(',').map(value => value.trim()).filter(Boolean)
+  const endpoints = entries.filter(value => value !== '*').map(value => {
+    const endpoint = normalizeAiEndpoint(value)
+    if (!endpoint) throw new Error('AI_ALLOWED_ENDPOINTS lists an entry that is not a public HTTPS base URL')
+    return endpoint
+  })
+  return { any: entries.includes('*'), endpoints: [...new Set(endpoints)] }
 }
 
-const deploymentId = (endpoint: string, name: string) => `deployment:${endpoint}|${name}`
-const encryptionContext = (endpoint: string, id: string) => `${endpoint}\n${id}`
+/** Whether this provider can still use the key's endpoint under the current deployment policy. */
+export const approvedEndpoint = (env: Bindings, { provider, endpoint }: { provider: AiProvider; endpoint: string }) =>
+  !aiEndpointError(endpointPolicy(env), provider, endpoint)
 
-export class HostedAiCredentials {
-  private readonly stored = new Map<string, StoredKey[]>()
-  private readonly deployed = new Map<string, { endpoint: string; name: string; apiKey: string }>()
-
-  constructor(raw: string | undefined, private readonly secret: string | null, private readonly policy: AiEndpointPolicy, endpointKeys: EndpointKeys[]) {
-    const allowed = (endpoint: string) => normalizeAiEndpoint(endpoint) === endpoint && allowsAiEndpoint(policy, endpoint)
-    const keys = policy.any || policy.endpoints.length ? parseDeploymentCredentials(raw) : {}
-    for (const { endpoint, encryptedKeys } of endpointKeys) {
-      if (allowed(endpoint)) this.stored.set(endpoint, JSON.parse(encryptedKeys) as StoredKey[])
-    }
-    // Keys for an endpoint the deployment does not approve stay unused.
-    for (const [endpoint, supplied] of Object.entries(keys).filter(([endpoint]) => allowed(endpoint))) {
-      for (const [name, apiKey] of Object.entries(supplied)) this.deployed.set(deploymentId(endpoint, name), { endpoint, name, apiKey })
-    }
-  }
-
-  get options(): HostedAiCredential[] {
-    return [
-      ...Array.from(this.deployed, ([id, { endpoint, name }]) => ({ id, endpoint, name, source: 'deployment' as const })),
-      ...Array.from(this.stored, ([endpoint, keys]) => keys.map(({ id, name }) => ({ id, endpoint, name, source: 'stored' as const }))).flat(),
-    ]
-  }
-
-  has(endpoint: string, id: string | null) {
-    return !!id && (this.stored.get(endpoint)?.some(key => key.id === id) || this.deployed.get(id)?.endpoint === endpoint)
-  }
-
-  async resolve(endpoint: string, id: string | null, newCredential?: NewHostedAiCredential) {
-    // Without an encryption secret the policy admits no endpoint, so every credential below has a secret to open it.
-    if (!allowsAiEndpoint(this.policy, endpoint)) return { error: 'ai_endpoint_unavailable' } as const
-    const stored = this.stored.get(endpoint) ?? []
-    if (newCredential) {
-      if (stored.some(key => key.name === newCredential.name)) return { error: 'ai_credential_name_taken' } as const
-      return { apiKey: newCredential.apiKey } as const
-    }
-    if (id) {
-      const deployed = this.deployed.get(id)
-      if (deployed?.endpoint === endpoint) return { apiKey: deployed.apiKey } as const
-      const saved = stored.find(key => key.id === id)
-      if (saved) {
-        try {
-          return { apiKey: await unseal(await this.encryptionKey(), encryptionContext(endpoint, saved.id), saved.ciphertext) } as const
-        } catch (error) {
-          console.error('Stored AI credential could not be decrypted', { endpoint, credentialId: saved.id, error: error instanceof Error ? error.name : 'unknown' })
-          return { error: 'ai_api_key_required' } as const
-        }
-      }
-    }
-    return { error: 'ai_api_key_required' } as const
-  }
-
-  /** The key that seals stored credentials. Credentials are only offered with an encryption secret (see `resolve`). */
-  private encryptionKey() {
-    if (!this.secret) throw new Error('AI credential encryption is unavailable')
-    return importEncryptionKey(this.secret)
-  }
-
-  async add(endpoint: string, credential: NewHostedAiCredential) {
-    const id = `stored:${newId()}`
-    const ciphertext = await seal(await this.encryptionKey(), encryptionContext(endpoint, id), credential.apiKey)
-    const encryptedKeys = JSON.stringify([...(this.stored.get(endpoint) ?? []), { id, name: credential.name, ciphertext }])
-    return { id, encryptedKeys }
-  }
-
-  async replace(id: string, apiKey: string) {
-    const entry = this.options.find(key => key.source === 'stored' && key.id === id)
-    if (!entry) return null
-    const { endpoint } = entry
-    const ciphertext = await seal(await this.encryptionKey(), encryptionContext(endpoint, id), apiKey)
-    const stored = this.stored.get(endpoint)!
-    const encryptedKeys = JSON.stringify(stored.map(key => key.id === id ? { ...key, ciphertext } : key))
-    return { endpoint, encryptedKeys }
-  }
+/** A stored key as a profile or media capability reads it with its row: its id, its endpoint and the sealed key. */
+export interface SealedCredential {
+  credentialId: string
+  endpoint: string
+  sealedKey: string
 }
+
+const owner = (id: string, endpoint: string): SecretOwner => ({ kind: 'ai_credential', id, audience: endpoint })
+
+/** Key `apiKey` of credential `id` for `endpoint`, sealed for storage. */
+export const sealCredential = (env: Bindings, id: string, endpoint: string, apiKey: string) => sealSecret(env, owner(id, endpoint), apiKey)
+
+/** The key a stored credential holds. */
+export const openCredential = (env: Bindings, { credentialId, endpoint, sealedKey }: SealedCredential) =>
+  openSecret(env, owner(credentialId, endpoint), sealedKey)
+
+/** The sealed credential of `c`, an `ai_credentials` row, as `SealedCredential` columns. */
+export const sealedCredentialColumns = (c: string) => `${c}.id AS credentialId, ${c}.endpoint, ${c}.sealed_key AS sealedKey`

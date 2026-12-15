@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AccountRole, AccountStatus } from '@testready/shared'
+import { roleLabels } from '@/app/roles'
 import { useI18nStore } from '@/i18n/store'
 import { Badge } from '@/ui/components/badge'
 
@@ -9,7 +10,6 @@ import { Badge } from '@/ui/components/badge'
  */
 const props = defineProps<{ role: AccountRole; status?: AccountStatus; linkExpiresAt?: number | null; current: boolean; compact?: boolean }>()
 const i18n = useI18nStore()
-const roleLabels = { learner: 'managerLearner', manager: 'managerStaff', owner: 'managerOwner' } as const
 const linkOpen = () => props.linkExpiresAt != null && props.linkExpiresAt > Date.now()
 </script>
 
@@ -19,14 +19,14 @@ const linkOpen = () => props.linkExpiresAt != null && props.linkExpiresAt > Date
     <template v-if="status === 'invited'">
       <Badge variant="secondary">{{ i18n.t('managerInvited') }}</Badge>
       <span class="text-xs text-muted-foreground">
-        {{ linkOpen() ? i18n.t('managerLinkExpires', { date: i18n.formatDate(linkExpiresAt!) }) : i18n.t('managerLinkExpired') }}
+        {{ linkOpen() ? i18n.t('managerLinkExpires', { date: i18n.d(linkExpiresAt!, 'date') }) : i18n.t('managerLinkExpired') }}
       </span>
     </template>
     <Badge v-else-if="status === 'suspended'" variant="destructive">{{ i18n.t('managerSuspended') }}</Badge>
     <template v-else-if="status === 'active' && !compact">
       <Badge variant="outline">{{ i18n.t('managerActive') }}</Badge>
       <span v-if="linkOpen()" class="text-xs text-muted-foreground">
-        {{ i18n.t('managerRecoveryLinkExpiresOn', { date: i18n.formatDateTime(linkExpiresAt!) }) }}
+        {{ i18n.t('managerRecoveryLinkExpiresOn', { date: i18n.d(linkExpiresAt!, 'dateTime') }) }}
       </span>
     </template>
     <Badge v-if="current" variant="outline">{{ i18n.t('managerCurrentUser') }}</Badge>
