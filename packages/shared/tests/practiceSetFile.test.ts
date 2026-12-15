@@ -65,6 +65,19 @@ test('a practice set holds any number of questions, saved in requests within the
   assert.deepEqual(practiceSetRequests(draft, { questions: [], moved: [], removed: [] }), [{ ...draft, questions: [], moved: [], removed: [] }])
 })
 
+test('a save from the whole editor form sends only the batch fields, which the strict batch accepts', () => {
+  const form = {
+    id: '019b1a2c-0000-7000-8000-00000000000a', collectionId: '019b1a2c-0000-7000-8000-000000000000', title: 'Bank',
+    revision: null, publishedRevision: null, questions: [],
+  }
+  const question = { id: '019b1a2c-0000-7000-8000-000000000001', position: 0,
+    item: { prompt: 'Which one?', interaction: { kind: 'choice' as const, multiple: false, options: [{ id: 'a', text: 'First', correct: true }, { id: 'b', text: 'Second', correct: false }] } } }
+  const [request, ...rest] = practiceSetRequests(form, { questions: [question], moved: [], removed: [] })
+  assert.equal(rest.length, 0)
+  assert.deepEqual(Object.keys(request!).sort(), ['collectionId', 'moved', 'questions', 'removed', 'title'])
+  assert.equal(practiceSetBatch.safeParse({ ...request, revision: null }).success, true)
+})
+
 test('the largest question fits one request, in the widest characters a text takes', () => {
   const wide = (chars: number) => '界'.repeat(chars)
   const largest = {

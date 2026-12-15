@@ -108,9 +108,10 @@ type PracticeSetChange = { [K in keyof PracticeSetChanges]: { key: K; change: Pr
  * Splits a save's changes into requests of at most `practiceSetLimits.batchBytes` and `batchQuestions` changes each, in
  * order (removals, moves, then questions), each with the draft's title: at least one request, so a title change alone is
  * saved, and a change larger than a request alone in its own, which the Worker refuses as `practice_set_batch_too_large`.
+ * Callers pass the form they edit; only its collection and title go into a request, as the Worker's batch is strict.
  */
-export function practiceSetRequests(draft: Pick<PracticeSetBatch, 'collectionId' | 'title'>, { questions, moved, removed }: PracticeSetChanges) {
-  const fresh = (): PracticeSetRequest => ({ ...draft, questions: [], moved: [], removed: [] })
+export function practiceSetRequests({ collectionId, title }: Pick<PracticeSetBatch, 'collectionId' | 'title'>, { questions, moved, removed }: PracticeSetChanges) {
+  const fresh = (): PracticeSetRequest => ({ collectionId, title, questions: [], moved: [], removed: [] })
   const changes: PracticeSetChange[] = [
     ...removed.map(change => ({ key: 'removed' as const, change })),
     ...moved.map(change => ({ key: 'moved' as const, change })),
