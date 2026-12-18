@@ -6,7 +6,7 @@ Worked example for the [board component design](board-components.md). [Import th
 
 ## How the starter lesson uses the board
 
-Open the 309A starter lecture with the conveyor stopping when the operator releases START. Ask the learner which part of the circuit they would look at. Show the same sequence in the working model, then let them reproduce the symptom by changing one condition.
+Open a motor-starter lecture with a conveyor that stops when the operator releases START. Ask the learner which part of the circuit they would look at. Show the same sequence in the working model, then let them reproduce the symptom by changing one condition.
 
 | Moment | On the schematic | Beside the schematic | Learner action |
 | --- | --- | --- | --- |
@@ -22,9 +22,9 @@ On desktop show both views together. On a phone use the existing reading column,
 
 ## What we can reuse
 
-The local candidate in `.kb/309a-board-candidate` has 17 lessons. Its `verify.mjs` passed against the shared schema, layout checks, draft and publication copies in the local pack, references and recording hashes. It counted 155 pages, 630 steps and 115 question stops. A separate native edition in the local workspace uses 41 inline illustrations and 435 timed cues. Chrome exercised all 630 steps and 115 question stops in the author preview. A phone learner and a desktop author exercised the starter's fault, release and recovery sequence. This checks navigation and rendering. Teaching accuracy and timing against every recording still need review.
+A private course pack, kept outside the repository, was converted to this format and checked against the shared schema, layout checks, draft and publication copies, references and recording hashes. Chrome exercised every step and question stop in the author preview. A phone learner and a desktop author exercised the starter's fault, release and recovery sequence. This checks navigation and rendering. Teaching accuracy and timing against every recording still need review.
 
-In that edition the starter scenario offers separate press and release actions. Its bindings move contact blades, the parcel and rollers, change the drive indicator and show the fault. The learner and the demonstration share one state description. The course supplies the artwork and bindings as data. The application contains no course IDs, coordinate matching or course JavaScript. The original recordings remain separate from the lesson documents.
+In that pack the starter scenario offers separate press and release actions. Its bindings move contact blades, the parcel and rollers, change the drive indicator and show the fault. The learner and the demonstration share one state description. The course supplies the artwork and bindings as data. The application contains no course IDs, coordinate matching or course JavaScript. The original recordings remain separate from the lesson documents.
 
 The five steps on `starter.json` page `trace0` make 68 additions and 40 erasures, including captions. The standalone `animation.js` recognizes a contact by its path text, infers state from labels such as “ON” and chooses illustrations by course key. `bench.js` opens the experiment at a particular page and beat, then searches for matching coordinates in a different page. Use these files as examples of intended behaviour. Keep course scripts out of the application.
 
@@ -97,7 +97,7 @@ The [editor's lesson download](../frontend/src/features/learning/authoring/Lectu
 | Portable review | Package a build of the same Vue lesson player with approved pages, illustrations and recordings, resolved locally. Include engine and lesson versions. For a learner copy, omit protected assessment content and provide a link to the hosted question. Never simulate a passing grade or bundle keys. |
 | PDF or video | Render selected settled states or sample the same player at fixed times with scripted inputs. Explain the comparison in stills or captions. Only the browser version offers controls. |
 
-The local 309A pack has 630 MP3s totaling 39,334,464 bytes. Keep these outside page JSON. Exact replay needs the approved recordings. For hosted reuse, support uploaded recordings as an explicit lecture asset with its own provenance and claims, or prepare speech on the destination and review the timing again. Never pass imported MP3s off as the destination provider's synthesized clips.
+A course pack's recorded narration can run to hundreds of MP3s. Keep these outside page JSON. Exact replay needs the approved recordings. For hosted reuse, support uploaded recordings as an explicit lecture asset with its own provenance and claims, or prepare speech on the destination and review the timing again. Never pass imported MP3s off as the destination provider's synthesized clips.
 
 Keep [existing author and audience permissions](authorization.md#rules-by-api-surface), including collection previews, private learning ownership, quotas and separate publish rights. An author with read access alone can preview. Offline distribution needs an explicit decision about what can leave the site because downloaded files cannot be revoked. Begin with local review of approved material.
 
