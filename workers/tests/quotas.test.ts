@@ -151,15 +151,21 @@ describe('quotas', () => {
     await expectStatus(mine(`/modules/${module}`, 'PUT', { learningId: own, title: 'Week 1', description: '', revision: null }), 200)
     await expectStatus(mine(`/lectures/${lecture}`, 'PUT', { learningId: own, moduleId: module, title: 'Ratios', objectives: '', references: [], practice: null, revision: null }), 200)
     await expectStatus(mine(`/lectures/${lecture}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
-    const image = (cookie: string, id: string, at = lecture) => upload(`${api}/learning/authoring/lectures/${at}/images/${id}`, cookie, 'image/png', png, 'PUT')
+    const image = (cookie: string, id: string, at = lecture) => upload(`${api}/learning/authoring/lectures/${at}/media/${id}`, cookie, 'image/png', png, 'PUT')
     const quota = png.byteLength * 2
     await ownQuotas(creator.id, { fileBytes: quota })
-    await expectStatus(image(creator.cookie, newId()), 204)
+    const kept = newId()
+    await expectStatus(image(creator.cookie, kept), 204)
     await expectStatus(image(creator.cookie, newId()), 204)
     expect(await json(await image(creator.cookie, newId()), 409)).toEqual({ error: 'file_storage_limit', limit: quota, used: quota })
-    // Staff images of a collection's learning count toward nobody's quota.
+    // An own learning's files are its learner's private data, which the browser keeps nothing of.
+    const served = (cookie: string, id: string, at = lecture) => call(`${api}/learning/authoring/lectures/${at}/media/${id}`, { cookie })
+    expect((await served(creator.cookie, kept)).headers.get('Cache-Control')).toBe('private, no-store')
+    // Staff images of a collection's learning count toward nobody's quota, and are content for its audience.
     await ownQuotas(staff.id, { fileBytes: 0 })
-    await expectStatus(image(staff.cookie, newId(), staffLecture), 204)
+    const shared = newId()
+    await expectStatus(image(staff.cookie, shared, staffLecture), 204)
+    expect((await served(staff.cookie, shared, staffLecture)).headers.get('Cache-Control')).toMatch(/^private, max-age=\d+, immutable$/)
   })
 
   it('count the lesson pages of an own learning\'s lectures toward its owner\'s text, and none of a staff learning\'s', async () => {

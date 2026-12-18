@@ -40,13 +40,13 @@ const i18n = useI18nStore()
 await i18n.ready
 
 test('a failure says its code\'s message with the details the Worker sent', () => {
-  const images = requestMessage(new HostedRequestError(409, { error: 'lesson_image_unknown', images: ['a', 'b'] }), 'lessonSaveError')
-  assert.deepEqual(images, { key: 'lessonImageUnknown', named: { images: 'a and b' } })
-  assert.match(i18n.t(images), /images this lecture does not hold: a and b/)
+  const media = requestMessage(new HostedRequestError(409, { error: 'lesson_media_unknown', media: ['a', 'b'] }), 'lessonSaveError')
+  assert.deepEqual(media, { key: 'lessonMediaUnknown', named: { media: 'a and b' } })
+  assert.match(i18n.t(media), /files this lecture does not hold for that kind of object: a and b/)
   const quota = requestMessage(new HostedRequestError(409, { error: 'text_storage_limit', limit: 2 * 1024 * 1024, used: 1024 * 1024 }), 'requestFailed')
   assert.deepEqual(quota, { key: 'textQuotaFull', named: { limit: '2 MB', used: '1 MB' } })
-  const large = requestMessage(new HostedRequestError(413, { error: 'image_too_large', maxBytes: 5 * 1024 * 1024 }), 'boardImageError')
-  assert.equal(i18n.t(large), 'This image is larger than the site stores (5 MB), even scaled down. Choose a smaller image.')
+  const large = requestMessage(new HostedRequestError(413, { error: 'file_too_large', maxBytes: 5 * 1024 * 1024 }), 'boardImageError')
+  assert.equal(i18n.t(large), 'This file is larger than the site stores. Choose a file up to 5 MB.')
   // A count message carries its count; a code the call names itself leaves the call's message; a page's status says the rest.
   assert.match(i18n.t(requestMessage(new HostedRequestError(400, { error: 'material_file_name_too_long' }), 'requestFailed')), /up to 500 characters/)
   assert.equal(requestMessage(new HostedRequestError(404, { error: 'not_found' }), 'practiceSetUnavailable'), 'practiceSetUnavailable')

@@ -10,7 +10,7 @@ import { tutorImage } from './helpers/tutor'
 import { digest } from '../src/platform/digest'
 import { grant, owner, signedIn, sql, type TestAccount } from './helpers/fixtures'
 import { draftLecture, learningFixture, lectureFixture, sourceText } from './helpers/learning'
-import { lessonImage, sampleLesson, firstPage, lessonSave } from './helpers/lessons'
+import { lessonAnimation, lessonImage, lottie, sampleLesson, firstPage, lessonSave } from './helpers/lessons'
 import { imageProvider } from './helpers/image-provider'
 import {
   answerConsent, authorizePath, callTool, connectAgent, connectRequest, exchangeCode, initialize, mcp, openConsent, pkce, redirectUri, refreshTokens, registerClient,
@@ -21,7 +21,7 @@ beforeAll(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 const readTools = ['list_learnings', 'list_collection_learnings', 'get_learning', 'read_sections', 'list_questions', 'get_lecture',
   'list_collection_materials', 'read_material']
 const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lesson', 'generate_lesson_image',
-  'prepare_narration', 'save_material', 'add_own_material', 'write_material_sections', 'upload_lesson_image']
+  'prepare_narration', 'save_material', 'add_own_material', 'write_material_sections', 'upload_lesson_image', 'upload_lesson_animation']
 
 /**
  * An agent session for `who`, recorded directly, with a token the test knows. Agents only ever get this token inside the
@@ -346,7 +346,7 @@ describe('agents authoring through MCP', () => {
     const lesson = sampleLesson(lessonImage(image.body.id))
     expect((await callTool(token, 'write_lesson', { lectureId, ...lessonSave(revision, lesson) })).isError).toBe(false)
     expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(lesson)
-    expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.image_uploaded' AND target_id = ?").bind(lectureId).first('agent_name'))
+    expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.media_uploaded' AND target_id = ?").bind(lectureId).first('agent_name'))
       .toBe('Study Agent')
     // Bytes of another format, an image past what one MCP request decodes, and a request past its bound are refused by name.
     expect(await callTool(token, 'upload_lesson_image', { lectureId, image: btoa('Not an image, only words.') }))
@@ -354,9 +354,20 @@ describe('agents authoring through MCP', () => {
     const large = new Uint8Array(agentRequestLimits.imageBytes + 1)
     large.set(Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0)))
     expect(await callTool(token, 'upload_lesson_image', { lectureId, image: btoa(Array.from(large, byte => String.fromCharCode(byte)).join('')) }))
-      .toEqual({ isError: true, body: { error: 'agent_image_too_large', maxBytes: agentRequestLimits.imageBytes } })
+      .toEqual({ isError: true, body: { error: 'agent_file_too_large', maxBytes: agentRequestLimits.imageBytes } })
     const tooLarge = await mcp(token, 'tools/call', { name: 'upload_lesson_image', arguments: { lectureId, image: 'A'.repeat(agentRequestLimits.requestBytes) } })
     expect([tooLarge.status, JSON.parse(tooLarge.text)]).toEqual([413, { error: 'agent_request_too_large', maxBytes: agentRequestLimits.requestBytes }])
+
+    // A Lottie animation the author has, sent as its JSON: stored as a lecture file for animation objects.
+    const animation = await callTool(token, 'upload_lesson_animation', { lectureId, animation: JSON.parse(new TextDecoder().decode(lottie)) })
+    expect(animation).toEqual({ isError: false, body: { id: expect.any(String) } })
+    const animated = sampleLesson(lessonAnimation(animation.body.id))
+    const next = (await callTool(token, 'get_lecture', { lectureId })).body.lecture.revision
+    expect((await callTool(token, 'write_lesson', { lectureId, ...lessonSave(next, animated) })).isError).toBe(false)
+    // An animation that would load an image from elsewhere is not one a lesson plays.
+    const fetching = { ...JSON.parse(new TextDecoder().decode(lottie)), assets: [{ id: 'img', u: 'images/', p: 'img.png', e: 0 }] }
+    const refused = await mcp(token, 'tools/call', { name: 'upload_lesson_animation', arguments: { lectureId, animation: fetching } })
+    expect(refused.data.result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/Lottie animation/) }] })
   })
 
   it('adds a material of the person\'s own to their learning, which no one else reads, and leaves a collection\'s to its staff', async () => {
@@ -439,8 +450,8 @@ describe('agents propose, people publish', () => {
     // Reading access reads and writes nothing.
     const reader = await agentSession(staff, 'learning:read')
     expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/lesson`, 'PUT', lessonSave(1, sampleLesson()))).status).toBe(403)
-    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/images`, 'POST', { prompt: 'A diagram' })).status).toBe(403)
-    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/images/${newId()}`, 'PUT')).status).toBe(403)
+    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/media`, 'POST', { prompt: 'A diagram' })).status).toBe(403)
+    expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/media/${newId()}`, 'PUT')).status).toBe(403)
     expect((await asAgent(reader.token, `/manager/materials/${newId()}`, 'PUT', { collectionId: sourceCollection, revision: null, title: 'Notes',
       edition: '', sourceUrl: '', bankSlugs: [], file: null })).status).toBe(403)
     expect((await asAgent(reader.token, `/manager/materials/${materialId}/sections`, 'PUT', { save: newId(), from: 0, sections: [], last: true })).status).toBe(403)
@@ -493,6 +504,7 @@ describe('agents propose, people publish', () => {
       ['add_own_material', { learningId: newId(), title: 'Mine' }], ['add_own_material', { learningId: newId(), materialId: newId(), title: 'Mine' }],
       ['write_material_sections', batch], ['write_material_sections', { ...batch, learningId: newId() }],
       ['upload_lesson_image', { lectureId: newId(), image: tutorImage.split(',')[1] }],
+      ['upload_lesson_animation', { lectureId: newId(), animation: JSON.parse(new TextDecoder().decode(lottie)) }],
       ['generate_lesson_image', { lectureId: newId(), prompt: 'A diagram' }],
       ['prepare_narration', { lectureId: newId() }],
     ]

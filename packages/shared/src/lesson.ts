@@ -1,6 +1,6 @@
 import RBush from 'rbush'
 import { z } from 'zod'
-import { boardObjectFamily, boardObjectText, languageTag, lessonMacros, type BoardMark } from './board-object.ts'
+import { boardComponents, boardObjectText, languageTag, lessonMacros, type BoardMark } from './board-object.ts'
 import { boardObject, checkLessonPage, lessonPageOf, type BoardObjectOf, type LearnerObject } from './board-object-schema.ts'
 import { itemView, responseFeedback, type Item, type ItemResponse } from './item.ts'
 import { speechLimits, workerLimits } from './limits.ts'
@@ -144,7 +144,7 @@ export const lessonQuestionIds = (lesson: AnyLesson) => lessonSteps(lesson).flat
 type Box = { x: number; y: number; width: number; height: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 /** Drawings may cross other objects by design (an arrow into a label). */
-const drawn = (item: LessonObject) => boardObjectFamily[item.kind] === 'drawing'
+const drawn = (item: LessonObject) => boardComponents[item.kind].family === 'drawing'
 
 /** A save answers at most `warnings` layout warnings, the first found: enough to fix and save again, and bounded work. */
 const lessonLayoutLimits = { warnings: 20 } as const
@@ -210,7 +210,7 @@ export const lessonSteps = (lesson: AnyLesson): LessonPlayStep[] =>
 export interface LessonBoardState {
   applied: number
   visible: string[]
-  /** Each marked object's marks, each on the whole object or on one part of its formulas. */
+  /** Each marked object's marks, each on the whole object or on one of its named parts. */
   marks: Record<string, { mark: BoardMark; part?: string }[]>
   /** Objects the last applied step added, which the player draws in. */
   fresh: string[]

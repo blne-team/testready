@@ -74,18 +74,27 @@ const checkpoint = (details: string, collection = 'g.collection_id') => `(json_t
     AND NOT EXISTS (SELECT 1 FROM json_each(${details}, '$.practice.questionIds') choice WHERE NOT EXISTS (
       SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND q.id = choice.value))))`
 
-/** Every image the pages `pages` lists show is an image of lecture `lectureId` (SQL expressions). */
-const lessonImagesHeld = (pages: string, lectureId: string) => `NOT EXISTS (
-  SELECT 1 FROM ${objectsIn(pages)} WHERE json_extract(object.value, '$.kind') = 'image'
-    AND NOT EXISTS (SELECT 1 FROM lecture_images i WHERE i.lecture_id = ${lectureId} AND i.id = json_extract(object.value, '$.media')))`
+/**
+ * SQL: the lesson object `object` (a `json_each` row) shows the lecture file `m` (a `lecture_media` row): it names the
+ * file by its `media`, and is of the kind the file is for.
+ */
+export const showsMedia = (object: string, m: string) =>
+  `json_extract(${object}.value, '$.media') = ${m}.id AND json_extract(${object}.value, '$.kind') = ${m}.kind`
+
+/** SQL: the lesson object `object` names a file (`media`) that lecture `lectureId` does not hold for an object of its kind. */
+export const unheldMedia = (object: string, lectureId: string) => `json_extract(${object}.value, '$.media') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM lecture_media m WHERE m.lecture_id = ${lectureId} AND ${showsMedia(object, 'm')})`
+
+/** Every file the pages `pages` lists show is lecture `lectureId`'s, for objects of their kind (SQL expressions). */
+const lessonMediaHeld = (pages: string, lectureId: string) => `NOT EXISTS (SELECT 1 FROM ${objectsIn(pages)} WHERE ${unheldMedia('object', lectureId)})`
 
 /**
  * The lecture readiness rule for a complete candidate snapshot of learning `g`: its details `details` and its lesson's
- * pages `pages` (by default its draft's). Saves recheck the collection's sources and the lesson's images; a page's own
+ * pages `pages` (by default its draft's). Saves recheck the collection's sources and the lesson's files; a page's own
  * structure is validated by `lessonPage` before it can be stored. Publishing also requires a lesson with a page.
  */
 export const lectureReady = (details: string, lectureId: string, { publishing = false, pages = draftPages(lectureId) } = {}) =>
-  `${citable(details)} AND ${lessonCitable(pages)} AND ${checkpoint(details)} AND ${lessonImagesHeld(pages, lectureId)}${publishing
+  `${citable(details)} AND ${lessonCitable(pages)} AND ${checkpoint(details)} AND ${lessonMediaHeld(pages, lectureId)}${publishing
     ? ` AND json_type(${details}, '$.lesson') = 'object' AND EXISTS (${pages})` : ''}`
 
 export type Kind = 'learning' | 'module' | 'lecture'

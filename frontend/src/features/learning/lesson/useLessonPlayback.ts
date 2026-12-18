@@ -1,19 +1,13 @@
-import { computed, inject, onScopeDispose, provide, ref, type InjectionKey, type Ref } from 'vue'
+import { computed, inject, provide, ref, shallowReactive, type InjectionKey, type Ref } from 'vue'
+import { usePreferredReducedMotion } from '@vueuse/core'
 import {
-  lessonBoardAt, lessonPlaybackPace, lessonReachable, lessonSteps, type ItemResponse, type LearnerLesson, type LessonAnswer, type LessonPosition,
-  type LessonPlayStep,
+  lessonScene, lessonReachable,
+  type LessonInput, type ItemResponse, type LearnerLesson, type LessonAnswer, type LessonPosition,
 } from '@testready/shared'
-import { claimSpeech, type SpeechClaim } from '@/ui/speechOutput'
+import { useStepClock, type StepAudio } from './useStepClock'
 
 /** Checks an answer to a question stop: the Worker grades a learner's; an author's preview checks it against the draft. */
 export type CheckAnswer = (question: string, response: ItemResponse) => Promise<LessonAnswer>
-
-/**
- * Where a step's narration plays from, the clips it is said in, in order: a lecture's prepared clips, or speech the site
- * synthesizes for a page the tutor taught; undefined when it has none, and the step shows for its reading time.
- */
-type StepSources = readonly string[] | undefined
-export type StepAudio = (step: LessonPlayStep['step'], signal: AbortSignal) => StepSources | Promise<StepSources>
 
 /** The speed the learner chose, kept for every lesson they open in this tab. */
 const rate = ref<number>(1)
@@ -37,18 +31,19 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
   const failed = ref(false)
   /** Whether what each step says shows as a subtitle over the lesson. */
   const captions = ref(true)
-  /** The page's speech output while a step is being said, which another player or the microphone takes back (`speechOutput`). */
-  let speech: SpeechClaim | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  /** The narration being fetched for the step on the board, which moving on abandons. */
-  let fetching: AbortController | undefined
   /** Play stopped at a question, and goes on once it is answered. */
   let resume = false
+  // Next and Replay also run the clock, but only Play continues to the following step.
+  let continuous = false
 
-  const steps = computed(() => lessonSteps(lesson.value))
+  const scene = computed(() => lessonScene(lesson.value))
+  const steps = computed(() => scene.value.steps)
+  const reduced = usePreferredReducedMotion()
+  const overrides = shallowReactive(new Map<string, LessonInput>())
+  const frame = computed(() => scene.value.at(applied.value, () => reduced.value === 'reduce' ? 1 : clock.progress.value, overrides))
   const total = computed(() => steps.value.length)
   const reachable = computed(() => lessonReachable(lesson.value, id => solved.value.includes(id)))
-  const board = computed(() => lessonBoardAt(lesson.value, applied.value))
+  const board = computed(() => frame.value.board)
   /** The step on the board last, with its page and its place on the page; before the first, step 0 of the first page. */
   const current = computed(() => applied.value ? steps.value[applied.value - 1] : steps.value[0] && { ...steps.value[0], number: 0 })
   const step = computed(() => applied.value ? current.value?.step : undefined)
@@ -63,73 +58,64 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
   /** The question the lesson waits on, which asks the learner for its answer where it stands on the board. */
   const asking = computed(() => waiting.value ? step.value?.ask : undefined)
 
-  function stopSound() {
-    clearTimeout(timer)
-    fetching?.abort()
-    speech?.release()
-    speech = undefined
-  }
-
-  function fail() {
-    failed.value = true
-    playing.value = false
-  }
-
-  /** Says the step on the board; while playing, the next step follows when it is said. */
-  function voice() {
-    stopSound()
-    const now = step.value
-    if (!now) return
-    // Saying a step takes the page's speech output, which pauses the lesson when another player or the microphone takes it.
-    const claim = speech = claimSpeech(pause)
-    const after = () => {
-      if (!playing.value) return
-      if (applied.value < reachable.value) return go(applied.value + 1, true)
+  const clock = useStepClock(audio, rate, {
+    interrupted: pause,
+    failed() {
+      failed.value = true
       playing.value = false
-      resume = waiting.value
-    }
-    const read = () => {
+    },
+    ended() {
       if (!playing.value) return
-      const words = now.say.split(/\s+/).filter(Boolean).length
-      timer = setTimeout(after, Math.max(lessonPlaybackPace.minStepMs, words * lessonPlaybackPace.msPerWord) / rate.value)
-    }
-    // A step's clips play one after another in the page's one speech output; the step is said once the last has played.
-    const speak = (sources: StepSources, index = 0): void => {
-      if (!sources?.length) return read()
-      const ended = index + 1 < sources.length ? () => speak(sources, index + 1) : after
-      claim.play(sources[index]!, rate.value, { ended, failed: fail })
-    }
-    const controller = fetching = new AbortController()
-    const source = audio(now, controller.signal)
-    if (!(source instanceof Promise)) return speak(source)
-    source.then(found => { if (!controller.signal.aborted) speak(found) }, () => { if (!controller.signal.aborted) fail() })
+      if (continuous && applied.value < reachable.value) return go(applied.value + 1, true)
+      playing.value = false
+      resume = continuous && waiting.value
+    },
+  }, () => reduced.value !== 'reduce')
+
+  function interact(id: string, input: LessonInput) {
+    if (!frame.value.accepts(id, input)) return
+    pause()
+    overrides.set(id, input)
+  }
+
+  function voice(continueStep = false) {
+    overrides.clear()
+    failed.value = false
+    if (!step.value) return
+    playing.value = true
+    clock.start(step.value, continueStep)
   }
 
   /** Puts the first `count` steps on the board, as far as the learner can reach, and says the last when `speak`. */
   function go(count: number, speak: boolean) {
     resume = false
+    failed.value = false
     applied.value = Math.max(0, Math.min(count, reachable.value))
     if (speak) voice()
-    else stopSound()
+    else {
+      overrides.clear()
+      clock.reset()
+    }
   }
 
   function play() {
     failed.value = false
-    playing.value = true
-    if (applied.value === 0 || applied.value === total.value) go(applied.value === total.value ? 1 : applied.value + 1, true)
-    else voice()
+    continuous = true
+    if (applied.value === 0 || (applied.value === total.value && !clock.paused())) go(applied.value === total.value ? 1 : applied.value + 1, true)
+    else voice(true)
   }
 
   function pause() {
     playing.value = false
-    stopSound()
+    continuous = false
+    clock.pause()
   }
 
   /** One more step on the board, said once. */
   function next() {
-    playing.value = false
-    failed.value = false
-    if (applied.value < reachable.value) go(applied.value + 1, true)
+    if (applied.value >= reachable.value) return
+    continuous = false
+    go(applied.value + 1, true)
   }
 
   /** The last step taken back off the board. */
@@ -155,10 +141,10 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
     try {
       const result = await check(question, response)
       const held = result.correct && waiting.value && step.value?.ask === question
-      const wasPlaying = resume
+      const wasPlaying = resume || (continuous && playing.value)
       answers.value = { ...answers.value, [question]: result }
       if (!held) return
-      playing.value = wasPlaying
+      continuous = wasPlaying
       go(applied.value + 1, true)
     } catch {
       checkFailed.value = question
@@ -169,12 +155,12 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
 
   function setRate(value: number) {
     rate.value = value
-    speech?.setRate(value)
   }
 
-  onScopeDispose(stopSound)
   return {
     applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, board, current, step, pages, pageStarts,
+    frame, interact, exploring: computed(() => overrides.size > 0),
+    resetControl: (id: string) => overrides.delete(id), hasOverride: (id: string) => overrides.has(id),
     rate, captions, play, pause, next, previous, seek, answer, setRate, replay: () => voice(),
   }
 }
@@ -183,12 +169,12 @@ export type LessonPlayback = ReturnType<typeof useLessonPlayback>
 
 const playbackKey: InjectionKey<LessonPlayback> = Symbol('lessonPlayback')
 
-/** Gives the questions of a lesson's board its playback, which they answer through and show their state from. */
+/** Each page reads its own timeline, even when a taught page sits on a lecture. */
 export const provideLessonPlayback = (playback: LessonPlayback) => provide(playbackKey, playback)
 
-/** The playback of the lesson whose question this is; a question sits only on a lesson's page. */
-export function useLessonQuestions() {
+/** Shared by questions and timed objects in a lesson. */
+export function useActiveLesson() {
   const playback = inject(playbackKey)
-  if (!playback) throw new Error('A lesson question needs its lesson playback')
+  if (!playback) throw new Error('A lesson page needs its playback')
   return playback
 }

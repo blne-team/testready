@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
 import { Info, KeyRound, TriangleAlert } from '@lucide/vue'
-import { boardObjectFamily, type BoardObject, type LearnerObject } from '@testready/shared'
+import { boardComponents, type BoardObject, type FigurePose, type ObjectLayerKind, type LearnerObject } from '@testready/shared'
 import MarkdownText from '@/ui/MarkdownText.vue'
+import BoardAnimation from './BoardAnimation.vue'
+import BoardIllustration from './BoardIllustration'
+import BoardImage from './BoardImage.vue'
+import { figureStyle } from './presentation'
+import BoardControl from './BoardControl.vue'
 import BoardPlot from './BoardPlot.vue'
 import BoardQuestion from './BoardQuestion.vue'
 import BoardShape from './BoardShape.vue'
@@ -20,16 +25,23 @@ import { useLessonMacros } from './lessonMath'
  */
 const props = withDefaults(defineProps<{
   /** A board item, or an object of a lesson's page as learners get it. */
-  item: Exclude<BoardObject<'board'> | LearnerObject<'page'>, { kind: 'document' | 'lesson' }>
-  imageUrl?: (media: string) => string
+  item: Extract<BoardObject<'board'>, { kind: ObjectLayerKind }> | LearnerObject<'page'>
+  /** Sample the component's pose inside its stable placement. */
+  present?: () => FigurePose
+  mediaUrl?: (media: string) => string
   size?: { width: number; height: number }
-  /** Classes for the tagged parts of its formulas, by part name: the marks a lesson's steps put on them. */
+  /**
+   * Classes for its named parts (a formula's tagged terms, a figure's elements, an image's parts), by part name: the marks
+   * a lesson's steps put on them.
+   */
   parts?: Readonly<Record<string, string>>
 }>(), { size: undefined, parts: undefined })
+const pose = computed(() => props.present?.())
+const style = computed(() => figureStyle(pose.value))
 const calloutIcon = { note: Info, key: KeyRound, warning: TriangleAlert } as const
 const macros = useLessonMacros()
 
-const drawn = computed(() => boardObjectFamily[props.item.kind] === 'drawing' ? props.item as Extract<BoardObject, { kind: DrawingKind }> : undefined)
+const drawn = computed(() => boardComponents[props.item.kind].family === 'drawing' ? props.item as Extract<BoardObject, { kind: DrawingKind }> : undefined)
 const host = useTemplateRef<HTMLElement>('host')
 const note = useTemplateRef<HTMLElement>('note')
 /** A board item's words shrink to fit its box: a note's inside its padding, a text's or label's inside the item. */
@@ -41,7 +53,7 @@ const notePadding = `${itemText.notePadding}px`
 </script>
 
 <template>
-  <div ref="host" v-bind="textLanguage(item.lang)" :class="{ 'board-fitted': worded }">
+  <div ref="host" :style="style" v-bind="textLanguage(item.lang)" :class="{ 'board-fitted': worded }">
     <h2 v-if="item.kind === 'heading'" class="lesson-heading font-semibold leading-tight text-board-foreground"><MarkdownText inline :text="item.text" :macros="macros" :parts="parts" /></h2>
     <MarkdownText v-else-if="item.kind === 'text'" class="lesson-body" :class="boardTone[item.color]" :text="item.text" :macros="macros" :parts="parts" />
     <span v-else-if="item.kind === 'label'" class="lesson-label block font-medium" :class="boardTone[item.color]">{{ item.text }}</span>
@@ -53,9 +65,12 @@ const notePadding = `${itemText.notePadding}px`
     <div v-else-if="item.kind === 'note'" ref="note" class="board-note lesson-body size-full overflow-hidden rounded-md border shadow-sm" :class="boardTone[item.color]">
       <MarkdownText :text="item.text" :macros="macros" :parts="parts" />
     </div>
-    <BoardShape v-else-if="drawn" :shape="drawn" :size="size" />
+    <BoardShape v-else-if="drawn" :shape="drawn" :size="size" :trace="pose?.trace" />
+    <BoardIllustration v-else-if="item.kind === 'illustration'" :item="item" :marks="parts" />
     <BoardPlot v-else-if="item.kind === 'plot'" class="lesson-label" :plot="item" />
-    <img v-else-if="item.kind === 'image' && imageUrl" :src="imageUrl(item.media)" :alt="item.alt ?? ''" class="size-full rounded-md object-contain" loading="lazy">
+    <BoardImage v-else-if="item.kind === 'image' && mediaUrl" :item="item" :src="mediaUrl(item.media)" :parts="parts" />
+    <BoardAnimation v-else-if="item.kind === 'animation' && mediaUrl" class="size-full" :item="item" :src="mediaUrl(item.media)" :playhead="pose?.value" />
+    <BoardControl v-else-if="item.kind === 'control' || item.kind === 'scenario'" :item="item" class="lesson-body" />
     <BoardQuestion v-else-if="item.kind === 'question'" :id="item.id" class="lesson-body" :item="item.item" :parts="parts" />
   </div>
 </template>
@@ -65,6 +80,10 @@ const notePadding = `${itemText.notePadding}px`
 .lesson-heading { font-size: 1.35rem; }
 .lesson-body { font-size: 1rem; }
 .lesson-label { font-size: 0.95rem; }
+/* A table in an object's words is ruled and headed in the board's colours, not the app surface's. */
+.lesson-body :deep(th) { background-color: var(--board-panel); }
+.lesson-body :deep(th),
+.lesson-body :deep(td) { border-color: var(--board-line); }
 /* A board item's words take the size that fits its box, and stay inside it. */
 .board-fitted { overflow: hidden; }
 .board-fitted .lesson-body, .board-fitted .lesson-label { font-size: var(--fitted-size, 1rem); }

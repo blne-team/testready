@@ -24,9 +24,12 @@ export function useBoardShortcuts(options: BoardShortcutOptions) {
   const spacePan = ref(false)
   // A board kept laid out under a phone's page is `visibility: hidden`, which only `visibilityProperty` counts as hidden.
   const shown = () => !!options.root.value?.checkVisibility({ visibilityProperty: true })
-  /** Whether a key pressed anywhere on the page, or on the board itself, is for the board. */
+  /**
+   * Whether a key pressed anywhere on the page, or on the board itself, is for the board: not while typing, and not inside
+   * what handles its own keys (`data-own-keys`: a conversation, a viewer, a lesson control).
+   */
   const forBoard = (event: KeyboardEvent) => !typing(event.target) &&
-    !(event.target instanceof Element && event.target.closest('[data-board-thread]')) && !options.editing() && shown()
+    !(event.target instanceof Element && event.target.closest('[data-own-keys]')) && !options.editing() && shown()
 
   onKeyStroke(' ', event => {
     if (event.repeat || !forBoard(event) || event.target instanceof HTMLButtonElement) return

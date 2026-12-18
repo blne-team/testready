@@ -6,6 +6,7 @@ import type { AiCapability, AiMediaSetting, HostedAiSettings } from './hosted-ai
 import type { ManagedCollection } from './management.ts'
 import type { SiteRegistration } from './site.ts'
 import type { GroupQuotas, LearnerQuotas, SiteLimits } from './quotas.ts'
+import type { LessonMediaKind } from './lesson-media.ts'
 
 /** The draft revision a publication or withdrawal applied to, counted from 0. */
 interface AuditedRevision { revision: number }
@@ -69,8 +70,8 @@ export interface AuditDetails extends Publications, ContentChanges {
   /** The groups and items the change added to or removed from the collection's preview. */
   'collection.preview_updated': { addedGroupIds: string[]; removedGroupIds: string[]; addedItems: PreviewItem[]; removedItems: PreviewItem[] }
   'lecture.narration_prepared': AuditedRevision
-  'lecture.image_generated': { imageId: string }
-  'lecture.image_uploaded': { imageId: string }
+  'lecture.image_generated': { mediaId: string }
+  'lecture.media_uploaded': { mediaId: string; kind: LessonMediaKind }
   'agent.connected': AuditedAgent
   'agent.disconnected': AuditedAgent
   'site.languages_updated': SiteLanguages

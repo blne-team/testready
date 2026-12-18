@@ -278,8 +278,8 @@ export interface PreparedNarration {
 }
 
 /**
- * Images authors add to a lecture's lesson, each a stored image. A lecture holds any number: images its draft and
- * publication no longer show are swept. Those in a learner's own learning count toward the learner's stored files
+ * Files authors add to a lecture's lesson, images and animations, each a stored file. A lecture holds any number: files its
+ * draft and publication no longer show are swept. Those in a learner's own learning count toward the learner's stored files
  * (`LearnerQuotas.fileBytes`). An image the site generates for its author is drawn from a prompt of at most
  * `promptChars`.
  */

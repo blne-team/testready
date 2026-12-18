@@ -1,7 +1,8 @@
+import { rasterImageFits } from '@testready/shared'
 import type { RequestContext } from '../platform/http'
 import { collectionStaffAccess, contentAccess, liveAccount, previewItem } from '../platform/access-sql'
 import { AccountRepository, notFound } from '../platform/request'
-import { claimed, claimedOtherwise, rasterImageFits, refusedFile, serveStoredObject, storeClaimedFile, uploadedFile } from '../platform/stored-objects'
+import { claimed, claimedOtherwise, refusedFile, serveStoredObject, storeClaimedFile, uploadedFile } from '../platform/stored-objects'
 
 /**
  * Practice question images, stored files under ids the importing browser chooses, each claimed for one collection
@@ -34,7 +35,7 @@ export class QuestionImages extends AccountRepository {
         WHERE ${claimed('question_image', '?3')} ON CONFLICT(id) DO NOTHING`).bind(...args),
       written: this.db.prepare('SELECT 1 FROM question_images WHERE id = ? AND collection_id = ?').bind(imageId, collectionId),
     })
-    return stored === 'stored' ? c.body(null, 204) : refusedFile(c, stored, 'image_too_large')
+    return stored === 'stored' ? c.body(null, 204) : refusedFile(c, stored)
   }
 
   /**

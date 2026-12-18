@@ -18,7 +18,7 @@ const props = defineProps<{
   objectives: string
   narration: LessonNarration | null
   clipUrl: (clip: string) => string
-  imageUrl: (media: string) => string
+  mediaUrl: (media: string) => string
 }>()
 const i18n = useI18nStore()
 const shown = computed(() => learnerLesson(props.lesson))
@@ -31,6 +31,6 @@ const playback = useLessonPlayback(shown, step => props.narration?.[step.id]?.ma
 
 <template>
   <div class="flex min-h-[min(36rem,70dvh)] flex-1 flex-col">
-    <LearningBoard :label="i18n.t('lessonPreview')" :lesson="{ document: shown, playback, imageUrl, title, objectives }" />
+    <LearningBoard :label="i18n.t('lessonPreview')" :lesson="{ document: shown, playback, mediaUrl, title, objectives }" />
   </div>
 </template>

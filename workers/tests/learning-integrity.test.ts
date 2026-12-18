@@ -42,7 +42,7 @@ describe('published learning stays as published', () => {
     await fixture.publishAll()
     const { staff, reader, lectureId, revision, author: staffAuthor } = fixture
     const image = newId()
-    const put = (bytes: Uint8Array, id = image) => upload(`${api}/learning/authoring/lectures/${lectureId}/images/${id}`, staff.cookie, 'image/png', bytes, 'PUT')
+    const put = (bytes: Uint8Array, id = image) => upload(`${api}/learning/authoring/lectures/${lectureId}/media/${id}`, staff.cookie, 'image/png', bytes, 'PUT')
     const altered = Uint8Array.from(png)
     altered[altered.length - 1] = altered[altered.length - 1]! ^ 1
     await expectStatus(put(png), 204)
@@ -55,7 +55,7 @@ describe('published learning stays as published', () => {
 
     // Once a published lecture shows it, reusing the id cannot change what learners see.
     expect(await json(await put(altered), 409)).toEqual({ error: 'stored_file_conflict' })
-    expect(new Uint8Array(await (await call(`${api}/learning/authoring/lectures/${lectureId}/images/${image}`, { cookie: reader.cookie })).arrayBuffer())).toEqual(png)
+    expect(new Uint8Array(await (await call(`${api}/learning/authoring/lectures/${lectureId}/media/${image}`, { cookie: reader.cookie })).arrayBuffer())).toEqual(png)
   })
 })
 

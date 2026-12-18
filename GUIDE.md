@@ -134,8 +134,11 @@ Under a collection, open **Study materials** and select **Add study material**.
 3. Review the sections, save the draft, and publish the material.
 
 The imported file is kept as the material's original; importing another replaces it and its sections, and **Remove the
-original** takes it off. Learners' boards show the original in a document viewer (a PDF by page, a recording in a
-player from a section's moment, other formats by section), and each section stays searchable and citable.
+original** takes it off. Learners read the original on the material's page and on their boards: a PDF page by page, a
+presentation slide by slide as the deck lays it out, a recording in a player from a section's moment, and other formats
+by section. Each section stays searchable and citable, and a citation or a question to the tutor about a slide finds the
+slide's text. The browser draws a deck's slides itself, so a slide drawn imperfectly (an unusual chart or effect) can be
+checked against the original with **Open file**; slides never run scripts or follow links.
 
 Learners find a material only once its collection is published too. A collection may contain study materials without
 practice sets.
@@ -159,7 +162,7 @@ of modules and lectures there, or let a [connected agent](#connect-an-agent) dra
 Each lecture teaches one **lesson**: a board its author builds up in steps, under the lecture's title. A lesson has
 pages, shown side by side in a row. Each page has regions: a figure region places its objects at positions, and a flow region stacks them in order.
 Objects are headings and Markdown text (both with math), labels, callouts, drawings (rectangles, ellipses, lines, arrows and
-paths), plots, images and questions, coloured from one palette: ink, yellow, green, blue, red and violet. A question holds one
+paths), plots, images, illustrations, controls, scenarios and questions, coloured from one palette: ink, yellow, green, blue, red and violet. A question holds one
 item, written as in a [practice set file](#import-a-question-bank). Each page has its own steps; a step adds, emphasizes
 (underline, circle or highlight) or erases objects of its page while its narration plays. A step can ask one of its
 page's questions (its `ask`); the lesson then waits until the learner answers it correctly. TestReady grades each
@@ -185,12 +188,158 @@ acos, atan, sinh, cosh, tanh, exp, log (natural, or `log(x, base)`), log10, log2
 sign, min and max. Where a function has no value (`sqrt(x)` below zero) its curve has a gap. The [plot
 limits](packages/shared/src/plot.ts) bound its expressions, graphs and points.
 
+#### Animate a figure or let the learner operate it
+
+Use **Import lesson file** to try the [holding circuit lesson](packages/shared/tests/fixtures/holding-circuit.lesson.json)
+in a draft. On step two, watch the contact close and follow the highlighted path. On step three, choose **Add fault**,
+then **Press START** and **Release START**. Compare the result with the same sequence after **Clear fault**.
+This is a simplified illustration of two parallel paths. It omits the supply, stop circuit and protective devices.
+
+For motion alone, add a `cues` array to a step. This step highlights a path already on the page.
+
+```json
+{ "id": "follow", "say": "Follow the lower branch.", "ops": [],
+  "cues": [{ "object": "wire", "track": "trace", "at": 0.2, "until": 0.9, "from": 0, "to": 1 }] }
+```
+
+Times run from 0 to 1 across the step. Each narration clip gets an equal share, and silent steps use reading time.
+Keep intervals on each track in order without overlap. The figure holds its final pose until another cue changes it
+or the step erases the object. Reduced motion shows the settled pose. Use words to explain changes that matter.
+
+| Track | Values |
+| --- | --- |
+| `x`, `y` | Translation in percent of the object's own width or height, from −100 to 100 |
+| `rotate` | Degrees from −3600 to 3600, optionally around a `pivot` given as two percentages, default `[50, 50]` |
+| `scale`, `opacity` | Size factor from 0 to 8, or opacity from 0 to 1 |
+| `scaleX`, `scaleY` | Width from the left or height from the bottom, factor from 0 to 8. A rotation pivot sets the shared origin when combined. |
+| `trace` | Fraction of a line, arrow or path to highlight, from 0 to 1 |
+| `value` | A slider or switch position from 0 to 1. Switches turn on at 0.5. |
+| `state` | An available destination state of a scenario. Give only `object`, `track`, `at` and `to`. |
+
+To let learners rotate a drawing called `arm`, place this object in a flow region called `notes`.
+Add both objects in the same step or add the arm first.
+
+```json
+{ "id": "angle", "kind": "control", "region": "notes", "text": "Turn the arm",
+  "input": "slider", "initial": 0,
+  "bindings": [{ "object": "arm", "track": "rotate", "from": 0, "to": 90, "pivot": [0,50] }] }
+```
+
+Use `input: "switch"` for two positions. To demonstrate the movement, animate the control's `value`.
+Each binding drives one property of a visible drawing, label, plot, image or illustration in a figure on that page.
+While the control is visible, it owns that property. Erase it before or alongside its target.
+
+For actions that depend on earlier choices, use a `scenario`. Its first state is the starting point. Each state has
+an `id`, a description in `text` and a list of `actions` with button text and a destination `to`. Each binding
+adds a `when` list of state IDs. It uses `to` in those states and `from` in all others.
+See the [shared limits and track definitions](packages/shared/src/lesson-motion.ts).
+
+Operating a control pauses playback. **Reset control** restores that control to the paused demonstration.
+Play resumes the explanation. Replaying or moving to a step clears local experiments.
+A downloaded lesson file includes the authored controls and cues. Import it into TestReady to play it again.
+
+#### Animate part of an illustration
+
+Place an `illustration` in a figure region. Give each moving shape, group or text element a local ID.
+For example, a meter can have a fixed face and a moving needle.
+
+```json
+{ "id": "meter", "region": "diagram", "kind": "illustration",
+  "box": { "x": 0, "y": 0, "width": 100, "height": 100 },
+  "alt": "Meter needle moving from the left to the right end of the dial",
+  "svg": "<svg viewBox='0 0 160 90'><rect width='160' height='90' fill='#263238'/><path d='M30 25 Q80 -5 130 25' stroke='white' fill='none'/><g id='needle'><path d='M80 75 L30 25' stroke='orange' stroke-width='3'/></g></svg>" }
+```
+
+This step turns the needle around its lower right corner. The pivot and translations use the part's own bounds.
+A binding accepts the same `part` field. Leave it out to move the whole meter.
+
+```json
+{ "id": "measure", "say": "Watch the needle move across the dial.", "ops": [{ "op": "add", "id": "meter" }],
+  "cues": [{ "object": "meter", "part": "needle", "track": "rotate", "pivot": [100, 100],
+             "from": 0, "to": 90, "at": 0.15, "until": 0.9 }] }
+```
+
+A step can also point at a part: `{ "op": "emphasize", "id": "meter", "mark": "highlight", "part": "needle" }` puts a
+glow under the needle, and `circle` or `underline` outlines it. The mark moves with the part.
+
+Use a positive `viewBox`, SVG shapes, groups, text (with `tspan` and `textPath`) and `use`, and in `defs` the
+definitions they refer to: gradients, patterns, clip paths, masks, filters (blur, drop shadow, offset, colour matrix,
+blend, composite, merge, morphology, turbulence and displacement), markers such as arrowheads, and symbols to reuse.
+Every reference is local, `url(#id)` or `href="#id"`, and names a definition of the right kind. Trace a `path`, `line`
+or `polyline`. Give the illustration meaningful `alt` text. Scripts, style sheets and `style` attributes, links,
+embedded or external files, `feImage` and SVG animations are excluded. The [drawing vocabulary](packages/shared/src/illustration.ts) limits each drawing
+to 48,000 characters, 800 elements and 24 levels. The whole page must still fit one lesson save.
+
+#### Point at parts of a photo or slide
+
+An image on a lesson page can list named `parts`: regions of what it shows, such as a terminal on a photographed device
+or a formula on a slide. Each part has an `id`, a `text` that names it for screen readers and the tutor, a `shape`
+(`rectangle` or `ellipse`) and a `box` in percent of the **image itself**, not of the object's box, so it stays on its
+feature at every size, including when the image is letterboxed in its box.
+
+```json
+{ "id": "photo", "region": "diagram", "kind": "image", "media": "<image id>",
+  "box": { "x": 0, "y": 0, "width": 100, "height": 100 }, "alt": "A contactor seen from the front",
+  "parts": [{ "id": "aux", "text": "Auxiliary contact", "shape": "rectangle",
+              "box": { "x": 62, "y": 20, "width": 18, "height": 30 } }] }
+```
+
+A part is hidden until a step marks it, as it marks a formula's part, or a cue or control presents it:
+
+```json
+{ "op": "emphasize", "id": "photo", "mark": "highlight", "part": "aux" }
+```
+
+A cue or binding names the part with `part` and moves, scales or fades it (`x`, `y`, `rotate`, `scale`, `opacity`), so
+the same scenario can show a contact on the schematic and on the photograph.
+
+#### Bring in slides, pictures and figures
+
+**Add pages from a file** under **Lesson file** adds lesson pages from what you already have. The new pages follow the
+lesson's pages, or start a lesson when there is none, and each shows its figure in one silent step: download the lesson
+file to add narration, mark parts or put questions beside it, then import it again.
+
+- **A PDF slide deck** adds a page for each slide. Export a presentation as a PDF first. The browser draws each slide,
+  stores it as a lesson image, and takes the slide's text as its alt text; a scanned slide without text is named by the
+  file name and its number.
+- **An SVG figure**, such as a diagram exported from Inkscape, Illustrator, Figma or draw.io, stays a drawing: it is sharp
+  at any size, and each element with an id is a part that steps can mark, move or trace by name, as in an illustration written
+  in the lesson file. The browser writes its styles as attributes and leaves out editors' data, and the figure's
+  `<title>` becomes its alt text. A drawing that needs clips, masks, filters or embedded pictures is added as a picture
+  instead, and the editor says so.
+- **A picture** (a photo or a scan) is stored as a lesson image; name its parts in the lesson file as above.
+- **A Lottie animation** (Bodymovin JSON, as After Effects, Figma plugins and LottieFiles export it) is stored as a
+  lesson file and shown by an `animation` object. Its images must be embedded, and its fonts must name no file.
+
+#### Play an animation
+
+An `animation` shows a stored Lottie file in a figure region, described by `alt` (or `decorative: true`) as an image is:
+
+```json
+{ "id": "spin", "region": "diagram", "kind": "animation", "media": "<file id>",
+  "box": { "x": 0, "y": 0, "width": 100, "height": 100 }, "alt": "The rotor turning as the contactor closes" }
+```
+
+Its `value` is its playhead, from 0 (its first frame) to 1 (its last). A step's cue plays it with the narration, and a
+slider bound to it lets the learner scrub it; a scenario state can hold it at a frame:
+
+```json
+{ "id": "close", "say": "Now the contactor closes.", "ops": [{ "op": "add", "id": "spin" }],
+  "cues": [{ "object": "spin", "track": "value", "from": 0, "to": 1, "at": 0, "until": 1 }] }
+```
+
+Without a cue or binding it plays at its own speed once, or again and again with `"loop": true`. Where the learner's
+device reduces motion it rests on its last frame (a loop, its first). It also takes the transform tracks, so a cue can
+fade or move it. The player is lottie-web's light build, which never runs an animation's expressions.
+
+#### Preview and save
+
 The lecture editor plays the draft lesson as learners see it. There you can:
 
 - **Import lesson file** to replace the draft lesson with a JSON lesson file, or **Download lesson file** to edit the
   current one. An invalid file is not saved; the editor lists each problem with its path.
 - read the **Layout warnings**, which name regions or objects that overlap;
-- **Upload image** under **Lesson images** and **Copy image id** to use it as the `media` of an image object;
+- **Upload image or animation** under **Lesson files** and **Copy file id** to use it as the `media` of an image or animation object;
 - **Prepare narration** to voice the steps with the site's speech provider, in the lesson's language and the configured
   voice, and listen before publishing. It voices a long lesson in rounds, and the **Narration** card shows how many
   spoken steps are ready. **Publish** first prepares any narration still missing, then publishes; a lecture is published

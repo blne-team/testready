@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, toRef, watch } from 'vue'
-import { lessonPageRatio, lessonPlayerBands, type BoardBox, type BoardObjectOf } from '@testready/shared'
+import { lessonPageRatio, lessonPlayerBands, type BoardObjectOf } from '@testready/shared'
 import { useTaughtPlayback } from './useTaughtPlayback'
 import { useI18nStore } from '@/i18n/store'
 import LessonPageView from '../lesson/LessonPageView.vue'
@@ -19,9 +19,7 @@ import { textLanguage } from '../objects/language'
  */
 const props = defineProps<{
   item: BoardObjectOf<'lesson', 'board'>
-  box: BoardBox
-  /** Whether the player takes the pointer (in Select mode); otherwise the board's tool draws over it. */
-  interactive: boolean
+  active: boolean
   /** Whether the page is the tutor's proposal, not yet kept. */
   proposed: boolean
 }>()
@@ -38,15 +36,16 @@ function selectStep() {
 watch(() => props.proposed, proposed => {
   if (!proposed && !interacted) playback.seek(playback.total.value)
 })
-const placement = computed(() => ({
-  left: `${props.box.x}px`, top: `${props.box.y}px`, width: `${props.box.width}px`, height: `${props.box.height}px`,
-  caption: `${lessonPlayerBands.caption}px`,
-}))
+const captionHeight = `${lessonPlayerBands.caption}px`
+const shown = computed(() => !!column.value || props.active)
+watch(shown, visible => {
+  if (!visible) playback.pause()
+})
 </script>
 
 <template>
   <Teleport :to="column" :disabled="!column">
-    <div class="flex min-h-0 flex-col" :class="column ? 'flex-1' : 'board-taught pointer-events-none absolute overflow-hidden rounded-md border border-board-line bg-board text-board-foreground shadow-sm'">
+    <div v-if="shown" class="flex min-h-0 flex-col" :class="column ? 'flex-1' : 'board-taught pointer-events-none size-full overflow-hidden rounded-md border border-board-line bg-board text-board-foreground shadow-sm'">
       <p v-if="!column" class="board-taught-caption shrink-0 truncate px-1.5 text-xs">{{ i18n.t('boardTaughtPage') }}</p>
       <div class="min-h-0 flex-1" :class="column ? 'overflow-auto bg-muted p-2' : 'flex items-center justify-center overflow-hidden'"
         :data-scrolls="column ? true : undefined" v-bind="textLanguage(item.lang)">
@@ -55,14 +54,12 @@ const placement = computed(() => ({
             :selected="[]" @select="selectStep" />
         </div>
       </div>
-      <LessonPlayer class="shrink-0" :class="column || interactive ? 'pointer-events-auto' : 'pointer-events-none'" :playback="playback"
+      <LessonPlayer class="pointer-events-auto shrink-0" :playback="playback"
         :lang="item.lang" contained @pointerdown="selectStep" @focusin="selectStep" />
     </div>
   </Teleport>
 </template>
 
 <style scoped>
-/* The page sits at its item's box in world units, whatever the camera shows. */
-.board-taught { left: v-bind('placement.left'); top: v-bind('placement.top'); width: v-bind('placement.width'); height: v-bind('placement.height'); }
-.board-taught-caption { height: v-bind('placement.caption'); line-height: v-bind('placement.caption'); }
+.board-taught-caption { height: v-bind(captionHeight); line-height: v-bind(captionHeight); }
 </style>

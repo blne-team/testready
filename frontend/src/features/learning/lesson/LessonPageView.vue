@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { useActiveLesson } from './useLessonPlayback'
 import { boxedKind, lessonPageRatio, type LearnerLesson, type LessonBoardState } from '@testready/shared'
 import BoardObjectView from '../objects/BoardObjectView.vue'
 import { objectLabel } from '../objects/objectLabel'
 import { revealOnPage } from './reveal'
-// The board's type is KaTeX's own Computer Modern face, so its text and its formulas read as one hand.
-import 'katex/dist/katex.min.css'
+import { drawing } from '../objects/drawing'
 
 /**
  * One page of a lesson. Regions keep the author's 16:10 layout when the page is wide enough (a frame on the board) and
  * stack in reading order when it is not (a phone). Objects are drawn in as their step adds them and carry the marks
- * steps give them, on the whole object or on tagged parts of its formulas. Clicking an object selects it, to ask the
+ * steps give them, on the whole object or on its named parts (a formula's tagged terms, a figure's elements, an image's parts). Clicking an object selects it, to ask the
  * tutor about it; each object also has its own toggle for the keyboard and screen readers.
  *
  * Nothing leaves its page: on the 16:10 page a flow region, and an object's box in a figure, scroll what outgrows them
@@ -22,11 +22,14 @@ const props = defineProps<{
   board: LessonBoardState
   /** The board's selection, which may hold objects of this page. */
   selected: readonly string[]
-  imageUrl?: (media: string) => string
+  mediaUrl?: (media: string) => string
 }>()
 const emit = defineEmits<{ select: [id: string, multiple: boolean] }>()
+/** A figure part's marks, as wide at any size: its outline at the stroke width, its glow wide and translucent (`drawing.mark`). */
+const [markOutline, markGlow, markGlowOpacity] = [`${drawing.width}px`, `${drawing.mark.glow}px`, drawing.mark.glowOpacity]
 const root = useTemplateRef<HTMLElement>('root')
 
+const { frame } = useActiveLesson()
 const visible = computed(() => new Set(props.board.visible))
 const fresh = computed(() => new Set(props.board.fresh))
 const pageRatio = String(lessonPageRatio)
@@ -57,7 +60,7 @@ const regions = computed(() => props.page.regions.map(region => ({
       /** A boxed object's words scroll inside its box; a drawing draws inside it. */
       contained: !!item.box && !boxedKind(item.kind),
       marks: marks.some(mark => !mark.part) ? marks.filter(mark => !mark.part).map(mark => `lesson-mark-${mark.mark}`) : unmarked,
-      parts: partClasses(marks),
+      parts: partClasses(marks), present: frame.value.presentation(item.id),
     }
   }),
 })))
@@ -82,11 +85,11 @@ function pick(event: MouseEvent, id: string) {
     <div class="lesson-regions">
       <div v-for="region in regions" :key="region.id" class="lesson-region" :class="`lesson-region-${region.kind}`" :style="region.style"
         :data-scrolls="region.kind === 'flow' || undefined">
-        <div v-for="{ item, style, contained, marks, parts } in region.objects" :key="item.id" :data-object-id="item.id"
-          class="lesson-object" :class="[style ? 'lesson-placed' : 'relative', marks, { 'lesson-fresh': fresh.has(item.id), 'lesson-selected': selected.includes(item.id) }]"
+        <div v-for="{ item, style, contained, marks, parts, present } in region.objects" :key="item.id" :data-object-id="item.id"
+          class="lesson-object" :data-motion="present ? true : undefined" :class="[style ? 'lesson-placed' : 'relative', marks, { 'lesson-fresh': !present && fresh.has(item.id), 'lesson-selected': selected.includes(item.id) }]"
           :style="style" @click="pick($event, item.id)">
-          <BoardObjectView :class="{ 'size-full': style, 'lesson-contained': contained }" :data-scrolls="contained || undefined" :item="item" :parts="parts"
-            :image-url="imageUrl" />
+          <BoardObjectView :class="{ 'size-full': style, 'lesson-contained': contained }" :data-scrolls="contained || undefined" :item="item" :parts="parts" :present="present"
+            :media-url="mediaUrl" />
           <!-- An object's toggle is read by screen readers, and shows its name just above the object while the keyboard is on it. -->
           <button type="button" :aria-pressed="selected.includes(item.id)" @click.stop="emit('select', item.id, $event.shiftKey)"
             class="sr-only rounded-md bg-board-panel text-xs text-board-foreground focus-visible:not-sr-only focus-visible:absolute focus-visible:start-0
@@ -102,13 +105,13 @@ function pick(event: MouseEvent, id: string) {
 
 <style scoped>
 /*
- * Board type: sizes are percentages of the page's width (`cqi` of the page), so a page scales as one picture. A figure
- * region is its own container, and its text keeps the same share of the figure when a narrow page stacks and resizes it,
- * never smaller than stays readable.
+ * Board type, in the app's typeface (formulas keep KaTeX's own): sizes are percentages of the page's width (`cqi` of the
+ * page), so a page scales as one picture. A figure region is its own container, and its text keeps the same share of the
+ * figure when a narrow page stacks and resizes it, never smaller than stays readable.
  */
 .lesson-page {
   container: lesson-page / inline-size; --lesson-heading: 3.1; --lesson-body: 1.75; --lesson-label: 1.7;
-  font-family: KaTeX_Main, 'Latin Modern Roman', 'Times New Roman', serif;
+  font-family: var(--font-sans);
 }
 /* The board type of the page's objects: fixed sizes while the page stacks, shares of the page once it keeps its layout. */
 @container lesson-page (min-width: 40rem) {
@@ -116,6 +119,7 @@ function pick(event: MouseEvent, id: string) {
   .lesson-regions :deep(.lesson-body) { font-size: calc(var(--lesson-body) * 1cqi); }
   .lesson-regions :deep(.lesson-label) { font-size: calc(var(--lesson-label) * 1cqi); }
 }
+.lesson-region-figure:has(> [data-motion]) { overflow: clip; overflow-clip-margin: 0.75rem; }
 .lesson-region-figure { container: lesson-figure / inline-size; }
 .lesson-region-figure :deep(.lesson-heading) { font-size: max(1.1rem, calc(var(--lesson-heading) * 1cqi / var(--span))); }
 .lesson-region-figure :deep(.lesson-body) { font-size: max(0.8rem, calc(var(--lesson-body) * 1cqi / var(--span))); }
@@ -159,6 +163,14 @@ function pick(event: MouseEvent, id: string) {
 .lesson-object :deep(.lesson-part-underline) { background: linear-gradient(var(--board-accent), var(--board-accent)) no-repeat 0 100% / 100% 2px; }
 .lesson-object :deep(.lesson-part-highlight) { background-color: color-mix(in srgb, var(--board-accent) 30%, transparent); border-radius: 0.15em; }
 .lesson-object :deep(.lesson-part-circle) { border-radius: 50%; box-shadow: 0 0 0 2px var(--board-accent); padding: 0 0.15em; }
+/* A figure's marked part: copies of its shapes in the accent, a glow under it or an outline over it, as wide at any size. */
+.lesson-object :deep(:is(.illustration-glow, .illustration-outline)),
+.lesson-object :deep(:is(.illustration-glow, .illustration-outline) *) {
+  fill: none; stroke: var(--board-accent); stroke-dasharray: none; stroke-linecap: round; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke; pointer-events: none;
+}
+.lesson-object :deep(.illustration-glow), .lesson-object :deep(.illustration-glow *) { stroke-width: v-bind(markGlow); stroke-opacity: v-bind(markGlowOpacity); }
+.lesson-object :deep(.illustration-outline), .lesson-object :deep(.illustration-outline *) { stroke-width: v-bind(markOutline); }
 @media (prefers-reduced-motion: reduce) {
   .lesson-fresh, .lesson-mark-underline, .lesson-mark-circle::after { animation: none; }
 }

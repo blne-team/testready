@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "lang": "en",
+  "pages": [{
+    "id": "holding",
+    "regions": [
+      { "id": "diagram", "kind": "figure", "box": { "x": 3, "y": 5, "width": 56, "height": 90 } },
+      { "id": "notes", "kind": "flow", "box": { "x": 62, "y": 5, "width": 35, "height": 90 } }
+    ],
+    "objects": [
+      { "id": "title", "kind": "heading", "text": "What keeps the coil on?", "region": "diagram", "box": { "x": 1, "y": 0, "width": 98, "height": 15 } },
+      { "id": "wires", "kind": "path", "region": "diagram", "box": { "x": 0, "y": 0, "width": 100, "height": 100 },
+        "d": "M5 36 H31 M47 36 H76 M90 36 H97 M21 36 V66 H31 M47 66 H57 V36", "alt": "START and the auxiliary contact form parallel paths to the coil." },
+      { "id": "start", "kind": "line", "points": [0,50,100,50], "region": "diagram", "box": { "x": 31, "y": 31, "width": 16, "height": 10 } },
+      { "id": "aux", "kind": "line", "points": [0,50,100,50], "region": "diagram", "box": { "x": 31, "y": 61, "width": 16, "height": 10 } },
+      { "id": "coil", "kind": "ellipse", "color": "green", "fill": true, "region": "diagram", "box": { "x": 76, "y": 29, "width": 14, "height": 14 } },
+      { "id": "pick", "kind": "line", "points": [0,50,100,50], "region": "diagram", "box": { "x": 5, "y": 31, "width": 71, "height": 10 } },
+      { "id": "hold", "kind": "path", "d": "M5 36 H21 V66 H57 V36 H76", "region": "diagram", "box": { "x": 0, "y": 0, "width": 100, "height": 100 } },
+      { "id": "startLabel", "kind": "label", "text": "START", "region": "diagram", "box": { "x": 33, "y": 17, "width": 31, "height": 8 } },
+      { "id": "auxLabel", "kind": "label", "text": "Auxiliary contact", "region": "diagram", "box": { "x": 24, "y": 71, "width": 52, "height": 10 } },
+      { "id": "coilLabel", "kind": "label", "text": "Coil", "region": "diagram", "box": { "x": 79, "y": 46, "width": 20, "height": 8 } },
+      { "id": "question", "kind": "text", "region": "notes", "text": "Watch the lower path as you release START. What changes if the auxiliary contact stays open?" },
+      { "id": "starter", "kind": "scenario", "text": "Holding circuit", "region": "notes",
+        "states": [
+          { "id": "idle", "text": "Coil off. Both contacts are open.", "actions": [{ "text": "Press START", "to": "pressed" }, { "text": "Add fault", "to": "fault" }] },
+          { "id": "pressed", "text": "Coil on. Both contacts are closed.", "actions": [{ "text": "Release START", "to": "running" }] },
+          { "id": "running", "text": "The auxiliary contact keeps the coil on.", "actions": [{ "text": "Stop", "to": "idle" }] },
+          { "id": "fault", "text": "Coil off. The auxiliary contact is stuck open.", "actions": [{ "text": "Press START", "to": "testing" }, { "text": "Clear fault", "to": "idle" }] },
+          { "id": "testing", "text": "Only START supplies the coil. The auxiliary contact is still open.", "actions": [{ "text": "Release START", "to": "fault" }] }
+        ],
+        "bindings": [
+          { "object": "start", "track": "rotate", "pivot": [0,50], "from": -27, "to": 0, "when": ["pressed","testing"] },
+          { "object": "aux", "track": "rotate", "pivot": [0,50], "from": -27, "to": 0, "when": ["pressed","running"] },
+          { "object": "coil", "track": "opacity", "from": 0.35, "to": 1, "when": ["pressed","running","testing"] },
+          { "object": "pick", "track": "opacity", "from": 0, "to": 1, "when": ["pressed","testing"] },
+          { "object": "pick", "track": "trace", "from": 0, "to": 1, "when": ["pressed","testing"] },
+          { "object": "hold", "track": "opacity", "from": 0, "to": 1, "when": ["running"] },
+          { "object": "hold", "track": "trace", "from": 0, "to": 1, "when": ["running"] }
+        ]
+      }
+    ],
+    "steps": [
+      { "id": "introduce", "say": "Here are two paths to one coil. Both start open.",
+        "ops": [
+          { "op": "add", "id": "title" }, { "op": "add", "id": "wires" }, { "op": "add", "id": "start" },
+          { "op": "add", "id": "aux" }, { "op": "add", "id": "coil" }, { "op": "add", "id": "pick" },
+          { "op": "add", "id": "hold" }, { "op": "add", "id": "startLabel" }, { "op": "add", "id": "auxLabel" },
+          { "op": "add", "id": "coilLabel" }, { "op": "add", "id": "question" }, { "op": "add", "id": "starter" }
+        ]
+      },
+      { "id": "demonstrate", "say": "Press START. The auxiliary contact closes. Release START and follow the lower path. The coil stays on.", "ops": [],
+        "cues": [{ "object": "starter", "track": "state", "at": 0.08, "to": "pressed" }, { "object": "starter", "track": "state", "at": 0.43, "to": "running" }] },
+      { "id": "compare", "say": "Now stop and add the fault. Press and release START again.", "ops": [],
+        "cues": [{ "object": "starter", "track": "state", "at": 0.12, "to": "idle" }] }
+    ]
+  }]
+}

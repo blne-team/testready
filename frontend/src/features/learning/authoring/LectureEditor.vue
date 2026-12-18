@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Download, ImagePlus, SlidersHorizontal } from '@lucide/vue'
-import { lessonDocument, lessonSteps, newId, requestBodyLimits, type HostedErrorCode, type LectureDraft, type LessonLayoutWarning } from '@testready/shared'
+import { Download, Film, ImagePlus, SlidersHorizontal } from '@lucide/vue'
+import {
+  lessonDocument, lessonSteps, lottieMediaType, materialFormatOf, newId, viewAccept, requestBodyLimits, storedFileLimits, type HostedErrorCode, type LectureDraft, type LessonDocument, type LessonLayoutWarning,
+  type LessonMediaKind,
+} from '@testready/shared'
 import SidebarToggle from '@/app/SidebarToggle.vue'
 import { useHostedSession } from '@/app/session'
 import { prepareStoredImage } from '@/app/storedImages'
@@ -15,7 +18,8 @@ import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import CopyButton from '@/ui/CopyButton.vue'
 import { downloadFile } from '@/ui/download'
 import FilePicker from '@/ui/FilePicker.vue'
-import { storedImageAccept } from '@/ui/image'
+import { isAnimationFile, storedAnimation } from '@/ui/animation'
+import { isSvgFile, storedImageAccept } from '@/ui/image'
 import PublicationActions from '@/ui/PublicationActions.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
@@ -26,17 +30,18 @@ import { Separator } from '@/ui/components/separator'
 import { Spinner } from '@/ui/components/spinner'
 import LearningBreadcrumb from '../LearningBreadcrumb.vue'
 import LessonPreview from '../lesson/LessonPreview.vue'
-import { lectureImage, lectureNarrationClip } from '../api'
+import { lectureMedia, lectureNarrationClip } from '../api'
 import { useAuthoringTrail, useAuthoringWorkspace } from './context'
 import LectureDetailsSheet from './LectureDetailsSheet.vue'
 import { syllabusOrder, updateSyllabusLecture } from './syllabus'
 import { useBankQuestions } from './useBankQuestions'
 import { LessonPageTooLarge } from './lessonSaves'
+import { figureAlt, withFigures, type Figure } from './figurePages'
 import { useLectureWorkspace } from './useLectureWorkspace'
 
 /**
  * A lecture's editor: the draft lesson played as learners will see it, the lesson file it is imported from and exported
- * to, its images and narration, and the lecture's details. Agents write lessons through MCP into the same draft.
+ * to, the files and pages added to it, its narration, and the lecture's details. Agents write lessons through MCP into the same draft.
  */
 const props = defineProps<{ lecture: LectureDraft }>()
 const workspace = useAuthoringWorkspace()
@@ -67,7 +72,7 @@ const publishBlocker = computed<TextKey | undefined>(() => {
 const issues = ref<string[]>([])
 /** The layout warnings the server found in the lesson last saved here. */
 const warnings = ref<LessonLayoutWarning[]>([])
-const uploaded = ref<string[]>([])
+const uploaded = ref<{ kind: LessonMediaKind; media: string }[]>([])
 const voiced = computed(() => {
   const lesson = author.lesson.value
   if (!lesson) return undefined
@@ -75,11 +80,49 @@ const voiced = computed(() => {
   return { done: spoken.filter(step => author.narration.value?.[step.id]).length, total: spoken.length }
 })
 
-/** The refusals of a lesson save that name what the file holds: images the lecture lacks, ids it repeats, pages it orders. */
-const lessonFileCodes: ReadonlySet<HostedErrorCode> = new Set(['lesson_image_unknown', 'lesson_id_taken', 'lesson_page_unknown'])
+/** The refusals of a lesson save that name what the file holds: files the lecture lacks, ids it repeats, pages it orders. */
+const lessonFileCodes: ReadonlySet<HostedErrorCode> = new Set(['lesson_media_unknown', 'lesson_id_taken', 'lesson_page_unknown'])
 
 /** The lesson file's media types, for its file chooser. */
 const lessonFileAccept = 'application/json,.json'
+/** A lecture file: an image, or a Lottie animation's JSON. */
+const mediaAccept = `${storedImageAccept},${lottieMediaType},.json`
+/** What becomes lesson pages: a slide deck exported as a PDF, a picture, an SVG figure or a Lottie animation. */
+const pagesAccept = `${viewAccept('pdf')},${mediaAccept}`
+/** The pages of the deck being added: how many are stored, of how many. */
+const pagesProgress = ref<{ stored: number; total: number }>()
+
+/** `value` as a lesson document, or undefined when the schema refuses it, its problems listed with their paths. */
+function checkedLesson(value: unknown) {
+  const parsed = lessonDocument.safeParse(value)
+  if (!parsed.success) issues.value = parsed.error.issues.map(issue => schemaIssueLine(issue, i18n))
+  return parsed.data
+}
+
+/**
+ * Saves `lesson` as the draft's lesson, its layout warnings shown: whether it was saved. What it holds that the lecture
+ * cannot take (a page past a save's size, a file the lecture lacks, an id it repeats, a page it does not have) is the
+ * lesson's problem, listed with its other problems.
+ */
+async function savedLesson(lesson: LessonDocument, signal: AbortSignal) {
+  let saved: LessonLayoutWarning[]
+  try {
+    saved = await author.saveLesson(lesson, signal)
+  } catch (error) {
+    if (error instanceof LessonPageTooLarge) {
+      issues.value = [i18n.t('schemaIssueAt', { path: `pages.${error.page}`, problem: i18n.t('lessonPageTooLarge', { size: i18n.formatFileSize(requestBodyLimits.lesson) }) })]
+      return false
+    }
+    if (error instanceof HostedRequestError && error.code && lessonFileCodes.has(error.code)) {
+      issues.value = [i18n.t(requestMessage(error, 'lessonSaveError'))]
+      return false
+    }
+    throw error
+  }
+  if (signal.aborted) return false
+  warnings.value = saved
+  return true
+}
 
 function importLesson(file: File) {
   if (!canWrite.value || busy.value) return
@@ -92,29 +135,8 @@ function importLesson(file: File) {
       message.value = 'lessonFileUnreadable'
       return
     }
-    const parsed = lessonDocument.safeParse(value)
-    if (!parsed.success) {
-      issues.value = parsed.error.issues.map(issue => schemaIssueLine(issue, i18n))
-      return
-    }
-    let saved: LessonLayoutWarning[]
-    try {
-      saved = await author.saveLesson(parsed.data, signal)
-    } catch (error) {
-      // What the file holds that the lecture cannot take is the file's problem: it shows with the file's other problems.
-      if (error instanceof LessonPageTooLarge) {
-        issues.value = [i18n.t('schemaIssueAt', { path: `pages.${error.page}`, problem: i18n.t('lessonPageTooLarge', { size: i18n.formatFileSize(requestBodyLimits.lesson) }) })]
-        return
-      }
-      if (error instanceof HostedRequestError && error.code && lessonFileCodes.has(error.code)) {
-        issues.value = [i18n.t(requestMessage(error, 'lessonSaveError'))]
-        return
-      }
-      throw error
-    }
-    if (signal.aborted) return
-    warnings.value = saved
-    toast.success(i18n.t('managerSaved'))
+    const lesson = checkedLesson(value)
+    if (lesson && await savedLesson(lesson, signal)) toast.success(i18n.t('managerSaved'))
   }, 'lessonSaveError')
 }
 
@@ -124,14 +146,74 @@ function downloadLesson() {
   downloadFile(`${draft.value.title.trim() || i18n.t('lessonFileName')}.lesson.json`, new Blob([JSON.stringify(lesson, null, 2)], { type: 'application/json' }))
 }
 
-function uploadImage(file: File) {
+/** A lecture file ready to store: its new id, its kind, and its bytes as the site stores them. */
+type PreparedMedia = { media: string; kind: LessonMediaKind; blob: Blob }
+
+/**
+ * `file` prepared as a lecture file of `kind` under a new id: an animation once a lesson can play it (`storedAnimation`),
+ * an image as the site stores images (`prepareStoredImage`).
+ */
+async function preparedMedia(file: Blob, kind: LessonMediaKind): Promise<PreparedMedia> {
+  return { media: newId(), kind, blob: kind === 'animation' ? await storedAnimation(file) : (await prepareStoredImage(file)).blob }
+}
+
+/** A file the author uploads to write into the lesson file by its id. */
+function uploadMedia(file: File) {
   if (!canWrite.value) return
-  const id = newId()
   return run(async signal => {
-    const { blob } = await prepareStoredImage(file)
-    await author.uploadImage(id, blob, signal)
-    if (!signal.aborted) uploaded.value = [id, ...uploaded.value]
-  }, 'boardImageError')
+    const { media, kind, blob } = await preparedMedia(file, isAnimationFile(file) ? 'animation' : 'image')
+    await author.uploadMedia(media, blob, signal)
+    if (!signal.aborted) uploaded.value = [{ media, kind }, ...uploaded.value]
+  }, 'lessonMediaError')
+}
+
+/**
+ * A file's figures added as lesson pages after the lesson's own (or as a lesson of them): each page of a PDF deck drawn in
+ * the browser as an image; a Lottie animation; an SVG figure kept as an illustration, sharp at any size and with its named
+ * parts (`svgIllustration`), or a picture when it draws with more than an illustration does; any other picture as an
+ * image. The lesson the pages make is checked before any file is stored, then the files are stored and it is saved as an
+ * imported lesson is. The author narrates and marks the pages in the lesson file, or an agent does through MCP.
+ */
+function addPages(file: File) {
+  if (!canWrite.value || busy.value) return
+  issues.value = []
+  return run(async signal => {
+    const name = file.name.replace(/\.[^.]+$/, '')
+    const figures: Figure[] = []
+    const files: PreparedMedia[] = []
+    const prepared = async (source: Blob, kind: LessonMediaKind, alt: string) => {
+      const media = await preparedMedia(source, kind)
+      files.push(media)
+      figures.push({ kind, media: media.media, alt })
+    }
+    let pictured = false
+    try {
+      if (materialFormatOf(file.name)?.view === 'pdf') {
+        const { pdfSlides } = await import('@/ui/pdfText')
+        for await (const slide of pdfSlides(file, storedFileLimits.imageSide, signal)) {
+          await prepared(slide.image, 'image', figureAlt(slide.text, `${name} ${slide.number}/${slide.count}`))
+        }
+      } else if (isAnimationFile(file)) {
+        await prepared(file, 'animation', figureAlt('', name))
+      } else {
+        const drawing = await isSvgFile(file) ? await import('@/ui/svgFigure').then(({ svgIllustration }) => svgIllustration(file)) : undefined
+        pictured = !drawing && await isSvgFile(file)
+        if (drawing) figures.push({ kind: 'illustration', id: newId(), svg: drawing.svg, alt: figureAlt(drawing.title ?? '', name) })
+        else await prepared(file, 'image', figureAlt('', name))
+      }
+      const lesson = figures.length && !signal.aborted ? checkedLesson(withFigures(author.lesson.value ?? undefined, figures, i18n.contentLocale)) : undefined
+      if (!lesson) return
+      for (const [index, { media, blob }] of files.entries()) {
+        pagesProgress.value = { stored: index, total: files.length }
+        await author.uploadMedia(media, blob, signal)
+      }
+      if (await savedLesson(lesson, signal)) {
+        toast.success(i18n.t('lessonPagesAdded', figures.length), pictured ? { description: i18n.t('lessonFigureAsPicture') } : {})
+      }
+    } finally {
+      pagesProgress.value = undefined
+    }
+  }, 'lessonPagesError')
 }
 
 function prepareNarration() {
@@ -212,7 +294,7 @@ async function moveToModule(targetId: string) {
       <section class="flex min-w-0 flex-col xl:min-h-0 xl:overflow-hidden" :aria-label="i18n.t('lessonPreview')">
         <LessonPreview v-if="author.lesson.value" :key="revision" :lesson="author.lesson.value" :narration="author.narration.value"
           :title="draft.title" :objectives="draft.objectives"
-          :clip-url="clip => lectureNarrationClip(lecture.id, clip)" :image-url="media => lectureImage(lecture.id, media)" />
+          :clip-url="clip => lectureNarrationClip(lecture.id, clip)" :media-url="media => lectureMedia(lecture.id, media)" />
         <div v-else class="grid flex-1 place-items-center p-4">
           <Empty class="max-w-md border bg-background">
             <EmptyHeader>
@@ -222,6 +304,7 @@ async function moveToModule(targetId: string) {
             </EmptyHeader>
             <EmptyContent v-if="canWrite">
               <FilePicker :accept="lessonFileAccept" variant="default" :label="i18n.t('lessonImport')" :disabled="busy" @select="importLesson" />
+              <FilePicker :accept="pagesAccept" :label="i18n.t('lessonAddPages')" :disabled="busy" @select="addPages" />
             </EmptyContent>
           </Empty>
         </div>
@@ -238,8 +321,13 @@ async function moveToModule(targetId: string) {
             </p>
             <div class="flex flex-wrap gap-2">
               <FilePicker v-if="canWrite" :accept="lessonFileAccept" size="sm" :label="i18n.t('lessonImport')" :disabled="busy" @select="importLesson" />
+              <FilePicker v-if="canWrite" :accept="pagesAccept" size="sm" :label="i18n.t('lessonAddPages')" :disabled="busy" @select="addPages" />
               <Button v-if="author.lesson.value" variant="outline" size="sm" @click="downloadLesson"><Download aria-hidden="true" />{{ i18n.t('lessonDownload') }}</Button>
             </div>
+            <p v-if="pagesProgress" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Spinner />{{ i18n.t('lessonPagesProgress', { stored: pagesProgress.stored, total: pagesProgress.total }) }}
+            </p>
+            <p v-if="canWrite" class="text-xs text-muted-foreground">{{ i18n.t('lessonAddPagesHint') }}</p>
             <div v-if="issues.length" role="alert" class="grid gap-1 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
               <p class="font-medium text-destructive">{{ i18n.t('lessonInvalid') }}</p>
               <ul class="grid gap-0.5 font-mono text-xs wrap-anywhere" dir="ltr">
@@ -255,16 +343,17 @@ async function moveToModule(targetId: string) {
           </CardContent>
         </Card>
         <Card v-if="canWrite" class="gap-3 py-4">
-          <CardHeader class="px-4"><CardTitle>{{ i18n.t('lessonImages') }}</CardTitle></CardHeader>
+          <CardHeader class="px-4"><CardTitle>{{ i18n.t('lessonMedia') }}</CardTitle></CardHeader>
           <CardContent class="grid gap-3 px-4">
-            <FilePicker :accept="storedImageAccept" size="sm" class="w-fit" :label="i18n.t('lessonUploadImage')" :disabled="busy" @select="uploadImage">
+            <FilePicker :accept="mediaAccept" size="sm" class="w-fit" :label="i18n.t('lessonUploadMedia')" :disabled="busy" @select="uploadMedia">
               <template #icon><ImagePlus aria-hidden="true" /></template>
             </FilePicker>
             <ul v-if="uploaded.length" class="grid gap-2">
-              <li v-for="image in uploaded" :key="image" class="flex items-center gap-2">
-                <img :src="lectureImage(lecture.id, image)" alt="" class="size-10 rounded border object-cover">
-                <code class="min-w-0 flex-1 truncate text-xs" dir="ltr">{{ image }}</code>
-                <CopyButton variant="ghost" size="icon-sm" :text="image" :label="i18n.t('lessonCopyImageId')" />
+              <li v-for="file in uploaded" :key="file.media" class="flex items-center gap-2">
+                <img v-if="file.kind === 'image'" :src="lectureMedia(lecture.id, file.media)" alt="" class="size-10 rounded border object-cover">
+                <span v-else class="grid size-10 place-items-center rounded border text-muted-foreground"><Film class="size-5" aria-hidden="true" /></span>
+                <code class="min-w-0 flex-1 truncate text-xs" dir="ltr">{{ file.media }}</code>
+                <CopyButton variant="ghost" size="icon-sm" :text="file.media" :label="i18n.t('lessonCopyMediaId')" />
               </li>
             </ul>
           </CardContent>

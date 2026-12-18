@@ -1,7 +1,12 @@
-import { boardObjectFamily, boardObjectLimits, boardSizes, type BoardColor, type BoardObjectOf, type BoardItem, type MaterialReference } from '@testready/shared'
+import { boardComponents, boardObjectLimits, boardSizes, type BoardColor, type BoardObjectOf, type BoardItem, type ObjectLayerKind, type MaterialReference } from '@testready/shared'
 import { itemText } from '../objects/useFittedText'
 import type { useBoardMaterials } from './board-materials'
-import type { usePdfDocuments } from './pdf-documents'
+import type { usePagedDocuments } from '../materials/paged-documents'
+
+/** The items drawn in the object layer, also used for drawings in the transcript. */
+export function isObjectItem(item: BoardItem): item is Extract<BoardItem, { kind: ObjectLayerKind }> {
+  return boardComponents[item.kind].board.layer === 'object'
+}
 
 /** A box in world units: an item's, a lesson page's, or what the camera shows. */
 export type BoardArea = { x: number; y: number; width: number; height: number }
@@ -29,7 +34,7 @@ export type Excerpt = { reference: MaterialReference; text: string; language?: s
 export interface BoardViewers {
   viewerPages: ReadonlyMap<string, number>
   materials: ReturnType<typeof useBoardMaterials>
-  acquireDocument: ReturnType<typeof usePdfDocuments>
+  acquireDocument: ReturnType<typeof usePagedDocuments>
   notesByViewer: ReadonlyMap<string, BoardItem[]>
   canAnnotate: boolean
   pageAskBusy?: boolean
@@ -105,7 +110,7 @@ export const boardMedia = { captionHeight: 28 } as const
  * Whether the tutor reads an item from its data: words, plots, taught pages, and document viewers by their document and
  * page. A selection with any other item also goes to the tutor as a picture.
  */
-export const describedItem = (item: BoardItem) => boardObjectFamily[item.kind] !== 'drawing' && item.kind !== 'image'
+export const describedItem = (item: BoardItem) => boardComponents[item.kind].family !== 'drawing' && item.kind !== 'image'
 
 /** The box around the given boxes. */
 export function boardBounds(boxes: readonly BoardArea[]): BoardArea {

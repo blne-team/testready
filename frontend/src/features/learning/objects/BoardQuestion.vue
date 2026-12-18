@@ -9,7 +9,7 @@ import { Input } from '@/ui/components/input'
 import { Textarea } from '@/ui/components/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
 import { revealOnPage } from '../lesson/reveal'
-import { useLessonQuestions } from '../lesson/useLessonPlayback'
+import { useActiveLesson } from '../lesson/useLessonPlayback'
 import { useLessonMacros } from './lessonMath'
 
 /**
@@ -26,7 +26,7 @@ const i18n = useI18nStore()
 /** The longest written answer the account's model grades, its quota. */
 const session = useHostedSession()
 const macros = useLessonMacros()
-const playback = useLessonQuestions()
+const playback = useActiveLesson()
 const interaction = computed(() => props.item.interaction)
 const answer = computed(() => playback.answers.value[props.id])
 const correct = computed(() => !!answer.value?.correct)

@@ -6,7 +6,7 @@ import { api, call, expectStatus, json, manage } from './helpers/api'
 import { auditEvents, group, publishedPractice, question, signedIn, sql, grant, count, ids } from './helpers/fixtures'
 
 import { author, draftLecture, learningFixture, lectureFixture, orderSyllabus, prepareNarration, wholeLecture } from './helpers/learning'
-import { lessonImage, sampleLesson, firstPage, lessonSave } from './helpers/lessons'
+import { lessonAnimation, lessonImage, lottie, sampleLesson, firstPage, lessonSave } from './helpers/lessons'
 import { upload } from './helpers/api'
 import { conversationPath, tutorImage } from './helpers/tutor'
 import { saveMaterial } from './helpers/materials'
@@ -330,9 +330,9 @@ describe('lesson saves', () => {
     const { staff, author: staffAuthor, lectureId, lectureInput, revision } = await lectureFixture()
     const unknown = newId()
     expect(await json(await staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, sampleLesson(lessonImage(unknown)))), 409))
-      .toEqual({ error: 'lesson_image_unknown', images: [unknown] })
+      .toEqual({ error: 'lesson_media_unknown', media: [unknown] })
     const image = newId()
-    await expectStatus(upload(`${api}/learning/authoring/lectures/${lectureId}/images/${image}`, staff.cookie, 'image/png', png, 'PUT'), 204)
+    await expectStatus(upload(`${api}/learning/authoring/lectures/${lectureId}/media/${image}`, staff.cookie, 'image/png', png, 'PUT'), 204)
     await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, sampleLesson(lessonImage(image)))), 200)
     const lecture = await draftLecture(staffAuthor, lectureId)
     expect(firstPage(lecture.lesson!).objects.at(-1)).toMatchObject({ kind: 'image', media: image })
@@ -347,11 +347,31 @@ describe('lesson saves', () => {
     const other = newId()
     await expectStatus(staffAuthor(`/lectures/${other}`, 'PUT', lectureInput), 200)
     expect(await json(await staffAuthor(`/lectures/${other}/lesson`, 'PUT', lessonSave(0, sampleLesson(lessonImage(image)))), 409))
-      .toEqual({ error: 'lesson_image_unknown', images: [image] })
+      .toEqual({ error: 'lesson_media_unknown', media: [image] })
     // Someone who cannot read the lecture learns nothing about its images.
     const outsider = await signedIn('lesson-outsider', { permissions: ['learning.view', 'learning.create'] })
     expect((await author(outsider.cookie, `/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision + 2, sampleLesson(lessonImage(unknown))))).status)
       .toBe(404)
+  })
+
+  it('hold animations beside images, each shown only by an object of its kind', async () => {
+    const { staff, author: staffAuthor, lectureId, revision } = await lectureFixture()
+    const media = (id: string) => `${api}/learning/authoring/lectures/${lectureId}/media/${id}`
+    const motion = newId()
+    await expectStatus(upload(media(motion), staff.cookie, 'application/json', lottie, 'PUT'), 204)
+    // Bytes that are not of their declared type, or a type a lesson shows nothing of, are refused.
+    await expectStatus(upload(media(newId()), staff.cookie, 'image/png', lottie, 'PUT'), 400)
+    await expectStatus(upload(media(newId()), staff.cookie, 'application/json', png, 'PUT'), 400)
+    await expectStatus(upload(media(newId()), staff.cookie, 'image/svg+xml', new TextEncoder().encode('<svg/>'), 'PUT'), 400)
+    // An animation shows through an animation object only, as an image does through an image object.
+    expect(await json(await staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, sampleLesson(lessonImage(motion)))), 409))
+      .toEqual({ error: 'lesson_media_unknown', media: [motion] })
+    await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, sampleLesson(lessonAnimation(motion)))), 200)
+    const served = await call(media(motion), { cookie: staff.cookie })
+    expect(served.headers.get('Content-Type')).toBe('application/json')
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(lottie)
+    // The same id cannot be stored again as another kind of file.
+    await expectStatus(upload(media(motion), staff.cookie, 'image/png', png, 'PUT'), 404)
   })
 
   it('save a lesson of sixty pages page by page, publish it, and serve it whole to learners', async () => {

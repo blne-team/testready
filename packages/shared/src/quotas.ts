@@ -12,7 +12,7 @@ import { materialFileLimits } from './material.ts'
 
 /**
  * What one account may keep and send. Its stored content is bounded where it is kept: `fileBytes` of files in R2 (the
- * originals of their own materials, the images on their boards and in the lectures of their own learnings), and
+ * originals of their own materials, the images on their boards and the files in the lectures of their own learnings), and
  * `textBytes` of text in D1 that grows with what they add (their own materials' sections, their boards' items and the
  * lesson pages of their own learnings, each counted once as the learner wrote it, in UTF-8). Then `learnings` of their
  * own, `boards` of their own in each learning (a lecture's board does not count), and `answerChars`, the longest written
@@ -85,8 +85,8 @@ export interface GroupQuotasInput {
 }
 
 /**
- * The site's own limits: `uploadBytes`, the largest file anyone uploads (a material's original, or an image on a board,
- * a lecture or a question), as R2 storage costs; and how much of a board the tutor reads with each question:
+ * The site's own limits: `uploadBytes`, the largest file anyone uploads (a material's original, an image on a board or a
+ * question, or a lecture's image or animation), as R2 storage costs; and how much of a board the tutor reads with each question:
  * `tutorBoardTokens` of the board's items (the selection first, then the items nearest what the learner looks at; the
  * tokens estimated as `aiUsageEstimate` does), each with at most `tutorObjectChars` of its words. The budget is the site's,
  * not the model's context: what a question reads is CPU time on the Worker (the Free plan gives a request 10 ms) as much
@@ -122,8 +122,8 @@ export const siteLimitRanges = {
   tutorObjectChars: { min: 50, max: boardObjectLimits.textChars },
 } as const satisfies Record<keyof SiteLimitValues, { min: number; max: number }>
 
-/** The largest image anyone uploads: the site's upload limit, within one request's body. */
-export const imageUploadBytes = (uploadBytes: number) => Math.min(uploadBytes, workerLimits.requestBytes)
+/** The largest file anyone uploads in one request (an image, a lecture's animation): the site's upload limit, within one request's body. */
+export const wholeUploadBytes = (uploadBytes: number) => Math.min(uploadBytes, workerLimits.requestBytes)
 
 /** What a request that would take an account past a quota answers with its error: the quota, and how much is used. */
 export interface QuotaUse {

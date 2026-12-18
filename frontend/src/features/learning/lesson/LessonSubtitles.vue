@@ -20,8 +20,10 @@ const i18n = useI18nStore()
       {{ i18n.t('lectureNarrationPlaybackError') }}
     </p>
     <p v-else-if="playback.step.value?.say" :key="playback.applied.value"
-      class="max-h-full max-w-2xl overflow-y-auto rounded-lg bg-foreground/85 px-3 py-1.5 text-center text-sm leading-snug text-pretty text-background shadow-sm wrap-anywhere"
-      v-bind="textLanguage(lang)">{{ playback.step.value.say }}</p>
+      class="max-h-full max-w-2xl overflow-y-auto rounded-lg bg-foreground/85 px-3 py-1.5 text-center text-sm leading-snug text-pretty text-background shadow-sm wrap-anywhere">
+      <span v-if="playback.exploring.value" class="me-2 rounded bg-background/15 px-1.5 py-0.5 text-xs font-semibold">{{ i18n.t('lectureNarration') }}</span>
+      <bdi v-bind="textLanguage(lang)">{{ playback.step.value.say }}</bdi>
+    </p>
   </div>
 </template>
 

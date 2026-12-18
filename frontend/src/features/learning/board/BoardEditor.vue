@@ -18,7 +18,7 @@ import BoardToolbar from './BoardToolbar.vue'
 import { itemSizes, zoomFactor, type BoardArea, type BoardTool, type BoardViewers, type DocumentItem } from './board-map'
 import { itemLabel } from './itemLabels'
 import type { useBoardMaterials } from './board-materials'
-import type { usePdfDocuments } from './pdf-documents'
+import type { usePagedDocuments } from '../materials/paged-documents'
 import { useBoardItems, type WordedItem } from './useBoardItems'
 import { useBoardShortcuts } from './useBoardShortcuts'
 import { useLearnerBoard, type BoardConnection } from './useLearnerBoard'
@@ -46,8 +46,8 @@ const props = defineProps<{
   frames?: readonly BoardArea[]
   /** How far up from the board's bottom edge the page's own controls float over it, in pixels (see the stage). */
   coveredBottom?: number
-  /** The page's PDF documents and the materials its viewers show, so each opens once per page. */
-  acquireDocument: ReturnType<typeof usePdfDocuments>
+  /** The page's paged originals (PDFs, presentations) and the materials its viewers show, so each opens once per page. */
+  acquireDocument: ReturnType<typeof usePagedDocuments>
   materials: ReturnType<typeof useBoardMaterials>
 }>()
 const selected = defineModel<string[]>('selected', { required: true })
@@ -147,7 +147,7 @@ defineExpose({
       </WorkspaceNotice>
     </div>
     <div class="relative isolate min-h-0 min-w-0 flex-1 overflow-hidden">
-      <BoardStage ref="stage" :label="i18n.t('board')" :items="stageItems" :preview-ids="previewItems" :image-url="connection.imageUrl"
+      <BoardStage ref="stage" :label="i18n.t('board')" :items="stageItems" :preview-ids="previewItems" :media-url="connection.imageUrl"
         :tool="tool" :readonly="readonly" :selected="selected" :editing="editing" :empty-message="emptyMessage" :viewers="viewers"
         :frames="frames" :covered-bottom="coveredBottom"
         @viewer-page="(id, page) => board.viewerPages.value.set(id, page)" @add-note="board.addNote" @reveal-notes="board.revealNotes"

@@ -45,7 +45,7 @@ export const attemptReceiptLimits = { keptMs: 7 * dayMs } as const
 /** How many questions a random draw may take; a draw larger than the set takes all of it, shuffled. */
 export const practiceDrawSizes = [10, 25, 50, 100] as const
 
-/** A question image, a stored image (at most `imageUploadBytes`): `descriptionChars` caps its text description. */
+/** A question image, a stored image (at most `wholeUploadBytes`): `descriptionChars` caps its text description. */
 export const questionImageLimits = { descriptionChars: 2000 } as const
 
 /**

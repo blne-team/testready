@@ -28,8 +28,8 @@ route('GET', '/lectures/:id/lesson', 'learning.author', read, async c => {
 /**
  * Saves the draft lesson at the revision the author read, a batch of pages at a time (`lessonSaveBody`), and answers the new
  * revision with the layout warnings the pages it wrote still have. Each page is validated by its schema; the Worker checks
- * that ids are unique in the whole lesson, that the order names only pages it has, and that the images the pages show are
- * the lecture's own. A body larger than `requestBodyLimits.lesson` is refused as `lesson_too_large`, naming the limit; in
+ * that ids are unique in the whole lesson, that the order names only pages it has, and that the files the pages show are
+ * the lecture's own, each for an object of its kind. A body larger than `requestBodyLimits.lesson` is refused as `lesson_too_large`, naming the limit; in
  * a learner's own learning, a save that would take them past their text quota as `text_storage_limit`.
  */
 route('PUT', '/lectures/:id/lesson', 'learning.author', author, lessonSize, async c => {
@@ -44,7 +44,7 @@ route('PUT', '/lectures/:id/lesson', 'learning.author', author, lessonSize, asyn
     return c.json({ revision: saved, warnings } satisfies LessonChange)
   }
   const refusal = await store.lessonRefusal(id, revision, save)
-  if (refusal?.images.length) return fail(c, 'lesson_image_unknown', 409, { images: refusal.images })
+  if (refusal?.media.length) return fail(c, 'lesson_media_unknown', 409, { media: refusal.media })
   if (refusal?.ids.length) return fail(c, 'lesson_id_taken', 409, { ids: refusal.ids })
   if (refusal?.pages.length) return fail(c, 'lesson_page_unknown', 409, { pages: refusal.pages })
   if (refusal?.text) return fail(c, 'text_storage_limit', 409, refusal.text)

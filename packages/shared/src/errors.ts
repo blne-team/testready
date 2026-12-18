@@ -14,9 +14,9 @@ export const hostedErrorCodes = [
   // in (a passkey or a linked identity), which cannot be removed; an account at its passkey limit
   'sign_in_failed', 'link_invalid', 'passkey_failed', 'last_sign_in_method', 'passkey_limit',
   // Agents: a consent request or answer that is malformed, expired or already used; too many agents; an MCP request
-  // whose agent session ended, in OAuth's own words so the client connects again; an MCP request or an image sent
-  // through it past its bound (`agentRequestLimits`, with `maxBytes`)
-  'agent_request_invalid', 'agent_limit', 'invalid_token', 'agent_request_too_large', 'agent_image_too_large',
+  // whose agent session ended, in OAuth's own words so the client connects again; an MCP request, or a file sent inline
+  // in one, past its bound (`agentRequestLimits`, with `maxBytes`)
+  'agent_request_invalid', 'agent_limit', 'invalid_token', 'agent_request_too_large', 'agent_file_too_large',
   // Staff workspace
   'management_conflict', 'already_member', 'cannot_delete_account', 'email_taken',
   // A sign-in provider whose issuer another provider of the site has, or whose OpenID Connect metadata could not be read
@@ -34,9 +34,10 @@ export const hostedErrorCodes = [
   // its stored files and its stored text in bytes, its own learnings, its own boards in a learning; and a written answer
   // longer than the account's model grades
   'file_storage_limit', 'text_storage_limit', 'learning_limit', 'board_limit', 'answer_too_long',
-  // A lesson save that shows an image the lecture does not hold (`images`), repeats an id within the lesson (`ids`), or orders
-  // a page it neither writes nor has (`pages`); one larger than a lesson save's body (`maxBytes`, `requestBodyLimits.lesson`)
-  'lesson_image_unknown', 'lesson_id_taken', 'lesson_page_unknown', 'lesson_too_large',
+  // A lesson save that shows a file the lecture does not hold for an object of its kind (`media`), repeats an id within the
+  // lesson (`ids`), or orders a page it neither writes nor has (`pages`); one larger than a lesson save's body (`maxBytes`,
+  // `requestBodyLimits.lesson`)
+  'lesson_media_unknown', 'lesson_id_taken', 'lesson_page_unknown', 'lesson_too_large',
   // Tutor conversations: a question that does not follow the last turn, or a retried submission that differs from the
   // recorded one; a conversation at its turn limit; an account at its conversation limit
   'conversation_changed', 'conversation_full', 'conversation_limit',
@@ -51,17 +52,18 @@ export const hostedErrorCodes = [
   // A lecture's narration could not be prepared: the speech provider failed, or a clip could not be claimed yet; and a
   // lecture published before every clip of its narration is prepared
   'narration_failed', 'narration_incomplete',
-  // A stored file's key already holds other bytes; a file never changes under its key
-  'stored_file_conflict',
-  // An image larger than the site's upload limit (`imageUploadBytes`, with `maxBytes`); a practice set save request larger
-  // than one batch (`practiceSetLimits.batchBytes`, with `maxBytes`) or of more questions (`batchQuestions`)
-  'image_too_large', 'practice_set_batch_too_large',
+  // A stored file's key already holds other bytes, as a file never changes under its key; a file larger than the site's
+  // upload limit for it (`maxBytes`: `wholeUploadBytes` for a file uploaded in one request, the upload limit for one in parts)
+  'stored_file_conflict', 'file_too_large',
+  // A practice set save request larger than one batch (`practiceSetLimits.batchBytes`, with `maxBytes`) or of more
+  // questions (`batchQuestions`)
+  'practice_set_batch_too_large',
   // A material's details past their limits (`materialLimits`); a section longer than one batch of text, or a batch past
-  // its limits (`materialSectionLimits`); an original larger than the site's upload limit (with `maxBytes`); a batch
+  // its limits (`materialSectionLimits`); a batch
   // of a material's save that a newer save replaced, or that does not follow the sections written so far; a
   // transcription round of more clips than one takes, or a clip longer than a segment (`materialTranscriptLimits`)
   'material_title_too_long', 'material_edition_too_long', 'material_locator_too_long', 'material_file_name_too_long',
-  'material_section_too_long', 'material_batch_too_large', 'material_file_too_large', 'material_save_changed',
+  'material_section_too_long', 'material_batch_too_large', 'material_save_changed',
   'transcript_round_too_large', 'transcript_clip_too_long',
 ] as const
 

@@ -80,7 +80,7 @@ export function useLectureWorkspace(initial: LectureDraft, onSaved: (lecture: Le
       adopt(await authoring.lecture(id, signal))
       return warnings
     }),
-    uploadImage: (image: string, file: Blob, signal: AbortSignal) => authoring.uploadImage(id, image, file, signal),
+    uploadMedia: (media: string, file: Blob, signal: AbortSignal) => authoring.uploadMedia(id, media, file, signal),
     /**
      * Prepares the draft's narration in rounds, each request synthesizing what one request may, until no clip remains;
      * the narration shows each round's progress.

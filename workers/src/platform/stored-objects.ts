@@ -1,4 +1,4 @@
-import { imageUploadBytes, newId, rasterImageType, storedFileLimits, workerLimits, type QuotaUse } from '@testready/shared'
+import { wholeUploadBytes, newId, rasterImageType, storedFileLimits, workerLimits, type QuotaUse } from '@testready/shared'
 import { hexOf } from './digest'
 import { badRequest, fail, requestBodyLimit, StoredFileConflict, type Bindings, type RequestContext } from './http'
 import { siteLimit } from './quotas'
@@ -23,8 +23,8 @@ import { notFound } from './request'
  *   so its bytes are only what the Worker streamed as its parts, each of its declared size and the first of its type, and
  *   a retry of its completion recognises the object by the upload's own tag (`stored_file_uploads.tag`), which the
  *   Worker set on the upload when it began it. The Worker hashes bytes it makes or receives whole (a model's image, a
- *   narration clip, an agent's inline image), never a browser's upload. An upload is at most the site's upload limit
- *   (`SiteLimitValues.uploadBytes`; an image also `imageUploadBytes`).
+ *   narration clip, an agent's inline image or animation), never a browser's upload. An upload is at most the site's upload limit
+ *   (`SiteLimitValues.uploadBytes`; a file uploaded in one request also `wholeUploadBytes`).
  * - Room: an owner whose files count toward a learner's stored files checks the learner's file quota
  *   (`fileStorageOf`) before the bytes are stored and again as its row is written.
  * - Expiry: bytes whose claim window passed with no claim naming them have expired; no claim will ever name them, and
@@ -38,27 +38,34 @@ import { notFound } from './request'
 /**
  * Every kind of stored file, with whom it is served to: `audience` content (staff and readers) the browser may keep, as
  * its bytes never change under their key; `learner` files are one learner's private data, which the browser keeps nothing
- * of, so nothing of theirs stays after sign-out. An `image` kind's upload is within one request (`imageUploadBytes`).
+ * of, so nothing of theirs stays after sign-out; `learning` files are their learning's, audience content in a staff
+ * learning and the learner's own in theirs. A `whole` kind's file is uploaded in one request (`wholeUploadBytes`);
+ * another's may come in parts.
  */
 const storedFileKinds = {
-  question_image: { served: 'audience', image: true }, material_file: { served: 'audience', image: false },
-  own_material_file: { served: 'learner', image: false }, board_image: { served: 'learner', image: true },
-  lecture_image: { served: 'audience', image: true }, narration_clip: { served: 'audience', image: false },
-} as const satisfies Record<string, { served: 'audience' | 'learner'; image: boolean }>
+  question_image: { served: 'audience', whole: true }, material_file: { served: 'audience', whole: false },
+  own_material_file: { served: 'learner', whole: false }, board_image: { served: 'learner', whole: true },
+  lecture_media: { served: 'learning', whole: true }, narration_clip: { served: 'audience', whole: false },
+} as const satisfies Record<string, { served: 'audience' | 'learner' | 'learning'; whole: boolean }>
 export type StoredFileKind = keyof typeof storedFileKinds
+/** Whom a file of `kind` is served to: its kind's audience, or for a learning's file, its learning's (`own`, a learner's). */
+const servedTo = (kind: StoredFileKind, own: boolean) => {
+  const { served } = storedFileKinds[kind]
+  return served === 'learning' ? own ? 'learner' : 'audience' : served
+}
 const kinds = Object.keys(storedFileKinds) as StoredFileKind[]
 
-/** MIME type from the bytes of a supported raster image the Worker made, such as a model's image. */
+/** The media type of a supported raster image from its bytes, held whole by the Worker: a model's image, an agent's inline image. */
 export function rasterImageContentType(bytes: Uint8Array) {
   const type = rasterImageType(String.fromCharCode(...bytes.subarray(0, 12)))
   return type ? `image/${type}` : undefined
 }
 
 /**
- * The body limit of a route that uploads a stored image: one request's body (`workerLimits.requestBytes`), else
- * `image_too_large`; the stored-file protocol refuses an image past the site's upload limit before storing it.
+ * The body limit of a route that uploads a stored file in one request: one request's body (`workerLimits.requestBytes`),
+ * else `file_too_large`; the stored-file protocol refuses a file past the site's upload limit before storing it.
  */
-export const imageUpload = requestBodyLimit(workerLimits.requestBytes, 'image_too_large')
+export const wholeUpload = requestBodyLimit(workerLimits.requestBytes, 'file_too_large')
 
 /** The start of the claim window now: a claim may still be written for bytes uploaded since, and the sweep judges only older objects. */
 export const claimWindowStart = () => Date.now() - storedFileLimits.claimMs
@@ -109,11 +116,11 @@ export async function storeClaimedFile(env: Bindings, kind: StoredFileKind, key:
   return stored === 'invalid' ? stored : claimFor(env, kind, key, stored, owner)
 }
 
-/** The answer to a file that was not stored, with `tooLarge` the code of a file past the site's upload limit. */
-export function refusedFile(c: RequestContext, refusal: FileRefusal, tooLarge: 'image_too_large' | 'material_file_too_large') {
+/** The answer to a file that was not stored. */
+export function refusedFile(c: RequestContext, refusal: FileRefusal) {
   if (refusal === 'invalid') return badRequest()
   if (refusal === 'missing') return notFound(c)
-  return 'maxBytes' in refusal ? fail(c, tooLarge, 413, refusal) : fail(c, 'file_storage_limit', 409, refusal.files)
+  return 'maxBytes' in refusal ? fail(c, 'file_too_large', 413, refusal) : fail(c, 'file_storage_limit', 409, refusal.files)
 }
 
 /**
@@ -184,14 +191,15 @@ export const claimedOtherwise = (kind: StoredFileKind, key: string) =>
  * byte ranges so players can seek and read pages without fetching the whole file. A missing object is `not_found`. The
  * browser may keep a private copy of audience content, also after its reader loses access, and nothing of a learner's.
  * The browser never sniffs another type from the bytes, and a file with a `download` name is saved under it rather than
- * shown, so a stored document (HTML among them) never runs as a page of the site.
+ * shown, so a stored document (HTML among them) never runs as a page of the site. A kind served by its `learning` says
+ * whether that learning is a learner's own (`own`).
  */
-export async function serveStoredObject(c: RequestContext, kind: StoredFileKind, key: string, download?: string) {
+export async function serveStoredObject(c: RequestContext, kind: StoredFileKind, key: string, { download, own = false }: { download?: string; own?: boolean } = {}) {
   const bucket = c.env.FILES
   const ranged = c.req.header('Range') && !c.req.header('If-Range')
   const headers = new Headers({
     'Accept-Ranges': 'bytes',
-    'Cache-Control': storedFileKinds[kind].served === 'audience' ? `private, max-age=${storedFileLimits.cacheSeconds}, immutable` : 'private, no-store',
+    'Cache-Control': servedTo(kind, own) === 'audience' ? `private, max-age=${storedFileLimits.cacheSeconds}, immutable` : 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     ...download !== undefined && { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(download)}` },
   })
@@ -357,7 +365,7 @@ async function ownerRefusal(env: Bindings, owner: FileOwner, upload: { kind: Sto
   if (!row) return 'missing'
   if (upload) {
     const { uploadBytes } = site!.results[0] as { uploadBytes: number }
-    const maxBytes = storedFileKinds[upload.kind].image ? imageUploadBytes(uploadBytes) : uploadBytes
+    const maxBytes = storedFileKinds[upload.kind].whole ? wholeUploadBytes(uploadBytes) : uploadBytes
     if (upload.bytes > maxBytes) return { maxBytes }
   }
   return row.room ? null : { files: { limit: row.quota!, used: row.used! } }
@@ -379,8 +387,6 @@ export function uploadedFile(c: RequestContext, fits: (type: string, head: strin
 /** A file's SHA-256 in hex, as an upload declares it. */
 const sha256Pattern = /^[0-9a-f]{64}$/
 
-/** A raster image's first bytes are of the image type its upload declares. */
-export const rasterImageFits = (type: string, head: string) => `image/${rasterImageType(head)}` === type
 
 /**
  * Streams the upload `body`, the file `file` declares, to R2 under `key` without holding it: its SHA-256, which R2

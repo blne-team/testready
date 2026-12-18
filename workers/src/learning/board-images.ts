@@ -1,7 +1,8 @@
+import { rasterImageFits } from '@testready/shared'
 import type { RequestContext } from '../platform/http'
 import { fileStorageOf, fileStorageRoom, type FileUse } from '../platform/quotas'
 import {
-  claimed, claimedOtherwise, claimWindowStart, inClaimWindow, rasterImageFits, refusedFile, serveStoredObject,
+  claimed, claimedOtherwise, claimWindowStart, inClaimWindow, refusedFile, serveStoredObject,
   storeClaimedFile, uploadedFile, type FileSource,
 } from '../platform/stored-objects'
 import { evidenceOnBoard, imageOnBoard } from './board-items'
@@ -63,7 +64,7 @@ export class BoardImages extends AccountRepository {
   /** Answers the learner's upload of image `id`, whose bytes are the request body. */
   async upload(id: string) {
     const stored = await this.store(id, uploadedFile(this.c, rasterImageFits), 'learner')
-    return stored === 'stored' ? this.c.body(null, 204) : refusedFile(this.c, stored, 'image_too_large')
+    return stored === 'stored' ? this.c.body(null, 204) : refusedFile(this.c, stored)
   }
 
   /**

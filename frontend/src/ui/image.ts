@@ -76,7 +76,9 @@ function hasTransparency(canvas: HTMLCanvasElement) {
   return false
 }
 
-const isSvg = (file: Blob, head: string) => file.type === 'image/svg+xml' || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(head)
+/** Whether `file` is an SVG drawing, by its type or, when the browser gives none, by how it starts. */
+export const isSvgFile = async (file: Blob) => file.type === 'image/svg+xml'
+  || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(await file.slice(0, 512).text())
 
 /**
  * An SVG drawing rasterized as a PNG, at `storedFileLimits.imageSide` pixels on its longest side. The browser draws it
@@ -127,14 +129,13 @@ async function reencoded(file: Blob, maxBytes: number): Promise<{ blob: Blob; wi
 
 /**
  * The one way an image the person chose becomes a stored image (a question's, a lesson's or a board's), with its size in
- * pixels. A PNG, JPEG, GIF or WebP within `maxBytes`, the site's limit (`imageUploadBytes`), is stored as it is. A larger
+ * pixels. A PNG, JPEG, GIF or WebP within `maxBytes`, the site's limit (`wholeUploadBytes`), is stored as it is. A larger
  * one, or another format the browser reads (such as HEIC or AVIF where the browser decodes it), is scaled down to at most
  * `storedFileLimits.imageSide` pixels and encoded again (`reencoded`), and an SVG drawing is rasterized first
  * (`rasterizedSvg`). Throws `StoredImageError` when it cannot.
  */
 export async function storedImage(file: Blob, maxBytes: number): Promise<{ blob: Blob; width: number; height: number }> {
-  const head = await file.slice(0, 512).text()
-  const source = isSvg(file, head) ? await rasterizedSvg(file) : file
+  const source = await isSvgFile(file) ? await rasterizedSvg(file) : file
   const type = rasterImageType(String.fromCharCode(...new Uint8Array(await source.slice(0, 12).arrayBuffer())))
   if (type && source.size <= maxBytes) {
     const bitmap = await createImageBitmap(source).catch(() => { throw new StoredImageError('unreadable') })

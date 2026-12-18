@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
 import { useElementSize } from '@vueuse/core'
+import svgpath from 'svgpath'
 import { getStroke } from 'perfect-freehand'
 import type { BoardObjectOf } from '@testready/shared'
+import { traceStroke } from './presentation'
 import { boardTone } from './boardTone'
 import { drawing, type DrawingKind } from './drawing'
 
@@ -12,7 +14,7 @@ import { drawing, type DrawingKind } from './drawing'
  * the box's aspect, and it stays crisp at any zoom. Points and paths are in the box's own 0–100 coordinates. A board item
  * passes its `size`; a lesson figure measures its box.
  */
-const props = defineProps<{ shape: BoardObjectOf<DrawingKind>; size?: { width: number; height: number } }>()
+const props = defineProps<{ shape: BoardObjectOf<DrawingKind>; trace?: number; size?: { width: number; height: number } }>()
 const host = useTemplateRef<HTMLElement>('host')
 /** A lesson figure's box, measured; a board item, which has its size, is not observed. */
 const measured = useElementSize(() => props.size ? undefined : host.value)
@@ -42,6 +44,10 @@ const ink = computed(() => {
   const outline = getStroke(points.value, props.shape.highlighter ? drawing.highlighter : drawing.pen)
   return outline.length ? `M${outline.map(point => point.join(',')).join(' L')} Z` : ''
 })
+// Project into the same units as polylines. Scaling a non-scaling stroke breaks pathLength dashes in Chrome.
+const path = computed(() => props.shape.kind === 'path'
+  ? svgpath(props.shape.d).scale(width.value / 100, height.value / 100).toString() : '')
+const trace = computed(() => props.trace ? traceStroke(props.trace) : undefined)
 const dash = computed(() => 'dashed' in props.shape && props.shape.dashed ? drawing.dash : undefined)
 const fillOpacity = computed(() => 'fill' in props.shape && props.shape.fill ? drawing.fillOpacity : 0)
 const inset = drawing.inset
@@ -58,12 +64,14 @@ const inset = drawing.inset
         :fill-opacity="fillOpacity" :stroke-dasharray="dash" />
       <template v-else-if="shape.kind === 'line' || shape.kind === 'arrow'">
         <polyline :points="polyline" fill="none" :stroke-dasharray="dash" />
+        <polyline v-if="trace" :points="polyline" v-bind="trace" />
         <path v-if="head" :d="head" fill="none" />
       </template>
       <path v-else-if="shape.kind === 'stroke'" :d="ink" stroke="none" :opacity="shape.highlighter ? drawing.highlighterOpacity : 1" />
-      <g v-else :transform="`scale(${width / 100} ${height / 100})`">
-        <path :d="shape.d" :fill-opacity="fillOpacity" vector-effect="non-scaling-stroke" :stroke-dasharray="dash" />
-      </g>
+      <template v-else>
+        <path :d="path" :fill-opacity="fillOpacity" :stroke-dasharray="dash" />
+        <path v-if="trace" :d="path" v-bind="trace" />
+      </template>
     </svg>
   </div>
 </template>

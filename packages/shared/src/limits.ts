@@ -22,8 +22,9 @@ export const autosaveDelayMs = 2000
  * Stored files, which every kind (images, documents, narration clips) stores, claims, serves and sweeps the same way. Bytes
  * are stored first and claimed by a D1 row within `claimMs` of their upload; a claimed file nothing uses yet is kept that
  * long too, so its editor can save the record that uses it, and only then may the daily sweep remove it. A file never
- * changes under its key, so a browser may keep it privately for `cacheSeconds`. A stored image (a question's, a lesson's
- * or a board's) is at most the site's upload limit (`imageUploadBytes`); the browser stores an image as it is when it fits
+ * changes under its key, so a browser may keep it privately for `cacheSeconds`. A file uploaded in one request (a
+ * question's, a lesson's or a board's image, a lesson's animation) is at most the site's upload limit (`wholeUploadBytes`);
+ * the browser stores an image as it is when it fits
  * and otherwise scales it down to at most `imageSide` pixels on its longest side, and renders an SVG drawing at that size.
  * The daily sweep runs within one run's subrequests (`workerLimits.subrequests`), beside the run's other cleanup: it aborts
  * at most `sweptUploads` unfinished multipart uploads, oldest first, each abort one subrequest, and lists at most

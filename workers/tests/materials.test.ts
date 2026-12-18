@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { createExecutionContext } from 'cloudflare:test'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  aiUsageEstimate, dayMs, learningLimits, materialFileLimits, materialFormats, materialLimits, materialSectionLimits, materialTranscriptLimits,
+  aiUsageEstimate, dayMs, learningLimits, materialFileLimits, materialFormatOf, materialLimits, materialSectionLimits, materialTranscriptLimits,
   minuteMs, newId, pageLimits, siteLimitDefaults, storedFileLimits, type LessonObject,
 } from '@testready/shared'
 import app from '../src/app'
@@ -35,14 +35,18 @@ const pageTwo = 'Page two checks the windingpagebeta count.'
 
 const collectionFile = (collection: string, key: string) => `${api}/manager/collections/${collection}/material-files/${key}`
 const materialAt = (id: string, revision: number, from?: number) => `${api}/catalog/materials/${id}/revisions/${revision}${from === undefined ? '' : `?from=${from}`}`
-const pdfFile = (marker?: string) => ({ bytes: pdf(marker), name: 'Winding pages.pdf', type: materialFormats.pdf.type })
-const docxFile = { bytes: docx, name: 'Workbook.docx', type: materialFormats.docx.type }
-const audioFile = { bytes: mp3, name: 'Lecture.mp3', type: materialFormats.mp3.type }
+/** The media type of a format, named by its file extension. */
+const typeOf = (extension: string) => materialFormatOf(`file.${extension}`)!.type
+const pdfFile = (marker?: string) => ({ bytes: pdf(marker), name: 'Winding pages.pdf', type: typeOf('pdf') })
+const docxFile = { bytes: docx, name: 'Workbook.docx', type: typeOf('docx') }
+/** A presentation's original: what its upload checks is its first bytes, a zip archive's. */
+const pptxFile = { bytes: docx, name: 'Windings.pptx', type: typeOf('pptx') }
+const audioFile = { bytes: mp3, name: 'Lecture.mp3', type: typeOf('mp3') }
 /** A PDF of `bytes`, every byte past its header a space. */
 const largePdf = (bytes: number): OriginalFile => {
   const file = new Uint8Array(bytes).fill(0x20)
   file.set(pdf())
-  return { bytes: file, name: 'Large book.pdf', type: materialFormats.pdf.type }
+  return { bytes: file, name: 'Large book.pdf', type: typeOf('pdf') }
 }
 
 /** The stored files no claim names. */
@@ -197,7 +201,7 @@ describe('collection materials', () => {
     await expectStatus(saveMaterial(staff.cookie, id, { collectionId: sourceCollection, title: 'Workbook', edition: '', sourceUrl: '',
       bankSlugs: [], sections: [{ id: newId(), locator: 'Introduction', text: 'Workbook text.', format: 'plain' as const }], file: key }, null), 200)
     const served = await call(`${materialAt(id, 0)}/file`, { cookie: staff.cookie })
-    expect(served.headers.get('Content-Type')).toBe(materialFormats.docx.type)
+    expect(served.headers.get('Content-Type')).toBe(typeOf('docx'))
     expect(served.headers.get('Content-Disposition')).toBe(`attachment; filename*=UTF-8''Workbook.docx`)
     expect(served.headers.get('X-Content-Type-Options')).toBe('nosniff')
     await served.arrayBuffer()
@@ -466,7 +470,7 @@ describe('uploads in parts', () => {
     // A file that fits one request goes in one; one larger than the site keeps is refused by name before anything starts.
     expect((await parts.begin(pdfFile())).status).toBe(400)
     expect(await json(await parts.begin(largePdf(siteLimitDefaults.uploadBytes + 1)), 413))
-      .toEqual({ error: 'material_file_too_large', maxBytes: siteLimitDefaults.uploadBytes })
+      .toEqual({ error: 'file_too_large', maxBytes: siteLimitDefaults.uploadBytes })
     expect(await count('SELECT COUNT(*) AS count FROM stored_file_uploads')).toBe(0)
     expect((await partRequests(path, reader.cookie).begin(file)).status).toBe(403)
 
@@ -482,7 +486,7 @@ describe('uploads in parts', () => {
     const rest = [await json(await parts.part(file, 2)), await json(await parts.part(file, 3))]
     expect(first.partNumber).toBe(1)
     const { file: stored } = await json(await parts.complete([again, ...rest]), 201)
-    expect(stored).toEqual({ id: key, name: 'Large book.pdf', type: materialFormats.pdf.type, bytes: file.bytes.byteLength })
+    expect(stored).toEqual({ id: key, name: 'Large book.pdf', type: typeOf('pdf'), bytes: file.bytes.byteLength })
     expect((await env.FILES.head(key))?.size).toBe(file.bytes.byteLength)
     expect(await count('SELECT COUNT(*) AS count FROM material_files WHERE id = ? AND collection_id = ?', key, sourceCollection)).toBe(1)
     // A retried completion answers the stored file; the key takes no other upload.
@@ -543,7 +547,7 @@ describe('own materials', () => {
     // Adding their own work needs `learning.boards`.
     expect((await uploadOriginal(ownFile(key), peer.cookie, docxFile)).status).toBe(403)
     const { file } = await json(await uploadOriginal(ownFile(key), reader.cookie, docxFile), 201)
-    expect(file).toEqual({ id: key, name: 'Workbook.docx', type: materialFormats.docx.type, bytes: docx.byteLength })
+    expect(file).toEqual({ id: key, name: 'Workbook.docx', type: typeOf('docx'), bytes: docx.byteLength })
     expect(await env.DB.prepare(`SELECT f.kind, m.user_id AS owner, m.learning_id AS learning FROM stored_files f JOIN material_files m ON m.id = f.key
       WHERE f.key = ?`).bind(key).first()).toEqual({ kind: 'own_material_file', owner: reader.id, learning: learningId })
     // Another learner of the learning cannot take the key, nor name it in a material of their own.
@@ -709,7 +713,7 @@ describe('transcripts', () => {
     const { reader, ownFile, learningId } = await ownWorkFixture()
     const key = newId()
     await json(await uploadOriginal(ownFile(key), reader.cookie, { bytes: new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]),
-      name: 'Talk.mp4', type: materialFormats.mp4.type }), 201)
+      name: 'Talk.mp4', type: typeOf('mp4') }), 201)
     const usage = () => env.DB.prepare('SELECT tokens FROM ai_daily_usage WHERE user_id = ? AND day = ?').bind(reader.id, Math.floor(Date.now() / dayMs)).first<number>('tokens')
     const { sections } = await json(await transcriptRound(ownFile(key), reader.cookie, [{ audio: speechClip(30_000), start: 0 }]))
     expect(sections).toEqual([{ id: expect.any(String), locator: '0:00', text: transcript, format: 'plain', start: 0 }])
@@ -732,7 +736,7 @@ describe('transcripts', () => {
       .toEqual({ error: 'material_file_name_too_long' })
     const large = newId()
     expect(await json(await partRequests(ownFile(large), reader.cookie).begin({ ...audioFile, bytes: new Uint8Array(siteLimitDefaults.uploadBytes + 1) }), 413))
-      .toEqual({ error: 'material_file_too_large', maxBytes: siteLimitDefaults.uploadBytes })
+      .toEqual({ error: 'file_too_large', maxBytes: siteLimitDefaults.uploadBytes })
     for (const key of [named, large]) expect(await env.FILES.head(key)).toBeNull()
     expect(await count('SELECT COUNT(*) AS count FROM stored_files')).toBe(files)
     expect(await count('SELECT COUNT(*) AS count FROM stored_file_uploads')).toBe(0)
@@ -890,6 +894,22 @@ describe('documents on boards', () => {
     const own = await addOwn('My notes', [['Intro', 'Ownpageone text.'], ['Method', 'Ownpagetwo text.']])
     await json(await ask({ materialId: own.id, revision: 0, page: 2 }))
     expect(JSON.stringify(userInput(modelProvider.lastChat().body).studyMaterials)).toContain('Ownpagetwo')
+    // A presentation pages by its slides: a long slide read in two sections is one page, the slide the viewer shows.
+    const { file: deckFile } = await json(await uploadOriginal(fixture.ownFile(newId()), reader.cookie, pptxFile), 201)
+    const deckId = newId()
+    const slides = [['Slide 1', 'Slideone text.', 1], ['Slide 2', 'Slidetwo first part.', 2], ['Slide 2', 'Slidetwo second part.', 2]] as const
+    await json(await addOwnMaterial(reader.cookie, fixture.learningPath, deckId, {
+      title: 'Windings deck', file: deckFile.id,
+      sections: slides.map(([locator, text, page]) => ({ id: newId(), locator, text, page, format: 'plain' as const })),
+    }))
+    await json(await ask({ materialId: deckId, revision: 0, page: 2 }))
+    const slideTwo = JSON.stringify(userInput(modelProvider.lastChat().body).studyMaterials)
+    expect(slideTwo).toContain('Slidetwo first part')
+    expect(slideTwo).toContain('Slidetwo second part')
+    expect(slideTwo).not.toContain('Slideone')
+    // A browser does not show a presentation itself, so its original is saved under its name.
+    expect((await call(`${materialAt(deckId, 0)}/file`, { cookie: reader.cookie })).headers.get('Content-Disposition'))
+      .toContain('Windings.pptx')
 
     // The tutor's drawing tools cannot place a viewer on a board.
     const boardId = newId()

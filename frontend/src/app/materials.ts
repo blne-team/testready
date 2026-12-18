@@ -35,7 +35,7 @@ export async function readMaterial(document: DocumentRef, signal: AbortSignal): 
 }
 
 /** Why a file did not become a material's original. */
-export type MaterialFileProblem = 'materialFormatUnsupported' | 'materialMediaUntranscribed' | 'materialFileLarge' | 'materialFileNameLong'
+export type MaterialFileProblem = 'materialFormatUnsupported' | 'materialMediaUntranscribed' | 'fileLargerThan' | 'materialFileNameLong'
   | 'workspaceFileUnreadable' | 'materialTranscriptEmpty'
 
 /** Whether the site transcribes audio and video, which become materials only then, from the session's offered capabilities. */
@@ -50,7 +50,7 @@ export const originalMaxBytes = () => useHostedSession().siteLimits.uploadBytes
 /** The message of a problem with a material's original, with the limit it names. */
 export function materialProblemText(i18n: ReturnType<typeof useI18nStore>, problem: MaterialFileProblem) {
   switch (problem) {
-    case 'materialFileLarge': return i18n.t('materialFileLarge', { size: i18n.formatFileSize(originalMaxBytes()) })
+    case 'fileLargerThan': return i18n.t('fileLargerThan', { size: i18n.formatFileSize(originalMaxBytes()) })
     case 'materialFileNameLong': return i18n.t('materialFileNameLong', materialLimits.fileName)
     default: return i18n.t(problem)
   }
@@ -66,7 +66,7 @@ export function originalProblem(file: File): MaterialFileProblem | undefined {
   if (!format) return 'materialFormatUnsupported'
   // The Worker refuses it too (`ai_unavailable`), but only once the upload has begun.
   if (transcribedView(format.view) && !transcribesMedia()) return 'materialMediaUntranscribed'
-  if (file.size > originalMaxBytes()) return 'materialFileLarge'
+  if (file.size > originalMaxBytes()) return 'fileLargerThan'
   if (file.name.length > materialLimits.fileName) return 'materialFileNameLong'
 }
 

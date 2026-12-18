@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { lessonScene } from '../src/lesson-scene.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -203,4 +205,114 @@ test('a page holds the expressions of one save\'s plots, and refuses more by nam
   assert.equal(lessonDocument.safeParse(withPlots('one')).error, undefined)
   const refused = lessonDocument.safeParse(withPlots('one', 'two')).error?.issues.find(issue => issue.code === 'custom' && issue.params?.limit)
   assert.deepEqual((refused as { params?: unknown } | undefined)?.params, { limit: 'plot_expressions_too_long' })
+})
+
+test('motion resolves visible figure objects after the step and rejects bad targets, intervals and values', () => {
+  const cue = { object: 'line', at: 0, until: 1, track: 'trace', from: 0, to: 1 }
+  const parse = (...cues: unknown[]) => {
+    const doc = lesson()
+    Object.assign(doc.pages[0]!.steps[0]!, { cues })
+    return lessonDocument.safeParse(doc)
+  }
+  assert.ok(parse(cue).success)
+  for (const object of ['missing', 'a', 'title', 'q']) {
+    assert.deepEqual(parse({ ...cue, object }).error?.issues[0]?.path, ['pages', 0, 'steps', 0, 'cues', 0])
+  }
+  for (const changes of [{ until: 0 }, { to: 1.1 }, { at: -1 }, { track: 'script' }, { pivot: [0, 0] }]) {
+    assert.equal(parse({ ...cue, ...changes }).success, false)
+  }
+  assert.equal(parse(cue, cue).success, false)
+  assert.ok(parse({ ...cue, until: .5 }, { ...cue, at: .5 }).success)
+  assert.ok(parse(cue, { ...cue, track: 'opacity' }).success)
+})
+
+test('motion holds earlier poses, samples independent tracks, and erasing resets the object', () => {
+  const doc = lesson()
+  const steps = doc.pages[0]!.steps
+  const turn = { object: 'line', track: 'rotate', at: .25, until: .75, from: 0, to: 90, pivot: [0, 50] }
+  Object.assign(steps[0]!, { cues: [turn, { object: 'line', track: 'trace', at: 0, until: 1, from: 0, to: 1 }] })
+  Object.assign(steps[1]!, { cues: [{ ...turn, from: 90, to: 0 }] })
+  steps[3]!.ops.push({ op: 'erase', id: 'line' })
+  const scene = lessonScene(learnerLesson(lessonDocument.parse(doc)))
+  const at = (n: number, p: number) => scene.at(n, () => p).presentation('line')!()
+  assert.deepEqual(at(1, .5), { rotate: 45, pivot: [0, 50], trace: .5 })
+  assert.deepEqual(at(1, 1), at(2, 0))
+  assert.equal(at(2, .5).rotate, 45)
+  assert.deepEqual(at(2, 1), at(3, .6))
+  assert.equal(scene.at(4, () => 1).presentation('line'), undefined)
+  assert.equal(scene.at(0, () => 1).presentation('line'), undefined)
+  assert.equal(at(1, .25).rotate, 0)
+})
+
+test('a control owns its targets while visible and can share a step with their addition or removal', () => {
+  const doc = lessonDocument.parse(lesson())
+  const page = doc.pages[0]!
+  const link = { object: 'line', track: 'trace' as const, from: 0, to: 1 }
+  const control: Extract<typeof page.objects[number], {kind: 'control'}> = { id: 'power', region: 'notes', kind: 'control', input: 'switch', text: 'Power', initial: 0,
+    bindings: [link, { ...link, track: 'rotate', to: 90 }] }
+  page.objects.push(control)
+  page.steps[0]!.ops.unshift({ op: 'add', id: 'power' })
+  const first = { ...link, object: 'power', track: 'value', at: 0, until: 1 }
+  Object.assign(page.steps[0]!, { cues: [first] })
+  const scene = lessonScene(learnerLesson(lessonDocument.parse(doc)))
+  let time = .49
+  const firstFrame = scene.at(1, () => time)
+  const draw = firstFrame.presentation('line')!
+  assert.equal(draw().trace, 0)
+  time = .6
+  assert.deepEqual(draw(), { trace: 1, rotate: 90, pivot: undefined })
+  assert.equal(firstFrame.accepts('power', -1), false)
+  assert.equal(firstFrame.accepts('power', 'on'), false)
+  assert.equal(scene.at(0, () => 0).accepts('power', 1), false)
+
+  const second = page.steps[1]!
+  Object.assign(second, { cues: [{ ...link, at: 0, until: 1 }] })
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+  Object.assign(second, { cues: undefined })
+  page.objects.push({ ...control, id: 'other' })
+  second.ops.push({ op: 'add', id: 'other' })
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+  second.ops.unshift({ op: 'erase', id: 'power' })
+  assert.equal(lessonDocument.safeParse(doc).success, true)
+  second.ops.push({ op: 'erase', id: 'line' })
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+  second.ops.push({ op: 'erase', id: 'other' })
+  assert.equal(lessonDocument.safeParse(doc).success, true)
+  control.bindings.push(link)
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+})
+
+test('scenario cues follow available actions, hold between steps and seek to the same state', () => {
+  const source = readFileSync(new URL('fixtures/holding-circuit.lesson.json', import.meta.url), 'utf8')
+  const doc = lessonDocument.parse(JSON.parse(source))
+  assert.deepEqual(lessonLayoutWarnings(doc), [])
+  const scene = lessonScene(learnerLesson(doc))
+  const sample = (count: number, position: number) => {
+    const control = scene.at(count, () => position).control('starter')
+    assert.ok(control?.kind === 'scenario')
+    return control.state.id
+  }
+  assert.equal(sample(2, 0), 'idle')
+  const fault = scene.at(2, () => 1, new Map([['starter', 'fault']]))
+  assert.equal(fault.presentation('coil')!().opacity, .35)
+  assert.equal(fault.presentation('hold')!().trace, 0)
+  assert.equal(scene.at(2, () => 1).presentation('hold')!().trace, 1)
+  assert.equal(sample(2, .08), 'pressed')
+  assert.equal(sample(2, .43), 'running')
+  assert.equal(sample(2, 1), sample(3, 0))
+  assert.equal(sample(3, 1), 'idle')
+  const cue = doc.pages[0]!.steps[1]!.cues![0]!
+  assert.ok(cue.track === 'state')
+  cue.to = 'running'
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+  cue.to = 'pressed'
+  cue.at = .43
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+  cue.at = .08
+  const starter = doc.pages[0]!.objects.at(-1)!
+  assert.ok(starter.kind === 'scenario')
+  starter.states[0]!.actions[0]!.to = 'missing'
+  assert.equal(lessonDocument.safeParse(doc).success, false)
+  starter.states.length = 0
+  assert.equal(lessonDocument.safeParse(doc).success, false)
 })

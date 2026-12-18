@@ -19,18 +19,21 @@ export const agentLimits = { sessionDays: 30, connections: 20, accessTokenMinute
 const base64Chars = (bytes: number) => Math.ceil(bytes / 3) * 4
 
 const agentImageBytes = 1_000_000
+const agentAnimationBytes = 400_000
 /**
- * What one MCP request carries. MCP has no binary transport, so an image an author has goes inline as base64 in a tool's
- * arguments, at most `imageBytes` decoded (larger is refused as `agent_image_too_large` with `maxBytes`): reading the
- * request, checking its base64, decoding it and hashing the image take about 3 ms of CPU per MB on the Workers runtime
- * (`workers/tests/cpu-budget.test.ts`), so this stays well inside the 10 ms the Workers Free plan gives a request. The
- * lecture editor streams larger images, up to the size the site stores. `requestBytes` is the largest MCP request
- * (larger is refused as `agent_request_too_large` with `maxBytes`): the largest body a tool sends, a save of a lesson's
- * pages, a batch of a material's sections or an image in base64, with room for the JSON-RPC envelope.
+ * What one MCP request carries. MCP has no binary transport, so a file an author has goes inline in a tool's arguments, an
+ * image as base64 (at most `imageBytes` decoded) and an animation as its JSON (at most `animationBytes` serialized); a
+ * larger one is refused as `agent_file_too_large` with `maxBytes`. Each bound keeps the request's CPU well inside the 10 ms
+ * the Workers Free plan gives a request (`workers/tests/cpu-budget.test.ts`): reading the request, checking it, decoding
+ * an image and hashing it take about 3 ms per MB, while parsing, checking and serializing an animation's object tree take
+ * about 7 ms per MB. The lecture editor streams larger files, up to the size the site stores. `requestBytes` is the
+ * largest MCP request (larger is refused as `agent_request_too_large` with `maxBytes`): the largest body a tool sends, a
+ * save of a lesson's pages, a batch of a material's sections or a file inline, with room for the JSON-RPC envelope.
  */
 export const agentRequestLimits = {
   imageBytes: agentImageBytes,
-  requestBytes: Math.max(requestBodyLimits.lesson, materialBatchBodyBytes, base64Chars(agentImageBytes)) + requestBodyLimits.default,
+  animationBytes: agentAnimationBytes,
+  requestBytes: Math.max(requestBodyLimits.lesson, materialBatchBodyBytes, base64Chars(agentImageBytes), agentAnimationBytes) + requestBodyLimits.default,
 } as const
 
 /** An agent the account connected, as Settings lists it. `id` names the connection, not its session. */

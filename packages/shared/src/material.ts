@@ -67,14 +67,31 @@ export const materialTranscriptLimits = {
 export const materialTranscriptBodyBytes = materialTranscriptLimits.roundSegments * withEnvelope(speechClipBytes(materialTranscriptLimits.segmentMs))
 
 /**
- * How a material's original is shown: a PDF page by page, audio and video in a player from a section's moment, and every
- * other format as its sections' text.
+ * How a material's original is shown, and what each view is: `paged`, a PDF page by page or a presentation slide by slide,
+ * each section naming its page; `inBrowser`, a format a browser shows itself (any other is saved under its name); and
+ * `transcribed`, audio and video, played from a section's moment, whose text is a transcript, so they are offered only
+ * with transcription. Every other format shows its sections' text.
  */
-export type MaterialView = 'pdf' | 'text' | 'audio' | 'video'
+const materialViews = {
+  pdf: { paged: true, inBrowser: true, transcribed: false },
+  slides: { paged: true, inBrowser: false, transcribed: false },
+  text: { paged: false, inBrowser: false, transcribed: false },
+  audio: { paged: false, inBrowser: true, transcribed: true },
+  video: { paged: false, inBrowser: true, transcribed: true },
+} as const satisfies Record<string, { paged: boolean; inBrowser: boolean; transcribed: boolean }>
+export type MaterialView = keyof typeof materialViews
+/** A paged view: a PDF, or a presentation. */
+export type PagedView = { [V in MaterialView]: typeof materialViews[V]['paged'] extends true ? V : never }[MaterialView]
 
-/** Whether originals shown this way have a transcript for their text, so they are offered only with transcription. */
-export const transcribedView = (view: MaterialView) => view === 'audio' || view === 'video'
+/** Whether originals shown this way are paged. */
+export const pagedView = (view: MaterialView | undefined): view is PagedView => !!view && materialViews[view].paged
+/** Whether a browser shows originals of this view itself. */
+export const browserView = (view: MaterialView | undefined) => !!view && materialViews[view].inBrowser
+/** Whether originals shown this way have a transcript for their text. */
+export const transcribedView = (view: MaterialView | undefined) => !!view && materialViews[view].transcribed
 
+/** A format's media type, how it is shown, and the signature its bytes start with, when it has one. */
+type MaterialFormat = { type: string; view: MaterialView; signature?: (head: string) => boolean }
 const zip = (head: string) => head.startsWith('PK\x03\x04')
 const isoMedia = (head: string) => head.slice(4, 8) === 'ftyp'
 
@@ -84,7 +101,7 @@ const isoMedia = (head: string) => head.slice(4, 8) === 'ftyp'
  * into sections by its own structure: a PDF's pages, the headings of Markdown, HTML, Word, OpenDocument and EPUB, a
  * presentation's slides, a workbook's sheets, and an audio or video file's transcript.
  */
-export const materialFormats = {
+const materialFormats = {
   pdf: { type: 'application/pdf', view: 'pdf', signature: (head: string) => head.startsWith('%PDF-') },
   md: { type: 'text/markdown', view: 'text' },
   markdown: { type: 'text/markdown', view: 'text' },
@@ -97,7 +114,7 @@ export const materialFormats = {
   docx: { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', view: 'text', signature: zip },
   odt: { type: 'application/vnd.oasis.opendocument.text', view: 'text', signature: zip },
   epub: { type: 'application/epub+zip', view: 'text', signature: zip },
-  pptx: { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', view: 'text', signature: zip },
+  pptx: { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', view: 'slides', signature: zip },
   xlsx: { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', view: 'text', signature: zip },
   xlsm: { type: 'application/vnd.ms-excel.sheet.macroEnabled.12', view: 'text', signature: zip },
   ods: { type: 'application/vnd.oasis.opendocument.spreadsheet', view: 'text', signature: zip },
@@ -110,9 +127,8 @@ export const materialFormats = {
   mp4: { type: 'video/mp4', view: 'video', signature: isoMedia },
   mov: { type: 'video/quicktime', view: 'video', signature: isoMedia },
   webm: { type: 'video/webm', view: 'video', signature: (head: string) => head.startsWith('\x1a\x45\xdf\xa3') },
-} as const satisfies Record<string, { type: string; view: MaterialView; signature?: (head: string) => boolean }>
+} as const satisfies Record<string, MaterialFormat>
 export type MaterialExtension = keyof typeof materialFormats
-type MaterialFormat = { type: string; view: MaterialView; signature?: (head: string) => boolean }
 
 /** The format of a file by its name's extension, if it is one a material may be. */
 export function materialFormatOf(name: string): { extension: MaterialExtension; type: string; view: MaterialView } | undefined {
@@ -133,6 +149,9 @@ export const materialSignatureFits = (type: string, head: string) =>
 /** The `accept` value of a file chooser for materials: every format, with audio and video only when the site transcribes. */
 export const materialAccept = (transcription: boolean) => Object.entries(materialFormats)
   .filter(([, format]) => transcription || !transcribedView(format.view)).map(([extension]) => `.${extension}`).join(',')
+/** A file chooser's `accept` for the formats shown as `view`, such as a PDF. */
+export const viewAccept = (view: MaterialView) => Object.entries(materialFormats)
+  .filter(([, format]) => format.view === view).map(([extension]) => `.${extension}`).join(',')
 
 /** A section as the browser reads it from a file, before it has an id. */
 export type ReadSection = Omit<MaterialSection, 'id'>
@@ -173,8 +192,8 @@ export type MaterialTextFormat = typeof materialTextFormats[number]
 
 /**
  * One section of a material: its locator (a heading, page, slide, sheet or moment; possibly empty), text and the text's
- * `format`. A PDF's section names the `page` its text comes from, and a transcript's the moment it starts (`start`, in
- * milliseconds).
+ * `format`. A paged original's section names the `page` its text comes from (a PDF's page, a presentation's slide), and a
+ * transcript's the moment it starts (`start`, in milliseconds).
  */
 export interface MaterialSection {
   id: string
@@ -185,12 +204,16 @@ export interface MaterialSection {
   start?: number
 }
 
+/** The media types of the formats whose originals are paged (`pagedView`). */
+export const pagedMaterialTypes = (Object.values(materialFormats) as MaterialFormat[]).filter(format => pagedView(format.view)).map(format => format.type)
+
 /**
- * The page a document viewer shows a material's section at, from 1: the PDF page its text comes from, or for any other
- * format (and a material without an original) its number among the material's sections. `sectionAt` is the reverse.
+ * The page a document viewer shows a material's section at, from 1: for a paged original the page or slide its text comes
+ * from (the first, when it names none), or for any other format (and a material without an original) its number among the
+ * material's sections. `sectionAt` is the reverse.
  */
 export const viewerPage = (material: { file: MaterialFile | null }, section: Pick<MaterialSection, 'page'>, index: number) =>
-  material.file?.type === materialFormats.pdf.type ? section.page ?? 1 : index + 1
+  material.file && pagedView(materialViewOf(material.file.type)) ? section.page ?? 1 : index + 1
 
 /** The section a document viewer shows at `page`: the first whose `viewerPage` it is. */
 export const sectionAt = <S extends Pick<MaterialSection, 'page'>>(material: { file: MaterialFile | null; sections: S[] }, page: number) =>
@@ -278,7 +301,7 @@ export const materialDraftInput = z.strictObject({
   keepSections: z.boolean().optional(),
 })
 
-/** A section as a save writes it: at most a batch of text in its format, with its PDF page or its moment in a transcript. */
+/** A section as a save writes it: at most a batch of text in its format, with its page or slide, or its moment in a transcript. */
 const sectionInput = z.strictObject({
   id,
   locator: limitedText(materialLimits.locator, 'material_locator_too_long'),

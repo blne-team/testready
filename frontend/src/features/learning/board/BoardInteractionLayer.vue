@@ -6,7 +6,7 @@ import type { KonvaEventObject, Node } from 'konva/lib/Node'
 import type { Layer as KonvaLayer } from 'konva/lib/Layer'
 import type { Stage as KonvaStage } from 'konva/lib/Stage'
 import type { Box as TransformBox, Transformer as KonvaTransformer } from 'konva/lib/shapes/Transformer'
-import { boardObjectLimits, type BoardBox, type BoardItem } from '@testready/shared'
+import { boardComponents, boardObjectLimits, type BoardBox, type BoardItem } from '@testready/shared'
 import { useTheme } from '@/ui/theme'
 import { itemStyle, selectionBox, type BoardArea, type BoardTool, type ItemResize } from './board-map'
 
@@ -130,7 +130,7 @@ const selectionOutline = (item: BoardItem) => ({
 const resizable = computed(() => props.tool === 'select' && !props.readonly
   ? props.items.filter(item => props.selected.includes(item.id) && !props.previewIds.has(item.id))
   : [])
-const proportional = (item: BoardItem) => item.kind === 'image' || item.kind === 'document' || item.kind === 'lesson'
+const proportional = (item: BoardItem) => boardComponents[item.kind].board.resize === 'proportional'
 const sized = (value: number) => Math.max(boardObjectLimits.minSize, Math.min(Math.round(value), boardObjectLimits.dimension))
 
 /** Turns the handles' scaling into each item's new box, and reports them as one change; points keep their place in the box. */

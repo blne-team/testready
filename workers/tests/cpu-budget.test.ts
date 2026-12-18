@@ -7,7 +7,7 @@ import {
   learnerLesson, pageLimits, type BoardItem, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
 import { lessonPagesOf } from '../src/platform/lesson-pages'
-import { inlineLessonImage, lessonSaveBody } from '../src/learning/authoring-input'
+import { inlineLessonAnimation, inlineLessonImage, lessonSaveBody } from '../src/learning/authoring-input'
 import { itemWrites } from '../src/learning/board-items'
 import { materialPassages, questionTerms } from '../src/catalog/material-text'
 import { revisionField } from '../src/platform/request'
@@ -239,5 +239,27 @@ describe('the largest image an agent sends through MCP', () => {
       return digest(bytes)
     }
     reported('MCP image', body.length, cpu(upload))
+  })
+})
+
+describe('the largest animation an agent sends through MCP', () => {
+  it('is read, checked, serialized and hashed within the budget', () => {
+    // A Lottie as dense in objects and numbers as an exported one: shape layers of keyframed paths, up to the inline limit.
+    const keyframe = (t: number) => ({ t, s: [{ i: [[0, 0], [1.5, -2.25]], o: [[-1.5, 2.25], [0, 0]], v: [[t, 12.5], [t + 40.25, 80.75]], c: false }] })
+    const layer = (index: number) => ({ ddd: 0, ind: index, ty: 4, nm: `Shape ${index}`, sr: 1, ip: 0, op: 120, st: 0, bm: 0,
+      ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, p: { a: 0, k: [256, 256, 0] }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] } },
+      shapes: [{ ty: 'sh', ks: { a: 1, k: Array.from({ length: 12 }, (_, t) => keyframe(t * 10)) } }, { ty: 'st', c: { a: 0, k: [0.2, 0.4, 0.6, 1] }, w: { a: 0, k: 4 } }] })
+    const animation = { v: '5.7.4', fr: 30, ip: 0, op: 120, w: 512, h: 512, layers: [] as object[] }
+    while (JSON.stringify(animation).length < agentRequestLimits.animationBytes - 4_000) animation.layers.push(layer(animation.layers.length + 1))
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'upload_lesson_animation', arguments: { lectureId: newId(), animation } } })
+    /** `upload_lesson_animation`'s work before the file streams to R2: the request read, the animation checked, serialized and hashed. */
+    const upload = () => {
+      const { animation: checked } = inlineLessonAnimation.parse(JSON.parse(body).params.arguments)
+      const bytes = new TextEncoder().encode(JSON.stringify(checked)) as Uint8Array<ArrayBuffer>
+      expect(bytes.byteLength).toBeLessThanOrEqual(agentRequestLimits.animationBytes)
+      return digest(bytes)
+    }
+    reported('MCP animation', body.length, cpu(upload))
   })
 })

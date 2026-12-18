@@ -256,7 +256,7 @@ function importFile(file: File) {
                 <FieldDescription :id="id + '-import-hint'">
                   {{ i18n.t('workspaceUploadFormats') }}
                   {{ transcription ? i18n.t('materialMediaFormats') : '' }}
-                  {{ i18n.t('materialFileLarge', { size: i18n.formatFileSize(originalMaxBytes()) }) }}
+                  {{ i18n.t('fileLargerThan', { size: i18n.formatFileSize(originalMaxBytes()) }) }}
                   {{ draft.file ? i18n.t('materialFileReplaceHint') : '' }}
                 </FieldDescription>
               </Field>

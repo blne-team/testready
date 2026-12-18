@@ -10,7 +10,7 @@ import BoardInteractionLayer from './BoardInteractionLayer.vue'
 import BoardViewerLayer from './BoardViewerLayer.vue'
 import { boardSnapshot } from './boardSnapshot'
 import {
-  boardLayout, boardMedia, pointerButtons, type BoardArea, type BoardTool, type BoardViewers, type DocumentItem, type Excerpt, type ItemResize, type NoteAnchor,
+  boardLayout, boardMedia, isObjectItem, pointerButtons, type BoardArea, type BoardTool, type BoardViewers, type DocumentItem, type Excerpt, type ItemResize, type NoteAnchor,
 } from './board-map'
 import { useBoardCamera, type BoardCamera } from './useBoardCamera'
 import { useBoardGestures, strokesOf, type StrokeItem } from './useBoardGestures'
@@ -37,7 +37,7 @@ const props = defineProps<{
   emptyMessage?: TextKey
   label: string
   readonly?: boolean
-  imageUrl?: (image: string) => string
+  mediaUrl?: (image: string) => string
   viewers?: BoardViewers
   /** A lesson's pages reached so far, in world units. */
   frames?: readonly BoardArea[]
@@ -141,7 +141,8 @@ const touchInput = computed(() => lastPointer.value ? lastPointer.value === 'tou
 /** Whether the mouse or pen hovers a page where no drawn item is. */
 const overPage = ref(false)
 /** Pointers reach the pages rather than the drawing. */
-const toPages = computed(() => !!props.frames?.length && props.tool === 'select' && (touchInput.value ? !props.selected.length : overPage.value))
+const toPages = computed(() => !!props.frames?.length && props.tool === 'select' &&
+  (!rendered.value.length || (touchInput.value ? !props.selected.length : overPage.value)))
 
 /** A finger pressed in Select mode, which pans as it drags and, if it does not, taps what is under it. */
 let tap: { id: number; onPage: boolean } | undefined
@@ -287,7 +288,7 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="surface" class="board-surface absolute inset-0 min-w-0 touch-none overflow-clip bg-muted"
+  <div ref="surface" tabindex="-1" class="board-surface absolute inset-0 min-w-0 touch-none overflow-clip bg-muted"
     :class="{ 'cursor-grab active:cursor-grabbing': tool === 'pan', 'cursor-crosshair': drawing }" role="region" :aria-label="label"
     @wheel="event => wheelScrollsPage(event) || camera.wheel(event)" @click.capture="absorbClick" @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="release">
     <!-- A lesson's pages lie under the board's items, in the same world. -->
@@ -297,10 +298,10 @@ defineExpose({
     <!-- The items, each through the one view of its kind; Konva over them takes the pointer. -->
     <div ref="itemLayer" class="board-world pointer-events-none absolute left-0 top-0 size-0 origin-top-left" dir="ltr">
       <template v-for="item in rendered" :key="item.id">
-        <div v-if="item.kind !== 'document' && item.kind !== 'lesson'" :data-item-id="item.id" class="absolute transition-opacity"
+        <div v-if="isObjectItem(item)" :data-item-id="item.id" class="absolute transition-opacity"
           :class="{ 'board-paper': !onPage(item), 'opacity-25': gestures.erasing.value?.has(item.id), 'opacity-75': previewIds.has(item.id), invisible: editing === item.id }"
           :style="layoutOf(item).placement">
-          <BoardObjectView class="size-full" :item="item" :size="layoutOf(item).size" :image-url="imageUrl" />
+          <BoardObjectView class="size-full" :item="item" :size="layoutOf(item).size" :media-url="mediaUrl" />
         </div>
       </template>
     </div>

@@ -68,10 +68,11 @@ async function textItems(page: pdfjsLib.PDFPageProxy): Promise<TextItem[]> {
   return items
 }
 
-/** A page drawn on a canvas at `recognitionDpi`, or smaller when that passes `recognitionPixels`. */
-async function pageImage(page: pdfjsLib.PDFPageProxy) {
-  const { width, height } = page.getViewport({ scale: 1 })
-  const scale = Math.min(recognitionDpi / 72, Math.sqrt(recognitionPixels / (width * height)))
+/**
+ * A page drawn on a canvas at `scale` (1 is its size in PDF points), in whole pixels rounded down, so a page drawn within a
+ * pixel limit stays within it (and a scale's floating-point excess adds no blank row).
+ */
+export async function drawnPage(page: pdfjsLib.PDFPageProxy, scale: number) {
   const viewport = page.getViewport({ scale })
   const canvas = document.createElement('canvas')
   canvas.width = Math.floor(viewport.width)
@@ -80,7 +81,45 @@ async function pageImage(page: pdfjsLib.PDFPageProxy) {
   return canvas
 }
 
+/** The scale that draws a page with `side` pixels on its longest side. */
+export function sideScale(page: pdfjsLib.PDFPageProxy, side: number) {
+  const { width, height } = page.getViewport({ scale: 1 })
+  return side / Math.max(width, height)
+}
+
+/** A page drawn on a canvas at `recognitionDpi`, or smaller when that passes `recognitionPixels`. */
+function pageImage(page: pdfjsLib.PDFPageProxy) {
+  const { width, height } = page.getViewport({ scale: 1 })
+  return drawnPage(page, Math.min(recognitionDpi / 72, Math.sqrt(recognitionPixels / (width * height))))
+}
+
 export const openPdf = pdfjsLib.getDocument
+
+/**
+ * A PDF's pages as slides, read one at a time: each drawn at `side` pixels on its longest side as a PNG, with the text of
+ * its text layer (empty for a scanned page).
+ */
+export async function* pdfSlides(file: Blob, side: number, signal: AbortSignal) {
+  const loadingTask = openPdf({ data: await file.arrayBuffer() })
+  try {
+    const pdf = await loadingTask.promise
+    for (let number = 1; number <= pdf.numPages; number++) {
+      signal.throwIfAborted()
+      const page = await pdf.getPage(number)
+      try {
+        const canvas = await drawnPage(page, sideScale(page, side))
+        const image = await new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('The slide could not be drawn')), 'image/png'))
+        canvas.width = canvas.height = 0
+        yield { number, count: pdf.numPages, image, text: pageText(await textItems(page)) }
+      } finally {
+        page.cleanup()
+      }
+    }
+  } finally {
+    await loadingTask.destroy()
+  }
+}
 
 /** Text recognition for a PDF's pages without text: offered once for all of them, and started only when accepted. */
 export interface PageRecognition {

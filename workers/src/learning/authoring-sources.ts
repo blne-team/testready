@@ -2,7 +2,7 @@ import { newId, type LessonHeader, type LessonPage, type MaterialReference, type
 import { referencedSection, sectionRows } from '../catalog/materials'
 import { onLessonPage } from '../platform/lesson-pages'
 import { quotaUse, textStorageOf, textStorageRoom } from '../platform/quotas'
-import { author, AuthoringStore, lectureReady, ofKind } from './authoring-store'
+import { author, AuthoringStore, lectureReady, ofKind, unheldMedia } from './authoring-store'
 import { textUse } from './text-use'
 
 /** A save of a lecture's draft lesson: its header, the ids of every page it is to hold in order, and the pages it writes. */
@@ -70,7 +70,7 @@ export class AuthoringSources extends AuthoringStore {
    * Saves the draft lesson at the expected revision: its header, the order of its pages (`order`, every page it is to
    * hold), and the pages `pages` writes, new or replacing the page of their id; a page `order` leaves out goes. The save
    * applies while the author may edit the lecture, every page `order` names is written now or kept, every id is unique in
-   * the lesson, the lesson's pages cite only the collection's sections and show only the lecture's images, and in an own
+   * the lesson, the lesson's pages cite only the collection's sections and show only the lecture's files, and in an own
    * learning its pages stay within the owner's text quota (`lessonRoom`). One guarded
    * batch: the lecture's row claims the save with a token, and the page rows change only under it. Returns the new
    * revision, or null when nothing changed.
@@ -104,25 +104,24 @@ export class AuthoringSources extends AuthoringStore {
   }
 
   /**
-   * Why a lesson save the author may read was refused, beyond a stale revision: the images its pages show that the lecture
-   * does not hold, the ids its pages repeat (within the lesson as the save would leave it), the pages its order names
+   * Why a lesson save the author may read was refused, beyond a stale revision: the files its pages show that the lecture
+   * does not hold for objects of their kind, the ids its pages repeat (within the lesson as the save would leave it), the pages its order names
    * that are neither written nor kept, and in an own learning the owner's stored text and quota when the save would take
    * them past it (`text`). Null when the author may not read the lecture, or it is no longer at `revision`.
    */
   async lessonRefusal(id: string, revision: number, save: LessonSave) {
     const row = await this.db.prepare(`SELECT
         (SELECT json_group_array(DISTINCT json_extract(object.value, '$.media')) FROM json_each(?8) written, json_each(written.value, '$.objects') object
-          WHERE json_extract(object.value, '$.kind') = 'image' AND NOT EXISTS (SELECT 1 FROM lecture_images i
-            WHERE i.lecture_id = l.id AND i.id = json_extract(object.value, '$.media'))) AS images,
+          WHERE ${unheldMedia('object', 'l.id')}) AS media,
         (SELECT json_group_array(DISTINCT id) FROM (${repeatedIds})) AS ids,
         (SELECT json_group_array(want) FROM (${unknownPages})) AS pages,
         CASE WHEN g.owner_id IS NOT NULL THEN (SELECT json_object('used', used, 'quota', quota)
           FROM ${textStorageOf(textUse, 'g.owner_id', lessonGrowth)} WHERE NOT storage.room) END AS text
       ${ofKind.lecture.from} WHERE l.id = ?3 AND l.revision = ?4 AND ${author('read')}`)
       .bind(...await this.args(), id, revision, null, null, JSON.stringify(save.order), JSON.stringify(save.pages))
-      .first<{ images: string; ids: string; pages: string; text: string | null }>()
+      .first<{ media: string; ids: string; pages: string; text: string | null }>()
     return row && {
-      images: JSON.parse(row.images) as string[], ids: JSON.parse(row.ids) as string[], pages: JSON.parse(row.pages) as string[],
+      media: JSON.parse(row.media) as string[], ids: JSON.parse(row.ids) as string[], pages: JSON.parse(row.pages) as string[],
       text: row.text ? quotaUse(JSON.parse(row.text) as { used: number; quota: number }) : null,
     }
   }

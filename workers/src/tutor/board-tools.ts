@@ -1,19 +1,19 @@
 import { z } from 'zod'
 import {
-  boardBox, boardColors, boardObject, boardLimits, boardObjectLimits, boardSizes, newId, plotFunctions, plotLimits,
-  taughtPageFields, uuidPattern, type BoardBox, type BoardItem, type BoardProposal, type KindAt, type TutorStreamEvent,
+  boardBox, boardColors, boardComponents, boardObject, boardObjectKinds, boardLimits, boardObjectLimits, boardSizes, newId, plotFunctions, plotLimits,
+  taughtPageFields, uuidPattern, type BoardBox, type BoardItem, type BoardProposal, type TutorStreamEvent,
 } from '@testready/shared'
 import { collisions, type PlacedObject } from './board-layout'
+import { motionInstructions } from './lesson-instructions'
 import { tutorTool } from './tool'
 
 /**
  * The kinds the tutor draws: words, shapes, lines, plots and images. Freehand strokes and document viewers are the
  * learner's; a taught page is written whole with `teach_page`.
  */
-const tutorDrawingKinds = ['text', 'label', 'note', 'rectangle', 'ellipse', 'line', 'arrow', 'plot', 'image'] as const satisfies readonly KindAt<'board'>[]
+const tutorDrawings = boardObject('board').options.filter(member => boardComponents[member.shape.kind.value].board.tutorDraw)
 /** A new item as the tutor describes it: a board object of one of its kinds, without the id the board gives it. */
-const drawnItem = z.discriminatedUnion('kind', boardObject('board').options
-  .filter(member => (tutorDrawingKinds as readonly string[]).includes(member.shape.kind.value))
+const drawnItem = z.discriminatedUnion('kind', tutorDrawings
   .map(member => (member as z.ZodObject).omit({ id: true, ...'anchor' in member.shape ? { anchor: true } : {} })) as
   unknown as [z.ZodObject, ...z.ZodObject[]])
 
@@ -53,7 +53,8 @@ const pageExample = { page: {
 
 const boardInstructions = `The turn data's boardState shows the lesson's fixed objects and the learner's items, each with its id, kind, words and box in board pixels. On a large board you read the selection and nearby items. partialBoard means some items are outside your context. Use read_board to check the layout.
 Your answer appears on the canvas alongside your drawing. Put the working on the board and use the accompanying text to explain the result and reasoning without repeating the drawing. When boardState.taught is present, start with that page at its paused step, narration and visible objects. It may be an earlier turn, independent of the editable board.
-teach_page puts one replayable page on the board in the lesson format, which the learner plays like the lesson, each step's say spoken as its objects are drawn. A page has regions (a figure region, whose objects have a box in percent of the region, or a flow region, whose objects stack without a box; region boxes are in percent of the page), objects (heading, text, label, callout, rectangle, ellipse, line, arrow, path, plot; drawings and plots in a figure region; text and callouts are Markdown with $…$ math, headings and labels plain words) and steps, each with an id, what it says in one or two sentences, and ops that add, emphasize (underline, circle, highlight) or erase objects of the page. Ids are short names, unique in the page. Build the idea one move per step, in the learner's language, and keep its words in agreement with your reply.
+teach_page puts one replayable page on the board in the lesson format, which the learner plays like the lesson, each step's say spoken as its objects are drawn. A page has regions (a figure region, whose objects have a box in percent of the region, or a flow region, whose objects stack without a box; region boxes are in percent of the page), objects (${boardObjectKinds.filter(kind => boardComponents[kind].page === 'teachable').join(', ')}; drawings and plots in a figure region; text and callouts are Markdown with $…$ math, headings and labels plain words) and steps, each with an id, what it says in one or two sentences, and ops that add, emphasize (underline, circle, highlight) or erase objects of the page. Ids are short names, unique in the page. Build the idea one move per step, in the learner's language, and keep its words in agreement with your reply.
+${motionInstructions('teachable')}
 A line or arrow has a flat array of points in percent of its own box. For a diagonal across a rectangle, give the line the rectangle's box and points [0, 0, 100, 100]. A shape's alt text is invisible. Use label objects for visible words in the learner's language.
 A plot draws graphs on axes over x, a [from, to] range, and y when you fix it: each graph is a function fn of x, such as "x^2 - 1" or "sin(2 pi x)" (numbers, x, pi, e, + - * / ^, brackets and ${plotFunctions.join(', ')}; at most ${plotLimits.expressionChars} characters), or points, [x, y] pairs joined in order when joined is true; at most ${plotLimits.graphs} graphs, with xLabel and yLabel to name the axes. To mark points on a curve, put two entries in the same plot’s graphs array, one fn and one points series containing all the requested coordinates. Separate text labels cannot mark points on the axes. Verify both entries in the tool result.
 The learner can keep or undo your changes together. Name sources by title on the board and put numbered citation markers in the accompanying reply. Never claim a change that the tools did not make.`
@@ -66,7 +67,7 @@ const drawingInstructions = `Choose one response for this turn, respecting the l
 - For a new teaching page, a step-by-step explanation, or a worked example where one step leads to the next, call teach_page once, even if the learner did not say "step by step". Keep one coherent sequence on the page. A different worked example gets a fresh page. If more is needed, offer to continue in the next turn. Never mix a new page and loose drawings in one turn. The app places the page. If placement fails, explain what happened.
 For a standalone graph, use one add_items call. Adapt these example arguments for the requested function, points and domain:
 ${JSON.stringify(plotExample)}
-Kinds are ${tutorDrawingKinds.join(', ')}: text is Markdown, a label is a few plain words, a note is a sticky note in Markdown beside the learner's work. Shapes and lines carry no words; write a label beside or inside them. Colors are ${boardColors.join(', ')}.
+Kinds are ${tutorDrawings.map(member => member.shape.kind.value).join(', ')}: text is Markdown, a label is a few plain words, a note is a sticky note in Markdown beside the learner's work. Shapes and lines carry no words; write a label beside or inside them. Colors are ${boardColors.join(', ')}.
 Every item has a box: x and y are board pixels from the top left, width and height at least ${minSize} and at most ${dimension}. Fit a new figure within about ${boardSizes.figure.width} by ${boardSizes.figure.height}, with short labels and room between shapes.
 Each board result lists collisions as pairs of overlapping ids, with at least one item you added or edited, including overlaps with the lesson's objects. Move or resize your items to clear collisions before you finish, keep labels off lines and arrows, and put your items in empty space beside or below the lesson's objects.
 You can edit selected items and your new items, and remove only your new items; the lesson's objects stay as they are.

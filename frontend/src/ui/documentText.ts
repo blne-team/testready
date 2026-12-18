@@ -419,7 +419,8 @@ const notesShape = (shape: Element) => elements(shape, presentation.p, 'ph').som
 
 /**
  * A presentation's slides in the deck's order (`p:sldIdLst` in `presentation.xml` and its relationships), each a section
- * named by its number in the deck, with its speaker notes after its text. Hidden slides are kept, named as hidden.
+ * named by its number in the deck and on that `page` (the slide a viewer shows), with its speaker notes after its text.
+ * Hidden slides are kept, named as hidden.
  */
 async function slideSections(data: ArrayBuffer, labels: SectionLabels): Promise<ReadSection[]> {
   const files = await unzipEntries(data, name => name.startsWith('ppt/') && /\.(xml|rels)$/.test(name))
@@ -440,7 +441,7 @@ async function slideSections(data: ArrayBuffer, labels: SectionLabels): Promise<
     const notes = notesTree ? (await shapesText(notesTree, labels, notesShape)).join('\n\n') : ''
     const text = [...tree ? await shapesText(tree, labels) : [], ...notes ? [`${labels.notes}\n${notes}`] : []].join('\n\n')
     const hidden = ['0', 'false'].includes(slide.documentElement.getAttribute('show') ?? '')
-    sections.push({ locator: hidden ? labels.hiddenSlide(index + 1) : labels.slide(index + 1), text, format: 'markdown' })
+    sections.push({ locator: hidden ? labels.hiddenSlide(index + 1) : labels.slide(index + 1), text, format: 'markdown', page: index + 1 })
   }
   return sections
 }

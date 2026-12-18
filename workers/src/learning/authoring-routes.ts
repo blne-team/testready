@@ -5,9 +5,9 @@ import { hostedRoute, reauthorize, type RouteOptions } from '../platform/authori
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { collectionLearningCursor, LearningAuthoring } from './authoring'
 import { guideBody, learningBody, lectureBody, moduleBody, publicationBody, lectureImageBody, syllabusBody } from './authoring-input'
-import { LectureImages } from './lecture-images'
+import { LectureMedia } from './lecture-media'
 import { fileUse } from './stored-file-uses'
-import { imageUpload } from '../platform/stored-objects'
+import { wholeUpload } from '../platform/stored-objects'
 import { LectureNarration } from './lecture-narration'
 import { narrationClip } from './narration-clips'
 import { idField, idParam as param, notFound, numberParam, parsed, parseValue, positionCursor } from '../platform/request'
@@ -150,19 +150,20 @@ route('PUT', '/lectures/:id', 'learning.author', author, size, async c => {
 })
 
 /**
- * The images authors add to a lecture's lesson: uploaded, or generated with the site's image provider (an author
- * also granted image generation), and served to its authors and to learners who can open the published lecture.
+ * The files authors add to a lecture's lesson, images and animations: uploaded, or images generated with the site's image
+ * provider (an author also granted image generation), and served to its authors and to learners who can open the
+ * published lecture.
  */
-route('PUT', '/lectures/:id/images/:image', 'learning.author', author, imageUpload, c =>
-  new LectureImages(c, param(c, 'id'), fileUse).upload(param(c, 'image')))
+route('PUT', '/lectures/:id/media/:media', 'learning.author', author, wholeUpload, c =>
+  new LectureMedia(c, param(c, 'id'), fileUse).upload(param(c, 'media')))
 
-route('POST', '/lectures/:id/images', 'learning.author', author, async c => {
+route('POST', '/lectures/:id/media', 'learning.author', author, async c => {
   const { prompt } = await parsed(c, lectureImageBody, { details: true })
-  return new LectureImages(c, param(c, 'id'), fileUse).generate(prompt)
+  return new LectureMedia(c, param(c, 'id'), fileUse).generate(prompt)
 })
 
-route('GET', '/lectures/:id/images/:image', 'session', c =>
-  new LectureImages(c, param(c, 'id'), fileUse).serve(param(c, 'image')))
+route('GET', '/lectures/:id/media/:media', 'session', c =>
+  new LectureMedia(c, param(c, 'id'), fileUse).serve(param(c, 'media')))
 
 route('PUT', '/learnings/:id/guide', 'learning.author', size, async c => {
   const id = param(c, 'id')

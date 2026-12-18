@@ -1,12 +1,15 @@
 import { z } from 'zod'
 import {
-  boardBox, boardColors, boardMarks, boardObjectFamily, boardObjectKinds, boardObjectLimits, boardObjectText, calloutTones,
-  documentPageNumber, documentRef, languageTag, lessonId, lessonMacros, lessonPartAttribute, objectPlacements,
-  boxedKind, type BoardObjectKind, type BoardPlacement, type KindAt,
+  boardBox, boardColors, boardMarks, boardComponents, boardObjectKinds, boardObjectLimits, boardObjectText, calloutTones,
+  documentPageNumber, documentRef, languageTag, lessonId, lessonMacros, lessonPartAttribute,
+  boxedKind, isDriver, motions, percentField, wordsField, type BoardObjectKind, type BoardPlacement, type ComponentKinds, type KindAt, type Motion,
 } from './board-object.ts'
+import { readIllustration, illustrationLimits, illustrationPartMotion } from './illustration.ts'
+import { lessonMedia } from './lesson-media.ts'
+import { motionAddress, allowsTransition, scenarioFields, scenarioState, controlFields, motionCue, motionLimits, allowsTrack, placedTrack } from './lesson-motion.ts'
 import { refusedAs } from './errors.ts'
 import { issueParams } from './schema-issues.ts'
-import { uuidPattern } from './ids.ts'
+import { authoredIdChars, uuidPattern } from './ids.ts'
 import { item, type ItemView } from './item.ts'
 import { materialReference } from './material.ts'
 import { plotFields } from './plot-expression.ts'
@@ -21,8 +24,8 @@ import { plotExpressionChars, plotLimits } from './plot.ts'
  */
 
 const uuid = z.string().regex(uuidPattern)
-const percent = z.number().min(0).max(100)
-const words = (max: number) => z.string().trim().min(1).max(max)
+const percent = percentField
+const words = wordsField
 
 /** A box in percent of its container (a page or a figure region); it lies inside the container. */
 const percentBox = z.strictObject({ x: percent, y: percent, width: percent.positive(), height: percent.positive() })
@@ -54,8 +57,15 @@ const points = z.array(percent).min(4).max(boardObjectLimits.points)
   .refine(values => values.length % 2 === 0, { message: 'Points are x, y pairs', params: issueParams('points_odd') })
   .describe('x, y pairs in percent of the box, such as [0, 50, 100, 50] from the middle of its left edge to the middle of its right edge')
 
-/** The fields of each kind, the same in every placement. */
+/** A stored lecture file an object shows, named by its id; `alt` describes it, or `decorative` says it only decorates. */
+const mediaFields = { media: uuid, decorative: z.literal(true).optional() }
+
+/** The fields of each kind, the same in every placement; a page adds an image's named parts (`pageKindFields`). */
 const kindFields = {
+  scenario: { text: words(boardObjectLimits.labelChars), ...scenarioFields },
+  /** An SVG drawing in the illustration vocabulary (`readIllustration`), which the page check reads once with its parts. */
+  illustration: { alt: words(boardObjectLimits.altChars), svg: words(illustrationLimits.chars) },
+  control: { text: words(boardObjectLimits.labelChars), ...controlFields },
   heading: { text: words(boardObjectLimits.headingChars) },
   /** Markdown with inline and display math. */
   text: { text: z.string().max(boardObjectLimits.textChars), color },
@@ -87,7 +97,13 @@ const kindFields = {
    * lecture's, a board's images are the board's. `alt` describes it; an image that only decorates says so with
    * `decorative` instead, and screen readers pass it by.
    */
-  image: { media: uuid, decorative: z.literal(true).optional() },
+  image: mediaFields,
+  /**
+   * A stored Lottie animation of the lecture, named by its id, described by `alt` or `decorative` as an image is. A cue or
+   * binding on its `value` sets its playhead (0 its first frame, 1 its last), so it plays with the narration or a control;
+   * without one it plays at its own speed, once or, with `loop`, again and again, and still where motion is reduced.
+   */
+  animation: { ...mediaFields, loop: z.literal(true).optional() },
   /** A viewer of a published material revision's original, open at `page` (`documentPageNumber`). */
   document: { document: documentRef, page: documentPageNumber },
   /** Functions of `x` and sets of points on one pair of axes. */
@@ -96,6 +112,21 @@ const kindFields = {
   question: { item },
 } satisfies Record<Exclude<BoardObjectKind, 'lesson'>, z.ZodRawShape>
 
+/**
+ * A named region of a lesson image: a photographed part, a detail of a slide or a figure's label. Its box is in percent of
+ * the image itself, not of the object's box, so it stays on its feature however the image is fitted. It shows while a step
+ * emphasizes it or a cue or control presents it, and `text` names it for screen readers and the tutor.
+ */
+const imagePart = z.strictObject({ id: lessonId, text: words(boardObjectLimits.labelChars), shape: z.enum(['rectangle', 'ellipse']), box: percentBox })
+const imageParts = z.array(imagePart).min(1).max(boardObjectLimits.imageParts)
+  .superRefine((parts, context) => parts.forEach((part, p) => {
+    if (parts.findIndex(other => other.id === part.id) !== p) {
+      context.addIssue({ code: 'custom', path: [p, 'id'], message: `The id "${part.id}" is used twice`, params: issueParams('id_taken', { id: part.id }) })
+    }
+  }))
+/** A lesson page's kinds: an image on a page can name its parts. */
+const pageKindFields = { ...kindFields, image: { ...kindFields.image, parts: imageParts.optional() } }
+
 type PlacementShape<P extends BoardPlacement> = P extends 'page' ? typeof placementFields.page : typeof placementFields.board
 type Strict<S> = { [F in keyof S]: S[F] } extends infer T extends z.core.$ZodShape ? z.ZodObject<T, z.core.$strict> : never
 type Shape<K extends BoardObjectKind, P extends BoardPlacement, F> = Omit<PlacementShape<P> & typeof commonFields, keyof F> & { kind: z.ZodLiteral<K> } & F
@@ -103,7 +134,7 @@ type Shape<K extends BoardObjectKind, P extends BoardPlacement, F> = Omit<Placem
  * The schema of each kind in each placement. A page holds no taught page, so the page placement is typed from the plain
  * kinds alone, and a taught page's own objects (page objects) can be typed before the board placement that holds it.
  */
-type PageMember<K extends BoardObjectKind> = K extends Exclude<BoardObjectKind, 'lesson'> ? Strict<Shape<K, 'page', typeof kindFields[K]>> : never
+type PageMember<K extends BoardObjectKind> = K extends Exclude<BoardObjectKind, 'lesson'> ? Strict<Shape<K, 'page', typeof pageKindFields[K]>> : never
 type BoardMember<K extends BoardObjectKind> = K extends 'lesson' ? Strict<Shape<K, 'board', typeof lessonFields>>
   : K extends Exclude<BoardObjectKind, 'lesson'> ? Strict<Shape<K, 'board', typeof kindFields[K]>> : never
 type Union<M extends z.core.SomeType> = z.ZodDiscriminatedUnion<[M, ...M[]], 'kind'>
@@ -115,17 +146,17 @@ type Placed<P extends BoardPlacement> = P extends 'page' ? PagePlaced : Union<Bo
  * own fields (`fields`, by kind).
  */
 function placed<P extends BoardPlacement>(placement: P, fields: Partial<Record<BoardObjectKind, z.ZodRawShape>>) {
-  const members = boardObjectKinds.filter(kind => (objectPlacements[kind] as readonly BoardPlacement[]).includes(placement))
+  const members = boardObjectKinds.filter(kind => boardComponents[kind][placement])
     .map(kind => z.strictObject({ ...placementFields[placement], ...commonFields, kind: z.literal(kind), ...fields[kind] }))
   return z.discriminatedUnion('kind', members as unknown as [z.ZodObject, ...z.ZodObject[]]) as unknown as Placed<P>
 }
-const pageObjects: PagePlaced = placed('page', kindFields)
+const pageObjects: PagePlaced = placed('page', pageKindFields)
 
 /** A part of a page, with its box in percent of the page. */
 const region = z.strictObject({ id: lessonId, kind: z.enum(['figure', 'flow']), box: percentBox })
 const op = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('add'), id: lessonId }),
-  /** Marks an object, or with `part` the part of one of its formulas tagged `\htmlData{part=…}`. */
+  /** Marks an object, or with `part` one of its named parts (`objectParts`: a formula's tagged term, a figure's element, an image's part). */
   z.strictObject({ op: z.literal('emphasize'), id: lessonId, mark: z.enum(boardMarks), part: lessonId.optional() }),
   z.strictObject({ op: z.literal('erase'), id: lessonId }),
 ])
@@ -137,6 +168,7 @@ const step = z.strictObject({
    */
   say: z.string().trim(),
   ops: z.array(op),
+  cues: z.array(motionCue).min(1).max(motionLimits.cuesPerStep).optional(),
   /**
    * A question of this page the step asks; the lesson waits until it is answered correctly. The question is added in this
    * step or an earlier one.
@@ -169,7 +201,7 @@ type LessonRegion = z.infer<typeof region>
 export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typeof pageObjects>>>, context: z.RefinementCtx,
   ids = new Set<string>(), prefix: (string | number)[] = []) {
   const at = (...path: (string | number)[]) => [...prefix, ...path]
-  const issue = (problem: { path: (string | number)[]; message: string; params: ReturnType<typeof issueParams> }) =>
+  const issue: PageIssue = problem =>
     context.addIssue({ code: 'custom', ...problem })
   const unique = (id: string, path: (string | number)[]) => {
     if (ids.has(id)) issue({ path, message: `The id "${id}" is used twice`, params: issueParams('id_taken', { id }) })
@@ -179,9 +211,13 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
   const regions = new Map<string, LessonRegion>()
   page.regions.forEach((part, r) => { unique(part.id, at('regions', r, 'id')); regions.set(part.id, part) })
   const objects = new Map<string, z.output<PagePlaced>>()
+  const partsOf = objectParts()
   page.objects.forEach((item, o) => {
     unique(item.id, at('objects', o, 'id'))
     objects.set(item.id, item)
+    if (item.kind === 'illustration' && !partsOf(item)) {
+      issue({ path: at('objects', o, 'svg'), message: 'Use SVG drawing elements with local definitions only', params: issueParams('illustration') })
+    }
     const home = regions.get(item.region)
     if (!home) {
       issue({ path: at('objects', o, 'region'), message: `This page has no region "${item.region}"`, params: issueParams('region_missing', { region: item.region }) })
@@ -194,17 +230,18 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
       const plot = item.kind === 'plot'
       issue({ path: at('objects', o, 'region'), message: `A ${plot ? 'plot' : 'drawing'} belongs in a figure region`, params: issueParams(plot ? 'plot_in_flow' : 'drawing_in_flow') })
     }
-    if (item.kind === 'image') {
+    if (item.kind in lessonMedia && 'media' in item) {
       if (!item.alt === !item.decorative) {
         issue(item.decorative
-          ? { path: at('objects', o, 'alt'), message: 'A decorative image has no alt text', params: issueParams('alt_unwanted') }
-          : { path: at('objects', o, 'alt'), message: 'An image needs alt text, or `decorative: true` when it only decorates', params: issueParams('alt_needed') })
+          ? { path: at('objects', o, 'alt'), message: `A decorative ${item.kind} has no alt text`, params: issueParams('alt_unwanted') }
+          : { path: at('objects', o, 'alt'), message: `An ${item.kind} needs alt text, or \`decorative: true\` when it only decorates`, params: issueParams('alt_needed') })
       }
     }
-    else if (boardObjectFamily[item.kind] === 'content' && !boardObjectText(item).trim()) {
+    else if (boardComponents[item.kind].family === 'content' && !boardObjectText(item).trim()) {
       issue({ path: at('objects', o, 'text'), message: 'This object has no words', params: issueParams('words_missing') })
     }
   })
+  const validateMotion = pageMotion(page.objects, objects, partsOf, issue, prefix)
   const added = new Set<string>()
   page.steps.forEach((item, s) => {
     unique(item.id, at('steps', s, 'id'))
@@ -212,15 +249,16 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
       const path = at('steps', s, 'ops', a)
       const id = { id: action.id }
       if (!objects.has(action.id)) issue({ path, message: `This page has no object "${action.id}"`, params: issueParams('object_missing', id) })
-      else if (action.op === 'emphasize' && action.part && !boardObjectText(objects.get(action.id)!).includes(`${lessonPartAttribute}=${action.part}`)) {
-        issue({ path: [...path, 'part'], message: `"${action.id}" has no formula part tagged \\htmlData{${lessonPartAttribute}=${action.part}}`,
-          params: issueParams('part_missing', { ...id, part: `\\htmlData{${lessonPartAttribute}=${action.part}}` }) })
+      else if (action.op === 'emphasize' && action.part && !partsOf(objects.get(action.id)!)?.has(action.part)) {
+        issue({ path: [...path, 'part'], message: `"${action.id}" has no part "${action.part}"`,
+          params: issueParams('part_missing', { ...id, part: action.part }) })
       }
       else if (action.op === 'add' && added.has(action.id)) issue({ path, message: `"${action.id}" is already on the board`, params: issueParams('already_added', id) })
       else if (action.op !== 'add' && !added.has(action.id)) issue({ path, message: `"${action.id}" is not on the board yet`, params: issueParams('not_added', id) })
       if (action.op === 'add') added.add(action.id)
       if (action.op === 'erase') added.delete(action.id)
     })
+    validateMotion(item, s, added)
     if (item.ask) {
       const target = objects.get(item.ask)
       if (target?.kind !== 'question') issue({ path: at('steps', s, 'ask'), message: 'A step asks a question of its page', params: issueParams('ask_not_question') })
@@ -231,13 +269,134 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
   })
 }
 
+type PageIssue = (problem: { path: (string | number)[]; message: string; params: ReturnType<typeof issueParams> }) => void
+type PageObject = z.output<PagePlaced>
+
+const formulaPart = new RegExp(String.raw`\\htmlData\{${lessonPartAttribute}=(${authoredIdChars})\}`, 'g')
+
 /**
- * The page a taught page holds: a lesson page whose objects are words, drawings and plots. It asks no questions (the tutor
- * asks in the conversation) and shows no stored images, which belong to their own store.
+ * The named parts of an object, read once per object of a page: the tagged terms of its formulas, the ids of an
+ * illustration's elements and an image's listed parts. Undefined for an illustration its vocabulary does not read.
+ */
+function objectParts() {
+  const read = new Map<string, ReadonlyMap<string, Motion> | undefined>()
+  function partsOf(item: PageObject): ReadonlyMap<string, Motion> | undefined {
+    switch (item.kind) {
+      case 'illustration': {
+        const drawing = readIllustration(item.svg)
+        return drawing && new Map([...drawing.parts].map(([id, tag]) => [id, illustrationPartMotion(tag)]))
+      }
+      case 'image': return new Map(item.parts?.map(part => [part.id, motions.moves]))
+      default: return new Map([...boardObjectText(item).matchAll(formulaPart)].map(([, id]) => [id!, motions.still]))
+    }
+  }
+  return (item: PageObject) => {
+    if (!read.has(item.id)) read.set(item.id, partsOf(item))
+    return read.get(item.id)
+  }
+}
+
+/** Validate the static graph once and track which controls own each property as the page changes. */
+function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject>, partsOf: ReturnType<typeof objectParts>,
+  issue: PageIssue, prefix: (string | number)[]) {
+  function compatible(target: PageObject, track: Parameters<typeof allowsTrack>[1], part?: string) {
+    return allowsTrack(part ? partsOf(target)?.get(part) ?? [] : boardComponents[target.kind].motion, track)
+  }
+  const states = new Map<string, string>()
+  const writers = new Map<string, string>()
+  const readers = new Map<string, Set<string>>()
+  items.forEach((item, o) => {
+    if (!isDriver(item)) return
+    if (item.kind === 'scenario') {
+      const names = new Set(item.states.map(state => state.id))
+      if (names.size !== item.states.length || item.states.some(state => state.actions.some(action => !names.has(action.to))) ||
+        item.bindings.some(link => link.when.some(id => !names.has(id)))) {
+        issue({ path: [...prefix, 'objects', o], message: 'Use unique state IDs and refer to them in actions and bindings', params: issueParams('scenario_state') })
+      }
+    }
+    item.bindings.forEach((link, b) => {
+      const target = objects.get(link.object)
+      // A driver sets what a page shows, never another driver, whose value is the learner's input.
+      if (!target || isDriver(target) || (placedTrack(link.track) && !target.box) || !compatible(target, link.track, link.part)) {
+        issue({ path: [...prefix, 'objects', o, 'bindings', b], message: 'Choose a compatible figure target', params: issueParams('motion_target') })
+      }
+    })
+  })
+
+  return (item: z.output<typeof step>, s: number, added: ReadonlySet<string>) => {
+    const at = (...path: (string | number)[]) => [...prefix, 'steps', s, ...path]
+    const changed = new Set<string>()
+    for (const action of item.ops) {
+      if (action.op !== 'emphasize') changed.add(action.id)
+      if (action.op === 'erase') states.delete(action.id)
+    }
+    // Resolve after all operations. A source and a target can be added in either order in one step.
+    for (const id of changed) {
+      const source = objects.get(id)
+      if (!isDriver(source)) continue
+      for (const link of source.bindings) {
+        const key = `${motionAddress(link.object, link.part)}:${link.track}`
+        if (writers.get(key) === id) writers.delete(key)
+        readers.get(link.object)?.delete(id)
+      }
+    }
+    for (const id of changed) {
+      const source = objects.get(id)
+      if (!added.has(id)) {
+        if (readers.get(id)?.size) issue({ path: at('ops'), message: 'A visible control still uses this object', params: issueParams('motion_target') })
+        continue
+      }
+      if (!isDriver(source)) continue
+      for (const link of source.bindings) {
+        const key = `${motionAddress(link.object, link.part)}:${link.track}`
+        if (!added.has(link.object) || writers.has(key)) {
+          issue({ path: at('ops'), message: 'A control needs a visible, compatible target and exclusive use of its track', params: issueParams('motion_target') })
+        }
+        writers.set(key, id)
+        const used = readers.get(link.object) ?? new Set<string>()
+        used.add(id)
+        readers.set(link.object, used)
+      }
+    }
+    const ends = new Map<string, number>()
+    item.cues?.forEach((cue, c) => {
+      const path = at('cues', c)
+      const target = objects.get(cue.object)
+      const part = 'part' in cue ? cue.part : undefined
+      const key = `${motionAddress(cue.object, part)}:${cue.track}`
+      if (cue.track === 'state') {
+        // The page check also runs on an object whose own fields failed, such as a scenario without its states.
+        if (!target || !compatible(target, cue.track) || !('states' in target) || !target.states.length || !added.has(cue.object) || cue.at <= (ends.get(key) ?? -1) ||
+          !allowsTransition(scenarioState(target.states, states.get(cue.object)), cue.to) ||
+          !target.states.some(state => state.id === cue.to)) {
+          issue({ path, message: 'Use an available action of a visible scenario in chronological order', params: issueParams('scenario_state') })
+        } else {
+          states.set(cue.object, cue.to)
+          ends.set(key, cue.at)
+        }
+        return
+      }
+      if (!target || !added.has(cue.object) || (placedTrack(cue.track) && !target.box) || writers.has(key) || !compatible(target, cue.track, part)) {
+        issue({ path, message: 'Choose a visible control or compatible figure object with no other control on that track', params: issueParams('motion_target') })
+      }
+      if (cue.until <= cue.at || cue.at < (ends.get(key) ?? 0)) {
+        issue({ path, message: 'Give each track ordered, non-overlapping intervals of positive duration', params: issueParams('motion_interval') })
+      }
+      ends.set(key, cue.until)
+    })
+  }
+}
+
+type TeachableMember = PageMember<ComponentKinds<{ page: 'teachable' }>>
+
+/**
+ * The page a taught page holds: a lesson page of the teachable kinds (`page: 'teachable'`: words, drawings, plots,
+ * controls and scenarios). It asks no questions (the tutor asks in the conversation) and shows no stored lecture files,
+ * which belong to their lecture.
  */
 const boardLessonPage = lessonPageOf(z.discriminatedUnion('kind', pageObjects.options
-  .filter(member => member.shape.kind.value !== 'question' && member.shape.kind.value !== 'image') as unknown as
-  [z.ZodObject, ...z.ZodObject[]]) as unknown as z.ZodType<Exclude<z.output<PagePlaced>, { kind: 'question' | 'image' }>>)
+  .filter(member => boardComponents[member.shape.kind.value].page === 'teachable') as
+  [TeachableMember, ...TeachableMember[]]))
   .superRefine(checkLessonPage)
 
 /** What the tutor writes of a taught page: the page, and the TeX macros of its formulas. */

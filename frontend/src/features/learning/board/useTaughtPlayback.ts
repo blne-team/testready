@@ -2,7 +2,8 @@ import { computed, onBeforeUnmount, type Ref } from 'vue'
 import { isLocale, learnerLesson, taughtLesson, type BoardObjectOf } from '@testready/shared'
 import { useHostedSession } from '@/app/session'
 import { canReadAloud, speechClips } from '@/tutor/speech'
-import { useLessonPlayback, type StepAudio } from '../lesson/useLessonPlayback'
+import type { StepAudio } from '../lesson/useStepClock'
+import { useLessonPlayback, provideLessonPlayback } from '../lesson/useLessonPlayback'
 import { provideLessonMacros } from '../objects/lessonMath'
 
 /** Each view of a taught page has its own playhead. Only the active player owns speech. */
@@ -32,5 +33,6 @@ export function useTaughtPlayback(item: Readonly<Ref<BoardObjectOf<'lesson', 'bo
   onBeforeUnmount(() => spoken.forEach(revoke))
 
   const playback = useLessonPlayback(lesson, audio, undefined, { step: proposed ? 1 : item.value.page.steps.length, answers: {} })
+  provideLessonPlayback(playback)
   return { playback, page: computed(() => lesson.value.pages[0]!) }
 }

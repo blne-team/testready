@@ -7,7 +7,7 @@ import { hostedRoute, unchanged } from '../platform/authorization'
 import { publicationBody } from '../learning/authoring-input'
 import { materialFileRoutes } from '../catalog/material-files'
 import { QuestionImages } from '../catalog/question-images'
-import { imageUpload } from '../platform/stored-objects'
+import { wholeUpload } from '../platform/stored-objects'
 import { idField, idParam, idsField, keysetCursor, notFound, parsed, parseValue, revisionField, sortCursor, trimmedField } from '../platform/request'
 
 export const contentRoutes = new Hono<App>()
@@ -128,7 +128,7 @@ route('PUT', '/practice-sets/:id', 'content.write', requestBodyLimit(requestBody
  * An image for a question of the collection's practice sets, stored before a draft names it; the id comes from the
  * browser. Staff and learners read it at `/catalog/images/:image`.
  */
-route('PUT', '/collections/:id/question-images/:image', 'content.write', imageUpload, c =>
+route('PUT', '/collections/:id/question-images/:image', 'content.write', wholeUpload, c =>
   new QuestionImages(c).upload(idParam(c, 'id'), idParam(c, 'image')))
 
 route('POST', '/practice-sets/:id/publish', 'content.publish', bodySize, async c => {

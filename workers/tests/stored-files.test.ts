@@ -7,7 +7,7 @@ afterEach(() => { vi.useRealTimers() })
 
 /** Every kind's use, for these tests alone: claims are used while `used` holds. */
 const uses = (used: string): Record<StoredFileKind, string> =>
-  ({ question_image: used, material_file: used, own_material_file: used, board_image: used, lecture_image: used, narration_clip: used })
+  ({ question_image: used, material_file: used, own_material_file: used, board_image: used, lecture_media: used, narration_clip: used })
 const bytes = (text: string) => new TextEncoder().encode(text)
 const claimOf = (key: string) => env.DB.prepare('SELECT kind, bytes, created_at AS uploaded FROM stored_files WHERE key = ?').bind(key).first()
 
@@ -27,7 +27,7 @@ describe('stored files', () => {
     const stored = await storeObject(env, key, bytes('claimed'), 'image/png')
     await env.DB.batch([claimStatement(env.DB, 'board_image', [{ key, ...stored }])])
     // A retry keeps the claim as it was.
-    await env.DB.batch([claimStatement(env.DB, 'lecture_image', [{ key, uploaded: stored.uploaded + 1, bytes: 1 }])])
+    await env.DB.batch([claimStatement(env.DB, 'lecture_media', [{ key, uploaded: stored.uploaded + 1, bytes: 1 }])])
     expect(await claimOf(key)).toEqual({ kind: 'board_image', ...stored })
 
     await storeObject(env, late, bytes('late'), 'image/png')

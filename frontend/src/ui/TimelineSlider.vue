@@ -5,9 +5,10 @@ import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
 /**
  * A slider along a sequence of `max` steps, such as a lesson's timeline: `marks` divide the track (where pages begin), and
  * the track past `limit` is shaded and out of reach. The thumb carries the slider's name and speaks its value as
- * `valueText`, which a single shadcn-vue slider thumb cannot.
+ * `valueText`, which a single shadcn-vue slider thumb cannot. A `textSized` slider (in a lesson, whose type scales with its
+ * page) sizes its thumb by the text around it rather than the interface's.
  */
-const props = defineProps<{ max: number; limit: number; marks: readonly number[]; label: string; valueText: string }>()
+const props = defineProps<{ max: number; limit: number; marks: readonly number[]; label: string; valueText: string; textSized?: boolean }>()
 const value = defineModel<number>({ required: true })
 
 const percent = (step: number) => `${props.max ? step / props.max * 100 : 0}%`
@@ -29,6 +30,7 @@ function move(next: number[] | undefined) {
         :style="mark" aria-hidden="true" />
     </SliderTrack>
     <SliderThumb :aria-label="label" :aria-valuetext="valueText"
-      class="block size-4 shrink-0 rounded-full border border-primary bg-background shadow-sm ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden" />
+      class="block shrink-0 rounded-full border border-primary bg-background shadow-sm ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden"
+      :class="textSized ? 'size-[1em]' : 'size-4'" />
   </SliderRoot>
 </template>

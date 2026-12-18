@@ -84,7 +84,7 @@ const actionLabels = {
   'lecture.lesson_written': 'auditActionLectureLessonWritten',
   'lecture.narration_prepared': 'auditActionLectureNarrationPrepared',
   'lecture.image_generated': 'auditActionLectureImageGenerated',
-  'lecture.image_uploaded': 'auditActionLectureImageUploaded',
+  'lecture.media_uploaded': 'auditActionLectureMediaUploaded',
   'guide.created': 'auditActionGuideCreated',
   'guide.updated': 'auditActionGuideUpdated',
   'guide.published': 'auditActionGuidePublished',

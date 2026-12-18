@@ -15,9 +15,9 @@ const lecturePath = (learningId: string, id: string) => `${learningPath(learning
 const boardPath = (learningId: string, id: string) => `${learningPath(learningId)}/boards/${encodeURIComponent(id)}`
 const materialPath = (id: string, materialId: string) => `${learningPath(id)}/materials/${encodeURIComponent(materialId)}`
 
-/** One access-checked URL serves a lecture's draft images to its authors and its published images to learners. */
-export const lectureImage = (lecture: string, image: string) =>
-  apiUrl(`/learning/authoring/lectures/${encodeURIComponent(lecture)}/images/${encodeURIComponent(image)}`)
+/** One access-checked URL serves a lecture's draft files (images, animations) to its authors and its published files to learners. */
+export const lectureMedia = (lecture: string, media: string) =>
+  apiUrl(`/learning/authoring/lectures/${encodeURIComponent(lecture)}/media/${encodeURIComponent(media)}`)
 
 export const lectureNarrationPath = (lecture: string) => `/learning/authoring/lectures/${encodeURIComponent(lecture)}/narration`
 export const lectureNarrationClip = (lecture: string, clip: string) =>

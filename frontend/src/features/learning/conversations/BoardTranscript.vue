@@ -20,7 +20,7 @@ const props = defineProps<{
   tutor: LearningConversation
   canAsk: boolean
   items: ReadonlyMap<string, BoardItem>
-  imageUrl: (media: string) => string
+  mediaUrl: (media: string) => string
   camera?: BoardCamera
   left?: number
 }>()
@@ -104,14 +104,14 @@ function close() {
 </script>
 
 <template>
-  <div ref="root" data-board-thread class="pointer-events-auto min-h-0 min-w-0 select-text"
+  <div ref="root" data-board-thread data-own-keys class="pointer-events-auto min-h-0 min-w-0 select-text"
     :class="camera ? 'absolute top-0' : 'flex-1'"
     :style="placement" @focusin="focusControl" @keydown="pageKey">
     <TutorConversation :conversation="conversation" :can-ask="canAsk" canvas :camera="navigation" reportable
       :save-to-board="canAsk ? saveToBoard : undefined" :discard-drawing="discardDrawing" @close="close">
       <template #drawing="{ drawing, turn, proposed }">
         <div class="min-w-0">
-          <TranscriptDrawing :drawing="drawing" :image-url="imageUrl" :can-ask="canAsk && conversation.available.value && !conversation.busy.value"
+          <TranscriptDrawing :drawing="drawing" :media-url="mediaUrl" :can-ask="canAsk && conversation.available.value && !conversation.busy.value"
             :proposed="proposed" @ask="(step, total) => askAboutStep(turn, step, total)" />
           <Button v-if="proposed || [...drawing.shapes, ...drawing.updates].some(item => items.has(item.id))" variant="ghost" size="sm"
             class="mt-1 pointer-coarse:h-11" :disabled="conversation.busy.value" @click="inspect(turn)">
@@ -120,7 +120,7 @@ function close() {
         </div>
       </template>
       <template #preview>
-        <TranscriptDrawing v-if="streamed" :drawing="streamed" :image-url="imageUrl" :can-ask="false" proposed />
+        <TranscriptDrawing v-if="streamed" :drawing="streamed" :media-url="mediaUrl" :can-ask="false" proposed />
       </template>
     </TutorConversation>
   </div>

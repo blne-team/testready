@@ -94,7 +94,7 @@ describe('question images', () => {
     await expectStatus(put(newId(), sized(8_000_000)), 204)
     const refused = newId()
     expect(await json(await put(refused, sized(siteLimitDefaults.uploadBytes + 1)), 413))
-      .toEqual({ error: 'image_too_large', maxBytes: siteLimitDefaults.uploadBytes })
+      .toEqual({ error: 'file_too_large', maxBytes: siteLimitDefaults.uploadBytes })
     expect(await env.FILES.head(refused)).toBeNull()
   })
 })

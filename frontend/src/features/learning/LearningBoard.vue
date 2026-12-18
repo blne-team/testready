@@ -22,7 +22,7 @@ import BoardSelectionBar from './board/BoardSelectionBar.vue'
 import BoardStage from './board/BoardStage.vue'
 import { boardBounds, type BoardArea } from './board/board-map'
 import { useBoardMaterials } from './board/board-materials'
-import { usePdfDocuments } from './board/pdf-documents'
+import { usePagedDocuments } from './materials/paged-documents'
 import { useBoardSelection } from './board/useBoardSelection'
 import type { BoardConnection } from './board/useLearnerBoard'
 import { useLessonFrames } from './lesson/frames'
@@ -43,7 +43,7 @@ interface LessonLayer {
   document: LearnerLesson
   revision?: number
   playback: LessonPlayback
-  imageUrl: (media: string) => string
+  mediaUrl: (media: string) => string
   title: string
   objectives: string
 }
@@ -93,7 +93,7 @@ const i18n = useI18nStore()
 const editor = useTemplateRef<InstanceType<typeof BoardEditor>>('editor')
 const stage = useTemplateRef<InstanceType<typeof BoardStage>>('stage')
 const lessonFrames = useTemplateRef<InstanceType<typeof LessonFrames>>('lessonFrames')
-const acquireDocument = usePdfDocuments()
+const acquireDocument = usePagedDocuments()
 const materials = useBoardMaterials()
 const playback = props.lesson?.playback
 provideLessonMacros(() => props.lesson?.document.macros)
@@ -246,7 +246,7 @@ defineExpose({
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-lesson-keys>
     <div class="@container relative flex min-h-0 flex-1 flex-col">
-      <BoardTranscript v-if="readingThread && thread && learner" :tutor="thread" :can-ask="!!tutor" :image-url="learner.connection.imageUrl" :items="boardItems" />
+      <BoardTranscript v-if="readingThread && thread && learner" :tutor="thread" :can-ask="!!tutor" :media-url="learner.connection.imageUrl" :items="boardItems" />
       <div v-if="reading" v-show="!readingThread" ref="readingColumn" class="flex min-h-0 flex-1 flex-col">
         <div class="flex items-center gap-2 px-2 py-1">
           <BoardButton :label="i18n.t('boardReturn')" @click="returnView ? returnView() : leaveReading()">
@@ -262,7 +262,7 @@ defineExpose({
         </div>
         <template v-else-if="currentPage">
           <p class="px-1 pb-1 text-xs font-medium text-muted-foreground">{{ i18n.t('lessonPage', { n: pageNumber, total: lesson.document.pages.length }) }}</p>
-          <LessonPageView :page="currentPage" :board="playback.board.value" :selected="selected" :image-url="lesson.imageUrl" v-bind="textLanguage(lesson.document.lang)"
+          <LessonPageView :page="currentPage" :board="playback.board.value" :selected="selected" :media-url="lesson.mediaUrl" v-bind="textLanguage(lesson.document.lang)"
             @select="selectObject" />
         </template>
       </div>
@@ -273,7 +273,7 @@ defineExpose({
           :can-ask-about-pages="!!tutor" :page-ask-busy="tutor?.conversation.busy.value" :external-notice="learner.notice && i18n.t(learner.notice)"
           :frames="frames" :covered-bottom="covered" @ask-page="page => tutor?.askAboutPage(page)">
           <template v-if="discussing && boardWide && thread" #conversation="{ camera, left }">
-            <BoardTranscript :tutor="thread" :can-ask="!!tutor" :image-url="learner.connection.imageUrl" :items="boardItems" :camera="camera" :left="left" />
+            <BoardTranscript :tutor="thread" :can-ask="!!tutor" :media-url="learner.connection.imageUrl" :items="boardItems" :camera="camera" :left="left" />
           </template>
           <template #tools>
             <BoardButton v-if="returnView" :label="i18n.t('boardReturn')" @click="returnView()">
@@ -282,7 +282,7 @@ defineExpose({
             <slot name="tools" />
           </template>
           <template v-if="lesson && playback" #frames>
-            <LessonFrames ref="lessonFrames" :lesson="lesson.document" :playback="playback" :frames="frames!" :selected="selected" :image-url="lesson.imageUrl"
+            <LessonFrames ref="lessonFrames" :lesson="lesson.document" :playback="playback" :frames="frames!" :selected="selected" :media-url="lesson.mediaUrl"
               @select="selectObject" @clear="selected = []" />
           </template>
           <template v-if="lesson && playback && !playback.applied.value && !showingWork && !discussing" #overlay>
@@ -295,7 +295,7 @@ defineExpose({
           <BoardStage ref="stage" :label="label" :items="noItems" :preview-ids="noPreview" :selected="selected" tool="select" readonly
             :frames="frames" :covered-bottom="covered">
             <template v-if="lesson && playback" #frames>
-              <LessonFrames :lesson="lesson.document" :playback="playback" :frames="frames!" :selected="selected" :image-url="lesson.imageUrl"
+              <LessonFrames :lesson="lesson.document" :playback="playback" :frames="frames!" :selected="selected" :media-url="lesson.mediaUrl"
                 @select="selectObject" @clear="selected = []" />
             </template>
           </BoardStage>

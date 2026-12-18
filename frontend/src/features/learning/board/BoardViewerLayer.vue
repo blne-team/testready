@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { BoardBox, BoardItem } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import BoardAnchorBadge from './BoardAnchorBadge.vue'
 import BoardDocumentViewer from './BoardDocumentViewer.vue'
 import BoardTaughtPage from './BoardTaughtPage.vue'
-import type { BoardViewers, DocumentItem, Excerpt, NoteAnchor } from './board-map'
+import BoardViewerHost from './BoardViewerHost.vue'
+import { isObjectItem, type BoardViewers, type DocumentItem, type Excerpt, type NoteAnchor } from './board-map'
 import { notesAt } from './notesAt'
 import { pageAt } from './viewerPage'
 
@@ -36,25 +37,20 @@ const emit = defineEmits<{
   excerpt: [viewer: DocumentItem, excerpt: Excerpt]
 }>()
 const i18n = useI18nStore()
-const expanded = ref<string>()
+const hosts = computed(() => props.items.filter(item => !isObjectItem(item)))
 
 /**
  * The viewers and linked notes in view. The camera moves every frame of a pan or a flight, but what is in view changes
  * seldom: the same set is kept then, so nothing below is made again until it changes.
  */
 const inView = computed<ReadonlySet<string>>(previous => {
-  const shown = new Set(props.items.flatMap(item => (item.kind === 'document' || item.kind === 'note' && item.anchor) && props.onScreen(props.boxOf(item)) ? [item.id] : []))
+  const shown = new Set(props.items.flatMap(item => (!isObjectItem(item) || item.kind === 'note' && item.anchor) && props.onScreen(props.boxOf(item)) ? [item.id] : []))
   return previous && previous.size === shown.size && [...shown].every(id => previous.has(id)) ? previous : shown
 })
-const documents = computed(() => props.items.flatMap(item => {
-  if (item.kind !== 'document') return []
+function documentProps(item: DocumentItem) {
   const page = pageAt(props.viewers.viewerPages, item)
-  return [{
-    item, box: props.boxOf(item), page, active: expanded.value === item.id || inView.value.has(item.id),
-    notes: notesAt(props.viewers.notesByViewer.get(item.id) ?? [], page).length,
-  }]
-}))
-const taught = computed(() => props.items.flatMap(item => item.kind === 'lesson' ? [{ item, box: props.boxOf(item), proposed: props.previewIds.has(item.id) }] : []))
+  return { page, notes: notesAt(props.viewers.notesByViewer.get(item.id) ?? [], page).length }
+}
 const anchored = computed(() => props.items.flatMap(item => item.kind === 'note' && item.anchor && item.id !== props.editing &&
   item.id !== props.dragging && inView.value.has(item.id) ? [{ note: item, anchor: item.anchor }] : []))
 
@@ -66,13 +62,15 @@ function anchorLabel(anchor: NoteAnchor) {
 </script>
 
 <template>
-  <BoardDocumentViewer v-for="{ item, box, page, active, notes } in documents" :key="item.id" :box="box" :document="item.document"
-    :page="page" :active="active" :interactive="interactive" :acquire="viewers.acquireDocument" :materials="viewers.materials" :notes="notes"
-    :can-annotate="viewers.canAnnotate" :show-ask="viewers.canAskPage(item)" :can-ask="!viewers.pageAskBusy"
-    @expanded="open => { expanded = open ? item.id : undefined }" @page="emit('viewerPage', item.id, $event)"
-    @note="emit('addNote', { item: item.id, page })" @reveal="emit('revealNotes', { item: item.id, page })" @ask="emit('askPage', item)"
-    @excerpt="excerpt => emit('excerpt', item, excerpt)" />
-  <BoardTaughtPage v-for="{ item, box, proposed } in taught" :key="item.id" :item="item" :box="box" :proposed="proposed" :interactive="interactive" />
+  <BoardViewerHost v-for="item in hosts" :key="item.id" v-slot="{ active }" :box="boxOf(item)" :visible="inView.has(item.id)" :interactive="interactive">
+    <BoardDocumentViewer v-if="item.kind === 'document'" v-bind="documentProps(item)" :document="item.document"
+      :active="active" :acquire="viewers.acquireDocument" :materials="viewers.materials"
+      :can-annotate="viewers.canAnnotate" :show-ask="viewers.canAskPage(item)" :can-ask="!viewers.pageAskBusy"
+      @page="emit('viewerPage', item.id, $event)"
+      @note="emit('addNote', { item: item.id, page: $event })" @reveal="emit('revealNotes', { item: item.id, page: $event })"
+      @ask="emit('askPage', item)" @excerpt="excerpt => emit('excerpt', item, excerpt)" />
+    <BoardTaughtPage v-else :item="item" :active="active" :proposed="previewIds.has(item.id)" />
+  </BoardViewerHost>
   <BoardAnchorBadge v-for="{ note, anchor } in anchored" :key="note.id" :note="note" :disabled="!viewers.canJumpToAnchor(anchor)"
     :label="anchorLabel(anchor)" :class="interactive ? 'pointer-events-auto' : 'pointer-events-none'" @click="emit('jumpToAnchor', anchor)" />
 </template>

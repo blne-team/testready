@@ -204,7 +204,7 @@ describe('board images', () => {
     const fixture = await learningFixture()
     await fixture.publishAll()
     const { staff, reader, lectureId, revision } = fixture
-    const draftImages = `/lectures/${lectureId}/images`
+    const draftImages = `/lectures/${lectureId}/media`
     const image = (id: string, cookie = reader.cookie) => author(cookie, `${draftImages}/${id}`)
     const [placed, unused] = [newId(), newId()]
     expect(await streamStatus(upload(`${api}/learning/authoring${draftImages}/${placed}`, reader.cookie, 'image/png', png, 'PUT'))).toBe(403)

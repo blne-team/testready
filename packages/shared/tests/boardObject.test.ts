@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardColors, boardObjectLimits, boardObjectFamilies, boardObjectText } from '../src/board-object.ts'
+import { boardColors, boardComponents, boardObjectKinds, boardObjectLimits, boardObjectText } from '../src/board-object.ts'
 import { boardObject } from '../src/board-object-schema.ts'
 import { plotFunction, plotRanges } from '../src/plot-expression.ts'
 import { plotLimits } from '../src/plot.ts'
@@ -22,6 +22,12 @@ const lessonObject = boardObject('page')
  * questions are authored on lesson pages; notes, freehand strokes and document viewers belong to the board layer.
  */
 const examples: Record<string, { placements: ('page' | 'board')[]; object: Record<string, unknown> }> = {
+  illustration: { placements: ['page'], object: { kind: 'illustration', alt: 'Dial', svg: '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5"/></svg>' } },
+  scenario: { placements: ['page'], object: { kind: 'scenario', text: 'Motor',
+    states: [{ id: 'off', text: 'Off', actions: [{ text: 'Start', to: 'on' }] }, { id: 'on', text: 'On', actions: [] }],
+    bindings: [{ object: 'arm', track: 'rotate', from: 0, to: 90, when: ['on'] }] } },
+  control: { placements: ['page'], object: { kind: 'control', text: 'Position', input: 'slider', initial: 0,
+    bindings: [{ object: 'arm', track: 'rotate', from: 0, to: 90 }] } },
   heading: { placements: ['page'], object: { kind: 'heading', text: 'Ohm’s law' } },
   text: { placements: ['page', 'board'], object: { kind: 'text', text: 'Current is $I = V / R$.' } },
   label: { placements: ['page', 'board'], object: { kind: 'label', text: 'R', color: 'blue' } },
@@ -34,6 +40,7 @@ const examples: Record<string, { placements: ('page' | 'board')[]; object: Recor
   path: { placements: ['page'], object: { kind: 'path', d: 'M0 0 L100 100' } },
   stroke: { placements: ['board'], object: { kind: 'stroke', points: [0, 0, 20, 40, 100, 100], color: 'violet', highlighter: true } },
   image: { placements: ['page', 'board'], object: { kind: 'image', media, alt: 'A resistor' } },
+  animation: { placements: ['page'], object: { kind: 'animation', media, alt: 'A motor spinning up', loop: true } },
   document: { placements: ['board'], object: { kind: 'document', document: { materialId: media, revision: 0 }, page: 2 } },
   question: { placements: ['page'], object: { kind: 'question', item: { prompt: 'Which?', interaction: { kind: 'choice', options: [
     { id: 'a', text: 'This', correct: true, feedback: 'Yes' }, { id: 'b', text: 'That', correct: false, feedback: 'No' },
@@ -48,13 +55,29 @@ const examples: Record<string, { placements: ('page' | 'board')[]; object: Recor
 const example = (kind: string) => examples[kind]!.object
 
 test('each kind of each family is accepted exactly in the placements it may take', () => {
-  assert.deepEqual(Object.values(boardObjectFamilies).flat().sort(), Object.keys(examples).sort())
+  assert.deepEqual([...boardObjectKinds].sort(), Object.keys(examples).sort())
   const placed = { page: onPage, board: onBoard }
   for (const [kind, { placements, object }] of Object.entries(examples)) {
     for (const placement of ['page', 'board'] as const) {
       const result = boardObject(placement).safeParse({ ...placed[placement], ...object })
       assert.equal(result.success, placements.includes(placement), `${kind} on a ${placement}: ${result.error?.message}`)
     }
+  }
+})
+
+test('taught pages and loose tutor drawings each admit only the kinds their tool supports', () => {
+  const teachable = ['scenario', 'control', 'heading', 'text', 'label', 'callout', 'rectangle', 'ellipse', 'line', 'arrow', 'path', 'plot']
+  const drawable = ['text', 'label', 'note', 'rectangle', 'ellipse', 'line', 'arrow', 'plot', 'image']
+  for (const kind of boardObjectKinds) {
+    const { board } = boardComponents[kind]
+    assert.equal(board && board.tutorDraw, drawable.includes(kind), kind)
+    const page = {
+      id: 'example', regions: [{ id: 'figure', kind: 'figure', box: { x: 0, y: 0, width: 100, height: 100 } }],
+      objects: [{ ...onPage, ...example(kind) }, { ...onPage, ...example('line'), id: 'arm' }],
+      steps: [{ id: 'show', say: 'Look.', ops: [{ op: 'add', id: onPage.id }, { op: 'add', id: 'arm' }] }],
+    }
+    const result = boardObject('board').safeParse({ ...onBoard, kind: 'lesson', lang: 'en', page })
+    assert.equal(result.success, teachable.includes(kind), kind)
   }
 })
 

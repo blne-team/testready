@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { languageTag, learningLimits, lectureImageLimits, lessonId, lessonMacros, lessonPage, materialReference, withinPlotBudget } from '@testready/shared'
+import { languageTag, learningLimits, lectureImageLimits, lessonId, lessonMacros, lessonPage, materialReference, readAnimation, withinPlotBudget } from '@testready/shared'
 import { idField, optionalTrimmedField, revisionField, trimmedField } from '../platform/request'
 
 /**
@@ -93,10 +93,22 @@ export const lessonBody = z.strictObject({
 /** `PUT …/lectures/:id/lesson` as the route reads it: `lessonBody`, once its pages' plot expressions fit one save. */
 export const lessonSaveBody = withinPlotBudget(({ pages }) => Array.isArray(pages)
   ? (pages as ({ objects?: unknown } | null)[]).flatMap(page => Array.isArray(page?.objects) ? page.objects as unknown[] : []) : [], lessonBody)
-/** `POST /lectures/:id/images`: what to draw. Its alt text belongs to the lesson's image object that shows it. */
+/** `POST /lectures/:id/media`, which generates an image of the lecture: what to draw. Its alt text belongs to the image object that shows it. */
 export const lectureImageBody = z.strictObject({ prompt: trimmedField(lectureImageLimits.promptChars) })
 /**
  * `upload_lesson_image`'s input: an image an agent has, sent inline in base64 as MCP has no binary transport, which the
- * tool uploads to the lecture as the editor uploads one (`PUT /lectures/:id/images/:imageId`).
+ * tool uploads to the lecture as the editor uploads one (`PUT /lectures/:id/media/:media`).
  */
 export const inlineLessonImage = z.object({ lectureId: idField, image: z.base64().describe('The image file\'s bytes in standard base64') })
+/**
+ * `upload_lesson_animation`'s input: a Lottie animation an agent has, its JSON as an object, which the tool uploads the same
+ * way. The tool checks it whole (`readAnimation`), as it holds it parsed already; the upload route checks only the file's
+ * type and first bytes, as the editor's upload streams to R2 and the browser checks an animation before storing it and
+ * before playing it.
+ */
+export const inlineLessonAnimation = z.object({
+  lectureId: idField,
+  animation: z.record(z.string(), z.unknown()).refine(value => !!readAnimation(value),
+    'A Lottie animation (Bodymovin JSON) whose images are embedded as data URIs and whose fonts name no file')
+    .describe('The Lottie animation: its JSON, as an object'),
+})

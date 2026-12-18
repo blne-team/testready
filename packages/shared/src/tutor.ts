@@ -9,6 +9,7 @@ import { aiSystemPromptLimits } from './hosted-ai.ts'
 import { learningLimits } from './learning.ts'
 import { tutorSkillLimits } from './tutor-skills.ts'
 import { speechClipBytes } from './speech-clip.ts'
+import { rasterDataUrlPattern, rasterImageType } from './raster-image.ts'
 import type { Locale } from './locales.ts'
 import type { QuestionMatch } from './search.ts'
 import type { TutorCitation } from './material.ts'
@@ -276,22 +277,6 @@ export interface TutorReport extends TutorReportSummary {
   status: number | null
 }
 
-/** The raster image formats every stored or inline image may be: question images, board images and tutor images. */
-const rasterImageTypes = ['png', 'jpeg', 'gif', 'webp'] as const
-type RasterImageType = typeof rasterImageTypes[number]
-const rasterDataUrlPattern = new RegExp(`^data:image/(${rasterImageTypes.join('|')});base64,([a-z0-9+/]+={0,2})$`, 'i')
-
-const imageSignatures: Record<RasterImageType, (head: string) => boolean> = {
-  png: head => head.startsWith('\x89PNG\r\n\x1a\n'),
-  jpeg: head => head.startsWith('\xff\xd8\xff'),
-  gif: head => head.startsWith('GIF8'),
-  webp: head => head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP',
-}
-
-/** The raster image format that the given bytes start with, read as a binary string of at least 12 characters. */
-export function rasterImageType(head: string): RasterImageType | undefined {
-  return rasterImageTypes.find(type => imageSignatures[type](head))
-}
 
 /**
  * The media type and base64 data of a raster image `data:` URL: padded base64 whose bytes start with the raster format

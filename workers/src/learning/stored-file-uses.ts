@@ -4,7 +4,7 @@ import { sweepStoredFiles, type StoredFileKind } from '../platform/stored-object
 import { materialFileUse } from '../catalog/materials'
 import { questionImageUse } from '../catalog/question-images'
 import { boardImageUse } from './board-images'
-import { lectureImageUse } from './lecture-images'
+import { lectureMediaUse } from './lecture-media'
 import { narrationClipUse } from './narration-clips'
 
 /**
@@ -16,7 +16,7 @@ const fileUses = {
   material_file: materialFileUse,
   own_material_file: materialFileUse,
   board_image: boardImageUse,
-  lecture_image: lectureImageUse,
+  lecture_media: lectureMediaUse,
   narration_clip: narrationClipUse,
 } as const satisfies Record<StoredFileKind, string>
 
@@ -25,14 +25,14 @@ export const removeUnusedFiles = (env: Bindings) => sweepStoredFiles(env, fileUs
 
 /**
  * SQL: the bytes of files account `account` keeps (`FileUse`), which its file quota bounds: the images on its boards, the
- * originals of its own materials and the images of the lectures of its own learnings, each while it is within its claim
+ * originals of its own materials and the files of the lectures of its own learnings, each while it is within its claim
  * window or used (`fileUses`, the sweep's rule).
  */
 export const fileUse: FileUse = (account, windowStart, except = 'NULL') => `COALESCE((SELECT SUM(file.bytes) FROM stored_files file
     WHERE file.key IS NOT ${except} AND file.key IN (
       SELECT id FROM board_images WHERE user_id = ${account}
       UNION ALL SELECT id FROM material_files WHERE user_id = ${account}
-      UNION ALL SELECT i.id FROM lecture_images i JOIN learning_lectures l ON l.id = i.lecture_id JOIN learnings g ON g.id = l.learning_id
+      UNION ALL SELECT m.id FROM lecture_media m JOIN learning_lectures l ON l.id = m.lecture_id JOIN learnings g ON g.id = l.learning_id
         WHERE g.owner_id = ${account})
     AND (file.created_at >= ${windowStart} OR CASE file.kind
-      ${(['board_image', 'own_material_file', 'lecture_image'] as const).map(kind => `WHEN '${kind}' THEN ${fileUses[kind]}`).join(' ')} END)), 0)`
+      ${(['board_image', 'own_material_file', 'lecture_media'] as const).map(kind => `WHEN '${kind}' THEN ${fileUses[kind]}`).join(' ')} END)), 0)`

@@ -62,7 +62,7 @@ const rels = targets => `<Relationships xmlns="${ns.rels}">${targets.map(([id, t
 /** E = mc², as Word and PowerPoint write it. */
 const energy = `<m:oMath xmlns:m="${ns.m}"><m:r><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>`
 
-test('a presentation is read in its deck order, hidden slides named so, each slide with its notes, tables, pictures and equations', async () => {
+test('a presentation is read in its deck order, hidden slides named so, each slide on its page with its notes, tables, pictures and equations', async () => {
   const shapes = body => `<p:cSld><p:spTree>${body}</p:spTree></p:cSld>`
   const text = (...paragraphs) => `<p:sp><p:txBody>${paragraphs.map(paragraph => `<a:p>${paragraph}</a:p>`).join('')}</p:txBody></p:sp>`
   const run = words => `<a:r><a:rPr lang="en-US"/><a:t>${words}</a:t></a:r>`
@@ -88,9 +88,10 @@ test('a presentation is read in its deck order, hidden slides named so, each sli
       locator: 'Slide 1',
       text: 'Cells\nMitochondria make ATP.\n\n| Organelle | Role |\n| --- | --- |\n| Ribosome | Makes proteins \\| peptides |\n\n[Image: A labelled cell]\n\nSpeaker notes\nMention the Krebs cycle.',
       format: 'markdown',
+      page: 1,
     },
-    { locator: 'Slide 2 (hidden)', text: 'Backup answers', format: 'markdown' },
-    { locator: 'Slide 3', text: 'Energy: $$E=mc^{2}$$', format: 'markdown' },
+    { locator: 'Slide 2 (hidden)', text: 'Backup answers', format: 'markdown', page: 2 },
+    { locator: 'Slide 3', text: 'Energy: $$E=mc^{2}$$', format: 'markdown', page: 3 },
   ])
 })
 

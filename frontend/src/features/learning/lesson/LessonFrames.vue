@@ -18,7 +18,7 @@ const props = defineProps<{
   frames: readonly FrameBox[]
   /** The board's selection, which may hold objects of the lesson. */
   selected: readonly string[]
-  imageUrl: (media: string) => string
+  mediaUrl: (media: string) => string
 }>()
 const emit = defineEmits<{ select: [id: string, multiple: boolean]; clear: [] }>()
 const i18n = useI18nStore()
@@ -69,7 +69,7 @@ defineExpose({ measure })
       <p class="absolute bottom-full left-0 flex items-start font-medium whitespace-nowrap text-muted-foreground" :style="titleStyle" aria-hidden="true">
         {{ i18n.t('lessonPage', { n: index + 1, total: lesson.pages.length }) }}
       </p>
-      <LessonPageView class="size-full" v-bind="textLanguage(lesson.lang)" :page="page" :board="board" :selected="selected" :image-url="imageUrl"
+      <LessonPageView class="size-full" v-bind="textLanguage(lesson.lang)" :page="page" :board="board" :selected="selected" :media-url="mediaUrl"
         :aria-label="i18n.t('lessonPage', { n: index + 1, total: lesson.pages.length })"
         @select="(id, multiple) => emit('select', id, multiple)" />
     </div>

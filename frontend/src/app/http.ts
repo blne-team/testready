@@ -22,7 +22,7 @@ export function withQuery(path: string, query: Record<string, string | number | 
 export interface HostedErrorDetails extends Partial<QuotaUse> {
   attempt?: SavedAttempt
   maxBytes?: number
-  images?: string[]
+  media?: string[]
   ids?: string[]
   pages?: string[]
 }
@@ -79,6 +79,16 @@ async function fileDigest(file: Blob) {
   const reader = file.stream().getReader()
   for (let next = await reader.read(); !next.done; next = await reader.read()) hash.update(next.value)
   return hash.digest('hex')
+}
+
+/**
+ * Reads a stored file the app serves at `url` (made by `apiUrl`: a lesson's file, a material's original), cached as the
+ * Worker says; a refusal throws as any request's does.
+ */
+export async function storedFile(url: string, signal: AbortSignal): Promise<Response> {
+  const response = await fetch(url, { signal, credentials: 'same-origin' })
+  if (!response.ok) throw await requestError(response)
+  return response
 }
 
 /** Posts JSON and returns a binary response body, such as synthesized audio. */

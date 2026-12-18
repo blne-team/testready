@@ -12,7 +12,7 @@ import type { LessonSave } from './lessonSaves'
 type Action = 'publish' | 'withdraw'
 type Entity = 'learnings' | 'modules' | 'lectures'
 const path = (entity: Entity, id: string) => `/learning/authoring/${entity}/${encodeURIComponent(id)}`
-const lectureImagePath = (id: string, image: string) => `${path('lectures', id)}/images/${encodeURIComponent(image)}`
+const lectureMediaPath = (id: string, media: string) => `${path('lectures', id)}/media/${encodeURIComponent(media)}`
 
 const guide = (id: string) => `${path('learnings', id)}/guide`
 
@@ -49,8 +49,9 @@ export const authoring = {
     hostedRequest<PreparedNarration>(lectureNarrationPath(id), signal, 'POST'),
   remove: (entity: Entity, id: string, signal: AbortSignal) =>
     hostedRequest<void>(path(entity, id), signal, 'DELETE'),
-  uploadImage: (id: string, image: string, file: Blob, signal: AbortSignal) =>
-    putStoredFile<void>(lectureImagePath(id, image), file, signal),
+  /** Stores a lecture file, an image or an animation, under `media`: its type says which (`lessonMediaKind`). */
+  uploadMedia: (id: string, media: string, file: Blob, signal: AbortSignal) =>
+    putStoredFile<void>(lectureMediaPath(id, media), file, signal),
   saveGuide: (id: string, instructions: string, revision: number | null, signal: AbortSignal) =>
     hostedRequest<{ guide: TutorGuideDraft }>(guide(id), signal, 'PUT', { instructions, revision }),
   guideStatus: (id: string, revision: number, action: Action, signal: AbortSignal) =>

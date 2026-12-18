@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Maximize, MessageCircleQuestion, Minimize, NotebookPen, StickyNote, TextQuote } from '@lucide/vue'
-import { materialViewOf, sectionAt, type BoardBox, type DocumentRef } from '@testready/shared'
+import { materialViewOf, pagedView, sectionAt, type DocumentRef } from '@testready/shared'
 import { materialFileUrl } from '@/app/materials'
 import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
@@ -12,32 +12,28 @@ import { Dialog, DialogTitle } from '@/ui/components/dialog'
 import { Spinner } from '@/ui/components/spinner'
 import { plainMarkdown } from '@/ui/markdown'
 import MaterialText from '@/ui/MaterialText.vue'
-import PdfPageSurface from './PdfPageSurface.vue'
+import DocumentPageSurface from '../materials/DocumentPageSurface.vue'
+import type { usePagedDocuments } from '../materials/paged-documents'
+import { usePagedDocument, usePager } from '../materials/usePagedDocument'
 import { boardMedia, type Excerpt } from './board-map'
 import type { useBoardMaterials } from './board-materials'
-import type { usePdfDocuments } from './pdf-documents'
 
 /**
  * A document viewer on the board, in its box: a caption band with its material's title and place, under which the item
  * is moved like any other, and the material itself with its pager, full screen, and the actions on what it shows (a note
  * linked to it, the notes already linked, an excerpt citing the section, and a question to the tutor). A PDF shows its
- * pages; audio and video play in a player from each section's moment, with the section's transcript under it; any other
+ * pages and a presentation its slides (`usePagedDocuments`); audio and video play in a player from each section's moment, with the section's transcript under it; any other
  * format shows its sections' text in their format, one at a time. What it shows is drawn only while `active` (in view, or full screen);
  * the arrow keys turn pages while the viewer has focus.
  */
 const props = defineProps<{
-  box: BoardBox; document: DocumentRef; page: number; active: boolean
-  acquire: ReturnType<typeof usePdfDocuments>; materials: ReturnType<typeof useBoardMaterials>
-  /** Whether the page takes the pointer (in Select mode); otherwise the board's tool draws over it. */
-  interactive: boolean
+  document: DocumentRef; page: number; active: boolean
+  acquire: ReturnType<typeof usePagedDocuments>; materials: ReturnType<typeof useBoardMaterials>
   notes: number; canAnnotate?: boolean; showAsk?: boolean; canAsk?: boolean
 }>()
-const emit = defineEmits<{ page: [page: number]; note: []; reveal: []; ask: []; excerpt: [excerpt: Excerpt]; expanded: [open: boolean] }>()
+const emit = defineEmits<{ page: [page: number]; note: [page: number]; reveal: [page: number]; ask: []; excerpt: [excerpt: Excerpt] }>()
 const i18n = useI18nStore()
-const placement = computed(() => ({
-  left: `${props.box.x}px`, top: `${props.box.y}px`, width: `${props.box.width}px`, height: `${props.box.height}px`,
-  caption: `${boardMedia.captionHeight}px`,
-}))
+const captionHeight = `${boardMedia.captionHeight}px`
 const full = ref(false)
 const shown = computed(() => props.active || full.value)
 const material = computed(() => props.materials.material(props.document))
@@ -46,51 +42,21 @@ const view = computed(() => material.value?.file ? materialViewOf(material.value
 const src = computed(() => materialFileUrl(props.document))
 const title = computed(() => material.value?.title ?? i18n.t('boardDocument'))
 const language = computed(() => materialLanguage(material.value?.own))
-const opened = shallowRef<ReturnType<typeof props.acquire>>()
-const pdfPages = ref(0)
-const pages = computed(() => view.value === 'pdf' ? pdfPages.value : material.value?.sections.length ?? 0)
+/** The paged original's view (a PDF's pages, a presentation's slides), when it is paged. */
+const paged = computed(() => pagedView(view.value) ? view.value : undefined)
+const { pages: documentPages, drawn, failed, retry: reopen } = usePagedDocument(props.acquire,
+  () => shown.value && paged.value ? { url: src.value, view: paged.value } : undefined, () => props.page, next => emit('page', next))
+const pages = computed(() => paged.value ? documentPages.value : material.value?.sections.length ?? 0)
 const page = computed(() => Math.min(props.page, pages.value || props.page))
 const section = computed(() => material.value ? sectionAt(material.value, page.value) : undefined)
-const image = shallowRef<HTMLCanvasElement>()
-const failed = ref(false)
-const reload = ref(0)
+const { turn: navigate, keydown } = usePager(() => pages.value, () => page.value, next => emit('page', next))
 const target = ref<HTMLElement>()
 const expand = ref<InstanceType<typeof Button>>()
 const player = useTemplateRef<HTMLMediaElement>('player')
-const position = computed(() => i18n.t(view.value === 'pdf' ? 'boardPagePosition' : 'boardSectionPosition', { n: page.value, total: pages.value }))
-const caption = computed(() => view.value === 'pdf' ? i18n.t('boardDocumentCaption', { title: title.value, page: page.value })
+const position = computed(() => i18n.t(view.value === 'slides' ? 'boardSlidePosition' : paged.value ? 'boardPagePosition' : 'boardSectionPosition', { n: page.value, total: pages.value }))
+const caption = computed(() => paged.value ? i18n.t(paged.value === 'slides' ? 'boardSlideCaption' : 'boardDocumentCaption', { title: title.value, page: page.value })
   : i18n.t('boardSectionCaption', { title: title.value, section: section.value?.locator || i18n.t('materialSectionNumber', { n: page.value }) }))
 const unavailable = computed(() => material.value === null || failed.value)
-
-watch(() => [shown.value && view.value === 'pdf' && src.value, reload.value] as const, ([pdf], _, cleanup) => {
-  opened.value = undefined
-  pdfPages.value = 0
-  if (!pdf) return
-  const acquired = props.acquire(pdf)
-  opened.value = acquired
-  cleanup(acquired.release)
-}, { immediate: true })
-
-watch([opened, page], async ([current, number], _, cleanup) => {
-  let active = true
-  cleanup(() => { active = false })
-  image.value = undefined
-  failed.value = false
-  if (!current) return
-  try {
-    const pdf = await current.pdf
-    if (!active) return
-    pdfPages.value = pdf.numPages
-    if (number > pdf.numPages) {
-      emit('page', pdf.numPages)
-      return
-    }
-    const rendered = await current.render(number)
-    if (active) image.value = rendered
-  } catch {
-    if (active) failed.value = true
-  }
-}, { immediate: true })
 
 /** A player starts each section at its moment: when it opens, and when the learner turns to another section. */
 function seek() {
@@ -98,23 +64,9 @@ function seek() {
 }
 watch(() => section.value?.id, seek)
 
-watch(full, open => emit('expanded', open))
-
-function navigate(delta: number) {
-  const next = page.value + delta
-  if (next >= 1 && next <= pages.value) emit('page', next)
-}
-
-function keydown(event: KeyboardEvent) {
-  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
-  event.preventDefault()
-  event.stopPropagation()
-  navigate((event.key === 'ArrowLeft' ? -1 : 1) * (localeDirection(i18n.locale) === 'rtl' ? -1 : 1))
-}
-
 function retry() {
   if (material.value === null) props.materials.retry(props.document)
-  reload.value++
+  reopen()
 }
 
 const sectionText = useTemplateRef<HTMLElement>('sectionText')
@@ -132,8 +84,8 @@ function keepSelection() {
 /** An action from what the viewer shows, which leaves full screen to show its result on the board. */
 function act(action: 'note' | 'reveal' | 'ask' | 'excerpt') {
   full.value = false
-  if (action === 'note') emit('note')
-  else if (action === 'reveal') emit('reveal')
+  if (action === 'note') emit('note', page.value)
+  else if (action === 'reveal') emit('reveal', page.value)
   else if (action === 'ask') emit('ask')
   else if (section.value) {
     if (!selected) keepSelection()
@@ -149,7 +101,7 @@ function act(action: 'note' | 'reveal' | 'ask' | 'excerpt') {
 </script>
 
 <template>
-  <div class="board-document pointer-events-none absolute flex flex-col overflow-hidden rounded-md border border-board-line bg-board text-board-foreground shadow-sm">
+  <div class="board-document pointer-events-none size-full flex flex-col overflow-hidden rounded-md border border-board-line bg-board text-board-foreground shadow-sm">
     <!-- The caption takes no pointer, so the item under it is moved and selected on the board. -->
     <p class="board-document-caption pointer-events-none shrink-0 truncate px-1.5 text-xs" v-bind="language">{{ caption }}</p>
     <Dialog v-model:open="full">
@@ -160,8 +112,7 @@ function act(action: 'note' | 'reveal' | 'ask' | 'excerpt') {
       </DialogContent>
     </Dialog>
     <Teleport :to="target ?? 'body'" :disabled="!target">
-      <section v-if="shown" class="flex size-full min-h-0 flex-col overflow-hidden bg-background text-foreground" :aria-label="title"
-        :class="interactive || full ? 'pointer-events-auto' : 'pointer-events-none'"
+      <section v-if="shown" class="pointer-events-auto flex size-full min-h-0 flex-col overflow-hidden bg-background text-foreground" :aria-label="title"
         :dir="localeDirection(i18n.locale)" @keydown="keydown">
         <div v-if="unavailable" class="grid min-h-0 flex-1 place-items-center bg-muted">
           <div class="flex flex-wrap items-center justify-center gap-2 p-2 text-center text-sm" role="status">
@@ -169,11 +120,11 @@ function act(action: 'note' | 'reveal' | 'ask' | 'excerpt') {
             <Button size="sm" variant="outline" @click="retry">{{ i18n.t('commonRetry') }}</Button>
           </div>
         </div>
-        <div v-else-if="!material || (view === 'pdf' && !image)" class="grid min-h-0 flex-1 place-items-center bg-muted">
+        <div v-else-if="!material || (paged && !drawn)" class="grid min-h-0 flex-1 place-items-center bg-muted">
           <Spinner role="status" :aria-label="i18n.t('commonLoading')" />
         </div>
-        <div v-else-if="view === 'pdf'" class="grid min-h-0 min-w-0 flex-1 place-items-center overflow-auto bg-muted">
-          <PdfPageSurface :image="image!" :label="position" />
+        <div v-else-if="paged" class="grid min-h-0 min-w-0 flex-1 place-items-center overflow-auto bg-muted">
+          <DocumentPageSurface :page="drawn!" :label="position" />
         </div>
         <div v-else class="flex min-h-0 min-w-0 flex-1 flex-col">
           <video v-if="view === 'video'" ref="player" :src="src" controls preload="metadata" class="max-h-[60%] min-h-0 w-full shrink bg-media-backdrop" @loadedmetadata="seek" />
@@ -218,8 +169,6 @@ function act(action: 'note' | 'reveal' | 'ask' | 'excerpt') {
 </template>
 
 <style scoped>
-/* The viewer sits at its item's box in world units, whatever the camera shows. */
-.board-document { left: v-bind('placement.left'); top: v-bind('placement.top'); width: v-bind('placement.width'); height: v-bind('placement.height'); }
-.board-document-caption { height: v-bind('placement.caption'); line-height: v-bind('placement.caption'); }
+.board-document-caption { height: v-bind(captionHeight); line-height: v-bind(captionHeight); }
 .viewer-controls { zoom: var(--board-viewer-controls-zoom, 1); }
 </style>

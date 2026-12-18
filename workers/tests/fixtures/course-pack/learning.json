@@ -215,6 +215,28 @@
                   "color": "ink"
                 },
                 {
+                  "id": "show-cloud",
+                  "region": "notes",
+                  "kind": "control",
+                  "input": "switch",
+                  "text": "Show the cloud",
+                  "initial": 0,
+                  "bindings": [
+                    {
+                      "object": "cloud",
+                      "track": "opacity",
+                      "from": 0,
+                      "to": 1
+                    },
+                    {
+                      "object": "cloud",
+                      "track": "scale",
+                      "from": 0.6,
+                      "to": 1
+                    }
+                  ]
+                },
+                {
                   "id": "condensation-label",
                   "region": "scene",
                   "box": {
@@ -408,6 +430,16 @@
                       "op": "add",
                       "id": "term-evaporation"
                     }
+                  ],
+                  "cues": [
+                    {
+                      "object": "evaporation",
+                      "track": "trace",
+                      "at": 0.35,
+                      "until": 0.95,
+                      "from": 0,
+                      "to": 1
+                    }
                   ]
                 },
                 {
@@ -425,6 +457,20 @@
                     {
                       "op": "add",
                       "id": "term-condensation"
+                    },
+                    {
+                      "op": "add",
+                      "id": "show-cloud"
+                    }
+                  ],
+                  "cues": [
+                    {
+                      "object": "show-cloud",
+                      "track": "value",
+                      "at": 0.25,
+                      "until": 0.75,
+                      "from": 0,
+                      "to": 1
                     }
                   ]
                 },
@@ -432,6 +478,10 @@
                   "id": "s5",
                   "say": "Before I draw the next part, it is your turn. What happens when the droplets get too heavy?",
                   "ops": [
+                    {
+                      "op": "erase",
+                      "id": "show-cloud"
+                    },
                     {
                       "op": "add",
                       "id": "heavy-droplets"
@@ -458,6 +508,16 @@
                     {
                       "op": "add",
                       "id": "term-precipitation"
+                    }
+                  ],
+                  "cues": [
+                    {
+                      "object": "rain",
+                      "track": "y",
+                      "at": 0,
+                      "until": 0.4,
+                      "from": -25,
+                      "to": 0
                     }
                   ]
                 },
@@ -791,6 +851,28 @@
                   "color": "ink"
                 },
                 {
+                  "id": "show-cloud",
+                  "region": "notes",
+                  "kind": "control",
+                  "input": "switch",
+                  "text": "Show the cloud",
+                  "initial": 0,
+                  "bindings": [
+                    {
+                      "object": "cloud",
+                      "track": "opacity",
+                      "from": 0,
+                      "to": 1
+                    },
+                    {
+                      "object": "cloud",
+                      "track": "scale",
+                      "from": 0.6,
+                      "to": 1
+                    }
+                  ]
+                },
+                {
                   "id": "condensation-label",
                   "region": "scene",
                   "box": {
@@ -984,6 +1066,16 @@
                       "op": "add",
                       "id": "term-evaporation"
                     }
+                  ],
+                  "cues": [
+                    {
+                      "object": "evaporation",
+                      "track": "trace",
+                      "at": 0.35,
+                      "until": 0.95,
+                      "from": 0,
+                      "to": 1
+                    }
                   ]
                 },
                 {
@@ -1001,6 +1093,20 @@
                     {
                       "op": "add",
                       "id": "term-condensation"
+                    },
+                    {
+                      "op": "add",
+                      "id": "show-cloud"
+                    }
+                  ],
+                  "cues": [
+                    {
+                      "object": "show-cloud",
+                      "track": "value",
+                      "at": 0.25,
+                      "until": 0.75,
+                      "from": 0,
+                      "to": 1
                     }
                   ]
                 },
@@ -1008,6 +1114,10 @@
                   "id": "s5",
                   "say": "Before I draw the next part, it is your turn. What happens when the droplets get too heavy?",
                   "ops": [
+                    {
+                      "op": "erase",
+                      "id": "show-cloud"
+                    },
                     {
                       "op": "add",
                       "id": "heavy-droplets"
@@ -1034,6 +1144,16 @@
                     {
                       "op": "add",
                       "id": "term-precipitation"
+                    }
+                  ],
+                  "cues": [
+                    {
+                      "object": "rain",
+                      "track": "y",
+                      "at": 0,
+                      "until": 0.4,
+                      "from": -25,
+                      "to": 0
                     }
                   ]
                 },
@@ -1940,6 +2060,22 @@
                   "color": "yellow"
                 },
                 {
+                  "id": "turn",
+                  "region": "work",
+                  "kind": "control",
+                  "input": "slider",
+                  "text": "Turn the triangle",
+                  "initial": 0,
+                  "bindings": [
+                    {
+                      "object": "shaded",
+                      "track": "rotate",
+                      "from": 180,
+                      "to": 0
+                    }
+                  ]
+                },
+                {
                   "id": "base",
                   "region": "figure",
                   "box": {
@@ -2041,6 +2177,16 @@
                       "op": "add",
                       "id": "two-halves"
                     }
+                  ],
+                  "cues": [
+                    {
+                      "object": "diagonal",
+                      "track": "trace",
+                      "at": 0.15,
+                      "until": 0.95,
+                      "from": 0,
+                      "to": 1
+                    }
                   ]
                 },
                 {
@@ -2063,6 +2209,20 @@
                       "op": "emphasize",
                       "id": "two-halves",
                       "mark": "underline"
+                    },
+                    {
+                      "op": "add",
+                      "id": "turn"
+                    }
+                  ],
+                  "cues": [
+                    {
+                      "object": "turn",
+                      "track": "value",
+                      "at": 0,
+                      "until": 0.65,
+                      "from": 0,
+                      "to": 1
                     }
                   ]
                 },
@@ -2070,6 +2230,10 @@
                   "id": "s4",
                   "say": "So the area of the triangle is half the base times the height.",
                   "ops": [
+                    {
+                      "op": "erase",
+                      "id": "turn"
+                    },
                     {
                       "op": "add",
                       "id": "triangle-area"
@@ -2365,6 +2529,22 @@
                   "color": "yellow"
                 },
                 {
+                  "id": "turn",
+                  "region": "work",
+                  "kind": "control",
+                  "input": "slider",
+                  "text": "Turn the triangle",
+                  "initial": 0,
+                  "bindings": [
+                    {
+                      "object": "shaded",
+                      "track": "rotate",
+                      "from": 180,
+                      "to": 0
+                    }
+                  ]
+                },
+                {
                   "id": "base",
                   "region": "figure",
                   "box": {
@@ -2466,6 +2646,16 @@
                       "op": "add",
                       "id": "two-halves"
                     }
+                  ],
+                  "cues": [
+                    {
+                      "object": "diagonal",
+                      "track": "trace",
+                      "at": 0.15,
+                      "until": 0.95,
+                      "from": 0,
+                      "to": 1
+                    }
                   ]
                 },
                 {
@@ -2488,6 +2678,20 @@
                       "op": "emphasize",
                       "id": "two-halves",
                       "mark": "underline"
+                    },
+                    {
+                      "op": "add",
+                      "id": "turn"
+                    }
+                  ],
+                  "cues": [
+                    {
+                      "object": "turn",
+                      "track": "value",
+                      "at": 0,
+                      "until": 0.65,
+                      "from": 0,
+                      "to": 1
                     }
                   ]
                 },
@@ -2495,6 +2699,10 @@
                   "id": "s4",
                   "say": "So the area of the triangle is half the base times the height.",
                   "ops": [
+                    {
+                      "op": "erase",
+                      "id": "turn"
+                    },
                     {
                       "op": "add",
                       "id": "triangle-area"

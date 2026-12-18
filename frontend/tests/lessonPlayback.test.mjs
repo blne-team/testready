@@ -1,0 +1,168 @@
+import { readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'node:test'
+import { effectScope, ref } from 'vue'
+import { runnerImport } from 'vite'
+import { lessonPlaybackPace } from '@testready/shared'
+
+const { useLessonPlayback } = (await runnerImport('/src/features/learning/lesson/useLessonPlayback.ts', {
+  configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
+})).module
+
+const frames = new Set()
+globalThis.requestAnimationFrame = callback => { frames.add(callback); return callback }
+globalThis.cancelAnimationFrame = callback => frames.delete(callback)
+function paint() {
+  const callbacks = [...frames]
+  frames.clear()
+  for (const callback of callbacks) callback()
+}
+let audio
+globalThis.Audio = class {
+  constructor() { audio = this }
+  set src(url) { this.url = url; this.currentTime = 0; this.duration = 10 }
+  play() { return Promise.resolve() }
+  pause() {}
+  removeAttribute() { this.currentTime = 0 }
+}
+const scopes = []
+const arm = { id: 'arm', kind: 'rectangle', region: 'figure', box: { x: 0, y: 0, width: 50, height: 10 }, color: 'ink', fill: false, dashed: false }
+const step = { id: 'show', ops: [{ op: 'add', id: 'arm' }], say: 'Turn', cues: [{ object: 'arm', track: 'rotate', at: 0, until: 1, from: 0, to: 90 }] }
+/** How far through the step the arm has turned, as the learner sees it: the share of its 90° turn. */
+const turned = lesson => (lesson.frame.value.presentation('arm')?.().rotate ?? 0) / 90
+function player(source, steps = [step], check, objects = [arm]) {
+  const scope = effectScope()
+  scopes.push(scope)
+  const playback = scope.run(() => useLessonPlayback(ref({ pages: [{ id: 'diagram', steps, objects }] }), source, check))
+  playback.setRate(1)
+  return playback
+}
+afterEach(() => {
+  while (scopes.length) scopes.pop().stop()
+  assert.equal(frames.size, 0)
+})
+
+test('media time drives cues through stalls, rate changes, speech interruption and resume on the final step', () => {
+  const lesson = player(() => ['first', 'second'])
+  const other = player(() => ['question'])
+  lesson.play()
+  audio.currentTime = 5
+  paint()
+  assert.equal(turned(lesson), .25)
+  lesson.setRate(1.5)
+  paint()
+  assert.equal(turned(lesson), .25)
+  audio.onended()
+  audio.currentTime = 6
+  other.play()
+  assert.equal(lesson.playing.value, false)
+  assert.equal(turned(lesson), .8)
+  lesson.play()
+  assert.equal(other.playing.value, false)
+  assert.equal(audio.url, 'second')
+  assert.equal(audio.currentTime, 6)
+  assert.equal(audio.playbackRate, 1.5)
+  lesson.replay()
+  assert.equal(audio.url, 'first')
+  assert.equal(audio.currentTime, 0)
+  lesson.seek(1)
+  assert.equal(turned(lesson), 1)
+  assert.equal(frames.size, 0)
+})
+
+test('the silent clock preserves elapsed reading time on rate change and pause', t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const duration = lessonPlaybackPace.minStepMs
+  const lesson = player(() => undefined)
+  lesson.play()
+  now = duration * .25
+  lesson.setRate(1.5)
+  now += duration * .25
+  lesson.pause()
+  assert.equal(turned(lesson), .625)
+  now += duration
+  lesson.play()
+  paint()
+  assert.equal(turned(lesson), .625)
+  lesson.replay()
+  assert.equal(turned(lesson), 0)
+})
+
+test('Next finishes one step, a seek respects the unanswered stop, and Play resumes after a correct answer', async () => {
+  const lesson = player(() => ['clip'], [step, { ...step, id: 'ask', ask: 'q' }, { ...step, id: 'end' }], async () => ({ correct: true }))
+  lesson.next()
+  assert.equal(lesson.playing.value, true)
+  audio.onended()
+  assert.equal(lesson.playing.value, false)
+  assert.equal(lesson.applied.value, 1)
+  lesson.seek(3)
+  assert.equal(lesson.applied.value, 2)
+  lesson.play()
+  audio.onended()
+  assert.equal(lesson.asking.value, 'q')
+  await lesson.answer('q', {})
+  assert.equal(lesson.applied.value, 3)
+  assert.equal(lesson.playing.value, true)
+})
+
+test('leaving a step discards a pending speech request without starting another clock', async () => {
+  let resolve
+  const lesson = player(() => new Promise(done => { resolve = done }))
+  lesson.play()
+  lesson.previous()
+  resolve(['late'])
+  await Promise.resolve()
+  assert.equal(lesson.applied.value, 0)
+  assert.equal(frames.size, 0)
+})
+
+test('manual control freezes the explanation, stays local, and releases on reset, seek and resume', () => {
+  const control = { kind: 'control', id: 'turn', input: 'slider', initial: 0, bindings: [{ object: 'arm', track: 'rotate', from: 0, to: 90 }] }
+  const sequence = [{ ...step, ops: [{op:'add', id:'arm'}, {op:'add', id:'turn'}], cues: [{ object: control.id, track: 'value', from: 0, to: 1, at: 0, until: 1 }] }]
+  const lesson = player(() => ['clip'], sequence, undefined, [control, {id:'arm',kind:'line'}])
+  const other = player(() => ['clip'], sequence, undefined, [control, {id:'arm',kind:'line'}])
+  lesson.play()
+  audio.currentTime = 4
+  paint()
+  assert.equal(lesson.frame.value.control(control.id).value, .4)
+  lesson.interact(control.id, .8)
+  assert.equal(lesson.playing.value, false)
+  assert.equal(lesson.frame.value.control(control.id).value, .8)
+  assert.equal(lesson.frame.value.presentation('arm')().rotate, 72)
+  assert.equal(other.frame.value.control(control.id), undefined)
+  lesson.resetControl(control.id)
+  assert.equal(lesson.frame.value.control(control.id).value, .4)
+  lesson.interact(control.id, 1)
+  lesson.play()
+  assert.equal(lesson.frame.value.control(control.id).value, .4)
+  lesson.interact(control.id, 0)
+  lesson.seek(1)
+  assert.equal(lesson.frame.value.control(control.id).value, 1)
+})
+
+test('releasing START after a fault changes the result, and reset returns to the narrated state', () => {
+  const file = new URL('../../packages/shared/tests/fixtures/holding-circuit.lesson.json', import.meta.url)
+  const page = JSON.parse(readFileSync(file, 'utf8')).pages[0]
+  const scenario = page.objects.find(item => item.kind === 'scenario')
+  const lesson = player(() => ['clip'], page.steps, undefined, page.objects)
+  const state = () => lesson.frame.value.control(scenario.id).state.id
+  const act = text => lesson.interact(scenario.id, lesson.frame.value.control(scenario.id).state.actions.find(action => action.text === text).to)
+  lesson.seek(2)
+  assert.equal(state(), 'running')
+  act('Stop')
+  act('Press START')
+  act('Release START')
+  assert.equal(state(), 'running')
+  act('Stop')
+  act('Add fault')
+  act('Press START')
+  act('Release START')
+  assert.equal(state(), 'fault')
+  assert.equal(lesson.exploring.value, true)
+  lesson.interact(scenario.id, 'running')
+  assert.equal(state(), 'fault')
+  lesson.resetControl(scenario.id)
+  assert.equal(lesson.exploring.value, false)
+  assert.equal(state(), 'running')
+})

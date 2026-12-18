@@ -41,6 +41,10 @@ export const firstPage = (lesson: LessonDocument) => lesson.pages[0]!
 /** An image object in the sample lesson's figure, showing lecture image `media`. */
 export const lessonImage = (media: string, box = { x: 50, y: 50, width: 40, height: 40 }): LessonObject =>
   ({ id: 'picture', region: 'figure', box, kind: 'image', media, alt: 'The winding diagram' })
+export const lessonAnimation = (media: string, box = { x: 50, y: 50, width: 40, height: 40 }): LessonObject =>
+  ({ id: 'motion', region: 'figure', box, kind: 'animation', media, alt: 'The rotor turning' })
+/** A small Lottie animation's JSON: one second at 30 frames per second, with no layers. */
+export const lottie = new TextEncoder().encode(JSON.stringify({ v: '5.7.4', fr: 30, ip: 0, op: 30, w: 320, h: 180, layers: [] }))
 
 /** The body of `PUT …/lectures/:id/lesson` that saves `lesson` whole in one request, at `revision`. */
 export const lessonSave = (revision: number, { lang, macros, pages }: LessonDocument) =>

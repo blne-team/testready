@@ -118,7 +118,7 @@ class MaterialFiles extends AccountRepository {
   private stored(result: 'stored' | FileRefusal, key: string, file: DeclaredFile) {
     return result === 'stored'
       ? this.c.json({ file: { id: key, ...file } satisfies MaterialFile }, 201)
-      : refusedFile(this.c, result, 'material_file_too_large')
+      : refusedFile(this.c, result)
   }
 
   /**
@@ -152,7 +152,7 @@ class MaterialFiles extends AccountRepository {
     const begun = await beginParts(c.env, kind, key, this.ownerName(scope), file, owner)
     return begun === 'begun'
       ? c.json({ parts: partCount(file.bytes, materialFileLimits.partBytes) } satisfies MaterialPartUpload, 201)
-      : refusedFile(c, begun, 'material_file_too_large')
+      : refusedFile(c, begun)
   }
 
   /** The upload of `key` in parts this scope began, with the rows that own it; null when there is none. */
@@ -170,7 +170,7 @@ class MaterialFiles extends AccountRepository {
     if (!c.req.raw.body) return badRequest()
     const part = await storePart(c.env, upload, materialFileLimits.partBytes, number, c.req.raw.body,
       numberParam(c.req.header('Content-Length'), 1), head => materialSignatureFits(upload.type, head), owner)
-    return typeof part === 'object' && 'etag' in part ? c.json(part satisfies UploadedPart) : refusedFile(c, part, 'material_file_too_large')
+    return typeof part === 'object' && 'etag' in part ? c.json(part satisfies UploadedPart) : refusedFile(c, part)
   }
 
   /**

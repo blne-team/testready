@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { effectScope, nextTick, ref } from 'vue'
 import { runnerImport } from 'vite'
-import { boardObject, boardObjectLimits, boardTextParts, newId, plotExpressionChars, plotLimits, requestBodyLimits } from '@testready/shared'
+import { boardComponents, boardObject, boardObjectLimits, boardTextParts, newId, plotExpressionChars, plotLimits, requestBodyLimits } from '@testready/shared'
 
 /**
  * A learner's board in the browser: what a save sends (`board/boardChanges.ts`), a pen stroke as the items it takes
@@ -11,9 +11,17 @@ import { boardObject, boardObjectLimits, boardTextParts, newId, plotExpressionCh
 const load = async path => (await runnerImport(path, { configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } } })).module
 const { boardChanges, boardSaves, mergeBoards, withChanges } = await load('/src/features/learning/board/boardChanges.ts')
 const { strokesOf } = await load('/src/features/learning/board/useBoardGestures.ts')
-const { boardLayout, excerptSize, cameraFlightMs, transcriptFrame } = await load('/src/features/learning/board/board-map.ts')
+const { boardLayout, isObjectItem, excerptSize, cameraFlightMs, transcriptFrame } = await load('/src/features/learning/board/board-map.ts')
 
 const note = (text = 'A note') => ({ id: newId(), kind: 'note', box: { x: 0, y: 0, width: 240, height: 156 }, text, color: 'yellow' })
+
+test('the board and transcript route interactive viewers separately and preserve fixed aspect ratios', () => {
+  for (const member of boardObject('board').options) {
+    const kind = member.shape.kind.value
+    assert.equal(isObjectItem({ kind }), !['document', 'lesson'].includes(kind), kind)
+    assert.equal(boardComponents[kind].board.resize === 'proportional', ['image', 'document', 'lesson'].includes(kind), kind)
+  }
+})
 
 test('a save sends only what changed since the board was saved, in saves within their limit', () => {
   const items = Array.from({ length: 2000 }, () => note('x'.repeat(boardObjectLimits.textChars)))

@@ -7,72 +7,88 @@ import { issueParams } from './schema-issues.ts'
 
 /**
  * The one object model of a board (design/learning.md §5.3). Everything on a board is an object with an `id` and a
- * `kind`: a lesson's authored content on its pages, a learner's own items, and the tutor's drawings. Kinds fall into four
- * families. Where an object sits is its placement:
+ * `kind`: a lesson's authored content on its pages, a learner's own items, and the tutor's drawings. Where an object sits
+ * is its placement:
  *
  * - `page`: on a lesson page, in one of the page's regions (`region`). In a figure region its `box` is in percent of the
  *   region, so a figure stays exact at any size; in a flow region it has no box and stacks in order.
  * - `board`: on the board layer, at its `box` in board units (a learner's items over and around a lesson's pages, a
  *   learner's own board, the tutor's proposals).
  *
- * Each kind lists the placements it may take (`objectPlacements`), and `boardObject(placement)` is the schema of an object
+ * Each kind lists the placements it may take in `boardComponents`, and `boardObject(placement)` is the schema of an object
  * in that placement: one definition of every kind, its fields and its rules, whichever container holds it. This module holds
- * the model's vocabulary (kinds, placements, palette, bounds, ids and boxes) and how an object reads as text;
+ * the model's vocabulary (kinds, placements, palette, bounds, ids and boxes) and how an object reads as text.
  * `board-object-schema.ts` holds the schemas, which check a plot's expressions with mathjs, so only what validates objects
  * loads the parser.
  */
-export const boardObjectFamilies = {
-  /** Words: real HTML text, readable and selectable. Note, text and callout words are Markdown. */
-  content: ['heading', 'text', 'label', 'callout', 'note'],
-  /** Lines and shapes drawn inside their box. */
-  drawing: ['rectangle', 'ellipse', 'line', 'arrow', 'path', 'stroke'],
-  /** A stored image, or a material's original in a viewer. */
-  media: ['image', 'document'],
-  /** A figure drawn from data: functions and points on axes (plot.ts). */
-  figure: ['plot'],
-  /** Something the learner answers: a question holding one item (item.ts). */
-  activity: ['question'],
-  /** A page in the lesson format on the board layer, which the player plays step by step: a page the tutor taught. */
-  lesson: ['lesson'],
-} as const
-
-export type BoardObjectFamily = keyof typeof boardObjectFamilies
-export type BoardObjectKind = typeof boardObjectFamilies[BoardObjectFamily][number]
-export const boardObjectKinds = Object.values(boardObjectFamilies).flat() as BoardObjectKind[]
-/** The family of each kind. */
-export const boardObjectFamily = Object.fromEntries(Object.entries(boardObjectFamilies)
-  .flatMap(([family, kinds]) => kinds.map(kind => [kind, family]))) as Record<BoardObjectKind, BoardObjectFamily>
-
-const boardPlacements = ['page', 'board'] as const
-export type BoardPlacement = typeof boardPlacements[number]
-
 /**
- * Where each kind may sit. Headings, callouts, paths and questions are authored on lesson pages; notes, freehand strokes,
- * document viewers and taught pages belong to the board layer, where learners and the tutor work.
+ * The families of motion tracks an object or a named part takes on a lesson page: `transform` (move, turn, scale, fade),
+ * `trace` (a stroke drawn along its length), `value` (a number from 0 to 1 it shows: a slider's position, an animation's
+ * playhead) and `state` (a scenario's state). None, for what stays as it is.
  */
-export const objectPlacements = {
-  heading: ['page'],
-  text: ['page', 'board'],
-  label: ['page', 'board'],
-  callout: ['page'],
-  note: ['board'],
-  rectangle: ['page', 'board'],
-  ellipse: ['page', 'board'],
-  line: ['page', 'board'],
-  arrow: ['page', 'board'],
-  path: ['page'],
-  stroke: ['board'],
-  image: ['page', 'board'],
-  document: ['board'],
-  plot: ['page', 'board'],
-  question: ['page'],
-  lesson: ['board'],
-} as const satisfies Record<BoardObjectKind, readonly BoardPlacement[]>
+export type MotionFamily = 'transform' | 'trace' | 'value' | 'state'
+export type Motion = readonly MotionFamily[]
+/** The motions most objects and parts take: none, transforms, or a stroke's transforms and trace. */
+export const motions = { still: [], moves: ['transform'], strokes: ['transform', 'trace'] } as const satisfies Record<string, Motion>
+const { still, moves, strokes } = motions
 
-/** The kinds that may take placement `P`. */
-export type KindAt<P extends BoardPlacement> = {
-  [K in BoardObjectKind]: P extends typeof objectPlacements[K][number] ? K : never
+interface BoardComponent {
+  family: 'content' | 'drawing' | 'media' | 'figure' | 'activity' | 'lesson'
+  motion: Motion
+  /** A teachable object can also appear inside a page the tutor writes. */
+  page: false | 'authored' | 'teachable'
+  /** Viewers own their controls. The tutor's drawing tool only creates explicitly enabled objects. */
+  board: false | { layer: 'object' | 'viewer'; resize: 'free' | 'proportional'; tutorDraw: boolean }
+  /** A driver (a control or a scenario) sets what other objects show through its bindings, from the learner's input. */
+  drives?: true
+}
+
+const drawable = { layer: 'object', resize: 'free', tutorDraw: true } as const
+const viewer = { layer: 'viewer', resize: 'proportional', tutorDraw: false } as const
+
+/** The capabilities of every kind. Views and schema implementations stay out of this lookup. */
+export const boardComponents = {
+  heading:   { family: 'content', motion: still, page: 'teachable', board: false },
+  text:      { family: 'content', motion: still, page: 'teachable', board: drawable },
+  label:     { family: 'content', motion: moves, page: 'teachable', board: drawable },
+  callout:   { family: 'content', motion: still, page: 'teachable', board: false },
+  note:      { family: 'content', motion: still, page: false,       board: drawable },
+  rectangle: { family: 'drawing', motion: moves, page: 'teachable', board: drawable },
+  ellipse:   { family: 'drawing', motion: moves, page: 'teachable', board: drawable },
+  line:      { family: 'drawing', motion: strokes, page: 'teachable', board: drawable },
+  arrow:     { family: 'drawing', motion: strokes, page: 'teachable', board: drawable },
+  path:      { family: 'drawing', motion: strokes, page: 'teachable', board: false },
+  stroke:    { family: 'drawing', motion: still, page: false,       board: { ...drawable, tutorDraw: false } },
+  plot:      { family: 'figure', motion: moves,  page: 'teachable', board: drawable },
+  illustration: { family: 'figure', motion: moves, page: 'authored', board: false },
+  image:     { family: 'media', motion: moves,   page: 'authored',  board: { ...drawable, resize: 'proportional' } },
+  animation: { family: 'media', motion: ['transform', 'value'], page: 'authored', board: false },
+  document:  { family: 'media', motion: still,   page: false,       board: viewer },
+  scenario:  { family: 'activity', motion: ['state'], page: 'teachable', board: false, drives: true },
+  control:   { family: 'activity', motion: ['value'], page: 'teachable', board: false, drives: true },
+  question:  { family: 'activity', motion: still, page: 'authored', board: false },
+  lesson:    { family: 'lesson', motion: still,  page: false,       board: viewer },
+} as const satisfies Record<string, BoardComponent>
+
+export type BoardObjectKind = keyof typeof boardComponents
+export const boardObjectKinds = Object.keys(boardComponents) as BoardObjectKind[]
+export type BoardPlacement = 'page' | 'board'
+/** Select the kinds with the given capabilities, keeping the same discriminants as the schema. */
+export type ComponentKinds<Match> = {
+  [K in BoardObjectKind]: typeof boardComponents[K] extends Match ? K : never
 }[BoardObjectKind]
+export type KindAt<P extends BoardPlacement> = Exclude<BoardObjectKind, ComponentKinds<Record<P, false>>>
+export type ObjectLayerKind = ComponentKinds<{ board: { layer: 'object' } }>
+type ContentKind = ComponentKinds<{ family: 'content' }>
+/** The kinds that drive other objects (`drives`): a control and a scenario. */
+export type DriverKind = ComponentKinds<{ drives: true }>
+/** Whether `item` is a driver (`drives`). */
+export const isDriver = <T extends { kind: BoardObjectKind }>(item: T | undefined): item is Extract<T, { kind: DriverKind }> =>
+  !!item && 'drives' in boardComponents[item.kind]
+/** A number in percent, from 0 to 100. */
+export const percentField = z.number().min(0).max(100)
+/** Words of at most `max` characters, trimmed, at least one. */
+export const wordsField = (max: number) => z.string().trim().min(1).max(max)
 
 /**
  * The board's named colours, one palette for lessons, learners and the tutor. The page and the plain board each give
@@ -92,11 +108,12 @@ export type BoardMark = typeof boardMarks[number]
  * stroke longer or wider than one item holds goes on in the next stroke item, from where the last one ends.
  * `textChars` bounds the Markdown of a text, note or callout, on a board and on a lesson page alike (a page scrolls what
  * outgrows its region). `altChars` bounds a description, long enough for a figure's full text alternative, and an object
- * cites at most `cites` sections. `pathChars` bounds a path's `d`, enough for a detailed traced figure.
+ * cites at most `cites` sections. `pathChars` bounds a path's `d`, enough for a detailed traced figure, and an image on a
+ * page names at most `imageParts` parts.
  */
 export const boardObjectLimits = {
   idChars: 40, headingChars: 120, textChars: 8000, labelChars: 80, altChars: 2000, cites: 32,
-  points: 2000, pathChars: 50_000,
+  points: 2000, pathChars: 50_000, imageParts: 64,
   coordinate: 1_000_000, dimension: 2400, minSize: 16,
 } as const
 
@@ -165,26 +182,28 @@ export const lessonMacros = z.record(z.string().regex(/^\\[A-Za-z]+$/), z.string
     { message: `A lesson defines at most ${lessonLimits.macros} macros`, params: issueParams('macros_many') })
 
 /** Kinds that need a box, so a page places them in a figure region: drawings and figures. */
-export const boxedKind = (kind: BoardObjectKind) => boardObjectFamily[kind] === 'drawing' || boardObjectFamily[kind] === 'figure'
+export const boxedKind = (kind: BoardObjectKind) => boardComponents[kind].family === 'drawing' || boardComponents[kind].family === 'figure'
 
 /**
  * What `boardObjectText` reads of an object, by kind: every board object has these fields, as stored and as a learner
  * gets it (a question's item with or without its key).
  */
 type ObjectWords =
-  | { kind: typeof boardObjectFamilies.content[number]; text: string }
+  | { kind: ContentKind | DriverKind; text: string }
   | { kind: 'question'; item: Parameters<typeof itemText>[0] }
   | ({ kind: 'plot'; alt?: string } & Parameters<typeof plotText>[0])
   | { kind: 'lesson'; page: { steps: { say: string }[] } }
-  | { kind: Exclude<BoardObjectKind, typeof boardObjectFamilies.content[number] | 'question' | 'plot' | 'lesson'>; alt?: string }
+  | { kind: 'image'; alt?: string; parts?: { text: string }[] }
+  | { kind: Exclude<BoardObjectKind, ContentKind | DriverKind | 'question' | 'plot' | 'lesson' | 'image'>; alt?: string }
 
 /** The words of one object, as the tutor, search and screen readers read them. */
 export function boardObjectText(item: ObjectWords): string {
   switch (item.kind) {
-    case 'heading': case 'label': case 'text': case 'callout': case 'note': return item.text
+    case 'heading': case 'label': case 'text': case 'callout': case 'note': case 'scenario': case 'control': return item.text
     case 'question': return itemText(item.item)
     case 'plot': return [item.alt, plotText(item)].filter(Boolean).join('\n')
     case 'lesson': return item.page.steps.map(step => step.say).filter(Boolean).join('\n')
+    case 'image': return [item.alt, ...item.parts?.map(part => part.text) ?? []].filter(Boolean).join('\n')
     default: return item.alt ?? ''
   }
 }

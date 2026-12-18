@@ -1,5 +1,5 @@
 import {
-  materialFormats, tutorCitationMarks, tutorPassageLimits, type CitationPlace, type DocumentPageRef, type MaterialReference, type TutorCitation,
+  pagedMaterialTypes, tutorCitationMarks, tutorPassageLimits, type CitationPlace, type DocumentPageRef, type MaterialReference, type TutorCitation,
   type TutorReply,
 } from '@testready/shared'
 import type { RequestContext } from '../platform/http'
@@ -145,15 +145,15 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
 
 /**
  * The passages of one page of a material revision's original that `source` may cite, in order: what a document viewer
- * shows, for a tutor question about it: the sections whose `viewerPage` it is, as that rule says in SQL (a PDF section
- * without a page is on its first page).
+ * shows, for a tutor question about it: the sections whose `viewerPage` it is, as that rule says in SQL (a paged
+ * original's section without a page is on its first page).
  */
 export async function pagePassages(c: RequestContext, source: TutorSource, page: DocumentPageRef): Promise<Passage[]> {
   const scope = tutorScope(source)
   const { results } = await c.env.DB.prepare(`SELECT ${passageFields} FROM materials m ${passageJoin}
     JOIN ${sectionRows} ON section.material_id = m.id AND section.revision = m.published_revision AND section.id = s.section_id
     WHERE m.id = ?6 AND m.published_revision = ?7 AND ${citablePassage(scope)}
-      AND CASE WHEN json_extract(m.publication, '$.file.type') = '${materialFormats.pdf.type}'
+      AND CASE WHEN json_extract(m.publication, '$.file.type') IN (${pagedMaterialTypes.map(type => `'${type}'`).join(', ')})
         THEN COALESCE(section.page, 1) = ?8 ELSE section.position = ?8 - 1 END
     ORDER BY s.position LIMIT ?9`)
     .bind(...await scopeArgs(c, scope), page.materialId, page.revision, page.page, tutorPassageLimits.documentPage)

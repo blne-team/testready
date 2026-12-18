@@ -9,7 +9,7 @@ import { badRequest, fail, requestBodyLimit, type App, type RequestContext } fro
 import { materialFileRoutes } from '../catalog/material-files'
 import { Materials } from '../catalog/materials'
 import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
-import { imageUpload } from '../platform/stored-objects'
+import { wholeUpload } from '../platform/stored-objects'
 import { BoardImages } from './board-images'
 import { fileUse } from './stored-file-uses'
 import { textUse } from './text-use'
@@ -139,7 +139,7 @@ route('PUT', `${boardPath}/items`, 'learning.read', itemsSize, async c => {
   return 'text' in saved ? fail(c, 'text_storage_limit', 409, saved.text) : c.json(saved)
 })
 
-route('PUT', `${boardPath}/images/:image`, 'learning.read', imageUpload, c => new BoardImages(c, boardOf(c), fileUse).upload(param(c, 'image')))
+route('PUT', `${boardPath}/images/:image`, 'learning.read', wholeUpload, c => new BoardImages(c, boardOf(c), fileUse).upload(param(c, 'image')))
 route('GET', `${boardPath}/images/:image`, 'learning.read', c => new BoardImages(c, boardOf(c), fileUse).serve(param(c, 'image')))
 route('PUT', `${boardPath}/proposals/:proposal`, 'learning.read', size, c => keepProposal(c, boardOf(c)))
 route('DELETE', `${boardPath}/proposals/:proposal`, 'learning.read', c => discardProposal(c, boardOf(c)))

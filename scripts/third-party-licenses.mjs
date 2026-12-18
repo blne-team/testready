@@ -16,8 +16,8 @@ import satisfies from 'spdx-satisfies'
  * naming the package and where its source is, meets it.
  */
 const allowedLicenses = [
-  '0BSD', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'ISC', 'MIT', 'MPL-2.0', 'OFL-1.1', 'PSF-2.0', 'Python-2.0', 'Unlicense',
-  'Zlib',
+  '0BSD', 'Apache-2.0', 'BlueOak-1.0.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'CC0-1.0', 'ISC', 'MIT', 'MPL-2.0', 'OFL-1.1',
+  'PSF-2.0', 'Python-2.0', 'Unlicense', 'Zlib',
 ]
 
 /** Packages whose metadata does not name the licence their licence file grants, by name and version. */

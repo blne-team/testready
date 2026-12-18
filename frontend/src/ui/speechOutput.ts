@@ -11,7 +11,9 @@ export interface SpeechClaim {
    * output: `ended` when it has been said, `failed` when it cannot play or breaks off. A play interrupted by the next one,
    * or by a release, is neither.
    */
-  play(source: string, rate: number, handlers: { ended: () => void; failed: () => void }): void
+  play(source: string, rate: number, handlers: { ended: () => void; failed: () => void }, offsetSeconds?: number): void
+  /** Sample the active clip, including the final position when another player interrupted it. */
+  position(): { seconds: number; duration: number }
   setRate(rate: number): void
   /** Stops this claim's sound and gives the output up. */
   release(): void
@@ -32,19 +34,24 @@ function quiet() {
 
 /** Takes the output for a player, stopping the one that held it; `stopped` is called when another takes it or it is silenced. */
 export function claimSpeech(stopped: () => void): SpeechClaim {
-  const claim = { stopped }
+  let last = { seconds: 0, duration: 0 }
+  const sample = () => ({ seconds: audio().currentTime, duration: audio().duration })
+  const claim = { stopped() {
+    last = sample()
+    quiet()
+    stopped()
+  } }
   const previous = holder
   holder = claim
-  if (previous) {
-    quiet()
-    previous.stopped()
-  }
+  previous?.stopped()
   const holds = () => holder === claim
   return {
-    play(source, rate, { ended, failed }) {
+    position: () => holds() ? sample() : last,
+    play(source, rate, { ended, failed }, offsetSeconds = 0) {
       if (!holds()) return
       const player = audio()
       player.src = source
+      if (offsetSeconds) player.currentTime = offsetSeconds
       player.playbackRate = rate
       player.onended = () => { if (holds()) ended() }
       player.onerror = () => { if (holds()) failed() }
@@ -67,7 +74,5 @@ export function claimSpeech(stopped: () => void): SpeechClaim {
 export function silenceSpeech() {
   const previous = holder
   holder = undefined
-  if (!previous) return
-  quiet()
-  previous.stopped()
+  previous?.stopped()
 }

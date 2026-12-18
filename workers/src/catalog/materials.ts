@@ -1,5 +1,5 @@
 import {
-  pageLimits, materialViewOf, newId, type LearningOperation, type MaterialDetails, type MaterialFile,
+  browserView, pageLimits, materialViewOf, newId, type LearningOperation, type MaterialDetails, type MaterialFile,
   type MaterialRead, type MaterialReference, type MaterialSave, type MaterialSection, type MaterialSectionBatch, type MaterialTextFormat,
   type OwnMaterial,
 } from '@testready/shared'
@@ -315,14 +315,13 @@ export class Materials extends AccountRepository {
 
   /**
    * Serves the original of material `id` at `revision` to whoever may read that revision: shown in place when the browser
-   * shows its format (a PDF, audio, video), saved under its name otherwise.
+   * shows its format (`browserView`: a PDF, audio, video), saved under its name otherwise (a presentation, a document).
    */
   async serveFile(id: string, revision: number) {
     const row = await this.content(id, revision, await this.args()).first<{ own: number; content: string | null }>()
     const file = row?.content ? (JSON.parse(row.content) as MaterialDetails).file : null
     if (!row || !file) return notFound(this.c)
-    const view = materialViewOf(file.type)
-    return serveStoredObject(this.c, row.own ? 'own_material_file' : 'material_file', file.id, view === 'text' ? file.name : undefined)
+    return serveStoredObject(this.c, row.own ? 'own_material_file' : 'material_file', file.id, { download: browserView(materialViewOf(file.type)) ? undefined : file.name })
   }
 
   /**

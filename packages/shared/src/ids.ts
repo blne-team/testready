@@ -11,5 +11,7 @@ export function newId() {
 /** A valid id: a lowercase RFC 9562 UUID of any version. New ids are UUIDv7 (`newId`), but ids are opaque to validation. */
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-/** An id an author writes, such as a lesson object's or a choice option's: a letter, then letters, digits, `_` or `-`. */
-export const authoredIdPattern = /^[A-Za-z][A-Za-z0-9_-]*$/
+/** The characters of an id an author writes (a lesson object's, a part's, a choice option's): a letter, then letters, digits, `_` or `-`. */
+export const authoredIdChars = '[A-Za-z][A-Za-z0-9_-]*'
+/** An id an author writes, whole. */
+export const authoredIdPattern = new RegExp(`^${authoredIdChars}$`)

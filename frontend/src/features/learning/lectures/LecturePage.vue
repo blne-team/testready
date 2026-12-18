@@ -11,7 +11,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
 import { domainIcons as domain } from '@/ui/domainIcons'
-import { boardConnection, learning, lectureImage, lectureNarrationClip } from '../api'
+import { boardConnection, learning, lectureMedia, lectureNarrationClip } from '../api'
 import { useLearningConversation } from '../conversations/useLearningConversation'
 import LearningBoard from '../LearningBoard.vue'
 import { useLearningAccess, useLearningOverview } from '../learningContext'
@@ -63,9 +63,9 @@ const tutor = useLearningConversation({
 const { tutorOpen } = tutor
 // The board's layers, made once and again only when what they hold changes, so the lesson's objects are not drawn again
 // whenever this page renders.
-const imageUrl = (media: string) => lectureImage(lectureId, media)
+const mediaUrl = (media: string) => lectureMedia(lectureId, media)
 const lessonLayer = computed(() => ({
-  document: lesson.value, revision: props.lecture.revision, playback, imageUrl, title: props.lecture.title, objectives: props.lecture.objectives,
+  document: lesson.value, revision: props.lecture.revision, playback, mediaUrl, title: props.lecture.title, objectives: props.lecture.objectives,
 }))
 const learnerLayer = computed(() => ({ key: `lecture:${lectureId}`, connection, tutor, canAsk: canAsk.value }))
 const citationPlaces = { page: { kind: 'lesson', learningId, lectureId } } as const

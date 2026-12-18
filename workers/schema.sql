@@ -347,13 +347,15 @@ CREATE TRIGGER lecture_pages_published AFTER UPDATE OF published_revision ON lea
     WHERE lecture_id = new.id AND copy = 'draft' AND new.published_revision IS NOT NULL;
 END;
 
--- The images authors add to a lecture's lesson, stored files (see `stored_files`) used while the draft or the publication
--- of their lecture shows them.
-CREATE TABLE lecture_images (
+-- The files authors add to a lecture's lesson, stored files (see `stored_files`), each for the kind of lesson object that
+-- shows it (`kind`: an image or an animation, `lessonMedia`), used while the draft or the publication of their lecture
+-- shows them through an object of that kind.
+CREATE TABLE lecture_media (
   id TEXT PRIMARY KEY REFERENCES stored_files(key) ON DELETE CASCADE,
-  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL
 ) STRICT;
-CREATE INDEX lecture_images_lecture ON lecture_images(lecture_id);
+CREATE INDEX lecture_media_lecture ON lecture_media(lecture_id);
 
 -- The narration clips a lecture's lessons say, stored files (see `stored_files`) keyed by their content: the SHA-256 of
 -- the speech provider, model, voice, the lesson's language and its text (`said`), one part of a step's narration split

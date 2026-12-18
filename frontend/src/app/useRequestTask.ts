@@ -2,6 +2,7 @@ import { onUnmounted, ref } from 'vue'
 import { materialLimits, type HostedErrorCode } from '@testready/shared'
 import { useHostedSession } from './session'
 import { HostedRequestError, type HostedErrorDetails } from './http'
+import { StoredAnimationError } from '@/ui/animation'
 import { StoredImageError } from '@/ui/image'
 import type { TextKey } from '@/i18n/messages'
 import { useI18nStore, type NamedMessage } from '@/i18n/store'
@@ -10,7 +11,7 @@ import { useI18nStore, type NamedMessage } from '@/i18n/store'
 export type RequestMessage = TextKey | NamedMessage
 
 /** The codes only an agent's MCP requests receive, which no page shows. */
-type AgentErrorCode = 'invalid_token' | 'agent_request_too_large' | 'agent_image_too_large'
+type AgentErrorCode = 'invalid_token' | 'agent_request_too_large' | 'agent_file_too_large'
 
 /**
  * A message of an error code: a message, or one made from the details the error carries, such as the limit it names, and
@@ -27,7 +28,7 @@ type CodeMessage = TextKey | ((details: HostedErrorDetails, i18n: ReturnType<typ
 const sizeMessage = (key: TextKey): CodeMessage => ({ maxBytes }, i18n) => ({ key, named: { size: i18n.formatFileSize(maxBytes!) } })
 
 /** A message listing what a lesson save named (`images`, `ids` or `pages`). */
-const listMessage = (key: TextKey, field: 'images' | 'ids' | 'pages'): CodeMessage => (details, i18n) =>
+const listMessage = (key: TextKey, field: 'media' | 'ids' | 'pages'): CodeMessage => (details, i18n) =>
   ({ key, named: { [field]: i18n.formatList(details[field]!, 'conjunction') } })
 
 /** A quota the request would have gone past, with the quota and how much is used, in bytes for storage. */
@@ -81,7 +82,7 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   learning_limit: quotaMessage('learningQuotaFull', false),
   board_limit: quotaMessage('boardQuotaFull', false),
   answer_too_long: 'answerTooLong',
-  lesson_image_unknown: listMessage('lessonImageUnknown', 'images'),
+  lesson_media_unknown: listMessage('lessonMediaUnknown', 'media'),
   lesson_id_taken: listMessage('lessonIdTaken', 'ids'),
   lesson_page_unknown: listMessage('lessonPageUnknown', 'pages'),
   lesson_too_large: sizeMessage('lessonPageTooLarge'),
@@ -112,7 +113,7 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   narration_failed: 'lectureNarrationFailed',
   narration_incomplete: 'lecturePublishNeedsNarration',
   stored_file_conflict: 'storedFileConflict',
-  image_too_large: sizeMessage('imageLargerThan'),
+  file_too_large: sizeMessage('fileLargerThan'),
   practice_set_batch_too_large: 'practiceSetQuestionTooLarge',
   material_title_too_long: 'materialTitleTooLong',
   material_edition_too_long: 'materialEditionTooLong',
@@ -120,7 +121,6 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   material_file_name_too_long: () => ({ key: 'materialFileNameLong', count: materialLimits.fileName }),
   material_section_too_long: 'materialSectionsTooLarge',
   material_batch_too_large: 'materialSectionsTooLarge',
-  material_file_too_large: sizeMessage('materialFileLarge'),
   material_save_changed: 'materialSaveChanged',
   transcript_round_too_large: 'materialTranscriptRefused',
   transcript_clip_too_long: 'materialTranscriptRefused',
@@ -148,6 +148,7 @@ export function codeMessage(code: string, details: HostedErrorDetails = {}, stat
  */
 export function requestMessage(error: unknown, fallback: TextKey): RequestMessage {
   if (error instanceof StoredImageError) return storedImageMessages[error.reason]
+  if (error instanceof StoredAnimationError) return 'lessonAnimationInvalid'
   if (!(error instanceof HostedRequestError)) return fallback
   return (error.code && codeMessage(error.code, error.details, error.status)) || statusMessages[error.status] || fallback
 }
