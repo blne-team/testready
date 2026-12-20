@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   aiEndpointError, aiSystemPromptLimits, hostedAiProviders, type AccountAiAllowance, type AccountAiAllowanceInput, type AiCapability, type AiCredential, type AiCredentialInput,
-  type AiEndpointPolicy, type AiMediaInput, type AiMediaSetting, type AiProvider, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile,
+  type AiEndpointPolicy, type AiMediaInput, type AiMediaSetting, type AiProvider, type AiSpeechVoice, type HostedAiGroupRoute, type HostedAiGroupRouteInput, type HostedAiProfile,
   type AuditAction, type HostedAiProfileInput, type HostedAiProvider, type HostedAiSettings, type HostedAiSettingsView,
 } from '@testready/shared'
 import { groupStaffAccess, liveAccount, siteStaffAccess } from '../platform/access-sql'
@@ -9,6 +9,7 @@ import { auditStatement, type AuditChange, type AuditEntry } from '../platform/a
 import type { Bindings } from '../platform/http'
 import { settingRowWrite, type SettingEditor } from '../platform/site-settings'
 import { endpointPolicy, openCredential, sealCredential } from './credentials'
+import { mediaVoicesColumn } from './capabilities'
 import { accountAllowance, accountAllowanceOf } from './learner-model'
 import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
 
@@ -30,6 +31,12 @@ const editable = (access = '1') => `(SELECT revision FROM hosted_ai_settings WHE
 
 /** The site's system prompt as an editor saves it: trimmed, within `aiSystemPromptLimits`; empty sends none. */
 export const systemPromptField = z.string().trim().max(aiSystemPromptLimits.chars)
+
+/** The statements that make `voices` speech's voices of particular languages, for `guarded`'s `then`. */
+const speechVoiceStatements = (voices: AiSpeechVoice[]) => [
+  { sql: 'DELETE FROM ai_speech_voices WHERE $moved', args: [] },
+  ...voices.map(({ language, voice, speed }) => ({ sql: 'INSERT INTO ai_speech_voices (language, voice, speed) SELECT ?, ?, ? WHERE $moved', args: [language, voice, speed] })),
+]
 
 /**
  * The site's AI configuration as AI configuration editors manage it in Manage → AI, at one revision: the keys, the model
@@ -60,14 +67,16 @@ export class HostedAiConfiguration {
       DB.prepare(`SELECT ${profileColumns} FROM hosted_ai_profiles p JOIN ai_credentials c ON c.id = p.credential_id ORDER BY p.name, p.id`),
       DB.prepare(`SELECT id, endpoint, name, created_at AS createdAt, updated_at AS updatedAt, sealed_key AS sealedKey
         FROM ai_credentials ORDER BY name, id`),
-      DB.prepare(`SELECT m.capability, m.provider, m.credential_id AS credentialId, c.endpoint, m.model, m.voice
+      DB.prepare(`SELECT m.capability, m.provider, m.credential_id AS credentialId, c.endpoint, m.model, m.voice, ${mediaVoicesColumn}
         FROM ai_media_settings m JOIN ai_credentials c ON c.id = m.credential_id`),
       DB.prepare('SELECT group_id AS groupId, profile_id AS profileId FROM hosted_ai_group_routes'),
     ])
     const { revision, defaultProfileId, dailyTokens, systemPrompt } = site!.results[0] as
       { revision: number; defaultProfileId: string | null; dailyTokens: number; systemPrompt: string }
     return new HostedAiConfiguration(env, revision, defaultProfileId, dailyTokens, systemPrompt, endpointPolicy(env), profiles!.results as ProfileRow[],
-      credentials!.results as CredentialRow[], media!.results as AiMediaSetting[], routes!.results as { groupId: string; profileId: string }[])
+      credentials!.results as CredentialRow[],
+      (media!.results as (Omit<AiMediaSetting, 'voices'> & { voices: string })[]).map(row => ({ ...row, voices: JSON.parse(row.voices) as AiSpeechVoice[] })),
+      routes!.results as { groupId: string; profileId: string }[])
   }
 
   /** Whether `profile` can run: pi still lists its model, and the deployment approves its key's endpoint. */
@@ -137,17 +146,20 @@ export class HostedAiConfiguration {
 
   /**
    * The one write of the AI configuration: runs `change` (whose SQL ends with the `editable` guard, after its own `args`),
-   * then moves the revision on with the site default `defaultProfile` when given, and records `audit`, each only when the
-   * change was made.
+   * then moves the revision on with the site default `defaultProfile` when given, records `audit`, and runs the statements
+   * `then` (rows the change brings with it), each only when the change was made.
    */
   private async guarded<A extends AuditAction>({ actor, session }: SettingEditor, change: { sql: string; args: unknown[] },
-    audit: AuditChange<A>, defaultProfile?: string) {
+    audit: AuditChange<A>, { defaultProfile, then = [] }: { defaultProfile?: string; then?: { sql: string; args: unknown[] }[] } = {}) {
     const { DB } = this.env
+    // A statement of `then` applies only at the revision this change moved the configuration to.
+    const moved = `(SELECT revision FROM hosted_ai_settings WHERE id = 1) = ${this.revision + 1}`
     const [updated] = await DB.batch([
       DB.prepare(change.sql).bind(...change.args, this.revision, actor, session),
       DB.prepare('UPDATE hosted_ai_settings SET revision = revision + 1, active_profile = COALESCE(?, active_profile) WHERE id = 1 AND changes() > 0')
         .bind(defaultProfile ?? null),
       auditStatement(DB, { ...audit, actor, session } as AuditEntry<A>),
+      ...then.map(statement => DB.prepare(statement.sql.replaceAll('$moved', moved)).bind(...statement.args)),
     ])
     return updated!.meta.changes > 0
   }
@@ -168,7 +180,7 @@ export class HostedAiConfiguration {
           model = excluded.model, max_tokens = excluded.max_tokens, temperature = excluded.temperature, top_p = excluded.top_p,
           reasoning_effort = excluded.reasoning_effort, timeout_seconds = excluded.timeout_seconds, retries = excluded.retries`,
       args: [id, name, provider, credentialId, model, maxTokens, temperature, topP, reasoningEffort, timeoutSeconds, retries],
-    }, { action: 'ai.configuration_updated', target: id, detail: { provider, endpoint, model, credentialId, makeDefault } }, makeDefault ? id : undefined)
+    }, { action: 'ai.configuration_updated', target: id, detail: { provider, endpoint, model, credentialId, makeDefault } }, { defaultProfile: makeDefault ? id : undefined })
   }
 
   /** Whether profile `id` is the site default or assigned to a group, which keeps it from being deleted. */
@@ -244,21 +256,25 @@ export class HostedAiConfiguration {
     }, { action: 'ai.credential_deleted', target: id, detail: { name, endpoint } })
   }
 
-  /** Resolve the key and voice once so the save stores exactly the settings tested. */
+  /** Resolve the key and voices once so the save stores exactly the settings tested. */
   async prepareMedia(capability: AiCapability, input: Omit<AiMediaInput, 'revision'>) {
     const key = await this.key(input.provider, input.credentialId)
     if (!key || 'error' in key) return key
-    const voice = capability === 'speech' ? input.voice ?? hostedAiProviders[input.provider].voice : null
-    return { setting: { ...input, capability, endpoint: key.endpoint, voice }, apiKey: key.apiKey }
+    const speech = capability === 'speech'
+    const voice = speech ? input.voice ?? hostedAiProviders[input.provider].voice : null
+    const voices = speech ? [...input.voices].sort((a, b) => a.language.localeCompare(b.language)) : []
+    return { setting: { ...input, capability, endpoint: key.endpoint, voice, voices } satisfies AiMediaSetting, apiKey: key.apiKey }
   }
 
-  saveMedia({ capability, provider, credentialId, endpoint, model, voice }: AiMediaSetting, editor: SettingEditor) {
+  /** Saves media capability `setting`; speech's voices of particular languages replace the ones it had. */
+  saveMedia({ capability, provider, credentialId, endpoint, model, voice, voices }: AiMediaSetting, editor: SettingEditor) {
     return this.guarded(editor, {
       sql: `INSERT INTO ai_media_settings (capability, provider, credential_id, model, voice) SELECT ?, ?, ?, ?, ? WHERE ${editable()}
         ON CONFLICT(capability) DO UPDATE SET provider = excluded.provider, credential_id = excluded.credential_id,
           model = excluded.model, voice = excluded.voice`,
       args: [capability, provider, credentialId, model, voice],
-    }, { action: 'ai.media_saved', target: capability, detail: { capability, provider, credentialId, endpoint, model, voice } })
+    }, { action: 'ai.media_saved', target: capability, detail: { capability, provider, credentialId, endpoint, model, voice, voices } },
+    { then: capability === 'speech' ? speechVoiceStatements(voices) : [] })
   }
 
   offers(capability: AiCapability) {
@@ -267,7 +283,7 @@ export class HostedAiConfiguration {
 
   removeMedia(capability: AiCapability, editor: SettingEditor) {
     return this.guarded(editor, { sql: `DELETE FROM ai_media_settings WHERE capability = ? AND ${editable()}`, args: [capability] },
-      { action: 'ai.media_removed', target: capability, detail: { capability } })
+      { action: 'ai.media_removed', target: capability, detail: { capability } }, { then: capability === 'speech' ? speechVoiceStatements([]) : [] })
   }
 
   /** Sets the site default daily allowance. */

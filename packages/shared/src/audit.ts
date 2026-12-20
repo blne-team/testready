@@ -95,7 +95,7 @@ export interface AuditDetails extends Publications, ContentChanges {
   'ai.credential_rotated': null
   'ai.credential_deleted': { name: string; endpoint: string }
   /** A media capability the site now offers with these settings, or no longer offers. */
-  'ai.media_saved': Pick<AiMediaSetting, 'capability' | 'provider' | 'credentialId' | 'endpoint' | 'model' | 'voice'>
+  'ai.media_saved': Pick<AiMediaSetting, 'capability' | 'provider' | 'credentialId' | 'endpoint' | 'model' | 'voice' | 'voices'>
   'ai.media_removed': { capability: AiCapability }
   /** The group's profile, priority and daily allowance after the change; all null when the assignment was removed. */
   'ai.group_assignment_updated': { profileId: string | null; priority: number | null; dailyTokens: number | null }

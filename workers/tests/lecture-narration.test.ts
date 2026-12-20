@@ -120,6 +120,21 @@ describe('prepared lecture narration', () => {
     expect(fishAudioDouble.calls.map(call => (call.body as { language: string }).language)).toEqual(['en', 'fr'])
   })
 
+  it('voices a lesson in the voice and at the pace the site sets for its language', async () => {
+    const { lectureId, revision, author: staffAuthor } = await lectureFixture()
+    const text = ownText('先算占用面积，再算允许面积。')
+    await sql("INSERT INTO ai_speech_voices (language, voice, speed) VALUES ('zh', 'mandarin-voice', 1.1)")
+    try {
+      await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, { ...saying(text), lang: 'zh-Hans' })), 200)
+      await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
+      expect(fishAudioDouble.calls).toEqual([expect.objectContaining({
+        body: { text, format: 'mp3', reference_id: 'mandarin-voice', language: 'zh-Hans', prosody: { speed: 1.1 } },
+      })])
+    } finally {
+      await sql('DELETE FROM ai_speech_voices')
+    }
+  })
+
   it('claims the clips another lecture keeps without synthesizing them, also once that lecture is deleted', async () => {
     const { lectureId, revision, lectureInput, author: staffAuthor } = await lectureFixture()
     const [first, second] = ownTexts()

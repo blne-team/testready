@@ -1,6 +1,6 @@
 import PQueue from 'p-queue'
 import { generateImages } from '@earendil-works/pi-ai/api/pi-image'
-import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, canLearn, inlineTutorImage, newId, type AiCapability, type AiMediaSetting, type AiProviderFor } from '@testready/shared'
+import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, canLearn, inlineTutorImage, newId, speechVoice, type AiCapability, type AiMediaSetting, type AiProviderFor, type AiSpeechVoice } from '@testready/shared'
 import type { Bindings, RequestContext } from '../platform/http'
 import { read, readAlone, type Read } from '../platform/reads'
 import { fishAudio } from './fish-audio'
@@ -15,12 +15,16 @@ import { AiProviderError } from '../platform/http'
 /** The adapter that speaks each speech and transcription provider's API. */
 const audioAdapters = { 'fish-audio': fishAudio, openai: openAiAudio, google: googleAudio } satisfies Record<AiProviderFor<'speech' | 'transcription'>, unknown>
 
-/** A media capability as the site configures it (`ai_media_settings`): its provider, model and voice, and its key. */
+/**
+ * A media capability as the site configures it (`ai_media_settings`): its provider, model, voice and, for speech, the
+ * voices of particular languages (`ai_speech_voices`), and its key.
+ */
 interface MediaSetting<C extends AiCapability> {
   endpoint: string
   provider: AiProviderFor<C>
   model: string
   voice: string | null
+  voices: AiSpeechVoice[]
   /** Opens the capability's key, for a request to its provider. */
   apiKey(): Promise<string>
 }
@@ -32,14 +36,18 @@ declare module 'hono' {
   interface ContextVariableMap { aiMedia?: Promise<AiMedia> }
 }
 
-type MediaRow = SealedCredential & { capability: AiCapability; provider: AiProviderFor<AiCapability>; model: string; voice: string | null }
+type MediaRow = SealedCredential & { capability: AiCapability; provider: AiProviderFor<AiCapability>; model: string; voice: string | null; voices: string }
+
+/** The column `voices` of a media setting `m`: the voices of particular languages as a JSON array, speech's only. */
+export const mediaVoicesColumn = `CASE m.capability WHEN 'speech' THEN (SELECT json_group_array(json_object('language', language, 'voice', voice, 'speed', speed))
+  FROM (SELECT language, voice, speed FROM ai_speech_voices ORDER BY language)) ELSE '[]' END AS voices`
 
 /** The read of the site's media capabilities, with their sealed keys. */
 function mediaRead(env: Bindings): Read<AiMedia> {
-  return read(env.DB.prepare(`SELECT m.capability, m.provider, m.model, m.voice, ${sealedCredentialColumns('c')}
+  return read(env.DB.prepare(`SELECT m.capability, m.provider, m.model, m.voice, ${mediaVoicesColumn}, ${sealedCredentialColumns('c')}
     FROM ai_media_settings m JOIN ai_credentials c ON c.id = m.credential_id`), (rows: MediaRow[]) => Object.fromEntries(rows
     .filter(row => approvedEndpoint(env, row))
-    .map(row => [row.capability, { ...row, apiKey: () => openCredential(env, row) }])) as AiMedia)
+    .map(row => [row.capability, { ...row, voices: JSON.parse(row.voices) as AiSpeechVoice[], apiKey: () => openCredential(env, row) }])) as AiMedia)
 }
 
 /** The read of the media capabilities the site offers, as every visitor's session reports them. */
@@ -72,8 +80,10 @@ export async function admitMedia<C extends AiCapability>(c: RequestContext, sett
 
 const audioRequest = async (setting: MediaSetting<'speech' | 'transcription'>) => ({ ...setting, apiKey: await setting.apiKey() })
 
+/** Says `text` in `language` (a BCP 47 tag) with the site's speech provider, in the voice and at the pace it sets for that language. */
 export async function synthesizeSpeech(setting: AdmittedMedia<'speech'>, input: { text: string; language: string; abortSignal: AbortSignal }) {
-  return audioAdapters[setting.provider].speech(await audioRequest(setting), input.text, input.language, deadline(aiCapabilityLimits.speechMs, input.abortSignal))
+  const endpoint = { ...await audioRequest(setting), ...speechVoice(setting, input.language) }
+  return audioAdapters[setting.provider].speech(endpoint, input.text, input.language, deadline(aiCapabilityLimits.speechMs, input.abortSignal))
 }
 
 /**
@@ -85,15 +95,21 @@ export async function transcribeAudio(setting: AdmittedMedia<'transcription'>, i
     deadline(aiCapabilityLimits.transcriptionMs, input.abortSignal))
 }
 
-/** Use the same adapters, settings and deadlines as a learner. A successful probe must produce speech or text. */
+/**
+ * Use the same adapters, settings and deadlines as a learner. A successful probe must produce speech or text; speech is
+ * tried in its default voice and in each language's voice at its pace.
+ */
 export async function probeAudio(setting: AiMediaSetting, apiKey: string, admission: AiAdmission, abortSignal: AbortSignal) {
   const { provider, capability } = setting
   if (!(provider in audioAdapters)) throw new AiProviderError()
   const audio: AdmittedMedia<'speech' | 'transcription'> = { ...setting, provider: provider as keyof typeof audioAdapters, apiKey: async () => apiKey, admission }
   const { text, language } = aiAudioProbe
   if (capability === 'speech') {
-    const result = await synthesizeSpeech(audio, { text, language, abortSignal })
-    if (!result.audio.length) throw new AiProviderError()
+    const tries = [{ setting: { ...audio, voices: [] }, language }, ...setting.voices.map(voice => ({ setting: audio, language: voice.language }))]
+    for (const attempt of tries) {
+      const result = await synthesizeSpeech(attempt.setting, { text, language: attempt.language, abortSignal })
+      if (!result.audio.length) throw new AiProviderError()
+    }
   } else {
     const transcript = await transcribeAudio(audio, { audio: transcriptionProbe(), locale: language, abortSignal })
     if (!transcript) throw new AiProviderError()

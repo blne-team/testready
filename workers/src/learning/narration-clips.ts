@@ -1,15 +1,20 @@
-import { lessonSteps, narrationLimits, speechParts, type LessonDocument, type LessonNarration } from '@testready/shared'
+import { lessonSteps, narrationLimits, speechLimits, speechParts, speechVoice, type LessonDocument, type LessonNarration } from '@testready/shared'
 import type { AiMedia } from '../ai/capabilities'
 import { digest } from '../platform/digest'
 import { lessonStepsOf, type LessonCopy } from '../platform/lesson-pages'
 
-/** The site's speech provider, model and voice, which decide a clip's audio with its language and text. */
+/** The site's speech provider, model and voices, which decide a clip's audio with its language and text. */
 export type NarrationVoice = NonNullable<AiMedia['speech']>
 
-/** A clip's name: the SHA-256 (hex) of the provider, model, voice, language and text that decide its audio. */
+/**
+ * A clip's name: the SHA-256 (hex) of the provider, model, voice (the language's, `speechVoice`), language and text that
+ * decide its audio, and the voice's pace when it is not the provider's own.
+ */
 export const narrationClip = /^[0-9a-f]{64}$/
-const clipOf = (voice: NarrationVoice, language: string, text: string) =>
-  digest(JSON.stringify([voice.provider, voice.model, voice.voice ?? null, language, text]))
+function clipOf(setting: NarrationVoice, language: string, text: string) {
+  const { voice, speed } = speechVoice(setting, language)
+  return digest(JSON.stringify([setting.provider, setting.model, voice ?? null, language, text, ...speed === speechLimits.speed.normal ? [] : [speed]]))
+}
 
 /** A step of a lesson as its narration reads it: its id and what it says. */
 export interface SpokenStep { id: string; say: string }

@@ -46,7 +46,11 @@ export const groupPriority = { min: 0, max: 1000 } as const
  * speech provider of the registry: OpenAI takes 4,096 characters, Gemini's speech models 8,192 tokens of input, and Fish
  * Audio documents no maximum.
  */
-export const speechLimits = { textChars: 4000 } as const
+/**
+ * Speech: the text of one request, and the pace a language's voice may take, as a multiple of the voice's own (the range
+ * every provider that takes a pace accepts).
+ */
+export const speechLimits = { textChars: 4000, speed: { min: 0.5, max: 2, step: 0.05, normal: 1 } } as const
 
 /**
  * A Worker request's bounds on the Free plan, which production runs on (Cloudflare's published limits): at most

@@ -703,6 +703,15 @@ CREATE TABLE ai_media_settings (
 ) STRICT;
 CREATE INDEX ai_media_settings_credential ON ai_media_settings(credential_id);
 
+-- The speech capability's voice for one language (`AiSpeechVoice`), by its primary subtag: speech in that language,
+-- lecture narration and read aloud alike, uses it in place of the capability's voice, at its pace (a multiple of the
+-- voice's own, 1 for its own). Saved and removed with speech.
+CREATE TABLE ai_speech_voices (
+  language TEXT PRIMARY KEY,
+  voice TEXT NOT NULL,
+  speed REAL NOT NULL DEFAULT 1
+) STRICT;
+
 -- The site's one AI setting, seeded at revision 0 with no default profile and aiUsageLimits.defaultDailyTokens. Its
 -- revision guards every change to the AI configuration: keys, profiles, media capabilities, group assignments, the default
 -- daily allowance and the system prompt.

@@ -83,11 +83,12 @@ describe('media capabilities', () => {
   const speak = (cookie: string) => call(`${api}/tools/speech`, { cookie, method: 'POST', body: { text: 'Read this.', locale: 'en' } })
   const capabilities = async () => (await json(await call(`${api}/auth/session`))).site.ai.capabilities
   const saveMedia = async (cookie: string, capability: string, body: object) =>
-    manage(cookie, `/ai/media/${capability}`, 'PUT', { revision: (await aiConfiguration(cookie)).revision, voice: null, ...body })
+    manage(cookie, `/ai/media/${capability}`, 'PUT', { revision: (await aiConfiguration(cookie)).revision, voice: null, voices: [], ...body })
   /** Puts the file's media capabilities back as they were once the current test finishes, for tests that change them. */
   async function restoreMedia() {
     const { results } = await env.DB.prepare('SELECT capability, provider, credential_id, model, voice FROM ai_media_settings').all()
     onTestFinished(async () => {
+      await sql('DELETE FROM ai_speech_voices')
       await sql('DELETE FROM ai_media_settings')
       for (const row of results) {
         await sql('INSERT INTO ai_media_settings (capability, provider, credential_id, model, voice) VALUES (?, ?, ?, ?, ?)',
@@ -109,7 +110,7 @@ describe('media capabilities', () => {
     expect((await saveMedia(staff.cookie, 'video', speech)).status).toBe(400)
     const saved = await json(await saveMedia(staff.cookie, 'speech', speech))
     expect(saved.media.find((setting: { capability: string }) => setting.capability === 'speech'))
-      .toEqual({ capability: 'speech', provider: 'openai', credentialId, endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice' })
+      .toEqual({ capability: 'speech', provider: 'openai', credentialId, endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice', voices: [] })
     expect(JSON.stringify(saved)).not.toContain(otherAudioKey)
     expect(audioProviders.calls).toEqual([{ path: 'openai speech', key: `Bearer ${otherAudioKey}`, body: {
       model: speech.model, input: aiAudioProbe.text, voice: speech.voice, response_format: 'mp3',
@@ -142,6 +143,43 @@ describe('media capabilities', () => {
   const fishRoot = hostedAiProviders['fish-audio'].baseURL
   const fish = (credentialId: string) => ({ provider: 'fish-audio', credentialId, model: 'test-audio' })
 
+  it('say each language in the voice and at the pace set for it, tried before it is saved, and drop the voices with speech', async () => {
+    const staff = await owner()
+    await restoreMedia()
+    const listener = await signedIn('alice', { permissions: ['speech.use'] })
+    const { id: credentialId } = await addCredential(staff.cookie, { endpoint: openAiAudioEndpoint, apiKey: otherAudioKey })
+    const speech = { provider: 'openai', credentialId, model: 'speech-model', voice: 'custom-voice' }
+    const mandarin = { language: 'zh', voice: 'mandarin-voice', speed: 1.1 }
+    for (const voices of [[mandarin, { ...mandarin, voice: 'other' }], [{ ...mandarin, language: 'xx' }], [{ ...mandarin, voice: ' ' }],
+      [{ ...mandarin, speed: 2.5 }], [{ ...mandarin, speed: 1.13 }], [{ language: 'zh', voice: 'mandarin-voice' }]]) {
+      expect((await saveMedia(staff.cookie, 'speech', { ...speech, voices })).status).toBe(400)
+    }
+    expect((await saveMedia(staff.cookie, 'transcription', { ...fish(credentialId), voices: [mandarin] })).status).toBe(400)
+    // A provider that takes no pace speaks every language at its own.
+    const google = await storeCredential(otherAudioKey, googleAudioEndpoint)
+    expect((await saveMedia(staff.cookie, 'speech', { provider: 'google', credentialId: google, model: 'speech-model', voices: [mandarin] })).status).toBe(400)
+    expect(audioProviders.calls).toEqual([])
+
+    const french = { language: 'fr', voice: 'custom-voice', speed: 1 }
+    const saved = await json(await saveMedia(staff.cookie, 'speech', { ...speech, voices: [mandarin, french] }))
+    expect(saved.media.find((setting: { capability: string }) => setting.capability === 'speech').voices).toEqual([french, mandarin])
+    // The default voice and each language's are tried, at their pace; a voice's own pace is not sent.
+    const sent = () => audioProviders.calls.map(call => { const { voice, speed } = call.body as { voice: string; speed?: number }; return { voice, speed } })
+    expect(sent()).toEqual([{ voice: 'custom-voice' }, { voice: 'custom-voice' }, { voice: 'mandarin-voice', speed: 1.1 }])
+    audioProviders.reset()
+
+    for (const locale of ['zh', 'en']) {
+      await call(`${api}/tools/speech`, { cookie: listener.cookie, method: 'POST', body: { text: 'Read this.', locale } })
+    }
+    expect(sent()).toEqual([{ voice: 'mandarin-voice', speed: 1.1 }, { voice: 'custom-voice' }])
+
+    const kept = await json(await saveMedia(staff.cookie, 'speech', { ...speech, voices: [mandarin] }))
+    expect(kept.media.find((setting: { capability: string }) => setting.capability === 'speech').voices).toEqual([mandarin])
+    expect((await auditEvents(staff.cookie)).find(event => event.action === 'ai.media_saved')?.detail).toMatchObject({ voices: [mandarin] })
+    await json(await manage(staff.cookie, `/ai/media/speech?revision=${kept.revision}`, 'DELETE'))
+    expect(await env.DB.prepare('SELECT * FROM ai_speech_voices').all()).toMatchObject({ results: [] })
+  })
+
   it('refuses even an approved operation URL for Fish Audio and allows a custom pi-image endpoint', async () => {
     await restoreMedia()
     const { cookie } = await owner()
@@ -152,7 +190,7 @@ describe('media capabilities', () => {
     const credentialId = await storeCredential(imageProviderKey, imageProviderEndpoint)
     const input = { provider: 'pi-image', credentialId, model: 'new-image' }
     const saved = await json(await saveMedia(cookie, 'image', input))
-    expect(saved.media).toContainEqual({ ...input, capability: 'image', endpoint: imageProviderEndpoint, voice: null })
+    expect(saved.media).toContainEqual({ ...input, capability: 'image', endpoint: imageProviderEndpoint, voice: null, voices: [] })
     expect(imageProvider.prompts).toEqual([])
     const unlisted = await storeCredential(imageProviderKey, 'https://unlisted.example/v1')
     expect(await json(await saveMedia(cookie, 'image', { ...input, credentialId: unlisted }), 400)).toEqual({ error: 'ai_endpoint_unavailable' })
@@ -172,7 +210,7 @@ describe('media capabilities', () => {
       return Response.json({ text: 'Hello world' })
     }))
     const saved = await json(await saveMedia(cookie, 'transcription', fish(id)))
-    expect(saved.media).toContainEqual({ ...fish(id), capability: 'transcription', endpoint: fishRoot, voice: null })
+    expect(saved.media).toContainEqual({ ...fish(id), capability: 'transcription', endpoint: fishRoot, voice: null, voices: [] })
     expect(clips).toHaveLength(1)
     expect(clips[0]!.type).toBe(speechClipFormat.type)
     const bytes = new Uint8Array(await clips[0]!.arrayBuffer())
@@ -211,7 +249,7 @@ describe('media capabilities', () => {
     const keys: string[] = []
     const save = (success: boolean) => app.fetch(new Request(`${origin}${api}/manager/ai/media/speech`, {
       method: 'PUT', headers: { Origin: origin, Cookie: staff.cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...fish(id), voice: null, revision }),
+      body: JSON.stringify({ ...fish(id), voice: null, voices: [], revision }),
     }), { ...env, LEARNING_AI_LIMIT: { limit: async ({ key }) => { keys.push(key); return { success } } } }, createExecutionContext())
     expect(await json(await save(false), 429)).toEqual({ error: 'rate_limited' })
     expect(fishAudioDouble.calls).toEqual([])
@@ -239,7 +277,7 @@ describe('media capabilities', () => {
   })
 
   it('keep OpenAI speech and transcription of speech clips on guarded HTTP', async () => {
-    const setting = { provider: 'openai', endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice', ...stored }
+    const setting = { provider: 'openai', endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice', voices: [], ...stored }
     const abortSignal = new AbortController().signal
     const spoken = await synthesizeSpeech(setting as never, { text: 'Read this.', language: 'en', abortSignal })
     expect(spoken).toEqual({ audio: new Uint8Array([1, 2, 3]), mediaType: 'audio/mpeg' })
@@ -249,7 +287,7 @@ describe('media capabilities', () => {
   })
 
   it('wrap Google PCM as playable WAV and read the interactions transcript of a speech clip', async () => {
-    const setting = { provider: 'google', endpoint: googleAudioEndpoint, model: 'speech-model', voice: 'Kore', ...stored }
+    const setting = { provider: 'google', endpoint: googleAudioEndpoint, model: 'speech-model', voice: 'Kore', voices: [], ...stored }
     const abortSignal = new AbortController().signal
     const spoken = await synthesizeSpeech(setting as never, { text: 'Read this.', language: 'en', abortSignal })
     expect(spoken.mediaType).toBe('audio/wav')

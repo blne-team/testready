@@ -1,3 +1,6 @@
+import { speechLimits } from './limits.ts'
+import type { Locale } from './locales.ts'
+
 /** The media capabilities beyond text a site can offer, each with its own provider, model and key. */
 export const aiCapabilities = ['speech', 'transcription', 'image'] as const
 export type AiCapability = typeof aiCapabilities[number]
@@ -15,6 +18,8 @@ interface AiProviderEntry {
   serves: readonly AiUse[]
   /** The voice a new speech setting starts with, or null when the provider chooses one. */
   voice: string | null
+  /** Whether its speech requests take a pace (`speechLimits.speed`); one that does not speaks at its own. */
+  speechSpeed: boolean
 }
 
 /**
@@ -23,17 +28,17 @@ interface AiProviderEntry {
  * `pi-image` is any image backend that speaks pi's image protocol. Deployments still approve every endpoint they allow.
  */
 export const hostedAiProviders = {
-  openai: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', auth: 'bearer', serves: ['text', 'speech', 'transcription'], voice: 'alloy' },
-  anthropic: { name: 'Anthropic', baseURL: 'https://api.anthropic.com', auth: 'anthropic', serves: ['text'], voice: null },
+  openai: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', auth: 'bearer', serves: ['text', 'speech', 'transcription'], voice: 'alloy', speechSpeed: true },
+  anthropic: { name: 'Anthropic', baseURL: 'https://api.anthropic.com', auth: 'anthropic', serves: ['text'], voice: null, speechSpeed: false },
   google: {
     name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta', auth: 'google',
-    serves: ['text', 'speech', 'transcription'], voice: 'Kore',
+    serves: ['text', 'speech', 'transcription'], voice: 'Kore', speechSpeed: false,
   },
-  deepseek: { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', auth: 'bearer', serves: ['text'], voice: null },
-  openrouter: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', auth: 'bearer', serves: ['text'], voice: null },
-  'openai-compatible': { name: 'OpenAI-compatible', baseURL: null, auth: 'bearer', serves: ['text'], voice: null },
-  'fish-audio': { name: 'Fish Audio', baseURL: 'https://api.fish.audio/v1', auth: 'bearer', serves: ['speech', 'transcription'], voice: null },
-  'pi-image': { name: 'pi-image', baseURL: null, auth: 'bearer', serves: ['image'], voice: null },
+  deepseek: { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false },
+  openrouter: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false },
+  'openai-compatible': { name: 'OpenAI-compatible', baseURL: null, auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false },
+  'fish-audio': { name: 'Fish Audio', baseURL: 'https://api.fish.audio/v1', auth: 'bearer', serves: ['speech', 'transcription'], voice: null, speechSpeed: true },
+  'pi-image': { name: 'pi-image', baseURL: null, auth: 'bearer', serves: ['image'], voice: null, speechSpeed: false },
 } as const satisfies Record<string, AiProviderEntry>
 
 export type AiProvider = keyof typeof hostedAiProviders
@@ -198,7 +203,22 @@ export interface HostedAiProfile extends HostedAiSettings {
   assigned: boolean
 }
 
-/** A media capability the site offers, with the provider, key (whose endpoint it uses), model and, for speech, voice. */
+/**
+ * A voice for the speech of one language: narration and read aloud in `language` use it, at its pace, in place of the
+ * default voice, which speaks at the provider's own pace.
+ */
+export interface AiSpeechVoice {
+  /** A language as its primary subtag, one of `supportedLocales`: `zh` covers a lesson in `zh-Hans`. */
+  language: Locale
+  voice: string
+  /** A multiple of the voice's own pace, within `speechLimits.speed`; 1 unless the provider takes a pace (`speechSpeed`). */
+  speed: number
+}
+
+/**
+ * A media capability the site offers, with the provider, key (whose endpoint it uses), model and, for speech, the default
+ * voice and the voices of particular languages (`voices`, empty for other capabilities).
+ */
 export interface AiMediaSetting {
   capability: AiCapability
   provider: AiProviderFor<AiCapability>
@@ -206,6 +226,17 @@ export interface AiMediaSetting {
   endpoint: string
   model: string
   voice: string | null
+  voices: AiSpeechVoice[]
+}
+
+/**
+ * The voice that says text in `language` (a language tag) and its pace: the voice of its primary language subtag (`zh` for
+ * `zh-Hans`) when the setting has one, otherwise the setting's voice at the provider's own pace.
+ */
+export function speechVoice(setting: Pick<AiMediaSetting, 'voice' | 'voices'>, language: string) {
+  const primary = language.split('-')[0]!.toLowerCase()
+  const entry = setting.voices.find(voice => voice.language === primary)
+  return entry ? { voice: entry.voice, speed: entry.speed } : { voice: setting.voice, speed: speechLimits.speed.normal }
 }
 
 /** A group's model profile, its priority among overlapping groups and its daily allowance; all null when it has none. */
@@ -238,7 +269,7 @@ export type HostedAiTestInput = HostedAiSettings & { revision: number }
 /** `POST /manager/ai/models`: the models a provider lists for a key. */
 export type HostedAiConnectionInput = Pick<HostedAiSettings, 'provider' | 'credentialId'> & { revision: number }
 /** `PUT /manager/ai/media/:capability`. */
-export type AiMediaInput = Pick<AiMediaSetting, 'provider' | 'credentialId' | 'model' | 'voice'> & { revision: number }
+export type AiMediaInput = Pick<AiMediaSetting, 'provider' | 'credentialId' | 'model' | 'voice' | 'voices'> & { revision: number }
 /** `PUT /manager/ai/groups/:id`: the group's assignment, or all null to remove it. */
 export type HostedAiGroupRouteInput = Pick<HostedAiGroupRoute, 'profileId' | 'priority' | 'dailyTokens'> & { revision: number }
 export type HostedAiUsageInput = { revision: number; dailyTokens: number }

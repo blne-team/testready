@@ -1,12 +1,18 @@
 import { z } from 'zod'
-import { speechClipFormat, type AiProviderFor } from '@testready/shared'
+import { speechClipFormat, speechLimits, type AiProviderFor } from '@testready/shared'
 import { wavHeader } from './wav'
 import { authHeaders, guardedFetch } from './model'
 import { fromBase64, toBase64 } from '../platform/digest'
 import { AiProviderError } from '../platform/http'
 
-/** A speech or transcription request's provider, endpoint, key, model and, for speech, voice. */
-export type AudioEndpoint = { provider: AiProviderFor<'speech' | 'transcription'>; endpoint: string; apiKey: string; model: string; voice: string | null }
+/**
+ * A speech or transcription request's provider, endpoint, key, model and, for speech, voice and pace (a multiple of the
+ * voice's own, sent only when it differs and the provider takes one).
+ */
+export type AudioEndpoint = { provider: AiProviderFor<'speech' | 'transcription'>; endpoint: string; apiKey: string; model: string; voice: string | null; speed?: number }
+
+/** The pace of `config` when it is not the voice's own. */
+export const pace = (config: AudioEndpoint) => config.speed === undefined || config.speed === speechLimits.speed.normal ? undefined : config.speed
 
 export async function postAudio(url: string, headers: Record<string, string>, signal: AbortSignal, body: FormData | object) {
   const response = await guardedFetch(url, {
@@ -41,7 +47,7 @@ export async function readTranscript(response: Response) {
 export const openAiAudio = {
   async speech(config: AudioEndpoint, text: string, _language: string, signal: AbortSignal) {
     const response = await postAudio(`${config.endpoint}/audio/speech`, authHeaders(config.provider, config.apiKey), signal, {
-      model: config.model, input: text, voice: config.voice, response_format: 'mp3',
+      model: config.model, input: text, voice: config.voice, response_format: 'mp3', speed: pace(config),
     })
     return readAudio(response, 'audio/mpeg')
   },

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { Hono } from 'hono'
 import {
   aiCapabilities, aiFieldLimits, aiSystemPromptLimits, aiProvidersFor, aiTaskLimits, aiUsageLimits, groupPriority, hostedAiMaxTokens, hostedAiProfileLimits as profileLimits,
-  allowsAiEndpoint, hostedAiProviderIds, hostedAiReasoningEfforts, normalizeAiEndpoint, textBodyBytes, type AiCapability,
+  allowsAiEndpoint, hostedAiProviderIds, hostedAiProviders, hostedAiReasoningEfforts, isLocale, normalizeAiEndpoint, speechLimits, supportedLocales, textBodyBytes, type AiCapability, type Locale,
 } from '@testready/shared'
 import { hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialNamePattern, aiKeyPattern, endpointPolicy } from './credentials'
@@ -40,6 +40,8 @@ const settingsShape = {
   retries: boundedInteger(profileLimits.retries),
 }
 
+const voiceField = z.string().trim().min(1).max(aiFieldLimits.voiceChars)
+
 const bodies = {
   connection: z.strictObject({ revision: revisionField, provider: z.enum(hostedAiProviderIds), credentialId: idField }),
   test: z.strictObject(settingsShape),
@@ -48,7 +50,13 @@ const bodies = {
   rotation: z.strictObject({ revision: revisionField, apiKey: z.string().regex(aiKeyPattern) }),
   media: z.strictObject({
     revision: revisionField, provider: z.enum(aiCapabilities.flatMap(capability => aiProvidersFor<AiCapability>(capability))),
-    credentialId: idField, model: z.string().regex(hostedAiModelId), voice: z.string().trim().min(1).max(aiFieldLimits.voiceChars).nullable(),
+    credentialId: idField, model: z.string().regex(hostedAiModelId), voice: voiceField.nullable(),
+    /** Speech's voices of particular languages, one per language at most; empty for other capabilities. */
+    voices: z.array(z.strictObject({
+      language: z.custom<Locale>(isLocale), voice: voiceField,
+      speed: z.number().min(speechLimits.speed.min).max(speechLimits.speed.max).multipleOf(speechLimits.speed.step),
+    }))
+      .max(supportedLocales.length).refine(voices => new Set(voices.map(voice => voice.language)).size === voices.length),
   }),
   /** A group's profile, priority among overlapping groups and daily allowance; all null remove the group's assignment. */
   group: z.strictObject({
@@ -192,6 +200,9 @@ route('PUT', '/ai/media/:capability', 'ai.config.write', async c => {
   const capability: AiCapability = capabilityParam(c)
   const { revision, ...input } = await parsed(c, bodies.media)
   if (!(aiProvidersFor(capability) as string[]).includes(input.provider)) return fail(c, 'invalid_request', 400)
+  if (capability !== 'speech' && input.voices.length) return fail(c, 'invalid_request', 400)
+  // A provider that takes no pace speaks every language at its own.
+  if (!hostedAiProviders[input.provider].speechSpeed && input.voices.some(voice => voice.speed !== speechLimits.speed.normal)) return fail(c, 'invalid_request', 400)
   const configuration = await requestedConfiguration(c, revision)
   if (!configuration) return fail(c, 'management_conflict', 409)
   const media = await configuration.prepareMedia(capability, input)
