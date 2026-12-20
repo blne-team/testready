@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {
   learnerLesson, lessonBoardAt, lessonDocument, lessonQuestion, lessonQuestionIds, lessonLayoutWarnings, lessonPageText, lessonReachable, lessonSteps, reachedOnPage, type LessonDocument,
 } from '../src/lesson.ts'
-import { boardObjectLimits } from '../src/board-object.ts'
+import { boardObjectLimits, stepWords } from '../src/board-object.ts'
 import { plotLimits } from '../src/plot.ts'
 import { narrationLimits } from '../src/lesson.ts'
 import { speechLimits, workerLimits } from '../src/limits.ts'
@@ -85,6 +85,20 @@ test('steps play page by page, and the board keeps earlier pages as they were le
   assert.equal(last.page, 'p2')
   assert.match(lessonPageText(parsed.pages[0]!, 4), /^Start\nTitle[\s\S]*Tidy up$/)
   assert.equal(lessonPageText(parsed.pages[1]!, 1), 'Next page\nLater')
+})
+
+test('a step read aloud one way is read as written in its caption', () => {
+  const captioned = lesson()
+  captioned.pages[1]!.steps[0]!.say = 'Rule eight dash one oh four'
+  Object.assign(captioned.pages[1]!.steps[0]!, { caption: 'Rule 8-104' })
+  const parsed = lessonDocument.parse(captioned) as LessonDocument
+  const step = parsed.pages[1]!.steps[0]!
+  assert.equal(stepWords(step), 'Rule 8-104')
+  assert.equal(step.say, 'Rule eight dash one oh four')
+  assert.equal(lessonPageText(parsed.pages[1]!, 1), 'Rule 8-104\nLater')
+  assert.equal(stepWords(parsed.pages[0]!.steps[0]!), 'Start')
+  Object.assign(captioned.pages[1]!.steps[0]!, { caption: '  ' })
+  assert.equal(lessonDocument.safeParse(captioned).success, false)
 })
 
 test('a step can emphasize a tagged part of a formula, and a lesson can define macros for its formulas', () => {

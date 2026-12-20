@@ -184,6 +184,9 @@ export const lessonMacros = z.record(z.string().regex(/^\\[A-Za-z]+$/), z.string
 /** Kinds that need a box, so a page places them in a figure region: drawings and figures. */
 export const boxedKind = (kind: BoardObjectKind) => boardComponents[kind].family === 'drawing' || boardComponents[kind].family === 'figure'
 
+/** A lesson step's words as people and the tutor read them: its caption, else what it says. */
+export const stepWords = (step: { say: string; caption?: string }) => step.caption ?? step.say
+
 /**
  * What `boardObjectText` reads of an object, by kind: every board object has these fields, as stored and as a learner
  * gets it (a question's item with or without its key).
@@ -192,7 +195,7 @@ type ObjectWords =
   | { kind: ContentKind | DriverKind; text: string }
   | { kind: 'question'; item: Parameters<typeof itemText>[0] }
   | ({ kind: 'plot'; alt?: string } & Parameters<typeof plotText>[0])
-  | { kind: 'lesson'; page: { steps: { say: string }[] } }
+  | { kind: 'lesson'; page: { steps: { say: string; caption?: string }[] } }
   | { kind: 'image'; alt?: string; parts?: { text: string }[] }
   | { kind: Exclude<BoardObjectKind, ContentKind | DriverKind | 'question' | 'plot' | 'lesson' | 'image'>; alt?: string }
 
@@ -202,7 +205,7 @@ export function boardObjectText(item: ObjectWords): string {
     case 'heading': case 'label': case 'text': case 'callout': case 'note': case 'scenario': case 'control': return item.text
     case 'question': return itemText(item.item)
     case 'plot': return [item.alt, plotText(item)].filter(Boolean).join('\n')
-    case 'lesson': return item.page.steps.map(step => step.say).filter(Boolean).join('\n')
+    case 'lesson': return item.page.steps.map(stepWords).filter(Boolean).join('\n')
     case 'image': return [item.alt, ...item.parts?.map(part => part.text) ?? []].filter(Boolean).join('\n')
     default: return item.alt ?? ''
   }

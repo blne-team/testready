@@ -1,7 +1,7 @@
 import equal from 'fast-deep-equal'
 import { z } from 'zod'
 import {
-  boardObjectText, documentPageRef, lessonBoardAt, taughtLesson, taughtPageFits, tutorLessonText, newId, solutionText, tutorBoardState, type BoardItem, type LessonObject,
+  boardObjectText, documentPageRef, lessonBoardAt, stepWords, taughtLesson, taughtPageFits, tutorLessonText, newId, solutionText, tutorBoardState, type BoardItem, type LessonObject,
   type MeasuredBox, type TutorPlace,
 } from '@testready/shared'
 import { badRequest, fail, type RequestContext } from '../platform/http'
@@ -59,9 +59,10 @@ function lessonObjectView(object: LessonObject, box: MeasuredBox, solved: boolea
 function taughtStep(item: Extract<BoardItem, { kind: 'lesson' }>, step: number, chars: number) {
   const state = lessonBoardAt(taughtLesson(item), step)
   const objects = new Map(item.page.objects.map(object => [object.id, object]))
+  const current = item.page.steps[step - 1]
   return {
     item: item.id, step, total: item.page.steps.length,
-    say: item.page.steps[step - 1]?.say.slice(0, chars),
+    say: current && stepWords(current).slice(0, chars),
     visible: state.visible.map(id => {
       const object = objects.get(id)!
       return { id, kind: object.kind, ...words(boardObjectText(object), chars), marks: state.marks[id] }

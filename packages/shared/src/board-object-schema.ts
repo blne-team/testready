@@ -163,10 +163,15 @@ const op = z.discriminatedUnion('op', [
 const step = z.strictObject({
   id: lessonId,
   /**
-   * What is said while the step plays; captions show it. Empty for a silent step. Narration of any length is said in as
-   * many clips as it needs (`narrationLimits`).
+   * What is said while the step plays. Empty for a silent step. Narration of any length is said in as many clips as it
+   * needs (`narrationLimits`).
    */
   say: z.string().trim(),
+  /**
+   * The step's words as captions and the tutor read them, where they are written otherwise than they are said: a rule
+   * number the voice says in words, a formula read aloud. Without it they read `say` (`stepWords`).
+   */
+  caption: z.string().trim().min(1).optional(),
   ops: z.array(op),
   cues: z.array(motionCue).min(1).max(motionLimits.cuesPerStep).optional(),
   /**

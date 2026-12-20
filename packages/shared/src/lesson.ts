@@ -1,6 +1,6 @@
 import RBush from 'rbush'
 import { z } from 'zod'
-import { boardComponents, boardObjectText, languageTag, lessonMacros, type BoardMark } from './board-object.ts'
+import { boardComponents, boardObjectText, languageTag, lessonMacros, stepWords, type BoardMark } from './board-object.ts'
 import { boardObject, checkLessonPage, lessonPageOf, type BoardObjectOf, type LearnerObject } from './board-object-schema.ts'
 import { itemView, responseFeedback, type Item, type ItemResponse } from './item.ts'
 import { speechLimits, workerLimits } from './limits.ts'
@@ -271,11 +271,11 @@ export const reachedOnPage = (steps: number, before: number, reachable: number) 
 export const tutorLessonText = (object: LessonObject | LearnerObject<'page'>, solved: boolean) =>
   object.kind === 'question' && !solved ? object.item.prompt : boardObjectText(object)
 
-/** A page's first `steps` steps as text in the order they build it, each step's narration followed by what it adds. */
+/** A page's first `steps` steps as text in the order they build it, each step's words (`stepWords`) followed by what it adds. */
 export function lessonPageText(page: AnyLesson['pages'][number], steps: number, solved: readonly string[] = []): string {
   const byId = new Map<string, LessonObject | LearnerObject<'page'>>(page.objects.map(item => [item.id, item]))
   return page.steps.slice(0, steps).map(item => [
-    item.say,
+    stepWords(item),
     ...item.ops.filter(action => action.op === 'add').map(action => tutorLessonText(byId.get(action.id)!, solved.includes(action.id))).filter(Boolean),
   ].filter(Boolean).join('\n')).join('\n\n')
 }
