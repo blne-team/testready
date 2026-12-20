@@ -2,6 +2,7 @@ import type { BoardItemsPage } from './board.ts'
 import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonLayoutWarning, LessonNarration } from './lesson.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { CatalogVersion } from './practice.ts'
+import type { PaidContent } from './collection-preview.ts'
 import type { LearnerQuestion } from './question.ts'
 import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } from './material.ts'
 
@@ -141,9 +142,13 @@ export interface LearningMistake {
 export interface LearningOverview extends LearningSummary {
   revision: number
   modules: (ModuleSummary & { description: string })[]
-  /** Each lecture with whether the learner completed it. */
   /** Each lecture with the learner's progress: `started` once they have a saved place in it, `completed` once they reached its end. */
   lectures: (LectureSummary & { completed: boolean; started: boolean })[]
+  /**
+   * The learning's paid content, when the learner reads it through its collection's free preview: the published modules
+   * the preview leaves out, with their lectures, which the learner sees in the outline but cannot open. Null otherwise.
+   */
+  paid: (PaidContent & { modules: (ModuleSummary & { description: string })[]; lectures: LectureSummary[] }) | null
   /** The sections the learning cites that the learner can read. */
   sections: LearningMaterial[]
   boards: LearningBoardSummary[]

@@ -3,8 +3,8 @@ import CitationSheet from '@/tutor/CitationSheet.vue'
 import { provideCitationSheet } from '@/tutor/citations'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Download, Sparkles } from '@lucide/vue'
-import { canLearn, type AttemptSummary, type CatalogSet, type SavedQuestion } from '@testready/shared'
+import { Download, Lock, Sparkles } from '@lucide/vue'
+import { canLearn, type AttemptSummary, type CatalogSet, type PaidContent, type SavedQuestion } from '@testready/shared'
 import AreaLayout from '@/app/AreaLayout.vue'
 import BackLink from '@/ui/BackLink.vue'
 import PageHeader from '@/ui/PageHeader.vue'
@@ -20,6 +20,8 @@ import ReadAloud from '@/tutor/ReadAloud.vue'
 import { catalogImageUrl } from '@/app/catalogFiles'
 import type { TextKey } from '@/i18n/messages'
 import PracticeSetStart from './PracticeSetStart.vue'
+import PaidBadge from '@/ui/PaidBadge.vue'
+import PaidContentDialog from '@/ui/PaidContentDialog.vue'
 import { Button } from '@/ui/components/button'
 import LoadingState from '@/ui/LoadingState.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -71,6 +73,9 @@ const inProgress = computed(() => !!attemptId.value && attempt.value?.status ===
 const onList = computed(() => !props.historyOnly && !attemptId.value && !requestedSet.value)
 /** The learner's unfinished attempt at `set` among the loaded history, which its link resumes. */
 const openAttempt = (set: CatalogSet) => history.value.attempts.find(row => row.status === 'in_progress' && row.canOpen && row.set?.slug === set.slug)
+/** The paid set the learner opened, whose dialog is open. */
+const paid = ref<PaidContent | null>(null)
+
 function setLink(set: CatalogSet) {
   const open = openAttempt(set)
   return open ? { name: 'my-practice', params: { id: open.id } } : { name: 'my-practice', query: { set: set.slug } }
@@ -139,7 +144,12 @@ watch(() => attempt.value?.position, (position, previous) => {
               </SidebarMenuButton>
               <SidebarMenuSub v-if="sets.length">
                 <SidebarMenuSubItem v-for="set in sets" :key="`${set.slug}:${set.version}`">
-                  <SidebarMenuSubButton as-child :is-active="isCurrentSet(set)" class="pointer-coarse:h-11">
+                  <SidebarMenuSubButton v-if="set.paid" as-child class="pointer-coarse:h-11">
+                    <button type="button" @click="paid = set.paid">
+                      <span v-bind="i18n.content">{{ set.title }}</span><Lock class="ms-auto" role="img" :aria-label="i18n.t('paidContentBadge')" />
+                    </button>
+                  </SidebarMenuSubButton>
+                  <SidebarMenuSubButton v-else as-child :is-active="isCurrentSet(set)" class="pointer-coarse:h-11">
                     <RouterLink :to="setLink(set)"><span v-bind="i18n.content">{{ set.title }}</span></RouterLink>
                   </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
@@ -216,8 +226,12 @@ watch(() => attempt.value?.position, (position, previous) => {
               <p v-if="set.requiresAiGrading" class="text-sm text-muted-foreground">{{ i18n.t('practiceRequiresAiGrading') }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <Badge v-if="set.mistakeCount" variant="outline">{{ i18n.t('practiceMistakeCount', { n: set.mistakeCount }) }}</Badge>
-              <Button :variant="openAttempt(set) ? 'default' : 'outline'" as-child>
+              <template v-if="set.paid">
+                <PaidBadge />
+                <Button variant="outline" @click="paid = set.paid">{{ i18n.t('practiceOpenSet') }}</Button>
+              </template>
+              <Badge v-if="!set.paid && set.mistakeCount" variant="outline">{{ i18n.t('practiceMistakeCount', { n: set.mistakeCount }) }}</Badge>
+              <Button v-if="!set.paid" :variant="openAttempt(set) ? 'default' : 'outline'" as-child>
                 <RouterLink :to="setLink(set)">{{ i18n.t(openAttempt(set) ? 'savedResume' : 'practiceOpenSet') }}</RouterLink>
               </Button>
             </div>
@@ -363,5 +377,6 @@ watch(() => attempt.value?.position, (position, previous) => {
       </template>
     </section>
     <CitationSheet />
+    <PaidContentDialog v-model="paid" />
   </AreaLayout>
 </template>

@@ -10,10 +10,12 @@ import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
 import type { PracticeStart } from '@/app/attempts'
+import PaidBadge from '@/ui/PaidBadge.vue'
 
 /**
  * Chooses how to practise one set: the whole set in order, a random draw of a chosen size, or the questions the learner
- * last answered wrongly, which is offered only when there are some.
+ * last answered wrongly, which is offered only when there are some. A paid set (`CatalogSet.paid`) says so instead, with
+ * its collection's note on getting access.
  */
 const props = defineProps<{ set: CatalogSet; busy: boolean; canStart: boolean; retrying: (choice: PracticeStart) => boolean }>()
 const emit = defineEmits<{ start: [choice: PracticeStart] }>()
@@ -48,7 +50,12 @@ const choice = computed(() => {
       </CardDescription>
       <CardDescription v-if="set.requiresAiGrading">{{ i18n.t('practiceRequiresAiGrading') }}</CardDescription>
     </CardHeader>
-    <CardContent>
+    <CardContent v-if="set.paid" class="grid justify-items-start gap-2 text-sm">
+      <PaidBadge />
+      <p>{{ i18n.t('paidContentBody') }}</p>
+      <p v-if="set.paid.note" class="whitespace-pre-line wrap-anywhere" v-bind="i18n.content">{{ set.paid.note }}</p>
+    </CardContent>
+    <CardContent v-else>
       <fieldset class="grid gap-2" :disabled="busy || !canStart">
         <legend class="mb-2 text-sm font-medium">{{ i18n.t('practiceModeLegend') }}</legend>
         <RadioGroup v-model="mode" class="gap-2">
@@ -72,7 +79,7 @@ const choice = computed(() => {
         </div>
       </fieldset>
     </CardContent>
-    <CardFooter v-if="canStart">
+    <CardFooter v-if="canStart && !set.paid">
       <Button :disabled="busy" @click="emit('start', choice)">
         <Spinner v-if="busy" aria-hidden="true" />{{ i18n.t(retrying(choice) ? 'commonRetry' : 'savedStart') }}
       </Button>

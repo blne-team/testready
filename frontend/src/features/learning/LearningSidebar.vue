@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Plus } from '@lucide/vue'
-import type { LearningOverview, OwnMaterial } from '@testready/shared'
+import type { LearningOverview, OwnMaterial, PaidContent } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { SidebarGroup, SidebarGroupAction, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/ui/components/sidebar'
 import AddMaterialDialog from './materials/AddMaterialDialog.vue'
@@ -13,6 +13,8 @@ import { latestCompletedCheckpoints } from './records/checkpointResults'
 import { useLearningStore } from './store'
 import { boardRoute, lectureRoute, materialRoute, overviewRoute, recordsRoute } from './routes'
 import { domainIcons as domain } from '@/ui/domainIcons'
+import PaidContentDialog from '@/ui/PaidContentDialog.vue'
+import { learnerOutline } from './outline'
 
 const props = defineProps<{
   learningId: string; overview?: LearningOverview; lectureId?: string; boardId?: string
@@ -27,6 +29,9 @@ const naming = ref(false)
 const addingMaterial = ref(false)
 
 const checkpoints = computed(() => latestCompletedCheckpoints(props.overview?.attempts ?? []))
+const outline = computed(() => props.overview && learnerOutline(props.overview))
+/** The paid content the learner opened, whose dialog is open. */
+const paid = ref<PaidContent | null>(null)
 const sidebarHome = computed(() => route.name === 'learning-overview')
 
 /** A material the learner just added opens, and the phone's sidebar sheet makes way for it. */
@@ -68,11 +73,15 @@ const reading = (materialId: string, revision: number, sectionId?: string) => ro
   </SidebarGroup>
 
   <template v-if="overview">
-    <SidebarGroup v-if="overview.modules.length" :aria-label="i18n.t('learningOutline')">
+    <SidebarGroup v-if="outline?.modules.length" :aria-label="i18n.t('learningOutline')">
       <SidebarGroupLabel>{{ i18n.t('learningOutline') }}</SidebarGroupLabel>
-      <OutlineTree :modules="overview.modules" :lectures="overview.lectures" sidebar>
+      <OutlineTree v-if="outline" :modules="outline.modules" :lectures="outline.lectures" sidebar>
         <template #lecture="{ lecture }">
-          <SidebarMenuButton as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title"
+          <SidebarMenuButton v-if="lecture.paid && overview.paid" :tooltip="lecture.title"
+            class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center" @click="paid = overview.paid">
+            <LectureOutlineEntry :title="lecture.title" :completed="false" paid compact />
+          </SidebarMenuButton>
+          <SidebarMenuButton v-else as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title"
             class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center">
             <RouterLink :to="lectureRoute(overview.id, lecture.id)" :aria-current="lectureId === lecture.id ? 'page' : undefined">
               <LectureOutlineEntry :title="lecture.title" :completed="lecture.completed" :checkpoint="checkpoints.get(lecture.id)" compact />
@@ -118,5 +127,6 @@ const reading = (materialId: string, revision: number, sectionId?: string) => ro
     <NewBoardDialog v-if="canUseBoards" v-model:open="naming" :learning-id="overview.id" />
     <AddMaterialDialog v-if="canUseBoards" v-model:open="addingMaterial" :learning-id="overview.id"
       @added="openAdded" />
+    <PaidContentDialog v-model="paid" />
   </template>
 </template>

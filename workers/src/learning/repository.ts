@@ -13,7 +13,7 @@ import { checkpointReleaseMatches } from '../catalog/repository'
 import { attemptProgress, slotAnswers } from '../catalog/attempts'
 import { collectionAccess, collectionStaffAccess, contentAccess, learningAccess, liveAccount, materialAccess, previewItem, type ContentReach } from '../platform/access-sql'
 import { ownMaterialFields, ownMaterialOf, referencedSection, sectionRows } from '../catalog/materials'
-import { learningFrom, learningRead, lectureFrom, lectureRead, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
+import { learningFrom, learningRead, lectureFrom, lectureRead, paidLecture, paidModule, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
 import { pageOf, type RequestContext } from '../platform/http'
 import { AccountRepository, afterCursor, sortCursor, sortCursorOf, type SortCursor } from '../platform/request'
 import { lessonObjectsOf, lessonPagesOf, lessonPagesPage, lessonStepsOf, lessonStopsOf, type LessonPageRow } from '../platform/lesson-pages'
@@ -244,17 +244,20 @@ export class LearningRepository extends AccountRepository {
     const args = [...await this.args(), id] as const
     const attempt = attemptProgress('a')
     const where = `g.id = ?3 AND ${learningRead()}`
-    const [details, modules, lectures, sections, boards, materials, attempts] = await this.db.batch([
-      this.db.prepare(`SELECT ${learningFields}, g.published_revision AS revision,
+    const modulesOf = (shown: string) => `SELECT m.id, m.learning_id AS learningId,
+      json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.position') AS position,
+      json_extract(m.publication, '$.description') AS description, m.published_revision AS revision
+      FROM learning_modules m JOIN learnings g ON g.id = m.learning_id JOIN collections c ON c.id = g.collection_id
+      WHERE ${where} AND ${shown} ORDER BY position, title COLLATE NOCASE, m.id`
+    const [details, modules, paidModules, lectures, paidLectures, sections, boards, materials, attempts] = await this.db.batch([
+      this.db.prepare(`SELECT ${learningFields}, g.published_revision AS revision, c.paid_note AS paidNote,
         ${liveAccount('?1', learningEditor(), '?2')} AS canEdit ${learningFrom} WHERE ${where}`).bind(...args),
-      this.db.prepare(`SELECT m.id, m.learning_id AS learningId,
-        json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.position') AS position,
-        json_extract(m.publication, '$.description') AS description, m.published_revision AS revision
-        FROM learning_modules m JOIN learnings g ON g.id = m.learning_id JOIN collections c ON c.id = g.collection_id
-        WHERE ${where} AND ${visibleModule('m')} ORDER BY position, title COLLATE NOCASE, m.id`).bind(...args),
+      this.db.prepare(modulesOf(visibleModule('m'))).bind(...args),
+      this.db.prepare(modulesOf(paidModule('m'))).bind(...args),
       this.db.prepare(`SELECT ${lectureFields}, EXISTS (SELECT 1 FROM ${publishedProgress} AND lp.completed) AS completed,
         EXISTS (SELECT 1 FROM ${publishedProgress} AND lp.step > 0) AS started
         ${lectureFrom} WHERE ${where} AND ${visibleLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
+      this.db.prepare(`SELECT ${lectureFields} ${lectureFrom} WHERE ${where} AND ${paidLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
       this.db.prepare(`SELECT ${materialFields} ${learningFrom} ${referenceJoins('g.publication')}
         WHERE ${where} AND ${sourceRead} ORDER BY ref.key`).bind(...args),
       this.db.prepare(`SELECT b.id, b.title, b.goal, b.details_revision AS detailsRevision FROM learning_boards b
@@ -268,10 +271,13 @@ export class LearningRepository extends AccountRepository {
         JOIN learnings g ON g.id = l.learning_id JOIN collections c ON c.id = g.collection_id
         WHERE a.user_id = ?1 AND ${where} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`).bind(...args, learningLimits.checkpointAttempts),
     ])
-    const row = details.results[0] as (SummaryRow & { revision: number; canEdit: number }) | undefined
-    if (!row) return null
+    const found = details.results[0] as (SummaryRow & { revision: number; canEdit: number; paidNote: string }) | undefined
+    if (!found) return null
+    const { paidNote, ...row } = found
+    const paid = paidModules.results as LearningOverview['modules']
     return {
       ...row, owned: row.owned === 1, canEdit: row.canEdit === 1,
+      paid: paid.length ? { note: paidNote, modules: paid, lectures: paidLectures.results as LectureSummary[] } : null,
       modules: modules.results as LearningOverview['modules'],
       lectures: (lectures.results as LectureRow[]).map(lecture => ({ ...lecture, completed: lecture.completed === 1, started: lecture.started === 1 })),
       sections: (sections.results as MaterialRow[]).map(learningMaterial),

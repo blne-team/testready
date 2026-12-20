@@ -146,7 +146,9 @@ CREATE TABLE collections (
   revision INTEGER NOT NULL DEFAULT 0,
   write_token TEXT,
   published_at INTEGER,
-  archived_at INTEGER
+  archived_at INTEGER,
+  -- What preview members read on how to get access when they open the collection's paid content.
+  paid_note TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX collections_title ON collections(title COLLATE NOCASE, id);

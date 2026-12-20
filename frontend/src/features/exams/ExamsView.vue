@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { LearnerExam } from '@testready/shared'
+import { ref } from 'vue'
+import type { LearnerExam, PaidContent } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import PageHeader from '@/ui/PageHeader.vue'
@@ -11,11 +12,15 @@ import LoadingState from '@/ui/LoadingState.vue'
 import { formatExamClock } from './examClock'
 import { useExams } from './useExams'
 import { domainIcons as domain } from '@/ui/domainIcons'
+import PaidBadge from '@/ui/PaidBadge.vue'
+import PaidContentDialog from '@/ui/PaidContentDialog.vue'
 
 const i18n = useI18nStore()
 const { exams, cursor, expiresAt, now, read, start, canStart, confirming, confirm, refresh, more, startExam } = useExams()
 const { busy: loading, message: loadMessage } = read
 const { busy: starting, message: startMessage } = start
+/** The paid exam the learner opened, whose dialog is open. */
+const paid = ref<PaidContent | null>(null)
 
 /** The time left on the learner's attempt in progress at `exam`, or null when there is none; 0 once it ran out. */
 function timeLeft(exam: LearnerExam) {
@@ -53,7 +58,10 @@ function latestResult(exam: LearnerExam) {
       <li v-for="exam in exams" :key="exam.id" class="min-w-0">
         <Card class="h-full gap-4">
           <CardHeader class="gap-1">
-            <h2 class="wrap-anywhere text-lg font-semibold" v-bind="i18n.content">{{ exam.title }}</h2>
+            <div class="flex items-start justify-between gap-2">
+              <h2 class="wrap-anywhere text-lg font-semibold" v-bind="i18n.content">{{ exam.title }}</h2>
+              <PaidBadge v-if="exam.paid" />
+            </div>
             <CardDescription class="wrap-anywhere" v-bind="i18n.content">{{ exam.collectionTitle }}</CardDescription>
           </CardHeader>
           <CardContent class="space-y-2 text-sm">
@@ -65,7 +73,10 @@ function latestResult(exam: LearnerExam) {
             <p v-if="exam.requiresAiGrading" class="text-muted-foreground">{{ i18n.t('practiceRequiresAiGrading') }}</p>
             <p v-if="latestResult(exam)" class="font-medium">{{ latestResult(exam) }}</p>
           </CardContent>
-          <CardFooter v-if="canStart || exam.latestAttempt" class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t">
+          <CardFooter v-if="exam.paid" class="mt-auto border-t">
+            <Button variant="outline" @click="paid = exam.paid">{{ i18n.t('examStart') }}</Button>
+          </CardFooter>
+          <CardFooter v-else-if="canStart || exam.latestAttempt" class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t">
             <template v-if="exam.latestAttempt && timeLeft(exam) !== null">
               <Button as-child>
                 <RouterLink :to="{ name: 'exam-attempt', params: { examId: exam.id, attemptId: exam.latestAttempt.id } }">
@@ -94,5 +105,6 @@ function latestResult(exam: LearnerExam) {
       </li>
     </ul>
     <Button v-if="exams?.length && cursor" variant="outline" class="justify-self-center" :disabled="loading" @click="more">{{ i18n.t('savedMore') }}</Button>
+    <PaidContentDialog v-model="paid" />
   </section>
 </template>

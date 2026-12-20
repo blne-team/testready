@@ -46,11 +46,15 @@ const bodies = {
     ? audience === 'groups' && revision !== null
     : (audience === 'groups') === (groupIds.length > 0)),
   collectionStatus: z.strictObject({ action: z.enum(['publish', 'archive']), revision: revisionField }),
-  /** A collection's whole preview at the collection's revision: its groups, and distinct items of its content. */
+  /**
+   * A collection's whole preview at the collection's revision: its groups, distinct items of its content, and the note its
+   * preview members read on its paid content.
+   */
   collectionPreview: z.strictObject({
     groupIds: idsField(collectionPreviewLimits.groups),
     items: z.array(z.strictObject({ kind: z.enum(previewItemKinds), id: idField })).max(collectionPreviewLimits.items)
       .refine(items => new Set(items.map(({ kind, id }) => `${kind}:${id}`)).size === items.length),
+    paidNote: z.string().trim().max(collectionPreviewLimits.paidNoteChars),
     revision: revisionField,
   }),
   /** An exam: distinct practice sets of its collection, drawing at most `examLimits.questions` questions in all. */

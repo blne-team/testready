@@ -29,7 +29,7 @@ describe('practice attempts', () => {
     const [alice, bob] = [await learner('alice'), await learner('bob')]
     const { set, questions } = await sampleSet()
     expect((await json(await call(`${api}/catalog/sets`, { cookie: alice.cookie }))).sets.filter((offered: { slug: string }) => offered.slug === set.slug))
-      .toEqual([{ ...set, title: 'Practice set', collectionTitle: 'Practice collection', questionCount: 4, requiresAiGrading: false, mistakeCount: 0 }])
+      .toEqual([{ ...set, title: 'Practice set', collectionTitle: 'Practice collection', questionCount: 4, requiresAiGrading: false, mistakeCount: 0, paid: null }])
     const response = await call(`${api}/practice/attempts/${newId()}`, { cookie: alice.cookie, method: 'PUT', body: set })
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     const { attempt } = await json(response)

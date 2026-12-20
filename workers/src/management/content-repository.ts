@@ -63,10 +63,11 @@ const previewFields = `CASE WHEN NOT EXISTS (SELECT 1 FROM collection_preview_gr
     AND NOT ${groupStaffAccess('groups.read', 'pg.group_id')})
   THEN (SELECT json_group_array(group_id ORDER BY group_id) FROM collection_preview_groups WHERE collection_id = c.id) ELSE NULL END AS groupIds,
   (SELECT json_group_array(json_object('kind', item.kind, 'id', item.item_id) ORDER BY item.kind, item.item_id) FROM collection_preview_items item
-    WHERE item.collection_id = c.id AND ${previewTarget('item.kind', 'item.item_id', 'c.id')}) AS items`
-type PreviewRow = { groupIds: string | null; items: string }
-const collectionPreview = (row: PreviewRow): CollectionPreview =>
-  ({ groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds) as string[], items: JSON.parse(row.items) as PreviewItem[] })
+    WHERE item.collection_id = c.id AND ${previewTarget('item.kind', 'item.item_id', 'c.id')}) AS items, c.paid_note AS paidNote`
+type PreviewRow = { groupIds: string | null; items: string; paidNote: string }
+const collectionPreview = (row: PreviewRow): CollectionPreview => ({
+  groupIds: row.groupIds === null ? null : JSON.parse(row.groupIds) as string[], items: JSON.parse(row.items) as PreviewItem[], paidNote: row.paidNote,
+})
 type ChoiceRow = Omit<PreviewChoice, 'published'> & { published: number }
 const previewChoice = ({ published, ...choice }: ChoiceRow): PreviewChoice => ({ ...choice, published: published === 1 })
 const choiceSources = {
@@ -182,11 +183,11 @@ export class ContentRepository extends StaffRepository {
   }
 
   /**
-   * Replaces a collection's preview groups and items at the collection's `revision`, for staff who edit its audience and
+   * Replaces a collection's preview groups and items, and its note on paid content, at the collection's `revision`, for staff who edit its audience and
    * can see every group of the current and the requested preview; every item must be content of the collection. The
    * collection as the workspace lists it with its preview, or null.
    */
-  async saveCollectionPreview(id: string, input: { groupIds: string[]; items: PreviewItem[] }, revision: number) {
+  async saveCollectionPreview(id: string, input: { groupIds: string[]; items: PreviewItem[]; paidNote: string }, revision: number) {
     const token = newId()
     const groups = JSON.stringify(input.groupIds)
     const items = JSON.stringify(input.items)
@@ -197,11 +198,11 @@ export class ContentRepository extends StaffRepository {
     const saved = 'EXISTS (SELECT 1 FROM collections WHERE id = ? AND write_token = ?)'
     const incomingItem = (field: 'kind' | 'id') => `json_extract(incoming.value, '$.${field}')`
     const [updated, , , , , , collection, preview] = await this.db.batch([
-      this.db.prepare(`UPDATE collections SET write_token = ?, revision = revision + 1
+      this.db.prepare(`UPDATE collections SET write_token = ?, paid_note = ?, revision = revision + 1
         WHERE id = ? AND revision = ? AND ${groupsExist}
           AND NOT EXISTS (SELECT 1 FROM json_each(?) incoming WHERE NOT (${previewTarget(incomingItem('kind'), incomingItem('id'), 'collections.id')}))
           AND ${access.sql}`)
-        .bind(token, id, revision, groups, input.groupIds.length, items, ...access.args, groups),
+        .bind(token, input.paidNote, id, revision, groups, input.groupIds.length, items, ...access.args, groups),
       await this.audit({ action: 'collection.preview_updated', target: id, detail: auditDetailSql<'collection.preview_updated'>({
         addedGroupIds: `json((SELECT json_group_array(incoming.value) FROM json_each(?1) incoming WHERE NOT EXISTS
           (SELECT 1 FROM collection_preview_groups old WHERE old.collection_id = c.id AND old.group_id = incoming.value)))`,

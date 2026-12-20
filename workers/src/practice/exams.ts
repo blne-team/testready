@@ -1,6 +1,6 @@
 import { minuteMs, pageLimits, type LearnerExam, type LearnerExamPage } from '@testready/shared'
 import { judgedRelease, latestRelease } from '../catalog/repository'
-import { contentAccess, learningAccess, liveAccount, previewItem } from '../platform/access-sql'
+import { contentAccess, learningAccess, liveAccount, paidAccess, previewItem } from '../platform/access-sql'
 import { pageOf } from '../platform/http'
 import { AccountRepository, afterCursor, sortCursor, sortCursorOf, type SortCursor } from '../platform/request'
 import { attemptsFrom, startAccess, summary, summaryColumns, type SummaryRow } from './repository'
@@ -17,7 +17,7 @@ export const examSections = (terms: string, collection: string) => `json_each(${
 export const examQuestionCount = (terms: string, collection: string) => `(SELECT COALESCE(SUM(MIN(json_extract(s.value, '$.count'),
   (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id))), 0) FROM ${examSections(terms, collection)})`
 
-type ExamRow = Omit<LearnerExam, 'requiresAiGrading' | 'latestAttempt'> & { requiresAiGrading: number }
+type ExamRow = Omit<LearnerExam, 'requiresAiGrading' | 'latestAttempt' | 'paid'> & { requiresAiGrading: number; paidNote: string | null }
 /** The order of the exams on offer: by collection title, exam title and id. */
 const examOrder = ['c.title COLLATE NOCASE', "json_extract(e.publication, '$.title') COLLATE NOCASE", 'e.id']
 /** The `cursor` query value of a page of exams (`sortCursor`). */
@@ -31,25 +31,29 @@ const previewedExam = previewItem('c', 'exam', 'e.id')
  */
 const examOpen = `e.published_revision IS NOT NULL AND ${contentAccess('?1', 'c', previewedExam)}
   AND ${liveAccount('?1', learningAccess('practice.read'), '?2')}`
+/** Exam `e` is published in live collection `c`, which the learner ?1, signed in with session ?2, sees as paid content. */
+const examPaid = `e.published_revision IS NOT NULL AND ${paidAccess('?1', 'c', previewedExam)}
+  AND ${liveAccount('?1', learningAccess('practice.read'), '?2')}`
 
 /** The published exams a learner can take, and their attempts at them, which run on the practice attempt engine. */
 export class ExamRepository extends AccountRepository {
   /**
-   * A page of the published exams in live collections the learner may open, after `cursor`, each with the learner's newest
-   * attempt at it.
+   * A page of the published exams in live collections the learner may open, or sees as paid content (`paid`), after
+   * `cursor`, each with the learner's newest attempt at it.
    */
   async list(cursor: SortCursor | null): Promise<LearnerExamPage> {
     const args = await this.args()
     const after = afterCursor(examOrder, cursor)
     // ?1 and ?2 the learner and session, then the cursor's values: the page of exams, which both statements read.
-    const page = `SELECT e.id FROM collection_exams e JOIN collections c ON c.id = e.collection_id WHERE ${examOpen} AND ${after.sql}
+    const page = `SELECT e.id FROM collection_exams e JOIN collections c ON c.id = e.collection_id WHERE (${examOpen} OR ${examPaid}) AND ${after.sql}
       ORDER BY ${examOrder.join(', ')} LIMIT ${pageLimits.exams + 1}`
     const [exams, attempts] = await this.db.batch([
       this.db.prepare(`
         SELECT e.id, e.published_revision AS revision, json_extract(e.publication, '$.title') AS title, c.title AS collectionTitle,
           json_extract(e.publication, '$.minutes') AS minutes, json_extract(e.publication, '$.passPercent') AS passPercent,
           ${examQuestionCount('e.publication', 'e.collection_id')} AS questionCount,
-          EXISTS (SELECT 1 FROM ${examSections('e.publication', 'e.collection_id')} WHERE ${judgedRelease('r')}) AS requiresAiGrading
+          EXISTS (SELECT 1 FROM ${examSections('e.publication', 'e.collection_id')} WHERE ${judgedRelease('r')}) AS requiresAiGrading,
+          CASE WHEN ${examOpen} THEN NULL ELSE c.paid_note END AS paidNote
         FROM collection_exams e JOIN collections c ON c.id = e.collection_id WHERE e.id IN (${page})
         ORDER BY ${examOrder.join(', ')}
       `).bind(...args, ...after.args),
@@ -60,10 +64,10 @@ export class ExamRepository extends AccountRepository {
     const now = Date.now()
     const latest = new Map((attempts.results as SummaryRow[]).map(row => [row.examId, summary(row, now)]))
     const { page: listed, last } = pageOf(exams.results as ExamRow[], pageLimits.exams)
-    const learnerExams = listed.map(({ requiresAiGrading, ...exam }): LearnerExam => {
+    const learnerExams = listed.map(({ requiresAiGrading, paidNote, ...exam }): LearnerExam => {
       const attempt = latest.get(exam.id)
       return {
-        ...exam, requiresAiGrading: requiresAiGrading === 1,
+        ...exam, requiresAiGrading: requiresAiGrading === 1, paid: paidNote === null ? null : { note: paidNote },
         latestAttempt: attempt?.exam ? {
           id: attempt.id, status: attempt.status, questionCount: attempt.questionCount, correct: attempt.correct, updatedAt: attempt.updatedAt,
           passed: attempt.exam.passed, remainingMs: attempt.exam.remainingMs,

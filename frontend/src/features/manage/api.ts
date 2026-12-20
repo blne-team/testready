@@ -1,6 +1,6 @@
 import type {
   AccountAccessChange, AccountAiAllowance, AccountAiAllowanceInput, AccountQuotas, AccountQuotasInput, GroupQuotas, GroupQuotasInput, AccountAction, AccountLink, AccountStatus, Invitation, InvitationInput, AccountPermission, AuditLogPage, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
-  CollectionPreview, PreviewChoicePage, PreviewItem, PreviewItemKind, SelectedPreviewChoice,
+  CollectionPreview, PreviewChoicePage, PreviewItemKind, SelectedPreviewChoice,
   LearnerGroup, LearnerPermission, ExamDraft, ExamInput, ExamSetChoice, ExamSummary, ManagedAccount, ManagedCollection, ManagedGroupMember,
   ManagerWorkspace, RecoveryRequest, PracticeSetPage, PracticeSetSummary, SavedExam, ManagedMaterial, MaterialBank, MaterialContent, MaterialDraft, MaterialSave,
 } from '@testready/shared'
@@ -71,8 +71,8 @@ export const managerApi = {
     request<{ preview: CollectionPreview; selected: SelectedPreviewChoice[] }>(`/collections/${encodeURIComponent(id)}/preview`, signal),
   previewChoices: (id: string, kind: PreviewItemKind, learningId: string | null, cursor: string | null, signal: AbortSignal) =>
     request<PreviewChoicePage>(withQuery(`/collections/${encodeURIComponent(id)}/preview/choices`, { kind, learningId, cursor }), signal),
-  /** Replaces the preview's groups and items at the collection's `revision`; the collection's revision moves on. */
-  saveCollectionPreview: (id: string, preview: { groupIds: string[]; items: PreviewItem[] }, revision: number, signal: AbortSignal) =>
+  /** Replaces the preview's groups and items, and its note on paid content, at the collection's `revision`; the collection's revision moves on. */
+  saveCollectionPreview: (id: string, preview: Omit<CollectionPreview, 'groupIds'> & { groupIds: string[] }, revision: number, signal: AbortSignal) =>
     request<{ collection: ManagedCollection; preview: CollectionPreview }>(`/collections/${encodeURIComponent(id)}/preview`, signal, 'PUT', { ...preview, revision }),
   exams: (collectionId: string, signal: AbortSignal) => request<{ exams: ExamSummary[]; sets: ExamSetChoice[] }>(`/collections/${encodeURIComponent(collectionId)}/exams`, signal),
   exam: (id: string, signal: AbortSignal) => request<{ exam: ExamDraft }>(`/exams/${encodeURIComponent(id)}`, signal),

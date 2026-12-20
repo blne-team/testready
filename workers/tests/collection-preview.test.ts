@@ -22,8 +22,9 @@ async function collectionRevision(cookie: string, collection: string): Promise<n
 }
 
 /** Saves the collection's preview as `cookie`, at the collection's current revision unless `revision` is given. */
-async function savePreview(cookie: string, collection: string, preview: { groupIds: string[]; items: PreviewItem[] }, revision?: number) {
-  return manage(cookie, `/collections/${collection}/preview`, 'PUT', { ...preview, revision: revision ?? await collectionRevision(cookie, collection) })
+async function savePreview(cookie: string, collection: string, preview: { groupIds: string[]; items: PreviewItem[]; paidNote?: string }, revision?: number) {
+  return manage(cookie, `/collections/${collection}/preview`, 'PUT',
+    { paidNote: '', ...preview, revision: revision ?? await collectionRevision(cookie, collection) })
 }
 
 const exam = (slug: string) => ({ title: 'Preview mock exam', minutes: 30, passPercent: 60, sections: [{ slug, count: 1 }] })
@@ -98,27 +99,39 @@ async function previewFixture() {
     ...fixture, collection, term, cited: { slug: practice.slug, questions: practice.questions }, shown, withheld, shownExam, withheldExam,
     hiddenModule, hiddenLecture, hiddenLearning, otherModule, visitor, member, outsider, visitors, items,
     hiddenLecturePath: `${fixture.learningPath}/lectures/${hiddenLecture}`,
-    /** Saves the preview as staff: the visitors' group and `items()` unless told otherwise. */
+    /** Saves the preview as staff: the visitors' group and `items()` unless told otherwise, with `paidNote`. */
     async preview(previewed = items(), groupIds = [visitors]) {
-      await expectStatus(savePreview(staff.cookie, collection, { groupIds, items: previewed }), 200)
+      await expectStatus(savePreview(staff.cookie, collection, { groupIds, items: previewed, paidNote }), 200)
     },
   }
 }
 
 type PreviewFixture = Awaited<ReturnType<typeof previewFixture>>
 
-/** What `cookie` reads of the fixture's content in the learner pages, by id, among what other tests share. */
+/** The note the fixture's preview gives its paid content. */
+const paidNote = 'Members of the full course open this. Ask the front desk to join.'
+
+/**
+ * What `cookie` reads of the fixture's content in the learner pages, by id, among what other tests share: the sets and
+ * exams it can open, and those it sees as paid content, with their notes.
+ */
 async function reach(fixture: PreviewFixture, cookie: string) {
+  type Listed = { id?: string; slug?: string; paid: { note: string } | null }
   const ours = (ids: string[]) => (entry: { id?: string; slug?: string }) => ids.includes(entry.id ?? entry.slug!)
-  const sets = (await json(await call(`${api}/catalog/sets`, { cookie }))).sets
-    .filter(ours([fixture.cited.slug, fixture.shown.slug, fixture.withheld.slug])).map((set: { slug: string }) => set.slug)
-  const exams = (await json(await call(`${api}/exams`, { cookie }))).exams
-    .filter(ours([fixture.shownExam, fixture.withheldExam])).map((entry: { id: string }) => entry.id)
+  const key = (entry: Listed) => entry.id ?? entry.slug!
+  const listed = async (path: string, field: string, ids: string[]) => ((await json(await call(`${api}${path}`, { cookie })))[field] as Listed[]).filter(ours(ids))
+  const allSets = await listed('/catalog/sets', 'sets', [fixture.cited.slug, fixture.shown.slug, fixture.withheld.slug])
+  const allExams = await listed('/exams', 'exams', [fixture.shownExam, fixture.withheldExam])
   const learnings = (await json(await call(`${api}/learning`, { cookie }))).learnings
     .filter(ours([fixture.learningId, fixture.hiddenLearning])).map((entry: { id: string }) => entry.id)
   const overview = await call(fixture.learningPath, { cookie })
   const found = (await json(await call(`${api}/tools/search?q=${fixture.term}`, { cookie }))).matches.map((match: { item: { prompt: string } }) => match.item.prompt)
-  return { sets: sets.sort(), exams: exams.sort(), learnings: learnings.sort(), overview: overview.ok ? (await json(overview)).learning : overview.status, found: found.sort() }
+  const open = (entries: Listed[]) => entries.filter(entry => !entry.paid).map(key).sort()
+  const paid = (entries: Listed[]) => entries.filter(entry => entry.paid).map(entry => [key(entry), entry.paid!.note]).sort()
+  return {
+    sets: open(allSets), exams: open(allExams), paidSets: paid(allSets), paidExams: paid(allExams),
+    learnings: learnings.sort(), overview: overview.ok ? (await json(overview)).learning : overview.status, found: found.sort(),
+  }
 }
 
 it('keeps the preview read focused on selections while paging modules of a chosen staff learning', async () => {
@@ -143,7 +156,7 @@ it('keeps the preview read focused on selections while paging modules of a chose
 describe('collection preview', () => {
   it('is edited with the audience grant in the collection’s scope, checked against the collection and audited', async () => {
     const { staff, collection, visitors, items, shown, withheldExam, materialId, hiddenModule, otherModule, learningId, moduleId } = await previewFixture()
-    const empty = { groupIds: [] as string[], items: [] as PreviewItem[] } satisfies CollectionPreview
+    const empty = { groupIds: [] as string[], items: [] as PreviewItem[], paidNote: '' } satisfies CollectionPreview
     const read = async (cookie: string) => manage(cookie, `/collections/${collection}/preview`)
     const offered = await json(await read(staff.cookie))
     expect(offered.preview).toEqual(empty)
@@ -221,23 +234,29 @@ describe('collection preview', () => {
 
     const everything = await reach(fixture, member.cookie)
     expect(everything).toMatchObject({
-      sets: [cited.slug, shown.slug, withheld.slug].sort(), exams: [shownExam, withheldExam].sort(), learnings: [learningId, hiddenLearning].sort(),
-      found: [`Shown question ${term}`, `Withheld question ${term}`],
+      sets: [cited.slug, shown.slug, withheld.slug].sort(), exams: [shownExam, withheldExam].sort(), paidSets: [], paidExams: [],
+      learnings: [learningId, hiddenLearning].sort(), found: [`Shown question ${term}`, `Withheld question ${term}`],
     })
     expect(everything.overview.modules).toHaveLength(2)
+    expect(everything.overview.paid).toBeNull()
 
     const previewed = await reach(fixture, visitor.cookie)
     expect(previewed).toMatchObject({ sets: [shown.slug], exams: [shownExam], learnings: [learningId], found: [`Shown question ${term}`] })
     expect(previewed.overview.modules.map((module: { id: string }) => module.id)).toEqual([moduleId])
     expect(previewed.overview.lectures.map((lecture: { id: string }) => lecture.id)).toEqual([lectureId])
     expect((await json(await call(lecturePath, { cookie: visitor.cookie }))).lecture.id).toBe(lectureId)
-    // Content outside the preview is not there, also by id.
+    // The rest of the collection is listed as paid content with the collection's note, and never opens, also by id.
+    expect(previewed.paidSets).toEqual([[cited.slug, paidNote], [withheld.slug, paidNote]].sort())
+    expect(previewed.paidExams).toEqual([[withheldExam, paidNote]])
+    expect(previewed.overview.paid).toMatchObject({
+      note: paidNote, modules: [expect.objectContaining({ id: fixture.hiddenModule })], lectures: [expect.objectContaining({ id: fixture.hiddenLecture })],
+    })
     await expectStatus(call(hiddenLecturePath, { cookie: visitor.cookie }), 404)
     await expectStatus(call(`${api}/learning/learnings/${hiddenLearning}`, { cookie: visitor.cookie }), 404)
     expect(await json(await call(`${api}/practice/attempts/${newId()}`,
       { cookie: visitor.cookie, method: 'PUT', body: { slug: withheld.slug, version: 1 } }), 404)).toEqual({ error: 'attempt_not_found' })
 
-    expect(await reach(fixture, outsider.cookie)).toMatchObject({ sets: [], exams: [], learnings: [], overview: 404, found: [] })
+    expect(await reach(fixture, outsider.cookie)).toMatchObject({ sets: [], exams: [], paidSets: [], paidExams: [], learnings: [], overview: 404, found: [] })
     await expectStatus(call(lecturePath, { cookie: outsider.cookie }), 404)
   })
 
@@ -310,7 +329,7 @@ describe('collection preview', () => {
     await sql('UPDATE collections SET published_at = 0 WHERE id = ?', collection)
     expect(await visible()).toEqual([shownExam])
     await sql('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', visitors, visitor.id)
-    expect(await reach(fixture, visitor.cookie)).toMatchObject({ sets: [], exams: [], learnings: [], overview: 404 })
+    expect(await reach(fixture, visitor.cookie)).toMatchObject({ sets: [], exams: [], paidSets: [], paidExams: [], learnings: [], overview: 404 })
   })
 
   it('leaves the tutors to the audience', async () => {

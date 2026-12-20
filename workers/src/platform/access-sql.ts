@@ -101,6 +101,14 @@ export const previewAccess = (account: string, collection: string, previewed: st
     WHERE preview_group.collection_id = ${collection}.id AND preview_member.user_id = ${account}) AND (${previewed}))`
 
 /**
+ * Account `account` sees content of live collection `collection` as paid: it reads the collection through the preview
+ * alone, outside the audience, and `previewed` (a SQL condition built from `previewItem`) does not admit the item. Lists
+ * show such content without opening it (`PaidContent`).
+ */
+export const paidAccess = (account: string, collection: string, previewed: string) =>
+  `(NOT (${collectionAccess(account, collection)}) AND ${previewAccess(account, collection, `NOT (${previewed})`)})`
+
+/**
  * Account `account` reads content of live collection `collection` that `previewed` (a SQL condition built from
  * `previewItem`) admits as a preview item: through the audience, which reads all of the collection, or through the
  * preview. Callers check the account's grants.

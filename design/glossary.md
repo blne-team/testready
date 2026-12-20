@@ -14,7 +14,7 @@ An assignment to one account or a **Learner group** that contributes to the abil
 The signed-in accounts eligible to see a collection's published content. Eligibility can include all signed-in accounts or members of specified **Learner groups**.
 
 **Collection preview**
-Part of a collection offered free to members of chosen **Learner groups** who are not in its **Collection audience**, such as people who registered themselves: its preview items (practice sets, exams, materials and modules of its staff **Learnings**), which they read and practise as the audience does while the collection is published. Everything else in the collection stays invisible to them, and the tutors stay with the audience.
+Part of a collection offered free to members of chosen **Learner groups** who are not in its **Collection audience**, such as people who registered themselves: its preview items (practice sets, exams, materials and modules of its staff **Learnings**), which they read and practise as the audience does while the collection is published. The rest of its published sets, exams and learning modules is its **Paid content** to them: listed and marked paid, never opened, with the note the collection's staff write on how to get access. The tutors stay with the audience.
 
 **Staff assignment**
 A management responsibility assigned to a manager at site scope, for a named **Learner group**, or for a collection.

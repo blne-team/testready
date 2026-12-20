@@ -1,5 +1,5 @@
 import { pageLimits, type CatalogSet, type CatalogSetPage } from '@testready/shared'
-import { collectionAccess, contentAccess, learningAccess, liveAccount, previewItem, type ContentReach } from '../platform/access-sql'
+import { collectionAccess, contentAccess, learningAccess, liveAccount, paidAccess, previewItem, type ContentReach } from '../platform/access-sql'
 import { pageOf } from '../platform/http'
 import { AccountRepository, afterCursor, sortCursor, sortCursorOf, type SortCursor } from '../platform/request'
 import { openMistake } from './attempts'
@@ -41,22 +41,28 @@ export const setCursor = (value: string | undefined) => sortCursor(value, setOrd
  * account's open mistakes among its questions.
  */
 export class CatalogRepository extends AccountRepository {
-  /** A page of the sets after `cursor`, or with `slug` only that set, when the account can practise it. */
+  /**
+   * A page of the sets after `cursor`, or with `slug` only that set, when the account can practise it, or sees it as its
+   * collection's paid content (`paid`).
+   */
   async list(cursor: SortCursor | null, slug: string | null): Promise<CatalogSetPage> {
     const after = afterCursor(setOrder, cursor)
+    const paid = `${paidAccess('?1', 'c', previewItem('c', 'practice_set', 'r.slug'))} AND ${latestRelease('r')}`
     const { results } = await this.db.prepare(`
       SELECT r.slug, r.version, r.title, (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id) AS questionCount,
         c.title AS collectionTitle,
         ${judgedRelease('r')} AS requiresAiGrading,
-        (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id AND ${openMistake('?1', { set: 'r.slug', lecture: 'NULL', question: 'q.id' })}) AS mistakeCount
+        (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id AND ${openMistake('?1', { set: 'r.slug', lecture: 'NULL', question: 'q.id' })}) AS mistakeCount,
+        CASE WHEN ${visibleQuestion('?1')} THEN NULL ELSE c.paid_note END AS paidNote
       FROM catalog_releases r JOIN collections c ON c.id = r.collection_id
-      WHERE ${visibleQuestion('?1')} AND ${liveAccount('?1', learningAccess('practice.read'), '?2')} AND (?3 IS NULL OR r.slug = ?3)
+      WHERE (${visibleQuestion('?1')} OR (${paid})) AND ${liveAccount('?1', learningAccess('practice.read'), '?2')} AND (?3 IS NULL OR r.slug = ?3)
         AND ${after.sql}
       ORDER BY ${setOrder.join(', ')} LIMIT ${pageLimits.practiceSets + 1}
-    `).bind(...await this.args(), slug, ...after.args).all<Omit<CatalogSet, 'requiresAiGrading'> & { requiresAiGrading: number }>()
+    `).bind(...await this.args(), slug, ...after.args)
+      .all<Omit<CatalogSet, 'requiresAiGrading' | 'paid'> & { requiresAiGrading: number; paidNote: string | null }>()
     const { page, last } = pageOf(results, pageLimits.practiceSets)
     return {
-      sets: page.map(set => ({ ...set, requiresAiGrading: set.requiresAiGrading === 1 })),
+      sets: page.map(({ paidNote, ...set }) => ({ ...set, requiresAiGrading: set.requiresAiGrading === 1, paid: paidNote === null ? null : { note: paidNote } })),
       nextCursor: last ? sortCursorOf(last.collectionTitle, last.title, last.slug) : null,
     }
   }

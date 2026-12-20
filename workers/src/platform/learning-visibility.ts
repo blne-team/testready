@@ -1,4 +1,4 @@
-import { collectionAccess, contentAccess, learningAccess, liveAccount, previewAccess, previewItem, type ContentReach } from './access-sql'
+import { collectionAccess, contentAccess, learningAccess, liveAccount, paidAccess, previewAccess, previewItem, type ContentReach } from './access-sql'
 
 /**
  * A learning `g` in collection `c` the account `account` (by default `?1`) may read: the collection is live, and the
@@ -19,6 +19,18 @@ export const readableLearning = (g = 'g', c = 'c', account = '?1', reach: Conten
 export const visibleModule = (m = 'm', account = '?1') => `${m}.published_revision IS NOT NULL AND EXISTS (SELECT 1
   FROM learnings module_learning JOIN collections module_collection ON module_collection.id = module_learning.collection_id
   WHERE module_learning.id = ${m}.learning_id AND ${contentAccess(account, 'module_collection', previewItem('module_collection', 'module', `${m}.id`))})`
+
+/**
+ * Module `m` is published, and the account `account` sees it as paid content: it reads the module's collection through its
+ * preview alone, which leaves the module out (`paidAccess`).
+ */
+export const paidModule = (m = 'm', account = '?1') => `${m}.published_revision IS NOT NULL AND EXISTS (SELECT 1
+  FROM learnings paid_learning JOIN collections paid_collection ON paid_collection.id = paid_learning.collection_id
+  WHERE paid_learning.id = ${m}.learning_id AND ${paidAccess(account, 'paid_collection', previewItem('paid_collection', 'module', `${m}.id`))})`
+
+/** Lecture `l` is published in a module that is paid content for the account `account` (`paidModule`). */
+export const paidLecture = (l = 'l', account = '?1') => `${l}.published_revision IS NOT NULL
+  AND EXISTS (SELECT 1 FROM learning_modules v WHERE v.id = ${l}.published_module_id AND ${paidModule('v', account)})`
 
 /**
  * Lecture `l` is published, and the module it was published in still is, where the account `account` reads it. Callers

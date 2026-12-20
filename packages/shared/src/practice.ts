@@ -1,6 +1,7 @@
 import { dayMs, minuteMs } from './limits.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { LearnerQuestion } from './question.ts'
+import type { PaidContent } from './collection-preview.ts'
 
 /** A release of a practice set: its slug and version. */
 export interface CatalogVersion {
@@ -16,6 +17,8 @@ export interface CatalogSet extends CatalogVersion {
   collectionTitle: string
   /** The learner's open mistakes among this set's questions (`openMistake`), which practising mistakes asks. */
   mistakeCount: number
+  /** Set when the learner sees the set through its collection's free preview but cannot practise it. */
+  paid: PaidContent | null
 }
 
 /** A page of the practice sets on offer (`GET /catalog/sets?cursor=`), with the cursor of the next, null on the last. */
@@ -105,6 +108,8 @@ export interface LearnerExam {
   passPercent: number
   questionCount: number
   requiresAiGrading: boolean
+  /** Set when the learner sees the exam through its collection's free preview but cannot take it. */
+  paid: PaidContent | null
   latestAttempt: {
     id: string
     status: 'in_progress' | 'completed'

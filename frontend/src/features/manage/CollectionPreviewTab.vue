@@ -15,6 +15,7 @@ import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/ui/components/card'
 import { Checkbox } from '@/ui/components/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
+import { Textarea } from '@/ui/components/textarea'
 import { Spinner } from '@/ui/components/spinner'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import LoadingState from '@/ui/LoadingState.vue'
@@ -66,10 +67,14 @@ const itemOf = (key: string): PreviewItem => {
   return { kind, id: itemId }
 }
 
-/** The preview as its form edits it: the chosen groups and the ticked items (each as `kind:id`), each list in one order. */
+/**
+ * The preview as its form edits it: the chosen groups and the ticked items (each as `kind:id`), each list in one order,
+ * and the note preview members read on the collection's paid content.
+ */
 const { draft, dirty, reset } = useDraft(() => ({
   groupIds: [...saved.value?.groupIds ?? []].sort(),
   items: (saved.value?.items ?? []).map(item => itemKey(item.kind, item.id)).sort(),
+  paidNote: saved.value?.paidNote ?? '',
 }))
 const conflict = computed(() => failure.value?.status === 409)
 
@@ -122,9 +127,9 @@ function reload() {
 
 function save() {
   if (!editable.value || !dirty.value || tooMany.value) return
-  const { groupIds, items } = draft.value
+  const { groupIds, items, paidNote } = draft.value
   return run(async signal => {
-    const result = await managerApi.saveCollectionPreview(props.collection.id, { groupIds, items: items.map(itemOf) }, props.collection.revision, signal)
+    const result = await managerApi.saveCollectionPreview(props.collection.id, { groupIds, items: items.map(itemOf), paidNote: paidNote.trim() }, props.collection.revision, signal)
     if (signal.aborted) return
     saved.value = result.preview
     reset()
@@ -216,6 +221,12 @@ onMounted(load)
                 <LoadingState v-if="browsing" />
                 <WorkspaceNotice v-if="browseError" :text="i18n.t(browseError)" tone="error" />
               </FieldSet>
+              <Field>
+                <FieldLabel :for="id + '-paid-note'">{{ i18n.t('collectionPaidNote') }}</FieldLabel>
+                <Textarea :id="id + '-paid-note'" v-model="draft.paidNote" rows="3" :maxlength="collectionPreviewLimits.paidNoteChars"
+                  :aria-describedby="id + '-paid-note-hint'" />
+                <FieldDescription :id="id + '-paid-note-hint'">{{ i18n.t('collectionPaidNoteHint') }}</FieldDescription>
+              </Field>
             </FieldGroup>
           </fieldset>
           <WorkspaceNotice v-if="tooMany" tone="error"
