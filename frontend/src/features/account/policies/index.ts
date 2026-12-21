@@ -28,6 +28,7 @@ const policyLabels = {
   downloadMyData: 'accountExport',
   saveConversations: 'settingsSaveAiConversations',
   reportAnswer: 'workspaceTutorReport',
+  lectureFeedback: 'lectureFeedback',
   readAloud: 'tutorVoiceRead',
   disconnect: 'settingsAgentDisconnect',
   agentRead: 'agentAccessRead',

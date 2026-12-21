@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  answerBodyBytes, boardChangesFields, changesEachItemOnce, itemResponse, learningLimits, lessonId, materialBatchBodyBytes, materialSectionBatch, mistakeLimits, ownMaterialInput, requestBodyLimits, type LearningCollectionPage, type LearningHome, type LearningPage,
+  answerBodyBytes, boardChangesFields, lectureFeedbackKinds, lectureFeedbackLimits, changesEachItemOnce, itemResponse, learningLimits, lessonId, materialBatchBodyBytes, materialSectionBatch, mistakeLimits, ownMaterialInput, requestBodyLimits, type LearningCollectionPage, type LearningHome, type LearningPage,
   withinPlotBudget, type BoardItemsPage, type LearnerLessonPages, type LearningMistake, type LectureRead, type LessonAnswer,
 } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
@@ -15,6 +15,7 @@ import { fileUse } from './stored-file-uses'
 import { textUse } from './text-use'
 import { LearningBoardRepository, type BoardRef } from './boards'
 import { discardProposal, keepProposal } from './board-proposals'
+import { LectureFeedbackStore } from './feedback'
 import { LearningMistakeRepository } from './mistakes'
 import { collectionCursor, learningCursor, LearningRepository } from './repository'
 import { idCursor, idField, idParam as param, notFound, optionalTrimmedField, parsed, positionCursor, revisionField, trimmedField } from '../platform/request'
@@ -37,6 +38,14 @@ const boardOf = (c: RequestContext): BoardRef => ({ learningId: param(c, 'id'), 
 const progressBody = z.strictObject({ revision: revisionField, step: z.number().int().min(0) })
 /** `POST …/lectures/:lectureId/answers`: an answer to a question stop of the lesson at the published revision the learner read. */
 const answerBody = z.strictObject({ revision: revisionField, questionId: lessonId, response: itemResponse })
+/**
+ * `POST …/lectures/:lectureId/feedback`: what the learner tells the site about the lecture and where in its lesson they
+ * were, with the id the browser gives the draft.
+ */
+const feedbackBody = z.strictObject({
+  id: idField, kind: z.enum(lectureFeedbackKinds), message: trimmedField(lectureFeedbackLimits.messageChars),
+  revision: revisionField, page: z.int().min(1), step: z.int().min(0),
+})
 /** `PUT …/boards/:boardId`: a board of the learner's own with its title, or their board on a lecture of the learning. */
 const newBoardBody = z.union([z.strictObject({ title: trimmedField(learningLimits.title) }), z.strictObject({ lectureId: idField })])
 /** A Mistake board's title, and the label its notes name each source of a mistake with, in the learner's language. */
@@ -113,6 +122,19 @@ route('POST', `${lecturePath}/answers`, 'learning.read', requestBodyLimit(answer
   if (answer === 'changed') return fail(c, 'lecture_changed', 409)
   if (answer === 'limit') return fail(c, 'answer_limit', 409)
   return answer === null ? notFound(c) : fail(c, answer, judgeRefusalStatus[answer])
+})
+
+// Feedback on a lecture of a staff learning, which the site's owner reads without who sent it.
+route('POST', `${lecturePath}/feedback`, 'learning.read', size, async c => {
+  const { learningId, id } = lectureOf(c)
+  const { id: feedbackId, ...feedback } = await parsed(c, feedbackBody)
+  const sent = await new LectureFeedbackStore(c).send(learningId, id, feedbackId, feedback)
+  if (sent === 'sent') return c.body(null, 204)
+  if (sent === 'invalid') return badRequest()
+  const access = await reauthorize(c, 'learning.read')
+  if (access.response) return access.response
+  if (sent === 'changed') return fail(c, 'lecture_changed', 409)
+  return sent === 'limit' ? fail(c, 'feedback_limit', 429) : notFound(c)
 })
 
 /**

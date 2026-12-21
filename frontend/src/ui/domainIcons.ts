@@ -1,6 +1,6 @@
 import {
   AudioLines, BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
-  GraduationCap, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessagesSquare, Mic, Presentation, Puzzle, Search,
+  GraduationCap, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
 
@@ -20,6 +20,7 @@ export const domainIcons = {
   // Learning
   learning: BookMarked,
   lecture: Presentation,
+  lectureFeedback: MessageSquareWarning,
   checkpoint: ClipboardCheck,
   checkpointResults: ClipboardList,
   board: LayoutTemplate,

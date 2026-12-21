@@ -1,7 +1,7 @@
 import type { AccountExportPage } from './accounts.ts'
 import type { BoardItem } from './board.ts'
 import type { ItemResponse } from './item.ts'
-import type { LectureInput } from './learning.ts'
+import type { LectureFeedbackInput, LectureInput } from './learning.ts'
 import type { LessonHeader, LessonPage } from './lesson.ts'
 import type { AttemptMode, AttemptSummary, CatalogVersion } from './practice.ts'
 import type { MaterialFile, MaterialReference, MaterialTextFormat } from './material.ts'
@@ -51,5 +51,7 @@ export type AccountExportRecord =
    * the run with when they save their tutor conversations, and the reply while what it rests on is still in their reach.
    */
   | { kind: 'turn'; conversationId: string; index: number; question: string | null; steers: string[]; reply: TutorReply | null }
+  /** Feedback the learner sent on a lecture, and where in its lesson they were. */
+  | { kind: 'lectureFeedback'; id: string; lectureId: string; createdAt: number; feedback: LectureFeedbackInput }
 
 export type AccountDataExportPage = AccountExportPage<AccountExportRecord>

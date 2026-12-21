@@ -7,8 +7,12 @@ import { editorOf } from '../platform/site-settings'
 import { idParam, keysetCursor, notFound, parsed, revisionField } from '../platform/request'
 import { readTraceRetention, updateTraceRetention } from '../platform/trace-retention'
 import { tutorReports } from '../tools/tutor-conversations'
+import { LectureFeedbackStore } from '../learning/feedback'
 
-/** Site data policy: how long tutor run records (traces and saved run content, never conversations) are kept, and the tutor replies learners reported. Owner-only. */
+/**
+ * Site data policy: how long tutor run records (traces and saved run content, never conversations) are kept, the tutor
+ * replies learners reported, and learners' feedback on lectures. Owner-only.
+ */
 export const dataRoutes = new Hono<App>()
 const route = hostedRoute(dataRoutes)
 
@@ -34,3 +38,6 @@ route('GET', '/data/tutor-reports/:id', 'owner', async c => {
   if (report) return c.json(report)
   return (await reauthorize(c, 'owner')).response ?? notFound(c)
 })
+
+route('GET', '/data/lecture-feedback', 'owner', async c =>
+  c.json(await new LectureFeedbackStore(c).list(keysetCursor(c.req.query('cursor')))))

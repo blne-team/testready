@@ -50,6 +50,7 @@ const managerSections = [
   { id: 'tutor-skills', group: 'ai', icon: domainIcons.tutorSkill, label: 'tutorSkillsTitle', route: 'manager-tutor-skills', access: account => canManage(account, 'ai.config.read') },
   { id: 'retention', group: 'data', icon: Clock, label: 'dataRetentionTitle', route: 'manager-retention', access: isOwner },
   { id: 'tutor-reports', group: 'data', icon: Flag, label: 'workspaceTutorReports', route: 'manager-tutor-reports', access: isOwner },
+  { id: 'lecture-feedback', group: 'data', icon: domainIcons.lectureFeedback, label: 'lectureFeedbackTitle', route: 'manager-lecture-feedback', access: isOwner },
   { id: 'audit', group: 'data', icon: ScrollText, label: 'managerAudit', route: 'manager-audit', access: account => canManage(account, 'audit.view') },
   { id: 'languages', group: 'site', icon: Languages, label: 'siteLanguagesTitle', route: 'manager-languages', access: isOwner },
   { id: 'sign-in', group: 'site', icon: LogIn, label: 'siteSignInTitle', route: 'manager-sign-in', access: isOwner },
@@ -90,6 +91,8 @@ export const managerLinks = {
   user: (accountId = '') => ({ name: 'manager-users', params: { accountId } }),
   group: (groupId = '') => ({ name: 'manager-groups', params: { groupId } }),
   tutorReport: (reportId = '') => ({ name: 'manager-tutor-reports', params: { reportId } }),
+  /** A staff learning's lecture in its editor. */
+  lectureEditor: (learningId: string, lectureId: string) => ({ name: 'manager-lecture-edit', params: { learningId, lectureId } }),
   /** A model profile, or `new` for a profile not yet saved; none opens the list. */
   aiProfile: (profileId?: string) => profileId ? { name: 'manager-ai-profile', params: { profileId } } : { name: 'manager-ai' },
   /** A learner group's model assignment, with `profile` suggested for it. */

@@ -125,6 +125,11 @@ const kinds = {
     data: `json_object('kind', 'turn', 'conversationId', c.id, 'index', t.turn_index, 'question', t.question,
       'steers', json(COALESCE(t.steers, '[]')), 'reply', json(${shownTutorReply()}))`,
   },
+  lectureFeedback: {
+    keys: [text('f.id')], from: 'lecture_feedback f ON f.user_id = owned.id',
+    data: `json_object('kind', 'lectureFeedback', 'id', f.id, 'lectureId', f.lecture_id, 'createdAt', f.created_at,
+      'feedback', json_object('kind', f.kind, 'message', f.message, 'revision', f.revision, 'page', f.page, 'step', f.step))`,
+  },
 } satisfies Record<AccountExportRecord['kind'], ExportKind>
 
 type KindName = keyof typeof kinds

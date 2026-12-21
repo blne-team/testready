@@ -9,7 +9,7 @@ import { useI18nStore } from '@/i18n/store'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import { boardConnection, learning, lectureMedia, lectureNarrationClip } from '../api'
 import { useLearningConversation } from '../conversations/useLearningConversation'
@@ -21,6 +21,7 @@ import { latestCompletedCheckpoints } from '../records/checkpointResults'
 import { usePracticeStart } from '@/app/practiceHandoff'
 import { lectureRoute, recordsRoute } from '../routes'
 import StudyLayout from '../StudyLayout.vue'
+import LectureFeedbackDialog from './LectureFeedbackDialog.vue'
 import { useLearningStore } from '../store'
 
 /**
@@ -69,6 +70,25 @@ const lessonLayer = computed(() => ({
 }))
 const learnerLayer = computed(() => ({ key: `lecture:${lectureId}`, connection, tutor, canAsk: canAsk.value }))
 const citationPlaces = { page: { kind: 'lesson', learningId, lectureId } } as const
+
+/**
+ * Feedback on a staff learning's lecture, from the lecture's menu, sent with where the learner is: the page (from 1) and
+ * the step on it (from 0). The lesson pauses while they write.
+ */
+const canSendFeedback = computed(() => !overview.value.owned)
+const feedbackOpen = ref(false)
+function openFeedback() {
+  playback.pause()
+  feedbackOpen.value = true
+}
+const feedbackPlace = computed(() => {
+  const current = playback.current.value
+  return {
+    revision: props.lecture.revision,
+    page: current ? playback.pages.value.indexOf(current.page) + 1 : 1,
+    step: playback.applied.value && current ? current.number : 0,
+  }
+})
 
 /** Phones show the current page in one column; the board opens on request. */
 const { boardWide: wide } = useLayoutBreakpoints()
@@ -154,7 +174,7 @@ const shownNotice = computed(() => notice.value ?? answers.message.value ?? prog
       <Button v-if="canTakeCheckpoint" size="sm" class="hidden sm:inline-flex" :disabled="busy" @click="practise">
         <domain.checkpoint aria-hidden="true" />{{ i18n.t(checkpointLabel) }}
       </Button>
-      <DropdownMenu v-if="canTakeCheckpoint || latestCheckpoint">
+      <DropdownMenu v-if="canTakeCheckpoint || latestCheckpoint || canSendFeedback">
         <DropdownMenuTrigger as-child>
           <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-10" :aria-label="i18n.t('lectureActions')"><Ellipsis aria-hidden="true" /></Button>
         </DropdownMenuTrigger>
@@ -163,6 +183,10 @@ const shownNotice = computed(() => notice.value ?? answers.message.value ?? prog
           <DropdownMenuItem v-if="latestCheckpoint" as-child>
             <RouterLink :to="recordsRoute(learningId)"><domain.checkpointResults aria-hidden="true" />{{ i18n.t('learningRecords') }}</RouterLink>
           </DropdownMenuItem>
+          <template v-if="canSendFeedback">
+            <DropdownMenuSeparator v-if="canTakeCheckpoint || latestCheckpoint" />
+            <DropdownMenuItem @select="openFeedback"><domain.lectureFeedback aria-hidden="true" />{{ i18n.t('lectureFeedback') }}</DropdownMenuItem>
+          </template>
         </DropdownMenuContent>
       </DropdownMenu>
     </template>
@@ -176,4 +200,5 @@ const shownNotice = computed(() => notice.value ?? answers.message.value ?? prog
         :citation-places="citationPlaces" />
     </template>
   </StudyLayout>
+  <LectureFeedbackDialog v-if="canSendFeedback" v-model:open="feedbackOpen" :learning-id="learningId" :lecture-id="lectureId" :where="feedbackPlace" />
 </template>

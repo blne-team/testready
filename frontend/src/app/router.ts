@@ -155,6 +155,8 @@ const router = createRouter({
         { path: 'data/retention', name: 'manager-retention', component: () => import('@/features/data-privacy/RetentionView.vue'), meta: section('retention') },
         { path: 'data/tutor-reports/:reportId?', name: 'manager-tutor-reports', component: () => import('@/features/data-privacy/TutorReportsView.vue'),
           meta: section('tutor-reports') },
+        { path: 'data/lecture-feedback', name: 'manager-lecture-feedback', component: () => import('@/features/data-privacy/LectureFeedbackView.vue'),
+          meta: section('lecture-feedback') },
         { path: 'site/languages', name: 'manager-languages', component: () => import('@/features/site-settings/LanguagesView.vue'), meta: section('languages') },
         { path: 'site/limits', name: 'manager-limits', component: () => import('@/features/site-settings/LimitsView.vue'), meta: section('limits') },
         { path: 'site/sign-in', name: 'manager-sign-in', component: () => import('@/features/site-settings/SignInView.vue'), meta: section('sign-in') },

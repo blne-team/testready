@@ -1,5 +1,5 @@
 import type {
-  LearningCollectionPage, LearningPage,
+  LearningCollectionPage, LearningPage, LectureFeedbackInput,
   LearningBoard, LearningBoardSummary, BoardContent, BoardItemsPage, KeptProposal, LearnerLessonPages, LearningHome, ItemResponse, LecturePage,
   LectureRead, LearningMistake, LearningOverview, LessonAnswer, LessonPosition, MaterialSave, OwnMaterial,
 } from '@testready/shared'
@@ -72,6 +72,12 @@ export const learning = {
   /** Has the Worker grade and record an answer to a question stop of the lesson at the published revision the learner read. */
   answer: (learningId: string, id: string, revision: number, questionId: string, response: ItemResponse, signal: AbortSignal) =>
     hostedRequest<{ answer: LessonAnswer }>(`${lecturePath(learningId, id)}/answers`, signal, 'POST', { revision, questionId, response }),
+  /**
+   * Sends the learner's feedback on the lecture under `feedbackId`, the draft's id, so a retry keeps it once; the site's
+   * owner reads it without who sent it.
+   */
+  feedback: (learningId: string, id: string, feedbackId: string, input: LectureFeedbackInput, signal: AbortSignal) =>
+    hostedRequest<void>(`${lecturePath(learningId, id)}/feedback`, signal, 'POST', { id: feedbackId, ...input }),
   /** Creates a board of the learner's own with its title, or their board on a lecture; a lecture's board they have answers it. */
   createBoard: (id: string, board: string, place: { title: string } | { lectureId: string }, signal: AbortSignal) =>
     hostedRequest<{ board: LearningBoardSummary }>(boardPath(id, board), signal, 'PUT', place),

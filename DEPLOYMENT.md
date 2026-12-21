@@ -290,6 +290,14 @@ on Keep cannot be recovered from those turns. Verify that keeping a new drawing 
 that a second Keep is refused. Once a drawing has been kept, any rollback must preserve the check for `kept_at IS NULL`
 on pending proposals.
 
+For a collection's paid notice, check `PRAGMA table_info(collections)`. If it has no `paid_note`, apply
+`ALTER TABLE collections ADD COLUMN paid_note TEXT NOT NULL DEFAULT ''` before deploying the application Worker; every
+collection then has an empty note, which its staff write in the collection's **Free preview** tab.
+
+For lecture feedback, check that `lecture_feedback` exists. If it does not, apply its `CREATE TABLE` and its three
+`CREATE INDEX` statements from `workers/schema.sql` before deploying the application Worker: the account export reads it,
+so without it **Download my data** fails as well as the feedback routes. Nothing else changes; the table starts empty.
+
 ## Roll back
 
 `$WRANGLER rollback --config "$TESTREADY_APP_CONFIG"` returns the application Worker to its previous version; do the

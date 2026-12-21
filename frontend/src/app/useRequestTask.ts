@@ -69,6 +69,7 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   no_mistakes: 'practiceNoMistakes',
   mistake_board_too_large: 'mistakeBoardTooLarge',
   exam_changed: 'examChanged',
+  feedback_limit: 'lectureFeedbackLimit',
   lecture_changed: 'lectureChanged',
   answer_limit: 'lessonAnswerLimit',
   board_changed: 'boardConflict',

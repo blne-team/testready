@@ -397,6 +397,24 @@ CREATE TABLE lecture_progress (
 );
 CREATE INDEX lecture_progress_lecture ON lecture_progress(lecture_id);
 
+-- What a learner told the site about a lecture (`LectureFeedbackInput`): its kind and message, and where in the lesson they
+-- were, at the published revision they read (`page` from 1, `step` on that page from 0). The site's owner reads it without
+-- who sent it; it goes with the learner's account or the lecture.
+CREATE TABLE lecture_feedback (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lecture_id TEXT NOT NULL REFERENCES learning_lectures(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL CHECK (revision >= 0),
+  page INTEGER NOT NULL CHECK (page >= 1),
+  step INTEGER NOT NULL CHECK (step >= 0),
+  kind TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX lecture_feedback_newest ON lecture_feedback(created_at, id);
+CREATE INDEX lecture_feedback_user ON lecture_feedback(user_id, created_at);
+CREATE INDEX lecture_feedback_lecture ON lecture_feedback(lecture_id);
+
 CREATE TABLE catalog_questions (
   release_id INTEGER NOT NULL REFERENCES catalog_releases(id),
   id TEXT NOT NULL,

@@ -438,3 +438,34 @@ export interface LessonPosition {
   step: number
   answers: Record<string, LessonAnswer>
 }
+
+/** What a learner's feedback on a lecture is about: an error in it, something unclear, its audio or captions, or a suggestion. */
+export const lectureFeedbackKinds = ['error', 'unclear', 'media', 'suggestion'] as const
+export type LectureFeedbackKind = typeof lectureFeedbackKinds[number]
+
+/** Feedback bounds: a message is at most `messageChars`, and an account sends at most `perDay` in a UTC day. */
+export const lectureFeedbackLimits = { messageChars: 2000, perDay: 20 } as const
+
+/**
+ * What the learner tells the site about a lecture, and where in its lesson they were: the published revision they read,
+ * the page (from 1) and the step on that page (from 0, before its first step). `POST …/lectures/:lectureId/feedback`
+ * sends it with the id the browser gives the draft, so a retry keeps it once.
+ */
+export interface LectureFeedbackInput {
+  kind: LectureFeedbackKind
+  message: string
+  revision: number
+  page: number
+  step: number
+}
+
+/**
+ * A learner's feedback as the site's owner reads it (`GET /manager/data/lecture-feedback`), newest first, without who
+ * sent it: the lecture and its learning by their current titles, and where in the lesson the learner was.
+ */
+export interface LectureFeedback extends LectureFeedbackInput {
+  id: string
+  createdAt: number
+  learning: { id: string; title: string }
+  lecture: { id: string; title: string }
+}

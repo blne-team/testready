@@ -115,7 +115,7 @@ export const learningToolLimits = {
  * query value is at most `cursorChars`.
  */
 export const pageLimits = {
-  accounts: 25, groupMembers: 25, auditEvents: 50, tutorReports: 20, practiceAttempts: 20, exportRecords: 100, exportBytes: 1_000_000,
+  accounts: 25, groupMembers: 25, auditEvents: 50, tutorReports: 20, lectureFeedback: 50, practiceAttempts: 20, exportRecords: 100, exportBytes: 1_000_000,
   tutorConversations: 24, tutorTurns: 20,
   learnings: 50, learningCollections: 50, practiceSets: 50, exams: 24, collectionLearnings: 50, practiceSetQuestions: 100,
   practiceSetBytes: 256 * kibibyte, boardItems: 500, boardBytes: 256 * kibibyte, lessonPages: 20, lessonBytes: 256 * kibibyte,

@@ -27,8 +27,9 @@ export const hostedErrorCodes = [
   // Learning; `answer_limit` when a learner gave a question stop as many answers as one revision of a lesson takes;
   // `board_save_too_large` when one save of a board's changes exceeds `requestBodyLimits.board`, and
   // `plot_expressions_too_long` when the plot expressions of one save or one lesson page exceed
-  // `plotLimits.saveExpressionChars`
-  'lecture_changed', 'answer_limit', 'board_changed', 'board_save_too_large', 'plot_expressions_too_long', 'details_changed', 'learning_sources_changed',
+  // `plotLimits.saveExpressionChars`; `feedback_limit` when an account sent its day's lecture feedback
+  // (`lectureFeedbackLimits.perDay`)
+  'feedback_limit', 'lecture_changed', 'answer_limit', 'board_changed', 'board_save_too_large', 'plot_expressions_too_long', 'details_changed', 'learning_sources_changed',
   'syllabus_limit',
   // An account's quotas (`LearnerQuotas`), each answered with the quota (`limit`) and how much is used (`used`, `QuotaUse`):
   // its stored files and its stored text in bytes, its own learnings, its own boards in a learning; and a written answer
