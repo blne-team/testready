@@ -5,6 +5,7 @@ import { learningLimits, type AuditAction, type AuditDetails } from '@testready/
 import { collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { siteMedia } from '../ai/capabilities'
 import { referencedSection, sectionRows } from '../catalog/materials'
+import { practisedRelease } from '../catalog/repository'
 import { auditStatement } from '../platform/audit'
 import type { RequestContext } from '../platform/http'
 import { AccountRepository } from '../platform/request'
@@ -66,10 +67,10 @@ const lessonCitable = (pages: string) =>
 
 /**
  * The checkpoint in `details`, if any, asks questions of the practice set release it names in the collection of learning
- * `g`. The lecture keeps that release, whether or not a newer one follows.
+ * `g`, a release learners practise (`practisedRelease`). The lecture keeps that release, whether or not a newer one follows.
  */
 const checkpoint = (details: string, collection = 'g.collection_id') => `(json_type(${details}, '$.practice') = 'null' OR EXISTS (
-  SELECT 1 FROM catalog_releases r WHERE r.collection_id = ${collection}
+  SELECT 1 FROM catalog_releases r WHERE r.collection_id = ${collection} AND ${practisedRelease('r')}
     AND (r.slug, r.version) = (json_extract(${details}, '$.practice.slug'), json_extract(${details}, '$.practice.version'))
     AND NOT EXISTS (SELECT 1 FROM json_each(${details}, '$.practice.questionIds') choice WHERE NOT EXISTS (
       SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND q.id = choice.value))))`

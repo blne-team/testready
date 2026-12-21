@@ -37,7 +37,7 @@ export const contentApi = {
    * each request's draft, so a save that fails midway can be repeated from the revision it reached: repeating a change is
    * harmless. Answers the draft as the last request saved it.
    */
-  async savePracticeSet(draft: Pick<PracticeSetForm, 'id' | 'collectionId' | 'title' | 'revision'>, changes: PracticeSetChanges,
+  async savePracticeSet(draft: Pick<PracticeSetForm, 'id' | 'collectionId' | 'title' | 'examOnly' | 'revision'>, changes: PracticeSetChanges,
     signal: AbortSignal, onSaved?: (saved: PracticeSetSummary) => void) {
     let revision = draft.revision
     let saved: PracticeSetSummary | undefined

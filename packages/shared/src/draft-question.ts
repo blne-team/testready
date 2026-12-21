@@ -15,6 +15,11 @@ export interface PracticeSetSummary {
   id: string
   collectionId: string
   title: string
+  /**
+   * The set is for exams only: once published so, only its collection's exams ask its questions, and Practice, Search,
+   * the tutor and lecture checkpoints leave it out.
+   */
+  examOnly: boolean
   revision: number
   publishedRevision: number | null
   questionCount: number
@@ -78,13 +83,14 @@ const position = z.number().int().min(0)
 /**
  * One request of a practice set's save (`PUT /manager/practice-sets/:id`), at most `practiceSetLimits.batchBytes` of JSON
  * and `practiceSetLimits.batchQuestions` questions:
- * the title, and changes to the draft's question rows, each at its position in the set: `questions` added or changed,
+ * the title, whether the set is for exams only, and changes to the draft's question rows, each at its position in the set: `questions` added or changed,
  * `moved` to another position, `removed`. `revision` is null for the request that creates the draft, else the revision the
  * request before it answered, so a save of several requests applies them in order. Each change is to its own question.
  */
 export const practiceSetBatch = z.strictObject({
   collectionId: z.string().regex(uuidPattern),
   title: z.string().trim().min(1).max(practiceSetLimits.title),
+  examOnly: z.boolean(),
   revision: z.number().int().min(0).nullable(),
   questions: z.array(questionSchema.extend({ position }))
     .refine(questions => questions.length <= practiceSetLimits.batchQuestions, refusedAs('practice_set_batch_too_large')),
@@ -106,12 +112,14 @@ type PracticeSetChange = { [K in keyof PracticeSetChanges]: { key: K; change: Pr
 
 /**
  * Splits a save's changes into requests of at most `practiceSetLimits.batchBytes` and `batchQuestions` changes each, in
- * order (removals, moves, then questions), each with the draft's title: at least one request, so a title change alone is
- * saved, and a change larger than a request alone in its own, which the Worker refuses as `practice_set_batch_too_large`.
- * Callers pass the form they edit; only its collection and title go into a request, as the Worker's batch is strict.
+ * order (removals, moves, then questions), each with the draft's title and whether it is for exams only: at least one
+ * request, so a change of those alone is saved, and a change larger than a request alone in its own, which the Worker
+ * refuses as `practice_set_batch_too_large`. Callers pass the form they edit; only its collection, title and `examOnly` go
+ * into a request, as the Worker's batch is strict.
  */
-export function practiceSetRequests({ collectionId, title }: Pick<PracticeSetBatch, 'collectionId' | 'title'>, { questions, moved, removed }: PracticeSetChanges) {
-  const fresh = (): PracticeSetRequest => ({ collectionId, title, questions: [], moved: [], removed: [] })
+export function practiceSetRequests({ collectionId, title, examOnly }: Pick<PracticeSetBatch, 'collectionId' | 'title' | 'examOnly'>,
+  { questions, moved, removed }: PracticeSetChanges) {
+  const fresh = (): PracticeSetRequest => ({ collectionId, title, examOnly, questions: [], moved: [], removed: [] })
   const changes: PracticeSetChange[] = [
     ...removed.map(change => ({ key: 'removed' as const, change })),
     ...moved.map(change => ({ key: 'moved' as const, change })),
@@ -137,11 +145,13 @@ const imageDataUrl = z.string().regex(/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+
   .refine(data => (data.length - data.indexOf(',') - 1) % 4 === 0)
 
 /**
- * A practice set file staff import: a title and its questions, each an item with an optional image as a base64 data URL.
- * The importer stores each image before it saves the set, which the Worker validates again.
+ * A practice set file staff import: a title, whether the set is for exams only (it is not unless the file says so), and
+ * its questions, each an item with an optional image as a base64 data URL. The importer stores each image before it saves
+ * the set, which the Worker validates again.
  */
 export const practiceSetFileSchema = z.strictObject({
   title: z.string().trim().min(1).max(practiceSetLimits.title),
+  examOnly: z.boolean().default(false),
   questions: z.array(z.strictObject({
     item,
     image: z.strictObject({

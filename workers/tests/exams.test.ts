@@ -82,6 +82,63 @@ describe('exams', () => {
     expect(await json(await startExam(learner.cookie, exam, 1).response, 409)).toEqual({ error: 'exam_changed' })
   })
 
+  it('alone ask the questions of an exam-only set, which Practice, Search and the preview leave out', async () => {
+    const staff = await owner()
+    const audience = await group('Held exam cohort')
+    const open = await publishedPractice(staff.cookie, [question('Reactance practised openly')], { groupIds: [audience] })
+    const held = { slug: newId(), questions: questions('Reactance held for the exam', 3) }
+    const heldSave = (revision: number | null, examOnly: boolean) => manage(staff.cookie, `/practice-sets/${held.slug}`, 'PUT',
+      practiceSetSave({ collectionId: open.collection, title: 'Exam pool', examOnly, questions: held.questions, revision }))
+    expect((await json(await heldSave(null, true))).practiceSet).toMatchObject({ examOnly: true, revision: 0 })
+    await expectStatus(manage(staff.cookie, `/practice-sets/${held.slug}/publish`, 'POST', { revision: 0 }), 200)
+    expect((await json(await manage(staff.cookie, `/practice-sets/${held.slug}`))).practiceSet).toMatchObject({ examOnly: true, publishedRevision: 0 })
+    expect((await json(await manage(staff.cookie, `/collections/${open.collection}/practice-sets`))).practiceSets
+      .map((set: { id: string; examOnly: boolean }) => [set.id, set.examOnly]).sort()).toEqual([[open.slug, false], [held.slug, true]].sort())
+
+    // Staff draw an exam from it, and cannot offer it as a free practice set.
+    const choices = await json(await manage(staff.cookie, `/collections/${open.collection}/exams`))
+    expect(choices.sets.map((set: { slug: string; examOnly: boolean }) => [set.slug, set.examOnly]).sort()).toEqual([[open.slug, false], [held.slug, true]].sort())
+    const previewChoices = await json(await manage(staff.cookie, `/collections/${open.collection}/preview/choices?kind=practice_set`))
+    expect(previewChoices.choices.map((choice: { id: string }) => choice.id)).toEqual([open.slug])
+    const exam = newId()
+    const terms = { title: 'Held exam', minutes: 30, passPercent: 60, sections: [{ slug: held.slug, count: 2 }] }
+    await expectStatus(manage(staff.cookie, `/exams/${exam}`, 'PUT', { collectionId: open.collection, ...terms, revision: null }), 200)
+    await expectStatus(manage(staff.cookie, `/exams/${exam}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+
+    // A learner does not find the set in Practice or Search and cannot start practising it.
+    const learner = await signedIn('held-set-learner', { permissions: [...practising, 'search.view'] })
+    await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', audience, learner.id)
+    const listedSets = async () => (await json(await call(`${api}/catalog/sets`, { cookie: learner.cookie }))).sets
+      .map((set: { slug: string }) => set.slug).filter((slug: string) => [open.slug, held.slug].includes(slug))
+    const found = async () => (await json(await call(`${api}/tools/search?q=reactance`, { cookie: learner.cookie }))).matches
+      .map((match: { item: { prompt: string } }) => match.item.prompt)
+    const practise = () => call(`${api}/practice/attempts/${newId()}`, { cookie: learner.cookie, method: 'PUT', body: { slug: held.slug, version: 1 } })
+    expect(await listedSets()).toEqual([open.slug])
+    expect((await json(await call(`${api}/catalog/sets?set=${held.slug}`, { cookie: learner.cookie }))).sets).toEqual([])
+    expect(await found()).toEqual(['Reactance practised openly'])
+    await expectStatus(practise(), 404)
+    await expectStatus(call(`${api}/practice/attempts/${newId()}`, { cookie: learner.cookie, method: 'PUT', body: { slug: held.slug, version: 1, mode: 'mistakes' } }), 404)
+
+    // The exam asks its questions, and its review shows them once it is over.
+    expect((await listExams(learner.cookie)).filter(entry => entry.id === exam)).toEqual([expect.objectContaining({ questionCount: 2 })])
+    const { path, response } = startExam(learner.cookie, exam)
+    const attempt: SavedAttempt = (await json(await response)).attempt
+    expect(attempt).toMatchObject({ mode: 'exam', questionCount: 2 })
+    await expectStatus(command(learner.cookie, path, attempt.revision, { type: 'finish' }), 200)
+    const review = await reviewOf(learner.cookie, path)
+    expect(review.map(entry => entry.question.id).every(id => held.questions.some(question => question.id === id))).toBe(true)
+    // Having met them in the exam does not open the set for practice, in Practice's mistakes or anywhere else.
+    expect(await listedSets()).toEqual([open.slug])
+    await expectStatus(practise(), 404)
+
+    // Published again as a set learners practise, it is offered like any other.
+    expect((await json(await heldSave(0, false))).practiceSet).toMatchObject({ examOnly: false, revision: 1 })
+    expect(await listedSets()).toEqual([open.slug])
+    await expectStatus(manage(staff.cookie, `/practice-sets/${held.slug}/publish`, 'POST', { revision: 1 }), 200)
+    expect((await listedSets()).sort()).toEqual([open.slug, held.slug].sort())
+    expect((await found()).length).toBe(4)
+  })
+
   it('are offered only to learners who may practise in the collection', async () => {
     const audience = await group('Exam cohort')
     const { exam } = await publishedExam({ groupIds: [audience] })

@@ -8,7 +8,7 @@ import { auditStatement } from '../platform/audit'
 import { quotaOf, quotaUse } from '../platform/quotas'
 import { bytePage, bytePageOf, pageOf } from '../platform/http'
 import { afterCursor, sortCursor, sortCursorOf, type SortCursor } from '../platform/request'
-import { latestRelease } from '../catalog/repository'
+import { latestRelease, practisedRelease } from '../catalog/repository'
 import { referencedSection, sectionRows } from '../catalog/materials'
 import {
   appended, author, AuthoringStore, authoredLecture, authoredModule, citable, lectureFields, lectureOrder, lectureReady,
@@ -100,7 +100,7 @@ export class LearningAuthoring extends AuthoringStore {
         FROM refs ref JOIN learnings g ON ${readable} JOIN materials m ON m.collection_id = g.collection_id
           JOIN ${sectionRows} ON ${referencedSection('ref')}`).bind(...args),
       this.db.prepare(`SELECT r.slug, r.version, r.title FROM catalog_releases r JOIN learnings g ON g.collection_id = r.collection_id
-        WHERE ${readable} AND ${latestRelease('r')} ORDER BY r.title COLLATE NOCASE, r.slug`).bind(...args),
+        WHERE ${readable} AND ${latestRelease('r')} AND ${practisedRelease('r')} ORDER BY r.title COLLATE NOCASE, r.slug`).bind(...args),
       this.db.prepare(`SELECT guide.instructions, guide.revision, ${publishedRevision('guide', 'guide')} AS publishedRevision
         FROM learning_guides guide JOIN learnings g ON g.id = guide.learning_id WHERE ${readable}`).bind(...args),
     ])
@@ -312,15 +312,15 @@ export class LearningAuthoring extends AuthoringStore {
   }
 
   /**
-   * A page of the questions of a practice set release in the learning's collection after position `after` (null for the
-   * first page), for picking a lecture checkpoint (`ReleaseQuestionPage`).
+   * A page of the questions of a practice set release learners practise in the learning's collection after position
+   * `after` (null for the first page), for picking a lecture checkpoint (`ReleaseQuestionPage`).
    */
   async questions(learningId: string, { slug, version }: CatalogVersion, after: number | null): Promise<ReleaseQuestionPage> {
     const bounds = { count: pageLimits.releaseQuestions, bytes: pageLimits.releaseQuestionBytes }
     const rows = `SELECT q.id, q.position, json_extract(q.item, '$.prompt') AS prompt,
         length(CAST(json_extract(q.item, '$.prompt') AS BLOB)) AS size
       FROM catalog_questions q JOIN catalog_releases r ON r.id = q.release_id JOIN learnings g ON g.collection_id = r.collection_id
-      WHERE g.id = ?3 AND (r.slug, r.version) = (?4, ?5) AND ${author('read')} AND q.position > ?6 ORDER BY q.position`
+      WHERE g.id = ?3 AND (r.slug, r.version) = (?4, ?5) AND ${practisedRelease('r')} AND ${author('read')} AND q.position > ?6 ORDER BY q.position`
     const { results } = await this.db.prepare(bytePage(rows, 'position', bounds))
       .bind(...await this.args(), learningId, slug, version, after ?? -1).all<{ id: string; prompt: string; position: number; page_start: number }>()
     const { page, last } = bytePageOf(results, bounds)

@@ -105,7 +105,7 @@ function saveDraft() {
   const output = generation.value
   if (busy.value || !output || !canSave.value || !collectionId.value || !draftTitle.value.trim()) return
   const id = newId()
-  const draft = { collectionId: collectionId.value, title: draftTitle.value.trim(), questions: output.questions }
+  const draft = { collectionId: collectionId.value, title: draftTitle.value.trim(), examOnly: false, questions: output.questions }
   phase.value = 'saving'
   void run(async signal => {
     await contentApi.savePracticeSet({ id, ...draft, revision: null }, practiceSetChanges(draft, []), signal)

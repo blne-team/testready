@@ -88,11 +88,15 @@ export type ExamSummary = Omit<ExamDraft, 'sections'> & { questionCount: number 
 /** An exam's draft as saving it answers: the draft, and how many questions it draws. */
 export type SavedExam = ExamDraft & Pick<ExamSummary, 'questionCount'>
 
-/** A practice set of the collection an exam can draw from: its latest release and how many questions it has. */
+/**
+ * A practice set of the collection an exam can draw from: its latest release, how many questions it has, and whether it
+ * is for exams only (`PracticeSetSummary.examOnly`), so learners meet its questions in exams alone.
+ */
 export interface ExamSetChoice {
   slug: string
   title: string
   questionCount: number
+  examOnly: boolean
 }
 
 /**

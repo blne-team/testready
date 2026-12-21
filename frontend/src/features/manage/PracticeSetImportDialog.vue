@@ -6,6 +6,7 @@ import { prepareStoredImage } from '@/app/storedImages'
 import { HostedRequestError } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import DialogContent from '@/ui/DialogContent.vue'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
@@ -107,7 +108,7 @@ async function readFile(file: File) {
     return { id: newId(), ...question, image: { id: images.at(-1)!.id, description: image.description } }
   })
   plan.value = {
-    draft: { id: newId(), collectionId: props.collectionId, title: parsed.data.title, questions, revision: null, publishedRevision: null },
+    draft: { id: newId(), collectionId: props.collectionId, title: parsed.data.title, examOnly: parsed.data.examOnly, questions, revision: null, publishedRevision: null },
     images, revision: null,
   }
 }
@@ -199,6 +200,7 @@ function importSet() {
 
         <div v-if="plan" class="grid gap-1 rounded-lg border p-3" role="status">
           <p class="font-medium wrap-anywhere" v-bind="i18n.content">{{ plan.draft.title }}</p>
+          <Badge v-if="plan.draft.examOnly" variant="secondary" class="justify-self-start">{{ i18n.t('practiceSetExamOnly') }}</Badge>
           <p class="text-sm text-muted-foreground">
             {{ i18n.t('practiceSetImportSummary', {
               questions: i18n.t('catalogQuestionCount', plan.draft.questions.length), images: i18n.t('practiceSetImportImages', plan.images.length) }) }}
@@ -219,6 +221,7 @@ function importSet() {
         <details class="min-w-0 rounded-lg border p-3 text-sm">
           <summary class="cursor-pointer font-medium">{{ i18n.t('practiceSetImportFormat') }}</summary>
           <p class="mt-2 text-muted-foreground">{{ i18n.t('practiceSetImportFormatHint') }}</p>
+          <p class="mt-2 text-muted-foreground">{{ i18n.t('practiceSetImportExamOnlyHint') }}</p>
           <pre class="mt-2 max-w-full overflow-x-auto rounded-md bg-muted p-3 text-xs" dir="ltr"><code>{{ example }}</code></pre>
         </details>
 

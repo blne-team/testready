@@ -425,14 +425,14 @@ describe('management writes', () => {
       { text: ' First ', correct: true, feedback: '' }, { text: 'Second' }, { text: 'Third', correct: true },
     ] } } }
     const { practiceSet: draft } = await json(await manage(staff.cookie, `/practice-sets/${setId}`, 'PUT', practiceSetSave({ collectionId: collection, title: 'Set', questions: [saved], revision: null })))
-    expect(draft).toEqual({ id: setId, collectionId: collection, title: 'Set', revision: 0, publishedRevision: null, questionCount: 1 })
+    expect(draft).toEqual({ id: setId, collectionId: collection, title: 'Set', examOnly: false, revision: 0, publishedRevision: null, questionCount: 1 })
     expect(await json(await manage(staff.cookie, `/practice-sets/${setId}`))).toEqual({ practiceSet: draft, nextCursor: null, questions: [{
       id: saved.id, item: { prompt: 'Which two?', interaction: { kind: 'choice', multiple: true, options: [
         { id: 'a', text: 'First', correct: true }, { id: 'b', text: 'Second', correct: false }, { id: 'c', text: 'Third', correct: true },
       ] } },
     }] })
     expect(await json(await manage(staff.cookie, `/practice-sets/${setId}/publish`, 'POST', { revision: 0 })))
-      .toEqual({ practiceSet: { id: setId, collectionId: collection, title: 'Set', revision: 0, publishedRevision: 0, questionCount: 1 } })
+      .toEqual({ practiceSet: { id: setId, collectionId: collection, title: 'Set', examOnly: false, revision: 0, publishedRevision: 0, questionCount: 1 } })
     expect((await json(await manage(staff.cookie, `/collections/${collection}`, 'PATCH', { action: 'publish', revision: 0 }))).collection)
       .toMatchObject({ revision: 1, status: 'published', hasPublishedContent: true })
 

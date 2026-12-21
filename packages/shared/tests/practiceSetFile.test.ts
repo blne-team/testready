@@ -19,6 +19,9 @@ test('an imported practice set reads each question as an item, with its option i
     ],
   })
   assert.equal(parsed.title, 'Bank 1')
+  // A set is one learners practise unless its file says it is for exams only.
+  assert.equal(parsed.examOnly, false)
+  assert.equal(practiceSetFileSchema.parse({ title: 'Pool', examOnly: true, questions: parsed.questions }).examOnly, true)
   assert.deepEqual(parsed.questions[0], {
     item: { prompt: 'Which one?', interaction: { kind: 'choice', multiple: false, options: [
       { id: 'a', text: 'First', correct: false }, { id: 'b', text: 'Second', correct: true },
@@ -47,7 +50,7 @@ test('a practice set holds any number of questions, saved in requests within the
   const question = { item: { prompt: 'Blank', interaction: { kind: 'textEntry', blanks: [{ accepted: ['x'] }] } } }
   const parsed = practiceSetFileSchema.parse({ title: 'Bank', questions: Array(5000).fill(question) })
   assert.equal(parsed.questions.length, 5000)
-  const draft = { collectionId: '019b1a2c-0000-7000-8000-000000000000', title: 'Bank' }
+  const draft = { collectionId: '019b1a2c-0000-7000-8000-000000000000', title: 'Bank', examOnly: false }
   const questions = parsed.questions.map(({ item }, position) => ({ id: `019b1a2c-0000-7000-8000-${String(position).padStart(12, '0')}`, item, position }))
   const requests = practiceSetRequests(draft, { questions, moved: [], removed: ['019b1a2c-0000-7000-9000-000000000000'] })
   assert.ok(requests.length > 1)
@@ -61,20 +64,21 @@ test('a practice set holds any number of questions, saved in requests within the
   // A request of more questions than a batch takes is refused by name.
   const tooMany = practiceSetBatch.safeParse({ ...draft, revision: 0, questions: questions.slice(0, practiceSetLimits.batchQuestions + 1), moved: [], removed: [] })
   assert.deepEqual((tooMany.error?.issues[0] as { params?: unknown } | undefined)?.params, { limit: 'practice_set_batch_too_large' })
-  // A title change alone is one request.
+  // A change of the title or of who the set is for is one request.
   assert.deepEqual(practiceSetRequests(draft, { questions: [], moved: [], removed: [] }), [{ ...draft, questions: [], moved: [], removed: [] }])
 })
 
 test('a save from the whole editor form sends only the batch fields, which the strict batch accepts', () => {
   const form = {
-    id: '019b1a2c-0000-7000-8000-00000000000a', collectionId: '019b1a2c-0000-7000-8000-000000000000', title: 'Bank',
+    id: '019b1a2c-0000-7000-8000-00000000000a', collectionId: '019b1a2c-0000-7000-8000-000000000000', title: 'Bank', examOnly: true,
     revision: null, publishedRevision: null, questions: [],
   }
   const question = { id: '019b1a2c-0000-7000-8000-000000000001', position: 0,
     item: { prompt: 'Which one?', interaction: { kind: 'choice' as const, multiple: false, options: [{ id: 'a', text: 'First', correct: true }, { id: 'b', text: 'Second', correct: false }] } } }
   const [request, ...rest] = practiceSetRequests(form, { questions: [question], moved: [], removed: [] })
   assert.equal(rest.length, 0)
-  assert.deepEqual(Object.keys(request!).sort(), ['collectionId', 'moved', 'questions', 'removed', 'title'])
+  assert.deepEqual(Object.keys(request!).sort(), ['collectionId', 'examOnly', 'moved', 'questions', 'removed', 'title'])
+  assert.equal(request!.examOnly, true)
   assert.equal(practiceSetBatch.safeParse({ ...request, revision: null }).success, true)
 })
 
@@ -88,7 +92,7 @@ test('the largest question fits one request, in the widest characters a text tak
         ({ id: letter.toLowerCase(), text: wide(itemLimits.optionChars), correct: index === 0, feedback: wide(itemLimits.feedbackChars) })) },
     },
   }
-  const request = { collectionId: largest.id, title: wide(practiceSetLimits.title), revision: Number.MAX_SAFE_INTEGER, questions: [largest], moved: [], removed: [] }
+  const request = { collectionId: largest.id, title: wide(practiceSetLimits.title), examOnly: false, revision: Number.MAX_SAFE_INTEGER, questions: [largest], moved: [], removed: [] }
   assert.equal(practiceSetBatch.safeParse(request).success, true)
   assert.ok(jsonBytes(request) <= practiceSetLimits.batchBytes)
 })

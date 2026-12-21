@@ -15,8 +15,11 @@ type QuestionRow = { id: string; position: number; item: string; imageId: string
 export type CollectionRow = Omit<ManagedCollection, 'groupIds' | 'hasPublishedContent'> & { groupIds: string | null; hasPublishedContent: number }
 
 /** A practice set draft `d` as the workspace lists it, with how many questions it holds. */
-const practiceSetFields = `d.id, d.collection_id AS collectionId, d.title, d.revision, d.published_revision AS publishedRevision,
+const practiceSetFields = `d.id, d.collection_id AS collectionId, d.title, d.exam_only AS examOnly, d.revision,
+  d.published_revision AS publishedRevision,
   (SELECT COUNT(*) FROM practice_set_questions q WHERE q.practice_set_id = d.id) AS questionCount`
+type PracticeSetRow = Omit<PracticeSetSummary, 'examOnly'> & { examOnly: number }
+const practiceSetSummary = ({ examOnly, ...row }: PracticeSetRow): PracticeSetSummary => ({ ...row, examOnly: examOnly === 1 })
 const materialFields = "id, collection_id AS collectionId, json_extract(draft, '$.title') AS title, revision, published_revision AS publishedRevision"
 /** A collection can be published once it has a practice release, a published material or a published staff learning. */
 const publishedContentExists = (collection: string) => `(EXISTS (SELECT 1 FROM catalog_releases WHERE collection_id = ${collection})
@@ -49,10 +52,11 @@ const sectionsReleased = (terms: string, collection: string) =>
   `(SELECT COUNT(*) FROM ${examSections(terms, collection)}) = json_array_length(${terms}, '$.sections')`
 /**
  * Whether a preview item of kind `kind` and id `id` (SQL expressions) is content of collection `collection`: a practice set
- * by slug, an exam, a material, or a module of a staff learning.
+ * by slug (one learners practise, not an exam-only set), an exam, a material, or a module of a staff learning.
  */
 const previewTarget = (kind: string, id: string, collection: string) => `CASE ${kind}
-  WHEN 'practice_set' THEN EXISTS (SELECT 1 FROM practice_set_drafts target WHERE target.id = ${id} AND target.collection_id = ${collection})
+  WHEN 'practice_set' THEN EXISTS (SELECT 1 FROM practice_set_drafts target WHERE target.id = ${id} AND target.collection_id = ${collection}
+    AND target.exam_only = 0)
   WHEN 'exam' THEN EXISTS (SELECT 1 FROM collection_exams target WHERE target.id = ${id} AND target.collection_id = ${collection})
   WHEN 'material' THEN EXISTS (SELECT 1 FROM materials target WHERE target.id = ${id} AND target.collection_id = ${collection} AND target.draft IS NOT NULL)
   WHEN 'module' THEN EXISTS (SELECT 1 FROM learning_modules target JOIN learnings staff ON staff.id = target.learning_id
@@ -71,7 +75,7 @@ const collectionPreview = (row: PreviewRow): CollectionPreview => ({
 type ChoiceRow = Omit<PreviewChoice, 'published'> & { published: number }
 const previewChoice = ({ published, ...choice }: ChoiceRow): PreviewChoice => ({ ...choice, published: published === 1 })
 const choiceSources = {
-  practice_set: { from: 'practice_set_drafts item', collection: 'item.collection_id', title: 'item.title', scope: '1' },
+  practice_set: { from: 'practice_set_drafts item', collection: 'item.collection_id', title: 'item.title', scope: 'item.exam_only = 0' },
   exam: { from: 'collection_exams item', collection: 'item.collection_id', title: "json_extract(item.draft, '$.title')", scope: '1' },
   material: { from: 'materials item', collection: 'item.collection_id', title: "json_extract(item.draft, '$.title')", scope: 'item.draft IS NOT NULL' },
   module: { from: 'learning_modules item JOIN learnings g ON g.id = item.learning_id', collection: 'g.collection_id',
@@ -255,8 +259,8 @@ export class ContentRepository extends StaffRepository {
     const access = await this.accessFor('content.read', '1', 'd.collection_id')
     const { results } = await this.db.prepare(`SELECT ${practiceSetFields} FROM practice_set_drafts d
       WHERE d.collection_id = ? AND ${access.sql} ORDER BY d.title COLLATE NOCASE, d.id`)
-      .bind(collectionId, ...access.args).all<PracticeSetSummary>()
-    return results
+      .bind(collectionId, ...access.args).all<PracticeSetRow>()
+    return results.map(practiceSetSummary)
   }
 
   /**
@@ -267,7 +271,7 @@ export class ContentRepository extends StaffRepository {
     const access = await this.accessFor('content.read', '1', 'd.collection_id')
     const { practiceSetQuestions: size, practiceSetBytes: bytes } = pageLimits
     // Each row says the bytes of the items before it on the page (`before`) and how many rows follow the cursor (`total`).
-    const [summary, rows] = await this.db.batch<PracticeSetSummary | QuestionRow & { total: number }>([
+    const [summary, rows] = await this.db.batch<PracticeSetRow | QuestionRow & { total: number }>([
       this.db.prepare(`SELECT ${practiceSetFields} FROM practice_set_drafts d WHERE d.id = ? AND ${access.sql}`).bind(id, ...access.args),
       this.db.prepare(`SELECT id, position, item, imageId, imageDescription, total FROM (
           SELECT q.id, q.position, q.item, q.image_id AS imageId, q.image_description AS imageDescription, COUNT(*) OVER () AS total,
@@ -277,8 +281,9 @@ export class ContentRepository extends StaffRepository {
         WHERE before < ? ORDER BY position, id`)
         .bind(id, ...access.args, cursor?.time ?? null, cursor?.time ?? null, cursor?.id ?? null, size, bytes),
     ])
-    const practiceSet = summary!.results[0] as PracticeSetSummary | undefined
-    if (!practiceSet) return null
+    const row = summary!.results[0] as PracticeSetRow | undefined
+    if (!row) return null
+    const practiceSet = practiceSetSummary(row)
     const page = rows!.results as (QuestionRow & { total: number })[]
     const last = page.length && page[0]!.total > page.length ? page.at(-1) : undefined
     const questions = page.map(({ id: questionId, item, imageId, imageDescription }): Question => ({
@@ -289,30 +294,31 @@ export class ContentRepository extends StaffRepository {
 
   /**
    * Saves one request of a practice set's save (`PracticeSetBatch`): creates the draft (`revision` null) or advances it
-   * from `revision`, with its title, and applies the request's changes to its question rows, keeping each question's view
-   * and search terms. Every image a question names must be uploaded to the draft's collection. The draft as saved, or null.
+   * from `revision`, with its title and whether it is for exams only, and applies the request's changes to its question
+   * rows, keeping each question's view and search terms. Every image a question names must be uploaded to the draft's collection. The draft as saved, or null.
    */
-  async saveDraft(id: string, { collectionId, title, revision, questions, moved, removed }: PracticeSetBatch): Promise<PracticeSetSummary | null> {
+  async saveDraft(id: string, { collectionId, title, examOnly, revision, questions, moved, removed }: PracticeSetBatch): Promise<PracticeSetSummary | null> {
     const token = newId()
     const rows = JSON.stringify(questions.map(({ id: questionId, position, item, image }) => {
       const view = itemView(item)
       return { id: questionId, position, item, view, terms: questionTerms(view), imageId: image?.id ?? null, imageDescription: image?.description ?? null }
     }))
     const access = await this.accessFor('content.write', '1', revision === null ? 'collections.id' : 'practice_set_drafts.collection_id')
-    // ?1 the question rows, ?2 the draft, ?3 its title, ?4 this request's write token, ?5 its collection, ?6 the revision.
+    // ?1 the question rows, ?2 the draft, ?3 its title, ?4 this request's write token, ?5 its collection, ?6 whether it is
+    // for exams only, ?7 the revision.
     const imagesUploaded = (collection: string) => `NOT EXISTS (SELECT 1 FROM json_each(?1) j
       WHERE json_extract(j.value, '$.imageId') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM question_images i
         WHERE i.id = json_extract(j.value, '$.imageId') AND i.collection_id = ${collection}))`
     const write = revision === null
-      ? this.db.prepare(`INSERT INTO practice_set_drafts (id, collection_id, title, write_token)
-          SELECT ?2, id, ?3, ?4 FROM collections WHERE id = ?5 AND ${imagesUploaded('collections.id')} AND ${access.sql}
-          ON CONFLICT DO NOTHING`).bind(rows, id, title, token, collectionId, ...access.args)
-      : this.db.prepare(`UPDATE practice_set_drafts SET title = ?3, write_token = ?4, revision = revision + 1
-          WHERE id = ?2 AND collection_id = ?5 AND revision = ?6 AND ${imagesUploaded('practice_set_drafts.collection_id')} AND ${access.sql}`)
-        .bind(rows, id, title, token, collectionId, revision, ...access.args)
+      ? this.db.prepare(`INSERT INTO practice_set_drafts (id, collection_id, title, exam_only, write_token)
+          SELECT ?2, id, ?3, ?6, ?4 FROM collections WHERE id = ?5 AND ${imagesUploaded('collections.id')} AND ${access.sql}
+          ON CONFLICT DO NOTHING`).bind(rows, id, title, token, collectionId, Number(examOnly), ...access.args)
+      : this.db.prepare(`UPDATE practice_set_drafts SET title = ?3, exam_only = ?6, write_token = ?4, revision = revision + 1
+          WHERE id = ?2 AND collection_id = ?5 AND revision = ?7 AND ${imagesUploaded('practice_set_drafts.collection_id')} AND ${access.sql}`)
+        .bind(rows, id, title, token, collectionId, Number(examOnly), revision, ...access.args)
     // ?1 the draft and ?2 the write token: the draft's own write in this batch succeeded.
     const written = 'EXISTS (SELECT 1 FROM practice_set_drafts WHERE id = ?1 AND write_token = ?2)'
-    const [, , , , , summary] = await this.db.batch<PracticeSetSummary>([
+    const [, , , , , summary] = await this.db.batch<PracticeSetRow>([
       write,
       await this.audit({ action: revision === null ? 'practice_set.created' : 'practice_set.updated', target: id },
         { sql: 'EXISTS (SELECT 1 FROM practice_set_drafts WHERE id = ? AND write_token = ?)', args: [id, token] }),
@@ -330,13 +336,14 @@ export class ContentRepository extends StaffRepository {
         .bind(id, token, JSON.stringify(removed)),
       this.db.prepare(`SELECT ${practiceSetFields} FROM practice_set_drafts d WHERE d.id = ? AND d.write_token = ?`).bind(id, token),
     ])
-    return summary!.results[0] ?? null
+    const saved = summary!.results[0]
+    return saved ? practiceSetSummary(saved) : null
   }
 
   /**
    * Publishes a practice set's draft at `revision`, which holds a question, as its next release: copies each question's
-   * view for learners with its search terms, after the set's title, and its whole item as its answer key; the draft's
-   * summary, or null.
+   * view for learners with its search terms, after the set's title, and its whole item as its answer key, and keeps
+   * whether the set is for exams only; the draft's summary, or null.
    */
   async publishDraft(id: string, revision: number): Promise<PracticeSetSummary | null> {
     const token = newId()
@@ -344,11 +351,11 @@ export class ContentRepository extends StaffRepository {
     // The draft at `revision` never changes, so the title read here is the one the batch publishes.
     const title = await this.db.prepare('SELECT title FROM practice_set_drafts WHERE id = ? AND revision = ?').bind(id, revision).first<string>('title')
     const released = 'FROM catalog_releases r JOIN practice_set_questions q ON q.practice_set_id = r.slug WHERE r.publication_id = ?'
-    const [published, , , , , summary] = await this.db.batch<PracticeSetSummary>([
-      this.db.prepare(`INSERT INTO catalog_releases (collection_id, slug, version, title, publication_id)
+    const [published, , , , , summary] = await this.db.batch<PracticeSetRow>([
+      this.db.prepare(`INSERT INTO catalog_releases (collection_id, slug, version, title, exam_only, publication_id)
         SELECT d.collection_id, d.id,
           COALESCE((SELECT MAX(r.version) FROM catalog_releases r WHERE r.slug = d.id), 0) + 1,
-          d.title, ? FROM practice_set_drafts d WHERE d.id = ? AND d.revision = ? AND d.published_revision IS NOT d.revision
+          d.title, d.exam_only, ? FROM practice_set_drafts d WHERE d.id = ? AND d.revision = ? AND d.published_revision IS NOT d.revision
           AND EXISTS (SELECT 1 FROM practice_set_questions q WHERE q.practice_set_id = d.id) AND ${access.sql}`)
         .bind(token, id, revision, ...access.args),
       await this.audit({ action: 'practice_set.published', target: id, detail: { revision } }),
@@ -361,7 +368,8 @@ export class ContentRepository extends StaffRepository {
       this.db.prepare(`SELECT ${practiceSetFields} FROM practice_set_drafts d WHERE d.id = ? AND EXISTS
         (SELECT 1 FROM catalog_releases WHERE publication_id = ?)`).bind(id, token),
     ])
-    return published!.meta.changes === 1 ? summary!.results[0] ?? null : null
+    const saved = published!.meta.changes === 1 ? summary!.results[0] : undefined
+    return saved ? practiceSetSummary(saved) : null
   }
 
   async canAccessContent(id: string, permission: CollectionManagementPermission, kind: 'collection' | 'practice_set' | 'material' | 'exam' = 'collection') {
@@ -486,14 +494,16 @@ export class ContentRepository extends StaffRepository {
     return updated!.results[0] ?? null
   }
 
-  /** A collection's exams, and the released practice sets of the collection they can draw from. */
+  /** A collection's exams, and the released practice sets of the collection they can draw from, exam-only sets among them. */
   async exams(collectionId: string): Promise<{ exams: ExamSummary[]; sets: ExamSetChoice[] }> {
     const access = await this.accessFor('content.read', '1', 'collection_exams.collection_id')
     const setsAccess = await this.accessFor('content.read', '1', 'r.collection_id')
-    const [exams, sets] = await this.db.batch<ExamRow | ExamSetChoice>([
+    type SetRow = Omit<ExamSetChoice, 'examOnly'> & { examOnly: number }
+    const [exams, sets] = await this.db.batch<ExamRow | SetRow>([
       this.db.prepare(`SELECT ${examFields} FROM collection_exams WHERE collection_exams.collection_id = ? AND ${access.sql}
         ORDER BY json_extract(collection_exams.draft, '$.title') COLLATE NOCASE, id`).bind(collectionId, ...access.args),
-      this.db.prepare(`SELECT r.slug, r.title, (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id) AS questionCount
+      this.db.prepare(`SELECT r.slug, r.title, (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id) AS questionCount,
+          r.exam_only AS examOnly
         FROM catalog_releases r WHERE r.collection_id = ? AND ${latestRelease('r')} AND ${setsAccess.sql}
         ORDER BY r.title COLLATE NOCASE, r.slug`).bind(collectionId, ...setsAccess.args),
     ])
@@ -502,7 +512,7 @@ export class ContentRepository extends StaffRepository {
         const { title, minutes, passPercent } = JSON.parse(draft) as ExamInput
         return { ...row, title, minutes, passPercent }
       }),
-      sets: sets.results as ExamSetChoice[],
+      sets: (sets.results as SetRow[]).map(({ examOnly, ...set }) => ({ ...set, examOnly: examOnly === 1 })),
     }
   }
 

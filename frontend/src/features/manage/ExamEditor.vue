@@ -211,7 +211,7 @@ async function refreshConflict(done: () => void) {
                     {{ i18n.t('examSetUnavailable') }}
                   </NativeSelectOption>
                   <NativeSelectOption v-for="set in [setBySlug.get(section.slug), ...available].filter(item => item !== undefined)" :key="set.slug" :value="set.slug">
-                    {{ set.title }}
+                    {{ set.examOnly ? i18n.t('examSetExamOnly', { title: set.title }) : set.title }}
                   </NativeSelectOption>
                 </NativeSelect>
               </Field>

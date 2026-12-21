@@ -72,6 +72,11 @@ A collection's **Free preview** tab can show chosen items to preview groups, suc
 A practice set holds any number of questions. A question can show an image, stored privately, with a short description
 that screen readers and the tutor read instead.
 
+Turn on **Exams only** for a set whose questions learners should first meet in a mock exam. Once it is published that
+way, only the collection's exams draw from it: learners do not find it in Practice or Search, the tutor does not read
+it, and it cannot be a lecture's checkpoint or a free preview's practice set. In an import file, add
+`"examOnly": true` beside the title.
+
 ### Import a question bank
 
 To bring in an existing bank, choose **Import from file** and select a JSON file:

@@ -184,7 +184,7 @@ describe('the largest practice-set batch', () => {
       return { id, position, item, view, terms: questionTerms(view) }
     }))
   }
-  const request = (questions: unknown[]) => ({ collectionId: newId(), title: 'Largest batch', revision: 0, questions, moved: [], removed: [] })
+  const request = (questions: unknown[]) => ({ collectionId: newId(), title: 'Largest batch', examOnly: false, revision: 0, questions, moved: [], removed: [] })
 
   it.each([
     ['short choices', (index: number) => ({ id: newId(), position: index, item: {

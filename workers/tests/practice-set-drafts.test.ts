@@ -10,8 +10,9 @@ import { attemptStart, owner, practiceSetSave, practising, question, signedIn } 
  * Saves `changes` in the requests the editor and importer send (`practiceSetRequests`), each at the revision the one
  * before answered; the draft as the last request saved it.
  */
-async function saveInBatches(cookie: string, setId: string, revision: number | null, { collectionId, title, ...changes }: PracticeSetRequest) {
-  const requests = practiceSetRequests({ collectionId, title }, changes)
+async function saveInBatches(cookie: string, setId: string, revision: number | null,
+  { collectionId, title, examOnly = false, ...changes }: Omit<PracticeSetRequest, 'examOnly'> & { examOnly?: boolean }) {
+  const requests = practiceSetRequests({ collectionId, title, examOnly }, changes)
   let saved: PracticeSetSummary | undefined
   for (const request of requests) {
     const body = { ...request, revision: saved?.revision ?? revision }
@@ -87,14 +88,14 @@ describe('practice set drafts', () => {
     // B leaves, C moves first, D is added between C and A, and A's prompt changes.
     const changed = { ...a, item: { ...a.item, prompt: 'A, revised' } }
     const { practiceSet: updated } = await json(await manage(staff.cookie, `/practice-sets/${setId}`, 'PUT', {
-      collectionId: collection, title: 'Order', revision: created.revision,
+      collectionId: collection, title: 'Order', examOnly: false, revision: created.revision,
       questions: [{ ...d, position: 1 }, { ...changed, position: 2 }], moved: [{ id: c.id, position: 0 }], removed: [b.id],
     }))
     expect(updated).toMatchObject({ revision: 1, questionCount: 3 })
     expect((await draftQuestions(staff.cookie, setId)).questions).toEqual([c, d, changed])
     // A request at a revision that moved on changes nothing.
     expect(await json(await manage(staff.cookie, `/practice-sets/${setId}`, 'PUT', {
-      collectionId: collection, title: 'Order', revision: created.revision, questions: [], moved: [], removed: [c.id],
+      collectionId: collection, title: 'Order', examOnly: false, revision: created.revision, questions: [], moved: [], removed: [c.id],
     }), 409)).toEqual({ error: 'management_conflict' })
     expect((await draftQuestions(staff.cookie, setId)).questions).toHaveLength(3)
     // Each change names its own question.
@@ -110,7 +111,7 @@ describe('practice set drafts', () => {
     const only = question('Only')
     await expectStatus(manage(staff.cookie, `/practice-sets/${setId}`, 'PUT', practiceSetSave({ collectionId: collection, title: 'Empty', questions: [only], revision: null })), 200)
     await expectStatus(manage(staff.cookie, `/practice-sets/${setId}`, 'PUT',
-      { collectionId: collection, title: 'Empty', revision: 0, questions: [], moved: [], removed: [only.id] }), 200)
+      { collectionId: collection, title: 'Empty', examOnly: false, revision: 0, questions: [], moved: [], removed: [only.id] }), 200)
     expect((await manage(staff.cookie, `/practice-sets/${setId}/publish`, 'POST', { revision: 1 })).status).toBe(409)
   })
 

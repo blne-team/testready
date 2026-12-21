@@ -139,10 +139,11 @@ export const mixedQuestions = (): Question[] => [
 
 /**
  * A practice set save request (`practiceSetBatch`) that writes `questions` at their positions in one request, as the
- * editor's first save of a set does.
+ * editor's first save of a set does; a set learners practise unless `examOnly`.
  */
-export const practiceSetSave = ({ questions, ...draft }: { collectionId: string; title: string; questions: { id: string; item: ItemInput }[]; revision: number | null }) =>
-  ({ ...draft, questions: questions.map((question, position) => ({ ...question, position })), moved: [], removed: [] })
+export const practiceSetSave = ({ questions, examOnly = false, ...draft }: {
+  collectionId: string; title: string; examOnly?: boolean; questions: { id: string; item: ItemInput }[]; revision: number | null
+}) => ({ ...draft, examOnly, questions: questions.map((question, position) => ({ ...question, position })), moved: [], removed: [] })
 
 export interface Practice {
   collection: string
@@ -150,8 +151,8 @@ export interface Practice {
   questions: Question[]
 }
 
-/** Publishes `questions` as a practice set in a new published collection, through the staff API. */
-export async function publishedPractice(cookie: string, questions: Question[], audience: { groupIds?: string[]; title?: string } = {}): Promise<Practice> {
+/** Publishes `questions` as a practice set in a new published collection, through the staff API; an exam-only set with `examOnly`. */
+export async function publishedPractice(cookie: string, questions: Question[], audience: { groupIds?: string[]; title?: string; examOnly?: boolean } = {}): Promise<Practice> {
   const collection = newId()
   const slug = newId()
   const groupIds = audience.groupIds ?? []
@@ -161,7 +162,7 @@ export async function publishedPractice(cookie: string, questions: Question[], a
   // The set is saved in the requests the editor sends (`practiceSetRequests`), each at the revision the one before answered.
   const { questions: positioned } = practiceSetSave({ collectionId: collection, title: 'Practice set', questions, revision: null })
   let revision: number | null = null
-  for (const request of practiceSetRequests({ collectionId: collection, title: 'Practice set' }, { questions: positioned as PracticeSetChanges['questions'], moved: [], removed: [] })) {
+  for (const request of practiceSetRequests({ collectionId: collection, title: 'Practice set', examOnly: audience.examOnly ?? false }, { questions: positioned as PracticeSetChanges['questions'], moved: [], removed: [] })) {
     revision = (await json(await manage(cookie, `/practice-sets/${slug}`, 'PUT', { ...request, revision }))).practiceSet.revision
   }
   await expectStatus(manage(cookie, `/practice-sets/${slug}/publish`, 'POST', { revision }), 200)

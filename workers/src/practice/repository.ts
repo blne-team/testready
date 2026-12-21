@@ -3,7 +3,7 @@ import {
   answerKeyFor, attemptOver, attemptProgress, itemKey, itemQuestion, itemQuestionFields, itemQuestionJoin, openMistake, openRowMistake, reviewedAnswer, reviewedAnswers, slotAnswers,
   verdictsShown, type ItemQuestionRow,
 } from '../catalog/attempts'
-import { checkpointReleaseMatches, latestRelease } from '../catalog/repository'
+import { checkpointReleaseMatches, latestRelease, practisedRelease } from '../catalog/repository'
 import { bytePage, bytePageOf, pageOf } from '../platform/http'
 import { AccountRepository, cursorOf, type KeysetCursor } from '../platform/request'
 import { contentAccess, learningAccess, liveAccount, previewItem } from '../platform/access-sql'
@@ -77,7 +77,8 @@ const readAccess = (token = '?') => `${attemptReach} AND ${liveAccount('a.user_i
  */
 export const startAccess = (previewed: string) => `${contentAccess('?1', 'c', previewed)}
   AND ${liveAccount('?1', learningAccess('practice.write'), '?2')}`
-const releaseStart = startAccess(previewItem('c', 'practice_set', 'r.slug'))
+/** The learner ?1 may start practising release `r` of collection `c`: a release learners practise, not an exam-only one. */
+const releaseStart = `${startAccess(previewItem('c', 'practice_set', 'r.slug'))} AND ${practisedRelease('r')}`
 /** The learner ?1's open mistake on question `q` of the release `r`. */
 const setMistake = openMistake('?1', { set: 'r.slug', lecture: 'NULL', question: 'q.id' })
 const setMistakesOpen = `EXISTS (SELECT 1 FROM catalog_questions q WHERE q.release_id = r.id AND ${setMistake})`
@@ -243,7 +244,7 @@ export class PracticeRepository extends AccountRepository {
   }
 
   /**
-   * Starts an attempt at the latest release of a practice set. `sequential` asks the whole set in set order, `random`
+   * Starts an attempt at the latest release of a practice set learners practise (`practisedRelease`). `sequential` asks the whole set in set order, `random`
    * draws `count` questions (all of them when null, as SQLite reads `LIMIT -1`) in random order, and `mistakes` asks, in set order, the learner's open
    * mistakes among them (`openMistake`); with none, nothing starts and the result is `no_mistakes`. `lectureId` records the
    * lecture whose checkpoint started it, which must be a published lecture the learner can read whose checkpoint uses that

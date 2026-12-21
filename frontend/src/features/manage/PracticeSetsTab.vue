@@ -8,6 +8,7 @@ import { pageAccess } from '@/app/pageAccess'
 import { useSignedInAccount } from '@/app/signedInAccount'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
@@ -90,6 +91,7 @@ function onImported(id: string) {
           <TableRow v-for="row in practiceSets" :key="row.id">
             <TableCell class="font-medium whitespace-normal">
               <RouterLink :to="link(row.id)" class="underline-offset-4 hover:underline"><bdi>{{ row.title }}</bdi></RouterLink>
+              <Badge v-if="row.examOnly" variant="secondary" class="ms-2 align-middle">{{ i18n.t('practiceSetExamOnly') }}</Badge>
             </TableCell>
             <TableCell class="text-end"><PublicationBadge :revision="row.revision" :published-revision="row.publishedRevision" /></TableCell>
           </TableRow>

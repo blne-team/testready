@@ -10,9 +10,11 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/components/card'
-import { Field, FieldError, FieldLabel } from '@/ui/components/field'
+import { Badge } from '@/ui/components/badge'
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { Spinner } from '@/ui/components/spinner'
+import { Switch } from '@/ui/components/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs'
 import QuestionCard from '@/ui/question/QuestionCard.vue'
 import { interactionLabel } from '@/ui/question/itemLabels'
@@ -127,7 +129,7 @@ function discard() {
 onMounted(() => {
   if (props.practiceSetId !== 'new') return void run(load, 'practiceSetUnavailable')
   const question = blankQuestion()
-  commit({ id: newId(), collectionId: props.collectionId, title: '', questions: [question], revision: null, publishedRevision: null })
+  commit({ id: newId(), collectionId: props.collectionId, title: '', examOnly: false, questions: [question], revision: null, publishedRevision: null })
   selectedId.value = question.id
 })
 
@@ -267,15 +269,25 @@ function publish(_action: 'publish' | 'withdraw', done?: () => void) {
             <template v-else>{{ i18n.t('managerNewPracticeSet') }}</template>
           </CardTitle>
           <CardDescription>{{ i18n.t('practiceSetQuestionCount', { n: draft.questions.length }) }}</CardDescription>
-          <CardAction><PublicationBadge :revision="draft.revision" :published-revision="draft.publishedRevision" /></CardAction>
+          <CardAction class="flex flex-wrap items-center justify-end gap-2">
+            <Badge v-if="draft.examOnly" variant="secondary">{{ i18n.t('practiceSetExamOnly') }}</Badge>
+            <PublicationBadge :revision="draft.revision" :published-revision="draft.publishedRevision" />
+          </CardAction>
         </CardHeader>
         <CardContent class="px-4 sm:px-6">
-          <fieldset ref="titleField" class="min-w-0" :disabled="busy || !canWrite">
+          <fieldset ref="titleField" class="grid min-w-0 gap-4" :disabled="busy || !canWrite">
             <Field :data-invalid="titleInvalid || undefined">
               <FieldLabel :for="id + '-title'">{{ i18n.t('managerPracticeSetTitle') }}</FieldLabel>
               <Input :id="id + '-title'" v-model="draft.title" v-bind="i18n.content" :maxlength="practiceSetLimits.title"
                 :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? id + '-title-error' : undefined" />
               <FieldError v-if="titleInvalid" :id="id + '-title-error'">{{ i18n.t('contentFieldRequired') }}</FieldError>
+            </Field>
+            <Field orientation="horizontal" class="items-start rounded-lg border p-4">
+              <FieldContent>
+                <FieldLabel :for="id + '-exam-only'">{{ i18n.t('practiceSetExamOnly') }}</FieldLabel>
+                <FieldDescription :id="id + '-exam-only-hint'">{{ i18n.t('practiceSetExamOnlyHint') }}</FieldDescription>
+              </FieldContent>
+              <Switch :id="id + '-exam-only'" v-model="draft.examOnly" :disabled="busy || !canWrite" :aria-describedby="id + '-exam-only-hint'" />
             </Field>
           </fieldset>
         </CardContent>
@@ -413,7 +425,8 @@ function publish(_action: 'publish' | 'withdraw', done?: () => void) {
         <Button v-if="canWrite && dirty" variant="ghost" type="button" :disabled="locked" @click="discard">{{ i18n.t('commonDiscardChanges') }}</Button>
         <PublicationActions :revision="draft.revision" :published-revision="draft.publishedRevision"
           :can-publish="canPublish" :busy="busy" :publish-disabled="locked || !publishable" publish-label="managerPublishPracticeSet"
-          :publish-confirmation="i18n.t('practiceSetPublishConfirm', { questions: i18n.t('practiceSetPublishQuestions', draft.questions.length) })"
+          :publish-confirmation="i18n.t(draft.examOnly ? 'practiceSetPublishConfirmExamOnly' : 'practiceSetPublishConfirm',
+            { questions: i18n.t('practiceSetPublishQuestions', draft.questions.length) })"
           :withdrawal="false" hide-badge :error="message && i18n.t(message)" @status="publish" />
         <span class="text-sm text-muted-foreground" role="status">{{ i18n.t(status) }}</span>
       </div>

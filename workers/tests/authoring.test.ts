@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { boardObjectLimits, learnerLesson, learnerQuotaDefaults, learningLimits, newId, pageLimits, requestBodyLimits, type LessonDocument, type LessonObject, type LessonPage } from '@testready/shared'
 import { api, call, expectStatus, json, manage } from './helpers/api'
-import { auditEvents, group, publishedPractice, question, signedIn, sql, grant, count, ids } from './helpers/fixtures'
+import { auditEvents, group, practiceSetSave, publishedPractice, question, signedIn, sql, grant, count, ids } from './helpers/fixtures'
 
 import { author, draftLecture, learningFixture, lectureFixture, orderSyllabus, prepareNarration, wholeLecture } from './helpers/learning'
 import { lessonAnimation, lessonImage, lottie, sampleLesson, firstPage, lessonSave } from './helpers/lessons'
@@ -196,6 +196,15 @@ describe('authoring rules', () => {
     const { workspace } = await json(await staffAuthor(`/learnings/${learningId}`))
     expect(ids(workspace.materials)).not.toContain(material.id)
     expect(workspace.banks.map((bank: { slug: string }) => bank.slug)).toEqual([practice.slug])
+    // An exam-only set of the collection is no checkpoint: the editor leaves it out, and a lecture cannot ask its questions.
+    const held = { slug: newId(), questions: [question('Held for the exam')] }
+    await expectStatus(manage(staff.cookie, `/practice-sets/${held.slug}`, 'PUT',
+      practiceSetSave({ collectionId: practice.collection, title: 'Exam pool', examOnly: true, questions: held.questions, revision: null })), 200)
+    await expectStatus(manage(staff.cookie, `/practice-sets/${held.slug}/publish`, 'POST', { revision: 0 }), 200)
+    expect((await json(await staffAuthor(`/learnings/${learningId}`))).workspace.banks.map((bank: { slug: string }) => bank.slug)).toEqual([practice.slug])
+    expect(await json(await staffAuthor(`/lectures/${lectureId}`, 'PUT', {
+      ...lectureDetails, practice: { slug: held.slug, version: 1, questionIds: [held.questions[0]!.id] }, revision: 1,
+    }), 409)).toEqual({ error: 'learning_sources_changed' })
   })
 
   it('read a draft saved back to what learners see as published, without publishing it again', async () => {

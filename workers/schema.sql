@@ -181,14 +181,16 @@ CREATE INDEX collection_preview_items_item ON collection_preview_items(kind, ite
 
 -- A practice set's draft: its title and revision, with its questions in `practice_set_questions`. Each save request
 -- advances the revision; `write_token` marks the request that last wrote the draft, so its question rows change in the
--- same batch only when the draft's own write succeeded.
+-- same batch only when the draft's own write succeeded. `exam_only` says the set is for exams only, which each release
+-- keeps as it was published (`catalog_releases.exam_only`).
 CREATE TABLE practice_set_drafts (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id),
   title TEXT NOT NULL,
   revision INTEGER NOT NULL DEFAULT 0,
   published_revision INTEGER,
-  write_token TEXT
+  write_token TEXT,
+  exam_only INTEGER NOT NULL DEFAULT 0 CHECK (exam_only IN (0, 1))
 );
 CREATE INDEX practice_set_drafts_collection ON practice_set_drafts(collection_id);
 
@@ -211,6 +213,9 @@ CREATE TABLE practice_set_questions (
 CREATE INDEX practice_set_questions_order ON practice_set_questions(practice_set_id, position, id);
 CREATE INDEX practice_set_questions_image ON practice_set_questions(image_id) WHERE image_id IS NOT NULL;
 
+-- A release of a practice set: its questions as published (`catalog_questions`), which learners practise at its latest
+-- version. An exam-only release (`exam_only`) is asked by its collection's exams alone: Practice, Search, the tutor and
+-- lecture checkpoints leave it out (`practisedRelease`).
 CREATE TABLE catalog_releases (
   id INTEGER PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id),
@@ -218,6 +223,7 @@ CREATE TABLE catalog_releases (
   version INTEGER NOT NULL CHECK (version > 0),
   title TEXT NOT NULL,
   publication_id TEXT UNIQUE,
+  exam_only INTEGER NOT NULL DEFAULT 0 CHECK (exam_only IN (0, 1)),
   UNIQUE (slug, version)
 );
 CREATE INDEX catalog_releases_collection ON catalog_releases(collection_id);
