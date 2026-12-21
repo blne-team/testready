@@ -49,7 +49,8 @@ frontend/src/
                 first-page group and collection directories and their cursors. Each directory has scoped page and ID reads
                 for continuation and for records opened by path) and GrantChecklist, the one checklist of grants for an
                 account, a learner group and a manager's group or collection delegation.
-                learning/ keeps its shell at the top (LearningView, the sidebar, overview, OutlineTree, api.ts, store.ts,
+                learning/ keeps its shell at the top (LearningView, the sidebar, overview with SyllabusTable (the syllabus a page at a time:
+                open, paid and coming-soon lectures), OutlineTree, api.ts, store.ts,
                 routes.ts) and LearningBoard, the one composition of every board (a lecture's, a learner's own, the authors'
                 read-only preview): the lesson as an optional layer of pages under the learner's layer, one selection of
                 lesson objects and board items, and the bar that acts on it. The rest is grouped by page: library/,

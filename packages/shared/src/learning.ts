@@ -9,13 +9,13 @@ import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } fr
 /**
  * Learning bounds. A syllabus has two levels: modules, each holding lectures. `modules` and `lectures` cap one learning,
  * and `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists, of which its front
- * page shows the latest `recentCheckpoints` completed ones. A learning or lecture cites at most `references` sections,
+ * page shows the latest `recentCheckpoints` completed ones, and its lectures `syllabusPage` at a time. A learning or lecture cites at most `references` sections,
  * whose text an author or agent reads `sectionReads` at a time. How many learnings and boards an account keeps, and how
  * much it stores, are its quotas (`LearnerQuotas`).
  */
 export const learningLimits = {
   title: 150, description: 4000, objectives: 2000, goal: 2000, references: 300, sectionReads: 16, questions: 200, guide: 4000,
-  modules: 200, lectures: 2000, checkpointAttempts: 100, recentCheckpoints: 3,
+  modules: 200, lectures: 2000, checkpointAttempts: 100, recentCheckpoints: 3, syllabusPage: 12,
 } as const
 
 /**
@@ -79,6 +79,11 @@ export interface LectureInput {
   references: MaterialReference[]
   /** Questions of one release of the collection's practice sets that check the lecture; the lecture keeps that release. */
   practice: (CatalogVersion & { questionIds: string[] }) | null
+  /**
+   * Whether a staff learning lists the lecture before it is published: learners who see its module find its title in the
+   * syllabus as coming soon and cannot open it. Absent means not listed; a save of the details replaces it like the rest.
+   */
+  announced?: boolean
 }
 
 export interface LectureSummary {
@@ -149,6 +154,11 @@ export interface LearningOverview extends LearningSummary {
    * the preview leaves out, with their lectures, which the learner sees in the outline but cannot open. Null otherwise.
    */
   paid: (PaidContent & { modules: (ModuleSummary & { description: string })[]; lectures: LectureSummary[] }) | null
+  /**
+   * The lectures announced but not published yet (`LectureInput.announced`) in the modules the learner sees, free or paid:
+   * their titles and places as their drafts have them, listed as coming soon, which the learner cannot open.
+   */
+  upcoming: LectureSummary[]
   /** The sections the learning cites that the learner can read. */
   sections: LearningMaterial[]
   boards: LearningBoardSummary[]

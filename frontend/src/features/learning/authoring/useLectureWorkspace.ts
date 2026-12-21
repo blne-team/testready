@@ -7,9 +7,9 @@ import { authoring } from './api'
 import { lessonSaves } from './lessonSaves'
 
 function details(lecture: LectureDraft) {
-  const { title, objectives, practice, references } = lecture
+  const { title, objectives, practice, references, announced = false } = lecture
   return {
-    title, objectives,
+    title, objectives, announced,
     practice: practice && { ...practice, questionIds: [...practice.questionIds] },
     references: references.map(reference => ({ ...reference })),
   }

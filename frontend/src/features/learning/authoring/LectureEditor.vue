@@ -231,8 +231,8 @@ function prepareNarration() {
 
 function save() {
   if (!canSave.value) return
-  const { title, objectives, references, practice } = draft.value
-  const input = { title: title.trim(), objectives: objectives.trim(), references, practice }
+  const { title, objectives, references, practice, announced } = draft.value
+  const input = { title: title.trim(), objectives: objectives.trim(), references, practice, announced }
   return run(async signal => {
     await author.saveDetails(input, signal)
     toast.success(i18n.t('managerSaved'))

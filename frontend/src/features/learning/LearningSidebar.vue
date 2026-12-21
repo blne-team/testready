@@ -77,9 +77,13 @@ const reading = (materialId: string, revision: number, sectionId?: string) => ro
       <SidebarGroupLabel>{{ i18n.t('learningOutline') }}</SidebarGroupLabel>
       <OutlineTree v-if="outline" :modules="outline.modules" :lectures="outline.lectures" sidebar>
         <template #lecture="{ lecture }">
-          <SidebarMenuButton v-if="lecture.paid && overview.paid" :tooltip="lecture.title"
+          <SidebarMenuButton v-if="lecture.access === 'upcoming'" disabled
+            class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center">
+            <LectureOutlineEntry :title="lecture.title" :completed="false" access="upcoming" compact />
+          </SidebarMenuButton>
+          <SidebarMenuButton v-else-if="lecture.access === 'paid' && overview.paid" :tooltip="lecture.title"
             class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center" @click="paid = overview.paid">
-            <LectureOutlineEntry :title="lecture.title" :completed="false" paid compact />
+            <LectureOutlineEntry :title="lecture.title" :completed="false" access="paid" compact />
           </SidebarMenuButton>
           <SidebarMenuButton v-else as-child :is-active="lectureId === lecture.id" :tooltip="lecture.title"
             class="h-auto min-h-8 items-start py-1.5 group-data-[collapsible=icon]:items-center">

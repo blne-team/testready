@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { ArrowDown, ArrowUp, Pencil, Plus } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Clock, Pencil, Plus } from '@lucide/vue'
 import { learningLimits, newId, type AuthoredModule, type AuthoredLecture, type LearningWorkspace, type ModuleSummary, type LectureSummary } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -15,6 +15,7 @@ import ConfirmAction from '@/ui/ConfirmAction.vue'
 import OutlineTree from '../OutlineTree.vue'
 import { lectureEditorRoute } from '../routes'
 import PublicationActions from '@/ui/PublicationActions.vue'
+import { Badge } from '@/ui/components/badge'
 import SyllabusRowMenu from './SyllabusRowMenu.vue'
 import { authoring } from './api'
 import { syllabusOrder, updateSyllabusLecture } from './syllabus'
@@ -131,8 +132,8 @@ function saveRename() {
     return
   }
   return run(async signal => {
-    const { id, learningId, revision, objectives, references, practice } = item
-    const saved = await authoring.saveLecture(id, { learningId, revision, title, objectives, references, practice }, signal)
+    const { id, learningId, revision, objectives, references, practice, announced } = item
+    const saved = await authoring.saveLecture(id, { learningId, revision, title, objectives, references, practice, announced }, signal)
     if (signal.aborted) return
     workspace.value = updateSyllabusLecture(workspace.value, saved.lecture, saved.modules)
     rename.value = undefined
@@ -224,6 +225,9 @@ function remove() {
                 <Button variant="ghost" size="icon-sm" :disabled="locked" :aria-label="i18n.t('learningRenameLecture')"
                   :title="i18n.t('learningRenameLecture')" @click="message = null; rename = { id: lecture.id, title: lecture.title }"><Pencil aria-hidden="true" /></Button>
               </template>
+              <Badge v-if="lecture.announced && lecture.publishedRevision === null" variant="outline" class="shrink-0 gap-1">
+                <Clock aria-hidden="true" />{{ i18n.t('lectureComingSoon') }}
+              </Badge>
               <PublicationActions :revision="lecture.revision" :published-revision="lecture.publishedRevision" :can-publish="workspace.can.publish" :busy="locked"
                 :withdrawal="false" :error="message && i18n.t(message)" @status="(action, done) => status('lectures', lecture.id, lecture.revision, action, done)" />
               <SyllabusRowMenu :title="lecture.title" :can-withdraw="workspace.can.publish && lecture.publishedRevision !== null" :can-delete="lecture.removable"

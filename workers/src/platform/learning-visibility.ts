@@ -33,6 +33,15 @@ export const paidLecture = (l = 'l', account = '?1') => `${l}.published_revision
   AND EXISTS (SELECT 1 FROM learning_modules v WHERE v.id = ${l}.published_module_id AND ${paidModule('v', account)})`
 
 /**
+ * Lecture `l` of a staff learning is announced but not published (`LectureInput.announced`), in a module the account
+ * `account` sees, free or paid: learners find its draft title in the syllabus as coming soon, and cannot open it.
+ */
+export const announcedLecture = (l = 'l', account = '?1') => `${l}.published_revision IS NULL
+  AND json_extract(${l}.draft, '$.announced') = 1
+  AND EXISTS (SELECT 1 FROM learnings announced_learning WHERE announced_learning.id = ${l}.learning_id AND announced_learning.owner_id IS NULL)
+  AND EXISTS (SELECT 1 FROM learning_modules v WHERE v.id = ${l}.module_id AND (${visibleModule('v', account)} OR ${paidModule('v', account)}))`
+
+/**
  * Lecture `l` is published, and the module it was published in still is, where the account `account` reads it. Callers
  * still check that the learning is readable.
  */

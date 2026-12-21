@@ -45,6 +45,8 @@ const lectureFields = {
     slug: idField, version: z.number().int().min(1),
     questionIds: z.array(idField).min(1).max(learningLimits.questions).transform(questionIds => [...new Set(questionIds)]),
   }).nullable().describe('A checkpoint: questions of one release of a practice set in the learning\'s collection, or null'),
+  announced: z.boolean().optional()
+    .describe('Whether a staff learning lists the lecture as coming soon before it is published; omitted means not listed'),
 }
 
 /** `PUT /lectures/:id` creating a lecture, appended to module `moduleId`, with no lesson yet. */

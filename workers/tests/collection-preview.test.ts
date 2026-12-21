@@ -260,6 +260,38 @@ describe('collection preview', () => {
     await expectStatus(call(lecturePath, { cookie: outsider.cookie }), 404)
   })
 
+  it('lists announced lectures as coming soon where their module shows, free or paid, and never opens them', async () => {
+    const fixture = await previewFixture()
+    const { visitor, member, outsider, learningId, moduleId, hiddenModule, lectureDetails, author: staffAuthor } = fixture
+    await fixture.preview()
+    const draft = async (title: string, module: string, announced?: boolean) => {
+      const id = newId()
+      await expectStatus(staffAuthor(`/lectures/${id}`, 'PUT',
+        { ...lectureDetails, title, practice: null, moduleId: module, revision: null, ...announced === undefined ? {} : { announced } }), 200)
+      return id
+    }
+    const unpublishedModule = newId()
+    await expectStatus(staffAuthor(`/modules/${unpublishedModule}`, 'PUT', { learningId, title: 'Draft topic', description: '', revision: null }), 200)
+    const soon = await draft('Soon in the preview', moduleId, true)
+    const later = await draft('Soon in paid content', hiddenModule, true)
+    await draft('Not announced', moduleId, false)
+    await draft('Never said', moduleId)
+    await draft('In a draft module', unpublishedModule, true)
+
+    const upcoming = async (cookie: string) => ((await reach(fixture, cookie)).overview.upcoming as { id: string; title: string; moduleId: string }[])
+      .map(({ id, title, moduleId: module }) => ({ id, title, module })).sort((a, b) => a.id.localeCompare(b.id))
+    const both = [{ id: soon, title: 'Soon in the preview', module: moduleId }, { id: later, title: 'Soon in paid content', module: hiddenModule }]
+      .sort((a, b) => a.id.localeCompare(b.id))
+    expect(await upcoming(member.cookie)).toEqual(both)
+    expect(await upcoming(visitor.cookie)).toEqual(both)
+    expect((await reach(fixture, outsider.cookie)).overview).toBe(404)
+    await expectStatus(call(`${fixture.learningPath}/lectures/${soon}`, { cookie: member.cookie }), 404)
+
+    // A save of the details without the flag stops listing it.
+    await expectStatus(staffAuthor(`/lectures/${soon}`, 'PUT', { ...lectureDetails, title: 'Soon in the preview', practice: null, revision: 0 }), 200)
+    expect((await upcoming(member.cookie)).map(entry => entry.id)).toEqual([later])
+  })
+
   it('treats a preview lecture’s sources outside the preview as unavailable', async () => {
     const fixture = await previewFixture()
     const { visitor, member, cited, materialId, lecturePath, learningPath, lectureId, items } = fixture

@@ -4,12 +4,13 @@ import { learningLimits } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import SheetContent from '@/ui/SheetContent.vue'
 import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/ui/components/sheet'
 import { Spinner } from '@/ui/components/spinner'
+import { Switch } from '@/ui/components/switch'
 import { Textarea } from '@/ui/components/textarea'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import { inSyllabusOrder } from '../outline'
@@ -20,7 +21,8 @@ import type { BankQuestions } from './useBankQuestions'
 import type { LectureDetails } from './useLectureWorkspace'
 
 /**
- * A lecture's details: title, module, objectives, references and practice checkpoint. The form edits `draft` in place;
+ * A lecture's details: title, module, objectives, whether a staff learning lists it before it is published, references
+ * and practice checkpoint. The form edits `draft` in place;
  * the lecture editor saves it and moves the lecture.
  */
 const props = defineProps<{
@@ -78,6 +80,13 @@ async function chooseModule(value: unknown) {
               <Textarea id="lecture-objectives" v-model="draft.objectives" rows="4" :maxlength="learningLimits.objectives" aria-describedby="lecture-objectives-hint"
                 v-bind="i18n.content" />
               <FieldDescription id="lecture-objectives-hint">{{ i18n.t('lectureObjectivesHint') }}</FieldDescription>
+            </Field>
+            <Field v-if="!workspace.learning.owned" orientation="horizontal">
+              <Switch id="lecture-announced" v-model="draft.announced" aria-describedby="lecture-announced-hint" />
+              <FieldContent>
+                <FieldLabel for="lecture-announced">{{ i18n.t('lectureAnnounce') }}</FieldLabel>
+                <FieldDescription id="lecture-announced-hint">{{ i18n.t('lectureAnnounceHint') }}</FieldDescription>
+              </FieldContent>
             </Field>
             <LearningSourcePicker v-model="draft.references" :readonly="!canWrite || busy || stale" />
             <LecturePracticeFields v-model="draft.practice" :bank="bank" :editions="workspace.banks"

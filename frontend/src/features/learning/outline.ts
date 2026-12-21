@@ -11,16 +11,22 @@ export function syllabusModules<M extends ModuleSummary, T extends LectureSummar
   }))
 }
 
+/** How a lecture in a learner's outline can be opened: it is open to them, paid content, or announced and coming soon. */
+export type LectureAccess = 'open' | 'paid' | 'upcoming'
+
 /**
- * A learning's outline as the learner sees it: the modules and lectures they can open, and its paid modules and lectures
- * (`LearningOverview.paid`), which they see without opening. Each lecture says whether it is `paid`.
+ * A learning's outline as the learner sees it: the modules and lectures they can open, its paid modules and lectures
+ * (`LearningOverview.paid`), which they see without opening, and the lectures announced but not published yet
+ * (`LearningOverview.upcoming`), which they see as coming soon. Each lecture says how it can be opened (`access`).
  */
-export function learnerOutline({ modules, lectures, paid }: LearningOverview) {
+export function learnerOutline({ modules, lectures, paid, upcoming }: LearningOverview) {
+  const closed = (access: LectureAccess) => (lecture: LectureSummary) => ({ ...lecture, completed: false, started: false, access })
   return {
     modules: [...modules, ...paid?.modules ?? []],
     lectures: [
-      ...lectures.map(lecture => ({ ...lecture, paid: false })),
-      ...(paid?.lectures ?? []).map(lecture => ({ ...lecture, completed: false, started: false, paid: true })),
+      ...lectures.map(lecture => ({ ...lecture, access: 'open' as LectureAccess })),
+      ...(paid?.lectures ?? []).map(closed('paid')),
+      ...upcoming.map(closed('upcoming')),
     ],
   }
 }

@@ -13,7 +13,7 @@ import { checkpointReleaseMatches } from '../catalog/repository'
 import { attemptProgress, slotAnswers } from '../catalog/attempts'
 import { collectionAccess, collectionStaffAccess, contentAccess, learningAccess, liveAccount, materialAccess, previewItem, type ContentReach } from '../platform/access-sql'
 import { ownMaterialFields, ownMaterialOf, referencedSection, sectionRows } from '../catalog/materials'
-import { learningFrom, learningRead, lectureFrom, lectureRead, paidLecture, paidModule, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
+import { announcedLecture, learningFrom, learningRead, lectureFrom, lectureRead, paidLecture, paidModule, readableLearning, visibleLecture, visibleModule } from '../platform/learning-visibility'
 import { pageOf, type RequestContext } from '../platform/http'
 import { AccountRepository, afterCursor, sortCursor, sortCursorOf, type SortCursor } from '../platform/request'
 import { lessonObjectsOf, lessonPagesOf, lessonPagesPage, lessonStepsOf, lessonStopsOf, type LessonPageRow } from '../platform/lesson-pages'
@@ -249,7 +249,7 @@ export class LearningRepository extends AccountRepository {
       json_extract(m.publication, '$.description') AS description, m.published_revision AS revision
       FROM learning_modules m JOIN learnings g ON g.id = m.learning_id JOIN collections c ON c.id = g.collection_id
       WHERE ${where} AND ${shown} ORDER BY position, title COLLATE NOCASE, m.id`
-    const [details, modules, paidModules, lectures, paidLectures, sections, boards, materials, attempts] = await this.db.batch([
+    const [details, modules, paidModules, lectures, paidLectures, upcoming, sections, boards, materials, attempts] = await this.db.batch([
       this.db.prepare(`SELECT ${learningFields}, g.published_revision AS revision, c.paid_note AS paidNote,
         ${liveAccount('?1', learningEditor(), '?2')} AS canEdit ${learningFrom} WHERE ${where}`).bind(...args),
       this.db.prepare(modulesOf(visibleModule('m'))).bind(...args),
@@ -258,6 +258,9 @@ export class LearningRepository extends AccountRepository {
         EXISTS (SELECT 1 FROM ${publishedProgress} AND lp.step > 0) AS started
         ${lectureFrom} WHERE ${where} AND ${visibleLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
       this.db.prepare(`SELECT ${lectureFields} ${lectureFrom} WHERE ${where} AND ${paidLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
+      this.db.prepare(`SELECT l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision,
+        json_extract(l.draft, '$.title') AS title, json_extract(l.draft, '$.position') AS position
+        ${lectureFrom} WHERE ${where} AND ${announcedLecture()} ORDER BY position, title COLLATE NOCASE, l.id`).bind(...args),
       this.db.prepare(`SELECT ${materialFields} ${learningFrom} ${referenceJoins('g.publication')}
         WHERE ${where} AND ${sourceRead} ORDER BY ref.key`).bind(...args),
       this.db.prepare(`SELECT b.id, b.title, b.goal, b.details_revision AS detailsRevision FROM learning_boards b
@@ -280,6 +283,7 @@ export class LearningRepository extends AccountRepository {
       paid: paid.length ? { note: paidNote, modules: paid, lectures: paidLectures.results as LectureSummary[] } : null,
       modules: modules.results as LearningOverview['modules'],
       lectures: (lectures.results as LectureRow[]).map(lecture => ({ ...lecture, completed: lecture.completed === 1, started: lecture.started === 1 })),
+      upcoming: upcoming.results as LectureSummary[],
       sections: (sections.results as MaterialRow[]).map(learningMaterial),
       boards: boards.results as LearningOverview['boards'],
       materials: (materials.results as { id: string; title: string; file: string | null }[]).map(ownMaterialOf),

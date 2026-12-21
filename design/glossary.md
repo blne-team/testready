@@ -16,6 +16,9 @@ The signed-in accounts eligible to see a collection's published content. Eligibi
 **Collection preview**
 Part of a collection offered free to members of chosen **Learner groups** who are not in its **Collection audience**, such as people who registered themselves: its preview items (practice sets, exams, materials and modules of its staff **Learnings**), which they read and practise as the audience does while the collection is published. The rest of its published sets, exams and learning modules is its **Paid content** to them: listed and marked paid, never opened, with the note the collection's staff write on how to get access. The tutors stay with the audience.
 
+**Coming-soon lecture**
+A lecture of a staff learning its authors announce before publishing it: learners who see its module find its title in the syllabus marked coming soon, and cannot open it until it is published.
+
 **Staff assignment**
 A management responsibility assigned to a manager at site scope, for a named **Learner group**, or for a collection.
 

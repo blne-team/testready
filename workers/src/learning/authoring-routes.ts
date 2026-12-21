@@ -136,7 +136,7 @@ route('GET', '/lectures/:id', 'learning.author', read, async c => {
 route('PUT', '/lectures/:id', 'learning.author', author, size, async c => {
   const id = param(c, 'id')
   const body = await parsed(c, lectureBody)
-  const input = { title: body.title, objectives: body.objectives, references: body.references, practice: body.practice }
+  const input = { title: body.title, objectives: body.objectives, references: body.references, practice: body.practice, announced: body.announced }
   const store = authoring(c)
   const saved = await store.saveLecture(id, body.learningId, input,
     body.revision === null ? { moduleId: body.moduleId } : { revision: body.revision })
