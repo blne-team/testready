@@ -297,7 +297,7 @@ export const es: Messages = {
   lectureFeedbackTitle: 'Comentarios sobre lecciones',
   lectureFeedbackIntro: 'Lo que los estudiantes dijeron sobre las lecciones, primero lo más reciente, sin quién lo envió.',
   lectureFeedbackEmptyTitle: 'Aún no hay comentarios',
-  lectureFeedbackEmpty: 'Los estudiantes envían comentarios con Comentarios en el menú de una lección.',
+  lectureFeedbackEmpty: 'Los estudiantes envían comentarios con el botón Comentarios de una lección.',
   lectureFeedbackPlace: 'revisión {revision}, página {page}, paso {step}',
   lectureFeedbackMore: 'Mostrar más comentarios',
   lectureAnnounce: 'Mostrar antes de publicar',

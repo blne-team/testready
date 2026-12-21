@@ -9,7 +9,7 @@ import { useI18nStore } from '@/i18n/store'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import { boardConnection, learning, lectureMedia, lectureNarrationClip } from '../api'
 import { useLearningConversation } from '../conversations/useLearningConversation'
@@ -72,8 +72,8 @@ const learnerLayer = computed(() => ({ key: `lecture:${lectureId}`, connection, 
 const citationPlaces = { page: { kind: 'lesson', learningId, lectureId } } as const
 
 /**
- * Feedback on a staff learning's lecture, from the lecture's menu, sent with where the learner is: the page (from 1) and
- * the step on it (from 0). The lesson pauses while they write.
+ * Feedback on a staff learning's lecture, from the button in the lecture's header, sent with where the learner is: the
+ * page (from 1) and the step on it (from 0). The lesson pauses while they write.
  */
 const canSendFeedback = computed(() => !overview.value.owned)
 const feedbackOpen = ref(false)
@@ -174,7 +174,11 @@ const shownNotice = computed(() => notice.value ?? answers.message.value ?? prog
       <Button v-if="canTakeCheckpoint" size="sm" class="hidden sm:inline-flex" :disabled="busy" @click="practise">
         <domain.checkpoint aria-hidden="true" />{{ i18n.t(checkpointLabel) }}
       </Button>
-      <DropdownMenu v-if="canTakeCheckpoint || latestCheckpoint || canSendFeedback">
+      <Button v-if="canSendFeedback" variant="outline" size="sm" class="pointer-coarse:h-11 max-sm:px-2.5" :aria-label="i18n.t('lectureFeedback')"
+        aria-haspopup="dialog" :aria-expanded="feedbackOpen" @click="openFeedback">
+        <domain.lectureFeedback aria-hidden="true" /><span class="max-sm:hidden">{{ i18n.t('lectureFeedback') }}</span>
+      </Button>
+      <DropdownMenu v-if="canTakeCheckpoint || latestCheckpoint">
         <DropdownMenuTrigger as-child>
           <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-10" :aria-label="i18n.t('lectureActions')"><Ellipsis aria-hidden="true" /></Button>
         </DropdownMenuTrigger>
@@ -183,10 +187,6 @@ const shownNotice = computed(() => notice.value ?? answers.message.value ?? prog
           <DropdownMenuItem v-if="latestCheckpoint" as-child>
             <RouterLink :to="recordsRoute(learningId)"><domain.checkpointResults aria-hidden="true" />{{ i18n.t('learningRecords') }}</RouterLink>
           </DropdownMenuItem>
-          <template v-if="canSendFeedback">
-            <DropdownMenuSeparator v-if="canTakeCheckpoint || latestCheckpoint" />
-            <DropdownMenuItem @select="openFeedback"><domain.lectureFeedback aria-hidden="true" />{{ i18n.t('lectureFeedback') }}</DropdownMenuItem>
-          </template>
         </DropdownMenuContent>
       </DropdownMenu>
     </template>

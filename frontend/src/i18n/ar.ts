@@ -297,7 +297,7 @@ export const ar: Messages = {
   lectureFeedbackTitle: 'ملاحظات المحاضرات',
   lectureFeedbackIntro: 'ما أخبرنا به المتعلمون عن المحاضرات، الأحدث أولًا، دون ذكر المرسل.',
   lectureFeedbackEmptyTitle: 'لا توجد ملاحظات بعد',
-  lectureFeedbackEmpty: 'يرسل المتعلمون ملاحظاتهم من عنصر الملاحظات في قائمة المحاضرة.',
+  lectureFeedbackEmpty: 'يرسل المتعلمون ملاحظاتهم من زر الملاحظات في المحاضرة.',
   lectureFeedbackPlace: 'المراجعة {revision}، الصفحة {page}، الخطوة {step}',
   lectureFeedbackMore: 'عرض مزيد من الملاحظات',
   lectureAnnounce: 'إدراجها قبل النشر',

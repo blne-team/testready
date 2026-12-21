@@ -297,7 +297,7 @@ export const ko: Messages = {
   lectureFeedbackTitle: '강의 피드백',
   lectureFeedbackIntro: '학습자가 강의에 대해 보낸 피드백입니다. 최신순이며 보낸 사람은 표시하지 않습니다.',
   lectureFeedbackEmptyTitle: '아직 피드백이 없습니다',
-  lectureFeedbackEmpty: '학습자는 강의 메뉴의 피드백으로 피드백을 보냅니다.',
+  lectureFeedbackEmpty: '학습자는 강의의 피드백 버튼으로 피드백을 보냅니다.',
   lectureFeedbackPlace: '수정본 {revision}, 페이지 {page}, 단계 {step}',
   lectureFeedbackMore: '피드백 더 보기',
   lectureAnnounce: '게시 전에 목록에 표시',

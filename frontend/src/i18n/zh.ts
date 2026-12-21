@@ -297,7 +297,7 @@ export const zh: Messages = {
   lectureFeedbackTitle: '课时反馈',
   lectureFeedbackIntro: '学员对课时的反馈，最新的在前，不显示发送者。',
   lectureFeedbackEmptyTitle: '还没有反馈',
-  lectureFeedbackEmpty: '学员在课时页面的菜单中选择“反馈”来发送反馈。',
+  lectureFeedbackEmpty: '学员在课时页面点击“反馈”按钮发送反馈。',
   lectureFeedbackPlace: '修订 {revision}，第 {page} 页，第 {step} 步',
   lectureFeedbackMore: '显示更多反馈',
   lectureAnnounce: '发布前先列出',

@@ -296,7 +296,7 @@ export const en = {
   lectureFeedbackTitle: 'Lecture feedback',
   lectureFeedbackIntro: 'What learners told us about lectures, newest first, without who sent it.',
   lectureFeedbackEmptyTitle: 'No feedback yet',
-  lectureFeedbackEmpty: 'Learners send feedback with Feedback in a lecture’s menu.',
+  lectureFeedbackEmpty: 'Learners send feedback with the Feedback button of a lecture.',
   lectureFeedbackPlace: 'revision {revision}, page {page}, step {step}',
   lectureFeedbackMore: 'Show more feedback',
   lectureAnnounce: 'List before publishing',

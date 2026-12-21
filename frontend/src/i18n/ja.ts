@@ -297,7 +297,7 @@ export const ja: Messages = {
   lectureFeedbackTitle: '講義へのフィードバック',
   lectureFeedbackIntro: '学習者から講義に寄せられたフィードバックです。新しい順に、送信者なしで表示します。',
   lectureFeedbackEmptyTitle: 'フィードバックはまだありません',
-  lectureFeedbackEmpty: '学習者は講義のメニューの「フィードバック」から送信します。',
+  lectureFeedbackEmpty: '学習者は講義の「フィードバック」ボタンから送信します。',
   lectureFeedbackPlace: 'リビジョン {revision}、{page} ページ、{step} ステップ',
   lectureFeedbackMore: 'さらに表示',
   lectureAnnounce: '公開前に一覧に表示',

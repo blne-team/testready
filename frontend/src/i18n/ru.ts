@@ -297,7 +297,7 @@ export const ru: Messages = {
   lectureFeedbackTitle: 'Отзывы о лекциях',
   lectureFeedbackIntro: 'Что учащиеся сообщили о лекциях, сначала новые, без указания отправителя.',
   lectureFeedbackEmptyTitle: 'Отзывов пока нет',
-  lectureFeedbackEmpty: 'Учащиеся отправляют отзыв пунктом «Отзыв» в меню лекции.',
+  lectureFeedbackEmpty: 'Учащиеся отправляют отзыв кнопкой «Отзыв» на странице лекции.',
   lectureFeedbackPlace: 'редакция {revision}, страница {page}, шаг {step}',
   lectureFeedbackMore: 'Показать ещё отзывы',
   lectureAnnounce: 'Показывать до публикации',

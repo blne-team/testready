@@ -297,7 +297,7 @@ export const fr: Messages = {
   lectureFeedbackTitle: 'Commentaires sur les leçons',
   lectureFeedbackIntro: 'Ce que les apprenants ont dit des leçons, les plus récents d’abord, sans l’expéditeur.',
   lectureFeedbackEmptyTitle: 'Aucun commentaire pour l’instant',
-  lectureFeedbackEmpty: 'Les apprenants envoient un commentaire avec Commentaire dans le menu d’une leçon.',
+  lectureFeedbackEmpty: 'Les apprenants envoient un commentaire avec le bouton Commentaire d’une leçon.',
   lectureFeedbackPlace: 'révision {revision}, page {page}, étape {step}',
   lectureFeedbackMore: 'Afficher plus de commentaires',
   lectureAnnounce: 'Afficher avant la publication',

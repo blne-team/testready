@@ -297,7 +297,7 @@ export const de: Messages = {
   lectureFeedbackTitle: 'Feedback zu Lektionen',
   lectureFeedbackIntro: 'Was Lernende zu Lektionen mitgeteilt haben, neueste zuerst, ohne Absender.',
   lectureFeedbackEmptyTitle: 'Noch kein Feedback',
-  lectureFeedbackEmpty: 'Lernende senden Feedback über „Feedback“ im Menü einer Lektion.',
+  lectureFeedbackEmpty: 'Lernende senden Feedback über die Schaltfläche „Feedback“ einer Lektion.',
   lectureFeedbackPlace: 'Revision {revision}, Seite {page}, Schritt {step}',
   lectureFeedbackMore: 'Mehr Feedback anzeigen',
   lectureAnnounce: 'Vor der Veröffentlichung anzeigen',
