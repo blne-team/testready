@@ -18,10 +18,6 @@ export const examQuestionCount = (terms: string, collection: string) => `(SELECT
   (SELECT COUNT(*) FROM catalog_questions q WHERE q.release_id = r.id))), 0) FROM ${examSections(terms, collection)})`
 
 type ExamRow = Omit<LearnerExam, 'requiresAiGrading' | 'latestAttempt' | 'paid'> & { requiresAiGrading: number; paidNote: string | null }
-/** The order of the exams on offer: by collection title, exam title and id. */
-const examOrder = ['c.title COLLATE NOCASE', "json_extract(e.publication, '$.title') COLLATE NOCASE", 'e.id']
-/** The `cursor` query value of a page of exams (`sortCursor`). */
-export const examCursor = (value: string | undefined) => sortCursor(value, examOrder.length)
 
 /** The exam `e` of collection `c` is a preview item. */
 const previewedExam = previewItem('c', 'exam', 'e.id')
@@ -34,6 +30,13 @@ const examOpen = `e.published_revision IS NOT NULL AND ${contentAccess('?1', 'c'
 /** Exam `e` is published in live collection `c`, which the learner ?1, signed in with session ?2, sees as paid content. */
 const examPaid = `e.published_revision IS NOT NULL AND ${paidAccess('?1', 'c', previewedExam)}
   AND ${liveAccount('?1', learningAccess('practice.read'), '?2')}`
+/**
+ * The order of the exams on offer: by collection title, then the exams the learner can take before the collection's paid
+ * ones, by exam title and id.
+ */
+const examOrder = ['c.title COLLATE NOCASE', `NOT (${examOpen})`, "json_extract(e.publication, '$.title') COLLATE NOCASE", 'e.id']
+/** The `cursor` query value of a page of exams (`sortCursor`). */
+export const examCursor = (value: string | undefined) => sortCursor(value, examOrder.length)
 
 /** The published exams a learner can take, and their attempts at them, which run on the practice attempt engine. */
 export class ExamRepository extends AccountRepository {
@@ -74,7 +77,7 @@ export class ExamRepository extends AccountRepository {
         } : null,
       }
     })
-    return { exams: learnerExams, nextCursor: last ? sortCursorOf(last.collectionTitle, last.title, last.id) : null }
+    return { exams: learnerExams, nextCursor: last ? sortCursorOf(last.collectionTitle, last.paidNote === null ? 0 : 1, last.title, last.id) : null }
   }
 
   /**

@@ -144,9 +144,10 @@ watch(() => attempt.value?.position, (position, previous) => {
               </SidebarMenuButton>
               <SidebarMenuSub v-if="sets.length">
                 <SidebarMenuSubItem v-for="set in sets" :key="`${set.slug}:${set.version}`">
-                  <SidebarMenuSubButton v-if="set.paid" as-child class="pointer-coarse:h-11">
+                  <SidebarMenuSubButton v-if="set.paid" as-child class="w-full pointer-coarse:h-11">
                     <button type="button" @click="paid = set.paid">
-                      <span v-bind="i18n.content">{{ set.title }}</span><Lock class="ms-auto" role="img" :aria-label="i18n.t('paidContentBadge')" />
+                      <span class="min-w-0 flex-1 truncate text-start" v-bind="i18n.content">{{ set.title }}</span>
+                      <Lock role="img" :aria-label="i18n.t('paidContentBadge')" />
                     </button>
                   </SidebarMenuSubButton>
                   <SidebarMenuSubButton v-else as-child :is-active="isCurrentSet(set)" class="pointer-coarse:h-11">

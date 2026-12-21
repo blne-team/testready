@@ -99,6 +99,38 @@ describe('catalog lists', () => {
     expect(collections).toHaveLength(3)
   })
 
+  it('list what a preview member can open before the collection\'s paid sets and exams, across pages', async () => {
+    const learner = await signedIn('catalog-lists-preview-member', { permissions: practising })
+    const collection = newId()
+    const visitors = newId()
+    const count = Math.max(pageLimits.practiceSets, pageLimits.exams) + 5
+    // The free items have the titles that sort last, so only their being open puts them first.
+    const title = (index: number) => index < 3 ? `Zz free ${index}` : `Paid ${String(index).padStart(3, '0')}`
+    const sets = Array.from({ length: count }, (_, index) => ({ slug: newId(), title: title(index), free: index < 3 }))
+    const exams = Array.from({ length: count }, (_, index) => ({ id: newId(), title: title(index), free: index < 3 }))
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO collections (id, title, audience, published_at) VALUES (?, 'Preview order', 'groups', ?)").bind(collection, Date.now()),
+      env.DB.prepare("INSERT INTO learner_groups (id, name, permissions) VALUES (?, 'Preview order visitors', '[]')").bind(visitors),
+      env.DB.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)').bind(visitors, learner.id),
+      env.DB.prepare('INSERT INTO collection_preview_groups (collection_id, group_id) VALUES (?, ?)').bind(collection, visitors),
+      ...sets.map(set => env.DB.prepare('INSERT INTO catalog_releases (collection_id, slug, version, title) VALUES (?, ?, 1, ?)').bind(collection, set.slug, set.title)),
+      ...exams.map(exam => env.DB.prepare('INSERT INTO collection_exams (id, collection_id, draft, published_revision, publication) VALUES (?2, ?3, ?1, 0, ?1)')
+        .bind(JSON.stringify({ title: exam.title, minutes: 30, passPercent: 50, sections: [] }), exam.id, collection)),
+      ...[...sets.filter(set => set.free).map(set => ['practice_set', set.slug]), ...exams.filter(exam => exam.free).map(exam => ['exam', exam.id])]
+        .map(([kind, id]) => env.DB.prepare('INSERT INTO collection_preview_items (collection_id, kind, item_id) VALUES (?, ?, ?)').bind(collection, kind, id)),
+    ])
+    type Listed = { title: string; collectionTitle: string; paid: object | null }
+    const ours = (entries: Listed[]) => entries.filter(entry => entry.collectionTitle === 'Preview order').map(entry => [entry.title, entry.paid !== null])
+    const expected = [...sets.filter(set => set.free), ...sets.filter(set => !set.free)].map(set => [set.title, !set.free])
+
+    const listedSets = await allPages<Listed>(learner.cookie, query(`${api}/catalog/sets`), 'sets', pageLimits.practiceSets)
+    expect(listedSets.pages).toBeGreaterThan(1)
+    expect(ours(listedSets.entries)).toEqual(expected)
+    const listedExams = await allPages<Listed>(learner.cookie, query(`${api}/exams`), 'exams', pageLimits.exams)
+    expect(listedExams.pages).toBeGreaterThan(1)
+    expect(ours(listedExams.entries)).toEqual(expected)
+  })
+
   it('page a collection\'s staff learnings for its managers', async () => {
     const staff = await owner('catalog-lists-owner')
     const learner = await signedIn('catalog-lists-staff-learner')

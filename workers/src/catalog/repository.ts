@@ -38,8 +38,13 @@ export const visibleQuestion = (account: string, release = 'r', collection = 'c'
 export const judgedRelease = (release = 'r') =>
   `EXISTS (SELECT 1 FROM catalog_questions q WHERE q.release_id = ${release}.id AND json_extract(q.item, '$.interaction.kind') = 'extendedText')`
 
-/** The order of the practice sets on offer: by collection title, set title and slug. */
-const setOrder = ['c.title', 'r.title', 'r.slug']
+/** Whether release `r` of collection `c` is paid content to the learner ?1: listed to them, not theirs to practise. */
+const paidSet = `NOT (${visibleQuestion('?1')})`
+/**
+ * The order of the practice sets on offer: by collection title, then the sets the learner can practise before the
+ * collection's paid ones, by set title and slug.
+ */
+const setOrder = ['c.title', paidSet, 'r.title', 'r.slug']
 /** The `cursor` query value of a page of practice sets (`sortCursor`). */
 export const setCursor = (value: string | undefined) => sortCursor(value, setOrder.length)
 
@@ -70,7 +75,7 @@ export class CatalogRepository extends AccountRepository {
     const { page, last } = pageOf(results, pageLimits.practiceSets)
     return {
       sets: page.map(({ paidNote, ...set }) => ({ ...set, requiresAiGrading: set.requiresAiGrading === 1, paid: paidNote === null ? null : { note: paidNote } })),
-      nextCursor: last ? sortCursorOf(last.collectionTitle, last.title, last.slug) : null,
+      nextCursor: last ? sortCursorOf(last.collectionTitle, last.paidNote === null ? 0 : 1, last.title, last.slug) : null,
     }
   }
 }
