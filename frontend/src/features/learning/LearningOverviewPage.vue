@@ -20,9 +20,9 @@ import { boardRoute, editorRoute, lectureRoute, overviewRoute } from './routes'
 import { domainIcons as domain } from '@/ui/domainIcons'
 
 /**
- * A learning's front page: where to continue, its syllabus with every lecture, progress and boards, and the tutor for questions about the
- * whole learning, with its earlier conversations about the learning. The tutor is docked beside the page, open from the
- * start on wide screens, and opens as a sheet on smaller ones.
+ * A learning's front page: where to continue, progress and recent checkpoint results, its syllabus with every lecture,
+ * boards, and the tutor for questions about the whole learning, with its earlier conversations about the learning. The
+ * tutor is docked beside the page, open from the start on wide screens, and opens as a sheet on smaller ones.
  */
 const overview = useLearningOverview()
 const learningId = overview.value.id
@@ -65,10 +65,6 @@ const begun = computed(() => overview.value.lectures.some(lecture => lecture.sta
           <Sparkles aria-hidden="true" />{{ i18n.t('learningAskTutor') }}
         </Button>
       </header>
-      <section class="grid gap-4 border-t pt-5">
-        <h2 class="text-lg font-semibold">{{ i18n.t('learningOutline') }}</h2>
-        <SyllabusTable :overview="overview" @paid="content => paid = content" />
-      </section>
       <section class="grid gap-3 border-t pt-5">
         <h2 class="text-lg font-semibold">{{ i18n.t('learningProgress') }}</h2>
         <div class="grid gap-2">
@@ -77,6 +73,10 @@ const begun = computed(() => overview.value.lectures.some(lecture => lecture.sta
         </div>
       </section>
       <LearningCheckpointResults recent />
+      <section class="grid gap-4 border-t pt-5">
+        <h2 class="text-lg font-semibold">{{ i18n.t('learningOutline') }}</h2>
+        <SyllabusTable :overview="overview" @paid="content => paid = content" />
+      </section>
       <section v-if="canUseBoards" class="grid gap-3 border-t pt-5 md:hidden">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold">{{ i18n.t('learningBoards') }}</h2>
