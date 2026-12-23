@@ -1,0 +1,34 @@
+# Design documents
+
+Each fact lives in one place. This page says which.
+
+## How TestReady works today
+
+| Document | Owns |
+| --- | --- |
+| [glossary.md](glossary.md) | What each term means |
+| [saas.md](saas.md) | Architecture, data ownership, AI providers, deployment and release checks |
+| [authorization.md](authorization.md) | Sign-in, roles, groups and access rules |
+| [learning.md](learning.md) | Lessons, boards, practice and materials, and the order they are built in |
+| [board-components.md](board-components.md) | The kinds of objects on a page, and how to add one |
+| [board-conversation.md](board-conversation.md), [tutor-pages.md](tutor-pages.md) | Asking on the board, and pages the tutor teaches |
+| [lesson-visuals.md](lesson-visuals.md), [lesson-visuals-research.md](lesson-visuals-research.md), [lesson-equipment-assets.md](lesson-equipment-assets.md) | Animation, simulation and equipment in lessons |
+
+## What comes next
+
+Nothing below is built. Build in this order:
+
+| Order | Why and how it behaves | Tables, types and classes |
+| --- | --- | --- |
+| 1. **Lesson timing** | [lesson-timing.md](lesson-timing.md) | [Lessons](models/lessons.md) |
+| 2. **Seeing and submitting lectures** | [lesson-presentation.md](lesson-presentation.md), [authoring-with-agents.md](authoring-with-agents.md) | [Lessons](models/lessons.md), [Content](models/content.md), [Settings and files](models/settings-and-files.md#upload-grants-on-todays-schema) |
+| 3. **Organizations and access** | [organizations.md](platform/organizations.md), [access.md](platform/access.md) | [Organizations and access](models/organizations-and-access.md), [Settings and files](models/settings-and-files.md), [Content](models/content.md) |
+| 4. **Live boards and agents** | [board-rooms.md](platform/board-rooms.md), [learning-with-agents.md](platform/learning-with-agents.md) | [Boards](models/boards.md), [Records and the tutor](models/records-and-tutor.md) |
+
+The [platform overview](platform-redesign.md) has the decisions, risks and phases of steps 3 and 4. The [models overview](models/README.md) has the organization of the code. [data-model.md](platform/data-model.md) lists what becomes of each current table.
+
+## Keeping these documents right
+
+- **Behaviour** belongs in a design document, and **tables, types and classes** in a model. Link instead of repeating.
+- **When something is built,** the same change moves it from *What comes next* into the documents of today, and removes the plan.
+- **Every plan says so** in its first line, with the date of the last decision.

@@ -1,5 +1,7 @@
 # Learning design
 
+> **Planned change.** This document sets the direction for learning; the status below and §14 say which parts are built. The agreed [platform redesign](platform-redesign.md) will change how the tutor and learners share a board (§7): see [Learning with agents](platform/learning-with-agents.md). Nothing of it is built yet.
+
 **Status: agreed direction (2026-12-11, revised 2026-12-12 and 2026-12-13); built through step 2 of §14, with steps 5 and 6, the first two parts of step 4 (the item model, one grading engine and the answers grant; one store of graded answers and the mistakes list), and the content-limits work recorded under §14.** It sets the direction; [saas.md](saas.md) and [glossary.md](glossary.md) describe what is built and are rewritten to it as steps land (§14 step 8). It is a breaking redesign: nothing old is migrated or kept compatible.
 
 This document defines what TestReady is for a learner, the concepts that serve that, and how each part works. [authorization.md](authorization.md) still owns identity and permissions, and [DEPLOYMENT.md](../DEPLOYMENT.md) the operator steps.
@@ -100,7 +102,7 @@ Every board has one object model, `boardObject(placement)` in [board-object-sche
 |---|---|---|
 | Content | heading, text, label, callout, note | `BoardObjectView`: HTML |
 | Drawing | rectangle, ellipse, line, arrow, path, stroke (pen or highlighter) | `BoardShape`: SVG at its box's real size |
-| Media | image, document (a viewer of a material's document) | HTML: the image, and the board's document viewer |
+| Media | image, animation (a Lottie file, on lesson pages), document (a viewer of a material's document) | HTML: the image, the animation drawn by lottie-web, and the board's document viewer |
 | Figure | plot (functions of x and point sets on axes), illustration (named SVG parts) | `BoardPlot` uses function-plot and `BoardIllustration` renders validated SVG nodes |
 | Activity | question (one item of §6), control, scenario | `BoardQuestion` and `BoardControl` in HTML |
 | Lesson | lesson (a page the tutor taught: one page of the lesson format) | `BoardTaughtPage`: the page with the lesson player |
@@ -109,12 +111,12 @@ Every board has one object model, `boardObject(placement)` in [board-object-sche
 - **Placement** says where an object sits:
   - `page`: on a lesson page, in one of its regions (`region`). In a figure region its `box` (`x`, `y`, `width`, `height`) is in percent of the region; in a flow region it has no box. Its id is the author's name for it.
   - `board`: on the board layer, at its `box` in board units, with a UUID. Learners' items, the tutor's drawings and the items of a learner's own board sit here.
-- **Where each kind may sit** (`boardComponents`): heading, callout, path, illustration, control, scenario and question only on pages; note, stroke, document and lesson only on the board layer; every other kind on both. On a page, drawings, illustrations and plots sit in figure regions.
+- **Where each kind may sit** (`boardComponents`): heading, callout, path, illustration, animation, control, scenario and question only on pages; note, stroke, document and lesson only on the board layer; every other kind on both. On a page, drawings, illustrations and plots sit in figure regions.
 - **Drawings** draw inside their box. Points of a line, arrow or stroke are x, y pairs in percent of the box; a path's `d` is in the box's own 0–100 coordinates. Resizing an object changes its box alone.
 - **One palette** (`boardColors`): ink, yellow, green, blue, red and violet. Each names one theme token (ink `--board-foreground`, yellow `--board-accent`, the others `--board-<name>`). A lesson page is a chalkboard and the plain board is paper; each surface gives every token its own shade, so a colour reads on either.
 - **Images** name their stored file by `media` in both placements, and a lesson's **animations** (Lottie) theirs on pages. The place decides the store: a lesson's files are its lecture's (`lecture_media`, each for the kind of object that shows it), a board's images are the board's (`board_images`).
 - **Plots** ([plot.ts](../packages/shared/src/plot.ts), expressions in [plot-expression.ts](../packages/shared/src/plot-expression.ts), which only what validates or draws objects imports, so mathjs stays out of every other page's script) show the range `x` (and `y`, or else the range their graphs cover) with optional axis labels and grid, and up to `plotLimits.graphs` graphs: a function `fn` of `x` or a point set (`points`, joined or not), each in a palette colour. An expression is arithmetic of `x`: numbers, `pi`, `e`, `+ - * / ^`, brackets and a fixed list of functions, read by mathjs and checked node by node, so the Worker refuses anything else in a lesson file or a tutor drawing. The browser draws a plot with function-plot from the closures mathjs compiles; mathjs compiles without `eval` and function-plot never sees the text, so plots run under the site's script policy, which forbids `unsafe-eval`. (function-plot compiles text expressions with `new Function`, and JSXGraph's JessieCode uses `eval`; both were ruled out for parsing.)
-- **A taught page** (kind `lesson`) holds one page of the lesson format (§5.2, §5.4) with its language and macros, checked as a lesson's page is, but asking no questions and showing no stored images. On the board it is a frame with the lesson player docked under it; a proposed page starts at its first step. Keeping preserves a step the learner played. A kept page reopens complete and can play again from any step.
+- **A taught page** (kind `lesson`) holds one page of the lesson format (§5.2, §5.4) with its language and macros, checked as a lesson's page is, but with no questions, stored images, animations or illustrations. On the board it is a frame with the lesson player docked under it; a proposed page starts at its first step. Keeping preserves a step the learner played. A kept page reopens complete and can play again from any step.
 - An excerpt of a material is a text object that cites its section, not a kind of its own: the document viewer's **Add an excerpt** puts one beside the viewer.
 
 **Math is TeX, typeset by KaTeX** (with `mhchem` for chemistry) wherever Markdown appears. A lesson may define `macros`, one preamble of commands for all its formulas. An author tags a term of a formula as `\htmlData{part=name}{…}` so a step can point at that term; formulas trust no other HTML.
@@ -123,10 +125,10 @@ Every board has one object model, `boardObject(placement)` in [board-object-sche
 
 - Each page has its own steps. A step works only on its page's objects, through operations applied in order:
   - `add`: draw, write or reveal an object
-  - `emphasize`: underline, circle or highlight an object, or with `part` one tagged term of its formulas
+  - `emphasize`: underline, circle or highlight an object, or with `part` one of its named parts: a formula's tagged term, an illustration's element or an image's part
   - `erase`
-- **Cues.** Optional `cues` drive figure tracks, controller values and permitted scenario transitions after the step's operations. [Lesson scene](../packages/shared/src/lesson-scene.ts) reconstructs object and part poses at any reachable step and fraction. The [clock](../frontend/src/features/learning/lesson/useStepClock.ts) follows the active recording or silent reading time. Pause retains the local offset, Replay starts again and seeking shows the settled pose.
-- **Narration.** A step's narration is text of any length, synthesized once, in clips split between sentences, as the author prepares it before publishing (each named by the SHA-256 of the speech provider, model and voice, the lesson's language and the step's text) and shown as a caption. Where its words are written otherwise than they are said (a rule number the voice says in words, a formula read aloud), the step also carries a `caption`: captions and the tutor read it, the voice says the narration (`stepWords`).
+- **Cues.** Optional `cues` drive figure tracks, controller values and permitted scenario transitions after the step's operations. [Lesson scene](../packages/shared/src/lesson-scene.ts) reconstructs object and part poses at any reachable step and fraction. The [clock](../frontend/src/features/learning/lesson/useStepClock.ts) follows the active recording or silent reading time. Pause retains the local offset, Replay starts again and seeking shows the settled pose. [Timing a lesson](lesson-timing.md) specifies, as the next step, timing cues and operations to spoken phrases.
+- **Narration.** A step's narration is text of any length, synthesized once, in clips split between sentences, as the author prepares it before publishing (each named by the SHA-256 of the speech provider, model and voice, the lesson's language, the clip's text and the voice's pace when it is not its own) and shown as a caption. Where its words are written otherwise than they are said (a rule number the voice says in words, a formula read aloud), the step also carries a `caption`: captions and the tutor read it, the voice says the narration (`stepWords`).
 - **Question stop.** A step that asks a question of its page (`ask`), which must be answered correctly before the lesson goes on. The learner answers through the Worker (`POST …/lectures/:id/answers`, one request per answer), which grades the answer with the one grading engine (§6) and records it, misses included, as an answer of the learner's lesson attempt (§6). Each answer shows the author's feedback for it (the chosen options' feedback, the tutor's judgement of a written answer and, once right, the explanation), with a hint when the author gave one. That feedback is lesson content the learner studies, not an answer key, so it needs no `practice.answers`; learners get the lesson's questions without their keys (`learnerLesson`), and the authors' preview checks answers against the draft with the same scoring, recording nothing.
 
 ### 5.5 Lesson mode and board mode
@@ -203,9 +205,8 @@ A lecture, a personal board and a Mistake board share one [board](../frontend/sr
 
 - **What it sees** each turn:
   - the board state: the visible lesson objects and learner items, each with its id, kind, text and box in board units; the current step, selection and visible rectangle in board units. The browser lays the pages out, so it measures the boxes and sends them with the question; the server never works out a layout. Built: one payload (`tutorBoardState`: on a lecture the revision played, the step and one measured box per lesson object on the board; the selection) and one reader (`learning/tutor-kind.ts`), which takes the objects' words from the published lesson and the items from the stored board, never from the browser, and refuses boxes that do not match the objects the steps leave on the board.
-  - the learner's recent answers and their results
   - the course's cited materials, through retrieval
-  - the learner's records
+  - the learner's open mistakes, when it reads them with `review_my_mistakes`
 
   The board state is data, not a screenshot. A snapshot image goes along only when ink matters.
 - **What it does:**
@@ -289,7 +290,7 @@ Validation runs in one place, the shared schema plus the layout checks. Every ob
   - the mistakes still open
 
   One page per course shows it (today a learning's **Records**: its open mistakes and checkpoint results). Progress is never a claim of mastery.
-- **The learner's own copy.** One export downloads every record the learner keeps, page by page: their own courses, boards, materials and positions, their attempts and answers, and every tutor conversation with its questions, saved steers and replies that pass the live conversation read's access and evidence checks.
+- **The learner's own copy.** One export downloads every record the learner keeps, page by page: their own courses, boards, materials and positions, their attempts and answers, the feedback they sent on lectures, and every tutor conversation with its questions, saved steers and replies that pass the live conversation read's access and evidence checks.
 
 ## 13. Data, in outline
 

@@ -143,7 +143,7 @@ original** takes it off. Learners read the original on the material's page and o
 presentation slide by slide as the deck lays it out, a recording in a player from a section's moment, and other formats
 by section. Each section stays searchable and citable, and a citation or a question to the tutor about a slide finds the
 slide's text. The browser draws a deck's slides itself, so a slide drawn imperfectly (an unusual chart or effect) can be
-checked against the original with **Open file**; slides never run scripts or follow links.
+checked against the original with **Open the original**; slides never run scripts or follow links.
 
 Learners find a material only once its collection is published too. A collection may contain study materials without
 practice sets.
@@ -167,7 +167,7 @@ of modules and lectures there, or let a [connected agent](#connect-an-agent) dra
 Each lecture teaches one **lesson**: a board its author builds up in steps, under the lecture's title. A lesson has
 pages, shown side by side in a row. Each page has regions: a figure region places its objects at positions, and a flow region stacks them in order.
 Objects are headings and Markdown text (both with math), labels, callouts, drawings (rectangles, ellipses, lines, arrows and
-paths), plots, images, illustrations, controls, scenarios and questions, coloured from one palette: ink, yellow, green, blue, red and violet. A question holds one
+paths), plots, images, illustrations, animations, controls, scenarios and questions, coloured from one palette: ink, yellow, green, blue, red and violet. A question holds one
 item, written as in a [practice set file](#import-a-question-bank). Each page has its own steps; a step adds, emphasizes
 (underline, circle or highlight) or erases objects of its page while its narration plays. A step can ask one of its
 page's questions (its `ask`); the lesson then waits until the learner answers it correctly. TestReady grades each
@@ -239,7 +239,7 @@ an `id`, a description in `text` and a list of `actions` with button text and a 
 adds a `when` list of state IDs. It uses `to` in those states and `from` in all others.
 See the [shared limits and track definitions](packages/shared/src/lesson-motion.ts).
 
-Operating a control pauses playback. **Reset control** restores that control to the paused demonstration.
+Operating a control pauses playback. **Reset** with the control's name restores it to the paused demonstration.
 Play resumes the explanation. Replaying or moving to a step clears local experiments.
 A downloaded lesson file includes the authored controls and cues. Import it into TestReady to play it again.
 
@@ -310,8 +310,8 @@ file to add narration, mark parts or put questions beside it, then import it aga
 - **An SVG figure**, such as a diagram exported from Inkscape, Illustrator, Figma or draw.io, stays a drawing: it is sharp
   at any size, and each element with an id is a part that steps can mark, move or trace by name, as in an illustration written
   in the lesson file. The browser writes its styles as attributes and leaves out editors' data, and the figure's
-  `<title>` becomes its alt text. A drawing that needs clips, masks, filters or embedded pictures is added as a picture
-  instead, and the editor says so.
+  `<title>` becomes its alt text. A drawing that needs an embedded picture, a file from elsewhere or styles the
+  browser cannot write as attributes, or that is too large, is added as a picture instead, and the editor says so.
 - **A picture** (a photo or a scan) is stored as a lesson image; name its parts in the lesson file as above.
 - **A Lottie animation** (Bodymovin JSON, as After Effects, Figma plugins and LottieFiles export it) is stored as a
   lesson file and shown by an `animation` object. Its images must be embedded, and its fonts must name no file.
@@ -349,7 +349,7 @@ The lecture editor plays the draft lesson as learners see it. There you can:
   voice, and listen before publishing. It voices a long lesson in rounds, and the **Narration** card shows how many
   spoken steps are ready. **Publish** first prepares any narration still missing, then publishes; a lecture is published
   only with every step voiced. If the speech provider fails, the lecture stays unpublished; try again. Changing
-  a step's narration, or the site's voice, means preparing again before the next publication. On a site without speech,
+  a step's narration, or the site's voice or its pace, means preparing again before the next publication. On a site without speech,
   lectures publish without narration.
 
 A connected agent can also write the lesson. Everything it writes is a draft for you to review.
@@ -380,7 +380,8 @@ A learner opens a lecture and chooses **Start the lesson**. The learner sets the
 
 - **Next step** and **Previous step**, or the → and ← keys, move one step at a time. **Play** goes on by itself,
   **Replay this step** says the current step again, and the learner can change the speed and turn captions on or off.
-  The timeline slider reads "Page 2 of 3 · Step 4 of 6" and moves to any step up to the next unanswered question.
+  The timeline slider moves to any step up to the next unanswered question. Beside it, on wider screens, is the step on the
+  current page, such as "4/6"; a screen reader hears "Page 2 of 3 · Step 4 of 6".
 - Each step plays its narration from clips voiced once, before the lecture was published. When the site has no speech
   provider, narration shows as captions.
 - At a step that asks a question, the lesson waits until the learner answers it on the board correctly. TestReady grades
@@ -528,7 +529,8 @@ Learning, each of up to 50 questions.
 **Download my data** under **Settings → Privacy & data** downloads everything your account keeps in one JSON file: your
 learnings with their lessons, your boards (your own and those on lectures, with the tutor notes and drawings you kept),
 materials and progress, your practice and exam attempts with your answers, and your tutor conversations of every kind
-(Search, Practice and Learning) with your questions and saved follow-up messages. The download works after feature
+(Search, Practice and Learning) with your questions and saved follow-up messages, and the feedback you sent on lectures.
+The download works after feature
 access ends and includes each tutor reply while you can still open it in the conversation.
 
 ## AI settings

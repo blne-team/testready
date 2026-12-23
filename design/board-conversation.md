@@ -1,5 +1,7 @@
 # Follow a conversation on the board
 
+> **Planned change.** This document describes the system as built. The agreed [platform redesign](platform-redesign.md) will change how proposals are stored and kept: see [Learning with agents](platform/learning-with-agents.md) and [Board rooms](platform/board-rooms.md). Nothing of it is built yet.
+
 A learner can read their questions in order, replay what the tutor drew for each answer and ask about a paused step. Editing their own copy later leaves the original explanation intact.
 
 ## The reading surface

@@ -12,7 +12,7 @@ The [board conversation](board-conversation.md) keeps the learner’s place whil
 
 The original model supplied coordinates. In a direct tool test it could place two pages at (0, 80) inside a lecture frame. The first missed the heading at the top, so it reported no collisions. The second reported a collision and still appeared in the proposal.
 
-[The model’s working copy](../workers/src/learning/board-items.ts#L94) includes selected items and nearby items within a context budget. An empty area can contain an omitted item or a later step of the lecture. [The browser](../packages/shared/src/board.ts) can find candidate positions using all loaded items. [The Worker](../workers/src/learning/board-proposals.ts) can verify them against current readable items in D1. The [page tool](../workers/src/tutor/board-tools.ts) takes only the content and optional macros.
+[The model’s working copy](../workers/src/learning/board-items.ts) includes selected items and nearby items within a context budget. An empty area can contain an omitted item or a later step of the lecture. [The browser](../packages/shared/src/board.ts) can find candidate positions using all loaded items. [The Worker](../workers/src/learning/board-proposals.ts) can verify them against current readable items in D1. The [page tool](../workers/src/tutor/board-tools.ts) takes only the content and optional macros.
 
 ## What other projects do
 
@@ -41,7 +41,7 @@ None of these studies compared tutor pages with canvas annotations. A design hyp
 
 ### Give the tutor one decision rule
 
-The [board instructions](../workers/src/tutor/board-tools.ts#L41) apply these choices within the existing rules for evidence, unanswered questions and the learner’s requested level of help.
+The [board instructions](../workers/src/tutor/board-tools.ts) apply these choices within the existing rules for evidence, unanswered questions and the learner’s requested level of help.
 
 1. Respect explicit requests for words only, a fresh page, or work beside the selection. Explain any limitation briefly. For an unsolved exercise, a page can teach a related example without revealing the answer.
 2. If a short answer suffices, answer in place. If the learner needs to see **where** something is wrong or how two visible things relate, annotate beside them. Use the existing board tools for standalone drawings, generated images and edits the learner requested.
@@ -52,7 +52,7 @@ The model makes the choice in its existing tool call. The learner can select **N
 
 ### How the page gets its place
 
-1. After saving edits the browser suggests up to [the shared limit](../packages/shared/src/limits.ts#L62) of positions beside the selection, below the current lecture frame or near the centre of a personal board. It accounts for the player and spacing between items.
+1. After saving edits the browser suggests up to [the shared limit](../packages/shared/src/limits.ts) of positions beside the selection, below the current lecture frame or near the centre of a personal board. It accounts for the player and spacing between items.
 2. The Worker reserves the entire horizontal band for a lecture, including future frames and titles. It checks candidate positions against all readable items. No open spot means the tool reports failure and leaves the board alone.
 3. One page occupies a whole proposal. Invalid content can be corrected using the same placement. A second successful page or additional edits in that turn are blocked. Staging verifies the position again.
 4. **Keep** rechecks the space at the learner’s revision inside the D1 batch. If the space is taken, the batch removes the blocked proposal before the ordinary board write checks for it. The learner must request another preview. Keeping the clearance query separate from the permission, evidence and quota checks stays within D1’s expression depth.
@@ -66,7 +66,7 @@ For a page in the [board conversation](board-conversation.md), **Ask about this 
 ## How to decide whether to ship
 
 1. **Measure the choice first.** Run the same synthetic conversations against the original prompt and the revised prompt on each configured test model. Include a local correction, a worked sequence, a follow-up on a paused step, a words-only request, an explicit page request, a full board, a new topic requiring one fact, and an unanswered question stop. Use paraphrases in English, Chinese and an RTL locale. Repeat each case and report counts by scenario and model for appropriate choices, unnecessary pages, missed pages, invalid calls, time to first usable preview and token cost. Review borderline cases with a teacher. A model that always draws pages should fail the local cases.
-2. **Prove placement separately.** Keep the overlap regression in [the board tool tests](../workers/tests/unit/board-tools.test.ts#L92). Exercise an omitted nearby item, unseen lecture frames, simultaneous edits, a stale proposal, permission loss, a second account and a restricted group in [Worker tests](../workers/tests/tutor-board.test.ts#L142). Require zero accepted overlaps for new pages, zero unauthorized changes and one identical preview and kept position. Test invalid input followed by repair and a second successful call attempt.
+2. **Prove placement separately.** Keep the overlap regression in [the board tool tests](../workers/tests/unit/board-tools.test.ts). Exercise an omitted nearby item, unseen lecture frames, simultaneous edits, a stale proposal, permission loss, a second account and a restricted group in [Worker tests](../workers/tests/tutor-board.test.ts). Require zero accepted overlaps for new pages, zero unauthorized changes and one identical preview and kept position. Test invalid input followed by repair and a second successful call attempt.
 3. **Verify what learners see.** Use the seeded preview on desktop and phone. Pause mid-step, ask, pan away during streaming, undo, keep, reopen, replay and return. Check a long translation, keyboard focus, captions without speech and the phone keyboard. Confirm the original question and playback position survive.
 4. **Test the teaching hypothesis.** Compare versions of the tutor on matched problems with learners, alternating the order. Measure performance on a fresh problem, time spent and whether learners can find the original step again. Track unwanted page switches. A higher Keep rate by itself cannot establish better learning.
 

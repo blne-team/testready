@@ -43,7 +43,7 @@ The interface is available in English, Arabic, Chinese, French, German, Japanese
 
 ## Quick start
 
-You need Node.js 24 and pnpm.
+You need Node.js 24.12 or later and pnpm.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -65,6 +65,7 @@ The preview runs at http://localhost:8790 with a sample learning of three short 
 | [design/learning.md](design/learning.md) | The design of lessons and boards, and the order they are built in |
 | [design/authorization.md](design/authorization.md) | Accounts, roles, groups and collection access |
 | [design/glossary.md](design/glossary.md) | Domain terms |
+| [design/README.md](design/README.md) | All design documents, and the plans not built yet |
 | [AGENTS.md](AGENTS.md) | Architecture reference for contributors and coding agents |
 
 ## Contributing

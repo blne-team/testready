@@ -1,5 +1,7 @@
 # Hosted authorization design
 
+> **Planned change.** This document describes the system as built. The agreed [platform redesign](platform-redesign.md) will change its access model and its *One site* decision: see [Access](platform/access.md) and [Organizations](platform/organizations.md). Nothing of it is built yet.
+
 Authorization design for TestReady's hosted Cloudflare application. It covers the Worker API, D1 data, and staff workspace.
 
 ## Decisions

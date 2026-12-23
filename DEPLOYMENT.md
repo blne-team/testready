@@ -225,8 +225,8 @@ editor's **Prepare narration** (which **Publish** runs first for an author who m
 request, and stores them in `FILES`. A step's narration is said in as many clips as its length needs, split between sentences. Publishing synthesizes nothing:
 it is refused (`narration_incomplete`, with the clips that remain) until every clip is prepared, and a site without a
 speech provider publishes without narration. Every learner who can read the lecture plays the clips. A clip is named by
-the provider, model, voice, the lesson's language and its text, so after a change of speech provider, model or voice,
-published lectures play without audio, with captions only, and each lecture's narration must be prepared again before
+the provider, model, voice, the lesson's language, its text and the voice's pace when it is not the voice's own, so after
+a change of speech provider, model, voice or pace, published lectures play without audio, with captions only, and each lecture's narration must be prepared again before
 its next publish.
 
 ### Rotate the encryption key
@@ -293,6 +293,17 @@ on pending proposals.
 For a collection's paid notice, check `PRAGMA table_info(collections)`. If it has no `paid_note`, apply
 `ALTER TABLE collections ADD COLUMN paid_note TEXT NOT NULL DEFAULT ''` before deploying the application Worker; every
 collection then has an empty note, which its staff write in the collection's **Free preview** tab.
+
+For practice sets kept for exams only, check `PRAGMA table_info(practice_set_drafts)` and
+`PRAGMA table_info(catalog_releases)`. To each table that has no `exam_only`, apply
+`ALTER TABLE <table> ADD COLUMN exam_only INTEGER NOT NULL DEFAULT 0 CHECK (exam_only IN (0, 1))` before deploying the
+application Worker; every existing set stays open to practice.
+
+For voices by language, check that `ai_speech_voices` exists. If it does not, apply its `CREATE TABLE` from
+`workers/schema.sql` before deploying the application Worker; it starts empty, so speech keeps the default voice.
+
+If the database has `lecture_images` instead of `lecture_media`, lesson files moved to a new table. This release includes
+no conversion for existing rows: rehearse it on a staging copy, as above.
 
 For lecture feedback, check that `lecture_feedback` exists. If it does not, apply its `CREATE TABLE` and its three
 `CREATE INDEX` statements from `workers/schema.sql` before deploying the application Worker: the account export reads it,

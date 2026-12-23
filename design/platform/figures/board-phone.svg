@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 700" width="860" height="700" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<title id="t">The same board on a phone</title><desc id="d">Three phone screens: the board, a suggestion open as a bottom sheet, and the list of tasks.</desc>
+<rect width="860" height="700" fill="#f5f6f8"/>
+<rect x="20" y="20" width="250" height="620" rx="26" fill="#ffffff" stroke="#9aa3b0" stroke-width="2"/>
+<text x="145" y="672" font-size="14" fill="#1f2937" font-weight="600" text-anchor="middle">Board</text>
+<text x="42" y="56" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Solving equations</text>
+<circle cx="238" cy="51" r="11" fill="#7a4fb0"/>
+<text x="238" y="55.5" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">T</text>
+<line x1="21" y1="70" x2="269" y2="70" stroke="#d5dae1" stroke-width="1" />
+<text x="48" y="116" font-size="19" fill="#1f2937" font-weight="400" text-anchor="start">4x − 7 = 2x + 9</text>
+<text x="48" y="156" font-size="19" fill="#1f2937" font-weight="400" text-anchor="start">4x − 2x = 9 + 7</text>
+<text x="48" y="196" font-size="19" fill="#1f2937" font-weight="400" text-anchor="start">2x = 18</text>
+<rect x="40" y="173" width="104" height="33" rx="7" fill="none" stroke="#7a4fb0" stroke-width="2" stroke-dasharray="5 4"/>
+<rect x="34" y="252" width="222" height="62" rx="7" fill="#e8effb" stroke="#2f5fb3" stroke-width="1"/>
+<text x="48" y="276" font-size="11" fill="#2f5fb3" font-weight="600" text-anchor="start">Task for you</text>
+<text x="48" y="299" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Try step 3 again</text>
+<rect x="34" y="530" width="106" height="34" rx="6" fill="#2f5fb3" stroke="#2f5fb3" stroke-width="1"/>
+<text x="87.0" y="551.5" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">1 suggestion</text>
+<rect x="150" y="530" width="106" height="34" rx="6" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="203.0" y="551.5" font-size="13" fill="#1f2937" font-weight="400" text-anchor="middle">Tasks</text>
+<rect x="34" y="576" width="222" height="42" rx="9" fill="#f5f6f8" stroke="#d5dae1" stroke-width="1"/>
+<text x="50" y="602" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Ask the tutor</text>
+<rect x="305" y="20" width="250" height="620" rx="26" fill="#ffffff" stroke="#9aa3b0" stroke-width="2"/>
+<text x="430" y="672" font-size="14" fill="#1f2937" font-weight="600" text-anchor="middle">A suggestion</text>
+<text x="327" y="56" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Solving equations</text>
+<circle cx="523" cy="51" r="11" fill="#7a4fb0"/>
+<text x="523" y="55.5" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">T</text>
+<line x1="306" y1="70" x2="554" y2="70" stroke="#d5dae1" stroke-width="1" />
+<text x="333" y="116" font-size="19" fill="#1f2937" font-weight="400" text-anchor="start">4x − 7 = 2x + 9</text>
+<text x="333" y="156" font-size="19" fill="#1f2937" font-weight="400" text-anchor="start">4x − 2x = 9 + 7</text>
+<text x="333" y="196" font-size="19" fill="#1f2937" font-weight="400" text-anchor="start">2x = 18</text>
+<rect x="325" y="173" width="104" height="33" rx="7" fill="none" stroke="#7a4fb0" stroke-width="2" stroke-dasharray="5 4"/>
+<rect x="306" y="410" width="248" height="229" rx="18" fill="#f3ecfb" stroke="#7a4fb0" stroke-width="1"/>
+<rect x="408" y="420" width="44" height="4" rx="2" fill="#b9a3d3" stroke="none" stroke-width="1"/>
+<text x="326" y="452" font-size="12" fill="#7a4fb0" font-weight="600" text-anchor="start">Tutor suggests · 1 of 1</text>
+<text x="326" y="480" font-size="16" fill="#1f2937" font-weight="600" text-anchor="start">Marked step 3</text>
+<text x="326" y="508" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Steps 1 and 2 hold. Check</text>
+<text x="326" y="528" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">this sum: what is 9 + 7?</text>
+<rect x="326" y="556" width="100" height="40" rx="6" fill="#2f5fb3" stroke="#2f5fb3" stroke-width="1"/>
+<text x="376.0" y="580.5" font-size="14" fill="#fff" font-weight="600" text-anchor="middle">Accept</text>
+<rect x="434" y="556" width="100" height="40" rx="6" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="484.0" y="580.5" font-size="14" fill="#1f2937" font-weight="400" text-anchor="middle">Reject</text>
+<rect x="590" y="20" width="250" height="620" rx="26" fill="#ffffff" stroke="#9aa3b0" stroke-width="2"/>
+<text x="715" y="672" font-size="14" fill="#1f2937" font-weight="600" text-anchor="middle">Tasks and chat</text>
+<text x="612" y="56" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Solving equations</text>
+<circle cx="808" cy="51" r="11" fill="#7a4fb0"/>
+<text x="808" y="55.5" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">T</text>
+<line x1="591" y1="70" x2="839" y2="70" stroke="#d5dae1" stroke-width="1" />
+<rect x="606" y="86" width="218" height="34" rx="7" fill="#f5f6f8" stroke="#d5dae1" stroke-width="1"/>
+<rect x="608" y="88" width="107" height="30" rx="6" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="661" y="108" font-size="13" fill="#1f2937" font-weight="600" text-anchor="middle">Tasks</text>
+<text x="770" y="108" font-size="13" fill="#5b6472" font-weight="400" text-anchor="middle">Conversation</text>
+<rect x="606" y="136" width="218" height="70" rx="7" fill="#e8effb" stroke="#2f5fb3" stroke-width="1"/>
+<text x="620" y="162" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Try step 3 again</text>
+<text x="620" y="187" font-size="13" fill="#5b6472" font-weight="400" text-anchor="start">You · open</text>
+<rect x="606" y="216" width="218" height="70" rx="7" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="620" y="242" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Check my solution</text>
+<text x="620" y="267" font-size="13" fill="#7a4fb0" font-weight="400" text-anchor="start">Tutor · working</text>
+<rect x="606" y="304" width="218" height="38" rx="6" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="715.0" y="327.5" font-size="14" fill="#1f2937" font-weight="400" text-anchor="middle">Add a task</text>
+<rect x="606" y="530" width="218" height="38" rx="6" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="715.0" y="553.5" font-size="14" fill="#1f2937" font-weight="400" text-anchor="middle">Undo tutor’s changes</text>
+<rect x="606" y="576" width="218" height="42" rx="9" fill="#f5f6f8" stroke="#d5dae1" stroke-width="1"/>
+<text x="622" y="602" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Ask the tutor</text>
+</svg>
