@@ -7,6 +7,7 @@ const load = async path => (await runnerImport(path, {
   configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
 })).module
 const { figureAlt, withFigures } = await load('/src/features/learning/authoring/figurePages.ts')
+const { figuresOf, lectureFile } = await load('/src/features/learning/authoring/figureSources.ts')
 const { svgIllustration } = await load('/src/ui/svgFigure.ts')
 const { storedAnimation, StoredAnimationError } = await load('/src/ui/animation.ts')
 
@@ -116,4 +117,16 @@ test('a Lottie animation becomes a page that plays it, and one that loads from e
   for (const text of [JSON.stringify(fetching), 'not json']) {
     await assert.rejects(storedAnimation(new Blob([text])), StoredAnimationError)
   }
+})
+
+test('a file becomes pages by the source of its format, found by its name when it has no type', async () => {
+  const read = async file => {
+    const figures = []
+    for await (const { figure, file: stored } of figuresOf(file, new AbortController().signal)) figures.push({ kind: figure.kind, alt: figure.alt, stored: stored?.kind })
+    return figures
+  }
+  const lottie = JSON.stringify({ v: '5.7.4', fr: 30, ip: 0, op: 30, w: 320, h: 180, layers: [] })
+  assert.deepEqual(await read(new File([lottie], 'Rotor turning.json')), [{ kind: 'animation', alt: 'Rotor turning', stored: 'animation' }])
+  await assert.rejects(read(new File(['{}'], 'data.json')), /cannot be played/)
+  assert.equal((await lectureFile(new File([lottie], 'rotor.json'))).kind, 'animation')
 })

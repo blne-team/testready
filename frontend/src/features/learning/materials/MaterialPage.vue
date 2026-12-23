@@ -2,7 +2,7 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ExternalLink, Trash2 } from '@lucide/vue'
-import { materialViewOf, pagedView, transcribedView, viewerPage, type MaterialSection } from '@testready/shared'
+import { materialViewOf, transcribedView, viewerPage, type MaterialSection } from '@testready/shared'
 import { materialFileUrl, readMaterial } from '@/app/materials'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
@@ -10,7 +10,7 @@ import { materialLanguage } from '@/ui/materialLanguage'
 import { Button } from '@/ui/components/button'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import LearningLoadNotice from '../LearningLoadNotice.vue'
-import MaterialPages from './MaterialPages.vue'
+import MaterialOriginal from './MaterialOriginal.vue'
 import MaterialSections from './MaterialSections.vue'
 import { learning } from '../api'
 import { useLearningAccess, useLearningOverview } from '../learningContext'
@@ -35,9 +35,8 @@ const current = route.params.sectionId as string | undefined
 const { data: material, message, failure, load } = useLearningResource(signal => readMaterial(shown, signal), 'learningMaterialError')
 const { run, busy, message: removeError } = useRequestTask()
 const removing = ref(false)
-const player = useTemplateRef<HTMLMediaElement>('player')
+const original = useTemplateRef<InstanceType<typeof MaterialOriginal>>('original')
 const view = computed(() => material.value?.file ? materialViewOf(material.value.file.type) : undefined)
-const paged = computed(() => pagedView(view.value) ? view.value : undefined)
 /** The page of the original shown: the one the section the reader came for is on, else the first. */
 const page = ref(1)
 watch(material, read => {
@@ -47,9 +46,7 @@ watch(material, read => {
 const language = computed(() => materialLanguage(material.value?.own))
 
 function play(section: MaterialSection) {
-  if (!player.value || section.start === undefined) return
-  player.value.currentTime = section.start / 1000
-  void player.value.play()
+  if (section.start !== undefined) original.value?.play(section.start)
 }
 
 function remove() {
@@ -81,10 +78,8 @@ function remove() {
         </Button>
       </div>
     </header>
-    <MaterialPages v-if="paged" v-model:page="page" :src="materialFileUrl(shown)" :view="paged" />
-    <video v-else-if="view === 'video'" ref="player" :src="materialFileUrl(shown)" controls preload="metadata" class="w-full rounded-md bg-media-backdrop" />
-    <audio v-else-if="view === 'audio'" ref="player" :src="materialFileUrl(shown)" controls preload="metadata" class="w-full" />
-    <MaterialSections :sections="material.sections" :current="current" :playable="view === 'audio' || view === 'video'" v-bind="language" @play="play" />
+    <MaterialOriginal v-if="view" ref="original" v-model:page="page" :src="materialFileUrl(shown)" :view="view" />
+    <MaterialSections :sections="material.sections" :current="current" :playable="transcribedView(view)" v-bind="language" @play="play" />
     <ConfirmAction v-if="material.own" v-model:open="removing" destructive :title="i18n.t('learningDeleteNamed', { title: material.title })"
       :description="i18n.t('learningMaterialRemoveDescription')" :confirm-label="i18n.t('learningMaterialRemove')" :busy="busy"
       :error="removeError && i18n.t(removeError)" @confirm="remove" />
