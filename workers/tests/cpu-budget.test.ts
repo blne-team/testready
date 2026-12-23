@@ -2,10 +2,11 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import {
-  agentRequestLimits, boardChangesFields, changesEachItemOnce, itemView, lessonLayoutWarnings, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
-  materialSectionLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches, withinPlotBudget,
+  agentRequestLimits, boardChangesFields, changesEachItemOnce, itemView, encodeClipTimes, lessonLayoutWarnings, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
+  materialSectionLimits, narrationLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches, withinPlotBudget,
   learnerLesson, pageLimits, type BoardItem, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
+import { timedSpeechOf } from '../src/ai/timed-speech'
 import { lessonPagesOf } from '../src/platform/lesson-pages'
 import { inlineLessonAnimation, inlineLessonImage, lessonSaveBody } from '../src/learning/authoring-input'
 import { itemWrites } from '../src/learning/board-items'
@@ -25,6 +26,8 @@ import { rasterImageContentType } from '../src/platform/stored-objects'
  */
 
 const budgetMs = 7
+/** The custom metadata R2 keeps with an object, which holds a clip's word times. */
+const r2MetadataBytes = 8_192
 
 /** The milliseconds `work` takes: its first run, and the mean of `runs` runs after it. */
 function cpu(work: () => unknown, runs = 20) {
@@ -261,5 +264,28 @@ describe('the largest animation an agent sends through MCP', () => {
       return digest(bytes)
     }
     reported('MCP animation', body.length, cpu(upload))
+  })
+})
+
+describe('a round of lesson narration with word times', () => {
+  it('is decoded, and its words found in what they say, within the budget', () => {
+    // The longest clip in Han characters, the most a round says: two minutes of speech, in events of three seconds that
+    // each repeat every character timed before them, as Fish Audio sends it.
+    const [seconds, every, bytesPerSecond] = [120, 3, 8_000]
+    const text = Array.from({ length: narrationLimits.clipChars }, (_, index) => String.fromCodePoint(0x4e00 + index)).join('')
+    expect(new TextEncoder().encode(text).length).toBe(narrationLimits.textBytes)
+    const pace = seconds / text.length
+    const words = [...text].map((character, index) => ({ text: character, start: index * pace, end: (index + 0.8) * pace }))
+    const piece = toBase64(new Uint8Array(bytesPerSecond * every).map((_, index) => index * 37) as Uint8Array<ArrayBuffer>)
+    const body = Array.from({ length: seconds / every }, (_, index) => {
+      const until = (index + 1) * every
+      return `event: message\ndata: ${JSON.stringify({ audio_base64: piece, content: text, chunk_seq: 0, chunk_audio_offset_sec: 0,
+        alignment: { audio_duration: until, segments: words.filter(word => word.end <= until) } })}\n\n`
+    }).join('')
+    const read = () => {
+      const { times } = timedSpeechOf(text, body)
+      expect(new TextEncoder().encode(encodeClipTimes(times!)).length).toBeLessThan(r2MetadataBytes)
+    }
+    reported('narration round', body.length, cpu(read))
   })
 })

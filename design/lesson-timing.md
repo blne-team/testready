@@ -1,8 +1,8 @@
 # Timing a lesson to its narration
 
-**Status: specification, reviewed 23 December 2026. Not built.** This is step 1 of [Controlling the presentation](lesson-presentation.md#order-of-work), and the first thing to build. [Lessons](models/lessons.md) has its types, functions and table.
+**Status: built, 23 December 2026.** This is step 1 of [Controlling the presentation](lesson-presentation.md#order-of-work). [Lessons](models/lessons.md) has its types, functions and table.
 
-A step can already move objects while it speaks, but its author has to say when as a fraction, such as 0.4. Nobody writing a lesson knows that number: they have not heard the audio yet, and an agent never hears it. Everything a step adds appears at its start. With this change an author names the words instead: *show the current when the voice says "current flows".*
+A fraction of a step, such as 0.4, is a poor way to say when something happens. Nobody writing a lesson knows that number: they have not heard the audio yet, and an agent never hears it. So an author names the words instead: *show the current when the voice says "current flows".*
 
 ## What the test showed
 
@@ -32,7 +32,7 @@ The table covers 28 clips whose text is written the way it is spoken. The others
 
 ## The format
 
-A **moment** is a fraction of the step, as today, or a phrase of its narration:
+A **moment** is a fraction of the step, or a phrase of its narration:
 
 | Moment | Means |
 | --- | --- |
@@ -41,11 +41,11 @@ A **moment** is a fraction of the step, as today, or a phrase of its narration:
 | `{ "said": "current flows", "edge": "end" }` | When it has finished saying it |
 | `{ "said": "the lamp", "nth": 2 }` | The second time it is said |
 
-| Where | Today | New |
-| --- | --- | --- |
-| `at` of a cue | A fraction | Any moment |
-| `until` of a cue | A fraction | Any moment. Left out after a phrase, it means the end of that phrase |
-| `at` of an operation (`add`, `emphasize`, `erase`) | Not possible | Any moment. Left out, it means the start of the step |
+| Where | Takes |
+| --- | --- |
+| `at` of a cue | Any moment |
+| `until` of a cue | Any moment. Left out after a phrase, it means the end of that phrase |
+| `at` of an operation (`add`, `emphasize`, `erase`) | Any moment. Left out, it means the start of the step |
 
 ### In English
 
@@ -89,7 +89,7 @@ Measured: 0.00 to 0.80 s, 1.04 s and 1.92 s.
 
 | Rule | Error |
 | --- | --- |
-| The phrase is in `say`, exactly as written. `caption` is not searched | `phrase_missing`, with the closest text |
+| The phrase is in `say`, exactly as written. `caption` is not searched | `phrase_missing`, or `phrase_near` with the closest text |
 | A phrase that occurs more than once names which with `nth` | `phrase_repeated`, with the count |
 | A phrase does not begin or end inside a word. Languages written without spaces are free of this | `phrase_missing` |
 | A step without narration uses fractions only | `phrase_missing` |
@@ -97,10 +97,10 @@ Measured: 0.00 to 0.80 s, 1.04 s and 1.92 s.
 | Operations are listed in the order they happen: those at the start first, then by moment. A cue ends after it begins | `moment_order` |
 | A timed `erase` is for objects in figure regions. In a flow region, what is below would move up | `erase_in_flow` |
 | An object erased in a step that uses moments is not added again in it | `object_readded` |
-| A movement timed by phrases stays within one clip. This matters only in narration over 900 characters | `cue_across_clips` |
-| An object is on the board before anything marks, moves or controls it | As today, now also within a step |
+| A movement timed by phrases stays within one clip. This matters only in narration over 600 characters | `cue_across_clips` |
+| An object is on the board before anything marks, moves or controls it | `moment_order` within a step |
 | A step uses phrases or fractions, not both. `0` and `1`, its start and end, go with either | `moment_mixed` |
-| Cues of one track do not overlap | As today, by position in the text |
+| Cues of one track do not overlap | `motion_interval`, by position in the text |
 
 Everything is decided from the text alone, so a save gives the same answer with or without audio. Changing the narration so that a phrase disappears is refused, not silently mistimed.
 
@@ -111,7 +111,7 @@ Everything is decided from the text alone, so a save gives the same answer with 
 | **Next** or **Play** | The step starts. Objects without a moment are there. The rest appear as they are named |
 | **Pause** | Everything holds. Play continues from there |
 | **Next** during a step | The step finishes at once, and the next begins. On a step that asks a question, and on the last step, *Next* stays available until everything is shown |
-| **Previous**, the timeline, resuming | The step in its finished state, as today |
+| **Previous**, the timeline, resuming | The step in its finished state |
 | **Asking the tutor** | Playback pauses and the step is shown finished, so the learner and the tutor see the same board. Play goes on with the voice from where it was |
 | **Reduced motion** | The step appears finished at once, with its narration |
 | **No narration** on the site | The reading time stands in for the voice, and phrases are estimated |
@@ -144,44 +144,48 @@ sequenceDiagram
   B->>B: Estimate the rest, play, and compare<br/>the audio's position with each moment
 ```
 
+### One position for every moment
+
+Every moment becomes one number from 0 to 1 in its step. Each clip of a long narration counts as an equal part. A phrase whose time is known gets its position from the clip's seconds, and any other phrase gets an estimate. The player compares that number with how far the voice has come, and needs to know nothing else. Fish Audio's length for a clip and the browser's differ by less than 0.05 s, so nothing is lost.
+
 ### The times belong to the audio
 
 Two syntheses of one text differ, so times are only right for the exact recording they came with. A clip can be stored by one request and claimed by another. The times therefore travel **in the stored object's metadata**, written in the same step as the audio. Whoever claims the clip copies them from there into D1.
 
-R2 allows [8,192 bytes](https://developers.cloudflare.com/r2/platform/limits/) of metadata for each object. In a compact form the test clips took 1.7 bytes a character in English and 7.2 in Mandarin. Narration clips are therefore at most **900 characters** instead of 4,000. Longer narration is split between sentences, as today.
+Narration clips are at most **600 characters**. Longer narration is split between sentences. Two limits set this:
 
-### Parts to change
+- **Processing.** The provider sends the audio as text, with every word so far repeated in each part. The Free plan allows 10 ms of processing for a request. Two minutes of Mandarin take about 4 ms, and three minutes took 8. One round therefore prepares up to 12 clips, but no more text than one full clip can hold (`narrationLimits.textBytes`). The [CPU test](../workers/tests/cpu-budget.test.ts) checks it.
+- **Metadata.** R2 allows [8,192 bytes](https://developers.cloudflare.com/r2/platform/limits/) for each object. In a compact form the test clips took 1.7 bytes a character in English and 7.2 in Mandarin.
 
-| Part | Change |
+A clip keeps its name when only its times are new. A clip prepared before this change therefore has no times, and its phrases are estimated until its text changes.
+
+### Where it lives
+
+| Part | Does |
 | --- | --- |
+| [lesson-moments.ts](../packages/shared/src/lesson-moments.ts) | Finds a phrase, orders moments, reads word times and estimates. Used by the Worker, the browser and tests |
 | [lesson-motion.ts](../packages/shared/src/lesson-motion.ts), [board-object-schema.ts](../packages/shared/src/board-object-schema.ts) | Moments on cues and operations, `ease`, and the rules above |
-| A new shared file for moments | Finding a phrase, ordering moments, and the estimate. Used by the Worker, the browser and tests |
-| [lesson-scene.ts](../packages/shared/src/lesson-scene.ts) | Asks "has this moment passed?" of the clock, for operations as well as cues |
+| [lesson-scene.ts](../packages/shared/src/lesson-scene.ts) | What a step has shown, marked and moved at a position |
 | [hosted-ai.ts](../packages/shared/src/hosted-ai.ts) | Each provider names the languages it times reliably (`wordTimes`). Fish Audio names all of ours but Arabic |
-| [fish-audio.ts](../workers/src/ai/fish-audio.ts) | Narration uses the endpoint with word times. Reading aloud keeps the plain one |
-| [stored-objects.ts](../workers/src/platform/stored-objects.ts), [narration-clips.ts](../workers/src/learning/narration-clips.ts), [lecture-narration.ts](../workers/src/learning/lecture-narration.ts) | Times checked, then stored and claimed with the clip. A clip's name also says it was made with word times, so older clips are made again |
-| `narration_times (clip, words)` | A new table, deleted with the clip's claim |
-| `LessonNarration` in [lesson.ts](../packages/shared/src/lesson.ts) | Each step's clips, and the start and end of each phrase it names, not every word |
-| [useStepClock.ts](../frontend/src/features/learning/lesson/useStepClock.ts), [LessonPageView.vue](../frontend/src/features/learning/lesson/LessonPageView.vue) | The clip and second now playing, and objects that wait invisibly |
-| [useLessonPlayback.ts](../frontend/src/features/learning/lesson/useLessonPlayback.ts), [LessonTimeline.vue](../frontend/src/features/learning/lesson/LessonTimeline.vue), [LearningBoard.vue](../frontend/src/features/learning/LearningBoard.vue) | *Next* finishes an unfinished step even when no further step can be reached, and asking the tutor finishes it too |
-| [lesson-instructions.ts](../workers/src/tutor/lesson-instructions.ts) and the `write_lesson` tool | How to name phrases, with an example |
+| [audio.ts](../workers/src/ai/audio.ts), [fish-audio.ts](../workers/src/ai/fish-audio.ts) | One interface for every speech provider. A request may ask for word times, and the answer has them or null |
+| [narration-clips.ts](../workers/src/learning/narration-clips.ts), [lecture-narration.ts](../workers/src/learning/lecture-narration.ts) | Store and claim the times with the clip (`narration_times`), and give readers the start and end of each phrase a step names, not every word |
+| [useLessonPlayback.ts](../frontend/src/features/learning/lesson/useLessonPlayback.ts), [LessonPageView.vue](../frontend/src/features/learning/lesson/LessonPageView.vue) | *Next* finishes an unfinished step, asking the tutor shows it finished, and objects wait invisibly in their places |
+| [lesson-instructions.ts](../workers/src/tutor/lesson-instructions.ts) | How agents and the tutor name phrases |
 
 ### When there are no word times
 
-This happens with OpenAI and Google speech, in Arabic, on a site without speech, and when a clip's times are missing or not trusted. The browser then estimates the moment from the phrase's place in the text, allowing for pauses, as a share of the clip. It needs no clip's length in advance, so this also works before narration is prepared and on pages the tutor teaches. The editor marks such a lesson **Timing estimated**, because one reveal in ten may miss by 0.3 to 0.4 seconds or more. A site that wants exact timing uses Fish Audio for narration.
+This happens with OpenAI and Google speech, in Arabic, on a site without speech, and when a clip's times are missing or not trusted. The browser then estimates the moment from the phrase's place in the text, allowing for pauses, as a share of the clip. It needs no clip's length in advance, so this also works before narration is prepared and on pages the tutor teaches. The editor says so on its **Narration** card, because one reveal in ten may miss by 0.3 to 0.4 seconds or more. A site that wants exact timing uses Fish Audio for narration.
 
-Pages the tutor teaches are spoken on demand, and use the estimate at first. The rules for narration apply to them too, so the tutor's instructions state them.
+Pages the tutor teaches are spoken on demand, and use the estimate. The rules for narration apply to them too, so the tutor's instructions state them.
 
 ## Cost
 
 - Fish Audio lists [one price per model](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits) and none for word times. We take the price to be the same, but its page does not say so.
 - Its free model is offered "for testing, prototyping, and development". A site that teaches real learners should expect to use the paid one: $15 per million bytes, which is about $0.045 for 1,000 Chinese characters.
-- One round prepares up to 12 clips. The Free plan allows 10 ms of processing for a request, so the round may have to shrink. The [CPU test](../workers/tests/cpu-budget.test.ts) decides.
 
-## Done when
+## How it is checked
 
-1. A lesson in English and one in Mandarin, each with a formula, reveal and move objects on their words, and still do after a change of voice.
-2. In a browser on desktop and phone: play, pause, next during a step, previous, resume, reduced motion and asking the tutor all behave as in the table.
-3. Each error in the rules has a test, and names the place and the phrase.
-4. Two requests preparing the same clip at once never leave it with the other's times.
-5. A lesson without word times, or with times that cannot be trusted, plays with estimates and says so.
+1. The rules, the estimate and the order of moments have tests in [lessonMoments](../packages/shared/tests/lessonMoments.test.ts) and [lessonTiming](../packages/shared/tests/lessonTiming.test.ts), each error with its place.
+2. [lecture-narration](../workers/tests/lecture-narration.test.ts) checks that two requests preparing one clip never leave it with the other's times, and that untrusted times are dropped.
+3. [lessonPlayback](../frontend/tests/lessonPlayback.test.mjs) checks waiting, *Next*, asking the tutor and the estimate.
+4. An English and a Mandarin lesson with a formula were narrated by Fish Audio and played in a browser on desktop and phone. This included pause, *Next*, *Previous*, reduced motion and asking the tutor.

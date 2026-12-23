@@ -15,7 +15,7 @@ const i18n = useI18nStore()
 const { playback, page } = useTaughtPlayback(toRef(props, 'item'), props.proposed)
 function ask() {
   if (!props.canAsk || !playback.applied.value) return
-  playback.pause()
+  playback.settle()
   emit('ask', playback.applied.value, playback.total.value)
 }
 </script>

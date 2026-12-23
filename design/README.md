@@ -16,7 +16,7 @@ Each fact lives in one place. This page says which.
 
 ## What comes next
 
-Nothing below is built. Build in this order:
+Lesson timing is built. Nothing else below is. Build in this order:
 
 | Order | Why and how it behaves | Tables, types and classes |
 | --- | --- | --- |

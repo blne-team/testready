@@ -8,7 +8,7 @@ export type StepAudio = (step: LessonPlayStep['step'], signal: AbortSignal) => S
 type Cursor = { clip: number; seconds: number; progress: number }
 
 /**
- * One clock per player. Only a step with timed visuals samples the clock on animation frames, and only while `animated`
+ * One clock per player. Only a step that times what it shows or moves samples the clock on animation frames, and only while `animated`
  * (the learner's device shows motion; otherwise the lesson shows each step's settled pose).
  */
 export function useStepClock(audio: StepAudio, rate: Ref<number>, events: {
@@ -100,7 +100,7 @@ export function useStepClock(audio: StepAudio, rate: Ref<number>, events: {
         if (cursor.clip < sources.length) speak(cursor.clip, cursor.seconds)
         else speak(0)
       }
-      if (step.cues?.length && animated()) tick()
+      if ((step.cues?.length || step.ops.some(op => op.at)) && animated()) tick()
     }
     const sources = audio(step, controller.signal)
     if (sources instanceof Promise) sources.then(begin, fail)

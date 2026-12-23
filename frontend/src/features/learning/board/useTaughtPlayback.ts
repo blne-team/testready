@@ -32,7 +32,7 @@ export function useTaughtPlayback(item: Readonly<Ref<BoardObjectOf<'lesson', 'bo
   }
   onBeforeUnmount(() => spoken.forEach(revoke))
 
-  const playback = useLessonPlayback(lesson, audio, undefined, { step: proposed ? 1 : item.value.page.steps.length, answers: {} })
+  const playback = useLessonPlayback(lesson, { audio, start: { step: proposed ? 1 : item.value.page.steps.length, answers: {} } })
   provideLessonPlayback(playback)
   return { playback, page: computed(() => lesson.value.pages[0]!) }
 }

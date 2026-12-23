@@ -27,13 +27,13 @@ globalThis.Audio = class {
 }
 const scopes = []
 const arm = { id: 'arm', kind: 'rectangle', region: 'figure', box: { x: 0, y: 0, width: 50, height: 10 }, color: 'ink', fill: false, dashed: false }
-const step = { id: 'show', ops: [{ op: 'add', id: 'arm' }], say: 'Turn', cues: [{ object: 'arm', track: 'rotate', at: 0, until: 1, from: 0, to: 90 }] }
+const step = { id: 'show', ops: [{ op: 'add', id: 'arm' }], say: 'Turn', cues: [{ object: 'arm', track: 'rotate', at: 0, until: 1, from: 0, to: 90, ease: 'steady' }] }
 /** How far through the step the arm has turned, as the learner sees it: the share of its 90° turn. */
 const turned = lesson => (lesson.frame.value.presentation('arm')?.().rotate ?? 0) / 90
-function player(source, steps = [step], check, objects = [arm]) {
+function player(source, steps = [step], check, objects = [arm], options = {}) {
   const scope = effectScope()
   scopes.push(scope)
-  const playback = scope.run(() => useLessonPlayback(ref({ pages: [{ id: 'diagram', steps, objects }] }), source, check))
+  const playback = scope.run(() => useLessonPlayback(ref({ pages: [{ id: 'diagram', steps, objects }] }), { audio: source, check, ...options }))
   playback.setRate(1)
   return playback
 }
@@ -165,4 +165,71 @@ test('releasing START after a fault changes the result, and reset returns to the
   lesson.resetControl(scenario.id)
   assert.equal(lesson.exploring.value, false)
   assert.equal(state(), 'running')
+})
+
+/** A step that says "Then the arm turns": its rest is there from the start, and its arm once it is named, at .4 of it. */
+const reveal = { id: 'reveal', say: 'Then the arm turns', ops: [{ op: 'add', id: 'rest' }, { op: 'add', id: 'arm', at: { said: 'the arm' } }] }
+const narration = () => ({ reveal: { clips: ['clip'], phrases: [{ said: 'the arm', nth: 1, start: .4, end: .6 }] } })
+const rest = { ...arm, id: 'rest' }
+const waits = lesson => [...lesson.stage.value.waiting]
+
+test('an object named by the narration waits for its words, and holds its place until then', () => {
+  const lesson = player(() => ['clip'], [reveal], undefined, [arm, rest], { narration })
+  lesson.play()
+  audio.currentTime = 3.9
+  paint()
+  assert.deepEqual(waits(lesson), ['arm'])
+  // Its place on the board is there to be laid out and measured.
+  assert.deepEqual(lesson.board.value.visible, ['rest', 'arm'])
+  audio.currentTime = 4
+  paint()
+  assert.deepEqual(waits(lesson), [])
+  lesson.pause()
+  assert.deepEqual(waits(lesson), [])
+  lesson.replay()
+  assert.deepEqual(waits(lesson), ['arm'])
+})
+
+test('Next shows the rest of a step the learner cannot go past yet, and then has nothing more to do', async () => {
+  const ask = { ...reveal, ask: 'q' }
+  const lesson = player(() => ['clip'], [ask, { ...step, id: 'end', ops: [] }], async () => ({ correct: true }), [arm, rest], { narration })
+  lesson.play()
+  audio.currentTime = 1
+  paint()
+  assert.equal(lesson.canGoOn.value, true)
+  lesson.next()
+  assert.deepEqual([lesson.applied.value, lesson.playing.value, waits(lesson)], [1, false, []])
+  assert.equal(lesson.canGoOn.value, false)
+  // It was playing on its own, so it goes on once the question is answered.
+  await lesson.answer('q', {})
+  assert.deepEqual([lesson.applied.value, lesson.playing.value], [2, true])
+  audio.onended()
+  assert.equal(lesson.canGoOn.value, false)
+})
+
+test('asking about a step shows it as it ends, and Play says the rest without taking anything back', () => {
+  const lesson = player(() => ['clip'], [reveal], undefined, [arm, rest], { narration })
+  lesson.play()
+  audio.currentTime = 2
+  paint()
+  lesson.settle()
+  assert.deepEqual([lesson.playing.value, waits(lesson)], [false, []])
+  lesson.play()
+  paint()
+  assert.equal(audio.currentTime, 2)
+  assert.deepEqual(waits(lesson), [])
+  lesson.replay()
+  assert.deepEqual(waits(lesson), ['arm'])
+})
+
+test('a step without known times shows its objects by estimate, in its reading time', t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const lesson = player(() => undefined, [reveal], undefined, [arm, rest])
+  lesson.play()
+  paint()
+  assert.deepEqual(waits(lesson), ['arm'])
+  now = lessonPlaybackPace.minStepMs * .5
+  paint()
+  assert.deepEqual(waits(lesson), [])
 })

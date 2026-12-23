@@ -1,6 +1,6 @@
 # Models
 
-**Status: design, 23 December 2026. Not built.** These documents turn the agreed designs into tables, types and classes. They say *what the parts are*. The design documents say *why*.
+**Status: design, 23 December 2026. Only lesson timing is built.** These documents turn the agreed designs into tables, types and classes. They say *what the parts are*. The design documents say *why*.
 
 | Document | Covers | Built in |
 | --- | --- | --- |

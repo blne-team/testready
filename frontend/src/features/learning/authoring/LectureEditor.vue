@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Download, Film, ImagePlus, SlidersHorizontal } from '@lucide/vue'
 import {
-  lessonDocument, lessonSteps, lottieMediaType, materialFormatOf, newId, viewAccept, requestBodyLimits, storedFileLimits, type HostedErrorCode, type LectureDraft, type LessonDocument, type LessonLayoutWarning,
+  lessonDocument, lessonSteps, stepPhrases, lottieMediaType, materialFormatOf, newId, viewAccept, requestBodyLimits, storedFileLimits, type HostedErrorCode, type LectureDraft, type LessonDocument, type LessonLayoutWarning,
   type LessonMediaKind,
 } from '@testready/shared'
 import SidebarToggle from '@/app/SidebarToggle.vue'
@@ -79,6 +79,11 @@ const voiced = computed(() => {
   const spoken = lessonSteps(lesson).map(({ step }) => step).filter(step => step.say)
   return { done: spoken.filter(step => author.narration.value?.[step.id]).length, total: spoken.length }
 })
+/** Whether the lesson names a phrase whose time its narration does not know, which the player then estimates. */
+const timingEstimated = computed(() => !narrationMissing.value && !!author.lesson.value && lessonSteps(author.lesson.value).some(({ step }) => {
+  const known = author.narration.value?.[step.id]?.phrases
+  return stepPhrases(step).some(({ said, nth = 1 }) => !known?.some(phrase => phrase.said === said && phrase.nth === nth))
+}))
 
 /** The refusals of a lesson save that name what the file holds: files the lecture lacks, ids it repeats, pages it orders. */
 const lessonFileCodes: ReadonlySet<HostedErrorCode> = new Set(['lesson_media_unknown', 'lesson_id_taken', 'lesson_page_unknown'])
@@ -362,6 +367,7 @@ async function moveToModule(targetId: string) {
           <CardHeader class="px-4">
             <CardTitle>{{ i18n.t('lectureNarration') }}</CardTitle>
             <CardDescription>{{ speechAvailable ? i18n.t('lessonNarrationStatus', { done: voiced.done }, voiced.total) : i18n.t('lectureNarrationUnavailable') }}</CardDescription>
+            <CardDescription v-if="timingEstimated">{{ i18n.t('lessonTimingEstimated') }}</CardDescription>
           </CardHeader>
           <CardContent class="px-4">
             <Button variant="outline" size="sm" :disabled="busy || !speechAvailable" :aria-busy="preparingNarration" @click="prepareNarration">

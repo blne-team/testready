@@ -204,10 +204,21 @@ For motion alone, add a `cues` array to a step. This step highlights a path alre
 
 ```json
 { "id": "follow", "say": "Follow the lower branch.", "ops": [],
-  "cues": [{ "object": "wire", "track": "trace", "at": 0.2, "until": 0.9, "from": 0, "to": 1 }] }
+  "cues": [{ "object": "wire", "track": "trace", "at": { "said": "the lower branch" }, "from": 0, "to": 1 }] }
 ```
 
-Times run from 0 to 1 across the step. Each narration clip gets an equal share, and silent steps use reading time.
+It starts when the voice says "the lower branch" and ends with that phrase. An operation takes an `at` too, so an object
+can appear, or be marked, as it is named: `{ "op": "add", "id": "lamp", "at": { "said": "the lamp" } }`.
+
+- Copy the phrase exactly from `say`. Add `"nth": 2` for the second time it is said, or `"edge": "end"` for when it is over.
+- `until` ends a movement at another phrase.
+- Write `say` as it is spoken, without symbols, units or long numbers: "twelve point five percent". Put the written form
+  in `caption`, which learners read.
+- A number from 0 to 1 also works, as a share of the step. Use one way or the other in a step.
+- List a step's operations in the order they happen.
+
+Moves, turns and growth start and stop gently. Add `"ease": "steady"` for one speed. The **Narration** card says when some
+moments are estimated, because the site's speech provider gives no word times for the language. Silent steps use reading time.
 Keep intervals on each track in order without overlap. The figure holds its final pose until another cue changes it
 or the step erases the object. Reduced motion shows the settled pose. Use words to explain changes that matter.
 

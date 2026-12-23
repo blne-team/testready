@@ -20,6 +20,11 @@ interface AiProviderEntry {
   voice: string | null
   /** Whether its speech requests take a pace (`speechLimits.speed`); one that does not speaks at its own. */
   speechSpeed: boolean
+  /**
+   * The languages (primary subtags) in which its speech comes with reliable word times, which time a lesson to its
+   * narration (design/lesson-timing.md); empty for a provider that gives none.
+   */
+  wordTimes: readonly string[]
 }
 
 /**
@@ -28,17 +33,21 @@ interface AiProviderEntry {
  * `pi-image` is any image backend that speaks pi's image protocol. Deployments still approve every endpoint they allow.
  */
 export const hostedAiProviders = {
-  openai: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', auth: 'bearer', serves: ['text', 'speech', 'transcription'], voice: 'alloy', speechSpeed: true },
-  anthropic: { name: 'Anthropic', baseURL: 'https://api.anthropic.com', auth: 'anthropic', serves: ['text'], voice: null, speechSpeed: false },
+  openai: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', auth: 'bearer', serves: ['text', 'speech', 'transcription'], voice: 'alloy', speechSpeed: true, wordTimes: [] },
+  anthropic: { name: 'Anthropic', baseURL: 'https://api.anthropic.com', auth: 'anthropic', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
   google: {
     name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta', auth: 'google',
-    serves: ['text', 'speech', 'transcription'], voice: 'Kore', speechSpeed: false,
+    serves: ['text', 'speech', 'transcription'], voice: 'Kore', speechSpeed: false, wordTimes: [],
   },
-  deepseek: { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false },
-  openrouter: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false },
-  'openai-compatible': { name: 'OpenAI-compatible', baseURL: null, auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false },
-  'fish-audio': { name: 'Fish Audio', baseURL: 'https://api.fish.audio/v1', auth: 'bearer', serves: ['speech', 'transcription'], voice: null, speechSpeed: true },
-  'pi-image': { name: 'pi-image', baseURL: null, auth: 'bearer', serves: ['image'], voice: null, speechSpeed: false },
+  deepseek: { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
+  openrouter: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
+  'openai-compatible': { name: 'OpenAI-compatible', baseURL: null, auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
+  'fish-audio': {
+    name: 'Fish Audio', baseURL: 'https://api.fish.audio/v1', auth: 'bearer', serves: ['speech', 'transcription'], voice: null, speechSpeed: true,
+    // Not Arabic, whose words it gives one time together.
+    wordTimes: ['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'ru'],
+  },
+  'pi-image': { name: 'pi-image', baseURL: null, auth: 'bearer', serves: ['image'], voice: null, speechSpeed: false, wordTimes: [] },
 } as const satisfies Record<string, AiProviderEntry>
 
 export type AiProvider = keyof typeof hostedAiProviders
@@ -238,6 +247,10 @@ export function speechVoice(setting: Pick<AiMediaSetting, 'voice' | 'voices'>, l
   const entry = setting.voices.find(voice => voice.language === primary)
   return entry ? { voice: entry.voice, speed: entry.speed } : { voice: setting.voice, speed: speechLimits.speed.normal }
 }
+
+/** Whether `provider` times the words it says in `language` (a BCP 47 tag). */
+export const timesWords = (provider: AiProvider, language: string) =>
+  (hostedAiProviders[provider].wordTimes as readonly string[]).includes(language.split('-')[0]!.toLowerCase())
 
 /** A group's model profile, its priority among overlapping groups and its daily allowance; all null when it has none. */
 export interface HostedAiGroupRoute {

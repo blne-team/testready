@@ -199,11 +199,12 @@ defineExpose({
   /**
    * The board as a question to the tutor sends it, once the learner's items are saved (null when they cannot be): on a
    * lecture, the lesson's revision, its steps on the board and the box of each object they leave there as the browser
-   * laid it out; the selection, lesson objects and the learner's items alike; the part of the board in view, so the tutor
+   * laid it out, the last of them shown as it ends; the selection, lesson objects and the learner's items alike; the part of the board in view, so the tutor
    * reads what is there first; and, when `attachImage`, a picture of the learner's selected drawings.
    */
   async tutorBoard(attachImage: boolean): Promise<{ board: TutorBoardState; image?: string } | null> {
     silenceSpeech()
+    playback?.settle()
     const current = editor.value
     const learner = current && await current.tutorSelection(attachImage)
     if (!learner) return null

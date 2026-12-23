@@ -133,7 +133,7 @@ Use [lessonBoardAt](../packages/shared/src/lesson.ts) for page membership, addit
 
 For any requested position, first clamp to the [reachable step](../frontend/src/features/learning/lesson/useLessonPlayback.ts). Apply that step's existing board operations, then sample its cues. Use document order for actions at the same instant. At a boundary apply actions through that instant exactly once. Earlier tracks hold their final value unless explicitly transient. A jump reconstructs the result from the initial state or a checkpoint for this revision. A cache may improve performance without changing the result.
 
-For phrase alignment beyond current step fractions, name a phrase of the narration and find its time in the current clip, as [Timing a lesson](lesson-timing.md) specifies. Freeze on buffering, pause or loss of speech ownership. Capture position before releasing speech. Resume there, and reserve starting over for replay. Detailed [timing and capture rules](lesson-visuals.md#how-playback-works) apply across subjects.
+A cue or an operation can name a phrase of the narration, whose time in the current clip decides when it happens ([Timing a lesson](lesson-timing.md)). Freeze on buffering, pause or loss of speech ownership. Capture position before releasing speech. Resume there, and reserve starting over for replay. Detailed [timing and capture rules](lesson-visuals.md#how-playback-works) apply across subjects.
 
 | Interaction | Routing rule |
 | --- | --- |

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { speechClipFormat, speechLimits, type AiProviderFor } from '@testready/shared'
+import { speechClipFormat, speechLimits, type AiProviderFor, type ClipTimes } from '@testready/shared'
 import { wavHeader } from './wav'
 import { authHeaders, guardedFetch } from './model'
 import { fromBase64, toBase64 } from '../platform/digest'
@@ -10,6 +10,18 @@ import { AiProviderError } from '../platform/http'
  * voice's own, sent only when it differs and the provider takes one).
  */
 export type AudioEndpoint = { provider: AiProviderFor<'speech' | 'transcription'>; endpoint: string; apiKey: string; model: string; voice: string | null; speed?: number }
+
+/** What a speech request says: `text` in `language` (a BCP 47 tag), with the times of its words when `timed`. */
+interface SpeechRequest { text: string; language: string; timed: boolean }
+/** Speech a provider made, with the times of its words, or null when they were not asked for, not given or cannot be trusted. */
+export interface Speech { audio: Uint8Array<ArrayBuffer>; mediaType: string; times: ClipTimes | null }
+
+/** One provider's API for speech and transcription; every provider answers alike, whatever its API gives. */
+export interface AudioAdapter {
+  speech(config: AudioEndpoint, request: SpeechRequest, signal: AbortSignal): Promise<Speech>
+  /** `language` is a primary language subtag. */
+  transcription(config: AudioEndpoint, audio: Uint8Array, language: string, signal: AbortSignal): Promise<string>
+}
 
 /** The pace of `config` when it is not the voice's own. */
 export const pace = (config: AudioEndpoint) => config.speed === undefined || config.speed === speechLimits.speed.normal ? undefined : config.speed
@@ -27,9 +39,9 @@ export async function postAudio(url: string, headers: Record<string, string>, si
   return response
 }
 
-export async function readAudio(response: Response, mediaType: string) {
+export async function readAudio(response: Response, mediaType: string): Promise<Speech> {
   const bytes = await response.arrayBuffer().catch(() => { throw new AiProviderError() })
-  return { audio: new Uint8Array(bytes), mediaType }
+  return { audio: new Uint8Array(bytes), mediaType, times: null }
 }
 
 async function readJson<T>(response: Response, schema: z.ZodType<T>) {
@@ -44,14 +56,14 @@ export async function readTranscript(response: Response) {
   return (await readJson(response, textResponse)).text.trim()
 }
 
-export const openAiAudio = {
-  async speech(config: AudioEndpoint, text: string, _language: string, signal: AbortSignal) {
+export const openAiAudio: AudioAdapter = {
+  async speech(config, { text }, signal) {
     const response = await postAudio(`${config.endpoint}/audio/speech`, authHeaders(config.provider, config.apiKey), signal, {
       model: config.model, input: text, voice: config.voice, response_format: 'mp3', speed: pace(config),
     })
     return readAudio(response, 'audio/mpeg')
   },
-  async transcription(config: AudioEndpoint, audio: Uint8Array, language: string, signal: AbortSignal) {
+  async transcription(config, audio, language, signal) {
     const form = new FormData()
     form.append('file', new Blob([audio.slice()], { type: speechClipFormat.type }), `audio.${speechClipFormat.extension}`)
     form.append('model', config.model)
@@ -71,8 +83,8 @@ const googleTranscriptResponse = z.object({
 })
 const googlePcmRate = 24_000
 
-export const googleAudio = {
-  async speech(config: AudioEndpoint, text: string, language: string, signal: AbortSignal) {
+export const googleAudio: AudioAdapter = {
+  async speech(config, { text, language }, signal) {
     const response = await postAudio(`${config.endpoint}/models/${encodeURIComponent(config.model)}:generateContent`, authHeaders(config.provider, config.apiKey), signal, {
       contents: [{ role: 'user', parts: [{ text }] }],
       generationConfig: {
@@ -84,16 +96,16 @@ export const googleAudio = {
     const part = candidates.flatMap(candidate => candidate.content.parts).find(part => part.inlineData)?.inlineData
     if (!part) throw new AiProviderError()
     const bytes = fromBase64(part.data)
-    if (part.mimeType === 'audio/wav') return { audio: bytes, mediaType: part.mimeType }
+    if (part.mimeType === 'audio/wav') return { audio: bytes, mediaType: part.mimeType, times: null }
     if (!/^audio\/(?:l16|pcm)(?:;|$)/i.test(part.mimeType) || bytes.length % 2) throw new AiProviderError()
     const rate = /rate=(\d+)/.exec(part.mimeType)?.[1]
     const header = wavHeader(bytes.length / 2, rate ? Number(rate) : googlePcmRate)
     const audio = new Uint8Array(header.length + bytes.length)
     audio.set(header)
     audio.set(bytes, header.length)
-    return { audio, mediaType: 'audio/wav' }
+    return { audio, mediaType: 'audio/wav', times: null }
   },
-  async transcription(config: AudioEndpoint, audio: Uint8Array, _language: string, signal: AbortSignal) {
+  async transcription(config, audio, _language, signal) {
     const response = await postAudio(`${config.endpoint}/interactions`, authHeaders(config.provider, config.apiKey), signal, {
       model: config.model, input: [{ type: 'audio', data: toBase64(audio.slice()), mime_type: speechClipFormat.type }],
     })

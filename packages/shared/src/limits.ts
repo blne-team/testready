@@ -51,6 +51,15 @@ export const groupPriority = { min: 0, max: 1000 } as const
  * every provider that takes a pace accepts).
  */
 export const speechLimits = { textChars: 4000, speed: { min: 0.5, max: 2, step: 0.05, normal: 1 } } as const
+/**
+ * A clip of lesson narration: at most `chars` characters, so that a Worker can read speech of it with its word times, two
+ * minutes in Mandarin, within the Free plan's CPU time, and the times fit the metadata of its stored file (R2's 8,192 bytes
+ * an object; a word of one Han character takes about seven). A step names a phrase of its narration in at
+ * most `phraseChars`. Word times are `trusted` while no gap of more than `gapSeconds` falls between two words with only a
+ * space between them, and fewer than `together` words begin at one moment (design/lesson-timing.md). A movement a phrase
+ * times takes at least `moveMs`.
+ */
+export const narrationClipLimits = { chars: 600, phraseChars: 200, trusted: { gapSeconds: 0.5, together: 3 }, moveMs: 300 } as const
 
 /**
  * A Worker request's bounds on the Free plan, which production runs on (Cloudflare's published limits): at most

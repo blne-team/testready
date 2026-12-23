@@ -1,10 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { narrationLimits, newId, speechLimits, storedFileLimits, type LessonDocument } from '@testready/shared'
+import { narrationLimits, newId, storedFileLimits, type LessonDocument, type LessonNarration } from '@testready/shared'
 import { removeUnusedFiles } from '../src/learning/stored-file-uses'
 import { api, call, expectStatus, json, streamStatus } from './helpers/api'
 import { sampleLesson, spoken, firstPage, lessonSave } from './helpers/lessons'
-import { fishAudioDouble, spokenAudio } from './helpers/fish-audio'
+import { evenTimes, fishAudioDouble, spokenAudio } from './helpers/fish-audio'
 import { count, grant, signedIn, sql } from './helpers/fixtures'
 import { author, draftLecture, learningFixture, lectureFixture, wholeLecture, type LectureFixture } from './helpers/learning'
 import { seedModelProfile, withoutCapability } from './helpers/ai'
@@ -13,7 +13,7 @@ beforeAll(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
 const clip = expect.stringMatching(/^[0-9a-f]{64}$/)
 /** A step's narration said in one clip. */
-const oneClip = [clip]
+const oneClip = { clips: [clip] }
 const spokenTexts = () => fishAudioDouble.calls.map(entry => (entry.body as { text: string }).text)
 
 /**
@@ -85,7 +85,7 @@ describe('prepared lecture narration', () => {
     expect(prepared).toEqual({ revision: revision + 1, narration: { s1: oneClip, s2: oneClip }, remaining: 0 })
     expect(prepared.narration.s1).not.toEqual(prepared.narration.s2)
     expect(fishAudioDouble.calls).toEqual([first, second].map(text => expect.objectContaining({
-      path: 'tts', body: { text, format: 'mp3', reference_id: 'test-voice', language: 'es' },
+      path: 'tts/stream/with-timestamp', body: { text, format: 'mp3', mp3_bitrate: 64, reference_id: 'test-voice', language: 'es' },
     })))
     expect((await draftLecture(staffAuthor, lectureId)).narration).toEqual(prepared.narration)
 
@@ -128,7 +128,7 @@ describe('prepared lecture narration', () => {
       await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, { ...saying(text), lang: 'zh-Hans' })), 200)
       await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
       expect(fishAudioDouble.calls).toEqual([expect.objectContaining({
-        body: { text, format: 'mp3', reference_id: 'mandarin-voice', language: 'zh-Hans', prosody: { speed: 1.1 } },
+        body: { text, format: 'mp3', mp3_bitrate: 64, reference_id: 'mandarin-voice', language: 'zh-Hans', prosody: { speed: 1.1 } },
       })])
     } finally {
       await sql('DELETE FROM ai_speech_voices')
@@ -143,7 +143,7 @@ describe('prepared lecture narration', () => {
     const prepared = await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
     expect(fishAudioDouble.calls).toHaveLength(2)
     // Each clip is stored under its own name, the hash of what decides its audio.
-    const clips = Object.values(prepared.narration as Record<string, string[]>).flat().sort()
+    const clips = Object.values(prepared.narration as LessonNarration).flatMap(step => step.clips).sort()
     expect(await claimsOf(lectureId)).toEqual(clips)
     for (const clip of clips) expect(new Uint8Array(await (await env.FILES.get(clip))!.arrayBuffer())).toEqual(spokenAudio)
 
@@ -173,7 +173,7 @@ describe('prepared lecture narration', () => {
     const text = ownText()
     await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, saying(text))), 200)
     const prepared = await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
-    const [clip] = (prepared.narration as Record<string, [string]>).s1
+    const [clip] = prepared.narration.s1.clips as [string]
     expect(spokenTexts()).toEqual([text])
 
     // A clip stored but not claimed, as by a preparation that stopped before its batch, is claimed as it is.
@@ -188,7 +188,7 @@ describe('prepared lecture narration', () => {
     const text = ownText()
     await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, saying(text))), 200)
     const prepared = await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))
-    const [clip] = (prepared.narration as Record<string, [string]>).s1
+    const [clip] = prepared.narration.s1.clips as [string]
     // The clip is gone, and another preparation stores its own take under its name while this one synthesizes.
     await sql('DELETE FROM lecture_narration WHERE clip = ?', clip)
     await sql('DELETE FROM stored_files WHERE key = ?', clip)
@@ -250,8 +250,8 @@ describe('prepared lecture narration', () => {
     await expectStatus(staffAuthor(path, 'PATCH', { action: 'publish', revision }), 200)
     expect(spokenTexts()).toEqual([first])
     const { narration } = await wholeLecture(lecturePath, reader.cookie)
-    const [shared] = narration!.s1!
-    expect(narration).toEqual({ s1: [shared], s2: [shared] })
+    const [shared] = narration!.s1!.clips
+    expect(narration).toEqual({ s1: { clips: [shared] }, s2: { clips: [shared] } })
 
     const clips = `${api}/learning/authoring${path}/narration`
     const played = await call(`${clips}/${shared}`, { cookie: reader.cookie })
@@ -266,7 +266,7 @@ describe('prepared lecture narration', () => {
 
     // A clip of the draft only plays for authors until the lecture is published again.
     await expectStatus(staffAuthor(`${path}/lesson`, 'PUT', lessonSave(revision, saying(first, second))), 200)
-    const [added] = (await json(await staffAuthor(`${path}/narration`, 'POST'))).narration.s2
+    const [added] = (await json(await staffAuthor(`${path}/narration`, 'POST'))).narration.s2.clips
     expect(await streamStatus(call(`${clips}/${added}`, { cookie: staff.cookie }))).toBe(200)
     expect(await streamStatus(call(`${clips}/${added}`, { cookie: reader.cookie }))).toBe(404)
     expect(await streamStatus(call(`${clips}/${shared}`, { cookie: reader.cookie }))).toBe(200)
@@ -310,19 +310,19 @@ describe('prepared lecture narration', () => {
     await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: revision + 1 }), 200)
   }, roundsTestMs)
 
-  it('says a long narration in clips split between sentences, each within a speech request', async () => {
+  it('says a long narration in clips split between sentences, each within a clip, a round saying at most what one request may', async () => {
     const { lectureId, revision, author: staffAuthor } = await lectureFixture()
     const note = newId().slice(-12)
     const sentences = Array.from({ length: 160 }, (_, index) => `Sentence ${index + 1} of narration ${note} explains one more detail of the method.`)
     const long = sentences.join(' ')
-    expect(long.length).toBeGreaterThan(2 * speechLimits.textChars)
+    expect(long.length).toBeGreaterThan(2 * narrationLimits.clipChars)
     await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, saying(long, ownText()))), 200)
     const { narration } = await prepareAll(staffAuthor, lectureId)
-    const said = spokenTexts().slice(0, narration.s1.length)
-    expect(narration.s1.length).toBeGreaterThanOrEqual(3)
-    expect(said.every(text => text.length <= speechLimits.textChars && /\.$/.test(text))).toBe(true)
+    const said = spokenTexts().slice(0, narration.s1.clips.length)
+    expect(narration.s1.clips.length).toBeGreaterThanOrEqual(3)
+    expect(said.every(text => text.length <= narrationLimits.clipChars && /\.$/.test(text))).toBe(true)
     expect(said.join(' ')).toBe(long)
-    expect(new Set(narration.s1).size).toBe(narration.s1.length)
+    expect(new Set(narration.s1.clips).size).toBe(narration.s1.clips.length)
   })
 
   it('publishes a lecture only with a lesson', async () => {
@@ -363,10 +363,10 @@ describe('prepared lecture narration', () => {
     await publishParents(fixture)
     await prepareAll(staffAuthor, lectureId)
     await expectStatus(staffAuthor(path, 'PATCH', { action: 'publish', revision }), 200)
-    const [original] = (await draftLecture(staffAuthor, lectureId)).narration!.s1!
+    const [original] = (await draftLecture(staffAuthor, lectureId)).narration!.s1!.clips
     // A clip is used while a step's narration holds its text, so the new narration says something else.
     await expectStatus(staffAuthor(`${path}/lesson`, 'PUT', lessonSave(revision, saying(ownText('Say it another way.')))), 200)
-    const [replacement] = (await json(await staffAuthor(`${path}/narration`, 'POST'))).narration.s1 as string[]
+    const [replacement] = (await json(await staffAuthor(`${path}/narration`, 'POST'))).narration.s1.clips as string[]
     const stray = (newId() + newId()).replaceAll('-', '')
     await env.FILES.put(stray, spokenAudio)
     const stored = (key: string) => env.FILES.head(key)
@@ -380,5 +380,82 @@ describe('prepared lecture narration', () => {
     expect(await stored(original)).toBeNull()
     expect(await stored(replacement)).not.toBeNull()
     expect(await claimsOf(lectureId)).toEqual([replacement])
+  })
+})
+
+/** A word of letters no other test says, for narration written as it is spoken. */
+const ownWord = () => newId().slice(-12).replace(/[0-9]/g, digit => 'ghijklmnop'[Number(digit)]!)
+
+/** The sample lesson whose second step shows its label as it says "current flows", in language `lang`. */
+function timedLesson(say: string, lang = 'en'): LessonDocument {
+  const lesson = saying(`Look at ${ownWord()}.`, say)
+  firstPage(lesson).steps[1]!.ops = [{ op: 'add', id: 'primary', at: { said: 'current flows' } }]
+  return { ...lesson, lang }
+}
+
+/** The word times kept in D1 for `clip`, or null. */
+const timesOf = (clip: string) => env.DB.prepare('SELECT words FROM narration_times WHERE clip = ?').bind(clip).first<string>('words')
+
+describe('a step timed by what its narration says', () => {
+  /** A lecture whose second step says `say`, with its narration prepared. */
+  async function timedLecture(say: string, lang?: string) {
+    const fixture = await learningFixture()
+    const { lectureId, author: staffAuthor } = fixture
+    await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(fixture.revision, timedLesson(say, lang))), 200)
+    return { ...fixture, prepared: await prepareAll(staffAuthor, lectureId) as { narration: LessonNarration } }
+  }
+
+  it('is given to its authors and its learners with when each phrase it names is said, and not every word', async () => {
+    const fixture = await timedLecture(`Close it and current flows through ${ownWord()}.`)
+    const { lectureId, lecturePath, reader, author: staffAuthor, prepared: { narration } } = fixture
+    // The double says one of the seven words a second, each in half of it.
+    const phrases = [{ said: 'current flows', nth: 1, start: 3 / 7, end: 4.5 / 7 }]
+    expect(narration.s2).toEqual({ clips: [clip], phrases })
+    expect(narration.s1).toEqual(oneClip)
+    expect((await draftLecture(staffAuthor, lectureId)).narration).toEqual(narration)
+    await publishParents(fixture)
+    await expectStatus(staffAuthor(`/lectures/${lectureId}`, 'PATCH', { action: 'publish', revision: fixture.revision + 1 }), 200)
+    expect((await wholeLecture(lecturePath, reader.cookie)).narration).toEqual(narration)
+  })
+
+  it('keeps the times of the take that is stored, whichever preparation made it', async () => {
+    const say = `Close it and current flows through ${ownWord()}.`
+    const { lectureId, author: staffAuthor, prepared } = await timedLecture(say)
+    const [timed] = prepared.narration.s2!.clips as [string]
+    const [take, words] = [await env.FILES.get(timed), await timesOf(timed)]
+    const [audio, metadata] = [await take!.arrayBuffer(), take!.customMetadata!]
+    expect(metadata).toEqual({ words })
+    await sql('DELETE FROM lecture_narration WHERE clip = ?', timed)
+    await sql('DELETE FROM stored_files WHERE key = ?', timed)
+    expect(await timesOf(timed)).toBeNull()
+    await env.FILES.delete(timed)
+    // This preparation's own take is slower; another stores the first take while it is synthesized.
+    fishAudioDouble.times = text => evenTimes(text).map(word => ({ ...word, start: word.start * 2, end: word.end * 2 }))
+    fishAudioDouble.duringNextRequest(() => env.FILES.put(timed, audio, { customMetadata: metadata }))
+    expect(await json(await staffAuthor(`/lectures/${lectureId}/narration`, 'POST'))).toEqual(prepared)
+    expect(await timesOf(timed)).toBe(words)
+  })
+
+  it('has no times when the provider\'s cannot be trusted', async () => {
+    fishAudioDouble.times = text => evenTimes(text).map(word => ({ ...word, start: 0, end: 0.5 }))
+    const untrusted = (await timedLecture(`Close it and current flows through ${ownWord()}.`)).prepared.narration.s2!
+    expect(untrusted).toEqual(oneClip)
+    expect(await timesOf(untrusted.clips[0]!)).toBeNull()
+  })
+
+  it('has no times in a language the provider does not time', async () => {
+    const { narration } = (await timedLecture(`Close it and current flows through ${ownWord()}.`, 'ar')).prepared
+    expect(narration.s2).toEqual(oneClip)
+    expect(new Set(fishAudioDouble.calls.map(call => call.path))).toEqual(new Set(['tts']))
+  })
+
+  it('loses its times with its clip', async () => {
+    const { lectureId, revision, author: staffAuthor, prepared } = await timedLecture(`Close it and current flows through ${ownWord()}.`)
+    const [timed] = prepared.narration.s2!.clips as [string]
+    expect(await timesOf(timed)).not.toBeNull()
+    await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision + 1, saying(ownText()))), 200)
+    await sweepLater()
+    expect(await env.FILES.head(timed)).toBeNull()
+    expect(await timesOf(timed)).toBeNull()
   })
 })

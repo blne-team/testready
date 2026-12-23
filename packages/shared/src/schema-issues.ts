@@ -10,10 +10,14 @@ export type SchemaIssueReason =
   // object added twice or not yet added, and a question a step asks that is not a question or not on the board yet; an
   // illustration its vocabulary does not read; a scenario's states that do not match its actions and bindings, or a
   // state cue outside its actions; a cue or binding whose target cannot take its track or is driven already; a track's
-  // intervals out of order
+  // intervals out of order; a phrase the step's narration does not say (with the nearest it does, `phrase_near`) or says
+  // more than once, narration a voice says otherwise than it is written, moments given in two ways or out of order, a
+  // timed erase where objects stack, an object erased and added again in a timed step, and a movement over several clips
   | 'id_taken' | 'region_missing' | 'box_needed' | 'box_unwanted' | 'plot_in_flow' | 'drawing_in_flow' | 'alt_unwanted'
   | 'alt_needed' | 'words_missing' | 'object_missing' | 'part_missing' | 'already_added' | 'not_added' | 'ask_not_question'
   | 'ask_not_added' | 'illustration' | 'scenario_state' | 'motion_target' | 'motion_interval'
+  | 'phrase_missing' | 'phrase_near' | 'phrase_repeated' | 'say_not_spoken' | 'moment_mixed' | 'moment_order'
+  | 'erase_in_flow' | 'object_readded' | 'cue_across_clips'
   // A board object: a box outside its container, a section cited twice, points that are not x, y pairs; a plot's
   // expression it does not draw and an axis from a larger to a smaller value; more TeX macros than a lesson defines
   | 'box_outside' | 'cites_repeated' | 'points_odd' | 'plot_expression' | 'axis_order' | 'macros_many'

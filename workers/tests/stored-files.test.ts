@@ -15,7 +15,7 @@ describe('stored files', () => {
   it('fix the bytes the Worker makes under a key: a second store keeps the bytes the key holds', async () => {
     const key = newId()
     const stored = await storeObject(env, key, bytes('first'), 'image/png')
-    expect(stored).toEqual({ uploaded: expect.any(Number), bytes: 5 })
+    expect(stored).toEqual({ uploaded: expect.any(Number), bytes: 5, metadata: {} })
     expect(await storeObject(env, key, bytes('first'), 'image/png')).toEqual(stored)
     expect(await storeObject(env, key, bytes('other!'), 'image/png')).toEqual(stored)
     const object = await env.FILES.get(key)
@@ -28,7 +28,7 @@ describe('stored files', () => {
     await env.DB.batch([claimStatement(env.DB, 'board_image', [{ key, ...stored }])])
     // A retry keeps the claim as it was.
     await env.DB.batch([claimStatement(env.DB, 'lecture_media', [{ key, uploaded: stored.uploaded + 1, bytes: 1 }])])
-    expect(await claimOf(key)).toEqual({ kind: 'board_image', ...stored })
+    expect(await claimOf(key)).toEqual({ kind: 'board_image', uploaded: stored.uploaded, bytes: stored.bytes })
 
     await storeObject(env, late, bytes('late'), 'image/png')
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -43,7 +43,7 @@ describe('stored files', () => {
     await storeObject(env, retried, bytes('same'), 'image/png')
     const stored = await storeObject(env, claimed, bytes('claimed'), 'image/png')
     await env.DB.batch([claimStatement(env.DB, 'narration_clip', [{ key: claimed, ...stored }])])
-    expect(await uploadedAt(env, expired)).toEqual({ uploaded: expect.any(Number), bytes: 7 })
+    expect(await uploadedAt(env, expired)).toEqual({ uploaded: expect.any(Number), bytes: 7, metadata: {} })
 
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
@@ -52,10 +52,10 @@ describe('stored files', () => {
     const replaced = await storeObject(env, expired, bytes('new take'), 'audio/mpeg')
     expect(await (await env.FILES.get(expired))!.text()).toBe('new take')
     await env.DB.batch([claimStatement(env.DB, 'narration_clip', [{ key: expired, ...replaced }])])
-    expect(await claimOf(expired)).toEqual({ kind: 'narration_clip', ...replaced })
+    expect(await claimOf(expired)).toEqual({ kind: 'narration_clip', uploaded: replaced.uploaded, bytes: replaced.bytes })
     const again = await storeObject(env, retried, bytes('same'), 'image/png')
     await env.DB.batch([claimStatement(env.DB, 'board_image', [{ key: retried, ...again }])])
-    expect(await claimOf(retried)).toEqual({ kind: 'board_image', ...again })
+    expect(await claimOf(retried)).toEqual({ kind: 'board_image', uploaded: again.uploaded, bytes: again.bytes })
 
     // Claimed bytes never expire or change: another store keeps them with their upload time.
     expect(await uploadedAt(env, claimed)).toEqual(stored)

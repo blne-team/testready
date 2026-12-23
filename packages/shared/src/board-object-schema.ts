@@ -6,7 +6,8 @@ import {
 } from './board-object.ts'
 import { readIllustration, illustrationLimits, illustrationPartMotion } from './illustration.ts'
 import { lessonMedia } from './lesson-media.ts'
-import { motionAddress, allowsTransition, scenarioFields, scenarioState, controlFields, motionCue, motionLimits, allowsTrack, placedTrack } from './lesson-motion.ts'
+import { inOneClip, moment, phrasePlace, unspokenText, type Moment, type Phrase } from './lesson-moments.ts'
+import { motionAddress, allowsTransition, cueEnd, scenarioFields, scenarioState, controlFields, motionCue, motionLimits, allowsTrack, placedTrack } from './lesson-motion.ts'
 import { refusedAs } from './errors.ts'
 import { issueParams } from './schema-issues.ts'
 import { authoredIdChars, uuidPattern } from './ids.ts'
@@ -154,11 +155,13 @@ const pageObjects: PagePlaced = placed('page', pageKindFields)
 
 /** A part of a page, with its box in percent of the page. */
 const region = z.strictObject({ id: lessonId, kind: z.enum(['figure', 'flow']), box: percentBox })
+/** When in its step an operation happens; at the step's start when not given. */
+const when = { at: moment.optional() }
 const op = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('add'), id: lessonId }),
+  z.strictObject({ op: z.literal('add'), id: lessonId, ...when }),
   /** Marks an object, or with `part` one of its named parts (`objectParts`: a formula's tagged term, a figure's element, an image's part). */
-  z.strictObject({ op: z.literal('emphasize'), id: lessonId, mark: z.enum(boardMarks), part: lessonId.optional() }),
-  z.strictObject({ op: z.literal('erase'), id: lessonId }),
+  z.strictObject({ op: z.literal('emphasize'), id: lessonId, mark: z.enum(boardMarks), part: lessonId.optional(), ...when }),
+  z.strictObject({ op: z.literal('erase'), id: lessonId, ...when }),
 ])
 const step = z.strictObject({
   id: lessonId,
@@ -172,6 +175,7 @@ const step = z.strictObject({
    * number the voice says in words, a formula read aloud. Without it they read `say` (`stepWords`).
    */
   caption: z.string().trim().min(1).optional(),
+  /** In the order they happen. */
   ops: z.array(op),
   cues: z.array(motionCue).min(1).max(motionLimits.cuesPerStep).optional(),
   /**
@@ -247,6 +251,7 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
     }
   })
   const validateMotion = pageMotion(page.objects, objects, partsOf, issue, prefix)
+  const inFlow = (id: string) => regions.get(objects.get(id)?.region ?? '')?.kind === 'flow'
   const added = new Set<string>()
   page.steps.forEach((item, s) => {
     unique(item.id, at('steps', s, 'id'))
@@ -263,7 +268,8 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
       if (action.op === 'add') added.add(action.id)
       if (action.op === 'erase') added.delete(action.id)
     })
-    validateMotion(item, s, added)
+    const timing = stepTiming(item, inFlow, problem => issue({ ...problem, path: at('steps', s, ...problem.path) }))
+    validateMotion(item, s, added, timing)
     if (item.ask) {
       const target = objects.get(item.ask)
       if (target?.kind !== 'question') issue({ path: at('steps', s, 'ask'), message: 'A step asks a question of its page', params: issueParams('ask_not_question') })
@@ -272,6 +278,67 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
       }
     }
   })
+}
+
+/** The moments of a step in the order of its narration, by the characters said before them; undefined for a phrase it lacks. */
+type StepOrder = (moment: Moment) => number | undefined
+
+/**
+ * Checks when things happen in a step (design/lesson-timing.md): its phrases are in its narration, which then is written as
+ * it is spoken; it uses phrases or shares of the step, never both, as only the audio could order them; operations stand
+ * in the order they happen; a timed erase leaves a gap only where nothing moves up to fill it; and an object is erased for
+ * good. Everything follows from the text alone, so a lesson is the same with and without its audio.
+ */
+function stepTiming({ say, ops, cues = [] }: z.output<typeof step>, inFlow: (id: string) => boolean, issue: PageIssue): StepOrder {
+  const phrases: { phrase: Phrase; path: (string | number)[] }[] = []
+  const shares: (string | number)[][] = []
+  const read = (value: Moment | undefined, ...path: (string | number)[]) => {
+    if (typeof value === 'object') phrases.push({ phrase: value, path })
+    // The step's start and end are the same whichever way its other moments are given.
+    else if (value !== undefined && value !== 0 && value !== 1) shares.push(path)
+  }
+  ops.forEach((action, a) => read(action.at, 'ops', a, 'at'))
+  cues.forEach((cue, c) => {
+    read(cue.at, 'cues', c, 'at')
+    if ('until' in cue) read(cue.until, 'cues', c, 'until')
+  })
+  const [first] = shares
+  if (phrases.length && first) issue({ path: first, message: 'Time a step by phrases of its narration or by shares of it, not both', params: issueParams('moment_mixed') })
+  for (const { phrase, path } of phrases) {
+    const place = phrasePlace(say, phrase)
+    if (!('problem' in place)) continue
+    issue(place.problem === 'phrase_repeated'
+      ? { path, message: `The narration says "${phrase.said}" ${place.times} times: say which with nth`, params: issueParams('phrase_repeated', { said: phrase.said, times: String(place.times) }) }
+      : { path, message: `The narration does not say "${phrase.said}"${place.closest && `; it says "${place.closest}"`}`,
+        params: issueParams(place.closest ? 'phrase_near' : 'phrase_missing', { said: phrase.said, ...place.closest && { closest: place.closest } }) })
+  }
+  const unspoken = phrases.length ? unspokenText(say) : undefined
+  if (unspoken) {
+    issue({ path: ['say'], message: `Write "${unspoken}" as it is spoken, and as it is read in caption`, params: issueParams('say_not_spoken', { text: unspoken }) })
+  }
+  const order: StepOrder = value => {
+    if (typeof value === 'number') return value * say.length
+    const place = phrasePlace(say, value)
+    return 'problem' in place ? undefined : value.edge === 'end' ? place.to : place.from
+  }
+  const timed = phrases.length > 0 || shares.length > 0
+  const erased = new Set<string>()
+  let latest = 0
+  ops.forEach((action, a) => {
+    const place = action.at === undefined ? 0 : order(action.at)
+    if (place !== undefined) {
+      if (place < latest) issue({ path: ['ops', a, 'at'], message: 'List operations in the order they happen', params: issueParams('moment_order') })
+      latest = Math.max(latest, place)
+    }
+    if (action.op === 'erase') {
+      erased.add(action.id)
+      if (place && inFlow(action.id)) issue({ path: ['ops', a, 'at'], message: 'Erase an object of a flow region at the start of a step, as what is below moves up', params: issueParams('erase_in_flow') })
+    }
+    if (timed && action.op === 'add' && erased.has(action.id)) {
+      issue({ path: ['ops', a], message: `"${action.id}" is erased in this timed step: add it again in a later one`, params: issueParams('object_readded', { id: action.id }) })
+    }
+  })
+  return order
 }
 
 type PageIssue = (problem: { path: (string | number)[]; message: string; params: ReturnType<typeof issueParams> }) => void
@@ -328,10 +395,13 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
     })
   })
 
-  return (item: z.output<typeof step>, s: number, added: ReadonlySet<string>) => {
+  return (item: z.output<typeof step>, s: number, added: ReadonlySet<string>, order: StepOrder) => {
     const at = (...path: (string | number)[]) => [...prefix, 'steps', s, ...path]
     const changed = new Set<string>()
+    /** When each object the step adds appears; an object that was there already appears at its start. */
+    const appears = new Map<string, number>()
     for (const action of item.ops) {
+      if (action.op === 'add') appears.set(action.id, action.at === undefined ? 0 : order(action.at) ?? 0)
       if (action.op !== 'emphasize') changed.add(action.id)
       if (action.op === 'erase') states.delete(action.id)
     }
@@ -357,6 +427,9 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
         if (!added.has(link.object) || writers.has(key)) {
           issue({ path: at('ops'), message: 'A control needs a visible, compatible target and exclusive use of its track', params: issueParams('motion_target') })
         }
+        if ((appears.get(link.object) ?? 0) > (appears.get(id) ?? 0)) {
+          issue({ path: at('ops'), message: 'A control appears with or after what it moves', params: issueParams('moment_order') })
+        }
         writers.set(key, id)
         const used = readers.get(link.object) ?? new Set<string>()
         used.add(id)
@@ -369,25 +442,36 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
       const target = objects.get(cue.object)
       const part = 'part' in cue ? cue.part : undefined
       const key = `${motionAddress(cue.object, part)}:${cue.track}`
+      const from = order(cue.at)
+      if (from !== undefined && from < (appears.get(cue.object) ?? 0)) {
+        issue({ path: [...path, 'at'], message: `"${cue.object}" is not on the board yet at this moment`, params: issueParams('moment_order') })
+      }
       if (cue.track === 'state') {
         // The page check also runs on an object whose own fields failed, such as a scenario without its states.
-        if (!target || !compatible(target, cue.track) || !('states' in target) || !target.states.length || !added.has(cue.object) || cue.at <= (ends.get(key) ?? -1) ||
+        if (!target || !compatible(target, cue.track) || !('states' in target) || !target.states.length || !added.has(cue.object) || (from !== undefined && from <= (ends.get(key) ?? -1)) ||
           !allowsTransition(scenarioState(target.states, states.get(cue.object)), cue.to) ||
           !target.states.some(state => state.id === cue.to)) {
           issue({ path, message: 'Use an available action of a visible scenario in chronological order', params: issueParams('scenario_state') })
         } else {
           states.set(cue.object, cue.to)
-          ends.set(key, cue.at)
+          if (from !== undefined) ends.set(key, from)
         }
         return
       }
       if (!target || !added.has(cue.object) || (placedTrack(cue.track) && !target.box) || writers.has(key) || !compatible(target, cue.track, part)) {
         issue({ path, message: 'Choose a visible control or compatible figure object with no other control on that track', params: issueParams('motion_target') })
       }
-      if (cue.until <= cue.at || cue.at < (ends.get(key) ?? 0)) {
+      const end = cueEnd(cue)
+      const until = end === undefined ? undefined : order(end)
+      if (from === undefined || (end !== undefined && until === undefined)) return
+      if (until === undefined || until <= from || from < (ends.get(key) ?? 0)) {
         issue({ path, message: 'Give each track ordered, non-overlapping intervals of positive duration', params: issueParams('motion_interval') })
       }
-      ends.set(key, cue.until)
+      // The lengths of clips are known only once they are said, so a movement's ends are measured in one clip.
+      else if (typeof cue.at === 'object' && typeof end === 'object' && !inOneClip(item.say, { from, to: until })) {
+        issue({ path, message: 'Shorten this movement or split the step: its narration is said in several clips, and a movement stays in one', params: issueParams('cue_across_clips') })
+      }
+      ends.set(key, until ?? from)
     })
   }
 }

@@ -28,7 +28,7 @@ describe('the tutor\'s board tools', () => {
     const { tools, instructions } = boardTools({ items: [], lesson: [], selection: [], pageSpot: async () => ({ x: 0, y: 0 }) }, 'en', () => {}, [])
     const tool = tools.find(tool => tool.name === name)!
     const example = name === 'add_items' ? instructions : tool.description
-    const args = JSON.parse(example.match(/\{.*\}/)![0])
+    const args = JSON.parse(example.match(/^.*?(\{"(?:items|page)".*\})$/m)![1]!)
     const result = await tool.execute('example', args, new AbortController().signal)
     expect(result.details).not.toHaveProperty('error')
   })

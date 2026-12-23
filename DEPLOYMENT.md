@@ -302,6 +302,10 @@ application Worker; every existing set stays open to practice.
 For voices by language, check that `ai_speech_voices` exists. If it does not, apply its `CREATE TABLE` from
 `workers/schema.sql` before deploying the application Worker; it starts empty, so speech keeps the default voice.
 
+For lessons timed to their narration, check that `narration_times` exists. If it does not, apply its `CREATE TABLE` from
+`workers/schema.sql` before deploying the application Worker, which writes it as it prepares narration. Clips prepared
+before then have no word times, so phrases in them are estimated.
+
 If the database has `lecture_images` instead of `lecture_media`, lesson files moved to a new table. This release includes
 no conversion for existing rows: rehearse it on a staging copy, as above.
 

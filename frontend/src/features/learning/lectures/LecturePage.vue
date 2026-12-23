@@ -53,8 +53,10 @@ async function check(questionId: string, response: ItemResponse) {
   if (!result) throw new Error('The answer was not checked')
   return result
 }
-const playback = useLessonPlayback(lesson, step => props.lecture.narration?.[step.id]?.map(clip => lectureNarrationClip(lectureId, clip)),
-  check, props.position)
+const playback = useLessonPlayback(lesson, {
+  audio: step => props.lecture.narration?.[step.id]?.clips.map(clip => lectureNarrationClip(lectureId, clip)),
+  narration: () => props.lecture.narration, check, start: props.position,
+})
 const board = useTemplateRef<InstanceType<typeof LearningBoard>>('board')
 // The learner's board on the lecture, through the same board routes as their own boards; the first change makes it.
 const connection = boardConnection(learningId, { lectureId, board: props.initialBoard })
@@ -142,7 +144,7 @@ watchDebounced(playback.applied, () => savePosition(), { debounce: autosaveDelay
 useEventListener(window, 'pagehide', () => savePosition(true))
 useEventListener(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden') savePosition(true) })
 onBeforeUnmount(() => savePosition(true))
-watch(tutorOpen, open => { if (open) playback.pause() })
+watch(tutorOpen, open => { if (open) playback.settle() })
 
 
 /** Resumes the lecture's checkpoint in progress, or starts one. */

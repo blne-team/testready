@@ -2,12 +2,20 @@ import { computed, inject, provide, ref, shallowReactive, type InjectionKey, typ
 import { usePreferredReducedMotion } from '@vueuse/core'
 import {
   lessonScene, lessonReachable,
-  type LessonInput, type ItemResponse, type LearnerLesson, type LessonAnswer, type LessonPosition,
+  type LessonInput, type ItemResponse, type LearnerLesson, type LessonAnswer, type LessonNarration, type LessonPosition,
 } from '@testready/shared'
 import { useStepClock, type StepAudio } from './useStepClock'
 
 /** Checks an answer to a question stop: the Worker grades a learner's; an author's preview checks it against the draft. */
-export type CheckAnswer = (question: string, response: ItemResponse) => Promise<LessonAnswer>
+type CheckAnswer = (question: string, response: ItemResponse) => Promise<LessonAnswer>
+
+interface LessonPlaybackOptions {
+  audio: StepAudio
+  /** The lesson's prepared narration, which knows when its steps say the phrases they name; those without a time are estimated. */
+  narration?: () => LessonNarration | null
+  check?: CheckAnswer
+  start?: LessonPosition | null
+}
 
 /** The speed the learner chose, kept for every lesson they open in this tab. */
 const rate = ref<number>(1)
@@ -17,10 +25,11 @@ const rate = ref<number>(1)
  * Previous takes the last one back, and Play goes on by itself, each step after its
  * narration (`audio`), or its reading time when it has none. Every way forward stops at a question until it is
  * answered: `answer` sends a response to `check`, one at a time, and keeps each question's latest answer (`answers`); a
- * right one answers the question. `applied` is how many steps are on the board; a lesson opens where the learner left it
+ * right one answers the question. What a step times appears and moves as it is said (`stage`, `frame`); Next while it is
+ * under way finishes the step, and goes on when it can. `applied` is how many steps are on the board; a lesson opens where the learner left it
  * (`start`, with the questions they answered), and `applied` is where they are, to save.
  */
-export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, check: CheckAnswer | undefined, start?: LessonPosition | null) {
+export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration, check, start }: LessonPlaybackOptions) {
   const answers = ref<Record<string, LessonAnswer>>({ ...start?.answers })
   const solved = computed(() => Object.keys(answers.value).filter(id => answers.value[id]!.correct))
   /** The question whose answer is being checked, and the one whose last check failed. */
@@ -35,14 +44,21 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
   let resume = false
   // Next and Replay also run the clock, but only Play continues to the following step.
   let continuous = false
+  /** The step shows as it ends, though its narration is not over (`settle`). */
+  const whole = ref(false)
 
-  const scene = computed(() => lessonScene(lesson.value))
+  const scene = computed(() => lessonScene(lesson.value, narration?.()))
   const steps = computed(() => scene.value.steps)
   const reduced = usePreferredReducedMotion()
   const overrides = shallowReactive(new Map<string, LessonInput>())
-  const frame = computed(() => scene.value.at(applied.value, () => reduced.value === 'reduce' ? 1 : clock.progress.value, overrides))
+  const frame = computed(() => scene.value.at(applied.value, () => whole.value || reduced.value === 'reduce' ? 1 : clock.progress.value, overrides))
+  const happened = computed(() => frame.value.happened())
+  /** What the step's operations have done so far. */
+  const stage = computed(() => frame.value.stage(happened.value))
+  const unfinished = computed(() => frame.value.unfinished())
   const total = computed(() => steps.value.length)
   const reachable = computed(() => lessonReachable(lesson.value, id => solved.value.includes(id)))
+  const canGoOn = computed(() => applied.value < reachable.value || unfinished.value)
   const board = computed(() => frame.value.board)
   /** The step on the board last, with its page and its place on the page; before the first, step 0 of the first page. */
   const current = computed(() => applied.value ? steps.value[applied.value - 1] : steps.value[0] && { ...steps.value[0], number: 0 })
@@ -80,6 +96,7 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
 
   function voice(continueStep = false) {
     overrides.clear()
+    if (!continueStep) whole.value = false
     failed.value = false
     if (!step.value) return
     playing.value = true
@@ -94,6 +111,7 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
     if (speak) voice()
     else {
       overrides.clear()
+      whole.value = false
       clock.reset()
     }
   }
@@ -111,11 +129,22 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
     clock.pause()
   }
 
-  /** One more step on the board, said once. */
+  /** Pauses with the step shown as it ends, for the learner and the tutor to talk about; Play says the rest of it. */
+  function settle() {
+    pause()
+    whole.value = true
+  }
+
+  /** One more step on the board, said once; where the learner can go no further yet, the rest of this one. */
   function next() {
-    if (applied.value >= reachable.value) return
+    const further = applied.value < reachable.value
+    if (!further && !unfinished.value) return
+    const wasPlaying = continuous && playing.value
     continuous = false
-    go(applied.value + 1, true)
+    if (further) return go(applied.value + 1, true)
+    playing.value = false
+    go(applied.value, false)
+    resume = wasPlaying && waiting.value
   }
 
   /** The last step taken back off the board. */
@@ -158,10 +187,10 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, audio: StepAudio, 
   }
 
   return {
-    applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, board, current, step, pages, pageStarts,
+    applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, canGoOn, board, stage, current, step, pages, pageStarts,
     frame, interact, exploring: computed(() => overrides.size > 0),
     resetControl: (id: string) => overrides.delete(id), hasOverride: (id: string) => overrides.has(id),
-    rate, captions, play, pause, next, previous, seek, answer, setRate, replay: () => voice(),
+    rate, captions, play, pause, settle, next, previous, seek, answer, setRate, replay: () => voice(),
   }
 }
 

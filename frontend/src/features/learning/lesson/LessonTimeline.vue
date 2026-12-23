@@ -31,14 +31,13 @@ const props = defineProps<{
 }>()
 const root = useTemplateRef<HTMLElement>('root')
 const i18n = useI18nStore()
-const { applied, playing, total, reachable, current, pages, pageStarts, rate, captions } = props.playback
+const { applied, playing, total, reachable, canGoOn, current, pages, pageStarts, rate, captions } = props.playback
 const pageNumber = computed(() => Math.max(1, pages.value.indexOf(current.value?.page ?? '') + 1))
 const position = computed(() => i18n.t('lessonPosition', {
   page: pageNumber.value, pages: pages.value.length, n: current.value?.number ?? 0, total: current.value?.count ?? 0,
 }))
 /** The step on its page, in short: each page carries its own number on the board, so the full position is only spoken. */
 const stepOnPage = computed(() => `${i18n.n(current.value?.number ?? 0)}/${i18n.n(current.value?.count ?? 0)}`)
-const canGoOn = computed(() => applied.value < reachable.value)
 /** The row's height, its border within it; docked at a screen's bottom edge it also keeps clear of the safe area. */
 const controls = `${lessonPlayerBands.controls}px`
 

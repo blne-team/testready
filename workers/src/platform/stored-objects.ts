@@ -136,17 +136,20 @@ async function expired(env: Bindings, object: R2Object) {
 export interface StoredBytes {
   uploaded: number
   bytes: number
+  /** What was stored with the bytes about them (`storeObject`), which so belongs to these bytes and no other take. */
+  metadata: Record<string, string>
 }
-const storedBytes = (object: R2Object): StoredBytes => ({ uploaded: object.uploaded.getTime(), bytes: object.size })
+const storedBytes = (object: R2Object): StoredBytes => ({ uploaded: object.uploaded.getTime(), bytes: object.size, metadata: object.customMetadata ?? {} })
 
 /**
  * Stores `bytes` the Worker made, of `contentType`, under `key`, unless the key holds them already: the Worker names what
  * it makes by a fresh id or by what decides its bytes (a narration clip's content), so bytes under the key are these and
  * are kept. An expired object (`expired`) is deleted and replaced through the same conditional put, so a concurrent store
- * of the key still finds one take. Answers the bytes stored.
+ * of the key still finds one take. `metadata` is stored with the bytes. Answers the bytes stored, with theirs.
  */
-export async function storeObject(env: Bindings, key: string, bytes: Uint8Array | ArrayBuffer, contentType: string): Promise<StoredBytes> {
-  const put = () => env.FILES.put(key, bytes, { onlyIf: new Headers({ 'If-None-Match': '*' }), httpMetadata: { contentType } })
+export async function storeObject(env: Bindings, key: string, bytes: Uint8Array | ArrayBuffer, contentType: string,
+  metadata: Record<string, string> = {}): Promise<StoredBytes> {
+  const put = () => env.FILES.put(key, bytes, { onlyIf: new Headers({ 'If-None-Match': '*' }), httpMetadata: { contentType }, customMetadata: metadata })
   const stored = await put()
   if (stored) return storedBytes(stored)
   let existing = await env.FILES.head(key)
@@ -173,10 +176,10 @@ export async function uploadedAt(env: Bindings, key: string) {
  * The claims of stored `files` of `kind`, for the batch that writes the kind's rows naming them: each is claimed with its
  * size while its bytes are within their claim window, and a key claimed already keeps its claim.
  */
-export function claimStatement(db: D1Database, kind: StoredFileKind, files: (StoredBytes & { key: string })[]) {
+export function claimStatement(db: D1Database, kind: StoredFileKind, files: (Pick<StoredBytes, 'uploaded' | 'bytes'> & { key: string })[]) {
   return db.prepare(`INSERT INTO stored_files (key, kind, bytes, created_at)
     SELECT json_extract(value, '$.key'), ?1, json_extract(value, '$.bytes'), json_extract(value, '$.uploaded') FROM json_each(?2)
-    WHERE json_extract(value, '$.uploaded') >= ?3 ON CONFLICT(key) DO NOTHING`).bind(kind, JSON.stringify(files), claimWindowStart())
+    WHERE json_extract(value, '$.uploaded') >= ?3 ON CONFLICT(key) DO NOTHING`).bind(kind, JSON.stringify(files.map(({ key, uploaded, bytes }) => ({ key, uploaded, bytes }))), claimWindowStart())
 }
 
 /** SQL: the stored file `key` (a SQL expression) is claimed as `kind`, so a row of the kind may name it. */

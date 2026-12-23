@@ -377,6 +377,12 @@ CREATE TABLE lecture_narration (
   PRIMARY KEY (lecture_id, clip)
 ) STRICT;
 CREATE INDEX lecture_narration_clip ON lecture_narration(clip);
+-- When each word of a clip is said, for steps timed by phrases of their narration: `encodeClipTimes`, copied from the
+-- metadata of the clip's own bytes as it is claimed. A clip without a row has no word times that can be trusted.
+CREATE TABLE narration_times (
+  clip TEXT PRIMARY KEY REFERENCES stored_files(key) ON DELETE CASCADE,
+  words TEXT NOT NULL
+) STRICT;
 
 -- The teaching guide the tutor follows in one learning.
 CREATE TABLE learning_guides (

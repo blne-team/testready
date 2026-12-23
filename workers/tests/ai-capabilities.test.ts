@@ -280,7 +280,7 @@ describe('media capabilities', () => {
     const setting = { provider: 'openai', endpoint: openAiAudioEndpoint, model: 'speech-model', voice: 'custom-voice', voices: [], ...stored }
     const abortSignal = new AbortController().signal
     const spoken = await synthesizeSpeech(setting as never, { text: 'Read this.', language: 'en', abortSignal })
-    expect(spoken).toEqual({ audio: new Uint8Array([1, 2, 3]), mediaType: 'audio/mpeg' })
+    expect(spoken).toEqual({ audio: new Uint8Array([1, 2, 3]), mediaType: 'audio/mpeg', times: null })
     expect(await transcribeAudio({ ...setting, model: 'transcription-model' } as never, { audio: new Uint8Array([1, 2]), locale: 'en-GB', abortSignal }))
       .toBe('OpenAI transcription')
     expect(audioProviders.calls[1]).toEqual({ path: 'openai transcription', key: `Bearer ${otherAudioKey}`, body: { model: 'transcription-model', language: 'en', fileType: 'audio/ogg' } })

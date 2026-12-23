@@ -332,7 +332,7 @@ export abstract class AuthoringStore extends AccountRepository {
     const row = found!.results[0] as Row | undefined
     if (!row) return null
     const { lesson, nextCursor } = lessonPagesOf(row.lesson, pages!.results as LessonPageRow[])
-    const narration = await narrationOf(await this.speech(), lesson, row.clips)
+    const narration = await narrationOf(this.db, await this.speech(), lesson, row.clips)
     return { row, lesson: { revision: row.revision, pages: lesson?.pages ?? [], narration, nextCursor } satisfies DraftLessonPages }
   }
 

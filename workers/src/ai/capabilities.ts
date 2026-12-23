@@ -1,10 +1,10 @@
 import PQueue from 'p-queue'
 import { generateImages } from '@earendil-works/pi-ai/api/pi-image'
-import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, canLearn, inlineTutorImage, newId, speechVoice, type AiCapability, type AiMediaSetting, type AiProviderFor, type AiSpeechVoice } from '@testready/shared'
+import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, canLearn, inlineTutorImage, newId, speechVoice, timesWords, type AiCapability, type AiMediaSetting, type AiProviderFor, type AiSpeechVoice } from '@testready/shared'
 import type { Bindings, RequestContext } from '../platform/http'
 import { read, readAlone, type Read } from '../platform/reads'
 import { fishAudio } from './fish-audio'
-import { googleAudio, openAiAudio } from './audio'
+import { googleAudio, openAiAudio, type AudioAdapter } from './audio'
 import { guardedFetch } from './model'
 import { withinAiBurst, type AiAdmission } from './burst'
 import { transcriptionProbe } from './transcription-probe'
@@ -13,7 +13,7 @@ import { fromBase64 } from '../platform/digest'
 import { AiProviderError } from '../platform/http'
 
 /** The adapter that speaks each speech and transcription provider's API. */
-const audioAdapters = { 'fish-audio': fishAudio, openai: openAiAudio, google: googleAudio } satisfies Record<AiProviderFor<'speech' | 'transcription'>, unknown>
+const audioAdapters = { 'fish-audio': fishAudio, openai: openAiAudio, google: googleAudio } satisfies Record<AiProviderFor<'speech' | 'transcription'>, AudioAdapter>
 
 /**
  * A media capability as the site configures it (`ai_media_settings`): its provider, model, voice and, for speech, the
@@ -80,10 +80,15 @@ export async function admitMedia<C extends AiCapability>(c: RequestContext, sett
 
 const audioRequest = async (setting: MediaSetting<'speech' | 'transcription'>) => ({ ...setting, apiKey: await setting.apiKey() })
 
-/** Says `text` in `language` (a BCP 47 tag) with the site's speech provider, in the voice and at the pace it sets for that language. */
-export async function synthesizeSpeech(setting: AdmittedMedia<'speech'>, input: { text: string; language: string; abortSignal: AbortSignal }) {
-  const endpoint = { ...await audioRequest(setting), ...speechVoice(setting, input.language) }
-  return audioAdapters[setting.provider].speech(endpoint, input.text, input.language, deadline(aiCapabilityLimits.speechMs, input.abortSignal))
+/**
+ * Says `text` in `language` (a BCP 47 tag) with the site's speech provider, in the voice and at the pace it sets for that
+ * language. With `timed`, the speech comes with the times of its words where the provider times the language reliably.
+ */
+export async function synthesizeSpeech(setting: AdmittedMedia<'speech'>, input: { text: string; language: string; timed?: boolean; abortSignal: AbortSignal }) {
+  const { text, language, timed = false } = input
+  const endpoint = { ...await audioRequest(setting), ...speechVoice(setting, language) }
+  return audioAdapters[setting.provider].speech(endpoint, { text, language, timed: timed && timesWords(setting.provider, language) },
+    deadline(aiCapabilityLimits.speechMs, input.abortSignal))
 }
 
 /**

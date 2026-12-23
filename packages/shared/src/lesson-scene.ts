@@ -1,12 +1,15 @@
 import { isDriver, type DriverKind } from './board-object.ts'
 import type { LearnerObject } from './board-object-schema.ts'
-import { boardAfterSteps, lessonSteps, type LearnerLesson } from './lesson.ts'
+import { boardAfterSteps, lessonSteps, type LearnerLesson, type LessonNarration } from './lesson.ts'
+import { momentPosition } from './lesson-moments.ts'
 import {
-  allowsTransition, motionAddress, scenarioState, type FigurePose, type MotionCue, type ScenarioState, type MotionBinding,
+  allowsTransition, cueEnd, easedShare, motionAddress, scenarioState, type FigurePose, type MotionCue, type ScenarioState, type MotionBinding,
 } from './lesson-motion.ts'
 
 type Pose = FigurePose & { state?: string }
-type Keyframe = { step: number; before: Pose; cues: MotionCue[]; after: Pose }
+/** A cue with its moments as positions in its step. */
+type TimedCue = { cue: Extract<MotionCue, { track: 'state' }>; from: number } | { cue: Exclude<MotionCue, { track: 'state' }>; from: number; to: number }
+type Keyframe = { step: number; before: Pose; cues: TimedCue[]; after: Pose }
 type Source = Extract<LearnerObject<'page'>, { kind: DriverKind }>
 export type LessonInput = number | string
 type Control = { kind: 'scenario'; state: ScenarioState } | { kind: 'control'; value: number }
@@ -16,32 +19,45 @@ function project(pose: FigurePose, link: MotionBinding, fraction: number) {
   if (link.track === 'rotate') pose.pivot = link.pivot
 }
 
-function sample(before: Pose, cues: MotionCue[], position: number): Pose {
+function sample(before: Pose, cues: TimedCue[], position: number): Pose {
   const pose = { ...before }
-  for (const cue of cues) {
-    if (cue.track === 'state') {
-      if (position >= cue.at) pose.state = cue.to
+  for (const timed of cues) {
+    if (!('to' in timed)) {
+      if (position >= timed.from) pose.state = timed.cue.to
       continue
     }
-    if (position < cue.at && pose[cue.track] !== undefined) continue
-    const t = Math.min(1, Math.max(0, (position - cue.at) / (cue.until - cue.at)))
-    project(pose, cue, t)
+    const { cue, from, to } = timed
+    if (position < from && pose[cue.track] !== undefined) continue
+    const share = to > from ? (position - from) / (to - from) : Number(position >= from)
+    project(pose, cue, easedShare(cue, Math.min(1, Math.max(0, share))))
   }
   return pose
 }
 
+/** What a step's operations have done at a moment within it, beside the finished board: see `stage`. */
+export interface LessonStage {
+  /** Objects the step has not added yet: they hold their place on the page and are not seen. */
+  waiting: ReadonlySet<string>
+  /** Objects the step erases later, which the finished board no longer holds. */
+  staying: string[]
+  marks: ReturnType<typeof boardAfterSteps>['marks']
+}
+
 /**
- * Index a validated lesson once. Store one keyframe per address (an object, or one of its parts) and step. An erase breaks the
- * chain, even if the same object is immediately added again. No clock, browser or learner data lives here.
+ * Index a validated lesson once, with the known times of its phrases (`narration`); the others are estimated. Store one
+ * keyframe per address (an object, or one of its parts) and step. An erase breaks the chain, even if the same object is immediately added again. No clock, browser or learner data lives here.
  */
-export function lessonScene(lesson: LearnerLesson) {
+export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | null = null) {
   const steps = lessonSteps(lesson)
   const operations = steps.map(({ page, step }) => ({ page, ops: step.ops }))
   const objects = new Map(lesson.pages.flatMap(page => page.objects.map(item => [item.id, item] as const)))
   const tracks = new Map<string, Keyframe[]>()
   const addresses = new Map<string, Set<string>>()
+  /** When each step's movements end. */
+  const movementEnds: number[][] = []
   steps.forEach(({ step }, index) => {
-    const changes = new Map<string, MotionCue[]>()
+    const changes = new Map<string, TimedCue[]>()
+    const position = (moment: Parameters<typeof momentPosition>[1]) => momentPosition(step.say, moment, narration?.[step.id]?.phrases)
     const erased = new Set<string>()
     for (const op of step.ops) if (op.op === 'erase') {
       for (const key of addresses.get(op.id) ?? []) {
@@ -55,9 +71,15 @@ export function lessonScene(lesson: LearnerLesson) {
       keys.add(key)
       addresses.set(cue.object, keys)
       const cues = changes.get(key) ?? []
-      cues.push(cue)
+      const from = position(cue.at)
+      if (cue.track === 'state') cues.push({ cue, from })
+      else {
+        const end = cueEnd(cue)
+        cues.push({ cue, from, to: end === undefined ? from : position(end) })
+      }
       changes.set(key, cues)
     }
+    movementEnds.push([...changes.values()].flatMap(cues => cues.map(timed => 'to' in timed ? timed.to : timed.from)))
     for (const [id, cues] of changes) {
       const history = tracks.get(id) ?? []
       const before = erased.has(id) ? {} : history.at(-1)?.after ?? {}
@@ -68,9 +90,20 @@ export function lessonScene(lesson: LearnerLesson) {
 
   for (const history of tracks.values()) history.reverse()
 
+  /** When each operation of the step before `applied` happens, for a step that gives any a moment of its own. */
+  function timedOperations(applied: number) {
+    const entry = steps[applied - 1]
+    if (!entry?.step.ops.some(op => op.at)) return []
+    const { say, id, ops } = entry.step
+    return ops.map(op => op.at === undefined ? 0 : momentPosition(say, op.at, narration?.[id]?.phrases))
+  }
+
   /** Bind an immutable step to the caller's time and optional local inputs. Read time only for live tracks. */
   function at(applied: number, time: () => number, inputs: ReadonlyMap<string, LessonInput> = new Map()) {
     const board = boardAfterSteps(operations, applied, lesson.pages[0]!.id)
+    const moments = timedOperations(applied)
+    /** When the last of what the step times is done. */
+    const over = Math.max(0, ...moments, ...movementEnds[applied - 1] ?? [])
     const active = new Map<string, Keyframe>()
     const sources = new Map<string, Source>()
     const targets = new Map<string, { id: string; link: Source['bindings'][number] }[]>()
@@ -126,7 +159,23 @@ export function lessonScene(lesson: LearnerLesson) {
         return result
       }
     }
-    return { board, presentation, control, accepts }
+    /** How many of the step's operations have happened now; all of them once it is over. */
+    const happened = () => {
+      const now = time()
+      const next = moments.findIndex(moment => moment > now)
+      return next < 0 ? moments.length : next
+    }
+    /** The board once the first `count` operations of its step have happened, beside the finished board. */
+    function stage(count: number): LessonStage {
+      const current = operations[applied - 1]
+      if (count >= moments.length || !current) return { waiting: new Set(), staying: [], marks: board.marks }
+      const so = boardAfterSteps([...operations.slice(0, applied - 1), { page: current.page, ops: current.ops.slice(0, count) }], applied, lesson.pages[0]!.id)
+      const there = new Set(so.visible)
+      return { waiting: new Set(board.visible.filter(id => !there.has(id))), staying: so.visible.filter(id => !board.visible.includes(id)), marks: so.marks }
+    }
+    /** Whether something the step times is still to happen or under way. */
+    const unfinished = () => time() < over
+    return { board, presentation, control, accepts, stage, happened, unfinished }
   }
 
   return { steps, at }

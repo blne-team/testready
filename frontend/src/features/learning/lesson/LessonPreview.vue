@@ -26,7 +26,9 @@ async function check(id: string, response: ItemResponse) {
   const { item } = lessonQuestion(props.lesson, id)!
   return lessonAnswer(item, response, { correct: scoreResponse(item, response) !== false })
 }
-const playback = useLessonPlayback(shown, step => props.narration?.[step.id]?.map(props.clipUrl), check)
+const playback = useLessonPlayback(shown, {
+  audio: step => props.narration?.[step.id]?.clips.map(props.clipUrl), narration: () => props.narration, check,
+})
 </script>
 
 <template>

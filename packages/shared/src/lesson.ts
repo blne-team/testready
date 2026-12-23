@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { boardComponents, boardObjectText, languageTag, lessonMacros, stepWords, type BoardMark } from './board-object.ts'
 import { boardObject, checkLessonPage, lessonPageOf, type BoardObjectOf, type LearnerObject } from './board-object-schema.ts'
 import { itemView, responseFeedback, type Item, type ItemResponse } from './item.ts'
-import { speechLimits, workerLimits } from './limits.ts'
+import { narrationClipLimits, workerLimits } from './limits.ts'
+import type { Phrase, TimedPhrase } from './lesson-moments.ts'
 
 /**
  * A lesson is a board its author builds up page by page (design/learning.md §5). Each page is one board: its regions,
@@ -28,7 +29,9 @@ export const lessonAnswerLimits = { perQuestion: 30 } as const
  * SHA-256 (hex) of what decides its audio (the speech provider, model and voice, the lesson's language and the clip's
  * text), so unchanged narration is never synthesized again and identical narration shares a clip.
  */
-export type LessonNarration = Record<string, string[]>
+export type LessonNarration = Record<string, StepNarration>
+/** The clips of one step, and when it says the phrases it names, for those whose clips have word times (`lesson-moments.ts`). */
+interface StepNarration { clips: string[]; phrases?: TimedPhrase[] }
 
 /** Subrequests one new narration clip takes: reading whether its key is stored, the speech request, and storing it. */
 const subrequestsPerClip = 3
@@ -41,12 +44,14 @@ const narrationRequestSubrequests = 14
 /**
  * Preparing a lesson's narration. One request synthesizes at most `clipsPerRequest` new clips, what the Free plan's
  * subrequests per request (`workerLimits.subrequests`) leave room for, and answers how many remain; the editor and agents
- * ask again until none do. Publishing needs every clip prepared. A clip says at most `clipChars`, what one speech request
- * takes, and `concurrency` speech requests are in flight at once.
+ * ask again until none do. The text of a request's new clips measures at most `textBytes` in UTF-8, what the longest clip can,
+ * as the Worker decodes speech that comes with word times (`workers/tests/cpu-budget.test.ts`). Publishing needs every clip prepared. A clip says at most `clipChars`
+ * (`narrationClipLimits`), and `concurrency` speech requests are in flight at once.
  */
 export const narrationLimits = {
   clipsPerRequest: Math.floor((workerLimits.subrequests - narrationRequestSubrequests) / subrequestsPerClip),
-  clipChars: speechLimits.textChars,
+  clipChars: narrationClipLimits.chars,
+  textBytes: narrationClipLimits.chars * 3,
   concurrency: 4,
 } as const
 
@@ -81,7 +86,7 @@ export type LessonHeader = z.infer<typeof lessonHeader>
 export type LessonObject = z.infer<typeof lessonObject>
 export type LessonQuestion = BoardObjectOf<'question', 'page'>
 export type LessonPage = z.infer<typeof page>
-type LessonStep = LessonPage['steps'][number]
+export type LessonStep = LessonPage['steps'][number]
 
 /** A whole lesson, with ids unique across every page. */
 export const lessonDocument = lessonHeader.extend({ pages: z.array(page).min(1) }).superRefine((value, context) => {
@@ -289,4 +294,10 @@ export function lessonObjects(lesson: LessonDocument): LessonObject[]
 export function lessonObjects(lesson: AnyLesson): (LessonObject | LearnerObject<'page'>)[]
 export function lessonObjects(lesson: AnyLesson) {
   return lesson.pages.flatMap((current: { objects: (LessonObject | LearnerObject<'page'>)[] }) => current.objects)
+}
+
+/** The phrases of its narration a step times by, in its operations and cues. */
+export function stepPhrases({ ops, cues = [] }: Pick<LessonStep, 'ops' | 'cues'>): Phrase[] {
+  const moments = [...ops.map(op => op.at), ...cues.flatMap(cue => 'until' in cue ? [cue.at, cue.until] : [cue.at])]
+  return moments.filter((moment): moment is Phrase => typeof moment === 'object')
 }

@@ -283,7 +283,7 @@ describe('agents authoring through MCP', () => {
     const prepared = await callTool(token, 'prepare_narration', { lectureId })
     expect(prepared.isError).toBe(false)
     const clip = expect.stringMatching(/^[0-9a-f]{64}$/)
-    expect(prepared.body).toEqual({ revision, narration: { s1: [clip], s2: [clip] }, remaining: 0 })
+    expect(prepared.body).toEqual({ revision, narration: { s1: { clips: [clip] }, s2: { clips: [clip] } }, remaining: 0 })
     expect((await callTool(token, 'get_lecture', { lectureId })).body.lesson.narration).toEqual(prepared.body.narration)
     expect(await env.DB.prepare("SELECT agent_name FROM manager_audit WHERE action = 'lecture.narration_prepared' AND target_id = ?").bind(lectureId).first('agent_name'))
       .toBe('Study Agent')

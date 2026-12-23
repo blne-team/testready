@@ -398,19 +398,31 @@
                   "ops": [
                     {
                       "op": "add",
-                      "id": "sun"
+                      "id": "sun",
+                      "at": {
+                        "said": "The Sun"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "rays"
+                      "id": "rays",
+                      "at": {
+                        "said": "heats"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "sea"
+                      "id": "sea",
+                      "at": {
+                        "said": "the sea"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "sea-label"
+                      "id": "sea-label",
+                      "at": {
+                        "said": "the sea"
+                      }
                     }
                   ]
                 },
@@ -420,23 +432,37 @@
                   "ops": [
                     {
                       "op": "add",
-                      "id": "evaporation"
+                      "id": "evaporation",
+                      "at": {
+                        "said": "evaporates"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "evaporation-label"
+                      "id": "evaporation-label",
+                      "at": {
+                        "said": "evaporates"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "term-evaporation"
+                      "id": "term-evaporation",
+                      "at": {
+                        "said": "water vapour"
+                      }
                     }
                   ],
                   "cues": [
                     {
                       "object": "evaporation",
                       "track": "trace",
-                      "at": 0.35,
-                      "until": 0.95,
+                      "at": {
+                        "said": "evaporates"
+                      },
+                      "until": {
+                        "said": "it rises",
+                        "edge": "end"
+                      },
                       "from": 0,
                       "to": 1
                     }
@@ -527,15 +553,24 @@
                   "ops": [
                     {
                       "op": "add",
-                      "id": "collection"
+                      "id": "collection",
+                      "at": {
+                        "said": "water runs off"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "collection-label"
+                      "id": "collection-label",
+                      "at": {
+                        "said": "water runs off"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "term-collection"
+                      "id": "term-collection",
+                      "at": {
+                        "said": "back to the sea"
+                      }
                     }
                   ]
                 },
@@ -1034,19 +1069,31 @@
                   "ops": [
                     {
                       "op": "add",
-                      "id": "sun"
+                      "id": "sun",
+                      "at": {
+                        "said": "The Sun"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "rays"
+                      "id": "rays",
+                      "at": {
+                        "said": "heats"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "sea"
+                      "id": "sea",
+                      "at": {
+                        "said": "the sea"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "sea-label"
+                      "id": "sea-label",
+                      "at": {
+                        "said": "the sea"
+                      }
                     }
                   ]
                 },
@@ -1056,23 +1103,37 @@
                   "ops": [
                     {
                       "op": "add",
-                      "id": "evaporation"
+                      "id": "evaporation",
+                      "at": {
+                        "said": "evaporates"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "evaporation-label"
+                      "id": "evaporation-label",
+                      "at": {
+                        "said": "evaporates"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "term-evaporation"
+                      "id": "term-evaporation",
+                      "at": {
+                        "said": "water vapour"
+                      }
                     }
                   ],
                   "cues": [
                     {
                       "object": "evaporation",
                       "track": "trace",
-                      "at": 0.35,
-                      "until": 0.95,
+                      "at": {
+                        "said": "evaporates"
+                      },
+                      "until": {
+                        "said": "it rises",
+                        "edge": "end"
+                      },
                       "from": 0,
                       "to": 1
                     }
@@ -1163,15 +1224,24 @@
                   "ops": [
                     {
                       "op": "add",
-                      "id": "collection"
+                      "id": "collection",
+                      "at": {
+                        "said": "water runs off"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "collection-label"
+                      "id": "collection-label",
+                      "at": {
+                        "said": "water runs off"
+                      }
                     },
                     {
                       "op": "add",
-                      "id": "term-collection"
+                      "id": "term-collection",
+                      "at": {
+                        "said": "back to the sea"
+                      }
                     }
                   ]
                 },
@@ -2175,15 +2245,24 @@
                     },
                     {
                       "op": "add",
-                      "id": "two-halves"
+                      "id": "two-halves",
+                      "at": {
+                        "said": "corner",
+                        "nth": 2
+                      }
                     }
                   ],
                   "cues": [
                     {
                       "object": "diagonal",
                       "track": "trace",
-                      "at": 0.15,
-                      "until": 0.95,
+                      "at": {
+                        "said": "from corner"
+                      },
+                      "until": {
+                        "said": "to corner",
+                        "edge": "end"
+                      },
                       "from": 0,
                       "to": 1
                     }
@@ -2236,13 +2315,19 @@
                     },
                     {
                       "op": "add",
-                      "id": "triangle-area"
+                      "id": "triangle-area",
+                      "at": {
+                        "said": "half the base"
+                      }
                     },
                     {
                       "op": "emphasize",
                       "id": "triangle-area",
                       "mark": "circle",
-                      "part": "height"
+                      "part": "height",
+                      "at": {
+                        "said": "the height"
+                      }
                     }
                   ]
                 },
@@ -2644,15 +2729,24 @@
                     },
                     {
                       "op": "add",
-                      "id": "two-halves"
+                      "id": "two-halves",
+                      "at": {
+                        "said": "corner",
+                        "nth": 2
+                      }
                     }
                   ],
                   "cues": [
                     {
                       "object": "diagonal",
                       "track": "trace",
-                      "at": 0.15,
-                      "until": 0.95,
+                      "at": {
+                        "said": "from corner"
+                      },
+                      "until": {
+                        "said": "to corner",
+                        "edge": "end"
+                      },
                       "from": 0,
                       "to": 1
                     }
@@ -2705,13 +2799,19 @@
                     },
                     {
                       "op": "add",
-                      "id": "triangle-area"
+                      "id": "triangle-area",
+                      "at": {
+                        "said": "half the base"
+                      }
                     },
                     {
                       "op": "emphasize",
                       "id": "triangle-area",
                       "mark": "circle",
-                      "part": "height"
+                      "part": "height",
+                      "at": {
+                        "said": "the height"
+                      }
                     }
                   ]
                 },

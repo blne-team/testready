@@ -73,7 +73,7 @@ This is an authored finite state illustration. It represents only the choices an
 
 ## How playback works
 
-The [clock](../frontend/src/features/learning/lesson/useStepClock.ts) samples the current clip through the [speech claim](../frontend/src/ui/speechOutput.ts). Each clip occupies the same share of a step. A stall holds the visual and the media element handles the playback rate. Silent steps use the existing reading pace. Step fractions cannot guarantee word alignment. Split the narration into steps for important teaching actions.
+The [clock](../frontend/src/features/learning/lesson/useStepClock.ts) samples the current clip through the [speech claim](../frontend/src/ui/speechOutput.ts). Each clip occupies the same share of a step. A stall holds the visual and the media element handles the playback rate. Silent steps use the existing reading pace. A share of the step cannot guarantee word alignment, so time an important action by the phrase that names it ([Timing a lesson](lesson-timing.md)).
 
 Pause saves the clip and offset. Replay starts the step over. Seeking shows the settled state and respects unanswered questions. Saved progress stays at step granularity. A local action pauses the clock, Reset restores the paused state and Play resumes the demonstration. No action or frame needs a Worker request. A future editor could expose within-step scrubbing and markers tied to a recording's hash.
 

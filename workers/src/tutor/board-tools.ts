@@ -48,7 +48,7 @@ const plotExample = { items: [{
 const pageExample = { page: {
   id: 'example', regions: [{ id: 'figure', kind: 'figure', box: { x: 0, y: 0, width: 100, height: 100 } }],
   objects: [{ id: 'dot', region: 'figure', kind: 'ellipse', box: { x: 20, y: 30, width: 10, height: 15 } }],
-  steps: [{ id: 'start', say: 'Locate the dot.', ops: [{ op: 'add', id: 'dot' }] }],
+  steps: [{ id: 'start', say: 'Locate the dot.', ops: [{ op: 'add', id: 'dot', at: { said: 'the dot' } }] }],
 } }
 
 const boardInstructions = `The turn data's boardState shows the lesson's fixed objects and the learner's items, each with its id, kind, words and box in board pixels. On a large board you read the selection and nearby items. partialBoard means some items are outside your context. Use read_board to check the layout.

@@ -1,6 +1,6 @@
 # Controlling the presentation of a lesson
 
-**Status: research and proposal, 23 December 2026. Nothing here is built.** The owner chose to do step 1, timing, before the platform redesign. It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
+**Status: research and proposal, 23 December 2026. Step 1, timing, is built. The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
 
 Tools that let AI agents write videos as code have worked hard on one problem we share: making pictures, words and movement land together. We read the source of two of them, [givemotion](https://github.com/givemotion/givemotion) (version 0.1.9) and [showtime](https://github.com/FavioVazquez/showtime) (commit `2efdb11`), and looked at [OpenPresent](https://github.com/vamgan/openpresent) for its checks. We read the code and guides and did not run the tools.
 
