@@ -27,6 +27,7 @@ Run from the repository root with pnpm (Node 24).
 | Type checks | `pnpm --dir workers typecheck` · `pnpm --dir frontend run type-check` · `pnpm --filter @testready/shared run typecheck` |
 | Worker tests: some files, one test, or all | `pnpm --dir workers test tests/<name>.test.ts` · add `-t "<part of its name>"` · `pnpm --dir workers test` |
 | Frontend tests and design-system lint | `pnpm --dir frontend run test` · `pnpm --dir frontend run lint` |
+| Journeys in a real browser, as several kinds of learner: all, one kind, or one file | `pnpm e2e` · `pnpm e2e --project=laptop` · `pnpm e2e managing` |
 | Shared contract tests | `node --test packages/shared/tests/*.test.ts` |
 | Module boundaries, and unused code | `pnpm boundaries` · `pnpm check:unused` |
 | Everything CI runs | `pnpm check` |
@@ -63,7 +64,7 @@ It travels through more places than the compiler shows, because several copy fie
 ## Finishing a change
 
 1. Test the behaviour, with distinct accounts for anything about access: allowed, refused, and overlapping groups.
-2. For anything visible, open it in the local site on desktop and phone widths and look at it, in a right-to-left language too when layout changed.
+2. For anything visible, add it to a browser journey (`e2e/journeys`) that someone would really make, run it for every kind of learner, and look at the page itself.
 3. Update the document that owns the fact ([index](design/README.md)) in the same change, and [GUIDE.md](GUIDE.md) when what people do changes.
 4. Report what you ran and what you did not.
 

@@ -34,7 +34,8 @@
     --md-on-surface-variant:  73 69 79;
 
     /* Primary */
-    --md-primary:             26 108 255;
+    /* An accent as text and lines: as its source, dark enough to read on every surface (4.5:1). */
+    --md-primary:             22 93 221;
     --md-on-primary:          255 255 255;
 
     /* Secondary */
@@ -84,7 +85,7 @@
   [data-accent="green"] {
     --md-source: 46 125 79;
     --md-on-source: 255 255 255;
-    --md-primary: 46 125 79;
+    --md-primary: 42 115 73;
     --md-on-primary: 255 255 255;
     --md-secondary-container: 213 233 216;
     --md-on-secondary-container: 16 31 19;
@@ -103,7 +104,7 @@
   [data-accent="coral"] {
     --md-source: 224 86 66;
     --md-on-source: 255 255 255;
-    --md-primary: 224 86 66;
+    --md-primary: 175 67 51;
     --md-on-primary: 255 255 255;
     --md-secondary-container: 255 218 214;
     --md-on-secondary-container: 44 21 19;
@@ -122,7 +123,7 @@
   [data-accent="purple"] {
     --md-source: 138 73 226;
     --md-on-source: 255 255 255;
-    --md-primary: 138 73 226;
+    --md-primary: 128 68 210;
     --md-on-primary: 255 255 255;
     --md-secondary-container: 236 222 254;
     --md-on-secondary-container: 34 24 49;
@@ -141,7 +142,7 @@
   [data-accent="amber"] {
     --md-source: 189 137 0;
     --md-on-source: 35 27 3;
-    --md-primary: 189 137 0;
+    --md-primary: 132 96 0;
     --md-on-primary: 255 255 255;
     --md-secondary-container: 240 226 191;
     --md-on-secondary-container: 35 27 3;

@@ -46,13 +46,29 @@ export class HostedRequestError extends Error {
  */
 const keepaliveBodyBytes = 64 * kibibyte
 
+/** The saves sent as a page was left, until they are answered. */
+const leaving = new Set<Promise<unknown>>()
+
 /**
  * `keepalive`: the request is sent as the page goes away, such as a learner's place in a lecture or their board saved as
  * they leave; it is only for that save, as every request sent with it shares the one quota. `headers` go with a binary
- * payload, such as the digest of an uploaded file.
+ * payload, such as the digest of an uploaded file. A read waits for the saves of the page just left, so the next page shows
+ * what they changed.
  */
-export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown,
-  { keepalive = false, headers = {} }: { keepalive?: boolean; headers?: Record<string, string> } = {}): Promise<T> {
+export async function hostedRequest<T>(path: string, signal: AbortSignal, method = 'GET', payload?: unknown, options: RequestOptions = {}): Promise<T> {
+  if (method === 'GET') await Promise.allSettled(leaving)
+  const request = send<T>(path, signal, method, payload, options)
+  if (options.keepalive) {
+    leaving.add(request)
+    const answered = () => leaving.delete(request)
+    request.then(answered, answered)
+  }
+  return request
+}
+
+interface RequestOptions { keepalive?: boolean; headers?: Record<string, string> }
+async function send<T>(path: string, signal: AbortSignal, method: string, payload: unknown, { keepalive = false, headers = {} }: RequestOptions): Promise<T> {
+  signal.throwIfAborted()
   const json = payload === undefined || payload instanceof FormData || payload instanceof Blob ? undefined : JSON.stringify(payload)
   const response = await fetch(apiUrl(path), {
     signal, method, credentials: 'same-origin', cache: 'no-store',

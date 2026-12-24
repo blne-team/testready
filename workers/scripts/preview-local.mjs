@@ -21,15 +21,17 @@ function option(name) {
   if (flag < 0) return undefined
   const value = process.argv[flag + 1]
   if (value && !value.startsWith('--')) return value
-  console.error('usage: preview-local.mjs [--watch] [--persist <dir>] [--course <dir>]')
+  console.error('usage: preview-local.mjs [--watch] [--persist <dir>] [--course <dir>] [--links <file>]')
   process.exit(2)
 }
 // `--persist <dir>` keeps the site's database, stored objects and agent OAuth state in `dir` between runs; a run seeds it
 // until a seed has succeeded. `--course <dir>` names the course pack the site opens with (see `course-pack.ts`), by
-// default the tests' sample, whose learning holds three lessons.
+// default the tests' sample, whose learning holds three lessons. `--links <file>` also writes each person's one-time link to
+// `file`, as JSON by their part, for the browser tests, which sign in with them.
 const persistDir = option('--persist')
 const persist = persistDir && resolve(root, persistDir)
 const course = resolve(root, option('--course') ?? 'workers/tests/fixtures/course-pack')
+const linksFile = option('--links')
 const port = Number(process.env.TESTREADY_PREVIEW_PORT ?? 8790)
 const host = '127.0.0.1'
 const origin = `http://localhost:${port}`
@@ -47,9 +49,10 @@ const config = file => experimental_readRawConfig({ config: fileURLToPath(new UR
 const siteConfig = config('wrangler.toml')
 const appConfig = config('wrangler.app.example.toml')
 const siteAssets = siteConfig.assets
-// One person tries the preview, so its rate limits are looser than a deployment's.
+// Everyone who uses the preview comes from one address, the browser tests' many people too, so its rate limits are looser
+// than a deployment's.
 const rateLimits = workerConfig => Object.fromEntries((workerConfig.ratelimits ?? [])
-  .map(({ name, namespace_id }) => [name, { namespace_id, simple: { limit: 100, period: 60 } }]))
+  .map(({ name, namespace_id }) => [name, { namespace_id, simple: { limit: 10_000, period: 60 } }]))
 // A persisted site keeps each storage binding's data under its local id, so these ids never change.
 const localIds = {
   DB: 'testready-local-preview', OAUTH_KV: 'testready-local-oauth', FILES: 'testready-local-files',
@@ -220,12 +223,16 @@ async function seed(db, request) {
   await db.prepare('DELETE FROM sessions').run()
 }
 
-/** Prints a link for each person who has no passkey yet. */
+/** Prints a link for each person who has no passkey yet, and writes them to the file asked for. */
 async function printLinks(db) {
   const { results } = await db.prepare('SELECT id, name FROM accounts WHERE NOT EXISTS (SELECT 1 FROM passkeys WHERE account_id = accounts.id) ORDER BY id').all()
+  const links = {}
   for (const { id, name } of results) {
     const link = await accountLink(id, origin)
     await db.prepare(link.sql).run()
     console.log(`Create ${name}'s passkey: ${link.url}`)
+    const person = Object.keys(people).find(key => people[key].name === name)
+    if (person) links[person] = link.url
   }
+  if (linksFile) await writeFile(resolve(root, linksFile), JSON.stringify(links), { mode: 0o600 })
 }

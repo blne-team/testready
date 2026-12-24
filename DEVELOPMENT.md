@@ -81,6 +81,7 @@ a course pack.
 | Design-system guard | `pnpm --dir frontend run lint` |
 | Frontend tests (`frontend/tests/*.test.mjs`) | `pnpm --dir frontend run test` |
 | Shared contract tests and their type check | `node --test packages/shared/tests/*.test.ts`, `pnpm --filter @testready/shared run typecheck` |
+| Journeys in a real browser, for every kind of learner, one kind (`--project`) or one file | `pnpm e2e [--project=laptop] [managing]`, and `pnpm e2e:typecheck` |
 | Module boundaries (Worker layers, separate frontend features, no cycles) | `pnpm boundaries` |
 | Unused files, exports and dependencies in every package; with `--production`, code only tests use | `pnpm check:unused` |
 | Third-party licences match the dependencies (regenerate with `pnpm licenses:report`), and each is on the allowlist (permissive licences and MPL-2.0; no GPL, AGPL, LGPL or other strong or network copyleft licence) | `pnpm check:licenses` |
@@ -93,6 +94,20 @@ database per test file; the unit tests in `tests/unit/` test pure functions in N
 the network doubles. A test signs its accounts in with
 sessions it creates directly (`signedIn` in `workers/tests/helpers/fixtures.ts`); tests about sign-in itself pass
 `{ passkey: true }` to go through the passkey ceremony with a software authenticator.
+
+### Browser journeys
+
+`e2e/` holds whole journeys through the built site, against both Workers and a database of their own on port 8791, so a
+preview can stay open beside them. They need Chrome. Each journey runs for five learners who differ in screen, pointer,
+language, direction, theme, motion and magnification (`playwright.config.ts`).
+
+- A test makes its own people with `arrive`: a real invitation, accepted with a passkey. It never relies on another test's.
+- It finds controls by the words that learner reads (`words`), so it also proves the translation.
+- `audit` checks a page where the journey stops: language, direction, no sideways scroll, and WCAG 2.2 AA as far as a
+  machine can tell. Every test also fails on an uncaught error, a console warning or a request refused unexpectedly.
+- A journey is something a person would do from beginning to end. A single rule belongs in a Worker test.
+
+A failed run leaves a trace, a picture and a report in `e2e/.results`.
 
 ### What to run for a change
 
@@ -121,6 +136,7 @@ contracts needs both apps' type checks.
 | `frontend/src/app`, `tutor`, `ui` | frontend type check, design-system guard and frontend tests (`requests`, `place`, `speechOutput`, `readAloud`, `materialText`, `outlineSections`, `documentText`, `slides`); for `app/router.ts`, `AccessGate.vue` or `pageAccess.ts`, open the gated pages signed out, as a learner and as staff in the preview |
 | `frontend/src/i18n` | frontend type check (every locale complete), frontend `plurals` |
 | `frontend/src/features/account/policies` | frontend type check, frontend `policies` |
+| `frontend/src/features/people` | frontend checks; browser journeys `managing`, `access`; Worker `members`, `groups-and-roles` |
 | `frontend/src/features/practice`, `home` | frontend checks, frontend `requests` (starting, answering, conflicts); Worker `practice`, `exams`, `mistakes` |
 | `frontend/src/features/learning` | frontend checks, frontend `boardItems`, `boardSnapshot`, `lessonPlayback`, `lessonSaves`, `figurePages`, `requests` (lesson and board reads); Worker `learning`, `board-items`, `tutor-board`, `learning-data`, `authoring`, `mistakes`, `board-media`, `materials`, `lecture-narration`, `learning-integrity`, `study`; for `lesson/`, `objects/` and `board/`, a lecture and a board on desktop and phone in the preview |
 | `frontend/src/features/search` | frontend checks; Worker `tutor`, `conversations` |
@@ -133,6 +149,7 @@ contracts needs both apps' type checks.
 | `packages/shared/src/board-object.ts`, `board-object-schema.ts`, `board.ts`, `lesson.ts`, `lesson-moments.ts`, `lesson-motion.ts`, `lesson-scene.ts`, `illustration.ts`, `lottie.ts`, `lesson-media.ts`, `raster-image.ts`, `plot.ts`, `plot-expression.ts` | shared `boardObject`, `lesson`, `lessonMoments`, `lessonTiming`, `illustration`, `imageParts`, `animation`; frontend `lessonPlayback`; Worker `authoring`, `unit/board-tools`, `unit/board-layout`, `tutor-board`, `learning`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
 | `packages/shared/src/material.ts`, `speech-clip.ts`, `frontend/src/ui/documentText.ts`, `ui/pdfText.ts`, `ui/ocr.ts`, `ui/ocrFiles.ts`, `ui/outlineSections.ts`, `ui/speech.ts`, `ui/svgFigure.ts`, `app/materials.ts` | shared `material`, frontend `outlineSections`, `figurePages`, `documentText`, `materialText` and `requests`; Worker `materials`, `tutor`, `learning`; a DOCX, PDF and audio upload in the preview |
 | `packages/shared/src/item.ts`, `draft-question.ts`, `question.ts` | shared `item`, `practiceSetFile`, `lesson`; Worker `practice`, `exams`, `learning`, `mistakes`, `course-pack` |
+| `packages/shared/src/permissions.ts`, `roles.ts` | shared `permissions`; Worker `access-rule`, `groups-and-roles`; both type checks; browser journey `managing` |
 | `packages/shared/src/access.ts` | shared `access`; Worker `access`, `identity`; both apps' type checks |
 | `packages/shared/src/hosted-ai.ts` | shared `hostedAiEndpoint`; Worker `ai-profiles`, `ai-capabilities` |
 | `packages/shared/src/errors.ts` | shared `hostedErrorCodes` |

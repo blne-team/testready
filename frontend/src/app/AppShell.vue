@@ -43,8 +43,8 @@ const framed = computed(() => layout.value === 'page')
     </main>
     <footer v-if="framed" class="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-5 text-sm text-muted-foreground sm:px-6">
       <span>© {{ i18n.t('appName') }}</span>
-      <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
-      <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
+      <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
+      <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
     </footer>
     <PhoneNavigation v-if="layout !== 'study' && layout !== 'bare'" />
     <Toaster position="top-center" :offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }"

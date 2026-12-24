@@ -76,7 +76,7 @@ function begin() {
             <legend class="mb-3 text-lg font-semibold">{{ i18n.t('practiceModeLegend') }}</legend>
             <RadioGroup v-model="mode" class="gap-2">
               <label v-for="option in modes" :key="option.value"
-                class="flex cursor-pointer items-start gap-3 rounded-xl border p-4 has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/5 has-disabled:cursor-not-allowed has-disabled:opacity-60">
+                class="flex cursor-pointer items-start gap-3 rounded-xl border p-4 has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/5 has-disabled:cursor-not-allowed has-disabled:border-dashed">
                 <RadioGroupItem class="mt-1" :value="option.value" :disabled="!option.offered" />
                 <component :is="option.icon" class="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span class="grid min-w-0 gap-1"><span class="font-medium">{{ i18n.t(option.label) }}</span><span class="text-sm text-muted-foreground">{{ option.detail }}</span></span>

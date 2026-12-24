@@ -1,0 +1,140 @@
+import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
+import type { CollectionDetail, ItemPage, MemberInvitation, OrganizationSession } from '@testready/shared'
+import { audit } from './audit.ts'
+import { origin, organizationSlug, ownerState } from './site.ts'
+import { wordsOf, type Words } from './words.ts'
+
+type Credential = Awaited<ReturnType<typeof passkeysOf>>[number]
+const passkeysOf = async ({ cdp, authenticatorId }: { cdp: CDPSession; authenticatorId: string }) => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials
+
+/** A device's own authenticator, which answers for the person, as one unlocked by a fingerprint does. */
+async function authenticator(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  return { cdp, authenticatorId }
+}
+
+/** Accepts a one-time link as anyone does: opens it and creates a passkey. */
+export async function join(page: Page, link: string, words: Words) {
+  const device = await authenticator(page)
+  await page.goto(link)
+  await page.getByRole('button', { name: words('joinCreatePasskey') }).click()
+  await page.waitForURL(url => url.hash.startsWith('#/o/'))
+  return device
+}
+
+/** What went wrong in a page that its person may never have noticed. */
+function watch(page: Page, faults: string[], expected: ReadonlySet<number>) {
+  page.on('pageerror', error => faults.push(`uncaught: ${error.message}`))
+  page.on('console', message => {
+    // A refused request is reported by its response below.
+    if (['error', 'warning'].includes(message.type()) && !message.text().startsWith('Failed to load resource')) faults.push(`${message.type()}: ${message.text()}`)
+  })
+  page.on('response', response => {
+    if (response.status() >= 400 && !expected.has(response.status())) faults.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`)
+  })
+}
+
+/** Someone using the site, on one device. */
+export class Person {
+  constructor(readonly name: string, readonly member: string, readonly page: Page, readonly words: Words, private readonly passkeys: () => Promise<Credential[]>,
+    private readonly device: (passkeys?: Credential[]) => Promise<Page>, private readonly expected: Set<number>) {}
+
+  /** Opens a page of the organization by its address, as a bookmark does. */
+  open = (path = '') => this.page.goto(`/#/o/${organizationSlug}${path}`)
+  audit = (where: string) => audit(this.page, where, this.words.locale)
+  button = (name: string | RegExp) => this.page.getByRole('button', { name })
+  link = (name: string | RegExp) => this.page.getByRole('link', { name })
+  /** An answer of this status is part of what the journey is about. */
+  expects = (...statuses: number[]) => { for (const status of statuses) this.expected.add(status) }
+  /** The same person at another device, which has their passkeys, as those of an account that syncs them do. */
+  async elsewhere() {
+    return new Person(this.name, this.member, await this.device(await this.passkeys()), this.words, this.passkeys, this.device, this.expected)
+  }
+}
+
+/** What the organization's staff do through the API, as the pages for it do. */
+class Staff {
+  constructor(private readonly request: APIRequestContext, readonly organization: string, readonly collection: string) {}
+
+  static async open(request: APIRequestContext) {
+    const read = async <T>(path: string) => (await request.get(`/api/v1${path}`)).json() as Promise<T>
+    const { memberships } = await read<{ memberships: { organization: { id: string; slug: string } }[] }>('/auth/session')
+    const { id } = memberships.find(({ organization }) => organization.slug === organizationSlug)!.organization
+    await read<OrganizationSession>(`/orgs/${id}/session`)
+    const { items } = await read<ItemPage<CollectionDetail>>(`/orgs/${id}/collections`)
+    return new Staff(request, id, items[0]!.id)
+  }
+
+  private async send<T>(method: string, path: string, data?: unknown): Promise<T> {
+    const response = await this.request.fetch(`/api/v1/orgs/${this.organization}${path}`, { method, data, headers: { Origin: origin } })
+    expect(response.ok(), `${method} ${path}: ${response.status()}`).toBe(true)
+    return (response.status() === 204 ? undefined : response.json()) as T
+  }
+  invite = (name: string) => this.send<MemberInvitation>('POST', '/members', { name, email: null, groupIds: [] })
+  /** Gives a role, in the course unless it is for the whole organization. */
+  give = (member: string, role: string, place = this.collection) => this.send('PUT', `/access/${place}/${member}/${role}`, { expiresAt: null })
+  take = (member: string, role: string) => this.send('DELETE', `/access/${this.collection}/${member}/${role}`)
+  suspend = (member: string, suspended: boolean) => this.send('PUT', `/members/${member}/status`, { suspended })
+}
+
+interface People {
+  /** Invites someone, gives them the role, in the course unless told otherwise, and has them join on a device of the learner's kind. */
+  arrive: (role?: string, where?: 'organization') => Promise<Person>
+  /** Opens the link someone was sent. */
+  accept: (name: string, link: string) => Promise<Person>
+  /** Someone who has no account here. */
+  stranger: () => Promise<{ page: Page; words: Words }>
+}
+
+export const test = base.extend<People & { faults: string[]; expected: Set<number>; words: Words; device: (passkeys?: Credential[]) => Promise<Page> }, { staff: Staff }>({
+  staff: [async ({ playwright }, use) => {
+    const request = await playwright.request.newContext({ baseURL: origin, storageState: ownerState })
+    await use(await Staff.open(request))
+    await request.dispose()
+  }, { scope: 'worker' }],
+  words: async ({ locale }, use) => use(await wordsOf(locale ?? 'en')),
+  expected: async ({}, use) => use(new Set()),
+  // Checked for every test, whatever it was about.
+  faults: [async ({}, use) => {
+    const faults: string[] = []
+    await use(faults)
+    expect(faults, 'faults in the pages it opened').toEqual([])
+  }, { auto: true }],
+  device: async ({ browser, contextOptions, viewport, hasTouch, isMobile, userAgent, deviceScaleFactor, locale, colorScheme, faults, expected }, use) => {
+    const contexts: BrowserContext[] = []
+    const options: BrowserContextOptions = { ...contextOptions, viewport, hasTouch, isMobile, userAgent, deviceScaleFactor, locale, colorScheme, baseURL: origin }
+    await use(async passkeys => {
+      const context = await (browser as Browser).newContext(options)
+      contexts.push(context)
+      const page = await context.newPage()
+      watch(page, faults, expected)
+      if (passkeys) {
+        const { cdp, authenticatorId } = await authenticator(page)
+        for (const credential of passkeys) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential })
+      }
+      return page
+    })
+    await Promise.all(contexts.map(context => context.close()))
+  },
+  accept: async ({ device, words, expected }, use) => use(async (name, link) => {
+    const page = await device()
+    const joined = await join(page, link, words)
+    return new Person(name, '', page, words, () => passkeysOf(joined), device, expected)
+  }),
+  arrive: async ({ staff, device, words, expected }, use) => {
+    await use(async (role, where) => {
+      const name = `Robin ${crypto.randomUUID().slice(0, 8)}`
+      const { member, link } = await staff.invite(name)
+      if (role) await staff.give(member.id, role, where && staff.organization)
+      const page = await device()
+      const joined = await join(page, link.url, words)
+      return new Person(name, member.id, page, words, () => passkeysOf(joined), device, expected)
+    })
+  },
+  stranger: async ({ device, words }, use) => use(async () => ({ page: await device(), words })),
+})
+export { expect }

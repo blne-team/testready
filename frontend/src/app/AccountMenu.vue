@@ -32,7 +32,7 @@ function signOut() {
 <template>
   <DropdownMenu v-if="session.account">
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="icon" class="rounded-full" :aria-label="i18n.t('accountTitle')">
+      <Button variant="ghost" size="icon" class="rounded-full" :aria-label="`${session.account.name} · ${i18n.t('accountTitle')}`">
         <Avatar class="size-8">
           <AvatarFallback class="bg-secondary text-sm font-semibold text-secondary-foreground">
             <template v-if="initial">{{ initial }}</template>

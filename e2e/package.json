@@ -1,0 +1,17 @@
+{
+  "name": "testready-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0",
+    "@testready/shared": "workspace:*",
+    "@types/node": "^24.13.2",
+    "typescript": "~6.0.0",
+    "vue-i18n": "^11.4.29"
+  }
+}

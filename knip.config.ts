@@ -23,6 +23,9 @@ export default {
       entry: ['src/app.ts!', 'scripts/*.mjs!', 'tests/fixtures/course-pack/index.ts!', 'tests/worker.ts'],
       project: ['src/**/*.ts!', 'scripts/**/*.{mjs,ts}!', 'tests/fixtures/course-pack/*.ts!', 'tests/**/*.ts'],
     },
+    e2e: {
+      project: ['**/*.ts'],
+    },
     'packages/shared': {
       // The contracts' index is their public surface: an export no app imports is unused too.
       includeEntryExports: true,

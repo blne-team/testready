@@ -39,7 +39,7 @@ watch(() => props.overview.id, () => { page.value = startPage() })
 /** The page's lectures, each saying whether it starts a module on the page, where its module's title shows. */
 const shown = computed(() => rows.value.slice((page.value - 1) * size, page.value * size)
   .map((row, index, list) => ({ ...row, heading: index === 0 || list[index - 1]!.moduleId !== row.moduleId })))
-const stretched = 'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring'
+const stretched = 'min-h-6 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring'
 </script>
 
 <template>
