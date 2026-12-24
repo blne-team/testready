@@ -11,8 +11,8 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import PaidBadge from '@/ui/PaidBadge.vue'
 import LectureOutlineEntry from './LectureOutlineEntry.vue'
 import { learnerOutline, syllabusModules } from './outline'
-import { latestCompletedCheckpoints } from './records/checkpointResults'
-import { lectureRoute } from './routes'
+import { latestCompletedCheckpoints } from './checkpointResults'
+import ContentName from '@/ui/ContentName.vue'
 
 /**
  * A learning's syllabus as a table a page at a time (`learningLimits.syllabusPage` lectures): every lecture numbered in
@@ -58,12 +58,12 @@ const stretched = 'after:absolute after:inset-0 focus-visible:outline-none focus
         <TableBody>
           <template v-for="row in shown" :key="row.id">
             <TableRow v-if="row.heading" class="bg-muted/50 hover:bg-muted/50">
-              <TableHead colspan="3" scope="colgroup" class="h-auto py-2 whitespace-normal wrap-anywhere" v-bind="i18n.content">{{ row.module }}</TableHead>
+              <TableHead colspan="3" scope="colgroup" class="h-auto py-2 whitespace-normal wrap-anywhere"><ContentName>{{ row.module }}</ContentName></TableHead>
             </TableRow>
             <TableRow class="relative" :class="{ 'hover:bg-transparent': row.access === 'upcoming' }">
               <TableCell class="text-end align-top tabular-nums text-muted-foreground">{{ i18n.n(row.number) }}</TableCell>
               <TableCell class="whitespace-normal">
-                <RouterLink v-if="row.access === 'open'" :to="lectureRoute(overview.id, row.id)" class="flex items-start gap-3" :class="stretched">
+                <RouterLink v-if="row.access === 'open'" :to="{ name: 'lecture', params: { lectureId: row.id } }" class="flex items-start gap-3" :class="stretched">
                   <LectureOutlineEntry :title="row.title" :completed="row.completed" :checkpoint="checkpoints.get(row.id)" />
                 </RouterLink>
                 <button v-else-if="row.access === 'paid' && overview.paid" type="button" class="flex w-full items-start gap-3 text-start"

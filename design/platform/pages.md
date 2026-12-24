@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: the rules are built into the API moved so far, and no page is built yet. 24 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, learnings, lectures, mistakes, practice, exams, records); Teach, Manage and Platform follow. 24 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -86,12 +86,20 @@ The calls of settings, people, groups, roles, collections, practice sets, exams,
 
 - **Parts of a learning go live together or not at all** (`PUT …/authoring/learnings/:id/publication`). Only a lecture can be unready: without a lesson, or with narration missing.
 - **A save checks only the sources it adds.** A reference that went out of date when its material was republished no longer blocks the author.
-- **Home** (`GET …/home`) goes on at the lecture the learner was last in, or the next one once they finished it. It names the exam under way, exams not yet taken and where the latest mistakes are. Suggestions join it when boards move.
+- **Home** (`GET …/home`) goes on at the lecture the learner was last in, the next one once they finished it, or the first one before they begin. It names the exam under way, exams not yet taken and where the latest mistakes are. Suggestions join it when boards move.
 - **A learning says what one can do in it** (`can`): open its editor, keep work of one's own, ask the tutor.
 - **Every attempt starts the same way** (`PUT …/practice/attempts/:id`), from a set, a checkpoint, the mistakes of a learning or an exam. A set and a checkpoint need no version: the Worker knows it. An exam names the revision whose terms the learner read.
 - **An attempt stays its learner's.** It goes to any question and ends when they say. Once its source closes it stays in their records, and opens again if the source does.
 - **Practice, how someone did and their place in a lesson are closed to agents.**
 - **What the checks find in a lesson is advice.** It never stops a publication.
+
+## Where the pages stand
+
+The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../frontend/src/app/areas.ts) lists each area's pages with the permissions that open them, and one gate ([pageAccess.ts](../../frontend/src/app/pageAccess.ts)) decides for all of them.
+
+- **Every attempt has one page,** whatever it asks from. An exam adds a clock and keeps its verdicts to itself.
+- **The lesson has a surface of its own.** Boards and the tutor will lie over it when they move, so a lecture never waits for them.
+- **Not there yet in Learn:** boards, own materials and learnings, the tutor, search, and written answers, which need the organization's AI.
 
 ## On every page
 

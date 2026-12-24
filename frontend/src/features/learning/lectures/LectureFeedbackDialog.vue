@@ -13,7 +13,7 @@ import { Field, FieldContent, FieldLabel, FieldLegend, FieldSet } from '@/ui/com
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
 import { Textarea } from '@/ui/components/textarea'
-import { learning } from '../api'
+import { studyApi } from '../studyApi'
 
 /**
  * The learner tells the site about a lecture: what kind of problem or suggestion it is, in their words, sent with where in
@@ -35,7 +35,7 @@ function send() {
   const text = message.value.trim()
   if (!text) return
   return run(async signal => {
-    await learning.feedback(props.learningId, props.lectureId, draftId, { kind: kind.value, message: text, ...props.where }, signal)
+    await studyApi.feedback(props.learningId, props.lectureId, draftId, { kind: kind.value, message: text, ...props.where }, signal)
     if (signal.aborted) return
     draftId = newId()
     message.value = ''

@@ -5,6 +5,7 @@ import { useI18nStore } from '@/i18n/store'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import LectureSyllabusStatus from './LectureSyllabusStatus.vue'
 import type { LectureAccess } from './outline'
+import ContentName from '@/ui/ContentName.vue'
 
 /**
  * A lecture as a learner's outline lists it: done or not, its title, and its latest checkpoint score; or, when they cannot
@@ -20,7 +21,7 @@ const i18n = useI18nStore()
   <Check v-else-if="completed" class="size-4 shrink-0 text-primary" role="img" :aria-label="i18n.t('lectureCompleted')" />
   <domain.lecture v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
   <span class="min-w-0 flex-1 group-data-[collapsible=icon]:sr-only" :class="{ 'text-muted-foreground': access === 'upcoming' }">
-    <span class="block" :class="compact ? 'truncate' : 'wrap-anywhere'" v-bind="i18n.content">{{ title }}</span>
+    <span class="block" :class="compact ? 'truncate' : 'wrap-anywhere'"><ContentName>{{ title }}</ContentName></span>
     <LectureSyllabusStatus v-if="access === 'open'" :checkpoint="checkpoint" />
   </span>
 </template>

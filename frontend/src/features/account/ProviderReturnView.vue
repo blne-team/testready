@@ -3,7 +3,7 @@ import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { providerSignInResults, type ProviderSignInResult } from '@testready/shared'
-import { useHostedSession } from '@/app/session'
+import { useSession } from '@/app/session'
 import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 import LoadingState from '@/ui/LoadingState.vue'
@@ -15,7 +15,7 @@ import LoadingState from '@/ui/LoadingState.vue'
  */
 const route = useRoute()
 const router = useRouter()
-const session = useHostedSession()
+const session = useSession()
 const i18n = useI18nStore()
 
 const outcomes = {

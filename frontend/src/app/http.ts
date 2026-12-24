@@ -2,7 +2,7 @@ import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { createSHA256 } from 'hash-wasm'
 import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser'
 import {
-  kibibyte, type HostedErrorCode, type HostedSession, type ProviderSignInStart, type QuotaUse, type SavedAttempt, type TutorStreamError,
+  kibibyte, type AccountSession, type HostedErrorCode, type Problem, type ProviderSignInStart, type PublicOrganization, type QuotaUse, type TutorStreamError,
   type TutorStreamEvent,
 } from '@testready/shared'
 const apiPrefix = '/api/v1'
@@ -16,11 +16,13 @@ export function withQuery(path: string, query: Record<string, string | number | 
 
 
 /**
- * What an error body carries besides its code: a practice attempt's current state on conflict; a quota's limit and use;
+ * What an error body carries besides its code: the record as it is now on a conflict (`current`), what keeps a draft from
+ * going live (`problems`); a quota's limit and use;
  * the largest body or file a route takes (`maxBytes`); and what a lesson save named that the lecture lacks or repeats.
  */
 export interface HostedErrorDetails extends Partial<QuotaUse> {
-  attempt?: SavedAttempt
+  current?: unknown
+  problems?: Problem[]
   maxBytes?: number
   media?: string[]
   ids?: string[]
@@ -34,7 +36,6 @@ export class HostedRequestError extends Error {
   }
 
   get code() { return this.body.error }
-  get attempt() { return this.body.attempt }
   /** The details of the error's body, such as the limit it names. */
   get details(): HostedErrorDetails { return this.body }
 }
@@ -140,7 +141,9 @@ export async function hostedStream<T>(path: string, signal: AbortSignal, payload
 }
 
 export const auth = {
-  session: (signal: AbortSignal) => hostedRequest<HostedSession>('/auth/session', signal),
+  session: (signal: AbortSignal) => hostedRequest<AccountSession>('/auth/session', signal),
+  /** What anyone may know of an organization: its name, languages and how people join it. */
+  organization: (slug: string, signal: AbortSignal) => hostedRequest<PublicOrganization>(`/auth/organizations/${encodeURIComponent(slug)}`, signal),
   /** The challenge a passkey signs to sign in, for any passkey of this site the browser holds. */
   passkeyOptions: (signal: AbortSignal) => hostedRequest<PublicKeyCredentialRequestOptionsJSON>('/auth/passkey/options', signal, 'POST'),
   signIn: (credential: AuthenticationResponseJSON, signal: AbortSignal) => hostedRequest<void>('/auth/passkey', signal, 'POST', { credential }),

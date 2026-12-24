@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Check, Lightbulb, X } from '@lucide/vue'
 import { itemLimits, responseText, type ItemResponse, type ItemView } from '@testready/shared'
-import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import { Input } from '@/ui/components/input'
@@ -23,8 +22,6 @@ import { useLessonMacros } from './lessonMath'
  */
 const props = defineProps<{ id: string; item: ItemView; parts?: Readonly<Record<string, string>> }>()
 const i18n = useI18nStore()
-/** The longest written answer the account's model grades, its quota. */
-const session = useHostedSession()
 const macros = useLessonMacros()
 const playback = useActiveLesson()
 const interaction = computed(() => props.item.interaction)
@@ -119,7 +116,7 @@ function state(option: string) {
           :aria-label="values.length > 1 ? i18n.t('practiceBlank', { n: index + 1 }) : i18n.t('practiceInputAnswer')"
           :placeholder="values.length > 1 ? i18n.t('practiceBlank', { n: index + 1 }) : i18n.t('practiceInputAnswer')" />
       </template>
-      <Textarea v-else v-model="text" :disabled="locked" :maxlength="session.answerChars" class="min-h-24 border-board-line bg-board text-[1em] text-board-foreground"
+      <Textarea v-else v-model="text" :disabled="locked" class="min-h-24 border-board-line bg-board text-[1em] text-board-foreground"
         :aria-label="i18n.t('practiceInputAnswer')" :placeholder="i18n.t('practiceInputAnswer')" />
     </form>
     <div class="flex flex-wrap gap-2">

@@ -1,46 +1,45 @@
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { createSharedComposable } from '@vueuse/core'
-import { useRoute, type RouteLocationNormalized } from 'vue-router'
-import type { HostedSession } from '@testready/shared'
-import { useHostedSession } from './session'
+import { useRoute } from 'vue-router'
+import { useOrganization, type OrganizationRefusal } from './organization'
+import { useSession } from './session'
 import { useRequestTask } from './useRequestTask'
 
-/** Whether an account may use a page: open, or why not. */
-export type PageAccessState = 'open' | 'signed-out' | 'denied' | 'needs-model'
+/** Whether the person may use the current page: open, or why not. `checking` and `failed` are of the check itself. */
+export type PageAccessState = 'open' | 'checking' | 'failed' | 'denied' | OrganizationRefusal
 
 /**
- * Decides a route for an account from its `meta.access` (anyone opens a page without one) and, for a page that writes
- * with the account's AI model (`meta.requiresModel`), whether the account has one.
- */
-export function pageAccess(route: Pick<RouteLocationNormalized, 'meta'>, account: HostedSession['account']): PageAccessState {
-  const { access, requiresModel } = route.meta
-  if (!access) return 'open'
-  if (!account) return 'signed-out'
-  if (!access(account)) return 'denied'
-  return requiresModel && !account.tutorModel ? 'needs-model' : 'open'
-}
-
-/**
- * The current page's access for the signed-in account, while the session is still being checked (`checking`) or after
- * the check failed (`failed`, with `retry`). The shell's gate shows the page only once this is `open`.
+ * The current page's access, in the one order that applies to every page: whom the page is for (`meta.for`), then, in an
+ * organization, whether it is open to the person, then what the page needs (`meta.needs`).
  */
 export const usePageAccess = createSharedComposable(() => {
   const route = useRoute()
-  const session = useHostedSession()
-  const { busy, message, run } = useRequestTask()
+  const session = useSession()
+  const organization = useOrganization()
+  const refusal = shallowRef<OrganizationRefusal | null>(null)
+  const { message, run, cancel } = useRequestTask()
+  const slug = computed(() => route.meta.for === 'member' ? String(route.params.organization) : null)
 
-  function check(refresh = false) {
-    return run(async () => {
-      await (refresh ? session.refresh() : session.read())
+  function check() {
+    cancel()
+    return run(async signal => {
+      const found = slug.value === null ? (await session.read(), null) : await organization.open(slug.value)
+      if (!signal.aborted) refusal.value = found
     }, 'workspaceSessionError')
   }
+  watch([slug, () => session.account?.id], check, { immediate: true })
 
-  const state = computed<PageAccessState | 'checking' | 'failed'>(() => {
-    if (!route.meta.access) return 'open'
-    if (session.account === undefined) return message.value ? 'failed' : 'checking'
-    return pageAccess(route, session.account)
+  const state = computed<PageAccessState>(() => {
+    const { for: whom = 'anyone', needs = [] } = route.meta
+    if (whom === 'anyone') return 'open'
+    if (message.value) return 'failed'
+    if (session.account === undefined) return 'checking'
+    if (session.account === null) return 'signed-out'
+    if (whom === 'account') return 'open'
+    if (whom === 'operator') return session.account.operator ? 'open' : 'denied'
+    if (organization.current?.organization.slug !== slug.value) return refusal.value ?? 'checking'
+    return !needs.length || needs.some(organization.may) ? 'open' : 'denied'
   })
 
-  void check()
-  return { state, busy, message, retry: () => check(true) }
+  return { state, message, retry: check }
 })

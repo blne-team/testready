@@ -16,41 +16,23 @@ Where each part of TestReady lives today, and what it reuses. Search the code fi
 ```text
 frontend/src/
   main.ts, App.vue
-  app/          router, shell (AppShell, AccessGate: the one gate that admits a page by its route's `meta.access`;
-                ManagerLayout: the manager workspace frame), session store, HTTP client (hostedRequest, whose `keepalive` lets a save sent as the page goes away outlive it, hostedStream,
-                withQuery, typed error codes), useRequestTask (one request at a time with its outcome message), useDraft (an editor's
-                draft, dirty state, discard and conflict reload), sign-in (SignInOptions, ProviderButtons, passkeys.ts,
-                providerSignIn.ts, useSignIn.ts, signedInAccount.ts), the practice attempt client and start handoff (attempts.ts,
-                practiceHandoff.ts) shared by Practice, lectures and Exams, navigation (manager sections, their access and
-                `managerLinks`; pageAccess.ts, useSiteNavigation.ts), paged reads (paging.ts: usePagedList, and readWhole, a record
-                read whole a page at a time and again from its first page when it changes), materials of both scopes (materials.ts:
-                a material read a page of sections at a time, originals stored in one request or R2 parts, audio and video
-                transcribed in rounds and refused before sending while the site does not transcribe, section batches), the
-                content API both content editors call (contentApi.ts, catalogFiles.ts, storedImages.ts), agent access labels
-                (agentAccess.ts), role labels (roles.ts), media capability labels (mediaLabels.ts), the page a location shows (place.ts), a schema issue in the interface language
-                (schemaIssues.ts), and the product's name and logo (product.ts)
-  features/     exams, practice, learning, search, generate, manage, ai-settings, tutor-skills, data-privacy, site-settings,
-                account (Settings with Sign-in methods and Connected agents, the join page `/join`, the provider sign-in return
-                page `/signed-in`, the agent consent page `/connect`, policies)
-                Each feature owns its views, composables and api.ts. Features never import other features.
-                manage/ holds ManagerView (the collection, user, group and audit sections, nested routes under `/manager` with
-                first-page group and collection directories and their cursors. Each directory has scoped page and ID reads
-                for continuation and for records opened by path) and GrantChecklist, the one checklist of grants for an
-                account, a learner group and a manager's group or collection delegation.
-                learning/ keeps its shell at the top (LearningView, the sidebar, overview with SyllabusTable (the syllabus a page at a time:
-                open, paid and coming-soon lectures), OutlineTree, api.ts, store.ts,
-                routes.ts) and LearningBoard, the one composition of every board (a lecture's, a learner's own, the authors'
-                read-only preview): the lesson as an optional layer of pages under the learner's layer, one selection of
-                lesson objects and board items, and the bar that acts on it. The rest is grouped by page: library/,
-                lectures/, boards/, conversations/ (useLearningConversation: a place's conversations in the address, the
-                board's selection sent with each question), materials/ (the reader, and the paged originals the reader and the board share: paged-documents.ts, a PDF's pages or a presentation's slides drawn once and cached, with DocumentPageSurface; originalViews.ts, the one registry of what draws an original of each view, which both use), records/ and authoring/ (LessonStoryboard: every step at once with what the checks find; LessonViewPage, which the site's own browser takes a picture of for an agent; figurePages.ts: figures as lesson pages; figureSources.ts, the one registry of the formats that become them), with board/ (BoardStage
-                with useBoardCamera, useBoardGestures, BoardInteractionLayer (Konva) and BoardViewerLayer with BoardViewerHost; BoardEditor with
-                useBoardItems, useBoardSelection, useBoardShortcuts, BoardToolbar and BoardSelectionBar; useLearnerBoard, which
-                saves `autosaveDelayMs` after a change and at once when the window or tab is left, with `keepalive` as the page goes away, and DiscardChangesGuard,
-                which saves before the page is left; history, snapshots), objects/ (BoardObjectView, BoardControl, BoardIllustration, BoardImage with ImageParts (an image's named parts in its own coordinates), BoardAnimation (a Lottie animation whose playhead the lesson's motion drives) and BoardShape, the one view of each
-                kind of board object, words fitted by measuring them; boardTone, the palette's mapping to the `--board-*`
-                tokens) and lesson/ (useLessonPlayback with useStepClock, local controls and scenarios, pages, the timeline, LessonPicture (a storyboard frame, a page held still at a step), drawn.ts (when a page is drawn and whether its words are cut off), and lessonPages.ts:
-                readLesson, the one read of a lesson's pages a page at a time that the lecture and the authors' editor share).
+  app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here
+                is moved, and features/ manage, ai-settings, site-settings, tutor-skills, data-privacy, search and generate, a
+                learning's boards, conversations, own materials and editor, and tutor/ wait for their turn, unreachable until then.
+                Who and where: session.ts (the person and their organizations), organization.ts (the open organization, what its
+                member may do, and `orgRequest`, which every call of its pages goes through), pageAccess.ts with AccessGate (the
+                one place that decides whether a page opens, from its route's `meta.for` and `meta.needs`).
+                Where to go: areas.ts (Learn, Teach and Manage: each area's pages and the permissions that open them),
+                useNavigation.ts, router.ts, SiteHeader, AreaLinks, PhoneNavigation, OrganizationMenu, AccountMenu.
+                Shared by features: http.ts, useRequestTask (one request at a time with its outcome message), paging.ts with
+                PagedRows (a paged list in each of its states), attempts.ts (starting an attempt and handing it to its page),
+                useDraft, LearningRow, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts
+  features/     Each owns its views, composables and api.ts, and never imports another.
+                home/ where a member goes on. practice/ sets, exams, records, and one page for every attempt (AttemptView with
+                useAttempt; attemptSource.ts, how each kind shows itself; examClock.ts). learning/ the library, a learning
+                (LearningView reads it once for its pages, `useLearning`), its mistakes, and lectures/ (LectureStudy, usePlace)
+                on lesson/LessonBoard, the one surface a lesson is played on, for learners and for authors who preview it.
+                account/ the front door (StartView), joining, sign-in methods and appearance, policies
   tutor/        the one conversation view (TutorConversation: switcher, new and delete, the full conversation's "start
                 another", an optional first request and suggestions) used by Search, Practice and Learning, inside TutorDock
                 (a side panel on wide screens, a bottom sheet otherwise, at `tutorDock` of `useLayoutBreakpoints` in ui/breakpoints.ts; a page makes room
@@ -186,14 +168,11 @@ workers/
                 lesson-view.ts, a picture of a draft page taken by Browser Run with a sealed ticket), OAuth consent API (consent.ts), connected agents in Settings (connections.ts)
   schema.sql    D1 schema, all a new deployment starts from (it has no content), with structural checks only (JSON shape, columns
                 null together, single-row settings, foreign keys); code lists and limits live in the shared contract and are checked
-                at the route; scripts/ catalog SQL (catalog-sql.mjs --course <dir>: a course
-                pack, shaped by catalog/learning-pack.ts),
-                export-learning.mjs (a site's learning into a pack), operator-link.mjs and account-link.mjs (the SQL and one-time link
-                that create or recover an operator, issued as the site issues links) and the local preview (preview-local.mjs,
-                which seeds the sample pack or `--course <dir>`, imports and enables the example tutor skills in `tutor-skills/`, and prints
-                the preview people's links);
+                at the route; scripts/ operator-link.mjs and account-link.mjs (the SQL and one-time link that create or recover an
+                operator, issued as the site issues links), course-pack.ts (a course, loaded through the site's own calls) and the
+                local preview (preview-local.mjs, which sets up an organization through the API and prints its people's links);
                 tests/ two Vitest projects: `unit` (tests/unit/: pure functions in Node, without the Workers or D1) and `workers`, the
-                Worker/D1 integration suite, including the course-pack loading test with the sample pack (three lessons in different fields), and a
+                Worker/D1 integration suite, including loading the sample course, and a
                 stand-in OpenID provider (tests/helpers/identity-provider.ts)
 scripts/        deploy-cf.sh (`pnpm check`, then deploy) and third-party-licenses.mjs (the licence list, which refuses any licence
                 outside its allowlist: permissive licences and MPL-2.0, never GPL, AGPL, LGPL or other strong copyleft)
@@ -201,12 +180,12 @@ tutor-skills/   example tutor skills, one folder per skill with its SKILL.md; a 
                 local preview imports them all
 ```
 
-Worker modules depend only downward: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` (dependency-cruiser, `.dependency-cruiser.cjs`) enforces this order, the separation of frontend features, and the absence of import cycles. Platform imports nothing above it: the AI layer adds `aiMedia` (the site's media capabilities, read once a route needs them) to Hono's context variables, and the session route in sign-in reads the tutor model and the offered capabilities from the AI layer below it. Tools reads an attempt's reviewed question from Practice to authorize a Practice Tutor citation. Practice reads a lecture's guide and cited sections for the Practice Tutor and checks a checkpoint's lecture through the platform visibility predicates. Learning records lesson answers and reads checkpoint attempts and mistakes through the attempt store in `catalog/attempts.ts`; nothing in Learning imports Practice, and Practice reads a learning's items (`learning/mistakes.ts`) to practise its mistakes.
+Worker modules depend only downward: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` (dependency-cruiser, `.dependency-cruiser.cjs`) enforces this order, the separation of frontend features, and the absence of import cycles. Platform imports nothing above it: the AI layer adds `aiMedia` (the site's media capabilities, read once a route needs them) to Hono's context variables, and the session route in sign-in reads the tutor model and the offered capabilities from the AI layer below it. Tools reads an attempt's reviewed question from Practice to authorize a Practice Tutor citation. Practice reads a lecture's guide and cited sections for the Practice Tutor and checks a checkpoint's lecture through the platform visibility predicates. Learning records lesson answers and reads checkpoint attempts and mistakes through the attempt store in `catalog/attempts.ts`; nothing in Learning imports Practice.
 
 ## Where features and settings belong
 
-- **Learner pages** (top navigation; a bottom bar on phones): Exams, Learning, Practice, Practice Records, and Generate or Search when granted. Staff reach the manager workspace from the same header (the account menu on phones). AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
-- **Settings** (account menu): preferences of the signed-in account only, grouped as *Sign-in methods* (the account's passkeys and linked Google or Microsoft accounts), *Privacy & data* (save tutor conversations, download my data: every record of the account in one file), *Connected agents* (the MCP address, the account's agents and Disconnect) and *Appearance* (theme and accent, stored on the device). The interface language is chosen from the header's language menu, which signed-out visitors also see.
+- **Learn** (top navigation; a bottom bar on phones): Home, Learnings, Practice, Exams and Records, then Search when it moves. Teach and Manage join it in the header for those who hold their permissions ([pages.md](platform/pages.md)). AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
+- **Settings** (account menu): what belongs to the person in every organization, *Sign-in methods* and *Appearance*. What belongs to a member of one organization (saving tutor conversations, their data, their agents) comes with those areas. The interface language is chosen from the header's language menu, which signed-out visitors also see.
 - **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
   - *Content*: collections with their materials, practice sets, exams and learnings. A collection's **Learnings** tab lists its staff learnings and opens each in the learning editor at `/manager/learnings/:learningId/edit`; a learner who creates learnings edits their own at `/learning/:learningId/edit`, and both routes render the same editor (`AuthoringView`). Its **Free preview** tab chooses the preview groups and items (`collection_preview_groups`, `collection_preview_items`) and the note on its paid content (`collections.paid_note`), edited with the audience grant; the rest of its published sets, exams and learning modules shows to preview groups as paid content (`PaidContent`: listed with a badge, opened as a notice with the note, never its content).
   - *People*: **Users** (invitations and their one-time links, suspension, recovery links, an account's own daily tutor allowance, its own quotas (owner-only), owner-only account deletion) and **Learner groups** (with each group's quotas, owner-only).

@@ -1,52 +1,33 @@
-import { toast } from 'vue-sonner'
 import { defineStore } from 'pinia'
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { onScopeDispose, shallowRef, watch } from 'vue'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { useI18nStore } from '@/i18n/store'
-import { aiTraceRetentionLimits, secondMs, siteLimitDefaults, type HostedSession, type HostedSite } from '@testready/shared'
-import { auth, hostedRequest, HostedRequestError } from './http'
+import { secondMs, type AccountSession } from '@testready/shared'
+import { auth, HostedRequestError } from './http'
 
 /** How long the session check may take before the page reports that the sign-in status could not be checked. */
 const sessionCheckTimeout = 10 * secondMs
 
 /**
- * The signed-in account, read from `GET /auth/session`. The same response carries the site's settings: its language
- * setting, how people sign in and join (the external providers it offers and whether they can register with them), which
- * apply to signed-out visitors too, its AI (the media capabilities the deployment configures and how long it keeps
- * tutor run records) and the largest file anyone uploads, so none needs a request of its own.
+ * Who is signed in to this browser, and the organizations they belong to (`GET /auth/session`). `account` is undefined
+ * until the first check and null when nobody is. What they may do belongs to the organization they open
+ * (`useOrganization`).
  */
-export const useHostedSession = defineStore('hosted-session', () => {
-  const i18n = useI18nStore()
-  const account = shallowRef<HostedSession['account']>()
-  const siteSignIn = shallowRef<HostedSite['signIn']>({ registration: false, allowedDomains: [], providers: [] })
-  const siteAi = shallowRef<HostedSite['ai']>({ capabilities: [], traceRetentionDays: aiTraceRetentionLimits.defaultDays })
-  const siteLimits = shallowRef<HostedSite['limits']>({ uploadBytes: siteLimitDefaults.uploadBytes })
-  /** The longest written answer the account may send, its quota; none is sent signed out. */
-  const answerChars = computed(() => account.value?.quotas.answerChars)
-  const grantsKey = computed(() => {
-    const actor = account.value
-    return actor && JSON.stringify([actor.id, actor.role, actor.permissions, actor.groupDelegations, actor.collectionDelegations])
-  })
+export const useSession = defineStore('session', () => {
+  const account = shallowRef<AccountSession['account']>()
+  const memberships = shallowRef<AccountSession['memberships']>([])
+  const providers = shallowRef<AccountSession['providers']>([])
   const channel = new BroadcastChannel('testready-account')
-  let request: { controller: AbortController; result: Promise<HostedSession['account']> } | undefined
+  let request: { controller: AbortController; result: Promise<AccountSession['account']> } | undefined
 
-  async function refresh(afterSave = false): Promise<HostedSession['account']> {
-    if (request) {
-      if (!afterSave) return request.result
-      // A read started before the save may still return the old settings.
-      await request.result.catch(() => {})
-      return refresh()
-    }
+  function refresh(): Promise<AccountSession['account']> {
+    if (request) return request.result
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), sessionCheckTimeout)
-    const result = auth.session(controller.signal).then(({ account: actor, site }) => {
+    const result = auth.session(controller.signal).then(session => {
       if (controller.signal.aborted) return null
-      i18n.applySiteLanguages(site.languages)
-      siteSignIn.value = site.signIn
-      siteAi.value = site.ai
-      siteLimits.value = site.limits
-      account.value = actor
-      return actor
+      memberships.value = session.memberships
+      providers.value = session.providers
+      return account.value = session.account
     }).finally(() => {
       window.clearTimeout(timeout)
       if (request?.controller === controller) request = undefined
@@ -55,38 +36,30 @@ export const useHostedSession = defineStore('hosted-session', () => {
     return result
   }
 
-  function read() {
-    if (request) return request.result
-    return account.value === undefined ? refresh() : Promise.resolve(account.value)
-  }
+  const read = () => account.value === undefined ? refresh() : Promise.resolve(account.value)
 
   function clear() {
     request?.controller.abort()
     request = undefined
     account.value = null
+    memberships.value = []
   }
 
+  /** The Worker no longer knows this browser's session. */
   function handleDenied(error: unknown) {
-    if (!(error instanceof HostedRequestError)) return
-    if (error.status === 401) clear()
-    if (error.status === 403) void refresh().catch(() => {})
+    if (error instanceof HostedRequestError && error.status === 401) clear()
   }
 
-  /** Other tabs refresh settings in place. Only a change of identity clears the account first. */
-  function notifyChange(change: 'changed' | 'settings' = 'changed') {
-    channel.postMessage(change)
-  }
+  /** Tells the other tabs that who is signed in changed. */
+  const notifyChange = () => channel.postMessage('changed')
 
-  /** Reads the account again after it changed in this browser or another tab; pages keyed to its grants start over. */
+  /** Reads the session again after it changed in this browser or another tab. */
   function reload() {
     clear()
     return refresh()
   }
 
-  /**
-   * Signs in on the page with a passkey the browser offers for this site; no account is named first. A dismissed prompt
-   * rejects with the browser's `NotAllowedError`.
-   */
+  /** Signs in with a passkey the browser offers for this site. A dismissed prompt rejects with the browser's `NotAllowedError`. */
   async function signIn(signal: AbortSignal) {
     const optionsJSON = await auth.passkeyOptions(signal)
     if (signal.aborted) return
@@ -109,13 +82,11 @@ export const useHostedSession = defineStore('hosted-session', () => {
     notifyChange()
   }
 
-  channel.addEventListener('message', ({ data }) => {
-    void (data === 'settings' ? refresh(true) : reload()).catch(() => {})
-  })
+  channel.addEventListener('message', () => void reload().catch(() => {}))
 
-  watch(account, (actor, _previous, cleanup) => {
-    if (!actor) return
-    const timer = window.setTimeout(clear, Math.max(0, actor.expiresAt - Date.now()))
+  watch(account, (person, _previous, cleanup) => {
+    if (!person) return
+    const timer = window.setTimeout(clear, Math.max(0, person.expiresAt - Date.now()))
     cleanup(() => window.clearTimeout(timer))
   })
 
@@ -124,14 +95,5 @@ export const useHostedSession = defineStore('hosted-session', () => {
     channel.close()
   })
 
-  return { account, siteSignIn, siteAi, siteLimits, answerChars, grantsKey, handleDenied, read, refresh, clear, notifyChange, signIn, signedIn, signOut }
+  return { account, memberships, providers, handleDenied, read, refresh, clear, notifyChange, signIn, signedIn, signOut }
 })
-
-/** Writes settings carried by the session. A failed re-read must not make the editor retry a committed write. */
-export async function saveSessionSettings<T>(path: string, signal: AbortSignal, method: 'PUT' | 'DELETE', body?: unknown) {
-  const session = useHostedSession()
-  const saved = await hostedRequest<T>(path, signal, method, body)
-  session.notifyChange('settings')
-  await session.refresh(true).catch(() => toast.error(useI18nStore().t('workspaceSessionError')))
-  return saved
-}

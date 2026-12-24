@@ -1,8 +1,11 @@
-import type { AttemptPage, CatalogSetPage } from '@testready/shared'
-import { hostedRequest, withQuery } from '@/app/http'
+import type { AttemptSummary, ItemPage, LearnerExam, LearnerSet } from '@testready/shared'
+import { withQuery } from '@/app/http'
+import { orgRequest } from '@/app/organization'
 
+/** What a learner can practise and take, and the attempts they made. */
 export const practiceApi = {
-  /** A page of the sets on offer after the page whose `nextCursor` is `cursor`, or with `set` (a slug) only that set. */
-  sets: (cursor: string | null, set: string | null, signal: AbortSignal) => hostedRequest<CatalogSetPage>(withQuery('/catalog/sets', { cursor, set }), signal),
-  history: (cursor: string | null, signal: AbortSignal) => hostedRequest<AttemptPage>(withQuery('/practice/attempts', { cursor }), signal),
+  sets: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearnerSet>>(withQuery('/practice/sets', { cursor }), signal),
+  set: (id: string, signal: AbortSignal) => orgRequest<{ set: LearnerSet }>(`/practice/sets/${encodeURIComponent(id)}`, signal),
+  exams: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearnerExam>>(withQuery('/practice/exams', { cursor }), signal),
+  history: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<AttemptSummary>>(withQuery('/practice/attempts', { cursor }), signal),
 }

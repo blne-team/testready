@@ -1,28 +1,68 @@
-import type { AttemptCommand, AttemptReviewPage, CatalogVersion, PracticeMode, SavedAttempt } from '@testready/shared'
-import { hostedRequest, withQuery } from './http'
+import { defineStore } from 'pinia'
+import { shallowRef } from 'vue'
+import { useRouter } from 'vue-router'
+import { newId, type AttemptCommand, type AttemptReviewPage, type AttemptStart, type SavedAttempt } from '@testready/shared'
+import type { TextKey } from '@/i18n/messages'
+import { HostedRequestError, withQuery } from './http'
+import { orgRequest, orgUrl } from './organization'
+import { useRequestTask } from './useRequestTask'
 
-/** An attempt of the one engine behind Practice, lecture checkpoints and timed exams. */
-const attemptPath = (id: string) => `/practice/attempts/${encodeURIComponent(id)}`
-
-/**
- * A practice set in a practice mode (`count` for a random draw), a lecture checkpoint named by `lectureId`, or the
- * learner's open mistakes in a learning.
- */
-export type PracticeStart = (CatalogVersion & { lectureId?: string; mode?: PracticeMode; count?: number }) | { learningId: string; mode: 'mistakes' }
-
-/** Send only the start fields, in a stable order so a retry can identify the same request. */
-export function practiceStartBody(start: PracticeStart) {
-  if ('learningId' in start) return { learningId: start.learningId, mode: start.mode }
-  const { slug, version, lectureId, mode = 'sequential', count } = start
-  return { slug, version, lectureId, mode, count }
+/** The learner's attempts, which one engine runs whatever they ask from. */
+const path = (id: string) => `/practice/attempts/${encodeURIComponent(id)}`
+export const attemptsApi = {
+  start: (id: string, start: AttemptStart, signal: AbortSignal) => orgRequest<{ attempt: SavedAttempt }>(path(id), signal, 'PUT', start),
+  attempt: (id: string, signal: AbortSignal) => orgRequest<{ attempt: SavedAttempt }>(path(id), signal),
+  change: (id: string, command: AttemptCommand, signal: AbortSignal) => orgRequest<{ attempt: SavedAttempt }>(path(id), signal, 'PATCH', command),
+  review: (id: string, cursor: string | null, signal: AbortSignal) => orgRequest<AttemptReviewPage>(withQuery(`${path(id)}/review`, { cursor }), signal),
 }
 
-export const attemptsApi = {
-  start: (id: string, body: ReturnType<typeof practiceStartBody>, signal: AbortSignal) =>
-    hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal, 'PUT', body),
-  attempt: (id: string, signal: AbortSignal) => hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal),
-  change: (id: string, command: AttemptCommand, signal: AbortSignal) =>
-    hostedRequest<{ attempt: SavedAttempt }>(attemptPath(id), signal, 'PATCH', command),
-  review: (id: string, cursor: string | null, signal: AbortSignal) =>
-    hostedRequest<AttemptReviewPage>(withQuery(`${attemptPath(id)}/review`, { cursor }), signal),
+/** A question's image, at one address for everyone who may see it. */
+export const questionImageUrl = (image: string) => orgUrl(`/question-images/${encodeURIComponent(image)}`)
+
+/**
+ * How a finished attempt went, in words: of every question it asked, or of those answered when some were left. An exam
+ * counts what was left as wrong (`all`).
+ */
+export const scoreOf = ({ answered, correct, questionCount }: Pick<SavedAttempt, 'answered' | 'correct' | 'questionCount'>, all = false): { key: TextKey; named: Record<string, number> } =>
+  all || answered === questionCount ? { key: 'savedScore', named: { correct, total: questionCount } } : { key: 'practiceScoreOfAnswered', named: { correct, answered, total: questionCount } }
+
+/** The attempt a start answered, which its page takes over without reading it again. `receivedAt` dates it for an exam's clock. */
+export const useStartedAttempt = defineStore('started-attempt', () => {
+  const started = shallowRef<{ attempt: SavedAttempt; receivedAt: number }>()
+  function take(id: string) {
+    const entry = started.value
+    started.value = undefined
+    return entry?.attempt.id === id ? entry : undefined
+  }
+  return { started, take }
+})
+
+/** Whether a failed request may still have been carried out, so that sending the same again is how to find out. */
+export const mayHaveApplied = (error: unknown) => !(error instanceof HostedRequestError) || error.status >= 500 || error.status === 429
+
+/** Starts an attempt and opens it. A start whose answer was lost is sent again under its id, so it never makes two. */
+export function useAttemptStart() {
+  const router = useRouter()
+  const handoff = useStartedAttempt()
+  const task = useRequestTask()
+  let pending: { key: string; id: string } | undefined
+
+  function start(choice: AttemptStart) {
+    return task.run(async signal => {
+      const key = JSON.stringify(choice)
+      const { id } = pending = pending?.key === key ? pending : { key, id: newId() }
+      try {
+        const { attempt } = await attemptsApi.start(id, choice, signal)
+        if (signal.aborted) return
+        handoff.started = { attempt, receivedAt: performance.now() }
+        pending = undefined
+      } catch (error) {
+        if (!mayHaveApplied(error)) pending = undefined
+        throw error
+      }
+      await router.push({ name: 'attempt', params: { attemptId: id } })
+    }, 'savedSaveError')
+  }
+
+  return { busy: task.busy, message: task.message, failure: task.failure, start }
 }

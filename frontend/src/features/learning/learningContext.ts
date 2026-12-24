@@ -1,26 +1,17 @@
-import { computed, inject, provide, type ComputedRef, type InjectionKey } from 'vue'
-import { canLearn, type LearningOverview } from '@testready/shared'
-import { useHostedSession } from '@/app/session'
+import { inject, provide, type InjectionKey, type Ref } from 'vue'
+import type { LearningOverview } from '@testready/shared'
 
-const overviewKey: InjectionKey<ComputedRef<LearningOverview | undefined>> = Symbol('learning overview')
-
-export function provideLearningOverview(overview: ComputedRef<LearningOverview | undefined>) {
-  provide(overviewKey, overview)
+interface StudiedLearningContext {
+  overview: Readonly<Ref<LearningOverview>>
+  /** A lecture tells how far the learner got in it, which the learning's other pages show. */
+  studied: (lecture: string, progress: Pick<LearningOverview['lectures'][number], 'started' | 'completed'>) => void
 }
+const key: InjectionKey<StudiedLearningContext> = Symbol('studied learning')
 
-export function useLearningOverview() {
-  const overview = inject(overviewKey)!
-  return computed(() => overview.value!)
-}
-
-/** What the signed-in account may do in a learning; the shell's `AccessGate` opens Learning's pages only to a signed-in account. */
-export function useLearningAccess() {
-  const session = useHostedSession()
-  const permits = (operation: Parameters<typeof canLearn>[1]) => computed(() => canLearn(session.account!, operation))
-  return {
-    canUseBoards: permits('learning.boards'),
-    canReadPractice: permits('practice.read'),
-    canPractise: permits('practice.write'),
-    canAsk: computed(() => !!session.account?.tutorModel && canLearn(session.account, 'ai.learning_explain')),
-  }
+/** The learning every page beneath it is about, read once by the page that holds them. */
+export const provideLearning = (context: StudiedLearningContext) => provide(key, context)
+export function useLearning() {
+  const context = inject(key)
+  if (!context) throw new Error('This page belongs inside a learning')
+  return context
 }

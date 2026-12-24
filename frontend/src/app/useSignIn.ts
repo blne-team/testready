@@ -1,7 +1,7 @@
 import { watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useI18nStore } from '@/i18n/store'
-import { useHostedSession } from './session'
+import { useSession } from './session'
 import { usePasskeyTask } from './passkeys'
 
 /**
@@ -11,7 +11,7 @@ import { usePasskeyTask } from './passkeys'
  */
 export function useSignIn() {
   const i18n = useI18nStore()
-  const session = useHostedSession()
+  const session = useSession()
   const { busy, message, notice, run } = usePasskeyTask()
   watch(message, key => key && toast.error(i18n.t(key)))
   watch(notice, key => key && toast.info(i18n.t(key)))

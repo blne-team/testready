@@ -6,7 +6,7 @@ import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '
 import type { AccountLinkPreview, HostedErrorCode } from '@testready/shared'
 import { usePasskeyTask } from '@/app/passkeys'
 import ProviderButtons from '@/app/ProviderButtons.vue'
-import { useHostedSession } from '@/app/session'
+import { useSession } from '@/app/session'
 import { useRequestTask, type RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import PageHeader from '@/ui/PageHeader.vue'
@@ -27,7 +27,7 @@ import { accountApi } from './api'
  */
 const route = useRoute()
 const router = useRouter()
-const session = useHostedSession()
+const session = useSession()
 const i18n = useI18nStore()
 const token = typeof route.params.token === 'string' ? route.params.token : ''
 if (token) void router.replace({ name: 'join' })
@@ -104,18 +104,18 @@ if (token) void load()
             <p>{{ i18n.t(link.purpose === 'invitation' ? 'joinInvitationIntro' : 'joinRecoveryIntro', { name: link.name }) }}</p>
             <p class="text-muted-foreground">{{ i18n.t('joinPasskeyExplain') }}</p>
             <p class="text-muted-foreground">
-              {{ i18n.t(session.siteSignIn.providers.length ? 'joinSharedComputerProviders' : 'joinSharedComputer') }}
+              {{ i18n.t(session.providers.length ? 'joinSharedComputerProviders' : 'joinSharedComputer') }}
             </p>
           </div>
           <WorkspaceNotice v-if="session.account" :text="i18n.t('joinSignedInAs', { name: session.account.name })" />
           <WorkspaceNotice v-if="claim.message.value ?? providerFailure" tone="error" :text="i18n.t(claim.message.value ?? providerFailure!.message)" />
           <WorkspaceNotice v-else-if="claim.notice.value" :text="i18n.t(claim.notice.value)" />
-          <div :class="session.siteSignIn.providers.length ? 'grid' : 'flex justify-end'">
+          <div :class="session.providers.length ? 'grid' : 'flex justify-end'">
             <Button type="submit" :disabled="claim.busy.value || providerBusy">
               <Spinner v-if="claim.busy.value" /><domain.passkey v-else aria-hidden="true" />{{ i18n.t('joinCreatePasskey') }}
             </Button>
           </div>
-          <template v-if="session.siteSignIn.providers.length">
+          <template v-if="session.providers.length">
             <FieldSeparator class="*:data-[slot=field-separator-content]:bg-card">{{ i18n.t('signInOr') }}</FieldSeparator>
             <div class="grid gap-2">
               <ProviderButtons purpose="claim" :token="token" return-to="/" label="signInContinueWith" :disabled="claim.busy.value" stacked

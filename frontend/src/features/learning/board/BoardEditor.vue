@@ -15,6 +15,7 @@ import { Button } from '@/ui/components/button'
 import type { BoardCamera } from './useBoardCamera'
 import BoardStage from './BoardStage.vue'
 import BoardToolbar from './BoardToolbar.vue'
+import BoardViewerLayer from './BoardViewerLayer.vue'
 import { itemSizes, zoomFactor, type BoardArea, type BoardTool, type BoardViewers, type DocumentItem } from './board-map'
 import { itemLabel } from './itemLabels'
 import type { useBoardMaterials } from './board-materials'
@@ -148,11 +149,15 @@ defineExpose({
     </div>
     <div class="relative isolate min-h-0 min-w-0 flex-1 overflow-hidden">
       <BoardStage ref="stage" :label="i18n.t('board')" :items="stageItems" :preview-ids="previewItems" :media-url="connection.imageUrl"
-        :tool="tool" :readonly="readonly" :selected="selected" :editing="editing" :empty-message="emptyMessage" :viewers="viewers"
+        :tool="tool" :readonly="readonly" :selected="selected" :editing="editing" :empty-message="emptyMessage"
         :frames="frames" :covered-bottom="coveredBottom"
-        @viewer-page="(id, page) => board.viewerPages.value.set(id, page)" @add-note="board.addNote" @reveal-notes="board.revealNotes"
-        @jump-to-anchor="board.jumpToAnchor" @ask-page="askPage" @excerpt="board.addExcerpt" @select="board.selectItem" @select-box="board.selectBox" @edit="board.editItem"
+        @select="board.selectItem" @select-box="board.selectBox" @edit="board.editItem"
         @clear="board.clearSelection" @move="board.move" @resize="board.resize" @stroke="board.addStroke" @erase="board.erase">
+        <template #viewers="area">
+          <BoardViewerLayer v-if="viewers" v-bind="area" :items="stageItems" :preview-ids="previewItems" :viewers="viewers" :editing="editing"
+            @viewer-page="(id, page) => board.viewerPages.value.set(id, page)" @add-note="board.addNote" @reveal-notes="board.revealNotes" @jump-to-anchor="board.jumpToAnchor"
+            @ask-page="askPage" @excerpt="board.addExcerpt" />
+        </template>
         <template v-if="$slots.frames" #frames><slot name="frames" /></template>
         <template v-if="$slots.conversation" #conversation="area"><slot name="conversation" v-bind="area" /></template>
         <template #editor>

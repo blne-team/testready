@@ -1,6 +1,6 @@
 import { onUnmounted, ref } from 'vue'
 import { materialLimits, type HostedErrorCode } from '@testready/shared'
-import { useHostedSession } from './session'
+import { useSession } from './session'
 import { HostedRequestError, type HostedErrorDetails } from './http'
 import { StoredAnimationError } from '@/ui/animation'
 import { StoredImageError } from '@/ui/image'
@@ -167,7 +167,7 @@ export function requestMessage(error: unknown, fallback: TextKey): RequestMessag
  * component reported, such as its tutor's.
  */
 export function useRequestTask(onDenied?: (error: HostedRequestError) => void) {
-  const session = useHostedSession()
+  const session = useSession()
   const busy = ref(false)
   const failure = ref<{ status: number; code?: HostedErrorCode } | null>(null)
   const message = ref<RequestMessage | null>(null)

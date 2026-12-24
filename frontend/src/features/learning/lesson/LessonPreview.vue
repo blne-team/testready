@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { learnerLesson, lessonAnswer, lessonQuestion, scoreResponse, type ItemResponse, type LessonDocument, type LessonNarration } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import LearningBoard from '../LearningBoard.vue'
 import { authorPosition } from './authorPosition'
+import LessonBoard from './LessonBoard.vue'
 import { useLessonPlayback } from './useLessonPlayback'
 
 /**
@@ -36,6 +36,6 @@ const playback = useLessonPlayback(shown, {
 
 <template>
   <div class="flex min-h-[min(36rem,70dvh)] flex-1 flex-col">
-    <LearningBoard :label="i18n.t('lessonPreview')" :lesson="{ document: shown, playback, mediaUrl, title, objectives }" />
+    <LessonBoard :label="i18n.t('lessonPreview')" :document="shown" :playback="playback" :media-url="mediaUrl" :title="title" :objectives="objectives" />
   </div>
 </template>

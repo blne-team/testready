@@ -1,15 +1,34 @@
 <script setup lang="ts">
-import { useI18nStore } from '@/i18n/store'
+import { onMounted, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
+import type { PublicOrganization } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { useI18nStore } from '@/i18n/store'
+import PageHeader from '@/ui/PageHeader.vue'
+import { auth } from './http'
 import SignInOptions from './SignInOptions.vue'
+import { useRequestTask } from './useRequestTask'
 
-/** Asks a signed-out visitor to sign in, with the ways to sign in and how to get an account. */
-withDefaults(defineProps<{ prompt?: TextKey }>(), { prompt: 'workspaceSignInRequired' })
+/** Asks a signed-out visitor to sign in: to the organization in the address, by its name and in its languages, or to the platform. */
+const props = defineProps<{ prompt?: TextKey }>()
 const i18n = useI18nStore()
+const route = useRoute()
+const organization = shallowRef<PublicOrganization>()
+const { run } = useRequestTask()
+
+onMounted(() => {
+  const slug = route.params.organization
+  // Without it the page still signs people in, so a failure here says nothing.
+  if (typeof slug === 'string') void run(async signal => {
+    const found = await auth.organization(slug, signal)
+    if (signal.aborted) return
+    organization.value = found
+    i18n.applyLanguages(found.languages)
+  })
+})
 </script>
 
 <template>
-  <WorkspaceNotice :text="i18n.t(prompt)" />
-  <SignInOptions />
+  <PageHeader :title="organization?.organization.name ?? i18n.t('signInDialogTitle')" :description="i18n.t(props.prompt ?? 'workspaceSignInRequired')" />
+  <SignInOptions :organization="organization" />
 </template>

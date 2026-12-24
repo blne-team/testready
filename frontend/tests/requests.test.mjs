@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { createSSRApp, h, nextTick, ref } from 'vue'
+import { createSSRApp, h, nextTick } from 'vue'
 import { routerKey } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 import { DialogRoot } from 'reka-ui'
@@ -14,7 +14,7 @@ import { createServer } from 'vite'
  * Worker sent (`requestMessage`), a schema's issues say what is wrong in the interface language (`schemaIssueText`),
  * every paged list adds a page's rows once each and drops an abandoned read (`usePagedList`), a record read whole starts
  * over when it changes between pages (`readWhole`), as a lecture's lesson does (`readLesson`), only the save sent as the page goes away asks to outlive it
- * (`keepalive`), audio or video is refused before it is sent while the site does not transcribe (`originalProblem`), and a stored file's upload declares the SHA-256 of its bytes, read as a stream (`putStoredFile`).
+ * (`keepalive`), and a stored file's upload declares the SHA-256 of its bytes, read as a stream (`putStoredFile`).
  */
 const root = `${import.meta.dirname}/..`
 const { window } = new JSDOM('<!DOCTYPE html>', { url: 'http://localhost/' })
@@ -136,38 +136,6 @@ test('a lecture\'s lesson is read whole with its narration, again from the lectu
   assert.deepEqual(narration, { s1: ['a'] })
 })
 
-test('audio or video is refused before anything is sent while the site does not transcribe', async () => {
-  const { importOriginal, originalProblem } = await load('/src/app/materials.ts')
-  const { useHostedSession } = await load('/src/app/session.ts')
-  const session = useHostedSession()
-  const recording = new window.File(['speech'], 'lecture.mp3', { type: 'audio/mpeg' })
-  let sent = 0
-  globalThis.fetch = async () => { sent++; throw new Error('nothing is sent') }
-  session.siteAi = { ...session.siteAi, capabilities: [] }
-  assert.deepEqual(await importOriginal(recording, 'k', '/uploads', {}, new AbortController().signal), { problem: 'materialMediaUntranscribed' })
-  assert.equal(sent, 0)
-  session.siteAi = { ...session.siteAi, capabilities: ['transcription'] }
-  assert.equal(originalProblem(recording), undefined)
-  // Disposing the session closes its channel to other tabs, which would keep the test running.
-  session.$dispose()
-})
-
-test('only the save sent as the page goes away outlives it', async () => {
-  const sent = []
-  globalThis.fetch = async (_url, init) => {
-    sent.push(init.keepalive)
-    return new Response(JSON.stringify({ revision: 1 }), { status: 200, headers: { 'content-type': 'application/json' } })
-  }
-  const { boardConnection, learning } = await load('/src/features/learning/api.ts')
-  const signal = new AbortController().signal
-  await learning.saveProgress('l', 'x', 1, 2, false, signal)
-  await learning.saveProgress('l', 'x', 1, 3, true, signal)
-  const board = boardConnection('l', { id: 'b', content: { revision: 0, items: [] } })
-  await board.save(0, { put: [], remove: ['i'] }, false, signal)
-  await board.save(1, { put: [], remove: ['j'] }, true, signal)
-  assert.deepEqual(sent, [false, true, false, true])
-})
-
 test('a stored file is uploaded with the SHA-256 of its bytes, read as a stream rather than whole', async () => {
   const bytes = new TextEncoder().encode('stored bytes '.repeat(50_000))
   const file = new Blob([bytes], { type: 'image/png' })
@@ -181,33 +149,6 @@ test('a stored file is uploaded with the SHA-256 of its bytes, read as a stream 
   await putStoredFile('/stored', file, new AbortController().signal)
   const expected = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex')
   assert.equal(declared, expected)
-})
-
-test('opening or finishing a completed attempt leaves its review to the page that requests it', async t => {
-  const { attemptsApi } = await load('/src/app/attempts.ts')
-  const completed = { id: 'example', status: 'completed' }
-  const unavailable = { state: 'unavailable', position: 0 }
-  const requests = []
-  t.mock.method(globalThis, 'fetch', async (url, init) => {
-    requests.push([String(url), init.method])
-    return String(url).includes('/review')
-      ? Response.json({ questions: [unavailable], nextCursor: '0' })
-      : Response.json({ attempt: completed })
-  })
-  const signal = new AbortController().signal
-  assert.deepEqual((await attemptsApi.attempt(completed.id, signal)).attempt, completed)
-  assert.deepEqual((await attemptsApi.change(completed.id, { action: { type: 'finish' } }, signal)).attempt, completed)
-  assert.equal(requests.length, 2)
-  assert.equal(requests.some(([url]) => url.includes('/review')), false)
-
-  const page = usePagedList('questions', (cursor, abort) => attemptsApi.review(completed.id, cursor, abort), {
-    task: task(), idOf: question => String(question.position),
-  })
-  await page.load()
-  assert.deepEqual(page.rows.value, [unavailable])
-  assert.equal(page.cursor.value, '0')
-  assert.equal(requests.length, 3)
-  assert.match(requests[2][0], /\/review$/)
 })
 
 test('both overlay wrappers share an accessible close control with a translated name', async () => {
@@ -230,208 +171,118 @@ test('both overlay wrappers share an accessible close control with a translated 
   }
 })
 
-test('exam review requires a page of questions and renders the unavailable slot', async () => {
-  const { default: review } = await load('/src/features/exams/ExamReviewQuestions.vue')
-  assert.equal(review.props.entries.required, true)
+/** Opens an organization whose member holds `permissions` somewhere, as its address does. */
+async function inOrganization(t, ...permissions) {
+  const { useSession } = await load('/src/app/session.ts')
+  const { useOrganization } = await load('/src/app/organization.ts')
+  const session = useSession()
+  const organization = useOrganization()
+  t.after(() => {
+    organization.$dispose()
+    session.$dispose()
+    pinia.state.value = {}
+  })
+  const acme = { id: 'org', slug: 'acme', name: 'Acme' }
+  const answers = {
+    '/api/v1/auth/session': { account: { id: 'account', name: 'Ada', operator: false, expiresAt: Date.now() + 60_000 }, memberships: [{ organization: acme, status: 'active' }, { organization: { ...acme, id: 'other', slug: 'other' }, status: 'suspended' }], providers: [] },
+    '/api/v1/orgs/org/session': { organization: acme, member: { id: 'member', name: 'Ada' }, held: [], heldSomewhere: permissions, languages: { enabled: ['en', 'de'], default: 'en', content: 'de' } },
+  }
+  t.mock.method(globalThis, 'fetch', async url => Response.json(answers[url]))
+  return { session, organization }
+}
+
+test('an organization opens for its active members, with what they may do and its languages', async t => {
+  const { organization, session } = await inOrganization(t, 'practice.view')
+  assert.equal(await organization.open('nowhere'), 'not-a-member')
+  assert.equal(await organization.open('other'), 'suspended')
+  // Two askers share one opening.
+  assert.deepEqual(await Promise.all([organization.open('acme'), organization.open('acme')]), [null, null])
+  assert.equal(globalThis.fetch.mock.calls.filter(({ arguments: [url] }) => url.includes('/orgs/')).length, 1)
+  assert.deepEqual([organization.may('practice.view'), organization.may('content.write')], [true, false])
+  assert.deepEqual([i18n.contentLocale, i18n.availableLocales.length], ['de', 2])
+  // It closes with the person's session, and so does what they could do.
+  session.clear()
+  await nextTick()
+  assert.deepEqual([organization.current, organization.may('practice.view')], [undefined, false])
+  assert.equal(i18n.contentLocale, 'en')
+  assert.equal(await organization.open('acme'), 'signed-out')
+})
+
+test('a lost start is sent again as it was, and another choice is another attempt', async t => {
+  const { organization } = await inOrganization(t)
+  await organization.open('acme')
+  const { useAttemptStart, useStartedAttempt } = await load('/src/app/attempts.ts')
+  let starting
+  const opened = []
+  await renderToString(createSSRApp({ setup() { starting = useAttemptStart(); return () => null } }).provide(routerKey, { push: route => opened.push(route) }))
+  const sent = []
+  const answers = [new Error('lost response'), Response.json({ error: 'internal_error' }, { status: 500 }), Response.json({ error: 'not_found' }, { status: 404 }), null]
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    const id = url.split('/').at(-1)
+    sent.push([url.replace(id, ''), id, JSON.parse(body)])
+    const answer = answers.shift()
+    if (answer instanceof Error) throw answer
+    return answer ?? Response.json({ attempt: { id } })
+  })
+  const draw = { kind: 'set', setId: 'set', mode: 'random', count: 10 }
+  for (let times = 0; times < 4; times++) await starting.start(draw)
+  assert.deepEqual(sent[0], ['/api/v1/orgs/org/practice/attempts/', sent[0][1], draw])
+  // Sent again while it may have been carried out; a refusal ends it, and the next is a new one.
+  assert.deepEqual([sent[1][1], sent[2][1]], [sent[0][1], sent[0][1]])
+  assert.notEqual(sent[3][1], sent[0][1])
+  assert.deepEqual(opened, [{ name: 'attempt', params: { attemptId: sent[3][1] } }])
+  // The attempt it answered is there for the page it opens, once.
+  const handoff = useStartedAttempt()
+  assert.equal(handoff.take(sent[3][1]).attempt.id, sent[3][1])
+  assert.equal(handoff.take(sent[3][1]), undefined)
+})
+
+test('an attempt takes over what changed elsewhere, and sends a lost command again', async t => {
+  const { organization } = await inOrganization(t)
+  await organization.open('acme')
+  const { useAttempt } = await load('/src/features/practice/useAttempt.ts')
+  let attempt
+  await renderToString(createSSRApp({ setup() { attempt = useAttempt('one', () => {}); return () => null } }))
+  const at = (revision, status = 'in_progress') => ({ id: 'one', revision, status, position: 0, source: { kind: 'mistakes' }, currentQuestion: status === 'completed' ? null : { state: 'available', position: 0, question: { id: 'q' }, response: null } })
+  const commands = []
+  const answers = [Response.json({ attempt: at(0) }), new Error('lost'), Response.json({ attempt: at(1) }), Response.json({ error: 'attempt_conflict', current: at(5) }, { status: 409 }), Response.json({ error: 'attempt_conflict', current: at(6, 'completed') }, { status: 409 }), Response.json({ items: [], nextCursor: null })]
+  t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    if (body) commands.push(JSON.parse(body))
+    const answer = answers.shift()
+    if (answer instanceof Error) throw answer
+    return answer
+  })
+  await attempt.reload()
+  await attempt.answer({ kind: 'choice', selected: ['a'] })
+  assert.ok(attempt.pending.value)
+  await attempt.retry()
+  assert.deepEqual(commands[1], commands[0])
+  assert.deepEqual([attempt.pending.value, attempt.attempt.value.revision], [undefined, 1])
+  await attempt.act({ type: 'move', position: 1 })
+  assert.deepEqual([commands[2].expectedRevision, attempt.attempt.value.revision, attempt.message.value], [1, 5, 'savedConflict'])
+  // One that ended elsewhere shows its results, not a complaint.
+  await attempt.act({ type: 'finish' })
+  await t.waitFor(() => assert.deepEqual(attempt.review.rows.value, []))
+  assert.deepEqual([attempt.attempt.value.status, attempt.message.value], ['completed', null])
+})
+
+test('a finished attempt keeps the place of a question that no longer opens', async () => {
+  const { default: review } = await load('/src/features/practice/AttemptReview.vue')
   const html = await renderToString(h(review, { entries: [{ state: 'unavailable', position: 5 }], more: false }))
   assert.match(html, /6\. This question is unavailable\./)
 })
 
-test('manager preview choices and linked directory records use separate bounded requests', async t => {
-  const { managerApi } = await load('/src/features/manage/api.ts')
-  const requests = []
-  t.mock.method(globalThis, 'fetch', async url => {
-    requests.push(new URL(String(url), window.location.origin))
-    return Response.json({})
-  })
-  const signal = new AbortController().signal
-  await managerApi.collectionPreview('collection', signal)
-  await managerApi.previewChoices('collection', 'module', 'learning', 'after', signal)
-  await managerApi.groups(null, 'linked-group', signal)
-  await managerApi.collections(null, 'linked-collection', signal)
-  assert.deepEqual(requests.map(url => [url.pathname, Object.fromEntries(url.searchParams)]), [
-    ['/api/v1/manager/collections/collection/preview', {}],
-    ['/api/v1/manager/collections/collection/preview/choices', { kind: 'module', learningId: 'learning', cursor: 'after' }],
-    ['/api/v1/manager/groups', { id: 'linked-group' }],
-    ['/api/v1/manager/collections', { id: 'linked-collection' }],
-  ])
-})
-
-test('a settings save refreshes the session once and Learning follows the new tutor model and grants', async t => {
-  const { aiApi } = await load('/src/features/ai-settings/api.ts')
-  const { useHostedSession } = await load('/src/app/session.ts')
-  const { useLearningAccess } = await load('/src/features/learning/learningContext.ts')
-  const session = useHostedSession()
-  t.after(() => session.$dispose())
-  const { canAsk } = useLearningAccess()
-  const signal = new AbortController().signal
-  const requests = []
-  const account = { id: 'editor', permissions: ['learning.view', 'learning.explain'], expiresAt: Date.now() + 60000, tutorModel: null }
-  const site = {
-    languages: { enabled: ['en', 'de'], defaultLocale: 'en', contentLocale: 'en' },
-    signIn: { registration: false, allowedDomains: [], providers: [] }, limits: { uploadBytes: 1000 },
-    ai: { capabilities: ['speech', 'transcription'], traceRetentionDays: 7 },
-  }
-  t.mock.method(globalThis, 'fetch', async (url, { method }) => {
-    requests.push([method, url])
-    if (method === 'GET') return Response.json({ account, site })
-    return Response.json({ revision: 2 })
-  })
-  await session.read()
-  assert.equal(canAsk.value, false)
-  requests.length = 0
-  account.tutorModel = { acceptsImages: true }
-  assert.deepEqual(await aiApi.saveProfile('profile', { makeDefault: true }, signal), { revision: 2 })
-  assert.deepEqual(requests, [['PUT', '/api/v1/manager/ai/profiles/profile'], ['GET', '/api/v1/auth/session']])
-  assert.equal(canAsk.value, true)
-  assert.deepEqual(session.siteAi, site.ai)
-  account.permissions = ['learning.view']
-  await aiApi.assignProfile('group', { profileId: 'profile' }, signal)
-  assert.equal(canAsk.value, false)
-  assert.equal(requests.length, 4)
-  await aiApi.test({}, signal)
-  assert.equal(requests.length, 5)
-  const failure = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'management_conflict' }, { status: 409 }))
-  await assert.rejects(aiApi.saveMedia('speech', {}, signal), HostedRequestError)
-  assert.equal(failure.mock.callCount(), 1)
-})
-
-test('a second tab refreshes in place after a settings change, even during an older session read', async t => {
-  const { siteSettingsApi } = await load('/src/features/site-settings/api.ts')
-  const { useHostedSession } = await load('/src/app/session.ts')
-  const other = useHostedSession(createPinia())
-  const editor = useHostedSession(pinia)
-  t.after(() => {
-    other.$dispose()
-    editor.$dispose()
-    setActivePinia(pinia)
-  })
-  const previous = { id: 'owner', expiresAt: Date.now() + 60000, quotas: { answerChars: 100 } }
-  const site = {
-    languages: { enabled: ['en', 'de'], defaultLocale: 'en', contentLocale: 'en' },
-    signIn: { registration: false, allowedDomains: [], providers: [] },
-    ai: { capabilities: [], traceRetentionDays: 7 },
-  }
-  const session = limit => Response.json({ account: { ...previous, quotas: { answerChars: limit } }, site: { ...site, limits: { uploadBytes: limit } } })
-  const pending = Promise.withResolvers()
-  const calls = []
-  t.mock.method(globalThis, 'fetch', async (url, { method }) => {
-    calls.push(method)
-    if (method === 'PUT') return Response.json({ revision: 2 })
-    assert.equal(url, '/api/v1/auth/session')
-    return calls.length === 1 ? pending.promise : session(200)
-  })
-  editor.account = previous
-  other.account = previous
-  const older = other.refresh()
-  setActivePinia(pinia)
-  await siteSettingsApi.saveLimits({ revision: 1 }, new AbortController().signal)
-  assert.equal(editor.answerChars, 200)
-  assert.equal(other.account, previous)
-  pending.resolve(session(100))
-  await older
-  await t.waitFor(() => assert.equal(other.answerChars, 200))
-  assert.equal(other.siteLimits.uploadBytes, 200)
-  assert.deepEqual(calls, ['GET', 'PUT', 'GET', 'GET'])
-})
-
-test('the provider fields offer only keys for the selected provider and approved endpoint', async () => {
-  const { default: fields } = await load('/src/features/ai-settings/AiProviderFields.vue')
-  const { hostedAiProviders } = await load('@testready/shared')
-  const root = hostedAiProviders['fish-audio'].baseURL
-  const credentials = [root, root + '/tts', 'https://other.example'].map((endpoint, i) => ({ id: String(i), endpoint, name: 'key-' + i }))
-  const snapshot = { credentials, endpointPolicy: { any: false, endpoints: [root, root + '/tts'] } }
-  const render = (use, provider) => renderToString(createSSRApp(fields, { snapshot, use, modelValue: { provider, credentialId: '' } })
-    .component('RouterLink', (_, { slots }) => slots.default?.()))
-  const speech = await render('speech', 'fish-audio')
-  assert.match(speech, /key-0/)
-  assert.doesNotMatch(speech, /key-[12]/)
-  const image = await render('image', 'pi-image')
-  assert.match(image, /key-1/)
-  assert.doesNotMatch(image, /key-2/)
-  assert.equal(requestMessage(new HostedRequestError(400, { error: 'ai_endpoint_mismatch' }), 'requestFailed'), 'workspaceAiEndpointMismatch')
-})
-
-test('a lost practice start reuses the attempt id only for the same release and choice', async t => {
-  const { usePracticeAttempt } = await load('/src/features/practice/usePracticeAttempt.ts')
-  const { useHostedSession } = await load('/src/app/session.ts')
-  const session = useHostedSession()
-  t.after(() => session.$dispose())
-  session.account = { id: 'learner', permissions: ['practice.view', 'practice.submit'] }
-  let practice
-  const app = createSSRApp({
-    setup() {
-      practice = usePracticeAttempt({ attemptId: ref(''), setSlug: ref('set') })
-      return () => null
-    },
-  })
-  const opened = []
-  app.provide(routerKey, { push: route => opened.push(route.params.id) })
-  await renderToString(app)
+test('only the save sent as the page goes away outlives it', async t => {
+  const { organization } = await inOrganization(t)
+  await organization.open('acme')
   const sent = []
-  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
-    const id = url.split('/').at(-1)
-    sent.push({ id, body: JSON.parse(body) })
-    if (sent.length < 5) throw new Error('lost response')
-    return Response.json({ attempt: { id } })
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sent.push(init.keepalive)
+    return new Response(null, { status: 204 })
   })
-  const set = { slug: 'set', version: 1, title: 'Practice' }
-  const draw = { mode: 'random', count: 10 }
-  await practice.start({ ...set, ...draw })
-  await practice.start({ ...set, ...draw })
-  assert.ok(sent[0].id)
-  assert.deepEqual(sent[1], sent[0])
-  await practice.start({ ...set, ...draw, count: 25 })
-  await practice.start({ ...set, version: 2, ...draw, count: 25 })
-  await practice.start({ ...set, version: 2, ...draw, count: 25 })
-  assert.notEqual(sent[2].id, sent[1].id)
-  assert.notEqual(sent[3].id, sent[2].id)
-  assert.deepEqual(sent[4], sent[3])
-  assert.deepEqual(opened, [sent[3].id])
-})
-
-test('changing practice questions abandons the previous tutor reply, draft and history', async t => {
-  const { useConversation } = await load('/src/tutor/useConversation.ts')
-  const { useHostedSession } = await load('/src/app/session.ts')
-  const session = useHostedSession()
-  t.after(() => session.$dispose())
-  let questionId = 'first'
-  let tutor
-  await renderToString(createSSRApp({
-    setup() {
-      tutor = useConversation({ kind: 'practice', place: () => ({ attemptId: 'attempt', questionId }) })
-      return () => null
-    },
-  }))
-  const reply = Promise.withResolvers()
-  let sending
-  t.mock.method(globalThis, 'fetch', async (url, { method, signal }) => {
-    if (method === 'POST') {
-      sending = signal
-      return reply.promise
-    }
-    const id = new URL(url, 'https://example.org').searchParams.get('questionId')
-    if (id) return Response.json({ conversations: [{ id }], nextCursor: id === 'first' ? 'more' : null })
-    return Response.json({ conversation: { id: url.split('/').at(-1) }, turns: [{ index: 1 }], available: true })
-  })
-  tutor.resume()
-  await t.waitFor(() => assert.equal(tutor.openId.value, 'first'))
-  await t.waitFor(() => assert.equal(tutor.busy.value, false))
-  assert.equal(tutor.moreConversations.value, 'more')
-  tutor.ask({ text: 'Explain' })
-  await t.waitFor(() => assert.ok(sending))
-  tutor.draft.value = 'Another question'
-  questionId = 'second'
-  tutor.changePlace()
-  assert.equal(sending.aborted, true)
-  assert.equal(tutor.draft.value, '')
-  assert.equal(tutor.conversations.value, undefined)
-  assert.equal(tutor.moreConversations.value, null)
-  tutor.resume()
-  await t.waitFor(() => assert.equal(tutor.busy.value, false))
-  reply.resolve(Response.json({ turn: { index: 2 } }))
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(tutor.openId.value, 'second')
-  assert.deepEqual(tutor.conversations.value, [{ id: 'second' }])
-  assert.deepEqual(tutor.turns.value, [{ index: 1 }])
+  const { studyApi } = await load('/src/features/learning/studyApi.ts')
+  const signal = new AbortController().signal
+  await studyApi.savePlace('l', 'x', 1, 2, false, signal)
+  await studyApi.savePlace('l', 'x', 1, 3, true, signal)
+  assert.deepEqual(sent, [false, true])
 })

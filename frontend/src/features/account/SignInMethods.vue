@@ -7,7 +7,7 @@ import { startRegistration } from '@simplewebauthn/browser'
 import { passkeyLimits, type LinkedIdentity, type Passkey } from '@testready/shared'
 import { usePasskeyTask } from '@/app/passkeys'
 import ProviderButtons from '@/app/ProviderButtons.vue'
-import { useHostedSession } from '@/app/session'
+import { useSession } from '@/app/session'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -32,7 +32,7 @@ import { accountApi } from './api'
  */
 const i18n = useI18nStore()
 const router = useRouter()
-const session = useHostedSession()
+const session = useSession()
 const id = useId()
 const passkeys = defineModel<Passkey[]>('passkeys', { required: true })
 const identities = defineModel<LinkedIdentity[]>('identities', { required: true })
@@ -45,8 +45,8 @@ const renaming = shallowRef<Passkey>()
 const renameDraft = ref('')
 const atLimit = computed(() => passkeys.value.length >= passkeyLimits.perAccount)
 const onlyOne = computed(() => passkeys.value.length + identities.value.length === 1)
-const showLinked = computed(() => session.siteSignIn.providers.length > 0 || identities.value.length > 0)
-const unlinked = computed(() => session.siteSignIn.providers.filter(provider => !identities.value.some(identity => identity.providerId === provider.id)))
+const showLinked = computed(() => session.providers.length > 0 || identities.value.length > 0)
+const unlinked = computed(() => session.providers.filter(provider => !identities.value.some(identity => identity.providerId === provider.id)))
 /** Settings' sign-in methods, where linking a provider account comes back to. */
 const returnTo = router.resolve({ name: 'settings', hash: '#sign-in' }).fullPath
 

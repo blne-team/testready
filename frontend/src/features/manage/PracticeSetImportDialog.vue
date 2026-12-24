@@ -11,7 +11,7 @@ import { Button } from '@/ui/components/button'
 import DialogContent from '@/ui/DialogContent.vue'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
 import { Field } from '@/ui/components/field'
-import { Progress } from '@/ui/components/progress'
+import ProgressBar from '@/ui/ProgressBar.vue'
 import { Spinner } from '@/ui/components/spinner'
 import FilePicker from '@/ui/FilePicker.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -212,7 +212,7 @@ function importSet() {
           </ul>
         </div>
         <div v-if="plan?.images.length && (busy || stored.size)" class="grid gap-2">
-          <Progress :model-value="100 * stored.size / plan.images.length" :aria-label="progress" />
+          <ProgressBar :value="stored.size" :max="plan.images.length" :label="progress" />
           <p class="text-sm text-muted-foreground" role="status">{{ progress }}</p>
         </div>
         <p v-if="saving" class="text-sm text-muted-foreground" role="status">{{ i18n.t('practiceSetImportSaving') }}</p>

@@ -9,20 +9,13 @@ import { Button } from '@/ui/components/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu'
-import { roleLabels } from './roles'
-import { useHostedSession } from './session'
 import { useRequestTask } from './useRequestTask'
-import { useSiteNavigation } from './useSiteNavigation'
+import { useSession } from './session'
 
-/**
- * The account menu: who is signed in, Settings (with the theme and accent) and signing out. It shows only while signed in; the
- * header offers signed-out visitors the sign-in button instead. On phones it also opens the manager workspace, which has
- * no place in the phone navigation bar.
- */
+/** Who is signed in, their settings, and signing out. */
 const i18n = useI18nStore()
 const router = useRouter()
-const session = useHostedSession()
-const { manager } = useSiteNavigation()
+const session = useSession()
 const { busy, message, run } = useRequestTask()
 watch(message, key => key && toast.error(i18n.t(key)))
 
@@ -31,7 +24,7 @@ const initial = computed(() => session.account?.name.trim().charAt(0).toLocaleUp
 function signOut() {
   return run(async signal => {
     await session.signOut(signal)
-    if (!signal.aborted) await router.replace({ name: 'exams' })
+    if (!signal.aborted) await router.replace({ name: 'start' })
   }, 'savedSignOutFailed')
 }
 </script>
@@ -51,14 +44,9 @@ function signOut() {
     <DropdownMenuContent align="end" class="w-64">
       <DropdownMenuLabel class="font-normal">
         <p class="truncate text-sm font-medium"><bdi>{{ session.account.name }}</bdi></p>
-        <p v-if="session.account.email" class="truncate text-xs text-muted-foreground"><bdi>{{ session.account.email }}</bdi></p>
-        <p class="text-xs text-muted-foreground">{{ i18n.t(roleLabels[session.account.role]) }}</p>
       </DropdownMenuLabel>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
-        <DropdownMenuItem v-if="manager" as-child class="md:hidden">
-          <RouterLink :to="manager.to"><component :is="manager.icon" aria-hidden="true" />{{ i18n.t(manager.label) }}</RouterLink>
-        </DropdownMenuItem>
         <DropdownMenuItem as-child>
           <RouterLink :to="{ name: 'settings' }"><Settings aria-hidden="true" />{{ i18n.t('settingsTitle') }}</RouterLink>
         </DropdownMenuItem>

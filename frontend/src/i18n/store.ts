@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { createI18n, type NamedValue } from 'vue-i18n'
 import { useStorage } from '@vueuse/core'
-import { defaultSiteLanguages, gibibyte, isLocale, kibibyte, mebibyte, sourceLocale, supportedLocales, type SiteLanguages } from '@testready/shared'
+import { gibibyte, isLocale, kibibyte, mebibyte, sourceLocale, supportedLocales, type OrganizationLanguages } from '@testready/shared'
 import { en } from './en'
 import { loadMessages, localeDirection, pluralRules, type CountKey, type Locale, type Messages, type TextKey } from './messages'
 
@@ -71,14 +71,16 @@ export interface Translate {
   (message: TextKey | NamedMessage, named?: NamedValue): string
 }
 
+/** The languages outside any organization: every one the app has. */
+const everyLanguage: OrganizationLanguages = { enabled: supportedLocales.map(({ code }) => code), default: sourceLocale, content: sourceLocale }
+
 /**
- * The interface language. The site's language setting (delivered with the session response) decides which locales are
- * offered and the default; the visitor's saved choice applies while it is offered, then the browser's languages, then
- * the site default. Until the setting arrives every supported locale is offered. The interface switches to a locale once
- * its bundle has loaded, so `locale` is always the language the text is shown in; `ready` settles when the start-up
- * locale's bundle has loaded, and the app mounts then. A bundle that cannot be fetched leaves the interface in its
- * current language (English, which ships with the app, at start-up) and names the locale in `unavailableLocale` until
- * `retry` loads it.
+ * The interface language. The open organization's setting decides which locales are offered and the default; the
+ * visitor's saved choice applies while it is offered, then the browser's languages, then the default. Outside an
+ * organization every supported locale is offered. The interface switches to a locale once its bundle has loaded, so
+ * `locale` is always the language the text is shown in; `ready` settles when the start-up locale's bundle has loaded, and
+ * the app mounts then. A bundle that cannot be fetched leaves the interface in its current language and names the locale
+ * in `unavailableLocale` until `retry` loads it.
  */
 export const useI18nStore = defineStore('i18n', () => {
   const t = ((key: TextKey | CountKey | NamedMessage, ...rest: [NamedValue | number] | [NamedValue, number] | []) =>
@@ -87,17 +89,17 @@ export const useI18nStore = defineStore('i18n', () => {
         : global.t(key.key, { ...key.named, ...rest[0] as NamedValue | undefined })) as Translate
   /** `n(value, options)` formats a number; `d(value, 'date' | 'dateTime')` formats a time in `dateFormats`. */
   const { n, d } = global
-  const site = shallowRef<SiteLanguages>(defaultSiteLanguages)
+  const site = shallowRef(everyLanguage)
   const chosen = chosenLocale()
   const availableLocales = computed(() => supportedLocales.filter(option => site.value.enabled.includes(option.code)))
   /** The locale the visitor's choice, browser and the site setting call for; shown once its bundle loads. */
   const wanted = computed<Locale>(() => {
     const offered = site.value.enabled
-    if (chosen.value) return offered.includes(chosen.value) ? chosen.value : site.value.defaultLocale
-    return browserLocale(offered) ?? site.value.defaultLocale
+    if (chosen.value) return offered.includes(chosen.value) ? chosen.value : site.value.default
+    return browserLocale(offered) ?? site.value.default
   })
   /** The language of exams, lectures and study materials: one per site, set on the Languages page. */
-  const contentLocale = computed(() => site.value.contentLocale)
+  const contentLocale = computed(() => site.value.content)
   /** `lang` and `dir` for an element that shows site content, so it reads correctly whatever the interface language. */
   const content = computed(() => ({ lang: contentLocale.value, dir: localeDirection(contentLocale.value) }))
 
@@ -136,8 +138,8 @@ export const useI18nStore = defineStore('i18n', () => {
     chosen.value = newLocale
   }
 
-  /** Applies the site's language setting; a saved interface choice that is no longer offered gives way to the site default. */
-  function applySiteLanguages(languages: SiteLanguages) {
+  /** Applies an organization's languages, or every one outside any. A saved choice it does not offer gives way to its default. */
+  function applyLanguages(languages: OrganizationLanguages = everyLanguage) {
     site.value = languages
   }
 
@@ -162,5 +164,5 @@ export const useI18nStore = defineStore('i18n', () => {
     return new Intl.DisplayNames(locale.value, { type: 'language' }).of(code) ?? code
   }
 
-  return { ready, locale, unavailableLocale, retry, contentLocale, content, availableLocales, setLocale, applySiteLanguages, t, n, d, formatFileSize, formatMinutes, formatList, languageName }
+  return { ready, locale, unavailableLocale, retry, contentLocale, content, availableLocales, setLocale, applyLanguages, t, n, d, formatFileSize, formatMinutes, formatList, languageName }
 })

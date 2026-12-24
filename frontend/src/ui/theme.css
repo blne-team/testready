@@ -22,6 +22,9 @@
   --accent-foreground: rgb(var(--md-on-surface));
   --destructive: rgb(var(--md-error));
   --destructive-foreground: rgb(var(--md-on-error));
+  /* Something to come back to, such as mistakes to retry: warm, and not an error. */
+  --attention: #ffe2b8;
+  --attention-foreground: #4a2c00;
   --border: rgb(var(--md-outline-variant));
   --input: rgb(var(--md-outline-variant));
   --ring: rgb(var(--md-primary));
@@ -50,6 +53,12 @@
   --board-green: #b9d89a;
   --board-red: #ff9fb2;
   --board-violet: #d4bcff;
+}
+
+
+.dark {
+  --attention: #5a3d12;
+  --attention-foreground: #ffe2b8;
 }
 
 /*
@@ -97,6 +106,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

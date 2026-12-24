@@ -3,7 +3,6 @@ import { computed, ref, useId, watch } from 'vue'
 import { CircleCheck, CircleX, Lightbulb } from '@lucide/vue'
 import { cn } from 'cn'
 import { itemLimits, optionLetters, responseText, solutionText, type Item, type ItemResponse, type LearnerQuestion } from '@testready/shared'
-import { useHostedSession } from '@/app/session'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import { Badge } from '@/ui/components/badge'
@@ -53,8 +52,6 @@ const letterClass: Record<OptionState, string> = {
 }
 
 const i18n = useI18nStore()
-/** The longest written answer the account's model grades, its quota; a blank takes the longest answer any request carries. */
-const session = useHostedSession()
 const id = useId()
 // Questions, keys and feedback are site content, written in the content language.
 const content = computed(() => i18n.content)
@@ -165,7 +162,7 @@ function submitTyped() {
           </div>
         </template>
         <Textarea v-else v-model="text" class="min-h-25" v-bind="content" @update:model-value="emit('draft', typed)" :aria-label="i18n.t('practiceInputAnswer')" :placeholder="i18n.t('practiceInputAnswer')"
-          :disabled="!exam && !interactive" :readonly="exam && !interactive" :maxlength="session.answerChars" />
+          :disabled="!exam && !interactive" :readonly="exam && !interactive" />
         <Button type="submit" class="w-full" :disabled="!interactive || !typed">
           {{ i18n.t(exam ? 'examSaveAnswer' : interaction.kind === 'extendedText' ? 'practiceAiJudge' : 'practiceSubmitAuto') }}
         </Button>

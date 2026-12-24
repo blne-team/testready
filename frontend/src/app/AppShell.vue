@@ -21,19 +21,13 @@ useTheme()
 /** A page the gate holds back (the session check, sign-in, a denial) is framed as a reading column whatever its own layout. */
 const layout = computed(() => access.state.value === 'open' ? route.meta.layout ?? 'page' : 'page')
 
-/**
- * The main region's frame for each layout declared in the router. A framed page widens while the tutor's side panel
- * (`TutorDock`) is open beside the work; `study` fills the height below the header and the page supplies its own
- * controls; `area` pages bring their own sidebar frame; `bare` is the page and nothing else.
- */
+/** The main region's frame for each layout the router declares; `study` fills the height below the header and `bare` is the page alone. */
 const mainLayout = {
-  page: 'mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-9 has-[.tutor-dock]:max-w-360',
-  tool: 'mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-7 xl:max-w-6xl has-[.tutor-dock]:max-w-360',
+  page: 'mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-9',
   study: 'flex min-h-0 flex-col',
-  area: '',
   bare: '',
 } as const
-const framed = computed(() => layout.value === 'page' || layout.value === 'tool')
+const framed = computed(() => layout.value === 'page')
 </script>
 
 <template>
@@ -47,7 +41,7 @@ const framed = computed(() => layout.value === 'page' || layout.value === 'tool'
     <main :class="cn('w-full flex-1', mainLayout[layout])">
       <AccessGate />
     </main>
-    <footer v-if="framed" class="mx-auto flex w-full max-w-360 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-5 text-sm text-muted-foreground sm:px-6">
+    <footer v-if="framed" class="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-5 text-sm text-muted-foreground sm:px-6">
       <span>© {{ i18n.t('appName') }}</span>
       <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
       <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>

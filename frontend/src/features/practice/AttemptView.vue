@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { ArrowLeft, ArrowRight, Grid2X2, Timer, TriangleAlert } from '@lucide/vue'
+import { examClockWarnings, minuteMs, type SavedAttempt } from '@testready/shared'
+import { questionImageUrl } from '@/app/attempts'
+import { useI18nStore } from '@/i18n/store'
+import BackLink from '@/ui/BackLink.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
+import LoadingState from '@/ui/LoadingState.vue'
+import SheetContent from '@/ui/SheetContent.vue'
+import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import { Button } from '@/ui/components/button'
+import ProgressBar from '@/ui/ProgressBar.vue'
+import { Sheet, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/ui/components/sheet'
+import QuestionCard from '@/ui/question/QuestionCard.vue'
+import AttemptNavigator from './AttemptNavigator.vue'
+import AttemptResults from './AttemptResults.vue'
+import { sourceLabel, sourcePlace } from './attemptSource'
+import { formatExamClock, useExamClock } from './examClock'
+import { examOf, useAttempt } from './useAttempt'
+import ContentName from '@/ui/ContentName.vue'
+
+/**
+ * An attempt, whatever it asks from: one question at a time, any question at any time, and its results once it is over.
+ * Practice says at once whether an answer is right. An exam has a clock, keeps what it thinks to itself until the end,
+ * and saves an answer that can still be changed.
+ */
+const props = defineProps<{ attemptId: string }>()
+const i18n = useI18nStore()
+const clock = useExamClock(() => void reload())
+const { attempt, active, current, response, pending, review, busy, message, act, answer, draft, retry, reload } = useAttempt(props.attemptId, (saved, receivedAt) =>
+  clock.set(saved.status === 'in_progress' ? examOf(saved.source)?.remainingMs ?? null : null, receivedAt))
+const { remaining, level } = clock
+const exam = computed(() => attempt.value ? examOf(attempt.value.source) : null)
+const over = computed(() => level.value === 'over')
+const locked = computed(() => busy.value || !!pending.value || over.value || !attempt.value?.can.answer)
+const unanswered = computed(() => attempt.value ? attempt.value.questionCount - attempt.value.answered : 0)
+
+/** Ending says what it means for the questions left: an exam counts them as wrong, and practice leaves them out. */
+const ending = computed(() => exam.value
+  ? { title: i18n.t('examSubmit'), description: unanswered.value ? i18n.t('examSubmitUnanswered', { n: unanswered.value }) : i18n.t('examSubmitAllAnswered') }
+  : { title: i18n.t('practiceEnd'), description: i18n.t('practiceEndDescription', { questions: i18n.t('practiceEndQuestions', { answered: attempt.value?.answered ?? 0 }, attempt.value?.questionCount ?? 0) }) })
+const confirmingEnd = ref(false)
+const sheetOpen = ref(false)
+
+function end() {
+  confirmingEnd.value = false
+  void act({ type: 'finish' })
+}
+function move(position: number) {
+  sheetOpen.value = false
+  if (position !== attempt.value?.position) void act({ type: 'move', position })
+}
+const last = (saved: SavedAttempt) => saved.position === saved.questionCount - 1
+
+/** What the clock's latest warning tells a screen reader. */
+const warning = computed(() => level.value === 'normal' ? '' : over.value ? i18n.t('examTimeUp')
+  : i18n.t('examTimeWarning', examClockWarnings[level.value === 'low' ? 'lowMs' : 'urgentMs'] / minuteMs))
+
+// Another question, and the results, begin at the top, and say where the learner is.
+const scrollArea = useTemplateRef<HTMLElement>('scrollArea')
+const place = useTemplateRef<HTMLElement>('place')
+watch(() => [attempt.value?.position, attempt.value?.status], (_now, [before]) => {
+  if (before === undefined) return
+  scrollArea.value?.scrollTo({ top: 0 })
+  place.value?.focus({ preventScroll: true })
+}, { flush: 'post' })
+</script>
+
+<template>
+  <div ref="scrollArea" class="min-h-0 flex-1 overflow-y-auto">
+    <p aria-live="polite" aria-atomic="true" class="sr-only">{{ warning }}</p>
+    <header v-if="attempt" class="sticky top-0 z-10 border-b bg-background">
+      <div class="mx-auto grid max-w-5xl gap-2 px-4 py-3 sm:px-6">
+        <BackLink :to="sourcePlace(attempt.source).to" :label="i18n.t(sourcePlace(attempt.source).label)" />
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h1 class="text-xl font-semibold tracking-tight wrap-anywhere"><ContentName>{{ attempt.title }}</ContentName></h1>
+            <p ref="place" tabindex="-1" class="text-sm text-muted-foreground tabular-nums outline-none">
+              {{ i18n.t(sourceLabel(attempt.source)) }}<template v-if="active"> · {{ i18n.t('savedProgress', { position: attempt.position + 1, total: attempt.questionCount }) }}</template>
+            </p>
+          </div>
+          <div v-if="active && remaining !== null" role="timer" aria-live="off" class="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-2.5 text-sm font-semibold tabular-nums"
+            :class="{ normal: 'bg-muted', low: 'border-primary bg-primary/10 text-primary', urgent: 'border-destructive bg-destructive/10 text-destructive', over: 'border-destructive bg-destructive/10 text-destructive' }[level]">
+            <component :is="level === 'normal' ? Timer : TriangleAlert" class="size-4" aria-hidden="true" />
+            <template v-if="over">{{ i18n.t('examTimeUp') }}</template>
+            <template v-else><span class="sr-only">{{ i18n.t('examTimer') }}</span><bdi dir="ltr">{{ formatExamClock(remaining, i18n.n) }}</bdi></template>
+          </div>
+        </div>
+        <div v-if="active" class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <ProgressBar class="h-2 min-w-24 flex-1" :value="attempt.answered" :max="attempt.questionCount" :label="i18n.t('savedAnswered', { answered: attempt.answered, total: attempt.questionCount })" />
+          <Sheet v-model:open="sheetOpen">
+            <SheetTrigger as-child>
+              <Button type="button" variant="outline" size="sm" class="min-h-10 lg:hidden"><Grid2X2 aria-hidden="true" />{{ i18n.t('savedAnswered', { answered: attempt.answered, total: attempt.questionCount }) }}</Button>
+            </SheetTrigger>
+            <SheetContent side="bottom" class="max-h-[80dvh] overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <SheetHeader class="px-0 pe-8 text-start">
+                <SheetTitle>{{ i18n.t('examNavigator') }}</SheetTitle>
+                <SheetDescription>{{ i18n.t('examNavigatorHint') }}</SheetDescription>
+              </SheetHeader>
+              <AttemptNavigator :count="attempt.questionCount" :position="attempt.position" :answered="attempt.answeredPositions" :disabled="busy" @move="move" />
+            </SheetContent>
+          </Sheet>
+          <ConfirmAction v-model:open="confirmingEnd" :title="ending.title" :description="ending.description" :confirm-label="ending.title" @confirm="end">
+            <Button type="button" size="sm" class="min-h-10" :variant="unanswered ? 'outline' : 'default'" :disabled="busy || over">{{ ending.title }}</Button>
+          </ConfirmAction>
+        </div>
+      </div>
+    </header>
+
+    <div class="mx-auto grid max-w-5xl gap-4 px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
+      <LoadingState v-if="busy && !attempt" />
+      <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error">
+        <Button size="sm" variant="outline" :disabled="busy" @click="retry">{{ i18n.t('commonRetry') }}</Button>
+        <Button v-if="!attempt" size="sm" variant="outline" as-child><RouterLink :to="{ name: 'records' }">{{ i18n.t('learningRecords') }}</RouterLink></Button>
+      </WorkspaceNotice>
+      <div v-if="attempt && active" class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        <div class="grid min-w-0 gap-4">
+          <QuestionCard v-if="current" :key="current.position" :exam="!!exam" :question="current.question" :question-number="current.position + 1" :response="response"
+            :verdict="current.feedback" :locked="locked" :image-src="current.question.image && questionImageUrl(current.question.image.id)" @draft="draft" @submit="answer" />
+          <WorkspaceNotice v-else :text="i18n.t('attemptQuestionUnavailable')" />
+          <nav class="flex justify-between gap-2" :aria-label="i18n.t('examNavigator')">
+            <Button variant="outline" type="button" :disabled="busy || attempt.position === 0" @click="move(attempt.position - 1)">
+              <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('practicePrevBtn') }}
+            </Button>
+            <Button v-if="!last(attempt)" type="button" :variant="current?.response ? 'default' : 'outline'" :disabled="busy" @click="move(attempt.position + 1)">
+              {{ i18n.t('practiceNextBtn') }}<ArrowRight class="rtl:rotate-180" aria-hidden="true" />
+            </Button>
+          </nav>
+        </div>
+        <aside class="sticky top-36 hidden max-h-[calc(100dvh-14rem)] overflow-y-auto rounded-xl border bg-card p-4 lg:block">
+          <AttemptNavigator :count="attempt.questionCount" :position="attempt.position" :answered="attempt.answeredPositions" :disabled="busy" @move="move" />
+        </aside>
+      </div>
+      <AttemptResults v-else-if="attempt" :attempt="attempt" :review="review" />
+    </div>
+  </div>
+</template>

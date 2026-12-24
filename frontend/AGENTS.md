@@ -22,10 +22,12 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 
 ## State and requests
 
-- Call the Worker through `hostedRequest`, typed with the shared contract, in the feature's `api.ts`, or in `app/` or `tutor/` when several features make the call.
-- `useRequestTask` runs one request at a time and holds its message. `useDraft` holds an editor's draft. `usePagedList` and `readWhole` read pages. Do not write another.
+- An organization's pages call the Worker through `orgRequest` (`app/organization.ts`), typed with the shared contract, in the feature's `api.ts`, or in `app/` when several features make the call. Only signing in and the platform use `hostedRequest`.
+- `useRequestTask` runs one request at a time and holds its message. `useDraft` holds an editor's draft. `usePagedList` and `readWhole` read pages, and `PagedRows` shows a paged list in each of its states. Do not write another.
 - Requests cost money. Keep interface state in the browser, combine reads, and never poll.
-- A page declares who may open it in its route's `meta.access`. `AccessGate` enforces it; pages do not check again.
+- A page declares whom it is for (`meta.for`) and the permissions that open it (`meta.needs`), and its area lists it in `app/areas.ts`. `AccessGate` enforces it; pages do not check again. What a person may do with a record, the record says (`can`).
+- What differs by kind (an attempt's source, a mistake's) is a table keyed by the kind, which the type check keeps complete, never a chain of conditions.
+- A name from the content among the interface's words goes in `ContentName`, so both read right when their directions differ.
 - Private learner data stays in memory. Local storage holds only language, theme and accent.
 
 ## Lessons and boards

@@ -7,18 +7,17 @@ import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import { wheelScrollsPage } from '../lesson/reveal'
 import BoardObjectView from '../objects/BoardObjectView.vue'
 import BoardInteractionLayer from './BoardInteractionLayer.vue'
-import BoardViewerLayer from './BoardViewerLayer.vue'
 import { boardSnapshot } from './boardSnapshot'
 import {
-  boardLayout, boardMedia, isObjectItem, pointerButtons, type BoardArea, type BoardTool, type BoardViewers, type DocumentItem, type Excerpt, type ItemResize, type NoteAnchor,
+  boardLayout, boardMedia, isObjectItem, pointerButtons, type BoardArea, type BoardTool, type ItemResize,
 } from './board-map'
 import { useBoardCamera, type BoardCamera } from './useBoardCamera'
 import { useBoardGestures, strokesOf, type StrokeItem } from './useBoardGestures'
 
 /**
  * The board: a lesson's pages (`frames`, drawn by the `frames` slot), the items drawn in an HTML layer over them under
- * one camera (each through the one view of its kind: words as HTML, drawings and plots as SVG, images as HTML, document
- * viewers with their pager, taught pages with their player), and Konva over them for interaction
+ * one camera (each through the one view of its kind: words as HTML, drawings and plots as SVG, images as HTML; what works
+ * by itself, such as a document, comes with the `viewers` slot), and Konva over them for interaction
  * (`BoardInteractionLayer`). The camera pans and zooms (`useBoardCamera`); the tools draw, erase and select by box
  * (`useBoardGestures`).
  *
@@ -38,7 +37,6 @@ const props = defineProps<{
   label: string
   readonly?: boolean
   mediaUrl?: (image: string) => string
-  viewers?: BoardViewers
   /** A lesson's pages reached so far, in world units. */
   frames?: readonly BoardArea[]
   /**
@@ -56,14 +54,12 @@ const emit = defineEmits<{
   resize: [changes: ItemResize[]]
   stroke: [strokes: StrokeItem[]]
   erase: [ids: string[]]
-  viewerPage: [id: string, page: number]
-  addNote: [anchor: NoteAnchor]
-  revealNotes: [anchor: NoteAnchor]
-  jumpToAnchor: [anchor: NoteAnchor]
-  askPage: [item: DocumentItem]
-  excerpt: [viewer: DocumentItem, excerpt: Excerpt]
 }>()
-const slots = defineSlots<{ conversation?: (props: { camera: BoardCamera; left: number }) => unknown; frames?: () => unknown; editor?: () => unknown }>()
+const slots = defineSlots<{
+  conversation?: (props: { camera: BoardCamera; left: number }) => unknown; frames?: () => unknown; editor?: () => unknown
+  /** What opens on the board and works by itself, over the items. */
+  viewers?: (props: { boxOf: (item: BoardItem) => BoardBox; onScreen: (box: BoardBox) => boolean; interactive: boolean; dragging: string | undefined }) => unknown
+}>()
 
 const i18n = useI18nStore()
 const surface = useTemplateRef<HTMLElement>('surface')
@@ -315,10 +311,7 @@ defineExpose({
       <p class="rounded-md border bg-background px-3 py-2 text-center text-sm text-muted-foreground">{{ i18n.t(emptyMessage) }}</p>
     </div>
     <div class="board-world pointer-events-none absolute left-0 top-0 size-0 origin-top-left" dir="ltr" data-board-control>
-      <BoardViewerLayer v-if="viewers" :items="items" :preview-ids="previewIds" :viewers="viewers" :box-of="boxOf" :on-screen="camera.onScreen" :interactive="tool === 'select'"
-        :editing="editing" :dragging="dragging" @viewer-page="(id, page) => emit('viewerPage', id, page)" @add-note="anchor => emit('addNote', anchor)"
-        @reveal-notes="anchor => emit('revealNotes', anchor)" @jump-to-anchor="anchor => emit('jumpToAnchor', anchor)" @ask-page="item => emit('askPage', item)"
-        @excerpt="(viewer, excerpt) => emit('excerpt', viewer, excerpt)" />
+      <slot name="viewers" :box-of="boxOf" :on-screen="camera.onScreen" :interactive="tool === 'select'" :dragging="dragging" />
       <slot name="editor" />
     </div>
     <div v-if="slots.conversation" class="board-world pointer-events-none absolute left-0 top-0 size-0 origin-top-left" data-board-control>

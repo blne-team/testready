@@ -1,0 +1,67 @@
+import { defineStore } from 'pinia'
+import { computed, shallowRef, watch } from 'vue'
+import type { OrganizationSession, Permission } from '@testready/shared'
+import { useI18nStore } from '@/i18n/store'
+import { apiUrl, hostedRequest, putStoredFile } from './http'
+import { useSession } from './session'
+
+/** Why an organization is not open: nobody is signed in, or the person is not an active member of it. */
+export type OrganizationRefusal = 'signed-out' | 'not-a-member' | 'suspended'
+
+/**
+ * The organization in the address, as its member sees it (`GET /orgs/:organization/session`): who they are there and
+ * what they may do. One organization is open at a time, and every call its pages make is a call to it (`orgRequest`).
+ */
+export const useOrganization = defineStore('organization', () => {
+  const session = useSession()
+  const i18n = useI18nStore()
+  const current = shallowRef<OrganizationSession>()
+  let opening: { slug: string; result: Promise<OrganizationRefusal | null> } | undefined
+
+  async function read(slug: string): Promise<OrganizationRefusal | null> {
+    if (!await session.read()) return 'signed-out'
+    const membership = session.memberships.find(({ organization }) => organization.slug === slug)
+    if (!membership) return 'not-a-member'
+    if (membership.status !== 'active') return 'suspended'
+    const opened = await hostedRequest<OrganizationSession>(`/orgs/${membership.organization.id}/session`, new AbortController().signal)
+    i18n.applyLanguages(opened.languages)
+    current.value = opened
+    return null
+  }
+
+  /** Opens the organization `slug` names, unless it is open; why it cannot be when it is not theirs. */
+  function open(slug: string): Promise<OrganizationRefusal | null> {
+    if (current.value?.organization.slug === slug) return Promise.resolve(null)
+    if (opening?.slug === slug) return opening.result
+    current.value = undefined
+    const result = read(slug).finally(() => { opening = undefined })
+    opening = { slug, result }
+    return result
+  }
+
+  function close() {
+    current.value = undefined
+    i18n.applyLanguages()
+  }
+
+  // What someone may do ends with their session.
+  watch(() => session.account?.id, close, { flush: 'sync' })
+
+  const somewhere = computed(() => new Set(current.value?.heldSomewhere))
+  /** Whether the member holds `permission` anywhere here: enough to offer a page. What they may do with a record, the record says (`can`). */
+  const may = (permission: Permission) => somewhere.value.has(permission)
+
+  return { current, open, close, may }
+})
+
+/** The path of `path` in the open organization. Only its pages call this, and they are shown once it is open. */
+function inOrganization(path: string) {
+  const open = useOrganization().current
+  if (!open) throw new Error('No organization is open')
+  return `/orgs/${open.organization.id}${path}`
+}
+
+/** The calls of an organization's pages, each as its counterpart in `http.ts` makes it. */
+export const orgUrl = (path: string) => apiUrl(inOrganization(path))
+export const orgRequest = <T>(path: string, ...rest: Parameters<typeof hostedRequest> extends [string, ...infer Rest] ? Rest : never) => hostedRequest<T>(inOrganization(path), ...rest)
+export const orgFile = <T>(path: string, file: Blob, signal: AbortSignal) => putStoredFile<T>(inOrganization(path), file, signal)
