@@ -24,6 +24,8 @@ export const hostedErrorCodes = [
   // Organizations: an address another organization has; the last owner of an organization, who stays until someone else is one;
   // a recovery only an operator of the platform may do
   'slug_taken', 'last_owner', 'operator_required',
+  // A name another group or role of the organization has; a role someone still holds, which cannot be deleted; a role that does nothing where it is given
+  'name_taken', 'role_in_use', 'role_does_not_fit',
   // A sign-in provider whose issuer another provider of the site has, or whose OpenID Connect metadata could not be read
   'sign_in_provider_taken', 'sign_in_provider_unreachable',
   // Practice; `no_mistakes` when a learner practises their mistakes, or makes a Mistake board, with none open; `exam_changed` when an exam was

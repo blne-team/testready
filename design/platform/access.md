@@ -1,6 +1,6 @@
 # Access
 
-**Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
+**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content, exams and boards come with those areas, and the pages and *Explain* are not built. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
 
 One question covers every check: **may this member do this, here?** One module answers it, from one kind of record, with one SQL rule.
 
@@ -226,6 +226,8 @@ Other rules:
 - **Managing a member** means suspending, recovering or changing them. Staff can do it when that member holds no staff permission, or when staff could assign every staff permission the member holds.
 - *Owner* is given to a person directly, at the organization and without an end date, never through a group. The last active Owner cannot be removed, suspended or demoted.
 - Nobody changes their own assignments, except to leave a role.
+- Taking a member out of a group takes its roles away, so it needs the right to give them, except to leave.
+- A role is refused where nothing in it applies, such as a learner's role at a group.
 - Changing a custom role changes everyone who holds it. The editor shows how many, and the same limit applies to each permission added.
 
 ```mermaid

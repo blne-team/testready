@@ -38,7 +38,7 @@ describe('invitations', () => {
     await expectStatus(response, 204)
     expect(await session(cookie)).toMatchObject({ account: { name: 'Alice Example', operator: false }, memberships: [{ organization: { id: org.id, slug: org.slug, name: 'Northside' }, status: 'active' }] })
     expect(await memberOf(cookie, org)).toMatchObject({ id: member.id, email: 'alice@example.test' })
-    expect((await org.audited()).map(entry => entry.action)).toEqual(['member.joined', 'member.invited', 'member.group_joined', 'member.joined'])
+    expect((await org.audited()).map(entry => entry.action)).toEqual(['member.joined', 'member.invited', 'member.added_to_group', 'member.joined'])
     // The passkey made before the account existed signs in to it.
     expect((await session((await passkeySignIn(passkey)).cookie)).account).toMatchObject({ name: 'Alice Example' })
   })

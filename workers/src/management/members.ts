@@ -54,7 +54,8 @@ export class MemberRepository extends ScopedRepository {
       personalRoleStatement(this.db, this.scope.organization, id),
       this.prepare(`INSERT INTO group_members (organization_id, member_id, group_id) SELECT ?1, ?3, value FROM json_each(?4) WHERE ${invited}`, id, groups),
       this.audit({ action: 'member.invited', target: id, detail: { name, email } }, { sql: invited, args: [id] }),
-      this.audit({ action: 'member.group_joined', target: id, detail: new AuditSql("json_object('groupId', chosen.value)") }, { from: 'json_each(?4) chosen', sql: invited, args: [id, groups] }),
+      this.audit({ action: 'member.added_to_group', target: id, detail: new AuditSql("json_object('group', joined.id, 'groupName', joined.name)") },
+        { from: 'groups joined', sql: `joined.organization_id = ?1 AND joined.id IN (SELECT value FROM json_each(?4)) AND ${invited}`, args: [id, groups] }),
       this.db.prepare(issueInvitationSql('?1', '?2', 'member.organization_id = ?3 AND member.id = ?4')).bind(tokenDigest, now, this.scope.organization, id),
     ])
     const link = results.at(-1)!.results[0]

@@ -1,4 +1,4 @@
-import type { MemberAuditDetails, PlatformAuditDetails } from '@testready/shared'
+import type { OrganizationAuditDetails, PlatformAuditDetails } from '@testready/shared'
 import { AuditSql } from '../platform/audit'
 import { actingAgent, actingMember } from './rule'
 
@@ -10,8 +10,6 @@ const changed: AuditWhen = { sql: 'changes() > 0' }
 type Entry<Details, A extends keyof Details> = A extends keyof Details ? { action: A; target: string | AuditSql<string> } & (null extends Details[A]
   ? { detail?: null } : { detail: Details[A] | AuditSql<Details[A]> }) : never
 export type PlatformEntry = Entry<PlatformAuditDetails, keyof PlatformAuditDetails>
-
-export type OrganizationAuditDetails = MemberAuditDetails
 
 /** The parts of an entry that are values become parameters from `?first`; SQL parts are read from the entry's rows. */
 function parts(entry: { target: string | AuditSql<string>; detail?: object | null }, first: number) {

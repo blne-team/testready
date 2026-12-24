@@ -1,0 +1,105 @@
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { assignmentInput, groupInput, peopleLimits, permissionsOfStaffPages, requestBodyLimits, roleFits, roleInput } from '@testready/shared'
+import { authorize, heldSomewhere } from '../access/access'
+import { organizationRoute, unchanged } from '../access/routes'
+import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { idCursor, idParam, notFound, numberParam, parsed, revisionField, sortCursor, trimmedField } from '../platform/request'
+import { GroupRepository } from './groups'
+import { AccessRepository } from './roles'
+
+/** Groups, roles, who holds them where, and the audit log of an organization. */
+export const accessRoutes = new Hono<App>()
+const route = organizationRoute(accessRoutes)
+const groups = (c: RequestContext) => new GroupRepository(c.get('scope'))
+const access = (c: RequestContext) => new AccessRepository(c.get('scope'))
+const bodySize = requestBodyLimit(requestBodyLimits.management)
+const group = { param: 'id' }
+
+const bodies = {
+  rename: groupInput.extend({ revision: revisionField }),
+  add: z.strictObject({ member: trimmedField(peopleLimits.accountLookup) }),
+}
+
+route('GET', '/groups', 'member', 'organization', async c => c.json(await groups(c).page(sortCursor(c.req.query('cursor'), 2))))
+route('POST', '/groups', 'groups.create', 'organization', bodySize, async c => {
+  const created = await groups(c).create((await parsed(c, groupInput)).name)
+  if (created === 'name_taken') return fail(c, created, 409)
+  return created ? c.json(created, 201) : unchanged(c)
+})
+route('PATCH', '/groups/:id', 'groups.write', group, bodySize, async c => {
+  const { name, revision } = await parsed(c, bodies.rename)
+  const renamed = await groups(c).rename(idParam(c, 'id'), name, revision)
+  if (renamed === 'name_taken') return fail(c, renamed, 409)
+  return renamed ? c.json(renamed) : unchanged(c)
+})
+route('DELETE', '/groups/:id', 'groups.write', group, async c => await groups(c).remove(idParam(c, 'id')) ? c.body(null, 204) : unchanged(c))
+route('GET', '/groups/:id/members', 'groups.members.read', group, async c => c.json(await groups(c).members(idParam(c, 'id'), idCursor(c.req.query('cursor')) ?? '')))
+route('POST', '/groups/:id/members', 'groups.members.write', group, bodySize, async c => {
+  const added = await groups(c).add(idParam(c, 'id'), (await parsed(c, bodies.add)).member)
+  if (added === 'already_member') return fail(c, added, 409)
+  return added ? c.body(null, 204) : unchanged(c)
+})
+route('DELETE', '/groups/:id/members/:member', 'groups.members.write', group, async c =>
+  await groups(c).take(idParam(c, 'id'), idParam(c, 'member')) ? c.body(null, 204) : unchanged(c))
+
+/** What roles contain is for whoever gives them, sees who holds them or defines them. */
+route('GET', '/roles', 'member', 'organization', async c => {
+  const held = await heldSomewhere(c.get('scope'))
+  return permissionsOfStaffPages.roles.some(permission => held.includes(permission)) ? c.json({ roles: await access(c).roles() }) : fail(c, 'not_allowed', 403)
+})
+route('POST', '/roles', 'roles.manage', 'organization', bodySize, async c => {
+  const created = await access(c).createRole(await parsed(c, roleInput))
+  if (created === 'name_taken') return fail(c, created, 409)
+  return created ? c.json(created, 201) : unchanged(c)
+})
+route('PUT', '/roles/:id', 'roles.manage', 'organization', bodySize, async c => {
+  const { revision, ...role } = await parsed(c, roleInput.extend({ revision: revisionField }))
+  const changed = await access(c).changeRole(idParam(c, 'id'), role, revision)
+  if (changed === 'name_taken') return fail(c, changed, 409)
+  return changed ? c.json(changed) : unchanged(c)
+})
+route('DELETE', '/roles/:id', 'roles.manage', 'organization', async c => {
+  const deleted = await access(c).deleteRole(idParam(c, 'id'))
+  if (deleted === 'role_in_use') return fail(c, deleted, 409)
+  return deleted ? c.body(null, 204) : unchanged(c, async () => false)
+})
+
+/** The answer when nothing was given or taken: `not_found` to those who hold nothing at the place, `not_allowed` to the rest. */
+async function notGiven(c: RequestContext, resource: string) {
+  const decision = await authorize(c.get('scope'), 'access.assign', resource)
+  return !decision.allowed && decision.status === 404 ? notFound(c) : fail(c, 'not_allowed', 403)
+}
+
+route('GET', '/access/:resource', 'member', 'organization', async c => {
+  const resource = idParam(c, 'resource')
+  const scope = c.get('scope')
+  const decisions = await Promise.all([authorize(scope, 'access.read', resource), authorize(scope, 'content.audience.write', resource)])
+  if (!decisions.some(decision => decision.allowed)) return notGiven(c, resource)
+  return c.json(await access(c).at(resource, sortCursor(c.req.query('cursor'), 3)))
+})
+/** A role's id in an address: a built-in role's name, or a UUID. */
+const roleParam = (c: RequestContext) => c.req.param('role')!
+route('PUT', '/access/:resource/:principal/:role', 'member', 'organization', bodySize, async c => {
+  const [resource, principal, role] = [idParam(c, 'resource'), idParam(c, 'principal'), roleParam(c)]
+  const { expiresAt } = await parsed(c, assignmentInput)
+  const place = await access(c).place(principal, resource, role)
+  if (place && !roleFits(place.role.permissions, place.scope)) {
+    const decision = await authorize(c.get('scope'), 'access.assign', resource)
+    return decision.allowed ? fail(c, 'role_does_not_fit', 400) : notGiven(c, resource)
+  }
+  return await access(c).give(principal, resource, role, expiresAt) ? c.body(null, 204) : notGiven(c, resource)
+})
+route('DELETE', '/access/:resource/:principal/:role', 'member', 'organization', async c => {
+  const resource = idParam(c, 'resource')
+  const taken = await access(c).take(idParam(c, 'principal'), resource, roleParam(c))
+  if (taken === 'last_owner') return fail(c, taken, 409)
+  return taken ? c.body(null, 204) : notGiven(c, resource)
+})
+/** Every role a member holds, for staff who may see roles and for the member. */
+route('GET', '/members/:id/access', 'member', 'organization', async c => c.json(await access(c).of(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 3))))
+
+route('GET', '/audit', 'audit.view', 'organization', async c => {
+  const cursor = c.req.query('cursor')
+  return c.json(await access(c).audited(cursor === undefined ? null : numberParam(cursor, 1)))
+})

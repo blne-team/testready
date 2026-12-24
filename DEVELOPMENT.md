@@ -113,7 +113,7 @@ contracts needs both apps' type checks.
 | --- | --- |
 | `workers/src/platform` | `access`, `security`, `identity`, `stored-files`, `site-languages`, `data`, `management`, `mcp`, `ai-profiles`, `ai-capabilities`, `conversations`; `quotas.ts` and `group-settings.ts` `quotas`, `ai-profiles`; `lesson-pages.ts` `learning`, `authoring`, `lecture-narration`, `cpu-budget`; `digest.ts` `cpu-budget`, `board-media`; `access-sql.ts`, `authorization.ts`, `http.ts` and `request.ts` serve every route: the whole suite; a new or removed error code also needs shared `hostedErrorCodes` |
 | `workers/src/sign-in` | `sign-in`, `members`, `security`, `isolation` |
-| `workers/src/access`, `packages/shared/src/permissions.ts` | `access-rule`, `members`, `isolation`; shared `permissions` |
+| `workers/src/access`, `packages/shared/src/permissions.ts` | `access-rule`, `members`, `groups-and-roles`, `isolation`; shared `permissions` |
 | `workers/src/ai` | `ai-profiles`, `ai-capabilities`, [`media-queue`](workers/tests/media-queue.test.ts) (concurrency and failure in workerd), `ai-skills`, `pi-tutor`, `lecture-narration`, `materials`, `conversations` |
 | `workers/src/catalog` | `practice`, `practice-modes`, `practice-set-drafts`, `catalog-lists`, `exams`, `checkpoints`, `mistakes`, `learning` (lesson answers), `question-images`, `materials` (section reads and batch replays), `management` (question search), `tutor`, `course-pack`, `site-languages`, `data`, `collection-preview`, `ai-profiles`, `quotas`, `cpu-budget` (material text) |
 | `workers/src/tutor` | `tutor`, `pi-tutor`, `tutor-board`, `conversations`, `ai-skills`, `learning`, `board-media`, `mistakes`, `materials`, `ai-capabilities`, `data`, `unit/board-tools`, `unit/board-layout`, `unit/quotes` |

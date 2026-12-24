@@ -138,8 +138,11 @@ export interface AuditLogPage {
   nextCursor: string | null
 }
 
-/** What an organization's audit log records of its members (`audit_log`); the target is the member. */
-export interface MemberAuditDetails {
+/** A role given to a principal, or taken from one, at a scope; each named as it was then. */
+interface AuditedAssignment { role: string; roleName: string; scope: string; scopeName: string | null }
+
+/** What an organization's audit log records (`audit_log`). The target of a `member.*` action is the member. */
+export interface OrganizationAuditDetails {
   /** Who was invited, since withdrawing the invitation deletes the membership. */
   'member.invited': { name: string; email: string | null }
   'member.invitation_revoked': { name: string; email: string | null }
@@ -155,8 +158,34 @@ export interface MemberAuditDetails {
   'member.sign_in_methods_removed': null
   /** Who the member was, since nothing else keeps it. */
   'member.deleted': { name: string; email: string | null }
-  'member.group_joined': { groupId: string }
+  'member.added_to_group': { group: string; groupName: string }
+  'member.removed_from_group': { group: string; groupName: string }
+  'group.created': { name: string }
+  'group.renamed': { name: string; before: string }
+  'group.deleted': { name: string }
+  /** What a role of the organization's own holds, and held before it changed. */
+  'role.created': { name: string; permissions: string[] }
+  'role.changed': { name: string; permissions: string[]; before: { name: string; permissions: string[] } }
+  'role.deleted': { name: string }
+  /** The target is the member, group or organization (everyone) the role was given to or taken from. */
+  'access.given': AuditedAssignment & { expiresAt: number | null }
+  'access.removed': AuditedAssignment
 }
+
+/** An entry of an organization's audit log. Names are those of now, or for what is gone, as its deletion recorded them. */
+export type OrganizationAuditEvent = { [A in keyof OrganizationAuditDetails]: {
+  id: number
+  actorId: string
+  actorName: string | null
+  /** The agent the member acted through, or null. */
+  agentName: string | null
+  action: A
+  targetId: string
+  targetName: string | null
+  detail: OrganizationAuditDetails[A]
+  createdAt: number
+} }[keyof OrganizationAuditDetails]
+export interface OrganizationAuditPage { events: OrganizationAuditEvent[]; nextCursor: string | null }
 
 /** What the platform's own audit log records (`platform_audit`): accounts, organizations and sign-in providers. */
 export interface PlatformAuditDetails {

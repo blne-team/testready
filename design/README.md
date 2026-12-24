@@ -19,7 +19,7 @@ Each fact lives in one place. This page says which.
 
 ## What comes next
 
-Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, accounts, signing in, memberships and managing members are built in the Worker, on a branch. There the documents of today, [GUIDE.md](../GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) still describe the released version, until the phase is complete and rewrites them. Nothing else below is. Build in this order:
+Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, accounts, signing in, memberships, groups and roles are built in the Worker, on a branch. There the documents of today, [GUIDE.md](../GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) still describe the released version, until the phase is complete and rewrites them. Nothing else below is. Build in this order:
 
 | Order | Why and how it behaves | Tables, types and classes |
 | --- | --- | --- |

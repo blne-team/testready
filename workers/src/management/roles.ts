@@ -1,0 +1,163 @@
+import {
+  newId, pageLimits, type Assignment, type AssignmentPage, type OrganizationAuditEvent, type OrganizationAuditPage, type Permission, type ResourceKind, type Role, type RoleInput,
+} from '@testready/shared'
+import { ScopedRepository } from '../access/repository'
+import { actingMember, allowed, holdersOf, lastOwner, learnerRole, mayAdd, mayGive, staffPermission } from '../access/rule'
+import { sqlNow } from '../platform/access-sql'
+import { AuditSql } from '../platform/audit'
+import { pageOf } from '../platform/http'
+import { sortCursorOf, type SortCursor } from '../platform/request'
+import { kindOf, resourceName } from './names'
+
+type RoleRow = Omit<Role, 'builtIn' | 'permissions'> & { builtIn: number; permissions: string }
+const roleFields = `role.id, role.name, role.organization_id IS NULL AS builtIn, role.revision, (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id) AS permissions`
+const roleOf = (row: RoleRow): Role => ({ ...row, builtIn: row.builtIn === 1, permissions: JSON.parse(row.permissions) as Permission[] })
+/** The roles staff can give in this organization. */
+const givable = `role.kind = 'general' AND (role.organization_id IS NULL OR role.organization_id = ?1)`
+const own = (role: string) => `EXISTS (SELECT 1 FROM roles WHERE id = ${role} AND organization_id = ?1)`
+const nameTaken = (name: string, except: string) => `EXISTS (SELECT 1 FROM roles WHERE organization_id = ?1 AND name = ${name} COLLATE NOCASE AND id <> ${except})`
+/** The group that people who register join may hold learner roles only. */
+const joinedByAnyone = (principal: string) => `EXISTS (SELECT 1 FROM organization_settings WHERE organization_id = ?1 AND registration_group_id = ${principal})`
+
+type AssignmentRow = { principalId: string; principalKind: Assignment['principal']['kind']; principalName: string; scopeId: string; scopeKind: ResourceKind; scopeName: string; roleId: string; roleName: string; expiresAt: number | null }
+const assignmentFields = `given.principal_id AS principalId, ${kindOf('given.principal_id')} AS principalKind, ${resourceName('given.principal_id', kindOf('given.principal_id'))} AS principalName,
+  given.scope_id AS scopeId, ${kindOf('given.scope_id')} AS scopeKind, ${resourceName('given.scope_id', kindOf('given.scope_id'))} AS scopeName,
+  given.role_id AS roleId, role.name AS roleName, given.expires_at AS expiresAt`
+const assignmentOf = (row: AssignmentRow): Assignment => ({
+  principal: { id: row.principalId, kind: row.principalKind, name: row.principalName }, scope: { id: row.scopeId, kind: row.scopeKind, name: row.scopeName },
+  roleId: row.roleId, roleName: row.roleName, expiresAt: row.expiresAt,
+})
+
+/** Roles, who holds them where, and the record of every change to them. */
+export class AccessRepository extends ScopedRepository {
+  /** Every role staff can give, the platform's first. */
+  async roles(): Promise<Role[]> {
+    const { results } = await this.db.prepare(`SELECT ${roleFields} FROM roles role WHERE ${givable} ORDER BY role.organization_id IS NOT NULL, role.rowid`).bind(this.scope.organization).all<RoleRow>()
+    return results.map(roleOf)
+  }
+
+  private async role(id: string) {
+    const row = await this.db.prepare(`SELECT ${roleFields} FROM roles role WHERE ${givable} AND role.id = ?2`).bind(this.scope.organization, id).first<RoleRow>()
+    return row && roleOf(row)
+  }
+
+  /** Creates a role of the organization's own. Nobody holds it yet, so what it may contain is limited when it is given. */
+  async createRole({ name, permissions }: RoleInput): Promise<Role | 'name_taken' | null> {
+    const id = newId()
+    const [created] = await this.db.batch([
+      this.prepare(`INSERT INTO roles (id, organization_id, name) SELECT ?3, ?1, ?4 WHERE ${allowed('roles.manage', '?1')} AND NOT ${nameTaken('?4', '?3')} RETURNING id`, id, name),
+      this.audit({ action: 'role.created', target: id, detail: { name, permissions } }),
+      this.prepare(`INSERT INTO role_permissions (role_id, permission) SELECT ?3, value FROM json_each(?4) WHERE ${own('?3')}`, id, JSON.stringify(permissions)),
+    ])
+    if (created!.results.length) return this.role(id)
+    return await this.prepare(`SELECT ${nameTaken('?3', "''")} AS taken`, name).first<number>('taken') ? 'name_taken' : null
+  }
+
+  /**
+   * Changes a role of the organization's own at the revision staff read, for everyone who holds it: so whatever it gains,
+   * the staff member must hold and be able to give everywhere the role is given, and it gains no staff permission while
+   * the group that registering people join holds it.
+   */
+  async changeRole(id: string, { name, permissions }: RoleInput, revision: number): Promise<Role | 'name_taken' | null> {
+    const held = JSON.stringify(permissions)
+    const gained = `SELECT value FROM json_each(?6) WHERE value NOT IN (SELECT permission FROM role_permissions WHERE role_id = ?3)`
+    const [, changed] = await this.db.batch([
+      this.audit({ action: 'role.changed', target: id, detail: new AuditSql(`json_object('name', ?5, 'permissions', json(?6), 'before',
+          json_object('name', role.name, 'permissions', (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id)))`) },
+      { from: 'roles role', args: [id, revision, name, held], sql: `role.id = ?3 AND role.organization_id = ?1 AND role.revision = ?4 AND ${allowed('roles.manage', '?1')} AND NOT ${nameTaken('?5', '?3')}
+          AND NOT EXISTS (SELECT 1 FROM role_assignments given CROSS JOIN (${gained}) more WHERE given.organization_id = ?1 AND given.role_id = ?3
+            AND (NOT ${mayAdd('more.value', 'given.scope_id')} OR (${joinedByAnyone('given.principal_id')} AND ${staffPermission('more.value')})))` }),
+      this.prepare('UPDATE roles SET name = ?4, revision = revision + 1 WHERE id = ?3 AND changes() = 1 RETURNING id', id, name),
+      this.prepare('DELETE FROM role_permissions WHERE role_id = ?3 AND EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND revision = ?4 AND changes() = 1)', id, revision + 1),
+      this.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission) SELECT ?3, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND revision = ?5)', id, held, revision + 1),
+    ])
+    if (changed!.results.length) return this.role(id)
+    return await this.prepare(`SELECT ${nameTaken('?3', '?4')} AS taken`, name, id).first<number>('taken') ? 'name_taken' : null
+  }
+
+  /** Deletes a role of the organization's own that nobody holds. */
+  async deleteRole(id: string): Promise<true | 'role_in_use' | null> {
+    const [, deleted] = await this.db.batch([
+      this.audit({ action: 'role.deleted', target: id, detail: new AuditSql("json_object('name', role.name)") },
+        { from: 'roles role', sql: `role.id = ?3 AND role.organization_id = ?1 AND ${allowed('roles.manage', '?1')} AND NOT EXISTS (SELECT 1 FROM role_assignments WHERE role_id = ?3)`, args: [id] }),
+      this.prepare('DELETE FROM roles WHERE id = ?3 AND organization_id = ?1 AND changes() = 1 RETURNING id', id),
+    ])
+    if (deleted!.results.length) return true
+    return await this.prepare(`SELECT ${own('?3')} AND EXISTS (SELECT 1 FROM role_assignments WHERE role_id = ?3) AS used`, id).first<number>('used') ? 'role_in_use' : null
+  }
+
+  private async assignments(where: string, args: readonly unknown[], cursor: SortCursor | null): Promise<AssignmentPage> {
+    const at = args.length + 3
+    const { results } = await this.prepare(`SELECT ${assignmentFields} FROM role_assignments given JOIN roles role ON role.id = given.role_id AND role.kind = 'general'
+      WHERE given.organization_id = ?1 AND (given.expires_at IS NULL OR given.expires_at > ${sqlNow}) AND ${where}
+        AND ${cursor ? `(given.principal_id, given.scope_id, given.role_id) > (?${at}, ?${at + 1}, ?${at + 2})` : '1'}
+      ORDER BY given.principal_id, given.scope_id, given.role_id LIMIT ${pageLimits.assignments + 1}`, ...args, ...cursor ?? []).all<AssignmentRow>()
+    const { page, last } = pageOf(results, pageLimits.assignments)
+    return { assignments: page.map(assignmentOf), nextCursor: last ? sortCursorOf(last.principalId, last.scopeId, last.roleId) : null }
+  }
+
+  /**
+   * Who holds a role at `resource`, there or above it. Staff who only decide who learns there see the learner roles.
+   */
+  at(resource: string, cursor: SortCursor | null) {
+    return this.assignments(`given.scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = ?1 AND resource_id = ?3)
+      AND (${allowed('access.read', '?3')} OR (${allowed('content.audience.write', '?3')} AND ${learnerRole('given.role_id')}))`, [resource], cursor)
+  }
+
+  /** Every role member `member` holds and where, through whom: their own, their groups', and everyone's. */
+  of(member: string, cursor: SortCursor | null) {
+    return this.assignments(`given.principal_id IN (${holdersOf('?3')}) AND EXISTS (SELECT 1 FROM memberships WHERE organization_id = ?1 AND id = ?3)
+      AND (?3 = ${actingMember} OR ${allowed('access.read', '?1')})`, [member], cursor)
+  }
+
+  /** What a role is given to and where, as the checks before giving it read them; null when any is not there. */
+  async place(principal: string, resource: string, roleId: string) {
+    const [role, kinds] = await Promise.all([this.role(roleId),
+      this.prepare(`SELECT ${kindOf('?3')} AS principal, ${kindOf('?4')} AS scope`, principal, resource).first<{ principal: ResourceKind | null; scope: ResourceKind | null }>()])
+    return role && kinds?.principal && kinds.scope ? { role, principal: kinds.principal, scope: kinds.scope } : null
+  }
+
+  /**
+   * Gives role `role` to `principal` at `scope` until `expiresAt`, or changes when it ends; whether it did. Nobody gives
+   * themself a role. Being an owner is for a person, across the organization and without an end.
+   */
+  async give(principal: string, scope: string, role: string, expiresAt: number | null) {
+    const [given] = await this.db.batch([
+      this.prepare(`INSERT INTO role_assignments (organization_id, principal_id, scope_id, role_id, expires_at, created_at)
+        SELECT ?1, principal.id, scope.id, role.id, ?6, ?7 FROM resources principal JOIN resources scope ON scope.organization_id = ?1 AND scope.id = ?4 AND scope.kind NOT IN ('space', 'board', 'agent')
+          JOIN roles role ON role.id = ?5 AND ${givable}
+        WHERE principal.organization_id = ?1 AND principal.id = ?3 AND principal.kind IN ('organization', 'group', 'space') AND principal.id <> ${actingMember} AND ${mayGive('?5', '?4')}
+          AND (?6 IS NULL OR ?6 > ?7) AND (?5 <> 'owner' OR (?4 = ?1 AND ?6 IS NULL AND principal.kind = 'space')) AND (NOT ${joinedByAnyone('?3')} OR ${learnerRole('?5')})
+        ON CONFLICT (organization_id, principal_id, scope_id, role_id) DO UPDATE SET expires_at = excluded.expires_at RETURNING role_id`, principal, scope, role, expiresAt, Date.now()),
+      this.audit({ action: 'access.given', target: principal, detail: new AuditSql(`json_object('role', role.id, 'roleName', role.name, 'scope', ?4, 'scopeName', ${resourceName('?4', kindOf('?4'))}, 'expiresAt', ?5)`) },
+        { from: 'roles role', sql: 'role.id = ?3 AND changes() > 0', args: [role, scope, expiresAt] }),
+    ])
+    return given!.results.length > 0
+  }
+
+  /** Takes role `role` at `scope` from `principal`, by staff who could give it, or by the member leaving it; never from the last owner. */
+  async take(principal: string, scope: string, role: string): Promise<true | 'last_owner' | null> {
+    const last = `(?5 = 'owner' AND ${lastOwner('?1', '?3')})`
+    const [taken] = await this.db.batch([
+      this.prepare(`DELETE FROM role_assignments WHERE organization_id = ?1 AND principal_id = ?3 AND scope_id = ?4 AND role_id = ?5
+        AND role_id IN (SELECT id FROM roles WHERE kind = 'general') AND NOT ${last} AND (?3 = ${actingMember} OR ${mayGive('?5', '?4')}) RETURNING role_id`, principal, scope, role),
+      this.audit({ action: 'access.removed', target: principal, detail: new AuditSql(`json_object('role', role.id, 'roleName', role.name, 'scope', ?4, 'scopeName', ${resourceName('?4', kindOf('?4'))})`) },
+        { from: 'roles role', sql: 'role.id = ?3 AND changes() > 0', args: [role, scope] }),
+    ])
+    if (taken!.results.length) return true
+    return await this.prepare(`SELECT ${last} AND (?3 = ${actingMember} OR ${mayGive('?5', '?4')}) AS last`, principal, scope, role).first<number>('last') ? 'last_owner' : null
+  }
+
+  /** A page of the organization's audit log, newest first: the entries before `before`, or the latest. */
+  async audited(before: number | null): Promise<OrganizationAuditPage> {
+    const gone = (id: string) => `(SELECT json_extract(ended.detail, '$.name') FROM audit_log ended WHERE ended.organization_id = ?1 AND ended.target_id = ${id}
+      AND ended.action IN ('member.deleted', 'member.invitation_revoked', 'group.deleted', 'role.deleted') ORDER BY ended.id DESC LIMIT 1)`
+    const named = (id: string) => `COALESCE(${resourceName(id, kindOf(id))}, (SELECT name FROM roles WHERE id = ${id} AND organization_id = ?1), ${gone(id)})`
+    const { results } = await this.prepare(`SELECT entry.id, entry.actor_id AS actorId, ${named('entry.actor_id')} AS actorName, entry.agent_name AS agentName, entry.action,
+        entry.target_id AS targetId, ${named('entry.target_id')} AS targetName, entry.detail, entry.created_at AS createdAt
+      FROM audit_log entry WHERE entry.organization_id = ?1 AND ${allowed('audit.view', '?1')} AND (?3 IS NULL OR entry.id < ?3) ORDER BY entry.id DESC LIMIT ${pageLimits.auditEvents + 1}`, before)
+      .all<Omit<OrganizationAuditEvent, 'detail'> & { detail: string | null }>()
+    const { page, last } = pageOf(results, pageLimits.auditEvents)
+    return { events: page.map(({ detail, ...event }) => ({ ...event, detail: detail === null ? null : JSON.parse(detail) }) as OrganizationAuditEvent), nextCursor: last ? String(last.id) : null }
+  }
+}

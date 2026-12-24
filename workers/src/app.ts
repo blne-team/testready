@@ -11,7 +11,7 @@ import { dataRoutes } from './management/data-routes'
 import { contentRoutes } from './management/content-routes'
 import { memberRoutes } from './management/member-routes'
 import { platformRoutes } from './management/platform-routes'
-import { peopleRoutes } from './management/people-routes'
+import { accessRoutes } from './management/access-routes'
 import { workspaceRoutes } from './management/workspace'
 import { siteRoutes } from './management/site-routes'
 import { quotaRoutes } from './management/quota-routes'
@@ -96,11 +96,11 @@ app.route('/', providerRoutes)
 app.route('/account', accountRoutes)
 app.route('/platform', platformRoutes)
 app.route('/', memberRoutes)
+app.route('/', accessRoutes)
 app.route('/account', accountExportRoutes)
 app.route('/catalog', catalogRoutes)
 app.route('/', practiceRoutes)
 app.route('/manager', workspaceRoutes)
-app.route('/manager', peopleRoutes)
 app.route('/manager', contentRoutes)
 app.route('/manager', aiManagerRoutes)
 app.route('/manager', tutorSkillRoutes)

@@ -1,6 +1,6 @@
 # Organizations and access
 
-**Status: being built in phase 1.** Built and tested: the [permission catalogue](../../packages/shared/src/permissions.ts), the [access rule](../../workers/src/access/rule.ts), sessions and routes of an organization ([access/](../../workers/src/access/)), signing in and links ([sign-in/](../../workers/src/sign-in/)), and [members](../../workers/src/management/members.ts). Groups, giving roles and agents are next. Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
+**Status: being built in phase 1.** Built and tested: the [permission catalogue](../../packages/shared/src/permissions.ts), the [access rule](../../workers/src/access/rule.ts), sessions and routes of an organization ([access/](../../workers/src/access/)), signing in and links ([sign-in/](../../workers/src/sign-in/)), [members](../../workers/src/management/members.ts), [groups](../../workers/src/management/groups.ts) and [roles](../../workers/src/management/roles.ts). Connecting agents comes with MCP. Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
 
 ## Tables
 
@@ -107,11 +107,15 @@ classDiagram
     +examRunning() SQL
   }
   class AccessRepository {
-    +assignmentsAt(scope, cursor)
-    +assignmentsOf(member)
-    +assign(principal, scope, role, expiresAt)
-    +unassign(principal, scope, role)
-    +saveRole(role)
+    +roles()
+    +createRole(role)
+    +changeRole(id, role, revision)
+    +deleteRole(id)
+    +at(resource, cursor)
+    +of(member, cursor)
+    +give(principal, scope, role, expiresAt)
+    +take(principal, scope, role)
+    +audited(before)
   }
   class MemberRepository {
     +page(query, cursor, status)
@@ -122,9 +126,13 @@ classDiagram
     +remove(member)
   }
   class GroupRepository {
-    +save(group)
-    +addMember(group, member)
-    +removeMember(group, member)
+    +page(cursor)
+    +create(name)
+    +rename(id, name, revision)
+    +remove(id)
+    +members(id, cursor)
+    +add(id, member)
+    +take(id, member)
   }
   class AgentConnections {
     +connect(client, choices)
@@ -160,11 +168,11 @@ export declare function examRunning(): string
 | --- | --- |
 | Rows of two organizations never meet | Foreign keys that include `organization_id` |
 | A custom role stays in its organization | A trigger |
-| Giving a role needs every permission in it, or only learner permissions with `content.audience.write` | The `assign` statement |
-| Joining a group with a staff role needs the right to assign that role | The `addMember` and `invite` statements |
+| Giving a role needs every permission in it, or only learner permissions with `content.audience.write` | The `give` statement |
+| Joining a group with a staff role needs the right to assign that role | `mayEnrol`, in the `add` and `invite` statements |
 | The group new members join by registering holds learner roles only | The statements that choose that group and that give a group a role |
 | Owner is given to a person, directly, at the organization and without an end | A trigger |
-| The last Owner stays | The `unassign`, `setStatus` and `remove` statements, which count active members with that role |
+| The last Owner stays | The `take`, `setSuspended` and `remove` statements, and deleting an account, which count active members with that role |
 | An agent holds only agent roles, and nobody else does | A trigger |
 | A record sits where its resource says | Triggers on each record, and on `resources` |
 | An invited membership has no account | A check on the table |

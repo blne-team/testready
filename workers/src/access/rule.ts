@@ -62,7 +62,7 @@ export const actingMember = `(SELECT member_id FROM (${actor}))`
 export const actingAgent = `(SELECT agent_id FROM (${actor}))`
 
 /** Whom member `member` (a SQL expression) holds roles as: themself and their groups. What everyone holds is not theirs alone. */
-const principalsOf = (member: string) => `SELECT ${member} UNION ALL SELECT theirs.group_id FROM group_members theirs WHERE theirs.organization_id = ?1 AND theirs.member_id = ${member}`
+export const holdersOf = (member: string) => `SELECT ${member} UNION ALL SELECT theirs.group_id FROM group_members theirs WHERE theirs.organization_id = ?1 AND theirs.member_id = ${member}`
 const staffPermissions = (Object.keys(permissions) as Permission[]).filter(permission => permissions[permission].class === 'staff').map(literal).join(', ')
 
 /**
@@ -79,7 +79,24 @@ const couldGive = (principals: string, whole: boolean) => `NOT EXISTS (SELECT 1 
  * SQL that is true while the session may manage member `member`: someone else, who holds no staff permission it could not
  * give them itself.
  */
-export const mayManage = (member: string) => `(${member} <> ${actingMember} AND ${couldGive(principalsOf(member), false)})`
+export const mayManage = (member: string) => `(${member} <> ${actingMember} AND ${couldGive(holdersOf(member), false)})`
+
+/** SQL that is true while permission `permission` (a SQL expression) is one of staff. */
+export const staffPermission = (permission: string) => `${permission} IN (${staffPermissions})`
+
+/** SQL that is true while role `role` (a SQL expression) holds nothing but learner permissions. */
+export const learnerRole = (role: string) => `NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_id = ${role} AND permission IN (${staffPermissions}))`
+
+/**
+ * SQL that is true while the session may give role `role` at `scope`, or take it away: it may assign roles there and holds
+ * everything in the role there itself, or it may decide who learns there and the role is a learner's.
+ */
+export const mayGive = (role: string, scope: string) => `((${allowed('access.assign', scope)}
+    AND NOT EXISTS (SELECT 1 FROM role_permissions part WHERE part.role_id = ${role} AND NOT ${holds('part.permission', scope)}))
+  OR (${allowed('content.audience.write', scope)} AND ${learnerRole(role)}))`
+
+/** SQL that is true while the session holds permission `permission` (a SQL expression) at `scope` and may assign roles there. */
+export const mayAdd = (permission: string, scope: string) => `(${allowed('access.assign', scope)} AND ${holds(permission, scope)})`
 
 /** SQL that is true while the session may add someone to group `group`, and so give them its roles. */
 export const mayEnrol = (group: string) => `(${allowed('groups.members.write', group)} AND ${couldGive(`SELECT ${group}`, true)})`
@@ -100,6 +117,7 @@ export const heldOn = (resources: string) => {
   return `SELECT resource_id, permission FROM (${held(person)}) WHERE ${inPerson} OR (resource_id, permission) IN (${held(agent)})`
 }
 
-/** Each permission the member holds anywhere in the organization's own content, groups or settings; for what an interface offers, never to decide. */
-export const heldAnywhere = `SELECT DISTINCT held.permission FROM role_assignments given JOIN role_permissions held ON held.role_id = given.role_id
+/** The permissions the member was given anywhere in the organization, beside those everyone has in their own space; for what an interface offers, never to decide. */
+export const heldAnywhere = `SELECT DISTINCT held.permission FROM role_assignments given JOIN roles role ON role.id = given.role_id AND role.kind = 'general'
+  JOIN role_permissions held ON held.role_id = given.role_id
   WHERE given.organization_id = ?1 AND given.principal_id IN (${person}) AND ${current('given')}`
