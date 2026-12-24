@@ -67,6 +67,10 @@ export const router = createRouter({
         { path: 'courses/:courseId', name: 'course', component: () => import('@/features/learning/course/CourseView.vue'), props: true,
           meta: { needs: pageNeeds('explore'), partOf: 'explore', viewKey: recordKey('courseId') } },
         {
+          path: 'materials/:materialId', name: 'material', component: () => import('@/features/learning/materials/MaterialPage.vue'), props: true,
+          meta: { needs: pageNeeds('explore'), partOf: 'explore', viewKey: recordKey('materialId') },
+        },
+        {
           path: 'learnings/:learningId', component: () => import('@/features/learning/LearningView.vue'), props: true, meta: { needs: pageNeeds('explore'), partOf: 'explore', viewKey: recordKey('learningId') },
           children: [
             { path: '', name: 'learning', component: () => import('@/features/learning/OverviewView.vue') },

@@ -5,18 +5,16 @@ import { practiceDrawSizes, type LearnerSet, type PracticeMode } from '@testread
 import { useAttemptStart } from '@/app/attempts'
 import { useRequestTask } from '@/app/useRequestTask'
 import type { TextKey } from '@/i18n/messages'
-import AskForAccess from '@/app/AskForAccess.vue'
+import LockedNotice from '@/app/LockedNotice.vue'
 import ReadState from '@/app/ReadState.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
-import LockedBadge from '@/ui/LockedBadge.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
 import { practiceApi } from './api'
-import ContentName from '@/ui/ContentName.vue'
 
 /** A practice set before it is practised: go on with what was left, or choose how to begin. */
 const props = defineProps<{ setId: string }>()
@@ -57,12 +55,7 @@ function begin() {
   <PageFrame width="reading" :trail="[{ to: { name: 'practice' }, label: i18n.t('savedPracticeTitle') }]" :title="offered?.title" content
     :description="offered && `${offered.collection.title} · ${i18n.t('catalogQuestionCount', offered.questionCount)}`">
     <ReadState v-slot="{ value: set }" :value="offered" :message="message" @retry="load">
-      <section v-if="set.locked" class="grid justify-items-start gap-2 rounded-xl border p-5">
-        <LockedBadge />
-        <p>{{ i18n.t('lockedContentBody') }}</p>
-        <p v-if="set.locked.note" class="whitespace-pre-line wrap-anywhere"><ContentName>{{ set.locked.note }}</ContentName></p>
-        <AskForAccess :item="set.id" @opened="load" />
-      </section>
+      <LockedNotice v-if="set.locked" :item="set.id" :locked="set.locked" @opened="load" />
       <WorkspaceNotice v-else-if="!set.can.practise" :text="i18n.t('practiceViewOnly')" />
       <template v-else>
         <section v-if="set.running" class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary p-5 text-secondary-foreground">

@@ -20,10 +20,11 @@ import HomeToggle from '../HomeToggle.vue'
 import LearningNext from '../LearningNext.vue'
 import LearningParts from '../LearningParts.vue'
 import LearningRow from '../LearningRow.vue'
+import MaterialRows from '../materials/MaterialRows.vue'
 import { provideLecturePictures } from '../lecturePictures'
 
 /**
- * A course: what it is, its learning paths, practice sets and exams. One with a single path shows that path as its own; one
+ * A course: what it is, its learning paths, practice sets, exams and study materials. One with a single path shows that path as its own; one
  * that does not open for the person says how to get in.
  */
 const props = defineProps<{ courseId: string }>()
@@ -69,6 +70,10 @@ const more = (kind: string) => ({ name: 'explore', query: { kind, course: props.
         <PageSection v-if="value.exams.items.length" :title="i18n.t('navExams')">
           <ExamRows :exams="value.exams.items" @changed="load" />
           <Button v-if="value.exams.nextCursor" variant="outline" class="justify-self-start" as-child><RouterLink :to="more('exams')">{{ i18n.t('savedMore') }}</RouterLink></Button>
+        </PageSection>
+        <PageSection v-if="value.materials.items.length" :title="i18n.t('materialLibrary')">
+          <MaterialRows :materials="value.materials.items" />
+          <Button v-if="value.materials.nextCursor" variant="outline" class="justify-self-start" as-child><RouterLink :to="more('materials')">{{ i18n.t('savedMore') }}</RouterLink></Button>
         </PageSection>
       </component>
     </ReadState>

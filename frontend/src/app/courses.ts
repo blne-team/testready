@@ -1,13 +1,13 @@
-import type { Course, CourseFilter, CourseList, CoursePage, FoundLecture, ItemPage, LearnerExam, LearnerSet, LearningPlace, StudiedLearning } from '@testready/shared'
+import type { Course, CourseFilter, CourseList, CoursePage, FoundLecture, ItemPage, LearnerExam, LearnerMaterial, LearnerSet, LearningPlace, StudiedLearning } from '@testready/shared'
 import type { Translate } from '@/i18n/store'
 import type { Crumb } from '@/ui/PageTrail.vue'
 import { withQuery } from './http'
 import { orgRequest } from './organization'
 
 /** Courses and what is in them, each a list the same filter keeps to a course, a subject, one's Home or words in the title. */
-const lists = { courses: '/courses', paths: '/learnings', lectures: '/lectures', sets: '/practice/sets', exams: '/practice/exams' } as const
+const lists = { courses: '/courses', paths: '/learnings', lectures: '/lectures', sets: '/practice/sets', exams: '/practice/exams', materials: '/materials' } as const
 export type ListKind = keyof typeof lists
-interface Listed { courses: Course; paths: StudiedLearning; lectures: FoundLecture; sets: LearnerSet; exams: LearnerExam }
+interface Listed { courses: Course; paths: StudiedLearning; lectures: FoundLecture; sets: LearnerSet; exams: LearnerExam; materials: LearnerMaterial }
 type ListPage<Kind extends ListKind> = Kind extends 'courses' ? CourseList : ItemPage<Listed[Kind]>
 export const listKinds = Object.keys(lists) as ListKind[]
 

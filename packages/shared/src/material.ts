@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Authoring } from './authored.ts'
+import type { LockedContent } from './course.ts'
 import { refusedAs, type HostedErrorCode } from './errors.ts'
 import { uuidPattern } from './ids.ts'
 import { packBatches } from './batches.ts'
@@ -256,6 +257,21 @@ export interface MaterialRead {
   material: Omit<Material, 'sections'>
   sections: MaterialSection[]
   next: number | null
+}
+
+/**
+ * A published material of a course, as a learner finds it: `GET …/materials`, and `GET …/materials/:id/published` for one.
+ * `view` is how its original is shown; null for one that is text alone.
+ */
+export interface LearnerMaterial {
+  id: string
+  revision: number
+  title: string
+  edition: string
+  view: MaterialView | null
+  collection: { id: string; title: string }
+  /** Set when they may know of it and not open it. */
+  locked: LockedContent | null
 }
 
 /**

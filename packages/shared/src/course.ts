@@ -21,7 +21,7 @@ export interface Course {
   opens: 'whole' | 'part' | 'none'
   /** What its staff say to someone it does not open for as a whole; null for the others. */
   note: string | null
-  counts: { lectures: number; sets: number; exams: number }
+  counts: { lectures: number; sets: number; exams: number; materials: number }
   /** How many of its lectures the person finished. */
   completed: number
   /** Whether it is on their Home. */

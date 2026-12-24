@@ -30,14 +30,14 @@ frontend/src/
                 language (LanguageMenu has it for someone who has not signed in).
                 courses.ts, every list of courses and of what is in them, with one filter; SetRows and ExamRows, how sets and exams
                 are listed; homeChoice.ts, putting a course on Home and taking it off;
-                AskForAccess and LockedContentDialog, asking for what is closed.
+                AskForAccess, LockedNotice and LockedContentDialog, asking for what is closed.
                 Shared by features: http.ts, useRequestTask (one request at a time with its outcome message), paging.ts with
                 PagedRows (a paged list in each of its states), attempts.ts (starting an attempt and handing it to its page),
                 useDraft, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts
   features/     Each owns its views, composables and api.ts, and never imports another.
                 practice/ sets, exams, records, and one page for every attempt (AttemptView with
                 useAttempt; attemptSource.ts, how each kind shows itself; answerStates.ts, how each question stands; examClock.ts).
-                learning/ home/ (where a member goes on), explore/ (all they can reach), course/ (a course's page), path/ (a learning's modules and lectures with the
+                learning/ home/ (where a member goes on), explore/ (all they can reach), course/ (a course's page), materials/ (study materials: their rows, their page and how each original is drawn), path/ (a learning's modules and lectures with the
                 learner's place), LectureBoard (a lecture's own board as its picture, drawn by lesson/LessonPicture), a learning
                 (LearningView reads it once for its pages, `useLearning`), its mistakes, and lectures/ (LectureStudy, usePlace)
                 on lesson/LessonBoard, the one surface a lesson is played on, for learners and for authors who preview it.

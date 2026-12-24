@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { organizationRoute } from '../access/routes'
 import type { App } from '../platform/http'
-import { idParam, notFound, numberParam } from '../platform/request'
+import { idParam, notFound, numberParam, sortCursor } from '../platform/request'
+import { courseFilter } from './courses'
 import { Materials } from './materials'
 import { QuestionImages } from './question-images'
 
@@ -14,6 +15,12 @@ const route = organizationRoute(readingRoutes)
 
 route('GET', '/question-images/:image', 'guarded', 'organization', c => new QuestionImages(c.get('scope')).serve(c, idParam(c, 'image')))
 
+/** The study materials of courses, each of which opens for the learner or shows that it is there. */
+route('GET', '/materials', 'guarded', 'organization', async c => c.json(await new Materials(c.get('scope')).published(sortCursor(c.req.query('cursor'), 5), await courseFilter(c))))
+route('GET', '/materials/:id/published', 'guarded', 'organization', async c => {
+  const material = await new Materials(c.get('scope')).publishedOne(idParam(c, 'id'))
+  return material ? c.json({ material }) : notFound(c)
+})
 /** A material at a revision. Its sections come a page at a time, from `?from=` (`MaterialRead`). */
 route('GET', '/materials/:id/revisions/:revision', 'guarded', 'organization', async c => {
   const from = c.req.query('from')

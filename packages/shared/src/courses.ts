@@ -1,16 +1,17 @@
 import type { ItemPage } from './authored.ts'
 import type { Course, SubjectCourses } from './course.ts'
 import type { LearningOverview, StudiedLearning } from './learning.ts'
+import type { LearnerMaterial } from './material.ts'
 import type { LearnerExam, LearnerSet } from './practice.ts'
 
 /**
  * What Explore and a course's page read (design/platform/courses.md). A course is a collection: its learnings are its
- * learning paths, beside its practice sets and exams.
+ * learning paths, beside its practice sets, exams and study materials.
  */
 
 /**
- * What narrows a list of courses, or of what is in them (`GET …/courses`, `…/learnings`, `…/lectures`, `…/practice/sets`
- * and `…/practice/exams`): one course, one subject (`noSubject` for the courses in none), those on the person's Home, and
+ * What narrows a list of courses, or of what is in them (`GET …/courses`, `…/learnings`, `…/lectures`, `…/practice/sets`,
+ * `…/practice/exams` and `…/materials`): one course, one subject (`noSubject` for the courses in none), those on the person's Home, and
  * words in the title.
  */
 export interface CourseFilter { course?: string; subject?: string; home?: boolean; q?: string }
@@ -29,4 +30,5 @@ export interface CoursePage {
   path: LearningOverview | null
   sets: ItemPage<LearnerSet>
   exams: ItemPage<LearnerExam>
+  materials: ItemPage<LearnerMaterial>
 }

@@ -174,7 +174,7 @@ describe('a course\'s page', () => {
     const alice = await org.member('alice', 'learner')
     const { course } = finding(org, alice)
     const read = await course(collection)
-    expect(read).toMatchObject({ course: { title: 'Physics', opens: 'whole', counts: { lectures: 1, sets: 1, exams: 1 }, cover: lecture, note: null } satisfies Partial<Course>, path: { id: learning, alone: true } })
+    expect(read).toMatchObject({ course: { title: 'Physics', opens: 'whole', counts: { lectures: 1, sets: 1, exams: 1, materials: 0 }, cover: lecture, note: null } satisfies Partial<Course>, path: { id: learning, alone: true } })
     expect([read.paths.items.map(item => item.id), read.sets.items.map(item => item.title), read.exams.items.map(item => item.title)]).toEqual([[learning], ['Drills'], ['Mock exam']])
     // What someone makes in it for themselves is beside the course's own path, not instead of it.
     const { id: maker } = await json(await org.call(org.owner, '/roles', 'POST', { name: 'Maker', permissions: ['learning.view', 'learning.create'] }), 201)

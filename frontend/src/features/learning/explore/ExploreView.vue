@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryValue } from 'vue-router'
 import { Search } from '@lucide/vue'
 import { refDebounced } from '@vueuse/core'
@@ -37,12 +37,18 @@ const searching = watch(asked, q => { if (q !== (filter.value.q ?? '')) void loo
 onBeforeRouteLeave(() => searching.stop())
 watch(() => filter.value.q, q => { if ((q ?? '') !== asked.value) words.value = q ?? '' })
 
+// The kinds scroll sideways where they do not fit: the chosen one is in view.
+const kindRow = useTemplateRef<ComponentPublicInstance>('kindRow')
+const showKind = () => (kindRow.value?.$el as HTMLElement | undefined)?.querySelector('[data-state=on]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+watch(kind, showKind, { flush: 'post' })
+onMounted(showKind)
+
 const subjects = shallowRef<SubjectCourses[]>([])
 const { run } = useRequestTask()
 // Every first page of courses names the subjects; a visit that begins with another kind asks for them alone.
 onMounted(() => { if (kind.value !== 'courses') void run(async signal => { subjects.value = (await readList('courses')(null, signal)).subjects ?? [] }) })
 
-const kinds = { courses: 'exploreCourses', lectures: 'exploreLectures', paths: 'learningPlural', sets: 'savedPracticeTitle', exams: 'navExams' } as const satisfies Record<ListKind, TextKey>
+const kinds = { courses: 'exploreCourses', lectures: 'exploreLectures', paths: 'learningPlural', sets: 'savedPracticeTitle', exams: 'navExams', materials: 'materialLibrary' } as const satisfies Record<ListKind, TextKey>
 </script>
 
 <template>
@@ -62,7 +68,7 @@ const kinds = { courses: 'exploreCourses', lectures: 'exploreLectures', paths: '
         </ToggleGroup>
         <Toggle variant="outline" class="px-3 pointer-coarse:h-11" :model-value="!!filter.home" @update:model-value="on => look({ home: on ? '1' : undefined })">{{ i18n.t('courseOnHome') }}</Toggle>
       </div>
-      <ToggleGroup type="single" class="max-w-full overflow-x-auto" :aria-label="i18n.t('exploreKind')" :model-value="kind" @update:model-value="value => value && look({ kind: value === 'courses' ? undefined : String(value) })">
+      <ToggleGroup ref="kindRow" type="single" class="max-w-full overflow-x-auto" :aria-label="i18n.t('exploreKind')" :model-value="kind" @update:model-value="value => value && look({ kind: value === 'courses' ? undefined : String(value) })">
         <ToggleGroupItem v-for="(label, entry) in kinds" :key="entry" :value="entry" class="px-3 pointer-coarse:h-11">{{ i18n.t(label) }}</ToggleGroupItem>
       </ToggleGroup>
     </div>

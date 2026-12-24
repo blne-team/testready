@@ -19,11 +19,12 @@ export const subjects = `(SELECT json_extract(value, '$.id') AS id, json_extract
 const studying = ['learning.view', 'practice.view'] as const
 /** Something published in course `course` (a SQL expression) opens for them. */
 const partOpens = (course: string) => `(EXISTS (SELECT 1 ${lectures(course)} AND ${heldAt('learning.view', 'l.id')})
-  OR EXISTS (SELECT 1 ${sets(course)} AND ${heldAt('practice.view', 'd.id')}) OR EXISTS (SELECT 1 ${exams(course)} AND ${heldAt('practice.view', 'e.id')}))`
+  OR EXISTS (SELECT 1 ${sets(course)} AND ${heldAt('practice.view', 'd.id')}) OR EXISTS (SELECT 1 ${exams(course)} AND ${heldAt('practice.view', 'e.id')})
+  OR EXISTS (SELECT 1 ${materials(course)} AND ${heldAt('learning.view', 'm.id')}))`
 
 /**
  * What is published in course `course` (a SQL expression), for a FROM: the lectures `l` of its learnings `g`, its practice sets `d` with their newest release `r`,
- * and its exams `e`. Each begins at the course: SQLite, which keeps no statistics here, would read the whole organization's, so the
+ * its exams `e` and its study materials `m`. Each begins at the course: SQLite, which keeps no statistics here, would read the whole organization's, so the
  * indexes are named and CROSS JOIN keeps the order.
  */
 export const lectures = (course: string) => `FROM learnings g INDEXED BY learnings_collection CROSS JOIN learning_lectures l INDEXED BY learning_lectures_learning ON l.organization_id = ?1 AND l.learning_id = g.id AND l.published_revision IS NOT NULL
@@ -31,12 +32,13 @@ export const lectures = (course: string) => `FROM learnings g INDEXED BY learnin
   WHERE g.organization_id = ?1 AND g.collection_id = ${course} AND g.owner_id IS NULL AND g.published_revision IS NOT NULL`
 const sets = (course: string) => `FROM practice_sets d INDEXED BY practice_sets_collection CROSS JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id AND r.exam_only = 0 AND ${newestRelease('r')} WHERE d.organization_id = ?1 AND d.collection_id = ${course}`
 const exams = (course: string) => `FROM collection_exams e INDEXED BY collection_exams_collection WHERE e.organization_id = ?1 AND e.collection_id = ${course} AND e.published_revision IS NOT NULL`
+const materials = (course: string) => `FROM materials m INDEXED BY materials_collection WHERE m.organization_id = ?1 AND m.collection_id = ${course} AND m.published_revision IS NOT NULL`
 
-/** Item `item` of a course (a row alias of `resources`), but for a material, is published, so that a learner may meet it; so is a course that is open. */
+/** Item `item` of a course (a row alias of `resources`) is published, so that a learner may meet it; so is a course that is open. */
 export const publishedItem = (item: string) => {
   const table = (name: string) => `EXISTS (SELECT 1 FROM ${name} part WHERE part.organization_id = ?1 AND part.id = ${item}.id AND part.published_revision IS NOT NULL)`
   return `CASE ${item}.kind WHEN 'collection' THEN ${collectionOpen(`${item}.id`)} WHEN 'learning' THEN ${table('learnings')} WHEN 'module' THEN ${table('learning_modules')} WHEN 'lecture' THEN ${table('learning_lectures')}
-  WHEN 'set' THEN EXISTS (SELECT 1 FROM catalog_releases r WHERE r.organization_id = ?1 AND r.practice_set_id = ${item}.id AND r.exam_only = 0 AND ${newestRelease('r')}) WHEN 'exam' THEN ${table('collection_exams')} ELSE 0 END`
+  WHEN 'set' THEN EXISTS (SELECT 1 FROM catalog_releases r WHERE r.organization_id = ?1 AND r.practice_set_id = ${item}.id AND r.exam_only = 0 AND ${newestRelease('r')}) WHEN 'exam' THEN ${table('collection_exams')} WHEN 'material' THEN ${table('materials')} ELSE 0 END`
 }
 const heldScopes = (which: string) => `SELECT scope_id FROM holdings WHERE permission ${which}`
 
@@ -111,15 +113,15 @@ export const lectureViewed = `(courses.views OR ${heldAt('learning.view', 'l.id'
 export const courseFields = `courses.id, c.title, c.summary, (SELECT json_object('id', subject.id, 'name', subject.name) FROM ${subjects} subject WHERE subject.id = c.subject_id) AS subject,
   courses.opens, CASE WHEN courses.opens < 2 THEN c.access_note END AS note, courses.home,
   (SELECT COUNT(*) ${lectures('courses.id')} AND ${found('l.id', 'learning.view')}) AS lectures, (SELECT COUNT(*) ${sets('courses.id')} AND ${found('d.id', 'practice.view')}) AS sets,
-  (SELECT COUNT(*) ${exams('courses.id')} AND ${found('e.id', 'practice.view')}) AS exams,
+  (SELECT COUNT(*) ${exams('courses.id')} AND ${found('e.id', 'practice.view')}) AS exams, (SELECT COUNT(*) ${materials('courses.id')} AND ${found('m.id', 'learning.view')}) AS materials,
   (SELECT COUNT(*) FROM lecture_progress lp JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = lp.lecture_id AND l.published_revision = lp.revision JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
     WHERE lp.organization_id = ?1 AND lp.member_id = ${me} AND lp.completed AND g.collection_id = courses.id AND g.owner_id IS NULL) AS completed,
   CASE WHEN courses.opens > 0 THEN (SELECT l.id ${lectures('courses.id')} AND ${lectureViewed} ORDER BY json_extract(g.publication, '$.title') COLLATE NOCASE, g.id,
     json_extract(shelf.publication, '$.position'), shelf.id, json_extract(l.publication, '$.position'), l.id LIMIT 1) END AS cover`
 export const courseFrom = 'FROM courses JOIN collections c ON c.organization_id = ?1 AND c.id = courses.id'
 export type CourseRow = Omit<Course, 'subject' | 'opens' | 'counts' | 'home'> & { subject: string | null; opens: 0 | 1 | 2; home: number } & Course['counts']
-export const courseOf = ({ subject, opens, home, lectures, sets, exams, ...row }: CourseRow): Course =>
-  ({ ...row, subject: subject === null ? null : JSON.parse(subject), opens: (['none', 'part', 'whole'] as const)[opens], home: home === 1, counts: { lectures, sets, exams } })
+export const courseOf = ({ subject, opens, home, lectures, sets, exams, materials, ...row }: CourseRow): Course =>
+  ({ ...row, subject: subject === null ? null : JSON.parse(subject), opens: (['none', 'part', 'whole'] as const)[opens], home: home === 1, counts: { lectures, sets, exams, materials } })
 
 /** The learning `g` in its collection `c` (row aliases) as a `LearningPlace`, as JSON. */
 export const learningPlace = (g: string, c: string) => `json_object('id', ${g}.id, 'title', json_extract(${g}.publication, '$.title'), 'course', json_object('id', ${c}.id, 'title', ${c}.title), 'alone', json(iif(${isAlone(g)}, 'true', 'false')))`

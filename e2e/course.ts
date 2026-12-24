@@ -8,7 +8,7 @@ import type { Person } from './people.ts'
 interface Lecture { title: string; lesson: unknown }
 const learning = JSON.parse(readFileSync(new URL('../workers/tests/fixtures/course-pack/learning.json', import.meta.url), 'utf8')) as { title: string; modules: { lectures: Lecture[] }[] }
 export const lectures = learning.modules.flatMap(module => module.lectures).map(({ title, lesson }) => ({ title, lesson: lessonDocument.parse(lesson) }))
-export const course = { title: coursePack.collection.title, subject: coursePack.collection.subject!, learning: learning.title, set: coursePack.practiceSets[0]!.title, exam: coursePack.exams![0]!.title }
+export const course = { title: coursePack.collection.title, subject: coursePack.collection.subject!, learning: learning.title, set: coursePack.practiceSets[0]!.title, exam: coursePack.exams![0]!.title, material: coursePack.materials[0]! }
 
 type Question = { prompt: string; interaction: { kind: string; options?: { text: string; correct?: boolean }[]; blanks?: { accepted: string[] }[] } }
 /** What a reader sees of Markdown text. */

@@ -1,12 +1,12 @@
 import {
   materialAccept, materialFileLimits, materialFormatOf, materialLimits, materialTranscriptLimits, newId, sectionBatches, speechClipFormat, transcribedView, type DocumentRef,
-  type Material, type MaterialFile, type MaterialPartUpload, type MaterialRead, type MaterialSave, type MaterialSection,
+  type LearnerMaterial, type Material, type MaterialFile, type MaterialPartUpload, type MaterialRead, type MaterialSave, type MaterialSection,
   type MaterialTranscript, type UploadedPart,
 } from '@testready/shared'
 import type { useI18nStore } from '@/i18n/store'
 import { readSections, type DocumentReading } from '@/ui/documentText'
-import { apiUrl, hostedRequest, putStoredFile } from './http'
-import { useHostedSession } from './session'
+import { hostedRequest, putStoredFile } from './http'
+import { orgRequest, orgUrl, useOrganization } from './organization'
 
 /**
  * Materials of both scopes as every page reads and writes them (design/learning.md §8): one route reads a material at a
@@ -15,10 +15,13 @@ import { useHostedSession } from './session'
  * transcribed in rounds of speech clips, and a save sends a material's details, then its sections in batches.
  */
 
-const revisionPath = ({ materialId, revision }: DocumentRef) => `/catalog/materials/${encodeURIComponent(materialId)}/revisions/${revision}`
+const revisionPath = ({ materialId, revision }: DocumentRef) => `/materials/${encodeURIComponent(materialId)}/revisions/${revision}`
 
 /** A material's original at a revision: its draft's for staff, its publication's for readers, a learner's own for them. */
-export const materialFileUrl = (document: DocumentRef) => apiUrl(`${revisionPath(document)}/file`)
+export const materialFileUrl = (document: DocumentRef) => orgUrl(`${revisionPath(document)}/file`)
+
+/** The published material of a course, or that it is there and locked. */
+export const readPublishedMaterial = (id: string, signal: AbortSignal) => orgRequest<{ material: LearnerMaterial }>(`/materials/${encodeURIComponent(id)}/published`, signal)
 
 /** A material at a revision, with all its sections, read a page at a time, and its original. */
 export async function readMaterial(document: DocumentRef, signal: AbortSignal): Promise<Material> {
@@ -26,7 +29,7 @@ export async function readMaterial(document: DocumentRef, signal: AbortSignal): 
   let from: number | null = 0
   let material: MaterialRead['material'] | undefined
   while (from !== null) {
-    const read: MaterialRead = await hostedRequest<MaterialRead>(`${revisionPath(document)}?from=${from}`, signal)
+    const read: MaterialRead = await orgRequest<MaterialRead>(`${revisionPath(document)}?from=${from}`, signal)
     material = read.material
     sections.push(...read.sections)
     from = read.next
@@ -38,14 +41,14 @@ export async function readMaterial(document: DocumentRef, signal: AbortSignal): 
 export type MaterialFileProblem = 'materialFormatUnsupported' | 'materialMediaUntranscribed' | 'fileLargerThan' | 'materialFileNameLong'
   | 'workspaceFileUnreadable' | 'materialTranscriptEmpty'
 
-/** Whether the site transcribes audio and video, which become materials only then, from the session's offered capabilities. */
-export const transcribesMedia = () => useHostedSession().siteAi.capabilities.includes('transcription')
+/** Whether the organization transcribes audio and video, which become materials only then. */
+export const transcribesMedia = () => !!useOrganization().current?.media.includes('transcription')
 
 /** What a file chooser offers as a material's original: documents, and audio and video while the site transcribes them. */
 export const originalAccept = () => materialAccept(transcribesMedia())
 
-/** The largest original the site takes, from the session. */
-export const originalMaxBytes = () => useHostedSession().siteLimits.uploadBytes
+/** The largest original the organization takes. */
+export const originalMaxBytes = () => useOrganization().current!.uploadBytes
 
 /** The message of a problem with a material's original, with the limit it names. */
 export function materialProblemText(i18n: ReturnType<typeof useI18nStore>, problem: MaterialFileProblem) {

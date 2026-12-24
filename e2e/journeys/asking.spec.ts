@@ -1,4 +1,4 @@
-import { course } from '../course.ts'
+import { course, setQuestions } from '../course.ts'
 import { expect, test } from '../people.ts'
 
 test('someone asks for a course that is closed to them, and is let in', async ({ arrive }) => {
@@ -14,7 +14,7 @@ test('someone asks for a course that is closed to them, and is let in', async ({
   await expect(learner.button(words('askWithdraw'))).toBeVisible()
   await learner.audit('a request that waits')
   // A locked set of it says the same, and asks for nothing twice.
-  await learner.link(new RegExp(course.set)).click()
+  await learner.link(new RegExp(course.set)).filter({ hasText: words('catalogQuestionCount', setQuestions.length) }).click()
   await expect(learner.button(words('askWithdraw'))).toBeVisible()
 
   const lead = await arrive('content-manager')

@@ -1,15 +1,16 @@
 import {
   browserView, materialViewOf, newId, pageLimits, type MaterialDetails, type MaterialFile, type MaterialRead, type MaterialSave, type MaterialSection,
-  type MaterialSectionBatch, type MaterialTextFormat, type OwnMaterial,
+  type MaterialSectionBatch, type MaterialTextFormat, type OwnMaterial, type ItemPage, type LearnerMaterial,
 } from '@testready/shared'
 import type { Scope } from '../access/access'
 import { collectionOpen, ownWorkPlace } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import { allowed } from '../access/rule'
-import { bytePage, bytePageOf, type RequestContext } from '../platform/http'
-import { notFound } from '../platform/request'
+import { bytePage, bytePageOf, pageOf, type RequestContext } from '../platform/http'
+import { notFound, sortCursorOf, type SortCursor } from '../platform/request'
 import { quotaUse, textStorageOf, textStorageRoom, type TextUse } from '../platform/quotas'
 import { claimWindowStart, storedFiles } from '../platform/stored-objects'
+import { within, type Within } from './courses'
 import { materialHeading, materialPassages } from './material-text'
 
 /**
@@ -216,9 +217,37 @@ export const ownMaterialFields = "m.id, json_extract(m.publication, '$.title') A
 export const ownMaterialOf = (row: { id: string; title: string; file: string | null }): OwnMaterial =>
   ({ ...row, file: row.file ? JSON.parse(row.file) as MaterialFile : null })
 
+type PublishedRow = Pick<LearnerMaterial, 'id' | 'revision' | 'title' | 'edition'> & { type: string | null; courseId: string; courseTitle: string; accessNote: string; opens: number }
+const publishedTitle = "json_extract(m.publication, '$.title')"
+const publishedOrder = ['c.title COLLATE NOCASE', 'c.id', `NOT ${allowed('learning.view', 'm.id')}`, `${publishedTitle} COLLATE NOCASE`, 'm.id']
+const learnerMaterial = ({ type, courseId, courseTitle, accessNote, opens, ...material }: PublishedRow): LearnerMaterial =>
+  ({ ...material, view: type === null ? null : materialViewOf(type) ?? null, collection: { id: courseId, title: courseTitle }, locked: opens ? null : { note: accessNote } })
+
 /** Materials as their readers and owners use them: any material at a revision its reader may read, and a member's own. */
 export class Materials extends MaterialStore {
   constructor(scope: Scope) { super(scope) }
+
+  /** A page of the published materials of the courses within `filter`, by course, what opens before what is locked, then title. */
+  async published(cursor: SortCursor | null, filter: Within = {}): Promise<ItemPage<LearnerMaterial>> {
+    const after = cursor ?? []
+    const only = within(filter, 'c.id', publishedTitle, 3 + after.length)
+    const { results } = await this.publishedRows(`${only.sql} AND ${cursor ? `(${publishedOrder.join(', ')}) > (?3, ?4, ?5, ?6, ?7)` : '1'} ORDER BY ${publishedOrder.join(', ')} LIMIT ${pageLimits.courseMaterials + 1}`, ...after, ...only.args)
+    const { page, last } = pageOf(results, pageLimits.courseMaterials)
+    return { items: page.map(learnerMaterial), nextCursor: last ? sortCursorOf(last.courseTitle, last.courseId, last.opens ? 0 : 1, last.title, last.id) : null }
+  }
+
+  /** The published material `id` of a course, which the session may read or know of. */
+  async publishedOne(id: string): Promise<LearnerMaterial | null> {
+    const { results: [row] } = await this.publishedRows('m.id = ?3', id)
+    return row ? learnerMaterial(row) : null
+  }
+
+  private publishedRows(where: string, ...args: unknown[]) {
+    return this.prepare(`SELECT m.id, m.published_revision AS revision, ${publishedTitle} AS title, json_extract(m.publication, '$.edition') AS edition, json_extract(m.publication, '$.file.type') AS type,
+        c.id AS courseId, c.title AS courseTitle, c.access_note AS accessNote, ${allowed('learning.view', 'm.id')} AS opens
+      FROM materials m INDEXED BY materials_collection JOIN collections c ON c.organization_id = ?1 AND c.id = m.collection_id
+      WHERE m.organization_id = ?1 AND m.published_revision IS NOT NULL AND ${collectionOpen('c.id')} AND (${allowed('learning.view', 'm.id')} OR ${allowed('content.discover', 'm.id')}) AND ${where}`, ...args).all<PublishedRow>()
+  }
 
   /** The details a reader reads at `revision`: a publication, or a collection material's draft for its staff. */
   private content(id: string, revision: number) {

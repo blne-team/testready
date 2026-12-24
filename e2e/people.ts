@@ -1,7 +1,9 @@
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
 import { newId, practiceSetRequests, type CollectionDetail, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
 import { course, setQuestions } from './course.ts'
+import { createHash } from 'node:crypto'
 import { audit } from './audit.ts'
+import { pdf } from './pdf.ts'
 import { origin, organizationSlug, ownerState } from './site.ts'
 import { wordsOf, type Words } from './words.ts'
 
@@ -91,6 +93,19 @@ class Staff {
     await this.send('PUT', `/practice-sets/${set}/publication`, { revision })
     await this.send('PUT', `/collections/${collection}/publication`, {})
     return { collection, set }
+  }
+  /** Publishes a study material of the course whose original is a PDF with these pages, and answers its id. */
+  async handout(collection: string, title: string, pages: string[]) {
+    const [id, key] = [newId(), newId()]
+    const data = pdf(pages)
+    const stored = await this.request.fetch(`/api/v1/orgs/${this.organization}/collections/${collection}/material-files/${key}?name=handout.pdf`,
+      { method: 'PUT', data, headers: { Origin: origin, 'Content-Type': 'application/pdf', 'X-Content-SHA256': createHash('sha256').update(data).digest('hex') } })
+    expect(stored.ok(), `the original: ${stored.status()}`).toBe(true)
+    const { save } = await this.send<{ save: string }>('PUT', `/materials/${id}`, { collectionId: collection, title, edition: '', sourceUrl: '', practiceSetIds: [], file: key, revision: null })
+    const sections = pages.map((text, index) => ({ id: newId(), locator: `Page ${index + 1}`, text, format: 'plain', page: index + 1 }))
+    await this.send('PUT', `/materials/${id}/sections`, { save, from: 0, sections, last: true })
+    await this.send('PUT', `/materials/${id}/publication`, { revision: 0 })
+    return id
   }
   /** Says who can open an item that had nothing of its own to say. */
   open = (item: string, opening: Opening) => this.send('PUT', `/access/${item}/opening`, { opening, expected: null })

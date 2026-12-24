@@ -15,7 +15,7 @@ const studies = (kind: string, may: (permission: 'learning.view' | 'practice.vie
 const publishedTitle = (id: string, kind: string) => {
   const titled = (table: string) => `(SELECT json_extract(publication, '$.title') FROM ${table} WHERE organization_id = ?1 AND id = ${id})`
   return `CASE ${kind} WHEN 'collection' THEN (SELECT title FROM collections WHERE organization_id = ?1 AND id = ${id}) WHEN 'learning' THEN ${titled('learnings')} WHEN 'module' THEN ${titled('learning_modules')}
-    WHEN 'lecture' THEN ${titled('learning_lectures')} WHEN 'exam' THEN ${titled('collection_exams')}
+    WHEN 'lecture' THEN ${titled('learning_lectures')} WHEN 'exam' THEN ${titled('collection_exams')} WHEN 'material' THEN ${titled('materials')}
     WHEN 'set' THEN (SELECT title FROM catalog_releases WHERE organization_id = ?1 AND practice_set_id = ${id} ORDER BY version DESC LIMIT 1) END`
 }
 

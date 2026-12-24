@@ -1,10 +1,10 @@
-import { accessRequestLimits, dayMs, newId, type AccessRequest, type CourseList, type CoursePage, type FoundLecture, type ItemPage, type LearnerSet, type LearningOverview, type LearnerHome, type OwnAccessRequest, type PlaceAccess } from '@testready/shared'
+import { accessRequestLimits, dayMs, newId, type AccessRequest, type CourseList, type CoursePage, type FoundLecture, type ItemPage, type LearnerMaterial, type LearnerSet, type LearningOverview, type LearnerHome, type OwnAccessRequest, type PlaceAccess } from '@testready/shared'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { expectStatus, json } from './helpers/api'
-import { lectureFixture, type LectureFixture } from './helpers/authoring'
+import { citedMaterial, lectureFixture, type LectureFixture } from './helpers/authoring'
 import { sql } from './helpers/fixtures'
-import type { TestMember } from './helpers/organizations'
+import { organization, type TestMember } from './helpers/organizations'
 import { choices, practising, publishExam, publishSet } from './helpers/practice'
 
 /** Copies of the fixture's published lecture, with its lesson, so that its module holds `total` lectures. All their ids, in order. */
@@ -103,6 +103,45 @@ describe('who can open an item', () => {
     // An item not published says nothing of itself.
     await expectStatus(fixture.author(`/lectures/${lecture}/publication`, 'DELETE'), 200)
     expect((await read(alice))[0]).toEqual(['whole'])
+  })
+
+  it('opens study materials as the rest of a course, one by one', async () => {
+    const org = await organization()
+    const [physics, chemistry] = [await org.collection('Physics'), await org.collection('Chemistry')]
+    for (const collection of [physics, chemistry]) await org.open(collection)
+    const [guide] = await citedMaterial(org, physics, 'Winding text.')
+    const [book] = await citedMaterial(org, physics, 'The whole book.')
+    const [other] = await citedMaterial(org, chemistry, 'Bonds.')
+    const [reader, visitor, day, stranger] = [await org.member('reader'), await org.member('visitor'), await org.member('day'), await org.member('stranger')]
+    await org.give(reader.id, 'learner', physics)
+    await org.give(visitor.id, 'preview-visitor', physics)
+    await org.give(await org.group('Day class', day.id), 'learner', chemistry)
+    const listed = async (who: TestMember, query = ''): Promise<ItemPage<LearnerMaterial>> => json(await org.call(who, `/materials${query}`))
+    const seen = async (who: TestMember) => Object.fromEntries((await listed(who)).items.map(({ id, locked }) => [id, locked ? 'locked' : 'open']))
+    const text = (who: TestMember, { materialId }: { materialId: string }) => org.call(who, `/materials/${materialId}/revisions/0`)
+    expect(await seen(reader)).toEqual({ [guide!.materialId]: 'open', [book!.materialId]: 'open' })
+    expect(await seen(visitor)).toEqual({ [guide!.materialId]: 'locked', [book!.materialId]: 'locked' })
+    expect(await seen(day)).toEqual({ [other!.materialId]: 'open' })
+    expect(await seen(stranger)).toEqual({})
+    // The guide is free, and the book for those given it.
+    await org.opening(guide!.materialId, 'free')
+    await org.opening(book!.materialId, 'given')
+    expect(await seen(reader)).toEqual({ [guide!.materialId]: 'open', [book!.materialId]: 'locked' })
+    expect(await seen(visitor)).toEqual({ [guide!.materialId]: 'open', [book!.materialId]: 'locked' })
+    await expectStatus(text(visitor, guide!), 200)
+    for (const [who, material] of [[visitor, book!], [reader, book!], [day, guide!]] as const) await expectStatus(text(who, material), 404)
+    // It makes the course one that opens in part, and the book can be asked for itself.
+    const course = async (who: TestMember) => { const { items }: CourseList = await json(await org.call(who, '/courses')); return items.map(({ opens, counts }) => [opens, counts.materials]) }
+    expect([await course(visitor), await course(reader)]).toEqual([[['part', 2]], [['part', 2]]])
+    expect((await json(await org.call(reader, `/requests/${book!.materialId}`))).place).toEqual({ id: book!.materialId, kind: 'material', name: 'Reference' })
+    const page: CoursePage = await json(await org.call(reader, `/courses/${physics}`))
+    expect(page.materials.items.map(({ id }) => id)).toEqual([guide!.materialId, book!.materialId])
+    expect((await listed(reader, '?q=nothing')).items).toEqual([])
+    expect((await json(await org.call(reader, `/materials/${book!.materialId}/published`))).material).toMatchObject({ title: 'Reference', view: null, collection: { id: physics }, locked: { note: '' } })
+    await expectStatus(org.call(day, `/materials/${guide!.materialId}/published`), 404)
+    // Withdrawn, it is there for nobody.
+    await expectStatus(org.call(org.owner, `/materials/${guide!.materialId}/publication`, 'DELETE'), 200)
+    expect(await seen(visitor)).toEqual({ [book!.materialId]: 'locked' })
   })
 
   it('is changed by those who decide who learns there, from what they saw, and leaves a record', async () => {

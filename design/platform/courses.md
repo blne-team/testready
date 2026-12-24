@@ -4,7 +4,7 @@
 
 ## Decisions
 
-1. **A course is a collection.** That is the word people see, everywhere. A learning becomes a *learning path* of its course. The code keeps `collection` and `learning`, as the [glossary](../glossary.md) says.
+1. **A course is a collection.** That is the word people see, everywhere. It holds lectures in learning paths, practice sets (its question banks), exams and study materials: documents, slides, recordings and text. A learning becomes a *learning path* of its course. The code keeps `collection` and `learning`, as the [glossary](../glossary.md) says.
 2. **Home is what is mine, Explore is what I can reach.** No list does both.
 3. **What is given to someone, or to a group of theirs, is on their Home by itself.** What is open to everyone is in Explore until they add it. They may take any course off Home.
 4. **Each organization has its own short list of subjects, and a course is in at most one.** One level, no free tags: tags drift into near-duplicates, and [too many categories hide things](https://baymard.com/research/homepage-and-category-usability).
@@ -14,8 +14,8 @@
 | Page | The person wants to | The read answers | They can |
 | --- | --- | --- | --- |
 | **Home** | Do the next thing | The board where they stopped; courses given to them and not begun, and through which group; what waits; their week; their courses, last used first, six of them; the subjects there are | Go on, open, take off Home |
-| **Explore** | Find something | The subjects with how many courses each has for them, and the first page of courses: title, summary, subject, counts, whether it opens, whether it is on Home, its picture | Search, choose a subject, show lectures, learning paths, practice or exams instead, add to Home |
-| **A course** | See all of one course | What it is, how far they are, its paths, practice sets, exams, their open mistakes, and paths they made themselves | Go on, practise, take an exam, make a path of their own, add or take off Home |
+| **Explore** | Find something | The subjects with how many courses each has for them, and the first page of courses: title, summary, subject, counts, whether it opens, whether it is on Home, its picture | Search, choose a subject, show lectures, learning paths, practice, exams or study materials instead, add to Home |
+| **A course** | See all of one course | What it is, how far they are, its paths, practice sets, exams, study materials, their open mistakes, and paths they made themselves | Go on, practise, take an exam, make a path of their own, add or take off Home |
 
 The sidebar is Home, Explore, Practice, Exams, Records. **Practice and Exams keep to the person's own courses,** and lead to Explore for the rest. **Records stays whole,** also for courses taken off Home.
 
@@ -50,6 +50,21 @@ So the database stores **only what someone chose**. Everything else follows from
 - **A course's picture is the board of its first lecture,** as everywhere else ([pages.md](pages.md#how-pages-behave)). One with only practice has a plain board.
 - **Counts are what the person would find,** not what the course holds.
 
+## Study materials
+
+**Learners read them** on the course's page and in Explore. A material has a page of its own: its original (a PDF or slides page by page, a recording to play) and its text by sections. The address `?section=` opens it at a section. Each opens as everything in a course does ([opening-content.md](opening-content.md)).
+
+**They are one source for people and for agents.** People open and read them; agents search and read the same ones. There is one store, one search index and one access rule, so an agent never finds what its person could not open, and no material is for agents alone. What learners may not read is not published, or is only for people given it.
+
+**Agents search them** (plan, with the move of agent connections and the tutor to organizations):
+
+- **One search,** over the published materials of the courses that open for the person, with the same filter as every list (`course`, `subject`, `home`). It answers passages, best first, each with its material, section and place in it. The tutor and connected agents call the same one, and it replaces the tutor's own query.
+- **A question asked anywhere in a course may use every material of that course that opens for the person,** the ones its lecture or learning cites first. Today a question in a learning sees only the sections the learning cites.
+- **What is closed is never used or mentioned.** The search has the access rule in it, as every list does.
+- **Every answer cites the sections it used,** and a citation leads to that section on the material's page, where the person can check it.
+- **A connected agent** gets a tool that searches and the one that reads a material (`read_material`), as far as both the person and its own role allow.
+- **During a timed exam** neither searches for that person ([access.md](access.md#conditions)).
+
 ## Data
 
 - **`home_courses`** holds what a member chose about their Home, and when. Without a row, roles and records decide.
@@ -68,7 +83,8 @@ So the database stores **only what someone chose**. Everything else follows from
 | `GET …/home?today=` | Where they stopped, their week and what waits, with `given`, `courses` (six of each), `total` and `subjects` |
 | `GET …/courses` | A page of courses. The first also has the subjects with their counts |
 | `GET …/courses/:id` | The course page: the course, the first page of its paths, sets and exams, and its path whole when it has only one |
-| `GET …/learnings`, `…/lectures`, `…/practice/sets`, `…/practice/exams` | A page of what is in courses |
+| `GET …/learnings`, `…/lectures`, `…/practice/sets`, `…/practice/exams`, `…/materials` | A page of what is in courses |
+| `GET …/materials/:id/published` | A published material, or that it is there and locked |
 | `PUT …/courses/:id/home` `{ shown }` | The course as it is listed now. Repeating it changes nothing |
 | `PUT …/collections/:id` | A course's title, summary and subject, by its staff |
 | `PUT …/settings/subjects` | The subjects |

@@ -2,7 +2,7 @@
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronRight, Lock } from '@lucide/vue'
-import { noSubject, type Course, type CourseFilter, type CourseList, type FoundLecture, type LearnerExam, type LearnerSet, type StudiedLearning, type SubjectCourses } from '@testready/shared'
+import { noSubject, type Course, type CourseFilter, type CourseList, type FoundLecture, type LearnerExam, type LearnerMaterial, type LearnerSet, type StudiedLearning, type SubjectCourses } from '@testready/shared'
 import { readList, type ListKind } from '@/app/courses'
 import ExamRows from '@/app/ExamRows.vue'
 import { useHomeChoice } from '@/app/homeChoice'
@@ -18,6 +18,7 @@ import RowList from '@/ui/RowList.vue'
 import { Button } from '@/ui/components/button'
 import CourseCards from '../CourseCards.vue'
 import LearningRow from '../LearningRow.vue'
+import MaterialRows from '../materials/MaterialRows.vue'
 
 /** What Explore found of one kind. The page makes another when what is looked for changes. */
 const props = defineProps<{ kind: ListKind; filter: CourseFilter }>()
@@ -25,7 +26,7 @@ const emit = defineEmits<{ subjects: [subjects: SubjectCourses[]] }>()
 const i18n = useI18nStore()
 const router = useRouter()
 
-type Row = Course | FoundLecture | StudiedLearning | LearnerSet | LearnerExam
+type Row = Course | FoundLecture | StudiedLearning | LearnerSet | LearnerExam | LearnerMaterial
 const list = usePagedList('items', readList(props.kind, props.filter) as (cursor: string | null, signal: AbortSignal) => Promise<ListPage<'items', Row>>, {
   onPage: page => { const { subjects } = page as Partial<CourseList>; if (subjects) emit('subjects', subjects) },
 })
@@ -46,6 +47,7 @@ const subjectOf = ({ subject }: Course) => subject ?? { id: noSubject, name: i18
       </div>
       <SetRows v-else-if="kind === 'sets'" :sets="rows as LearnerSet[]" course />
       <ExamRows v-else-if="kind === 'exams'" :exams="rows as LearnerExam[]" course @changed="list.load" />
+      <MaterialRows v-else-if="kind === 'materials'" :materials="rows as LearnerMaterial[]" course />
       <RowList v-else-if="kind === 'paths'"><li v-for="learning in rows as StudiedLearning[]" :key="learning.id"><LearningRow :learning="learning" /></li></RowList>
       <RowList v-else>
         <li v-for="lecture in rows as FoundLecture[]" :key="lecture.id">

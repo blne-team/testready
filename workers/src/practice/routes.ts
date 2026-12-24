@@ -5,6 +5,7 @@ import { memberOf } from '../access/access'
 import { organizationRoute } from '../access/routes'
 import { courseFilter } from '../catalog/courses'
 import { writtenAnswerJudge } from '../catalog/grading'
+import { Materials } from '../catalog/materials'
 import { Courses } from '../learning/courses'
 import { Study } from '../learning/study'
 import { digest } from '../platform/digest'
@@ -44,12 +45,12 @@ const refusalStatus = { sign_in_required: 401, not_allowed: 403, not_found: 404,
 /** A course as its page opens: what is in it for the person, and its learning whole when that is its only path. */
 route('GET', '/courses/:id', async c => {
   const [id, study, filter] = [param(c, 'id'), new Study(c), { courses: [param(c, 'id')] }]
-  const [course, paths, sets, exams] = await Promise.all([new Courses(c.get('scope')).course(id), study.learnings(null, filter), offers(c).sets(null, filter), offers(c).exams(null, filter)])
+  const [course, paths, sets, exams, materials] = await Promise.all([new Courses(c.get('scope')).course(id), study.learnings(null, filter), offers(c).sets(null, filter), offers(c).exams(null, filter), new Materials(c.get('scope')).published(null, filter)])
   if (!course) return notFound(c)
   // A course's own path comes before those the member made in it.
   const [only, ...others] = paths.items.filter(({ owned }) => !owned)
   const path = only && !others.length ? await study.overview(only.id) : null
-  return c.json({ course, paths, path: path?.alone ? path : null, sets, exams } satisfies CoursePage)
+  return c.json({ course, paths, path: path?.alone ? path : null, sets, exams, materials } satisfies CoursePage)
 })
 route('GET', '/practice/sets', async c => c.json(await offers(c).sets(sortCursor(c.req.query('cursor'), 5), await courseFilter(c))))
 route('GET', '/practice/sets/:id', async c => {
