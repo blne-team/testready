@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter, type LocationQueryValue } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryValue } from 'vue-router'
 import { Search } from '@lucide/vue'
 import { refDebounced } from '@vueuse/core'
 import { courseLimits, noSubject, type CourseFilter, type SubjectCourses } from '@testready/shared'
@@ -32,7 +32,9 @@ const look = (change: Record<string, string | undefined>) => router.replace({ qu
 
 const words = ref(filter.value.q ?? '')
 const asked = refDebounced(computed(() => words.value.trim()), searchPauseMs)
-watch(asked, q => { if (q !== (filter.value.q ?? '')) void look({ q: q || undefined }) })
+const searching = watch(asked, q => { if (q !== (filter.value.q ?? '')) void look({ q: q || undefined }) })
+// Someone who types and goes on to a course at once is not called back by the search.
+onBeforeRouteLeave(() => searching.stop())
 watch(() => filter.value.q, q => { if ((q ?? '') !== asked.value) words.value = q ?? '' })
 
 const subjects = shallowRef<SubjectCourses[]>([])

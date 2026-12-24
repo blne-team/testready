@@ -28,7 +28,7 @@ export const groupInput = z.strictObject({ name: z.string().trim().min(1).max(ro
 /** The roles the platform builds in for staff to give, by their ids, in the order they are listed. The schema creates them. */
 export const builtInRoles = [
   'owner', 'administrator', 'people-manager', 'account-recovery', 'ai-manager', 'auditor', 'group-manager', 'content-manager', 'author', 'publisher',
-  'learner', 'learner-with-tutor', 'practice-learner', 'preview-visitor', 'preview-reader',
+  'learner', 'learner-with-tutor', 'practice-learner', 'preview-visitor',
 ] as const
 export type BuiltInRole = typeof builtInRoles[number]
 
@@ -46,7 +46,7 @@ export type RoleInput = z.infer<typeof roleInput>
 
 /** Who may be given a role: a member, a group, or everyone in the organization (the organization itself). */
 type PrincipalKind = Extract<ResourceKind, 'organization' | 'group' | 'space'>
-interface NamedResource<K extends ResourceKind = ResourceKind> { id: string; kind: K; name: string }
+export interface NamedResource<K extends ResourceKind = ResourceKind> { id: string; kind: K; name: string }
 
 /** A role someone holds, and the scope it was given at, which may lie above the place asked about. */
 export interface Assignment {
@@ -59,8 +59,24 @@ export interface Assignment {
   /** Whether this person may take it away. */
   removable: boolean
 }
-/** `GET …/access/:resource`: who holds a role there, and the roles this person may give there. */
-export interface PlaceAccess extends ItemPage<Assignment> { place: NamedResource; roles: Role[] }
+/**
+ * Who can open an item (design/platform/opening-content.md): every member who may know of it (`free`), or only those given a
+ * learner's role at it or in it (`given`). Without one it opens as what it is in does.
+ */
+export const openings = ['free', 'given'] as const
+export type Opening = typeof openings[number]
+/** The kinds of content that have an opening. */
+export const openedKinds = ['collection', 'learning', 'module', 'lecture', 'set', 'exam', 'material'] as const satisfies readonly ResourceKind[]
+/** An item's own opening, and the nearest place above it that has one, which it follows without its own. `edit` is whether this person may change it. */
+export interface ItemOpening { own: Opening | null; above: { opening: Opening; place: NamedResource } | null; edit: boolean }
+/** `PUT …/access/:resource/opening`: changes the opening from the one the person saw. */
+export const openingInput = z.strictObject({ opening: z.enum(openings).nullable(), expected: z.enum(openings).nullable() })
+
+/**
+ * `GET …/access/:resource`: who holds a role there, and the roles this person may give there. Content has its opening; the
+ * organization has how many published courses there are, and how many of them open only for people given them.
+ */
+export interface PlaceAccess extends ItemPage<Assignment> { place: NamedResource; roles: Role[]; opening: ItemOpening | null; courses: { published: number; given: number } | null }
 
 /** `PUT …/access/:resource/:principal/:role`: gives the role, or changes when it ends. */
 export const assignmentInput = z.strictObject({ expiresAt: z.number().int().positive().nullable() })
@@ -71,5 +87,5 @@ export const rolePlaces = ['organization', 'group', 'collection', 'learning', 'm
 /** Whether a role with `held` can do anything at a scope of kind `kind`. */
 export const roleFits = (held: readonly Permission[], kind: ResourceKind) => held.some(name => (permissions[name].scopes as readonly ResourceKind[]).includes(kind))
 
-/** The staff pages that several permissions open, any of them somewhere in the organization: `roles` lists what each role holds. */
-export const permissionsOfStaffPages = { roles: ['access.read', 'content.audience.write', 'roles.manage'] } as const satisfies Record<string, readonly Permission[]>
+/** The staff pages that several permissions open, any of them somewhere in the organization: `roles` lists what each role holds, and `requests` who asks for access. */
+export const permissionsOfStaffPages = { roles: ['access.read', 'content.audience.write', 'roles.manage'], requests: ['access.assign', 'content.audience.write'] } as const satisfies Record<string, readonly Permission[]>

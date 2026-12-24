@@ -1,6 +1,7 @@
 import { courseLimits, noSubject, type Course, type LearningPlace } from '@testready/shared'
+import { collectionOpen } from '../access/conditions'
 import { me, withMe } from '../access/repository'
-import { givenTo, heldAt, holdings } from '../access/rule'
+import { freeInside, givenTo, heldAt, holdings, placesOf } from '../access/rule'
 import type { RequestContext } from '../platform/http'
 import { idField, parseValue, trimmedField } from '../platform/request'
 import { newestRelease } from './releases'
@@ -16,21 +17,28 @@ export const subjects = `(SELECT json_extract(value, '$.id') AS id, json_extract
   FROM organization_settings settings, json_each(settings.subjects) WHERE settings.organization_id = ?1)`
 
 const studying = ['learning.view', 'practice.view'] as const
-/** Something published in course `course` (a SQL expression), which does not open as a whole, opens for them. */
-const partOpens = (course: string) => `(EXISTS (SELECT 1 ${paths(course)} AND EXISTS (SELECT 1 FROM learning_modules part WHERE part.organization_id = ?1 AND part.learning_id = g.id AND part.published_revision IS NOT NULL AND ${heldAt('learning.view', 'part.id')}))
+/** Something published in course `course` (a SQL expression) opens for them. */
+const partOpens = (course: string) => `(EXISTS (SELECT 1 ${lectures(course)} AND ${heldAt('learning.view', 'l.id')})
   OR EXISTS (SELECT 1 ${sets(course)} AND ${heldAt('practice.view', 'd.id')}) OR EXISTS (SELECT 1 ${exams(course)} AND ${heldAt('practice.view', 'e.id')}))`
 
 /**
- * What is published in course `course` (a SQL expression), for a FROM: its learnings `g`, the lectures `l` in them, its practice sets `d` with their newest release `r`,
+ * What is published in course `course` (a SQL expression), for a FROM: the lectures `l` of its learnings `g`, its practice sets `d` with their newest release `r`,
  * and its exams `e`. Each begins at the course: SQLite, which keeps no statistics here, would read the whole organization's, so the
  * indexes are named and CROSS JOIN keeps the order.
  */
-const paths = (course: string) => `FROM learnings g INDEXED BY learnings_collection WHERE g.organization_id = ?1 AND g.collection_id = ${course} AND g.owner_id IS NULL AND g.published_revision IS NOT NULL`
 export const lectures = (course: string) => `FROM learnings g INDEXED BY learnings_collection CROSS JOIN learning_lectures l INDEXED BY learning_lectures_learning ON l.organization_id = ?1 AND l.learning_id = g.id AND l.published_revision IS NOT NULL
   CROSS JOIN learning_modules shelf ON shelf.organization_id = ?1 AND shelf.id = l.published_module_id AND shelf.published_revision IS NOT NULL
   WHERE g.organization_id = ?1 AND g.collection_id = ${course} AND g.owner_id IS NULL AND g.published_revision IS NOT NULL`
 const sets = (course: string) => `FROM practice_sets d INDEXED BY practice_sets_collection CROSS JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id AND r.exam_only = 0 AND ${newestRelease('r')} WHERE d.organization_id = ?1 AND d.collection_id = ${course}`
 const exams = (course: string) => `FROM collection_exams e INDEXED BY collection_exams_collection WHERE e.organization_id = ?1 AND e.collection_id = ${course} AND e.published_revision IS NOT NULL`
+
+/** Item `item` of a course (a row alias of `resources`), but for a material, is published, so that a learner may meet it; so is a course that is open. */
+export const publishedItem = (item: string) => {
+  const table = (name: string) => `EXISTS (SELECT 1 FROM ${name} part WHERE part.organization_id = ?1 AND part.id = ${item}.id AND part.published_revision IS NOT NULL)`
+  return `CASE ${item}.kind WHEN 'collection' THEN ${collectionOpen(`${item}.id`)} WHEN 'learning' THEN ${table('learnings')} WHEN 'module' THEN ${table('learning_modules')} WHEN 'lecture' THEN ${table('learning_lectures')}
+  WHEN 'set' THEN EXISTS (SELECT 1 FROM catalog_releases r WHERE r.organization_id = ?1 AND r.practice_set_id = ${item}.id AND r.exam_only = 0 AND ${newestRelease('r')}) WHEN 'exam' THEN ${table('collection_exams')} ELSE 0 END`
+}
+const heldScopes = (which: string) => `SELECT scope_id FROM holdings WHERE permission ${which}`
 
 /**
  * The tables of a statement about courses, after `withMe`: `courses` has a row for each open course the person may know of.
@@ -38,15 +46,22 @@ const exams = (course: string) => `FROM collection_exams e INDEXED BY collection
  * `home` whether it is on their Home, `studied` when they were last in it, and `given` whether it was given to them in
  * particular, through group `through`.
  *
- * What someone holds is a few rows, read once (`holdings`), and leads to the courses it reaches: an organization's many
- * courses and lectures are never each asked about. What they did is found from their own progress and, in each course,
- * their newest attempt, so none of it is a record to keep. Taking a course off holds until they study in it again.
+ * What someone holds is a few rows, read once (`holdings`). They lead to the courses with a part that may open (`inside`), as
+ * the items with an opening of their own do, which also say what stays closed to them (`shut`): the many lectures of an
+ * organization are never each asked about. What they did is found from their own progress and, in each course, their newest
+ * attempt, so none of it is a record to keep. A course is on their Home if they chose so, and else if it was given to them.
  */
 export const courseTables = `holdings AS MATERIALIZED (${holdings([...studying, 'content.discover'])}),
-  offered AS (SELECT held.permission, c.id, held.scope_id IN (c.id, ?1) AS whole FROM holdings held JOIN collections c ON c.organization_id = ?1 AND c.published_at IS NOT NULL AND c.archived_at IS NULL
-      AND (held.scope_id = ?1 OR c.id IN (SELECT above.scope_id FROM resource_scopes above WHERE above.organization_id = ?1 AND above.resource_id = held.scope_id))),
-  reached AS MATERIALIZED (SELECT id, MAX(permission = 'learning.view' AND whole) AS views, CASE WHEN MAX(permission <> 'content.discover' AND whole) THEN 2
-      WHEN MAX(permission <> 'content.discover') AND ${partOpens('offered.id')} THEN 1 WHEN MAX(permission = 'content.discover') THEN 0 END AS opens FROM offered GROUP BY id),
+  inside AS MATERIALIZED (${placesOf(heldScopes("IN ('learning.view', 'practice.view')"))}),
+  heard AS MATERIALIZED (${placesOf(heldScopes("= 'content.discover'"))}),
+  asked AS MATERIALIZED (SELECT c.id, ${heldAt('learning.view', 'c.id')} AS views, ${heldAt('practice.view', 'c.id')} AS practises, c.id IN (SELECT scope_id FROM inside) OR ${freeInside('c.id')} AS inside,
+      EXISTS (SELECT 1 FROM resource_scopes shut INDEXED BY resource_scopes_opening CROSS JOIN resources own ON own.organization_id = ?1 AND own.id = shut.resource_id
+        WHERE shut.organization_id = ?1 AND shut.scope_id = c.id AND shut.opening = 'given' AND own.id <> c.id AND ${publishedItem('own')}
+          AND NOT CASE WHEN own.kind IN ('set', 'exam') THEN ${heldAt('practice.view', 'own.id')} ELSE ${heldAt('learning.view', 'own.id')} END) AS shut
+    FROM collections c WHERE c.organization_id = ?1 AND c.published_at IS NOT NULL AND c.archived_at IS NULL
+      AND (EXISTS (SELECT 1 FROM holdings WHERE scope_id = ?1) OR c.id IN (SELECT scope_id FROM inside) OR c.id IN (SELECT scope_id FROM heard))),
+  reached AS MATERIALIZED (SELECT id, views AND NOT shut AS views, CASE WHEN (views OR practises) AND NOT shut THEN 2 WHEN (views OR practises OR inside) AND ${partOpens('asked.id')} THEN 1
+      WHEN ?1 IN (${heldScopes("= 'content.discover'")}) OR id IN (SELECT scope_id FROM heard) THEN 0 END AS opens FROM asked),
   given AS MATERIALIZED (SELECT place.scope_id AS id, CASE WHEN COUNT(*) = COUNT(held.group_id) THEN MIN(held.group_id) END AS through
     FROM (${givenTo(me, studying)}) held CROSS JOIN resource_scopes place ON place.organization_id = ?1 AND place.resource_id = held.scope_id WHERE place.scope_id IN (SELECT id FROM reached) GROUP BY place.scope_id),
   studied AS MATERIALIZED (SELECT id, MAX(at) AS at FROM (
@@ -55,7 +70,7 @@ export const courseTables = `holdings AS MATERIALIZED (${holdings([...studying, 
       UNION ALL SELECT reached.id, (SELECT MAX(a.updated_at) FROM attempts a WHERE a.organization_id = ?1 AND a.member_id = ${me} AND a.collection_id = reached.id) FROM reached)
     WHERE at IS NOT NULL GROUP BY id),
   courses AS MATERIALIZED (SELECT reached.id, reached.opens, reached.views, given.id IS NOT NULL AS given, given.through, studied.at AS studied, chosen.chosen_at,
-      reached.opens > 0 AND CASE chosen.shown WHEN 1 THEN 1 WHEN 0 THEN IFNULL(studied.at > chosen.chosen_at, 0) ELSE given.id IS NOT NULL OR studied.at IS NOT NULL END AS home
+      reached.opens > 0 AND IFNULL(chosen.shown, given.id IS NOT NULL) AS home
     FROM reached LEFT JOIN given ON given.id = reached.id LEFT JOIN studied ON studied.id = reached.id
       LEFT JOIN home_courses chosen ON chosen.organization_id = ?1 AND chosen.member_id = ${me} AND chosen.collection_id = reached.id
     WHERE reached.opens IS NOT NULL)`
@@ -94,7 +109,7 @@ export const found = (item: string, permission: 'learning.view' | 'practice.view
 export const lectureViewed = `(courses.views OR ${heldAt('learning.view', 'l.id')})`
 /** The columns of a `Course`, of a row of `courses` and its collection `c`. */
 export const courseFields = `courses.id, c.title, c.summary, (SELECT json_object('id', subject.id, 'name', subject.name) FROM ${subjects} subject WHERE subject.id = c.subject_id) AS subject,
-  courses.opens, CASE WHEN courses.opens < 2 THEN c.paid_note END AS note, courses.home,
+  courses.opens, CASE WHEN courses.opens < 2 THEN c.access_note END AS note, courses.home,
   (SELECT COUNT(*) ${lectures('courses.id')} AND ${found('l.id', 'learning.view')}) AS lectures, (SELECT COUNT(*) ${sets('courses.id')} AND ${found('d.id', 'practice.view')}) AS sets,
   (SELECT COUNT(*) ${exams('courses.id')} AND ${found('e.id', 'practice.view')}) AS exams,
   (SELECT COUNT(*) FROM lecture_progress lp JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = lp.lecture_id AND l.published_revision = lp.revision JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id

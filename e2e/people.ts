@@ -1,5 +1,5 @@
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
-import { newId, practiceSetRequests, type CollectionDetail, type ItemPage, type MemberInvitation, type OrganizationSession, type Question } from '@testready/shared'
+import { newId, practiceSetRequests, type CollectionDetail, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
 import { course, setQuestions } from './course.ts'
 import { audit } from './audit.ts'
 import { origin, organizationSlug, ownerState } from './site.ts'
@@ -92,6 +92,8 @@ class Staff {
     await this.send('PUT', `/collections/${collection}/publication`, {})
     return { collection, set }
   }
+  /** Says who can open an item that had nothing of its own to say. */
+  open = (item: string, opening: Opening) => this.send('PUT', `/access/${item}/opening`, { opening, expected: null })
   suspend = (member: string, suspended: boolean) => this.send('PUT', `/members/${member}/status`, { suspended })
 }
 

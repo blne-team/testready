@@ -158,6 +158,34 @@ CREATE TABLE role_permissions (
   PRIMARY KEY (permission, role_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX role_permissions_role ON role_permissions(role_id);
+
+-- Where each role lets a learner in, by how an item and the place the role is given at stand to each other (`resource_scopes`):
+-- `state` is 1 for an item that is free, and 2 more while something from the item up to the place opens only for people given
+-- it. A role gives its learner permissions in the states 0 and 1, and in all four with the right to read drafts. Knowing of an
+-- item is held in all four, and is enough to study and practise what is free. Written by the triggers alone.
+CREATE TABLE role_opens (
+  role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  permission TEXT NOT NULL,
+  state INTEGER NOT NULL,
+  PRIMARY KEY (role_id, permission, state)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER role_permissions_added AFTER INSERT ON role_permissions WHEN new.permission IN ('content.read', 'content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate') BEGIN
+  INSERT OR IGNORE INTO role_opens (role_id, permission, state)
+    SELECT held.role_id, held.permission, state.value FROM role_permissions held JOIN json_each('[0,1,2,3]') state
+    WHERE held.role_id = new.role_id AND held.permission IN ('content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate')
+      AND (state.value < 2 OR held.permission = 'content.discover' OR EXISTS (SELECT 1 FROM role_permissions drafts WHERE drafts.role_id = new.role_id AND drafts.permission = 'content.read'))
+    UNION SELECT held.role_id, free.value, state.value FROM role_permissions held JOIN json_each('["learning.view","practice.view","practice.submit"]') free JOIN json_each('[1,3]') state
+    WHERE held.role_id = new.role_id AND held.permission = 'content.discover';
+END;
+CREATE TRIGGER role_permissions_removed AFTER DELETE ON role_permissions WHEN old.permission IN ('content.read', 'content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate') BEGIN
+  DELETE FROM role_opens WHERE role_id = old.role_id;
+  INSERT INTO role_opens (role_id, permission, state) SELECT * FROM (
+    SELECT held.role_id, held.permission, state.value FROM role_permissions held JOIN json_each('[0,1,2,3]') state
+    WHERE held.role_id = old.role_id AND held.permission IN ('content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate')
+      AND (state.value < 2 OR held.permission = 'content.discover' OR EXISTS (SELECT 1 FROM role_permissions drafts WHERE drafts.role_id = old.role_id AND drafts.permission = 'content.read'))
+    UNION SELECT held.role_id, free.value, state.value FROM role_permissions held JOIN json_each('["learning.view","practice.view","practice.submit"]') free JOIN json_each('[1,3]') state
+    WHERE held.role_id = old.role_id AND held.permission = 'content.discover') WHERE EXISTS (SELECT 1 FROM roles WHERE id = old.role_id);
+END;
 -- The built-in roles, by their ids. A release that changes one changes these rows for every organization.
 INSERT INTO roles (id, name, kind) VALUES
   ('owner', 'Owner', 'general'),
@@ -174,7 +202,6 @@ INSERT INTO roles (id, name, kind) VALUES
   ('learner-with-tutor', 'Learner with tutor', 'general'),
   ('practice-learner', 'Practice learner', 'general'),
   ('preview-visitor', 'Preview visitor', 'general'),
-  ('preview-reader', 'Preview reader', 'general'),
   ('personal', 'Personal', 'personal'),
   ('board-editor', 'Board editor', 'board'),
   ('board-viewer', 'Board viewer', 'board'),
@@ -195,7 +222,6 @@ INSERT INTO role_permissions (role_id, permission) SELECT 'learner', value FROM 
 INSERT INTO role_permissions (role_id, permission) SELECT 'learner-with-tutor', value FROM json_each('["content.discover","learning.view","learning.boards","practice.view","practice.submit","practice.answers","learning.explain","practice.explain"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'practice-learner', value FROM json_each('["content.discover","practice.view","practice.submit"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'preview-visitor', value FROM json_each('["content.discover"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'preview-reader', value FROM json_each('["learning.view","practice.view","practice.submit"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'personal', value FROM json_each('["personal.view","personal.manage","board.view","board.edit","board.agents","board.share"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'board-editor', value FROM json_each('["board.view","board.edit","board.agents"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'board-viewer', value FROM json_each('["board.view"]');
@@ -212,6 +238,9 @@ CREATE TABLE resources (
   id TEXT NOT NULL,
   kind TEXT NOT NULL,
   parent_id TEXT,
+  -- Who can open it: every member who may know of it (free), or only those given a role at it or in it (given). NULL is as
+  -- what it is in.
+  opening TEXT CHECK (opening IS NULL OR (opening IN ('free', 'given') AND kind IN ('collection', 'learning', 'module', 'lecture', 'set', 'exam', 'material'))),
   PRIMARY KEY (organization_id, id),
   CHECK ((parent_id IS NULL) = (kind IN ('organization', 'space'))),
   CHECK (kind <> 'organization' OR id = organization_id),
@@ -219,23 +248,46 @@ CREATE TABLE resources (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX resources_parent ON resources(organization_id, parent_id, kind);
 
--- Each resource with itself and all its ancestors, written by the triggers alone.
+-- Each resource with itself and all its ancestors, written by the triggers alone, with what follows from the openings. From
+-- the resource up to the scope, without the scope: `closed` counts what only people given it open, and `settled` what has an
+-- opening. `free` is on every row of a resource whose nearest opening is free. `role_opens` says what a role gives then.
+-- `opening` is the resource's own, to find what has one in a place.
 CREATE TABLE resource_scopes (
   organization_id TEXT NOT NULL,
   resource_id TEXT NOT NULL,
   scope_id TEXT NOT NULL,
+  closed INTEGER NOT NULL,
+  settled INTEGER NOT NULL,
+  free INTEGER NOT NULL,
+  opening TEXT,
   PRIMARY KEY (organization_id, resource_id, scope_id),
   FOREIGN KEY (organization_id, resource_id) REFERENCES resources(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX resource_scopes_scope ON resource_scopes(organization_id, scope_id, resource_id);
+CREATE INDEX resource_scopes_opening ON resource_scopes(organization_id, scope_id, opening, resource_id) WHERE opening IS NOT NULL;
 
 CREATE TRIGGER organizations_created AFTER INSERT ON organizations BEGIN
   INSERT INTO resources (organization_id, id, kind) VALUES (new.id, new.id, 'organization');
 END;
 CREATE TRIGGER resources_scoped AFTER INSERT ON resources BEGIN
-  INSERT INTO resource_scopes SELECT new.organization_id, new.id, new.id
-    UNION SELECT new.organization_id, new.id, s.scope_id FROM resource_scopes s
-      WHERE s.organization_id = new.organization_id AND s.resource_id = new.parent_id;
+  SELECT RAISE(ABORT, 'opening_is_changed_later') WHERE new.opening IS NOT NULL;
+  INSERT INTO resource_scopes (organization_id, resource_id, scope_id, closed, settled, free)
+    SELECT new.organization_id, new.id, s.scope_id, s.closed, s.settled, s.free FROM resource_scopes s
+      WHERE s.organization_id = new.organization_id AND s.resource_id = new.parent_id
+    UNION ALL SELECT new.organization_id, new.id, new.id, 0, 0, IFNULL((SELECT s.free FROM resource_scopes s
+      WHERE s.organization_id = new.organization_id AND s.resource_id = new.parent_id AND s.scope_id = new.parent_id), 0);
+END;
+CREATE TRIGGER resources_opened AFTER UPDATE OF opening ON resources WHEN new.opening IS NOT old.opening BEGIN
+  UPDATE resource_scopes SET closed = closed + (new.opening IS 'given') - (old.opening IS 'given'), settled = settled + (new.opening IS NOT NULL) - (old.opening IS NOT NULL)
+    WHERE organization_id = new.organization_id AND resource_id IN (SELECT resource_id FROM resource_scopes WHERE organization_id = new.organization_id AND scope_id = new.id)
+      -- The plus keeps SQLite from beginning at the places, which hold the whole organization.
+      AND +scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = new.organization_id AND resource_id = new.id AND scope_id <> new.id);
+  UPDATE resource_scopes SET opening = new.opening WHERE organization_id = new.organization_id AND resource_id = new.id;
+  -- What has an opening of its own, or is in something below that has one, keeps it.
+  UPDATE resource_scopes SET free = CASE WHEN new.opening IS NULL
+      THEN IFNULL((SELECT s.free FROM resource_scopes s WHERE s.organization_id = new.organization_id AND s.resource_id = new.parent_id AND s.scope_id = new.parent_id), 0) ELSE new.opening = 'free' END
+    WHERE organization_id = new.organization_id AND resource_id IN (SELECT resource_id FROM resource_scopes WHERE organization_id = new.organization_id AND scope_id = new.id)
+      AND (SELECT s.settled FROM resource_scopes s WHERE s.organization_id = new.organization_id AND s.resource_id = resource_scopes.resource_id AND s.scope_id = new.id) = 0;
 END;
 -- Only a lecture moves, with its publication. Nothing changes its kind.
 CREATE TRIGGER resources_fixed BEFORE UPDATE ON resources WHEN new.kind <> old.kind OR (new.parent_id IS NOT old.parent_id AND old.kind <> 'lecture') BEGIN
@@ -245,9 +297,13 @@ CREATE TRIGGER resources_moved AFTER UPDATE OF parent_id ON resources WHEN new.p
   DELETE FROM resource_scopes WHERE organization_id = new.organization_id
     AND resource_id IN (SELECT resource_id FROM resource_scopes WHERE organization_id = new.organization_id AND scope_id = new.id)
     AND scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = new.organization_id AND resource_id = old.parent_id);
-  INSERT OR IGNORE INTO resource_scopes SELECT new.organization_id, below.resource_id, above.scope_id
+  INSERT INTO resource_scopes (organization_id, resource_id, scope_id, closed, settled, free, opening)
+    SELECT new.organization_id, below.resource_id, above.scope_id, below.closed + (new.opening IS 'given') + above.closed, below.settled + (new.opening IS NOT NULL) + above.settled, below.free, below.opening
     FROM resource_scopes below JOIN resource_scopes above ON above.organization_id = new.organization_id AND above.resource_id = new.parent_id
     WHERE below.organization_id = new.organization_id AND below.scope_id = new.id;
+  UPDATE resource_scopes SET free = (SELECT s.free FROM resource_scopes s WHERE s.organization_id = new.organization_id AND s.resource_id = new.parent_id AND s.scope_id = new.parent_id)
+    WHERE new.opening IS NULL AND organization_id = new.organization_id AND resource_id IN (SELECT resource_id FROM resource_scopes WHERE organization_id = new.organization_id AND scope_id = new.id)
+      AND (SELECT s.settled FROM resource_scopes s WHERE s.organization_id = new.organization_id AND s.resource_id = resource_scopes.resource_id AND s.scope_id = new.id) = 0;
 END;
 
 -- A person's place in an organization. `account_id` is null until they join.
@@ -314,6 +370,24 @@ CREATE TABLE role_assignments (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX role_assignments_scope ON role_assignments(organization_id, scope_id);
 CREATE INDEX role_assignments_role ON role_assignments(role_id);
+
+-- What members ask to be given: a course, or an item of one that opens only for people given it. A request waits until it is
+-- declined, and goes once the item opens for the member.
+CREATE TABLE access_requests (
+  organization_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  words TEXT NOT NULL,
+  asked_at INTEGER NOT NULL,
+  declined_at INTEGER,
+  reason TEXT,
+  PRIMARY KEY (organization_id, member_id, resource_id),
+  CHECK ((declined_at IS NULL) = (reason IS NULL)),
+  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (organization_id, resource_id) REFERENCES resources(organization_id, id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE INDEX access_requests_waiting ON access_requests(organization_id, asked_at, member_id, resource_id) WHERE declined_at IS NULL;
+CREATE INDEX access_requests_resource ON access_requests(organization_id, resource_id);
 CREATE TRIGGER role_assignments_checked BEFORE INSERT ON role_assignments BEGIN
   SELECT RAISE(ABORT, 'role_of_another_organization') WHERE NOT EXISTS (SELECT 1 FROM roles
     WHERE id = new.role_id AND (organization_id IS NULL OR organization_id = new.organization_id));
@@ -515,13 +589,13 @@ CREATE INDEX upload_grants_target ON upload_grants(organization_id, target_id);
 -- A course, as people see it. `subject_id` names one of the subjects in the organization's settings; one no longer there is none.
 CREATE TABLE collections (
   organization_id TEXT NOT NULL, id TEXT NOT NULL,
-  title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', subject_id TEXT, paid_note TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', subject_id TEXT, access_note TEXT NOT NULL DEFAULT '',
   revision INTEGER NOT NULL DEFAULT 0, published_at INTEGER, archived_at INTEGER,
   PRIMARY KEY (organization_id, id),
   FOREIGN KEY (organization_id, id) REFERENCES resources(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX collections_title ON collections(organization_id, title COLLATE NOCASE, id);
--- What a member chose about their Home, and when. Without a row, their roles and what they did decide.
+-- What a member chose about their Home, and when. Without a row, their roles decide.
 CREATE TABLE home_courses (
   organization_id TEXT NOT NULL, member_id TEXT NOT NULL, collection_id TEXT NOT NULL,
   shown INTEGER NOT NULL CHECK (shown IN (0, 1)), chosen_at INTEGER NOT NULL,

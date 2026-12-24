@@ -34,3 +34,6 @@ export interface GivenCourse extends Course { group: string | null }
 
 /** Where a learning is: its course, and whether it is that course's only path, whose page is then the course's. */
 export interface LearningPlace { id: string; title: string; course: { id: string; title: string }; alone: boolean }
+
+/** Content a learner may know of and cannot open: lists show it as locked, with the note its course's staff wrote on how to get access. */
+export interface LockedContent { note: string }

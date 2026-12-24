@@ -1,9 +1,8 @@
 import type { Authoring, ItemPage } from './authored.ts'
-import type { LearningPlace } from './course.ts'
+import type { LearningPlace, LockedContent } from './course.ts'
 import { dayMs, minuteMs } from './limits.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { LearnerQuestion } from './question.ts'
-import type { PaidContent } from './collection-preview.ts'
 
 /** One release of a practice set. */
 export interface SetRelease {
@@ -26,7 +25,7 @@ export interface LearnerSet {
   running: { id: string; answered: number; questionCount: number } | null
   can: { practise: boolean }
   /** Set when the learner may know of the set but not open it. */
-  paid: PaidContent | null
+  locked: LockedContent | null
 }
 
 /** How practising a set picks and orders its questions: all in the set's order, in random order, or the learner's open mistakes. */
@@ -117,7 +116,7 @@ export interface LearnerExam {
   requiresAiGrading: boolean
   can: { take: boolean }
   /** Set when the learner may know of the exam but not open it. */
-  paid: PaidContent | null
+  locked: LockedContent | null
   latestAttempt: {
     id: string
     status: 'in_progress' | 'completed'

@@ -7,7 +7,7 @@ import { organization } from './helpers/organizations'
 
 /** The platform's own tables, which belong to no organization. Every other table names the organization of each row. */
 const platformTables = ['accounts', 'passkeys', 'sessions', 'recovery_links', 'sign_in_providers', 'auth_identities', 'login_challenges', 'platform_settings', 'platform_audit',
-  'stored_file_sweep', 'role_permissions']
+  'stored_file_sweep', 'role_permissions', 'role_opens']
 
 describe('organizations are kept apart', () => {
   it('in every table, by the organization each row names', async () => {

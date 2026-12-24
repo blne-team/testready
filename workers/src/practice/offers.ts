@@ -9,22 +9,22 @@ import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
 import { examStanding, type ExamStandingRow } from './exam-standing'
 
-/** The learner may know of `item` in collection `c`. Listed without opening for them, it is paid. */
+/** The learner may know of `item` in collection `c`. Listed without opening for them, it is locked. */
 const discovered = (item: string) => `(${collectionOpen('c.id')} AND ${allowed('content.discover', item)})`
 const collection = "json_object('id', c.id, 'title', c.title) AS collection"
 
 const setPractised = setOpens('d.id', 'd.collection_id')
-/** By collection, what the learner can practise before what is paid, by title. */
+/** By collection, what the learner can practise before what is locked, by title. */
 const setOrder = ['c.title COLLATE NOCASE', 'c.id', `NOT ${setPractised}`, 'r.title COLLATE NOCASE', 'd.id']
-type SetRow = Omit<LearnerSet, 'collection' | 'requiresAiGrading' | 'running' | 'can' | 'paid'> & {
-  collection: string; collectionId: string; collectionTitle: string; judged: number; running: string | null; opens: number; practises: number; paidNote: string
+type SetRow = Omit<LearnerSet, 'collection' | 'requiresAiGrading' | 'running' | 'can' | 'locked'> & {
+  collection: string; collectionId: string; collectionTitle: string; judged: number; running: string | null; opens: number; practises: number; accessNote: string
 }
 
 const examTaken = examOpens('e')
 const examTitle = "json_extract(e.publication, '$.title')"
 const examOrder = ['c.title COLLATE NOCASE', 'c.id', `NOT ${examTaken}`, `${examTitle} COLLATE NOCASE`, 'e.id']
 type ExamRow = Pick<LearnerExam, 'id' | 'revision' | 'title' | 'minutes' | 'passPercent' | 'questionCount'> & {
-  collection: string; collectionId: string; collectionTitle: string; judged: number; opens: number; takes: number; paidNote: string
+  collection: string; collectionId: string; collectionTitle: string; judged: number; opens: number; takes: number; accessNote: string
 }
 type LatestRow = ExamStandingRow & { id: string; examId: string; updatedAt: number }
 
@@ -48,7 +48,7 @@ export class PracticeOffers extends ScopedRepository {
 
   private setRows(where: string, ...args: unknown[]) {
     return this.prepare(`${withMe}, ${openMistakes}, ${setMistakes}, missed AS (SELECT practice_set_id, COUNT(*) AS questions FROM set_mistakes GROUP BY practice_set_id)
-      SELECT d.id, r.title, ${collection}, c.id AS collectionId, c.title AS collectionTitle, c.paid_note AS paidNote, r.question_count AS questionCount, r.judged,
+      SELECT d.id, r.title, ${collection}, c.id AS collectionId, c.title AS collectionTitle, c.access_note AS accessNote, r.question_count AS questionCount, r.judged,
         IFNULL(missed.questions, 0) AS mistakeCount, ${setPractised} AS opens, ${allowed('practice.submit', 'd.id')} AS practises,
         (SELECT json_object('id', id, 'answered', answered, 'questionCount', questionCount) FROM (SELECT a.id, ${attemptProgress('a')} FROM attempts a
           WHERE a.organization_id = ?1 AND a.member_id = ${me} AND a.practice_set_id = d.id AND a.kind = 'set' AND a.status = 'in_progress' ORDER BY a.updated_at DESC LIMIT 1)) AS running
@@ -66,7 +66,7 @@ export class PracticeOffers extends ScopedRepository {
       ORDER BY ${examOrder.join(', ')} LIMIT ${pageLimits.exams + 1}`
     const sections = sectionReleases('e.publication', 'e.collection_id')
     const [exams, latest] = await this.db.batch([
-      this.prepare(`SELECT e.id, e.published_revision AS revision, ${examTitle} AS title, ${collection}, c.id AS collectionId, c.title AS collectionTitle, c.paid_note AS paidNote,
+      this.prepare(`SELECT e.id, e.published_revision AS revision, ${examTitle} AS title, ${collection}, c.id AS collectionId, c.title AS collectionTitle, c.access_note AS accessNote,
           json_extract(e.publication, '$.minutes') AS minutes, json_extract(e.publication, '$.passPercent') AS passPercent, ${examQuestions('e.publication', 'e.collection_id')} AS questionCount,
           EXISTS (SELECT 1 FROM ${sections} WHERE r.judged = 1) AS judged, ${examTaken} AS opens, ${allowed('practice.submit', 'e.id')} AS takes ${offered}`, ...read, ...only.args),
       this.prepare(`${withMe} SELECT a.id, a.exam_id AS examId, a.pass_percent AS passPercent, a.deadline_at AS deadlineAt, a.updated_at AS updatedAt, ${attemptProgress('a')}
@@ -80,14 +80,14 @@ export class PracticeOffers extends ScopedRepository {
     }))
     const { page, last } = pageOf(exams!.results as ExamRow[], pageLimits.exams)
     return {
-      items: page.map(({ collection: from, collectionId: _id, collectionTitle: _title, judged, opens, takes, paidNote, ...exam }) => ({
-        ...exam, collection: JSON.parse(from), requiresAiGrading: judged === 1, can: { take: takes === 1 }, paid: opens ? null : { note: paidNote }, latestAttempt: attempts.get(exam.id) ?? null,
+      items: page.map(({ collection: from, collectionId: _id, collectionTitle: _title, judged, opens, takes, accessNote, ...exam }) => ({
+        ...exam, collection: JSON.parse(from), requiresAiGrading: judged === 1, can: { take: takes === 1 }, locked: opens ? null : { note: accessNote }, latestAttempt: attempts.get(exam.id) ?? null,
       })),
       nextCursor: last ? sortCursorOf(last.collectionTitle, last.collectionId, last.opens ? 0 : 1, last.title, last.id) : null,
     }
   }
 }
 
-const learnerSet = ({ collection: from, collectionId: _id, collectionTitle: _title, judged, running, opens, practises, paidNote, ...set }: SetRow): LearnerSet => ({
-  ...set, collection: JSON.parse(from), requiresAiGrading: judged === 1, running: running === null ? null : JSON.parse(running), can: { practise: practises === 1 }, paid: opens ? null : { note: paidNote },
+const learnerSet = ({ collection: from, collectionId: _id, collectionTitle: _title, judged, running, opens, practises, accessNote, ...set }: SetRow): LearnerSet => ({
+  ...set, collection: JSON.parse(from), requiresAiGrading: judged === 1, running: running === null ? null : JSON.parse(running), can: { practise: practises === 1 }, locked: opens ? null : { note: accessNote },
 })

@@ -56,7 +56,7 @@ test('someone is shown what a course would open to them, and how to get in', asy
   const visitor = await arrive('preview-visitor')
   const { page, words } = visitor
   await staff.give(visitor.member, 'preview-visitor', collection)
-  await staff.give(visitor.member, 'preview-reader', set)
+  await staff.open(set, 'free')
   await visitor.open('/explore')
   await page.reload()
   const card = (name: string) => page.getByRole('article').filter({ has: page.getByRole('link', { name }) })

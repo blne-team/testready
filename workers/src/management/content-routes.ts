@@ -19,7 +19,7 @@ const about = { title, summary: optionalTrimmedField(collectionLimits.summaryCha
 const bodies = {
   created: z.strictObject({ ...about, summary: about.summary.default(''), subjectId: about.subjectId.default(null) }),
   described: z.strictObject({ ...about, revision: revisionField }),
-  paidNote: z.strictObject({ paidNote: z.string().trim().max(collectionLimits.paidNoteChars), revision: revisionField }),
+  accessNote: z.strictObject({ accessNote: z.string().trim().max(collectionLimits.accessNoteChars), revision: revisionField }),
   /** An exam: distinct practice sets of its collection, drawing at most `examLimits.questions` questions in all. */
   exam: z.strictObject({
     collectionId: idField, title: trimmedField(examLimits.title), minutes: z.number().int().min(1).max(examLimits.minutes), passPercent: z.number().int().min(1).max(examLimits.passPercent),
@@ -47,10 +47,10 @@ route('PUT', '/collections/:id', 'content.write', here, bodySize, async c => {
   const collection = await store(c).describeCollection(id, details, revision)
   return collection ? c.json({ collection }) : unsaved(c, 'content.write', id, { revision, current: () => store(c).collection(id) })
 })
-route('PUT', '/collections/:id/paid-note', 'content.audience.write', here, bodySize, async c => {
+route('PUT', '/collections/:id/access-note', 'content.audience.write', here, bodySize, async c => {
   const id = idParam(c, 'id')
-  const { paidNote, revision } = await parsed(c, bodies.paidNote)
-  const collection = await store(c).setPaidNote(id, paidNote, revision)
+  const { accessNote, revision } = await parsed(c, bodies.accessNote)
+  const collection = await store(c).setPaidNote(id, accessNote, revision)
   return collection ? c.json({ collection }) : unsaved(c, 'content.audience.write', id, { revision, current: () => store(c).collection(id) })
 })
 /** A collection has no draft: publishing opens it to its learners, and withdrawing closes it. */

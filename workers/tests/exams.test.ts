@@ -24,7 +24,7 @@ async function examFixture() {
 describe('exams', () => {
   it('draw each section, keep verdicts to the end, and count what was not answered as wrong', async () => {
     const { asked, sets, exam, alice, take, collection } = await examFixture()
-    const offered = { id: exam, revision: 0, title: 'Mock exam', collection: { id: collection, title: 'Physics' }, minutes: 30, passPercent: 60, questionCount: 5, requiresAiGrading: false, can: { take: true }, paid: null, latestAttempt: null }
+    const offered = { id: exam, revision: 0, title: 'Mock exam', collection: { id: collection, title: 'Physics' }, minutes: 30, passPercent: 60, questionCount: 5, requiresAiGrading: false, can: { take: true }, locked: null, latestAttempt: null }
     expect(await alice.exams()).toEqual([offered])
     let attempt = await alice.start(take())
     expect(attempt).toMatchObject({ title: 'Mock exam', questionCount: 5, status: 'in_progress', answeredPositions: [], source: { kind: 'exam', exam: { id: exam, passPercent: 60, passed: null, finishedAt: null } } })
@@ -127,7 +127,7 @@ describe('exams', () => {
   it('give their results without the key where the learner may not see answers', async () => {
     const { org, exam, sets, take } = await examFixture()
     const who = await org.member('No answers')
-    await org.give(who.id, 'preview-reader', exam)
+    await org.letIn(who.id, exam)
     const them = practising(org, who)
     const attempt = await them.finish(await them.answer(await them.start(take()), 'B'))
     const review = (await them.review(attempt.id)).map(shown)

@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { memberInvitationInput, membershipStatuses, peopleLimits, requestBodyLimits, type MemberDetail, type OrganizationSession } from '@testready/shared'
+import { memberInvitationInput, membershipStatuses, peopleLimits, permissionsOfStaffPages, requestBodyLimits, type MemberDetail, type OrganizationSession } from '@testready/shared'
 import { authorize, capabilities, heldSomewhere } from '../access/access'
 import { organizationRoute, unchanged } from '../access/routes'
 import { actingMember } from '../access/rule'
@@ -13,6 +13,7 @@ import { languageFields, languagesOf, type LanguageRow } from '../sign-in/organi
 import { MemberRepository } from './members'
 import { AccessRepository } from './roles'
 import { SettingsRepository } from './settings'
+import { AccessRequests } from './requests'
 
 /** An organization as its members open it, and its people as staff manage them. */
 export const memberRoutes = new Hono<App>()
@@ -36,10 +37,11 @@ route('GET', '/session', 'member', 'organization', async c => {
     capabilities(scope, [scope.organization]), heldSomewhere(scope), readAlone(offeredCapabilitiesRead(c.env, scope.organization)),
   ])
   if (!row) return notFound(c)
+  const answers = permissionsOfStaffPages.requests.some(permission => somewhere.includes(permission))
   return c.json({
     organization: { id: row.id, slug: row.slug, name: row.name },
     member: { id: row.memberId, name: row.memberName, email: row.email, saveConversations: row.saves === 1 },
-    held: held.get(scope.organization) ?? [], heldSomewhere: somewhere, languages: languagesOf(row), media, uploadBytes: row.uploadBytes,
+    held: held.get(scope.organization) ?? [], heldSomewhere: somewhere, accessRequests: answers ? await new AccessRequests(scope).count() : 0, languages: languagesOf(row), media, uploadBytes: row.uploadBytes,
   } satisfies OrganizationSession)
 })
 

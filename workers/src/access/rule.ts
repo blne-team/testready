@@ -36,42 +36,61 @@ const scopesOf = (principals: string, permission?: string) => `SELECT given.scop
   ${permission ? `JOIN role_permissions held ON held.role_id = given.role_id AND held.permission = ${permission}` : ''}
   WHERE given.organization_id = ?1 AND given.principal_id IN (${principals}) AND ${current('given')}`
 
-const reaches = (resource: string, principals: string, permission?: string) => `EXISTS (SELECT 1 FROM resource_scopes reached
-  WHERE reached.organization_id = ?1 AND reached.resource_id = ${resource} AND reached.scope_id IN (${scopesOf(principals, permission)}))`
+/** A learner's permissions depend on the opening of the item too; those of staff and of one's own space on the role alone. */
+const byOpening = (permission: Permission) => permissions[permission].class === 'learner'
+/** How a resource and a place it is in, the row `reached`, stand to each other by the resource's opening, as `role_opens` has it. */
+const state = '(reached.closed > 0) * 2 + reached.free'
+/** Rows of (scope_id, permission, state): where `principals` hold a role now that gives any of the learner's permissions `asked`, and in which states. */
+const giving = (principals: string, asked: readonly Permission[]) => `SELECT given.scope_id, opens.permission, opens.state FROM role_assignments given
+  JOIN role_opens opens ON opens.role_id = given.role_id AND opens.permission IN (${asked.map(literal).join(', ')})
+  WHERE given.organization_id = ?1 AND given.principal_id IN (${principals}) AND ${current('given')}`
 
-const holds = (permission: string | undefined, resource: string) =>
-  `(${reaches(resource, person, permission)} AND (${inPerson} OR ${reaches(resource, agent, permission)}))`
+const reaches = (resource: string, condition: string) => `EXISTS (SELECT 1 FROM resource_scopes reached
+  WHERE reached.organization_id = ?1 AND reached.resource_id = ${resource} AND ${condition})`
+const given = (principals: string, permission?: string) => `reached.scope_id IN (${scopesOf(principals, permission)})`
+const openedTo = (principals: string, permission: Permission) =>
+  byOpening(permission) ? `(reached.scope_id, ${state}) IN (${giving(principals, [permission]).replace('opens.permission, ', '')})` : given(principals, literal(permission))
+/** SQL that is true where `condition` holds for the person, and for the agent they act through, if any. */
+const both = (resource: string, condition: (principals: string) => string) =>
+  `(${reaches(resource, condition(person))} AND (${inPerson} OR ${reaches(resource, condition(agent))}))`
+
+/** SQL that is true where the session holds roles with `permission`, a SQL expression, whatever the opening of `resource`: to know what it may give. */
+const holds = (permission: string | undefined, resource: string) => both(resource, principals => given(principals, permission))
 
 /**
  * SQL that is true while the session may use `permission` on `resource`, a SQL expression for its id: a column of a list,
  * or a parameter in the condition of a write. What the permission needs is checked on the same resource.
  */
 export const allowed = (permission: Permission, resource: string) =>
-  `(${permissionsNeeded(permission).map(needed => holds(literal(needed), resource)).join(' AND ')})`
+  `(${permissionsNeeded(permission).map(needed => both(resource, principals => openedTo(principals, needed))).join(' AND ')})`
 
 /**
  * SQL that is true while the person behind the session may use `permission` on `resource`, whatever the agent they act
  * through may do: for a condition on the person beside the permission that is checked (`allowed`).
  */
 export const personMay = (permission: Permission, resource: string) =>
-  `(${permissionsNeeded(permission).map(needed => reaches(resource, person, literal(needed))).join(' AND ')})`
+  `(${permissionsNeeded(permission).map(needed => reaches(resource, openedTo(person, needed))).join(' AND ')})`
 
 /** SQL that is true while the session holds any role that reaches `resource`: enough to know that it exists. */
 export const knows = (resource: string) => holds(undefined, resource)
 
 /**
- * Rows of (scope_id, permission): where the person behind the session holds each of `asked`, whatever the agent they act
+ * Rows of (scope_id, permission, state) as `giving` has them, of the person behind the session, whatever the agent they act
  * through may do. A statement about many resources reads this once, as its table `holdings`, and asks `heldAt` of each,
  * where `personMay` would find the person's roles again every time. None of `asked` may need another permission.
  */
 export const holdings = (asked: readonly Permission[]) => {
   if (asked.some(permission => permissionsNeeded(permission).length > 1)) throw new Error('A permission that needs another is asked with personMay')
-  return `SELECT given.scope_id, held.permission FROM role_assignments given JOIN role_permissions held ON held.role_id = given.role_id AND held.permission IN (${asked.map(literal).join(', ')})
-    WHERE given.organization_id = ?1 AND given.principal_id IN (${person}) AND ${current('given')}`
+  return giving(person, asked)
 }
 /** SQL that is true where `holdings` has `permission` for `resource`, at it or above it. */
-export const heldAt = (permission: Permission, resource: string) => `EXISTS (SELECT 1 FROM resource_scopes reached WHERE reached.organization_id = ?1 AND reached.resource_id = ${resource}
-  AND reached.scope_id IN (SELECT scope_id FROM holdings WHERE permission = ${literal(permission)}))`
+export const heldAt = (permission: Permission, resource: string) => reaches(resource, `(reached.scope_id, ${state}) IN (SELECT scope_id, state FROM holdings WHERE permission = ${literal(permission)})`)
+/** SQL that is true where `place`, or something in it, is free by an opening of its own. */
+export const freeInside = (place: string) => `EXISTS (SELECT 1 FROM resource_scopes inside INDEXED BY resource_scopes_opening WHERE inside.organization_id = ?1 AND inside.scope_id = ${place} AND inside.opening = 'free')`
+/** The ids of the places `scopes` selects, each with every place it is in. */
+export const placesOf = (scopes: string) => `SELECT above.scope_id FROM resource_scopes above WHERE above.organization_id = ?1 AND above.resource_id IN (${scopes})`
+/** SQL that is true where something in `place` may open by itself, with `permission`: it is free, or the person holds a role there. What is in the many places without any need not be asked about. */
+export const mayOpenInside = (permission: Permission, place: string) => `(${freeInside(place)} OR ${place} IN (${placesOf(scopesOf(person, literal(permission)))}))`
 
 /** SQL that is true while the session is live, whatever organization it asks about. */
 export const signedIn = `EXISTS (SELECT 1 FROM sessions live JOIN accounts holder ON holder.id = live.account_id AND holder.status = 'active'
@@ -91,6 +110,9 @@ export const holdersOf = (member: string) => `SELECT ${member} UNION ALL SELECT 
 export const givenTo = (member: string, held: readonly Permission[]) => `SELECT DISTINCT given.scope_id, NULLIF(given.principal_id, ${member}) AS group_id FROM role_assignments given
   JOIN role_permissions part ON part.role_id = given.role_id AND part.permission IN (${held.map(literal).join(', ')})
   WHERE given.organization_id = ?1 AND given.principal_id IN (${holdersOf(member)}) AND ${current('given')}`
+const learnerPermissions = (Object.keys(permissions) as Permission[]).filter(byOpening).map(literal).join(', ')
+/** SQL that is true while member `member` (a SQL expression) may use the learner's permission `permission` on `resource`, whoever asks. */
+export const memberMay = (member: string, permission: Permission, resource: string) => reaches(resource, openedTo(`${holdersOf(member)} UNION ALL SELECT ?1`, permission))
 const staffPermissions = (Object.keys(permissions) as Permission[]).filter(permission => permissions[permission].class === 'staff').map(literal).join(', ')
 
 /**
@@ -138,19 +160,21 @@ export const lastOwner = (organization: string, member: string) => `(
 /** SQL for how many active members can study or practise at `scope`: through their own roles, their groups' or everyone's. */
 export const learnersAt = (scope: string) => {
   const active = "SELECT id FROM memberships WHERE organization_id = ?1 AND status = 'active'"
-  const principals = `SELECT given.principal_id FROM role_assignments given JOIN role_permissions held ON held.role_id = given.role_id AND held.permission IN ('learning.view', 'practice.view')
-    WHERE given.organization_id = ?1 AND ${current('given')} AND given.scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = ?1 AND resource_id = ${scope})`
+  const principals = `SELECT given.principal_id FROM resource_scopes reached JOIN role_assignments given ON given.organization_id = ?1 AND given.scope_id = reached.scope_id AND ${current('given')}
+    JOIN role_opens opens ON opens.role_id = given.role_id AND opens.permission IN ('learning.view', 'practice.view') AND opens.state = ${state}
+    WHERE reached.organization_id = ?1 AND reached.resource_id = ${scope}`
   return `(SELECT COUNT(*) FROM (${active}) learner WHERE ?1 IN (${principals}) OR learner.id IN (${principals})
     OR learner.id IN (SELECT member_id FROM group_members WHERE organization_id = ?1 AND group_id IN (${principals})))`
 }
 
 /** Rows of (resource_id, permission) the session holds on the resources of `resources`, a SQL list; needs are for the caller to apply. */
 export const heldOn = (resources: string) => {
-  const held = (principals: string) => `SELECT reached.resource_id, held.permission FROM resource_scopes reached
+  const roles = (principals: string, held: string) => `SELECT DISTINCT reached.resource_id, held.permission FROM resource_scopes reached
     JOIN role_assignments given ON given.organization_id = ?1 AND given.scope_id = reached.scope_id AND given.principal_id IN (${principals})
       AND ${current('given')}
-    JOIN role_permissions held ON held.role_id = given.role_id
-    WHERE reached.organization_id = ?1 AND reached.resource_id IN (${resources})`
+    JOIN ${held} WHERE reached.organization_id = ?1 AND reached.resource_id IN (${resources})`
+  const held = (principals: string) => `${roles(principals, `role_permissions held ON held.role_id = given.role_id AND held.permission NOT IN (${learnerPermissions})`)}
+    UNION ALL ${roles(principals, `role_opens held ON held.role_id = given.role_id AND held.state = ${state}`)}`
   return `SELECT resource_id, permission FROM (${held(person)}) WHERE ${inPerson} OR (resource_id, permission) IN (${held(agent)})`
 }
 

@@ -185,7 +185,7 @@ async function inOrganization(t, ...permissions) {
   const acme = { id: 'org', slug: 'acme', name: 'Acme' }
   const answers = {
     '/api/v1/auth/session': { account: { id: 'account', name: 'Ada', operator: false, expiresAt: Date.now() + 60_000 }, memberships: [{ organization: acme, status: 'active' }, { organization: { ...acme, id: 'other', slug: 'other' }, status: 'suspended' }], providers: [] },
-    '/api/v1/orgs/org/session': { organization: acme, member: { id: 'member', name: 'Ada' }, held: [], heldSomewhere: permissions, languages: { enabled: ['en', 'de'], default: 'en', content: 'de' } },
+    '/api/v1/orgs/org/session': { organization: acme, member: { id: 'member', name: 'Ada' }, held: [], heldSomewhere: permissions, accessRequests: 0, languages: { enabled: ['en', 'de'], default: 'en', content: 'de' } },
   }
   t.mock.method(globalThis, 'fetch', async url => Response.json(answers[url]))
   return { session, organization }

@@ -21,7 +21,7 @@ export const hostedErrorCodes = [
   'lesson_view_unavailable', 'lesson_view_failed',
   // Staff workspace: a record that moved on since the page read it, answered with it as it is now (`current`); something a save names that is
   // not there or not theirs to use; a draft that cannot go live yet, with each `problem` to fix (`Problem`)
-  'management_conflict', 'source_unavailable', 'not_ready', 'already_member', 'email_taken',
+  'management_conflict', 'source_unavailable', 'not_ready', 'already_member', 'email_taken', 'requests_full',
   // Organizations: an address another organization has; the last owner of an organization, who stays until someone else is one;
   // a recovery only an operator of the platform may do
   'slug_taken', 'last_owner', 'operator_required',

@@ -3,7 +3,7 @@ import { Lock } from '@lucide/vue'
 import { useI18nStore } from '@/i18n/store'
 import { Badge } from '@/ui/components/badge'
 
-/** Marks content a learner may know of and cannot open, whatever the reason (`PaidContent`). */
+/** Marks content a learner may know of and cannot open, whatever the reason (`LockedContent`). */
 const i18n = useI18nStore()
 </script>
 

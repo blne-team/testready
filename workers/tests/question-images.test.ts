@@ -76,7 +76,7 @@ describe('question images', () => {
     // Someone let into this exam alone sees it there.
     const guest = await org.member('guest')
     expect(await seen(guest, image)).toBe(404)
-    await org.give(guest.id, 'preview-reader', exam)
+    await org.letIn(guest.id, exam)
     expect(await seen(guest, image)).toBe(200)
   })
 

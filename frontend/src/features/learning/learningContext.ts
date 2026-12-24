@@ -3,6 +3,8 @@ import type { LearningOverview } from '@testready/shared'
 
 interface StudiedLearningContext {
   overview: Readonly<Ref<LearningOverview>>
+  /** Reads it again, once more of it opens. */
+  reload: () => Promise<void>
   /** A lecture tells how far the learner got in it, which the learning's other pages show. */
   studied: (lecture: string, progress: Pick<LearningOverview['lectures'][number], 'started' | 'completed'>) => void
 }

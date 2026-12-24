@@ -4,7 +4,7 @@ import type { LearnerSet } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import ContentName from '@/ui/ContentName.vue'
 import ListRow from '@/ui/ListRow.vue'
-import PaidBadge from '@/ui/PaidBadge.vue'
+import LockedBadge from '@/ui/LockedBadge.vue'
 import RowList from '@/ui/RowList.vue'
 import { Badge } from '@/ui/components/badge'
 
@@ -22,7 +22,7 @@ const i18n = useI18nStore()
           <template v-if="course"><ContentName>{{ set.collection.title }}</ContentName> · </template>{{ i18n.t('catalogQuestionCount', set.questionCount) }}<template v-if="set.running"> · {{ i18n.t('savedAnswered', { answered: set.running.answered, total: set.running.questionCount }) }}</template>
         </span></template>
         <template #end>
-          <PaidBadge v-if="set.paid" />
+          <LockedBadge v-if="set.locked" />
           <Badge v-else-if="set.mistakeCount" class="bg-attention text-attention-foreground">{{ i18n.t('practiceMistakeCount', { n: set.mistakeCount }) }}</Badge>
           <ChevronRight class="size-5 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
         </template>

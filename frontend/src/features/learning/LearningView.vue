@@ -22,6 +22,7 @@ onMounted(load)
 // The pages render only once it is read.
 provideLearning({
   overview: overview as Ref<LearningOverview>,
+  reload: load,
   studied(id, progress) {
     const learning = overview.value!
     overview.value = { ...learning, lectures: learning.lectures.map(lecture => lecture.id === id ? { ...lecture, ...progress } : lecture) }

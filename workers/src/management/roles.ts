@@ -1,5 +1,5 @@
 import {
-  newId, pageLimits, roleFits, type Assignment, type ItemPage, type OrganizationAuditEvent, type PlaceAccess, type Permission, type ResourceKind, type Role, type RoleInput,
+  newId, openedKinds, pageLimits, roleFits, type Assignment, type ItemOpening, type ItemPage, type Opening, type OrganizationAuditEvent, type PlaceAccess, type Permission, type ResourceKind, type Role, type RoleInput,
 } from '@testready/shared'
 import { ScopedRepository } from '../access/repository'
 import { actingMember, allowed, holdersOf, lastOwner, learnerRole, mayAdd, mayGive, staffPermission } from '../access/rule'
@@ -8,6 +8,7 @@ import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
 import { kindOf, resourceName } from './names'
+import { answeredRequests } from './requests'
 
 type RoleRow = Omit<Role, 'builtIn' | 'permissions'> & { builtIn: number; permissions: string }
 const roleFields = `role.id, role.name, role.organization_id IS NULL AS builtIn, role.revision, (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id) AS permissions,
@@ -103,13 +104,37 @@ export class AccessRepository extends ScopedRepository {
    * learns there see the learner roles.
    */
   async at(resource: string, cursor: SortCursor | null): Promise<PlaceAccess | null> {
-    const [place, giving, held] = await Promise.all([
+    const [place, giving, held, opening, courses] = await Promise.all([
       this.prepare(`SELECT ?3 AS id, ${kindOf('?3')} AS kind, ${resourceName('?3', kindOf('?3'))} AS name`, resource).first<{ id: string; kind: ResourceKind | null; name: string }>(),
       this.prepare(`SELECT ${roleFields} FROM roles role WHERE ${givable} AND ${mayGive('role.id', '?3')} AND (role.id <> 'owner' OR ?3 = ?1) ORDER BY role.organization_id IS NOT NULL, role.rowid`, resource).all<RoleRow>(),
       this.assignedAt(resource, cursor),
+      this.opening(resource),
+      this.prepare(`SELECT COUNT(*) AS published, IFNULL(SUM(EXISTS (SELECT 1 FROM resources item WHERE item.organization_id = ?1 AND item.id = c.id AND item.opening = 'given')), 0) AS given
+        FROM collections c WHERE c.organization_id = ?1 AND ?3 = ?1 AND c.published_at IS NOT NULL AND c.archived_at IS NULL`, resource).first<{ published: number; given: number }>(),
     ])
     const kind = place?.kind
-    return kind ? { ...held, place: { ...place, kind }, roles: giving.results.map(roleOf).filter(role => roleFits(role.permissions, kind)) } : null
+    return kind ? { ...held, opening, courses: kind === 'organization' ? courses : null, place: { ...place, kind }, roles: giving.results.map(roleOf).filter(role => roleFits(role.permissions, kind)) } : null
+  }
+
+  /** The opening of content `item`, its own and the nearest above it; null for anything else. */
+  async opening(item: string): Promise<ItemOpening | null> {
+    const row = await this.prepare(`SELECT item.opening AS own, ${allowed('content.audience.write', '?3')} AS edit,
+        (SELECT json_object('opening', above.opening, 'place', json_object('id', above.id, 'kind', above.kind, 'name', ${resourceName('above.id', 'above.kind')}))
+          FROM resource_scopes reached JOIN resources above ON above.organization_id = ?1 AND above.id = reached.scope_id AND above.opening IS NOT NULL
+          WHERE reached.organization_id = ?1 AND reached.resource_id = ?3 AND above.id <> ?3 ORDER BY reached.settled LIMIT 1) AS above
+      FROM resources item WHERE item.organization_id = ?1 AND item.id = ?3 AND item.kind IN (${openedKinds.map(kind => `'${kind}'`).join(', ')})`, item)
+      .first<{ own: Opening | null; edit: number; above: string | null }>()
+    return row && { own: row.own, edit: row.edit === 1, above: row.above === null ? null : JSON.parse(row.above) }
+  }
+
+  /** Changes who can open `item` while it still is as `expected`; whether it did. */
+  async open(item: string, opening: Opening | null, expected: Opening | null) {
+    const [changed] = await this.db.batch([
+      this.prepare(`UPDATE resources SET opening = ?4 WHERE organization_id = ?1 AND id = ?3 AND opening IS ?5 AND opening IS NOT ?4 AND kind IN (${openedKinds.map(kind => `'${kind}'`).join(', ')})
+        AND ${allowed('content.audience.write', '?3')} RETURNING id`, item, opening, expected),
+      this.audit({ action: 'access.opening_changed', target: item, detail: { before: expected, opening } }, { from: 'resources item', sql: 'item.organization_id = ?1 AND item.id = ?3 AND changes() > 0', args: [item] }),
+    ])
+    return changed!.results.length > 0
   }
 
   private assignedAt(resource: string, cursor: SortCursor | null) {
@@ -149,6 +174,8 @@ export class AccessRepository extends ScopedRepository {
         ON CONFLICT (organization_id, principal_id, scope_id, role_id) DO UPDATE SET expires_at = excluded.expires_at RETURNING role_id`, principal, scope, role, expiresAt, Date.now()),
       this.audit({ action: 'access.given', target: principal, detail: new AuditSql(`json_object('role', role.id, 'roleName', role.name, 'scope', ?4, 'scopeName', ${resourceName('?4', kindOf('?4'))}, 'expiresAt', ?5)`) },
         { from: 'roles role', sql: 'role.id = ?3 AND changes() > 0', args: [role, scope, expiresAt] }),
+      // Being given it answers whoever asked for it.
+      this.prepare(`DELETE FROM access_requests WHERE ${answeredRequests}`, principal, scope),
     ])
     return given!.results.length > 0
   }

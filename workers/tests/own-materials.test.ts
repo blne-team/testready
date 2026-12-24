@@ -65,7 +65,7 @@ describe('own materials', () => {
     const add = (who: TestMember, at: string, id = newId()) => addOwnMaterial(org, who, at, id, { title: 'Notes', sections: [section('Text.')], file: null })
     const visitor = await org.member('visitor')
     // Reading a learning is not enough to keep work in it.
-    await org.give(visitor.id, 'preview-reader', learning)
+    await org.letIn(visitor.id, learning)
     expect((await add(visitor, learning)).status).toBe(404)
     expect((await uploadOriginal(file(newId()), visitor.cookie, pdfFile())).status).toBe(404)
     // A learning they made themself takes their work; one someone else made does not.

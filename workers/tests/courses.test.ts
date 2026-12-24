@@ -44,7 +44,7 @@ describe('Home', () => {
     await org.give(group, 'practice-learner', ids.Class)
     await org.give(org.id, 'learner', ids.Everyone)
     await org.give(group, 'preview-visitor', ids['Free part'])
-    await org.give(group, 'preview-reader', sets['Free part'])
+    await org.give(group, 'practice-learner', sets['Free part'])
     await org.give(alice.id, 'preview-visitor', ids.Known)
     const { home, courses, mine } = finding(org, alice)
     expect((await home()).given.map(({ title, group: through, opens }) => [title, through, opens])).toEqual([['Alone', null, 'whole'], ['Class', 'First-years', 'whole'], ['Free part', 'First-years', 'part']])
@@ -62,22 +62,22 @@ describe('Home', () => {
     expect(await finding(org, org.owner).mine()).toEqual([[], []])
   })
 
-  it('takes a course added, begun or taken off, until they study in it again', async () => {
+  it('has a course while its member wants it there, whatever they study', async () => {
     const { org, ids, sets } = await courseFixture('First', 'Second', 'Third')
     const alice = await org.member('alice', 'learner')
     const { mine, choose, home } = finding(org, alice)
     expect(await mine()).toEqual([[], []])
     expect((await json(await choose(ids.Second!, true))).course).toMatchObject({ id: ids.Second, home: true })
     await expectStatus(choose(ids.Second!, true), 200)
+    // Trying what is open to them puts nothing on their Home: they choose, and the last used comes first.
     const begun = await practising(org, alice).start({ kind: 'set', setId: sets.Third!, mode: 'sequential' })
-    // The last used comes first.
+    expect(await mine()).toEqual([[], ['Second']])
+    await expectStatus(choose(ids.Third!, true), 200)
     expect(await mine()).toEqual([[], ['Third', 'Second']])
     expect((await json(await choose(ids.Third!, false))).course.home).toBe(false)
+    await practising(org, alice).answer(begun, 'B')
     expect(await mine()).toEqual([[], ['Second']])
     expect((await home()).total).toBe(1)
-    await sql('UPDATE home_courses SET chosen_at = chosen_at - 10 WHERE collection_id = ?', ids.Third)
-    await practising(org, alice).answer(begun, 'B')
-    expect(await mine()).toEqual([[], ['Third', 'Second']])
     // It is one's own to choose, for a course that opens.
     expect(await finding(org, await org.member('bob', 'learner')).mine()).toEqual([[], []])
     const visitor = await org.member('visitor')
@@ -188,8 +188,8 @@ describe('a course\'s page', () => {
     // One may know of a course without opening it, and of others nothing.
     const [visitor, stranger] = [await org.member('visitor'), await org.member('stranger')]
     await org.give(visitor.id, 'preview-visitor', collection)
-    await expectStatus(org.call(org.owner, `/collections/${collection}/paid-note`, 'PUT', { paidNote: 'Ask us.', revision: 0 }), 200)
-    expect(await finding(org, visitor).course(collection)).toMatchObject({ course: { opens: 'none', note: 'Ask us.', cover: null }, paths: { items: [] }, path: null, sets: { items: [{ title: 'Drills', paid: { note: 'Ask us.' } }] } })
+    await expectStatus(org.call(org.owner, `/collections/${collection}/access-note`, 'PUT', { accessNote: 'Ask us.', revision: 0 }), 200)
+    expect(await finding(org, visitor).course(collection)).toMatchObject({ course: { opens: 'none', note: 'Ask us.', cover: null }, paths: { items: [] }, path: null, sets: { items: [{ title: 'Drills', locked: { note: 'Ask us.' } }] } })
     await expectStatus(org.call(stranger, `/courses/${collection}`), 404)
     await org.open(collection, false)
     await expectStatus(org.call(alice, `/courses/${collection}`), 404)

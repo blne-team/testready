@@ -83,7 +83,7 @@ describe('collection materials', () => {
     expect([part.status, new TextDecoder().decode(await part.arrayBuffer())]).toEqual([206, '%PDF'])
     expect((await readOf(org, visitor, id)).status).toBe(404)
     // Someone let into this material alone reads it.
-    await org.give(visitor.id, 'preview-reader', id)
+    await org.letIn(visitor.id, id)
     await expectStatus(readOf(org, visitor, id), 200)
 
     // Learners read the published revision until the next is published; one nothing holds is gone with its passages.

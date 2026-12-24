@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { newId, type CreatedOrganization, type MemberInvitation } from '@testready/shared'
+import { newId, type CreatedOrganization, type MemberInvitation, type Opening } from '@testready/shared'
 import { digest } from '../../src/platform/digest'
 import { api, call, claimLink, directSession, expectStatus, json, linkToken, sessionToken } from './api'
 
@@ -45,6 +45,15 @@ export async function organization(name = 'Acme') {
       await give(space, 'personal', space)
       for (const role of roles) await give(space, role)
       return { account: account.id, id: space, cookie: account.cookie }
+    },
+    /** Changes who can open an item, from what it was. */
+    async opening(item: string, opening: Opening | null, expected: Opening | null = null) {
+      await expectStatus(call(`${api}/orgs/${id}/access/${item}/opening`, { cookie: owner.cookie, method: 'PUT', body: { opening, expected } }), 200)
+    },
+    /** Lets a member open one item and nothing else: it is free, and they may know of it. */
+    async letIn(who: string, item: string) {
+      await this.opening(item, 'free')
+      await give(who, 'preview-visitor', item)
     },
     async group(groupName: string, ...members: string[]) {
       const group = newId()

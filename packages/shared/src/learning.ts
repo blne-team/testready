@@ -1,12 +1,11 @@
 import { z } from 'zod'
-import type { Course, GivenCourse, LearningPlace, SubjectCourses } from './course.ts'
+import type { Course, GivenCourse, LearningPlace, SubjectCourses, LockedContent } from './course.ts'
 import type { Authoring, ItemPage } from './authored.ts'
 import type { BoardItemsPage } from './board.ts'
 import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonNarration } from './lesson.ts'
 import type { LessonProblem } from './lesson-checks.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { SetRelease } from './practice.ts'
-import type { PaidContent } from './collection-preview.ts'
 import type { LearnerQuestion } from './question.ts'
 import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } from './material.ts'
 
@@ -162,12 +161,12 @@ export interface LearningOverview extends LearningSummary {
   /** Each lecture with the learner's progress: `started` once they have a saved place in it, `completed` once they reached its end. */
   lectures: (LectureSummary & { completed: boolean; started: boolean })[]
   /**
-   * The learning's paid content, when the learner reads it through its collection's free preview: the published modules
-   * the preview leaves out, with their lectures, which the learner sees in the outline but cannot open. Null otherwise.
+   * What the learner may know of in the learning and cannot open: the published modules in which nothing opens, and the
+   * published lectures that do not, also those of a module where others do. Null when there is none.
    */
-  paid: (PaidContent & { modules: (ModuleSummary & { description: string })[]; lectures: LectureSummary[] }) | null
+  locked: (LockedContent & { modules: (ModuleSummary & { description: string })[]; lectures: LectureSummary[] }) | null
   /**
-   * The lectures announced but not published yet (`LectureInput.announced`) in the modules the learner sees, free or paid:
+   * The lectures announced but not published yet (`LectureInput.announced`) in the modules the learner sees, open or locked:
    * their titles and places as their drafts have them, listed as coming soon, which the learner cannot open.
    */
   upcoming: LectureSummary[]

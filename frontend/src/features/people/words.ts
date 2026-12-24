@@ -29,7 +29,7 @@ export const areaWords: Record<Exclude<PermissionArea, 'space'>, TextKey> = {
 const builtInWords: Record<BuiltInRole, TextKey> = {
   owner: 'roleOwner', administrator: 'roleAdministrator', 'people-manager': 'rolePeopleManager', 'account-recovery': 'roleAccountRecovery', 'ai-manager': 'roleAiManager',
   auditor: 'roleAuditor', 'group-manager': 'roleGroupManager', 'content-manager': 'roleContentManager', author: 'roleAuthor', publisher: 'rolePublisher', learner: 'roleLearner',
-  'learner-with-tutor': 'roleLearnerWithTutor', 'practice-learner': 'rolePracticeLearner', 'preview-visitor': 'rolePreviewVisitor', 'preview-reader': 'rolePreviewReader',
+  'learner-with-tutor': 'roleLearnerWithTutor', 'practice-learner': 'rolePracticeLearner', 'preview-visitor': 'rolePreviewVisitor',
 }
 
 export type RolePlace = Exclude<ResourceKind, 'space' | 'agent' | 'board'>

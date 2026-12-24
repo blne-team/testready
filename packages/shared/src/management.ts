@@ -46,7 +46,7 @@ export interface ManagedGroupMember { id: string; name: string; email: string | 
 
 /**
  * A collection as its staff list it. Who learns from it is given as roles at the collection or at its items (its Access
- * page). `paidNote` is what someone who can see but not open an item is told.
+ * page). `accessNote` is what someone who can see but not open an item is told.
  */
 export interface ManagedCollection extends Authoring {
   id: string
@@ -55,7 +55,7 @@ export interface ManagedCollection extends Authoring {
   summary: string
   /** The organization's subject it is in; null for none. */
   subjectId: string | null
-  paidNote: string
+  accessNote: string
   revision: number
   /** How many submitted lectures wait for a review in it. */
   reviews: number
@@ -67,7 +67,7 @@ export interface CollectionDetail extends ManagedCollection {
   learners: number
 }
 
-export const collectionLimits = { title: 150, summaryChars: 300, paidNoteChars: 1000 } as const
+export const collectionLimits = { title: 150, summaryChars: 300, accessNoteChars: 1000 } as const
 /** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */
 export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254, accountName: 120, email: 254 } as const
 

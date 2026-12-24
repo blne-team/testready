@@ -22,7 +22,7 @@ type CollectionRow = Read<ManagedCollection> & { status: ContentState }
 /** The session works on collection `collection`: on what is in it, one of its learnings, or who learns from it. */
 const staffOf = (collection: string) => `(${allowed('content.read', collection)} OR ${allowed('content.audience.write', collection)}
   OR EXISTS (SELECT 1 FROM learnings theirs WHERE theirs.organization_id = ?1 AND theirs.collection_id = ${collection} AND theirs.owner_id IS NULL AND ${allowed('content.read', 'theirs.id')}))`
-const collectionFields = `c.id, c.title, c.summary, c.subject_id AS subjectId, c.paid_note AS paidNote, c.revision, ${lastChange('c.id')} AS changed,
+const collectionFields = `c.id, c.title, c.summary, c.subject_id AS subjectId, c.access_note AS accessNote, c.revision, ${lastChange('c.id')} AS changed,
   (SELECT COUNT(*) FROM lecture_reviews waiting JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = waiting.lecture_id
     JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id WHERE waiting.organization_id = ?1 AND waiting.outcome IS NULL AND g.collection_id = c.id) AS reviews,
   CASE WHEN c.archived_at IS NOT NULL THEN 'archived' WHEN c.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status`
@@ -91,8 +91,8 @@ export class ContentRepository extends ScopedRepository {
   /** Changes what someone who can see but not open an item of the collection is told, by staff who decide who learns from it. */
   async setPaidNote(id: string, note: string, revision: number) {
     const [saved] = await this.db.batch([
-      this.prepare(`UPDATE collections SET paid_note = ?4, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND revision = ?5 AND ${allowed('content.audience.write', '?3')} RETURNING id`, id, note, revision),
-      this.audit({ action: 'collection.paid_note_changed', target: id }),
+      this.prepare(`UPDATE collections SET access_note = ?4, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND revision = ?5 AND ${allowed('content.audience.write', '?3')} RETURNING id`, id, note, revision),
+      this.audit({ action: 'collection.access_note_changed', target: id }),
     ])
     return saved!.results.length ? this.collection(id) : null
   }

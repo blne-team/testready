@@ -28,7 +28,7 @@ flowchart LR
 - **Principal:** who receives the role.
 - **Role:** a named set of permissions. An organization can add its own roles to the built-in ones.
 - **Scope:** where it applies. That includes the scope itself and everything beneath it.
-- **Grants only add.** There are no deny rules. "Why can they see this?" is answered by listing assignments. To take access away, remove an assignment.
+- **Grants only add.** There are no deny rules. An item only for people given it is not one: it keeps out what roles above it give, for everyone alike ([opening content](opening-content.md)). "Why can they see this?" is answered by listing assignments. To take access away, remove an assignment.
 
 ## Scopes
 
@@ -75,7 +75,7 @@ Learner permissions keep today's names. They now apply at a scope instead of the
 | `generate.run`, `speech.use`, `images.generate` | Generate questions, use voice, create images | Organization |
 | **Content staff** | | |
 | `content.read`, `content.write`, `content.publish` | Read drafts and keys, edit, publish and archive. Creating a collection needs `content.write` at the organization | Organization, collection, learning |
-| `content.audience.write` | See, give and remove learner roles on this content, including the free preview, and edit its note on paid content. It needs no right to read drafts. The holder can look up groups by name, but not their members | Organization, collection |
+| `content.audience.write` | See, give and remove learner roles on this content, say who can open each item, answer requests for it, and edit its note on getting access. It needs no right to read drafts. The holder can look up groups by name, but not their members | Organization, collection |
 | `content.tutor.preview` | Try the tutor on a draft guide, which needs `content.read` | Organization, collection, learning |
 | **People staff** | | |
 | `members.read`, `members.invite`, `members.suspend` | See, invite and suspend members. Inviting includes withdrawing an invitation | Organization |
@@ -118,7 +118,6 @@ Prerequisites stay as today: for example, `practice.submit` works only together 
 | **Learner with tutor** | Collection | As Learner, plus `learning.explain` and `practice.explain` |
 | **Practice learner** | Collection | `content.discover`, `practice.view`, `practice.submit` |
 | **Preview visitor** | Collection | `content.discover` |
-| **Preview reader** | A module, practice set, exam or material | `learning.view`, `practice.view`, `practice.submit` |
 | **Personal** | The member's own space | Everything under *Personal space* above |
 | **Board editor**, **Board viewer** | Board | `board.view`, `board.edit` and `board.agents`, or `board.view` alone |
 
@@ -132,8 +131,8 @@ This table shows how to set up each arrangement in the new model. Existing grant
 | --- | --- |
 | A collection's audience is group A | Group A is *Learner* (or another learner role) at that collection |
 | Its audience is everyone signed in | Everyone in the organization has a learner role at that collection |
-| A free preview | The preview group is *Preview visitor* at the collection and *Preview reader* at each free item |
-| Paid content badge | The member can discover the item but lacks what opens its kind: `learning.view` for a learning module, `practice.view` for a practice set or exam |
+| A free preview | The preview group is *Preview visitor* at the collection, whose free items are [free](opening-content.md) |
+| Badge on what is closed | The member can discover the item but lacks what opens its kind: `learning.view` for a learning module, `practice.view` for a practice set or exam |
 | A manager delegated one collection | *Author*, *Publisher* or *Content manager* at that collection |
 | Group enrollment staff | *Group manager* at that group |
 | Audience editors must be able to see every group involved | `content.audience.write` includes looking up group names |
@@ -152,7 +151,7 @@ These are the only attributes the module reads. Each is typed code. Organization
 | Membership | The session is live, the membership is active and the organization is active. One exception: people can always download their own records while the membership exists |
 | Expiry | An assignment past its `expires_at` counts for nothing |
 | Publication | Learner permissions reach published content only. Drafts need `content.read`. A lecture announced as coming soon shows its title to those who can discover its module, and never opens |
-| Opening (planned) | Each item is free, opens by role, or only for people given it ([opening content](opening-content.md)) |
+| Opening | Each item is free, opens by role, or only for people given it ([opening content](opening-content.md)) |
 | Exam only | A practice set kept for exams is reached through its exams alone, never through practice, search or the tutor |
 | Collection state | Archived collections are closed to learners |
 | Place | A lecture's board opens while the person can open that lecture. Any other board, and own materials, need the learning to open for them and `learning.boards` there. A member can remove their own at any time. An own learning opens while its member has `learning.view` at its collection |

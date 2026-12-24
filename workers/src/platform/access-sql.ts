@@ -103,7 +103,7 @@ export const previewAccess = (account: string, collection: string, previewed: st
 /**
  * Account `account` sees content of live collection `collection` as paid: it reads the collection through the preview
  * alone, outside the audience, and `previewed` (a SQL condition built from `previewItem`) does not admit the item. Lists
- * show such content without opening it (`PaidContent`).
+ * show such content without opening it.
  */
 export const paidAccess = (account: string, collection: string, previewed: string) =>
   `(NOT (${collectionAccess(account, collection)}) AND ${previewAccess(account, collection, `NOT (${previewed})`)})`

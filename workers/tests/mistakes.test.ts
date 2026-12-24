@@ -55,7 +55,7 @@ describe('a lecture\'s checkpoint', () => {
     const attempt = await alice.start(checkpoint)
     // One who studies the learning and may not practise finds no checkpoint, and cannot start it.
     const reader = await org.member('Reader')
-    await org.give(reader.id, 'preview-reader', module)
+    await org.letIn(reader.id, module)
     expect((await json(await org.call(reader, paths(learning, lecture)))).lecture.practice).toBeNull()
     await expectStatus(practising(org, reader).tryStart(checkpoint), 404)
     const practiser = await org.member('Practiser')
@@ -131,7 +131,7 @@ describe('mistakes in a learning', () => {
 
     // Without the set, its question keeps its place and shows nothing; the lesson's is still open.
     await sql("DELETE FROM role_assignments WHERE principal_id = ? AND role_id = 'learner'", learner.id)
-    await org.give(learner.id, 'preview-reader', module)
+    await org.letIn(learner.id, module)
     attempt = await alice.move(attempt, 1)
     expect(attempt).toMatchObject({ currentQuestion: { state: 'unavailable', position: 1 }, can: { answer: false } })
     expect(JSON.stringify(attempt)).not.toContain(questions[0]!.id)

@@ -21,6 +21,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | Page | The person wants to | The read answers | They can |
 | --- | --- | --- | --- |
 | **Home** | Go on where they stopped | The board they left at the step they left it, their last seven days, what waits for them (mistakes to retry, an exam to take or finish, suggestions on their boards), and their courses with progress ([courses.md](courses.md)) | Continue, open one of these, take one off |
+| **Requests** (Manage) | Let people in | [opening-content.md](opening-content.md) says | Give a role, decline |
 | **Explore**, **a course** | Find something to study, and see all of it | [courses.md](courses.md) says | Search, choose a subject, add to Home, go on |
 | **A learning** | Choose what to study next | Its modules and lectures with where they are in each, how many mistakes are open, their boards and materials in it, results | Start a lecture, make a board, ask the tutor |
 | **A lecture** | Learn it | The lesson's first pages, their place, their board | Answer, draw, ask, send feedback |

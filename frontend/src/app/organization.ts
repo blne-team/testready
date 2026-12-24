@@ -60,7 +60,12 @@ export const useOrganization = defineStore('organization', () => {
   /** Whether the member holds `permission` anywhere here: enough to offer a page. What they may do with a record, the record says (`can`). */
   const may = (permission: Permission) => somewhere.value.has(permission)
 
-  return { current, open, close, may }
+  /** So many requests for access wait for the person, or at least so many unless they are `all`. */
+  function countRequests(waiting: number, all: boolean) {
+    if (current.value) current.value = { ...current.value, accessRequests: all ? waiting : Math.max(waiting, current.value.accessRequests) }
+  }
+
+  return { current, open, close, may, countRequests }
 })
 
 /** The path of `path` in the open organization. Only its pages call this, and they are shown once it is open. */

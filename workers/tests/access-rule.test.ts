@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { dayMs, newId, type Permission, type ResourceKind } from '@testready/shared'
+import { dayMs, newId, permissions, type Opening, type Permission, type ResourceKind } from '@testready/shared'
 import { authorize, capabilities, type Scope } from '../src/access/access'
 import { allowed } from '../src/access/rule'
 
@@ -92,8 +92,98 @@ describe('the access rule', () => {
     await run(`INSERT INTO role_permissions (role_id, permission) VALUES (?, 'practice.submit')`, role)
     await org.give(space, set, role)
     expect(await may(scope, 'practice.submit', set)).toBe(403)
-    await org.give(space, set, 'preview-reader')
+    await org.give(space, set, 'practice-learner')
     expect(await may(scope, 'practice.submit', set)).toBe(true)
+  })
+
+  it('follows who an item opens to, by the nearest item that says so', async () => {
+    const org = await organization()
+    const course = await org.resource('collection')
+    const learning = await org.resource('learning', course)
+    const [basics, rest] = [await org.resource('module', learning), await org.resource('module', learning)]
+    const [first, second] = [await org.resource('lecture', basics), await org.resource('lecture', rest)]
+    const set = await org.resource('set', course)
+    const items = { first, second, set }
+    const open = (item: string, opening: Opening | null) => run('UPDATE resources SET opening = ? WHERE organization_id = ? AND id = ?', opening, org.id, item)
+    const [visitor, everywhere, day, evening, both, part, ended, owner, author, nobody] = await Promise.all(Array.from({ length: 10 }, () => org.member()))
+    await org.give(visitor!.space, org.id, 'preview-visitor')
+    await org.give(everywhere!.space, org.id, 'learner')
+    // Two classes that overlap: one has the course, and the other a module of it.
+    await org.give(await org.group(day!.space, both!.space), course, 'learner')
+    const evenings = await org.group(evening!.space, both!.space)
+    await org.give(evenings, rest, 'learner')
+    await org.give(evenings, course, 'preview-visitor')
+    await org.give(part!.space, second, 'learner')
+    await org.give(ended!.space, course, 'learner', Date.now() - 1)
+    await org.give(owner!.space, org.id, 'owner')
+    await org.give(author!.space, course, 'author')
+    const agent = await org.agent(both!)
+    await org.give(agent.id, org.id, 'agent-reader')
+    const people = { visitor, everywhere, day, evening, both, part, ended, owner, author, nobody, agent }
+    /** What each person may study and practise, by the names of the items. */
+    const opens = async () => Object.fromEntries(await Promise.all(Object.entries(people).map(async ([name, person]) => [name, (await Promise.all(Object.entries(items).map(async ([item, id]) =>
+      await may(person!.scope, item === 'set' ? 'practice.view' : 'learning.view', id) === true ? [item] : []))).flat().join(' ')])))
+    const shut = { ended: '', author: '', nobody: '' }
+    const all = 'first second set'
+    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: all, day: all, evening: 'second', both: all, part: 'second', owner: all, agent: 'first second' })
+    // The course is for those given it: a role in the whole organization no longer reaches it, but its staff are not shut out.
+    await open(course, 'given')
+    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: '', day: all, evening: 'second', both: all, part: 'second', owner: all, agent: 'first second' })
+    // A free module in it opens to whoever may know of it, and to nobody else.
+    await open(basics, 'free')
+    expect(await opens()).toEqual({ ...shut, visitor: 'first', everywhere: 'first', day: all, evening: 'first second', both: all, part: 'second', owner: all, agent: 'first second' })
+    expect(await may(visitor!.scope, 'practice.submit', first)).toBe(true)
+    // What is free gives no more than studying and practising: boards, the tutor and answers take a role.
+    for (const permission of ['learning.boards', 'learning.explain', 'practice.answers', 'content.write'] as const) expect(await may(visitor!.scope, permission, first), permission).toBe(403)
+    // A module of the course for one class shuts out the class that has the course.
+    await open(rest, 'given')
+    expect(await opens()).toMatchObject({ day: 'first set', evening: 'first second', both: all, part: 'second', owner: all })
+    // The nearest decides: a free lecture there, then the lecture in a free module.
+    await open(second, 'free')
+    expect(await opens()).toMatchObject({ visitor: 'first second', everywhere: 'first second', day: all })
+    await open(second, null)
+    await run('UPDATE resources SET parent_id = ? WHERE organization_id = ? AND id = ?', basics, org.id, second)
+    expect(await opens()).toMatchObject({ visitor: 'first second', day: all, evening: 'first second' })
+    await run('UPDATE resources SET parent_id = ? WHERE organization_id = ? AND id = ?', rest, org.id, second)
+    expect(await opens()).toMatchObject({ visitor: 'first', day: 'first set' })
+    // They still know what is closed to them, and taking the openings away brings back what there was.
+    expect(await may(visitor!.scope, 'content.discover', second)).toBe(true)
+    expect(await may(visitor!.scope, 'learning.view', second)).toBe(403)
+    expect(await may(nobody!.scope, 'learning.view', first)).toBe(404)
+    for (const item of [rest, basics, course]) await open(item, null)
+    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: all, day: all, evening: 'second', both: all, part: 'second', owner: all, agent: 'first second' })
+    expect((await db.prepare('SELECT COUNT(*) AS odd FROM resource_scopes WHERE organization_id = ? AND (closed <> 0 OR settled <> 0 OR free <> 0)').bind(org.id).first())).toEqual({ odd: 0 })
+  })
+
+  it('opens what is free to the members of its organization alone', async () => {
+    const [here, there] = [await organization(), await organization()]
+    const [course, member, person] = [await here.resource('collection'), await here.member(), await there.member()]
+    await run("UPDATE resources SET opening = 'free' WHERE organization_id = ? AND id = ?", here.id, course)
+    await here.give(here.id, here.id, 'preview-visitor')
+    await there.give(there.id, there.id, 'learner')
+    expect(await may(member.scope, 'learning.view', course)).toBe(true)
+    expect(await may(person.scope, 'learning.view', course)).toBe(404)
+    expect(await may({ ...person.scope, organization: here.id }, 'learning.view', course)).toBe(404)
+    // Someone in both has it in the organization it is in.
+    const both = await here.member(person)
+    expect([await may(both.scope, 'learning.view', course), await may(person.scope, 'learning.view', course)]).toEqual([true, 404])
+  })
+
+  it('keeps in the schema what each role opens, as the catalogue of permissions has it', async () => {
+    const role = newId()
+    const org = await organization()
+    const learners = (Object.keys(permissions) as Permission[]).filter(name => permissions[name].class === 'learner').sort()
+    await run("INSERT INTO roles (id, organization_id, name) VALUES (?, ?, 'Everything')", role, org.id)
+    const opened = async () => (await db.prepare('SELECT permission, group_concat(state, \'\') AS states FROM (SELECT * FROM role_opens WHERE role_id = ? ORDER BY permission, state) GROUP BY permission ORDER BY permission').bind(role).all<{ permission: Permission; states: string }>()).results
+    const states = (name: Permission, beyond: string) => name === 'content.discover' ? '0123' : beyond.includes('drafts') ? '0123' : ['learning.view', 'practice.view', 'practice.submit'].includes(name) && beyond.includes('known') ? '013' : '01'
+    for (const name of Object.keys(permissions)) if (name !== 'content.read') await run('INSERT INTO role_permissions (role_id, permission) VALUES (?, ?)', role, name)
+    expect(await opened()).toEqual(learners.map(permission => ({ permission, states: states(permission, 'known') })))
+    await run("INSERT INTO role_permissions (role_id, permission) VALUES (?, 'content.read')", role)
+    expect(await opened()).toEqual(learners.map(permission => ({ permission, states: states(permission, 'known drafts') })))
+    await run("DELETE FROM role_permissions WHERE role_id = ? AND permission IN ('content.read', 'content.discover')", role)
+    expect(await opened()).toEqual(learners.filter(name => name !== 'content.discover').map(permission => ({ permission, states: '01' })))
+    await run('DELETE FROM roles WHERE id = ?', role)
+    expect(await opened()).toEqual([])
   })
 
   it('ends with the role, the session, the membership, the account and the organization', async () => {
@@ -200,7 +290,10 @@ describe('the access rule', () => {
     expect(page.results).toHaveLength(51)
     const one = await db.prepare(`SELECT ${allowed('practice.submit', '?3')}`).bind(org.id, scope.session, sets[0]!.id).all()
     expect(page.meta.rows_read).toBeLessThan(800)
-    expect(one.meta.rows_read).toBeLessThan(80)
+    expect(one.meta.rows_read).toBeLessThan(120)
+    // Changing who one item opens to reads that item's places, and not the other items of its course.
+    const changed = await run("UPDATE resources SET opening = 'free' WHERE organization_id = ? AND id = ?", org.id, sets[0]!.id)
+    expect(changed.meta.rows_read).toBeLessThan(60)
   })
 
   it('tells the browser what may be done on each resource, an agent\'s limit included', async () => {

@@ -29,7 +29,9 @@ erDiagram
 | `invitation_links`, `recovery_links` | A one-time link | One names a membership, the other an account |
 | `groups`, `group_members` | A group, and who is in it | |
 | `resources` | Anything that can hold or be given access | Only the organization and personal spaces have no parent |
-| `resource_scopes` | A resource with itself or an ancestor | Written only by triggers |
+| `resource_scopes` | A resource with itself or an ancestor, and what the [openings](../platform/opening-content.md) between them mean | Written only by triggers |
+| `role_opens` | What a role gives a learner, by whether an item is free or only for people given it | Written only by triggers |
+| `access_requests` | What a member asks to be given | Waits until it is declined, and goes once the item opens for them |
 | `roles`, `role_permissions` | A role and what it contains | Built-in roles belong to no organization, and the schema creates them. A role's kind says who may hold it: general, personal, board or agent |
 | `role_assignments` | A role given to a principal at a scope | A trigger refuses another organization's role, and a role whose kind does not fit the principal and scope |
 | `agent_connections` | A connected agent | A resource beneath its person's space. Its session goes with it |
@@ -86,6 +88,8 @@ EXISTS (SELECT 1 FROM resource_scopes reached WHERE reached.organization_id = ?1
 AND (<the session is not an agent's>
   OR EXISTS (<the same for the scopes where the agent holds it>))
 ```
+
+For a learner's permission, the pair of the scope and the row's state is looked for among the scopes and states that `role_opens` has for their roles, so an item's [opening](../platform/opening-content.md) is part of the same lookup.
 
 SQLite finds the scopes once for a statement, so a list and a single check use the same condition. A page of 51 out of 1,500 practice sets read 503 rows, and one check 48.
 

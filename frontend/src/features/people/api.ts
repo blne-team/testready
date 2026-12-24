@@ -1,5 +1,5 @@
 import type {
-  AccountLink, Assignment, CollectionDetail, GroupDetail, GroupMember, ItemPage, Member, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
+  AccessRequest, AccessRequestPage, AccountLink, Assignment, CollectionDetail, GroupDetail, GroupMember, ItemPage, Member, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
 } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgRequest } from '@/app/organization'
@@ -41,5 +41,7 @@ export const peopleApi = {
   place: (id: string, signal: AbortSignal) => orgRequest<PlaceAccess>(at('access', id), signal),
   /** Gives a role, or changes when it ends. */
   give: (given: Pick<Assignment, 'principal' | 'scope' | 'roleId' | 'expiresAt'>, signal: AbortSignal) => orgRequest<void>(assignment(given), signal, 'PUT', { expiresAt: given.expiresAt }),
+  requests: (cursor: string | null, signal: AbortSignal) => orgRequest<AccessRequestPage>(withQuery('/requests', { cursor }), signal),
+  decline: ({ item, member }: AccessRequest, reason: string, signal: AbortSignal) => orgRequest<void>(`${at('requests', item.id)}/${encodeURIComponent(member.id)}/refusal`, signal, 'PUT', { reason }),
   take: (given: Pick<Assignment, 'principal' | 'scope' | 'roleId'>, signal: AbortSignal) => orgRequest<void>(assignment(given), signal, 'DELETE'),
 }

@@ -54,6 +54,9 @@ describe('studying', () => {
     expect((await place(4)).status).toBe(400)
     await expectStatus(answer(right), 200)
     await expectStatus(place(3), 204)
+    // They go on there from Home, where the course itself is once they put it.
+    expect(await home()).toMatchObject({ resume: { lecture: { id: second }, step: 0 }, courses: [], total: 0 })
+    await expectStatus(org.call(alice, `/courses/${collection}/home`, 'PUT', { shown: true }), 200)
     expect(await home()).toMatchObject({ resume: { lecture: { id: second }, step: 0 }, courses: [{ id: collection, counts: { lectures: 2 }, completed: 1, home: true, cover: lecture }], total: 1 })
     // Going back into a finished lecture leaves it finished.
     await expectStatus(place(1), 204)
@@ -71,7 +74,7 @@ describe('studying', () => {
     const status = async () => [(await org.call(alice, `/learnings/${learning}`)).status, (await read()).status]
     expect(await status()).toEqual([404, 404])
     await expectStatus(publish(['learning', learning, 0]), 200)
-    expect(await overview()).toMatchObject({ title: 'Foundations', modules: [], lectures: [], paid: null, can: { edit: false, keepWork: true, ask: false } })
+    expect(await overview()).toMatchObject({ title: 'Foundations', modules: [], lectures: [], locked: null, can: { edit: false, keepWork: true, ask: false } })
     await expectStatus(publish(['lecture', lecture, 1]), 200)
     expect(await status()).toEqual([200, 404])
     await expectStatus(publish(['module', module, 0]), 200)
@@ -92,21 +95,21 @@ describe('studying', () => {
     const fixture = await lectureFixture()
     const { org, collection, author, learning, module, lecture, lectureDetails, publish, publishAll } = fixture
     await publishAll()
-    const [paid, closed, coming] = [newId(), newId(), newId()]
-    await expectStatus(author(`/modules/${paid}`, 'PUT', { learningId: learning, title: 'The rest', description: '', revision: null }), 200)
-    await expectStatus(author(`/lectures/${closed}`, 'PUT', { ...lectureDetails, title: 'Closed', moduleId: paid, revision: null }), 200)
+    const [locked, closed, coming] = [newId(), newId(), newId()]
+    await expectStatus(author(`/modules/${locked}`, 'PUT', { learningId: learning, title: 'The rest', description: '', revision: null }), 200)
+    await expectStatus(author(`/lectures/${closed}`, 'PUT', { ...lectureDetails, title: 'Closed', moduleId: locked, revision: null }), 200)
     await expectStatus(author(`/lectures/${closed}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
     await expectStatus(author(`/lectures/${coming}`, 'PUT', { ...lectureDetails, title: 'Coming', announced: true, moduleId: module, revision: null }), 200)
-    await expectStatus(publish(['module', paid, 0], ['lecture', closed, 1]), 200)
-    await expectStatus(org.call(org.owner, `/collections/${collection}/paid-note`, 'PUT', { paidNote: 'Ask us.', revision: 0 }), 200)
+    await expectStatus(publish(['module', locked, 0], ['lecture', closed, 1]), 200)
+    await expectStatus(org.call(org.owner, `/collections/${collection}/access-note`, 'PUT', { accessNote: 'Ask us.', revision: 0 }), 200)
     const visitor = await org.member('visitor')
-    await org.give(visitor.id, 'preview-reader', module)
-    const { overview, read, home, place } = studying(fixture, visitor)
-    expect(await overview()).toMatchObject({ modules: [{ id: module }], lectures: [{ id: lecture }], paid: null, upcoming: [{ id: coming, title: 'Coming' }], can: { keepWork: false } })
+    await org.letIn(visitor.id, module)
+    const { overview, read, place } = studying(fixture, visitor)
+    expect(await overview()).toMatchObject({ modules: [{ id: module }], lectures: [{ id: lecture }], locked: null, upcoming: [{ id: coming, title: 'Coming' }], can: { keepWork: false } })
     await org.give(visitor.id, 'preview-visitor', collection)
-    expect((await overview()).paid).toMatchObject({ note: 'Ask us.', modules: [{ id: paid, title: 'The rest' }], lectures: [{ id: closed, title: 'Closed' }] })
+    expect((await overview()).locked).toMatchObject({ note: 'Ask us.', modules: [{ id: locked, title: 'The rest' }], lectures: [{ id: closed, title: 'Closed' }] })
     expect([(await read()).status, (await read(closed)).status, (await read(coming)).status]).toEqual([200, 404, 404])
-    expect((await home()).given).toMatchObject([{ id: collection, opens: 'part', note: 'Ask us.', counts: { lectures: 2 }, completed: 0 }])
+    expect((await json(await org.call(visitor, '/courses'))).items).toMatchObject([{ id: collection, opens: 'part', note: 'Ask us.', counts: { lectures: 2 }, completed: 0 }])
     expect((await place(1, 1, closed)).status).toBe(404)
   })
 

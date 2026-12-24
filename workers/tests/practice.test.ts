@@ -35,7 +35,7 @@ const setOf = async (who: ReturnType<typeof practising>, id: string) => (await w
 describe('practising a set', () => {
   it('shows one question at a time without its key, to its learner alone', async () => {
     const { org, collection, set, questions, alice, learner } = await practiceFixture()
-    const offered = { id: set, title: 'Circuits', collection: { id: collection, title: 'Physics' }, questionCount: 4, requiresAiGrading: false, mistakeCount: 0, running: null, can: { practise: true }, paid: null }
+    const offered = { id: set, title: 'Circuits', collection: { id: collection, title: 'Physics' }, questionCount: 4, requiresAiGrading: false, mistakeCount: 0, running: null, can: { practise: true }, locked: null }
     expect(await alice.sets()).toEqual([offered])
     const id = newId()
     const response = await alice.tryStart(inOrder(set), id)
@@ -166,18 +166,18 @@ describe('who may practise', () => {
     expect(shown((await them.review(attempt.id))[0]!).feedback).toEqual({ correct: false, key: questions[0]!.item, aiFeedback: 'Judged so.' })
   })
 
-  it('offers a set where a role reaches it, lists it as paid to those who may only know of it, and hides it from others', async () => {
+  it('offers a set where a role reaches it, lists it as locked to those who may only know of it, and hides it from others', async () => {
     const { org, collection, set } = await practiceFixture()
     const other = await publishSet(org, collection, choices(1), { title: 'Antennas' })
-    await expectStatus(org.call(org.owner, `/collections/${collection}/paid-note`, 'PUT', { paidNote: 'Ask us.', revision: 0 }), 200)
+    await expectStatus(org.call(org.owner, `/collections/${collection}/access-note`, 'PUT', { accessNote: 'Ask us.', revision: 0 }), 200)
     const [preview, stranger] = [await org.member('Preview'), await org.member('Stranger')]
     const them = practising(org, preview)
     await sql("INSERT INTO roles (id, organization_id, name, kind) VALUES (?, ?, 'Finder', 'general')", `finder-${org.id}`, org.id)
     await sql("INSERT INTO role_permissions (role_id, permission) VALUES (?, 'content.discover')", `finder-${org.id}`)
     await org.give(preview.id, `finder-${org.id}`, collection)
-    await org.give(preview.id, 'preview-reader', set)
-    // What they can practise comes before what is paid.
-    expect((await them.sets()).map(entry => [entry.id, entry.can.practise, entry.paid])).toEqual([[set, true, null], [other, false, { note: 'Ask us.' }]])
+    await org.letIn(preview.id, set)
+    // What they can practise comes before what is locked.
+    expect((await them.sets()).map(entry => [entry.id, entry.can.practise, entry.locked])).toEqual([[set, true, null], [other, false, { note: 'Ask us.' }]])
     await expectStatus(them.tryStart(inOrder(set)), 200)
     expect(await json(await them.tryStart(inOrder(other)), 403)).toEqual({ error: 'not_allowed' })
     expect(await practising(org, stranger).sets()).toEqual([])

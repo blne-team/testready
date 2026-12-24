@@ -59,6 +59,7 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   agent_limit: 'agentConnectLimit',
   management_conflict: 'requestConflict',
   already_member: 'managerAlreadyMember',
+  requests_full: 'askFull',
   email_taken: 'managerEmailTaken',
   slug_taken: 'organizationSlugTaken',
   last_owner: 'organizationLastOwner',

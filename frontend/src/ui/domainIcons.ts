@@ -1,5 +1,5 @@
 import {
-  AudioLines, BookMarked, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
+  AudioLines, BookMarked, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, Dumbbell, FileText, GalleryHorizontalEnd, Inbox,
   GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search, ShieldCheck,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
@@ -36,6 +36,7 @@ export const domainIcons = {
   accounts: Users,
   group: UsersRound,
   role: ShieldCheck,
+  request: Inbox,
   passkey: KeyRound,
   linkedIdentity: IdCard,
   // AI

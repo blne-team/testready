@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { permissionAreas, permissions, roleable, type Assignment, type PlaceAccess, type Role } from '@testready/shared'
+import { permissionAreas, permissions, roleable, type Assignment, type NamedResource, type PlaceAccess, type Role } from '@testready/shared'
 import { useOrganization } from '@/app/organization'
 import { readWhole } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -22,9 +22,9 @@ import { areaWords, permissionWords, useRoleNames } from './words'
 /**
  * Gives a person or a group a role: where, which, and until when. The places are those this person sees, and the roles
  * those the Worker says they may give there, so nothing offered is refused; what the chosen role allows is spelled out
- * before it is given.
+ * before it is given. With `at` the place is settled, as when someone asked for it, and a learner's role is offered first.
  */
-const props = defineProps<{ to: Assignment['principal'] }>()
+const props = defineProps<{ to: Assignment['principal']; at?: NamedResource }>()
 const emit = defineEmits<{ given: [] }>()
 const i18n = useI18nStore()
 const id = useId()
@@ -44,8 +44,8 @@ watch(open, shown => {
   if (!shown) return
   chosen.value = lastDay.value = ''
   giving.message.value = null
-  place.value = organization.current!.organization.id
-  void places.run(async signal => {
+  place.value = props.at?.id ?? organization.current!.organization.id
+  if (!props.at) void places.run(async signal => {
     const [collections, groups] = await Promise.all([
       readWhole(peopleApi.collections, page => ({ rows: page.items }), signal), readWhole(peopleApi.groups, page => ({ rows: page.items }), signal),
     ])
@@ -63,7 +63,7 @@ watch([open, place], ([shown, id]) => {
     const read = await peopleApi.place(id, signal)
     if (signal.aborted) return
     access.value = read
-    if (!read.roles.some(role => role.id === chosen.value)) chosen.value = ''
+    if (!read.roles.some(role => role.id === chosen.value)) chosen.value = props.at && read.roles.some(role => role.id === 'learner') ? 'learner' : ''
   }, 'requestLoadFailed')
 })
 
@@ -71,6 +71,8 @@ const role = computed(() => access.value?.roles.find(entry => entry.id === chose
 /** What a role is about, in a few words: the areas of the catalogue it reaches. */
 const about = ({ permissions: held }: Role) => i18n.formatList(permissionAreas.flatMap(area => area !== 'space' && held.some(name => permissions[name].area === area) ? [i18n.t(areaWords[area])] : []), 'conjunction')
 const allows = computed(() => roleable.filter(name => role.value?.permissions.includes(name)))
+/** The courses there are, when the chosen role would open all of them. */
+const widens = computed(() => allows.value.some(name => name === 'learning.view' || name === 'practice.view') ? access.value?.courses : null)
 const today = new Date().toLocaleDateString('sv')
 
 function give() {
@@ -93,14 +95,15 @@ function give() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogTrigger as-child><Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11">{{ i18n.t('giveRole') }}</Button></DialogTrigger>
+    <DialogTrigger as-child><Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11">{{ i18n.t('giveRole') }}<span v-if="at" class="sr-only">: {{ to.name }}</span></Button></DialogTrigger>
     <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
       <form class="grid gap-5" novalidate @submit.prevent="give">
         <DialogHeader>
           <DialogTitle>{{ i18n.t('giveTo', { name: to.name }) }}</DialogTitle>
           <DialogDescription class="sr-only">{{ i18n.t('rolesIntro') }}</DialogDescription>
         </DialogHeader>
-        <Field>
+        <p v-if="at"><bdi class="font-medium">{{ at.name }}</bdi></p>
+        <Field v-else>
           <FieldLabel :for="`${id}-place`">{{ i18n.t('giveWhere') }}</FieldLabel>
           <NativeSelect :id="`${id}-place`" v-model="place" :disabled="giving.busy.value">
             <NativeSelectOption :value="organization.current!.organization.id">{{ i18n.t('placeOrganization') }}</NativeSelectOption>
@@ -124,6 +127,10 @@ function give() {
         <div v-if="role" class="grid gap-1.5 rounded-lg bg-muted px-4 py-3 text-sm" role="status">
           <p class="font-medium">{{ i18n.t('giveAllows') }}</p>
           <ul class="list-disc ps-5"><li v-for="name in allows" :key="name">{{ i18n.t(permissionWords[name]) }}</li></ul>
+          <template v-if="widens">
+            <p class="font-medium">{{ i18n.t('giveOpensAll', { courses: i18n.n(widens.published - widens.given) }) }}</p>
+            <p v-if="widens.given">{{ i18n.t('giveKeepsClosed', { courses: i18n.n(widens.given) }) }}</p>
+          </template>
         </div>
         <Field v-if="role">
           <FieldLabel :for="`${id}-until`">{{ i18n.t('giveUntil') }}</FieldLabel>

@@ -21,7 +21,7 @@ const props = defineProps<{
   checkpoints: ReadonlyMap<string, LectureAttempt>
   startOpen: boolean
 }>()
-const emit = defineEmits<{ paid: [] }>()
+const emit = defineEmits<{ locked: [lecture: string] }>()
 const i18n = useI18nStore()
 const { boardWide } = useLayoutBreakpoints()
 const open = ref(props.startOpen)
@@ -44,7 +44,7 @@ const done = computed(() => props.module.lectures.filter(lecture => lecture.comp
     <CollapsibleContent>
       <ol>
         <PathLecture v-for="(lecture, index) in module.lectures" :key="lecture.id" :lecture="lecture" :number="lecture.number" :here="lecture.id === here" :first="index === 0" :last="index === module.lectures.length - 1"
-          :checkpoint="checkpoints.get(lecture.id)" :pictured="boardWide" @paid="emit('paid')" />
+          :checkpoint="checkpoints.get(lecture.id)" :pictured="boardWide" @locked="emit('locked', $event)" />
       </ol>
     </CollapsibleContent>
   </Collapsible>

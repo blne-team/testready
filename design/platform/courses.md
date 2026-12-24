@@ -6,7 +6,7 @@
 
 1. **A course is a collection.** That is the word people see, everywhere. A learning becomes a *learning path* of its course. The code keeps `collection` and `learning`, as the [glossary](../glossary.md) says.
 2. **Home is what is mine, Explore is what I can reach.** No list does both.
-3. **What is given to someone, or to a group of theirs, is on their Home by itself.** What is open to everyone is in Explore until they add it or start it. They may take any course off Home.
+3. **What is given to someone, or to a group of theirs, is on their Home by itself.** What is open to everyone is in Explore until they add it. They may take any course off Home.
 4. **Each organization has its own short list of subjects, and a course is in at most one.** One level, no free tags: tags drift into near-duplicates, and [too many categories hide things](https://baymard.com/research/homepage-and-category-usability).
 
 ## The pages
@@ -32,11 +32,12 @@ A course is on someone's Home while it opens for them, at least in part, and:
 
 | | On Home |
 | --- | --- |
-| They took it off | Not until they study in it again |
+| They took it off | No |
 | They added it | Yes |
-| They have been in one of its lectures or attempts | Yes |
-| It is given to them or to one of their groups | Yes, under *New for you* until they begin |
+| It is given to them or to one of their groups | Yes, under *New for you* until they begin, unless they took it off |
 | It is only open to everyone | No |
+
+**Someone may study whatever opens for them straight from Explore,** and then decide whether to keep the course on their Home. Studying puts nothing there. Home does lead back to the last lecture they were in, wherever that was.
 
 *Given* means a role that opens content (`learning.view` or `practice.view`), held by the person or a group of theirs, at the course or something in it. A role held at the whole organization, or by everyone, gives nobody a course in particular. A role that only lets one know of a course does not put it on Home.
 
@@ -55,7 +56,7 @@ So the database stores **only what someone chose**. Everything else follows from
 - **A collection** has a `summary` and a `subject_id`.
 - **Subjects are a section of the organization's settings** (`subjects`, a list of ids and names in their order), saved as the other sections are. A table of their own would have been a second way to save a short list.
 - **What a course is to someone is defined once,** in `catalog/courses.ts`: whether it opens, what is in it for them, and whether it is on their Home. Every list and page reads it from there.
-- **Last used** is the newest place or attempt in a course, read from `lecture_progress` and `attempts`. "Study in it again" compares that time with `chosen_at`, so studying writes nothing more than today.
+- **Last used** is the newest place or attempt in a course, read from `lecture_progress` and `attempts`. It only puts their courses in order.
 - **A subject in use is not deleted from under its courses:** they go to *Other*.
 - **Subjects are the organization's words,** in its content language, and are not translated. Changing them takes `settings.write`. A course's staff choose its subject with `content.write`.
 - `home_courses` is personal: agents may neither read nor change it.

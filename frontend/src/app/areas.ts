@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import type { Permission } from '@testready/shared'
+import { permissionsOfStaffPages, type Permission } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
 import { domainIcons } from '@/ui/domainIcons'
 
@@ -15,15 +15,21 @@ export interface AreaPage {
   icon: Component
   /** Any of these opens it; none means every member. */
   needs: readonly Permission[]
+  /** What waits there for the person, which the sidebar counts (`OrganizationSession`). */
+  waiting?: 'accessRequests'
 }
 export interface Area { id: string; label: TextKey; pages: readonly AreaPage[] }
+
+// What is free takes no more than knowing of it, so that opens the pages too; each item then says whether it opens.
+const practises = ['practice.view', 'content.discover'] as const satisfies readonly Permission[]
+const studies = ['learning.view', ...practises] as const satisfies readonly Permission[]
 
 const learn = {
   id: 'learn', label: 'areaLearn', pages: [
     { route: 'home', label: 'navHome', icon: domainIcons.home, needs: [] },
-    { route: 'explore', label: 'navExplore', icon: domainIcons.explore, needs: ['content.discover', 'learning.view', 'practice.view'] },
-    { route: 'practice', label: 'savedPracticeTitle', icon: domainIcons.myPractice, needs: ['practice.view'] },
-    { route: 'exams', label: 'navExams', icon: domainIcons.exam, needs: ['practice.view'] },
+    { route: 'explore', label: 'navExplore', icon: domainIcons.explore, needs: studies },
+    { route: 'practice', label: 'savedPracticeTitle', icon: domainIcons.myPractice, needs: practises },
+    { route: 'exams', label: 'navExams', icon: domainIcons.exam, needs: practises },
     // One's own records outlast the right to practise.
     { route: 'records', label: 'learningRecords', icon: domainIcons.practiceRecords, needs: [] },
   ],
@@ -34,6 +40,7 @@ const manage = {
     { route: 'people', label: 'navPeople', icon: domainIcons.accounts, needs: ['members.read'] },
     { route: 'groups', label: 'navGroups', icon: domainIcons.group, needs: ['groups.read'] },
     { route: 'roles', label: 'navRoles', icon: domainIcons.role, needs: ['access.read', 'roles.manage'] },
+    { route: 'requests', label: 'navRequests', icon: domainIcons.request, needs: permissionsOfStaffPages.requests, waiting: 'accessRequests' },
   ],
 } as const satisfies Area
 

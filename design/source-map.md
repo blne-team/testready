@@ -29,7 +29,8 @@ frontend/src/
                 anywhere by name), and on phones SiteHeader and PhoneNavigation. OrganizationMenu, and AccountMenu, which also holds the interface
                 language (LanguageMenu has it for someone who has not signed in).
                 courses.ts, every list of courses and of what is in them, with one filter; SetRows and ExamRows, how sets and exams
-                are listed; homeChoice.ts, putting a course on Home and taking it off.
+                are listed; homeChoice.ts, putting a course on Home and taking it off;
+                AskForAccess and LockedContentDialog, asking for what is closed.
                 Shared by features: http.ts, useRequestTask (one request at a time with its outcome message), paging.ts with
                 PagedRows (a paged list in each of its states), attempts.ts (starting an attempt and handing it to its page),
                 useDraft, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts

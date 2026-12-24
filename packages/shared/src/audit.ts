@@ -3,6 +3,7 @@ import type { SiteLanguages } from './locales.ts'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
 import type { AgentAccess } from './agents.ts'
 import type { AiCapability, AiMediaSetting, HostedAiSettings } from './hosted-ai.ts'
+import type { Opening } from './roles.ts'
 import type { SiteRegistration } from './site.ts'
 import type { GroupQuotas, LearnerQuotas, SiteLimits } from './quotas.ts'
 import type { OrganizationSettings } from './settings.ts'
@@ -169,7 +170,7 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'lecture.media_uploaded': { mediaId: string; kind: LessonMediaKind }
   'collection.created': { title: string }
   'collection.changed': { title: string; before: string }
-  'collection.paid_note_changed': null
+  'collection.access_note_changed': null
   'collection.published': null
   'collection.archived': null
   /** The target is the organization; the section as it was saved. */
@@ -183,6 +184,10 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   /** The target is the member, group or organization (everyone) the role was given to or taken from. */
   'access.given': AuditedAssignment & { expiresAt: number | null }
   'access.removed': AuditedAssignment
+  /** The target is the member whose request was declined. */
+  'access.request_declined': { scope: string; scopeName: string }
+  /** The target is the item. */
+  'access.opening_changed': { before: Opening | null; opening: Opening | null }
 }
 
 /** An entry of an organization's audit log. Names are those of now, or for what is gone, as its deletion recorded them. */

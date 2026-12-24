@@ -1,12 +1,6 @@
 # Opening content: free, by role, or on its own
 
-**Status: plan, 24 December 2026. Not built. The rule was tried on a local D1.** How staff say of each course, module, lecture, practice set, exam and material who may open it, and how a learner asks for what is closed to them. Part of [access](access.md).
-
-## What is wrong today
-
-- **"Learner" for the whole organization opens every course,** the paid ones and those published later too. Roles only add, so no course can be kept out.
-- **Something free takes a role at each free item,** for each group. Nobody looking at the lecture can see that it is free.
-- **Someone who meets a closed course can only read a note.** Staff then have to find the person and the course, and give the role by hand.
+**Status: built on 24 December 2026, but for the Access page of a course.** Until that page exists, staff change the setting through the API. How staff say of each course, module, lecture, practice set, exam and material who may open it, and how a learner asks for what is closed to them. Part of [access](access.md).
 
 ## One setting on each item
 
@@ -29,6 +23,7 @@ Every item has one setting, **Who can open this**:
 | --- | --- | --- |
 | Everyone studies everything but one paid course | That course: *only people given this* | Everyone is *Learner* at the organization. Buyers are *Learner* at that course |
 | The first module of the paid course as a taste | And its first module: *free* | The same |
+| 10 free lectures in a course of 100 | Those 10 lectures: *free* | Everyone is *Preview visitor*. Buyers are *Learner* at that course |
 | One lecture and its practice set for the evening class | Both: *only people given this* | The class is *Learner* at both |
 
 ## Organizations and groups
@@ -52,89 +47,65 @@ So a course for one class is *only people given this* with a role for that class
 
 Organizations choose the setting. They do not write conditions of their own, such as "on weekdays" or "from the campus". A policy language would need every list translated into SQL, and nobody has asked for more than this yet. When a real need comes, it becomes one more named condition.
 
-**Preview reader goes.** *Free* replaces a role at each free item, so there is one way to make something free. *Preview visitor* stays: it says who may know of a course.
+**There is one way to make something free,** and no role for it. *Preview visitor* says who may know of a course.
 
 ## Asking for access
 
 | Page | The person wants to | It shows | They can |
 | --- | --- | --- | --- |
 | **A closed course, or a closed item in one** | Get in | That it does not open, the staff's note, and what became of their request | **Ask for access**, with a few words if they like. Take the request back |
-| **Requests** (Manage) | Let people in | Who asks, for what, since when, their words. Oldest first, with a count in the sidebar | Give a role, *Learner* at that item unless they choose another, with an end date if they like. Or decline, with a reason if they like |
+| **Requests** (Manage) | Let people in | Who asks, for what, since when, their words. Oldest first, with a count in the sidebar for whoever may answer | Give a role, *Learner* at that item unless they choose another, with an end date if they like. Or decline, with a reason if they like |
 | **Access** of a course (Teach) | See who gets in, and decide it | The course as a tree with each item's setting, who holds roles there, and its requests | Change a setting, give and take roles |
 
 - **Whoever may give the role answers the request,** and nobody else sees it: `content.audience.write` or `access.assign` at the item.
 - **Giving the role is what answers it.** It is the write that exists, in one batch with the end of the request and the audit entry. The course is then on the person's Home, under *New for you*, as anything given to them is.
-- **One can ask only for what one may know of and cannot open.** So a request never confirms that something hidden exists. There is one waiting request for each item, and a limit to how many wait for each person.
+- **The Worker says what is asked for,** wherever the person asks from: the nearest item on the way up that is only for people given it, and else the course. So nobody has to know how a course is set up.
+- **One can ask only for what one may know of and cannot open.** So a request never confirms that something hidden exists. There is one request for each item, and at most 20 wait for each person.
 - **After a refusal** they see the reason, and may ask again after a week.
 - **Agents cannot ask,** nor answer.
-- **There is no e-mail.** Staff see the count when they come, and learners the answer on the course and on Home.
+- **There is no e-mail.** Staff see the count when they come, and learners the answer on the course, which is on their Home once they are let in.
 
 **Payment** can later answer a request the same way: a payment provider confirms, and the site gives the role with its end date.
 
 ## A warning before opening everything
 
-When staff choose a learner role at the whole organization, the dialog says what that does, with the numbers: *"This opens all 42 courses, and every course published later. 3 courses are only for people given them, and stay closed."* It asks for no second confirmation: the sentence stands where they decide, beside what the role allows.
+When staff choose a learner role at the whole organization, the dialog says what that does, with the numbers: *"Opens every course here (42 now), and each one published later. Courses only for people given them stay closed (3)."* It asks for no second confirmation: the sentence stands where they decide, beside what the role allows.
 
 ## Data
 
-```sql
--- resources gains the setting. NULL is "as above".
-opening TEXT CHECK (opening IN ('free', 'own'))
--- resource_scopes, one row for an item and each place above it, gains what follows from the settings. Triggers write both.
-closed INTEGER NOT NULL DEFAULT 0  -- a role at this place does not reach the item
-free   INTEGER NOT NULL DEFAULT 0  -- the nearest setting is free
+- **`resources.opening`** is an item's own setting: `free`, `given`, or NULL for *as above*.
+- **`resource_scopes`**, one row for an item and each place above it, holds what follows from the settings. `closed` counts what is only for people given it on the way from the item up to the place. `settled` counts the settings on that way, and `free` says that the nearest one is free. The triggers that write these rows keep them right, by adding and subtracting, when a setting changes or a lecture moves.
+- **`role_opens`** holds what each role opens in each state an item and a place can be in: closed on the way or not, free or not. Triggers write it when a role's permissions change. So the rule compares two columns and stays one short statement. D1 refuses statements beyond 100 KB, which spelling the condition out in each check came to.
+- **`access_requests`** has one row for a member and an item. It is waiting, or declined with a reason, and goes once the item opens for the member.
 
-CREATE TABLE access_requests (
-  organization_id TEXT NOT NULL, member_id TEXT NOT NULL, resource_id TEXT NOT NULL,
-  words TEXT NOT NULL DEFAULT '', asked_at INTEGER NOT NULL,
-  declined_at INTEGER, reason TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (organization_id, member_id, resource_id),
-  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (organization_id, resource_id) REFERENCES resources(organization_id, id) ON DELETE CASCADE
-) STRICT, WITHOUT ROWID;
-```
+A learner's role at a place reaches the item when nothing on the way is only for people given it, or when the same role holds `content.read`. On something free, `content.discover` gives `learning.view`, `practice.view` and `practice.submit`. Keeping boards, the tutor and seeing answers still take a role, also where something is free.
 
-For a permission that opens content, a role at a place reaches the item when the row is not `closed`, or when the role also holds `content.read` there. `learning.view`, `practice.view` and `practice.submit` are also held on a `free` row by whoever holds `content.discover`. Other permissions do not change: keeping boards, the tutor and seeing answers still take a role, also where something is free.
+### What it costs
 
-### Tried on a local D1
+Rows read for 200 courses of 50 lectures, with a tenth of the lectures free, beside the version before the setting:
 
-100 courses of 60 lectures and 20 practice sets, with the rule as it is in the code and with this condition:
+| Read | Before | Now, none free | Now, a tenth free |
+| --- | --- | --- | --- |
+| Home, for someone who opens everything | 4,900 | 6,300 | 6,700 |
+| Home, for someone given one course | 6,000 | 1,400 | 1,400 |
+| A page of Explore, for a preview visitor | 17,100 | 21,800 | 32,000 |
+| A course's page, for a preview visitor | 1,300 | 2,500 | 3,900 |
 
-| | Rows today | With the setting |
-| --- | --- | --- |
-| A learner opens one lecture | 24 | 27 |
-| A preview visitor opens one | 16 | 21 |
-| A learner lists 20 sets | 83 | 103 |
-| A preview visitor lists them | 57 | 117 |
-
-With two classes, someone in both, someone whose role had ended, an agent, a second organization and a person in both organizations, each setting opened what it should to each of them and nothing else. A free course in one organization opened nothing to the other.
-
-Each case in the table of settings gave the right answer for an owner, an author, someone with a role at the organization, at the course and at one module, a visitor and someone with nothing, also after a lecture moved to another module. The settings must be worked out in the same trigger that moves the lecture, after its places: in a trigger of its own it read the old ones.
-
-Changing the setting of a course of 88 items wrote 390 rows and read 10,000. The reading must come down before it is built.
+Changing one item's setting reads that item's places and what is in it, and not the rest of the organization.
 
 ## API
 
 | Call | Does |
 | --- | --- |
-| `PUT …/access/:resource/opening` `{ opening, expected }` | Changes the setting. Needs `content.audience.write` |
-| `GET …/access/:resource` | As today, with the setting, what it comes from, and how many courses a learner role there opens |
-| `PUT`, `DELETE …/requests/:resource` | Ask, and take it back |
+| `PUT …/access/:resource/opening` `{ opening, expected }` | Changes the setting. Needs `content.audience.write` there |
+| `GET …/access/:resource` | Who holds roles, with the item's setting and the nearest above it. At the organization, how many courses there are and how many are only for people given them |
+| `GET`, `PUT`, `DELETE …/requests/:item` | What opening the item takes for the person and what became of their request; ask; take it back |
 | `GET …/requests?cursor=` | The requests this person may answer |
-| `PUT …/access/:resource/:principal/:role` | As today. It also ends that member's request there |
-| `PUT …/requests/:resource/:member/refusal` `{ reason }` | Declines |
+| `PUT …/access/:resource/:principal/:role` | Gives a role, and ends that member's requests for what it opens |
+| `PUT …/requests/:item/:member/refusal` `{ reason }` | Declines |
 
-## Build order
+## Not there yet
 
-1. The setting in the schema and the rule, without *Preview reader*. Lists of courses count what is free. The code's names for "paid" content become "locked".
-2. The warning, which needs only the counts.
-3. Asking, and the Requests page.
-4. The Access page of a course, with Teach. Until then the setting goes through the API.
-
-## Tests it must bring
-
-- In `access-rule`: each setting for a role at the organization, a course, a module and an item; for a person, a group, overlapping groups and everyone; for an ended role, an agent, and a person in two organizations.
-- In `isolation`, which already calls every route as an owner of another organization: the new routes and the new table, by themselves.
-- For lists, search, tutors, narration, pictures and counts: a closed item gives nothing away but its title, to those who may know of it.
-- For requests: someone who may not know of an item is told that there is none, and staff of one course neither see nor answer another's.
-- A browser journey: a learner asks, staff let them in, and the course is on the learner's Home.
+- The Access page of a course, with its tree of items, where staff set many at once. It comes with Teach.
+- The number of requests on the Home of staff, which comes with it.
+- Requests in the account export, when the export moves.

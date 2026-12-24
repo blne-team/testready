@@ -244,7 +244,7 @@ describe('prepared lecture narration', () => {
     expect(new Uint8Array(await played.arrayBuffer())).toEqual(spokenAudio)
     expect([await plays(org.owner, shared), await plays(stranger, shared), await plays(org.owner, '0'.repeat(64)), await plays(org.owner, 'not-a-clip')]).toEqual([200, 404, 404, 400])
     // Someone let into this one module hears it too; closing the collection ends it for all learners.
-    await org.give(stranger.id, 'preview-reader', module)
+    await org.letIn(stranger.id, module)
     expect(await plays(stranger, shared)).toBe(200)
 
     // A clip of the draft only plays for authors until the lecture is published again.

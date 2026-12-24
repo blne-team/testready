@@ -12,7 +12,7 @@ import { provideLecturePictures } from './lecturePictures'
 import { placeOf } from './outline'
 
 /** A learning path's own page, for a course that has several. The only path of a course is on the course's page, which its address leads to. */
-const { overview } = useLearning()
+const { overview, reload } = useLearning()
 const i18n = useI18nStore()
 const router = useRouter()
 provideLecturePictures()
@@ -27,6 +27,6 @@ onMounted(() => { if (place.value.alone) void router.replace(learningPage(place.
       <MarkdownText v-if="overview.description" :text="overview.description" class="max-w-prose" v-bind="i18n.content" />
       <LearningNext :overview="overview" />
     </template>
-    <LearningParts :overview="overview" />
+    <LearningParts :overview="overview" @opened="reload" />
   </PageFrame>
 </template>

@@ -59,6 +59,8 @@ export interface OrganizationSession {
   /** What the member may do across the organization, and what they may do somewhere in it: enough to build the navigation. */
   held: Permission[]
   heldSomewhere: Permission[]
+  /** How many people wait for this person to answer their request for access, up to `accessRequestLimits.counted`. */
+  accessRequests: number
   languages: OrganizationLanguages
   /** The media the organization's AI provides: spoken narration, transcripts of recordings, drawn images. */
   media: AiCapability[]

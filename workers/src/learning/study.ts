@@ -206,13 +206,13 @@ export class Study extends ScopedRepository {
     /** Module `m` shows its titles to someone who cannot open it. */
     const discovered = (m: string) => `(g.owner_id IS NULL AND NOT ${moduleOpens(m, 'g')} AND ${allowed('content.discover', `${m}.id`)})`
     const [details, open, closed, lectures, closedLectures, upcoming, sections, boards, materials, attempts, missed] = await this.db.batch([
-      this.prepare(`SELECT ${learningFields}, ${isAlone('g')} AS alone, g.published_revision AS revision, c.paid_note AS paidNote, ${author('edit')} AS edits, ${ownWorkPlace('g.id')} AS keeps,
+      this.prepare(`SELECT ${learningFields}, ${isAlone('g')} AS alone, g.published_revision AS revision, c.access_note AS accessNote, ${author('edit')} AS edits, ${ownWorkPlace('g.id')} AS keeps,
           ${learnerMay('learning.explain', 'g.id', 'g')} AS asks
         ${learningFrom} WHERE ${reads}`, id),
       modules(moduleOpens('m', 'g')), modules(discovered('m')),
       this.prepare(`${withMe} SELECT ${lectureFields}, EXISTS (SELECT 1 FROM ${progress} AND lp.completed) AS completed, EXISTS (SELECT 1 FROM ${progress} AND lp.step > 0) AS started
         ${lectureFrom} WHERE ${reads} AND ${lectureOpens('l', 'g')} ORDER BY position, title COLLATE NOCASE, l.id`, id),
-      this.prepare(`SELECT ${lectureFields} ${lectureFrom} ${shelved} WHERE ${reads} AND shelf.published_revision IS NOT NULL AND ${discovered('shelf')} AND NOT ${lectureOpens('l', 'g')}
+      this.prepare(`SELECT ${lectureFields} ${lectureFrom} ${shelved} WHERE ${reads} AND shelf.published_revision IS NOT NULL AND l.published_revision IS NOT NULL AND g.owner_id IS NULL AND ${allowed('content.discover', 'l.id')} AND NOT ${lectureOpens('l', 'g')}
         ORDER BY position, title COLLATE NOCASE, l.id`, id),
       this.prepare(`SELECT l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision, json_extract(l.draft, '$.title') AS title, json_extract(l.draft, '$.position') AS position
         ${lectureFrom} JOIN learning_modules m ON m.organization_id = ?1 AND m.id = l.module_id WHERE ${reads} AND g.owner_id IS NULL AND l.published_revision IS NULL
@@ -230,14 +230,14 @@ export class Study extends ScopedRepository {
         WHERE ${reads} AND a.organization_id = ?1 AND a.member_id = ${me} AND ${inPerson} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`, id, learningLimits.checkpointAttempts),
       this.prepare(`${withMe}, ${openMistakes}, ${learningMistakes(`g.id = ?3 AND ${lectureOpens('l', 'g')}`, (set, collection) => setOpens(set, collection))} SELECT COUNT(*) AS count FROM learning_mistakes WHERE ${inPerson}`, id),
     ])
-    const found = details!.results[0] as (Omit<StudiedLearning, 'owned' | 'lectures' | 'completed'> & { owned: number; alone: number; revision: number; paidNote: string; edits: number; keeps: number; asks: number }) | undefined
+    const found = details!.results[0] as (Omit<StudiedLearning, 'owned' | 'lectures' | 'completed'> & { owned: number; alone: number; revision: number; accessNote: string; edits: number; keeps: number; asks: number }) | undefined
     if (!found) return null
-    const { paidNote, edits, keeps, asks, owned, alone, ...row } = found
-    const paid = closed!.results as LearningOverview['modules']
+    const { accessNote, edits, keeps, asks, owned, alone, ...row } = found
+    const locked = { modules: closed!.results as LearningOverview['modules'], lectures: closedLectures!.results as LectureSummary[] }
     return {
       ...row, owned: owned === 1, alone: alone === 1, can: { edit: edits === 1, keepWork: keeps === 1, ask: asks === 1 }, modules: open!.results as LearningOverview['modules'],
       lectures: (lectures!.results as (LectureSummary & { completed: number; started: number })[]).map(lecture => ({ ...lecture, completed: lecture.completed === 1, started: lecture.started === 1 })),
-      paid: paid.length ? { note: paidNote, modules: paid, lectures: closedLectures!.results as LectureSummary[] } : null, upcoming: upcoming!.results as LectureSummary[],
+      locked: locked.modules.length || locked.lectures.length ? { note: accessNote, ...locked } : null, upcoming: upcoming!.results as LectureSummary[],
       sections: (sections!.results as MaterialRow[]).map(citedMaterial), boards: boards!.results as LearningOverview['boards'],
       materials: (materials!.results as { id: string; title: string; file: string | null }[]).map(ownMaterialOf), attempts: attempts!.results as LectureAttempt[],
       mistakes: (missed!.results[0] as { count: number }).count,

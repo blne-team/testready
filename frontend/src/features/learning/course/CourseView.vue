@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue'
 import type { CoursePage } from '@testready/shared'
+import AskForAccess from '@/app/AskForAccess.vue'
 import { readCourse } from '@/app/courses'
 import ExamRows from '@/app/ExamRows.vue'
 import { useHomeChoice } from '@/app/homeChoice'
@@ -55,7 +56,8 @@ const more = (kind: string) => ({ name: 'explore', query: { kind, course: props.
     </template>
     <ReadState v-slot="{ value }" :value="read" :message="failure?.status === 404 ? 'courseUnavailable' : message" @retry="load">
       <WorkspaceNotice v-if="value.course.opens !== 'whole'" :text="value.course.note || i18n.t(value.course.opens === 'part' ? 'coursePartNote' : 'courseLockedNote')" />
-      <component :is="value.path ? LearningParts : 'div'" v-bind="value.path ? { overview: value.path } : { class: 'grid gap-8' }">
+      <AskForAccess v-if="value.course.opens !== 'whole'" :item="courseId" @opened="load" />
+      <component :is="value.path ? LearningParts : 'div'" v-bind="value.path ? { overview: value.path, onOpened: load } : { class: 'grid gap-8' }">
         <PageSection v-if="paths.length" :title="i18n.t(value.path ? 'learningMadeByYou' : 'learningPlural')">
           <RowList><li v-for="learning in paths" :key="learning.id"><LearningRow :learning="learning" /></li></RowList>
           <Button v-if="value.paths.nextCursor" variant="outline" class="justify-self-start" as-child><RouterLink :to="more('paths')">{{ i18n.t('savedMore') }}</RouterLink></Button>
