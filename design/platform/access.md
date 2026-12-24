@@ -178,7 +178,7 @@ flowchart TD
 
 In SQL this is one statement, which begins with the organization and the session. It finds the member, their groups and the agent itself, so no caller can name someone else or forget the agent's limit. [Organizations and access](../models/organizations-and-access.md#the-access-rule) has it in full.
 
-A list starts from `granted` instead and joins `resource_scopes` through its index on `scope_id`. If `granted` contains the organization itself, a list of organization content skips the join.
+A list applies the same condition to each row it considers. The scopes where the member holds the permission are found once for the statement.
 
 **Not found or not allowed?** If the member holds no permission at all on the item, the answer is `404 not_found`, the same as for an item that does not exist. If they hold some permission there but not this one, it is `403 not_allowed`.
 
@@ -274,11 +274,10 @@ The built-in tutor needs no assignment. It acts only while the person holds the 
 | Function | Used by |
 | --- | --- |
 | `authorize(permission, item)` | A route, before it does anything |
-| `readable(permission, alias)` | A list or search, as an SQL filter |
-| `guard(permission, item)` | A write, as an SQL condition in its batch |
+| `allowed(permission, item)` | A list or search as its filter, and a write as the condition in its batch |
 | `capabilities(items)` | A response, to tell the browser which actions to show |
 
-All four are built from the one rule. The TypeScript copy of the decision disappears. The browser shows and hides actions from the capabilities it receives and never decides.
+All three are built from the one rule. The TypeScript copy of the decision disappears. The browser shows and hides actions from the capabilities it receives and never decides.
 
 [Its classes and types](../models/organizations-and-access.md#classes) are in the models. Three automated checks keep it that way:
 

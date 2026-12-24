@@ -1,0 +1,33 @@
+import { effectivePermissions, type Permission } from '@testready/shared'
+import { allowed, heldOn, knows, signedIn } from './rule'
+
+/** Where a request acts: one organization, in one session. Who acts, and through which agent, follows from the session in SQL. */
+export interface Scope {
+  db: D1Database
+  organization: string
+  /** The digest of the session's token. */
+  session: string
+}
+
+/** Whether an action is allowed, or the status that refuses it. */
+export type Decision = { allowed: true } | { allowed: false; status: 401 | 403 | 404 }
+
+/**
+ * Decides `permission` on `resource` before a route does anything. A resource the member holds nothing on is not found,
+ * the same as one that does not exist.
+ */
+export async function authorize({ db, organization, session }: Scope, permission: Permission, resource: string): Promise<Decision> {
+  const read = await db.prepare(`SELECT ${allowed(permission, '?3')} AS allowed, ${knows('?3')} AS known, ${signedIn} AS live`)
+    .bind(organization, session, resource).first<{ allowed: number; known: number; live: number }>()
+  if (read!.allowed) return { allowed: true }
+  return { allowed: false, status: !read!.live ? 401 : read!.known ? 403 : 404 }
+}
+
+/** What the member may do on each of `resources`, for the browser to show; one they hold nothing on is left out. */
+export async function capabilities({ db, organization, session }: Scope, resources: readonly string[]) {
+  const { results } = await db.prepare(heldOn('SELECT value FROM json_each(?3)'))
+    .bind(organization, session, JSON.stringify(resources)).all<{ resource_id: string; permission: Permission }>()
+  const held = new Map<string, Set<Permission>>()
+  for (const { resource_id: id, permission } of results) held.set(id, (held.get(id) ?? new Set()).add(permission))
+  return new Map([...held].map(([id, granted]) => [id, effectivePermissions(granted)]))
+}

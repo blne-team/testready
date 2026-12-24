@@ -1,6 +1,6 @@
 # Organizations and access
 
-**Status: design, not built.** Built in phase 1. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
+**Status: being built in phase 1.** The permission catalogue ([permissions.ts](../../packages/shared/src/permissions.ts)) and the access rule ([rule.ts](../../workers/src/access/rule.ts)) are built and tested on the [target schema](schema.sql). No route uses them yet. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
 
 ## Tables
 
@@ -78,53 +78,31 @@ export interface OrganizationSession {
 
 ## The access rule
 
-`?1` is the organization, `?2` the session's digest, `?3` the permission and `?4` the resource.
+`?1` is the organization and `?2` the session's digest in every statement. The rule is one SQL condition, `allowed(permission, resource)`, written in [rule.ts](../../workers/src/access/rule.ts). The resource is an SQL expression: a column of a list, or a parameter. In outline:
 
 ```sql
-WITH actor AS (
-  SELECT m.organization_id, m.id AS member_id, agent.id AS agent_id
-  FROM sessions s
-  JOIN accounts a ON a.id = s.account_id AND a.status = 'active'
-  JOIN memberships m ON m.account_id = a.id AND m.organization_id = ?1 AND m.status = 'active'
-  JOIN organizations o ON o.id = m.organization_id AND o.status = 'active'
-  LEFT JOIN agent_connections agent ON agent.session_digest = s.token_digest
-  WHERE s.token_digest = ?2 AND s.expires_at > CAST(unixepoch('subsec') * 1000 AS INTEGER)
-    AND CASE s.agent WHEN 0 THEN agent.id IS NULL ELSE agent.organization_id = m.organization_id END),
-principals AS (
-  SELECT 'person' AS side, member_id AS id FROM actor
-  UNION ALL SELECT 'person', organization_id FROM actor
-  UNION ALL SELECT 'person', g.group_id FROM actor JOIN group_members g
-    ON g.organization_id = actor.organization_id AND g.member_id = actor.member_id
-  UNION ALL SELECT 'agent', agent_id FROM actor WHERE agent_id IS NOT NULL),
-granted AS MATERIALIZED (
-  SELECT DISTINCT principals.side, given.scope_id
-  FROM principals
-  JOIN role_assignments given ON given.organization_id = ?1 AND given.principal_id = principals.id
-  JOIN role_permissions p ON p.role_id = given.role_id AND p.permission = ?3
-  WHERE given.expires_at IS NULL OR given.expires_at > CAST(unixepoch('subsec') * 1000 AS INTEGER))
-SELECT EXISTS (SELECT 1 FROM actor)
-  AND EXISTS (SELECT 1 FROM resource_scopes s JOIN granted ON granted.scope_id = s.scope_id AND granted.side = 'person'
-    WHERE s.organization_id = ?1 AND s.resource_id = ?4)
-  AND ((SELECT agent_id FROM actor) IS NULL
-    OR EXISTS (SELECT 1 FROM resource_scopes s JOIN granted ON granted.scope_id = s.scope_id AND granted.side = 'agent'
-      WHERE s.organization_id = ?1 AND s.resource_id = ?4)) AS allowed
+EXISTS (SELECT 1 FROM resource_scopes reached WHERE reached.organization_id = ?1 AND reached.resource_id = <resource>
+  AND reached.scope_id IN (<scopes where the member, everyone or one of their groups holds the permission now>))
+AND (<the session is not an agent's>
+  OR EXISTS (<the same for the scopes where the agent holds it>))
 ```
 
+SQLite finds the scopes once for a statement, so a list and a single check use the same condition. A page of 51 out of 1,500 practice sets read 503 rows, and one check 48.
+
+- **The permission is written into the SQL,** not bound. It is a name from the typed catalogue and never comes from a request.
 - **The agent is found from the session,** so its ceiling cannot be forgotten. An agent's session is marked for good. It counts for nothing in another organization, and for nothing anywhere once its connection is gone.
 - **Routes for one's own account** (passkeys, linked identities, sessions, export) refuse a marked session outright.
 - **Every condition is in the same statement:** a live session, an active account, membership and organization, and roles that have not expired.
-- A list replaces `?4` with the listed row and starts from `granted`. The largest single check in the tests read 59 rows.
-- **A permission with prerequisites** (`needs` in the catalogue) is checked with them: `authorize`, `readable` and `guard` repeat the rule for each, on the same resource.
+- **A permission with prerequisites** (`needs` in the catalogue) is checked with them: `allowed` repeats the rule for each, on the same resource.
 
 ## Classes
 
 ```mermaid
 classDiagram
   class AccessModule {
-    +authorize(permission, resource) Decision
-    +readable(permission, alias) SQL
-    +guard(permission, resource) SQL
-    +capabilities(resources)
+    +authorize(scope, permission, resource) Decision
+    +allowed(permission, resource) SQL
+    +capabilities(scope, resources)
     +explain(member, permission, resource)
     +examRunning() SQL
   }
@@ -165,18 +143,14 @@ classDiagram
 
 ```ts
 export type Decision = { allowed: true } | { allowed: false; status: 401 | 403 | 404 }
-/** SQL with the arguments it adds after the statement's own, each written in the text as `:name`. */
-export interface AccessSql { sql: string; args: Record<string, string> }
-
-export interface AccessModule {
-  authorize(permission: Permission, resource: string): Promise<Decision>
-  readable(permission: Permission, alias: string): AccessSql
-  guard(permission: Permission, resource: string): AccessSql
-  capabilities(resources: readonly string[]): Promise<Map<string, Permission[]>>
-  explain(member: string, permission: Permission, resource: string): Promise<AccessExplanation>
-  /** Whether the session's member has a timed exam running, which pauses every tutor and agent. */
-  examRunning(): AccessSql
-}
+/** Before a route does anything. A resource the member holds nothing on is not found. */
+export declare function authorize(scope: Scope, permission: Permission, resource: string): Promise<Decision>
+/** The rule as an SQL condition, for a list and for a guarded write alike. */
+export declare function allowed(permission: Permission, resource: string): string
+export declare function capabilities(scope: Scope, resources: readonly string[]): Promise<Map<string, Permission[]>>
+export declare function explain(scope: Scope, member: string, permission: Permission, resource: string): Promise<AccessExplanation>
+/** An SQL condition: the session's member has a timed exam running, which pauses every tutor and agent. */
+export declare function examRunning(): string
 ```
 
 ## Rules, and where each is kept

@@ -17,6 +17,9 @@ declare global {
       COURSE_DB: D1Database
       /** The schema, then the statements of `catalog-sql.mjs --course` for the fixture pack in `fixtures/course-pack/`. */
       COURSE_MIGRATIONS: D1Migration[]
+      /** A database of the platform redesign's schema (`design/models/schema.sql`), which the areas of phase 1 move to one at a time. */
+      TARGET_DB: D1Database
+      TARGET_MIGRATIONS: D1Migration[]
     }
   }
 }

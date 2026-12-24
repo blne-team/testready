@@ -19,7 +19,7 @@ Each fact lives in one place. This page says which.
 
 ## What comes next
 
-Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Nothing else below is. Build in this order:
+Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, the permission catalogue and the access rule are built, on a branch, and no route uses them yet. Nothing else below is. Build in this order:
 
 | Order | Why and how it behaves | Tables, types and classes |
 | --- | --- | --- |

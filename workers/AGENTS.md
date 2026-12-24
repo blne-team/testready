@@ -4,7 +4,7 @@
 
 ## Modules
 
-A module imports only those before it: `platform → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` enforces it. When a lower module needs something from a higher one, the higher one registers it (`tutorKind`), or the shared part moves down.
+A module imports only those before it: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` enforces it. When a lower module needs something from a higher one, the higher one registers it (`tutorKind`), or the shared part moves down.
 
 ## A route
 
@@ -44,4 +44,4 @@ Integration tests run both Workers in workerd against real D1 (`tests/*.test.ts`
 
 ## Phase 1 of the redesign
 
-Once it starts, new code follows the new model where it differs from the above. The module `access` comes right after `platform`, and `boards` between `catalog` and `tutor`. Replace the old predicates one area at a time and delete them with their last use. Every tenant table and statement carries `organization_id`; only the `access` module reads the access tables, and every statement uses its one rule; repositories extend `ScopedRepository` and are given the session, never a member's id; and the cross-organization test covers every route. See [access](../design/platform/access.md) and [models](../design/models/README.md).
+It has started. New code follows the new model where it differs from the above. `src/access/` holds the one rule: `allowed(permission, resource)` in SQL, and `authorize` before a route acts. Tests of what has moved run on `TARGET_DB`, which has the schema in `design/models/schema.sql`. Replace the old predicates one area at a time and delete them with their last use. Every tenant table and statement carries `organization_id`; only the `access` module reads the access tables, and every statement uses its one rule; repositories extend `ScopedRepository` and are given the session, never a member's id; and the cross-organization test covers every route. See [access](../design/platform/access.md) and [models](../design/models/README.md).

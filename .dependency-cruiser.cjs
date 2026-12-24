@@ -3,7 +3,7 @@
  */
 
 /** Worker modules, lowest first: each may import only modules below it. `app.ts` and `site.ts` sit on top. */
-const workerLayers = ['platform', 'ai', 'sign-in', 'catalog', 'tutor', 'learning', 'practice', 'tools', 'management', 'mcp']
+const workerLayers = ['platform', 'access', 'ai', 'sign-in', 'catalog', 'tutor', 'learning', 'practice', 'tools', 'management', 'mcp']
 
 const layerRules = workerLayers.map((layer, index) => ({
   name: `worker-layer-${layer}`,
