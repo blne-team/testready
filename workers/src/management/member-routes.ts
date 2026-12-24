@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { memberInvitationInput, membershipStatuses, peopleLimits, requestBodyLimits, type OrganizationSession } from '@testready/shared'
-import { capabilities, heldSomewhere } from '../access/access'
+import { memberInvitationInput, membershipStatuses, peopleLimits, requestBodyLimits, type MemberDetail, type OrganizationSession } from '@testready/shared'
+import { authorize, capabilities, heldSomewhere } from '../access/access'
 import { organizationRoute, unchanged } from '../access/routes'
 import { actingMember } from '../access/rule'
 import { revokeAgentGrants } from '../platform/agent-endpoints'
@@ -9,6 +9,8 @@ import { fail, requestBodyLimit, type App, type RequestContext } from '../platfo
 import { idCursor, idParam, notFound, optionalTrimmedField, parsed, parseValue } from '../platform/request'
 import { languageFields, languagesOf, type LanguageRow } from '../sign-in/organization-door'
 import { MemberRepository } from './members'
+import { AccessRepository } from './roles'
+import { SettingsRepository } from './settings'
 
 /** An organization as its members open it, and its people as staff manage them. */
 export const memberRoutes = new Hono<App>()
@@ -48,6 +50,14 @@ route('GET', '/members', 'members.read', 'organization', async c => {
   const query = parseValue(optionalTrimmedField(peopleLimits.accountSearch), c.req.query('q') ?? '')
   const status = parseValue(z.enum(membershipStatuses).nullable(), c.req.query('status') ?? null)
   return c.json(await store(c).page(query, idCursor(c.req.query('cursor')) ?? '', status))
+})
+
+route('GET', '/members/:id', 'members.read', 'organization', async c => {
+  const [id, scope] = [idParam(c, 'id'), c.get('scope')]
+  const [detail, seesRoles] = await Promise.all([store(c).detail(id), authorize(scope, 'access.read', scope.organization)])
+  if (!detail) return notFound(c)
+  const [access, storage] = await Promise.all([seesRoles.allowed ? new AccessRepository(scope).of(id, null) : null, new SettingsRepository(scope).storage(id)])
+  return c.json({ ...detail, access, storage } satisfies MemberDetail)
 })
 
 route('POST', '/members', 'members.invite', 'organization', bodySize, async c => {

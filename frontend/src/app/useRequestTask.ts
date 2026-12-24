@@ -66,6 +66,8 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   name_taken: 'nameTaken',
   role_in_use: 'roleInUse',
   role_does_not_fit: 'roleDoesNotFit',
+  source_unavailable: 'sourceUnavailable',
+  not_ready: 'notReady',
   sign_in_provider_taken: 'siteSignInProviderTaken',
   sign_in_provider_unreachable: 'siteSignInProviderUnreachable',
   attempt_not_found: 'savedMissing',

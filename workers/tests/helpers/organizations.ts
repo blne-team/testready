@@ -66,8 +66,7 @@ export async function organization(name = 'Acme') {
     },
     /** Opens a collection to its learners, or closes it to them. */
     async open(collection: string, opened = true) {
-      const { revision } = (await json(await call(`${api}/orgs/${id}/collections/${collection}`, { cookie: owner.cookie }))).collection
-      await expectStatus(call(`${api}/orgs/${id}/collections/${collection}`, { cookie: owner.cookie, method: 'PATCH', body: { action: opened ? 'publish' : 'archive', revision } }), 200)
+      await expectStatus(call(`${api}/orgs/${id}/collections/${collection}/publication`, { cookie: owner.cookie, method: opened ? 'PUT' : 'DELETE' }), 200)
     },
     /** Connects an agent of `member` as the consent page will, and returns the digest of its session. */
     async agent(member: TestMember) {

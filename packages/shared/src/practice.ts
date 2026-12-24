@@ -1,3 +1,4 @@
+import type { Authoring } from './authored.ts'
 import { dayMs, minuteMs } from './limits.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { LearnerQuestion } from './question.ts'
@@ -77,19 +78,16 @@ export interface ExamInput {
 }
 
 /** An exam's draft in the manager workspace, and the revision learners take when it is published. */
-export interface ExamDraft extends ExamInput {
+export interface ExamDraft extends ExamInput, Authoring {
   id: string
   collectionId: string
   revision: number
   publishedRevision: number | null
+  /** What an attempt would ask now: a section whose set is not released yet asks nothing. */
+  questionCount: number
 }
-
-/** `questionCount` is what an attempt would ask now: a section whose set is not released yet asks nothing. */
-export type ExamSummary = Omit<ExamDraft, 'sections'> & { questionCount: number }
-/** A page of a collection's exams, by title. */
-export interface ExamsPage { exams: ExamSummary[]; nextCursor: string | null }
-/** An exam's draft as saving it answers: the draft, and how many questions it draws. */
-export type SavedExam = ExamDraft & Pick<ExamSummary, 'questionCount'>
+/** An exam as its collection lists it. */
+export type ExamSummary = Omit<ExamDraft, 'sections'>
 
 /**
  * A published exam the learner can take, at its published revision. `questionCount` is what an attempt asks now: each

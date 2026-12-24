@@ -1,11 +1,11 @@
 import { env } from 'cloudflare:workers'
-import { newId, type Member } from '@testready/shared'
+import { newId, type ItemPage, type ListedOrganization, type Member, type MemberDetail } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { api, call, claimLink, expectStatus, json, linkToken, openLink, passkeySignIn } from './helpers/api'
 import { count, sql } from './helpers/fixtures'
 import { operator, organization, type TestMember, type TestOrganization } from './helpers/organizations'
 
-const members = async (org: TestOrganization, who: TestMember, query = ''): Promise<Member[]> => (await json(await org.call(who, `/members${query}`))).members
+const members = async (org: TestOrganization, who: TestMember, query = ''): Promise<Member[]> => (await json(await org.call(who, `/members${query}`))).items
 const suspend = (org: TestOrganization, who: TestMember, id: string, suspended = true) => org.call(who, `/members/${id}/status`, 'PUT', { suspended })
 const recover = (org: TestOrganization, who: TestMember, id: string, removeSignInMethods = false) => org.call(who, `/members/${id}/recovery`, 'POST', { removeSignInMethods })
 
@@ -22,6 +22,15 @@ describe('creating an organization', () => {
     expect(opened).toMatchObject({ organization: created, member: { name: 'Olivia' }, languages: { default: 'en' } })
     expect(opened.held).toEqual(expect.arrayContaining(['organization.close', 'content.write', 'learning.view']))
     expect((await create(owner.cookie)).status).toBe(403)
+    // Operators find every organization, with whom to ask about it.
+    const listed: ListedOrganization[] = []
+    for (let cursor: string | null = ''; cursor !== null;) {
+      const page: ItemPage<ListedOrganization> = await json(await call(`${api}/platform/organizations${cursor && `?cursor=${encodeURIComponent(cursor)}`}`, { cookie }))
+      listed.push(...page.items)
+      cursor = page.nextCursor
+    }
+    expect(listed.find(entry => entry.id === created.id)).toMatchObject({ name: 'Acme', status: 'active', members: 1, owners: [{ name: 'Olivia', email: null, status: 'active' }] })
+    expect((await call(`${api}/platform/organizations`, { cookie: owner.cookie })).status).toBe(403)
     expect((await create(undefined)).status).toBe(401)
   })
 
@@ -46,6 +55,30 @@ describe('members', () => {
     expect(await members(org, people, '?status=suspended')).toEqual([])
     expect((await org.call(learner, '/members')).status).toBe(403)
     expect((await org.call(elsewhere, '/members')).status).toBe(404)
+  })
+
+  it('have a page of their own, offering staff what they may do to them and no more', async () => {
+    const [org, elsewhere] = [await organization(), await organization()]
+    const [people, support] = [await org.member('people', 'people-manager'), await org.member('support', 'account-recovery')]
+    const learner = await org.member('learner', 'learner')
+    const group = await org.group('Readers', learner.id)
+    await org.give(group, 'practice-learner', await org.collection('Physics'))
+    await org.agent(learner)
+    const page = async (who: TestMember, id = learner.id): Promise<MemberDetail> => json(await org.call(who, `/members/${id}`))
+    const seen = await page(org.owner)
+    expect(seen).toMatchObject({ member: { id: learner.id, name: 'learner' }, actions: ['suspend', 'recover', 'end_sessions', 'delete'], groups: [{ id: group, name: 'Readers' }], agents: [{ name: 'Agent' }],
+      storage: { own: null, source: 'organization', used: { fileBytes: 0 } } })
+    expect(seen.access!.items.map(entry => [entry.roleId, entry.scope.name, entry.principal.name]).sort()).toEqual([['learner', 'Acme', 'learner'], ['practice-learner', 'Physics', 'Readers']])
+    expect(await page(people)).toMatchObject({ actions: ['suspend'], storage: null })
+    expect(await page(support)).toMatchObject({ actions: ['recover', 'end_sessions'], groups: null, access: null, storage: null })
+    // What would be refused is not offered: the last owner, someone with more rights, an account that belongs elsewhere too.
+    expect((await page(org.owner, org.owner.id)).actions).toEqual([])
+    expect((await page(people, org.owner.id)).actions).toEqual([])
+    await elsewhere.member('learner')
+    expect((await page(support)).actions).toEqual([])
+    const { member: invited } = await org.invite(org.owner)
+    expect((await page(org.owner, invited.id)).actions).toEqual(['renew_invitation', 'withdraw_invitation', 'delete'])
+    expect((await org.call(learner, `/members/${learner.id}`)).status).toBe(403)
   })
 
   it('are invited into groups only by staff who could give the groups\' roles', async () => {

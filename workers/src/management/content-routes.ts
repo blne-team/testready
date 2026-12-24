@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { collectionLimits, examLimits, practiceSetBatch, requestBodyLimits, type Permission } from '@testready/shared'
-import { organizationRoute, unsaved } from '../access/routes'
+import { collectionLimits, examLimits, practiceSetBatch, publicationInput, requestBodyLimits } from '@testready/shared'
+import { organizationRoute, unchanged, unsaved } from '../access/routes'
+import { publicationAnswer } from './publications'
 import { requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { idField, idParam, keysetCursor, notFound, parsed, parseValue, revisionField, sortCursor, trimmedField } from '../platform/request'
 import { ContentRepository } from './content'
@@ -14,13 +15,10 @@ const bodySize = requestBodyLimit(requestBodyLimits.management)
 const here = { param: 'id' }
 
 const title = trimmedField(collectionLimits.title)
-const publication = z.strictObject({ action: z.enum(['publish', 'withdraw']), revision: revisionField })
 const bodies = {
   created: z.strictObject({ title }),
   renamed: z.strictObject({ title, revision: revisionField }),
   paidNote: z.strictObject({ paidNote: z.string().trim().max(collectionLimits.paidNoteChars), revision: revisionField }),
-  status: z.strictObject({ action: z.enum(['publish', 'archive']), revision: revisionField }),
-  release: z.strictObject({ revision: revisionField }),
   /** An exam: distinct practice sets of its collection, drawing at most `examLimits.questions` questions in all. */
   exam: z.strictObject({
     collectionId: idField, title: trimmedField(examLimits.title), minutes: z.number().int().min(1).max(examLimits.minutes), passPercent: z.number().int().min(1).max(examLimits.passPercent),
@@ -31,34 +29,36 @@ const bodies = {
   }),
 }
 
-/** The answer to a write: what it saved under `key`, or why it saved nothing (`unsaved`). */
-const answer = (c: RequestContext, key: string, saved: object | null, permission: Permission, resource: string, status: 200 | 201 = 200) =>
-  saved ? c.json({ [key]: saved }, status) : unsaved(c, permission, resource)
-
 /** The collections the session works on; `?can=content.write` those it may save into, for a page that does. */
 route('GET', '/collections', 'guarded', 'organization', async c =>
   c.json(await store(c).collections(sortCursor(c.req.query('cursor'), 2), parseValue(z.literal('content.write').nullable(), c.req.query('can') ?? null))))
-route('POST', '/collections', 'content.write', 'organization', bodySize, async c =>
-  answer(c, 'collection', await store(c).createCollection((await parsed(c, bodies.created)).title), 'content.write', c.get('scope').organization, 201))
+route('POST', '/collections', 'content.write', 'organization', bodySize, async c => {
+  const collection = await store(c).createCollection((await parsed(c, bodies.created)).title)
+  return collection ? c.json({ collection }, 201) : unchanged(c)
+})
 route('GET', '/collections/:id', 'guarded', 'organization', async c => {
   const collection = await store(c).collection(idParam(c, 'id'))
   return collection ? c.json({ collection }) : notFound(c)
 })
 route('PUT', '/collections/:id', 'content.write', here, bodySize, async c => {
   const id = idParam(c, 'id')
-  const body = await parsed(c, bodies.renamed)
-  return answer(c, 'collection', await store(c).renameCollection(id, body.title, body.revision), 'content.write', id)
+  const { title: named, revision } = await parsed(c, bodies.renamed)
+  const collection = await store(c).renameCollection(id, named, revision)
+  return collection ? c.json({ collection }) : unsaved(c, 'content.write', id, { revision, current: () => store(c).collection(id) })
 })
 route('PUT', '/collections/:id/paid-note', 'content.audience.write', here, bodySize, async c => {
   const id = idParam(c, 'id')
   const { paidNote, revision } = await parsed(c, bodies.paidNote)
-  return answer(c, 'collection', await store(c).setPaidNote(id, paidNote, revision), 'content.audience.write', id)
+  const collection = await store(c).setPaidNote(id, paidNote, revision)
+  return collection ? c.json({ collection }) : unsaved(c, 'content.audience.write', id, { revision, current: () => store(c).collection(id) })
 })
-route('PATCH', '/collections/:id', 'content.publish', here, bodySize, async c => {
-  const id = idParam(c, 'id')
-  const { action, revision } = await parsed(c, bodies.status)
-  return answer(c, 'collection', await store(c).setPublished(id, action === 'publish', revision), 'content.publish', id)
-})
+/** A collection has no draft: publishing opens it to its learners, and withdrawing closes it. */
+for (const [method, open] of [['PUT', true], ['DELETE', false]] as const) {
+  route(method, '/collections/:id/publication', 'content.publish', here, async c => {
+    const collection = await store(c).setOpen(idParam(c, 'id'), open)
+    return collection ? c.json({ collection }) : notFound(c)
+  })
+}
 
 route('GET', '/collections/:id/practice-sets', 'content.read', here, async c => c.json(await store(c).practiceSets(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 2))))
 /** A practice set's draft and a page of its questions, after the page whose `nextCursor` the `cursor` query value is. */
@@ -70,11 +70,15 @@ route('GET', '/practice-sets/:id', 'content.read', here, async c => {
 route('PUT', '/practice-sets/:id', 'guarded', 'organization', requestBodyLimit(requestBodyLimits.practiceSet, 'practice_set_batch_too_large'), async c => {
   const id = idParam(c, 'id')
   const batch = await parsed(c, practiceSetBatch)
-  return answer(c, 'practiceSet', await store(c).savePracticeSet(id, batch), 'content.write', batch.revision === null ? batch.collectionId : id)
+  const practiceSet = await store(c).savePracticeSet(id, batch)
+  return practiceSet ? c.json({ practiceSet }) : unsaved(c, 'content.write', batch.revision === null ? batch.collectionId : id, { revision: batch.revision, current: () => store(c).practiceSetSummary(id) })
 })
-route('POST', '/practice-sets/:id/publish', 'content.publish', here, bodySize, async c => {
+/** Releases the draft. A release is what attempts ask, so it is never withdrawn; the collection closes instead. */
+route('PUT', '/practice-sets/:id/publication', 'content.publish', here, bodySize, async c => {
   const id = idParam(c, 'id')
-  return answer(c, 'practiceSet', await store(c).publishPracticeSet(id, (await parsed(c, bodies.release)).revision), 'content.publish', id)
+  const { revision } = await parsed(c, publicationInput)
+  return publicationAnswer(c, id, 'practiceSet', revision, await store(c).publishPracticeSet(id, revision), () => store(c).practiceSetSummary(id),
+    async set => set.questionCount ? [] : [{ code: 'no_questions', item: { kind: 'set', id, title: set.title } }])
 })
 
 route('GET', '/collections/:id/exams', 'content.read', here, async c => c.json(await store(c).exams(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 2))))
@@ -85,10 +89,15 @@ route('GET', '/exams/:id', 'content.read', here, async c => {
 route('PUT', '/exams/:id', 'guarded', 'organization', bodySize, async c => {
   const id = idParam(c, 'id')
   const { collectionId, revision, ...input } = await parsed(c, bodies.exam)
-  return answer(c, 'exam', await store(c).saveExam(id, collectionId, input, revision), 'content.write', revision === null ? collectionId : id)
+  const exam = await store(c).saveExam(id, collectionId, input, revision)
+  return exam ? c.json({ exam }) : unsaved(c, 'content.write', revision === null ? collectionId : id, { revision, current: () => store(c).exam(id) })
 })
-route('PATCH', '/exams/:id', 'content.publish', here, bodySize, async c => {
+route('PUT', '/exams/:id/publication', 'content.publish', here, bodySize, async c => {
   const id = idParam(c, 'id')
-  const { action, revision } = await parsed(c, publication)
-  return answer(c, 'exam', await store(c).setExamPublished(id, action === 'publish', revision), 'content.publish', id)
+  const { revision } = await parsed(c, publicationInput)
+  return publicationAnswer(c, id, 'exam', revision, await store(c).publishExam(id, revision), () => store(c).exam(id), () => store(c).examProblems(id))
+})
+route('DELETE', '/exams/:id/publication', 'content.publish', here, async c => {
+  const exam = await store(c).withdrawExam(idParam(c, 'id'))
+  return exam ? c.json({ exam }) : notFound(c)
 })

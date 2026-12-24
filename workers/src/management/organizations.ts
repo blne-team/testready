@@ -1,7 +1,9 @@
-import { defaultSiteLanguages, learnerQuotaDefaults, newId, organizationDefaults, siteLimitDefaults, type CreatedOrganization, type OrganizationInput } from '@testready/shared'
+import { defaultSiteLanguages, learnerQuotaDefaults, newId, organizationDefaults, pageLimits, siteLimitDefaults, type CreatedOrganization, type ItemPage, type ListedOrganization, type OrganizationInput } from '@testready/shared'
 import { platformAudit } from '../access/audit'
 import { personalRoleStatement } from '../access/resources'
 import { byOperator } from '../access/sessions'
+import { pageOf } from '../platform/http'
+import { sortCursorOf, type SortCursor } from '../platform/request'
 import { newLinkToken } from '../sign-in/links'
 import { issueInvitationSql } from '../sign-in/link-sql'
 
@@ -35,4 +37,15 @@ export async function createOrganization(db: D1Database, { actor, session, origi
   const link = results.at(-1)!.results[0]
   if (link) return { organization: { id, slug: input.slug, name: input.name }, ownerLink: { url, expiresAt: link.expiresAt } }
   return await db.prepare('SELECT 1 FROM organizations WHERE slug = ?').bind(input.slug).first() ? 'slug_taken' : null
+}
+
+/** A page of the platform's organizations, by name, with who owns each and how many belong to it. */
+export async function listOrganizations(db: D1Database, cursor: SortCursor | null): Promise<ItemPage<ListedOrganization>> {
+  const { results } = await db.prepare(`SELECT o.id, o.slug, o.name, o.status, o.created_at AS createdAt, (SELECT COUNT(*) FROM memberships WHERE organization_id = o.id) AS members,
+      (SELECT json_group_array(json_object('name', owner.name, 'email', owner.email, 'status', owner.status)) FROM role_assignments given
+        JOIN memberships owner ON owner.organization_id = o.id AND owner.id = given.principal_id WHERE given.organization_id = o.id AND given.role_id = 'owner') AS owners
+    FROM organizations o WHERE ${cursor ? '(o.name COLLATE NOCASE, o.id) > (?1, ?2)' : '1'} ORDER BY o.name COLLATE NOCASE, o.id LIMIT ${pageLimits.organizations + 1}`).bind(...cursor ?? [])
+    .all<Omit<ListedOrganization, 'owners'> & { owners: string }>()
+  const { page, last } = pageOf(results, pageLimits.organizations)
+  return { items: page.map(row => ({ ...row, owners: JSON.parse(row.owners) as ListedOrganization['owners'] })), nextCursor: last ? sortCursorOf(last.name, last.id) : null }
 }

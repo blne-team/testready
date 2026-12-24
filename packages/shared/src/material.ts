@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Authoring } from './authored.ts'
 import { refusedAs, type HostedErrorCode } from './errors.ts'
 import { uuidPattern } from './ids.ts'
 import { packBatches } from './batches.ts'
@@ -352,16 +353,13 @@ export interface UploadedPart {
 }
 
 /** A collection's material as staff list it. */
-export interface ManagedMaterial {
+export interface ManagedMaterial extends Authoring {
   id: string
   collectionId: string
   title: string
   revision: number
   publishedRevision: number | null
 }
-
-/** A page of a collection's materials, by title. */
-export interface ManagedMaterialsPage { materials: ManagedMaterial[]; nextCursor: string | null }
 
 /**
  * A collection's material as its editor reads it: its draft's details; the sections are read in pages at its revision.

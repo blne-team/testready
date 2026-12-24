@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: design, 24 December 2026. Not built.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far, and no page is built yet. 24 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -29,8 +29,8 @@ Each opens with one read. Lists longer than a page go on from there.
 | **A lecture's editor** | Get one lecture right | The draft, what the checks found, and how much narration is missing | Edit, check, narrate, submit or publish |
 | **A review** | Decide on what was sent | The version sent, the author's note, and what changed since it was last published or sent back | Publish exactly that version, or send it back with a note |
 | **Who has access** | Let the right people in | Everyone with a role here, where it was given and when it ends, and the roles this person may give here | Give, change the end, remove |
-| **People** | Find someone | Name, status, groups, and what may be done to them | Invite, open |
-| **A person** | Understand and help one person | What they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, suspend |
+| **People** | Find someone | Name, status and groups | Invite, open |
+| **A person** | Understand and help one person | What may be done to them now, what they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, suspend |
 | **A group** | Run a class or a team | Members, the group's roles, its quotas | Add and remove members, give roles |
 | **Settings** | Set the organization up | Every section the person may change | Save one section |
 | **Platform** | Run the installation | Organizations with their state, owners and use | Create, suspend, invite an owner |
@@ -54,36 +54,36 @@ The clickable screens for six of these were drawn first, and the counts, reasons
 export type ContentState = 'draft' | 'submitted' | 'published' | 'changed' | 'archived'
 /** Who last changed a record, from the audit log; `agent` when one acted for them. */
 export interface LastChange { at: number; by: { id: string; name: string } | null; agent: string | null }
-export interface Page<T> { items: T[]; nextCursor: string | null }
+export interface ItemPage<T> { items: T[]; nextCursor: string | null }
 
-/** What every authored record of a list or page carries. */
-export interface Authored { id: string; title: string; state: ContentState; revision: number; changed: LastChange | null; can: Permission[] }
+/** What every record staff write says of itself. */
+export interface Authoring { state: ContentState; changed: LastChange | null; can: Permission[] }
 
 /** `PUT …/learnings/:id/publication`: what goes live together. */
 export interface LearningPublication { items: { kind: 'learning' | 'module' | 'lecture' | 'guide'; id: string; revision: number }[] }
 /** Why something cannot go live, and where to fix it. */
-export interface Problem { code: ProblemCode; item: { kind: ResourceKind; id: string; title: string }; page?: string; step?: string }
+export interface Problem { code: string; item: { kind: ResourceKind; id: string; title: string }; page?: string; step?: string }
 ```
 
-## What the API built so far gets wrong
+## Where the API stands
 
-The Worker calls built in phase 1 follow the old pages. Checked against the pages above on 24 December 2026:
+The calls of settings, people, groups, roles, collections, practice sets, exams and materials keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
 
-| Built | Problem | Becomes |
+| Error | Means | Carries |
 | --- | --- | --- |
-| `PUT /quotas/members/:id` and `/groups/:id` | Saves over what staff read, but nothing reads it | A person's and a group's read hold quotas and use |
-| `POST /platform/organizations` | An operator cannot list or find organizations | `GET /platform/organizations`, and one of them with its owners |
-| `PATCH` with an action, or `POST …/publish`, by kind | Four ways to publish | `PUT` and `DELETE …/publication` |
-| `{ collections }`, `{ practiceSets }`, `{ exams }`, `{ materials }`, `{ members }`, … | Every list has its own shape | `{ items, nextCursor }` |
-| `management_conflict` | Says nothing about what changed. It also answers an exam whose set is not released | `409` with `current`, or `not_ready` with problems |
-| `GET /access/:resource` | Does not say which roles one may give there, so the page offers ones that are refused | Adds the roles that may be given |
-| `GET /members`, `/groups` | No `can`, so the page guesses whom one may suspend or add to | Adds `can` |
-| Content rows | Neither state nor last change | `Authored` |
-| `GET /collections/:id` | No counts, learners or waiting reviews | Adds them |
-| Learnings (not moved yet) | Publishing one lecture for the first time takes three calls: the learning, its module, the lecture | One publication |
-| Learnings (not moved yet) | Republishing a material blocks every later save of a lecture that cites it | A save checks only sources it adds. A source that went out of date is a check, not a refusal |
+| `management_conflict` | Someone else changed it since the page read it | `current`: the record as it is now |
+| `source_unavailable` | The save names something that is not there, or not theirs to use | |
+| `not_ready` | The draft cannot go live yet | `problems` |
 
-`changed` needs one more index on the audit log, by target.
+- **Publishing what is published already answers as if it had just been,** and so does withdrawing what is withdrawn. A repeated request is never an error.
+- **A practice set is not withdrawn,** since attempts ask its releases. Its collection closes instead. A collection has no draft, so publishing it takes no revision.
+
+Learnings and lectures still have to follow. Two rules of theirs change with that:
+
+| Today | Becomes |
+| --- | --- |
+| Publishing one lecture for the first time takes three calls: the learning, its module, the lecture | One publication |
+| Republishing a material blocks every later save of a lecture that cites it | A save checks only the sources it adds. A source that went out of date is a check, not a refusal |
 
 ## On every page
 

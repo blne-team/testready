@@ -1547,6 +1547,8 @@ export const zh: Messages = {
   nameTaken: '该名称已被使用。',
   roleInUse: '仍有人拥有此角色。请先从所有人那里移除。',
   roleDoesNotFit: '此角色在这里不起作用。请选择其他角色或其他位置。',
+  sourceUnavailable: '这里用到的内容已不存在，或您无权使用。请重新选择后保存。',
+  notReady: '暂时无法发布。请先解决列出的问题。',
   providerAlreadyMember: '你已属于该组织，因此已登录。邀请未被使用。',
   settingsPasskeysHeading: '通行密钥',
   settingsIdentitiesHeading: '已关联的账号',

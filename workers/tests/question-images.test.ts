@@ -18,7 +18,7 @@ async function collectionWithImages() {
     upload(org.path(`/collections/${into}/question-images/${image}`), who.cookie, 'image/png', bytes, 'PUT')
   const save = (set: string, questions: Question[], revision: number | null, examOnly = false) =>
     org.call(org.owner, `/practice-sets/${set}`, 'PUT', practiceSetSave({ collectionId: collection, title: 'Diagrams', questions, examOnly, revision }))
-  const publish = (set: string, revision = 0) => expectStatus(org.call(org.owner, `/practice-sets/${set}/publish`, 'POST', { revision }), 200)
+  const publish = (set: string, revision = 0) => expectStatus(org.call(org.owner, `/practice-sets/${set}/publication`, 'PUT', { revision }), 200)
   const seen = (who: TestMember, image: string) => streamStatus(org.call(who, `/question-images/${image}`))
   return { org, collection, put, save, publish, seen }
 }
@@ -41,7 +41,7 @@ describe('question images', () => {
     expect(await streamStatus(put(image, png, org.owner, await org.collection()))).toBe(404)
 
     // A draft names only images uploaded to its collection, with a bounded description.
-    expect(await streamStatus(save(set, [pictured(newId())], null))).toBe(409)
+    expect(await json(await save(set, [pictured(newId())], null), 409)).toEqual({ error: 'source_unavailable' })
     expect(await streamStatus(save(set, [pictured(image, 'x'.repeat(questionImageLimits.descriptionChars + 1))], null))).toBe(400)
     await expectStatus(save(set, [pictured(image)], null), 200)
     // The first upload of an id fixes its bytes: the same bytes again are a retry, other bytes are refused.
@@ -71,7 +71,7 @@ describe('question images', () => {
     expect(await seen(learner, image)).toBe(404)
     await expectStatus(org.call(org.owner, `/exams/${exam}`, 'PUT', { collectionId: collection, title: 'Final', minutes: 60, passPercent: 70, sections: [{ setId: set, count: 1 }], revision: null }), 200)
     expect(await seen(learner, image)).toBe(404)
-    await expectStatus(org.call(org.owner, `/exams/${exam}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
+    await expectStatus(org.call(org.owner, `/exams/${exam}/publication`, 'PUT', { revision: 0 }), 200)
     expect(await seen(learner, image)).toBe(200)
     // Someone let into this exam alone sees it there.
     const guest = await org.member('guest')

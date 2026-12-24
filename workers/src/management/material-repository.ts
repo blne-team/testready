@@ -1,12 +1,15 @@
 import {
-  newId, pageLimits, type ManagedMaterial, type ManagedMaterialsPage, type MaterialDetails, type MaterialDraft, type MaterialSave, type MaterialSectionBatch,
+  newId, pageLimits, type ItemPage, type ManagedMaterial, type MaterialDetails, type MaterialDraft, type MaterialSave, type MaterialSectionBatch,
 } from '@testready/shared'
+import { authored, lastChange, stateOf } from '../access/authored'
 import { allowed } from '../access/rule'
 import { batchAnswer, completesSave, fileOfScope, MaterialStore, pendingFields, savedPending, type PendingSave } from '../catalog/materials'
+import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
 
-const materialFields = "id, collection_id AS collectionId, json_extract(draft, '$.title') AS title, revision, published_revision AS publishedRevision"
+const listed = `m.id, m.collection_id AS collectionId, json_extract(m.draft, '$.title') AS title, m.revision, m.published_revision AS publishedRevision, ${lastChange('m.id')} AS changed`
+type MaterialRow = Omit<ManagedMaterial, 'state' | 'changed' | 'can'> & { changed: string | null }
 type DraftInput = Omit<MaterialDetails, 'file'>
 
 /** The practice sets details `details` (a SQL expression) name are ones the session may read, or ones the draft of material ?3 names already. */
@@ -17,24 +20,30 @@ const setsReadable = (details: string) => `NOT EXISTS (SELECT 1 FROM json_each($
 /** A collection's materials in the manager workspace. */
 export class MaterialRepository extends MaterialStore {
   /** A page of a collection's materials, by title. */
-  async materials(collection: string, cursor: SortCursor | null): Promise<ManagedMaterialsPage> {
+  async materials(collection: string, cursor: SortCursor | null): Promise<ItemPage<ManagedMaterial>> {
     const title = "json_extract(m.draft, '$.title') COLLATE NOCASE"
-    const { results } = await this.prepare(`SELECT ${materialFields} FROM materials m WHERE m.organization_id = ?1 AND m.collection_id = ?3 AND m.draft IS NOT NULL
+    const { results } = await this.prepare(`SELECT ${listed} FROM materials m WHERE m.organization_id = ?1 AND m.collection_id = ?3 AND m.draft IS NOT NULL
       AND ${allowed('content.read', 'm.id')} AND ${cursor ? `(${title}, m.id) > (?4, ?5)` : '1'} ORDER BY ${title}, m.id LIMIT ${pageLimits.managerMaterials + 1}`,
-    collection, ...cursor ?? []).all<ManagedMaterial>()
+    collection, ...cursor ?? []).all<MaterialRow>()
     const { page, last } = pageOf(results, pageLimits.managerMaterials)
-    return { materials: page, nextCursor: last ? sortCursorOf(last.title, last.id) : null }
+    return { items: await authored(this.scope, page, stateOf), nextCursor: last ? sortCursorOf(last.title, last.id) : null }
   }
 
   /** A collection material's draft details; its sections are read in pages at its revision (`Materials.read`). */
   async material(id: string): Promise<MaterialDraft | null> {
-    const row = await this.prepare(`SELECT ${materialFields}, draft, (SELECT json_group_array(json_object('id', d.id, 'title', d.title)) FROM json_each(m.draft, '$.practiceSetIds') named
+    const row = await this.prepare(`SELECT ${listed}, m.draft, (SELECT json_group_array(json_object('id', d.id, 'title', d.title)) FROM json_each(m.draft, '$.practiceSetIds') named
         JOIN practice_sets d ON d.organization_id = ?1 AND d.id = named.value WHERE ${allowed('content.read', 'd.id')}) AS practiceSets
       FROM materials m WHERE m.organization_id = ?1 AND m.id = ?3 AND m.collection_id IS NOT NULL AND m.draft IS NOT NULL AND ${allowed('content.read', 'm.id')}`, id)
-      .first<ManagedMaterial & { draft: string; practiceSets: string }>()
+      .first<MaterialRow & { draft: string; practiceSets: string }>()
     if (!row) return null
     const { draft, practiceSets, ...summary } = row
-    return { ...summary, ...JSON.parse(draft) as MaterialDetails, practiceSets: JSON.parse(practiceSets) }
+    return { ...(await authored(this.scope, [summary], stateOf))[0]!, ...JSON.parse(draft) as MaterialDetails, practiceSets: JSON.parse(practiceSets) }
+  }
+
+  /** The material as its collection lists it. */
+  async summary(id: string): Promise<ManagedMaterial | null> {
+    const row = await this.prepare(`SELECT ${listed} FROM materials m WHERE m.organization_id = ?1 AND m.id = ?3 AND m.draft IS NOT NULL AND ${allowed('content.read', 'm.id')}`, id).first<MaterialRow>()
+    return row && (await authored(this.scope, [row], stateOf))[0]!
   }
 
   /**
@@ -57,10 +66,10 @@ export class MaterialRepository extends MaterialStore {
     const save = newId()
     const statements = [...this.begin(id, collection, input, file, revision, save).statements, ...this.keptSections(id, save, input)]
     const results = await this.db.batch([...statements,
-      this.db.prepare(`UPDATE materials SET revision = pending_revision, draft = pending, ${savedPending} WHERE organization_id = ? AND id = ? AND pending_save = ? RETURNING ${materialFields}`)
+      this.db.prepare(`UPDATE materials SET revision = pending_revision, draft = pending, ${savedPending} WHERE organization_id = ? AND id = ? AND pending_save = ? RETURNING id`)
         .bind(this.scope.organization, id, save),
       this.audit({ action: 'material.updated', target: id }), ...this.staleRevisions(id)])
-    return (results[statements.length]!.results[0] as ManagedMaterial | undefined) ?? null
+    return results[statements.length]!.results.length ? this.summary(id) : null
   }
 
   /**
@@ -97,24 +106,31 @@ export class MaterialRepository extends MaterialStore {
       AND ${allowed('content.write', 'm.id')}`, id).first<PendingSave>()
     if (!pending) return null
     const saved = this.db.prepare(`UPDATE materials AS m SET revision = pending_revision, draft = pending, ${savedPending}
-      WHERE m.organization_id = ?1 AND m.id = ?2 AND m.pending_save = ?3 AND ${completesSave('?4', '?5')} RETURNING ${materialFields}`)
+      WHERE m.organization_id = ?1 AND m.id = ?2 AND m.pending_save = ?3 AND ${completesSave('?4', '?5')} RETURNING id`)
       .bind(this.scope.organization, id, batch.save, batch.sections.length, batch.from + batch.sections.length)
     const audit = this.audit({ action: pending.creating ? 'material.created' : 'material.updated', target: id })
-    return batchAnswer<ManagedMaterial>(await this.writeBatch(id, pending, batch, this.sectionBatch(id, pending, batch, [saved, audit])), batch.last, 2)
+    const answer = batchAnswer<{ id: string }>(await this.writeBatch(id, pending, batch, this.sectionBatch(id, pending, batch, [saved, audit])), batch.last, 2)
+    return typeof answer === 'object' && 'material' in answer ? { material: await this.summary(id) } : answer
   }
 
-  /**
-   * Publishes a material's draft at `revision`, whose sections and searchable passages are written already, or withdraws
-   * its publication; the revisions nothing holds then go. The material's summary, or null.
-   */
-  async setPublished(id: string, published: boolean, revision: number): Promise<ManagedMaterial | null> {
-    const [updated] = await this.db.batch<ManagedMaterial>([
-      this.prepare(`UPDATE materials SET publication = ${published ? 'draft' : 'NULL'}, published_revision = ${published ? 'revision' : 'NULL'}
-        WHERE organization_id = ?1 AND id = ?3 AND collection_id IS NOT NULL AND draft IS NOT NULL AND revision = ?4
-          AND published_revision ${published ? 'IS NOT revision' : 'IS NOT NULL'} AND ${allowed('content.publish', '?3')} RETURNING ${materialFields}`, id, revision),
-      this.audit({ action: published ? 'material.published' : 'material.withdrawn', target: id, detail: { revision } }),
+  /** Publishes a material's draft at `revision`, whose sections and searchable passages are written already; the revisions nothing holds then go. Null when nothing was published. */
+  async publish(id: string, revision: number) {
+    const [published] = await this.db.batch([
+      this.prepare(`UPDATE materials SET publication = draft, published_revision = revision WHERE organization_id = ?1 AND id = ?3 AND collection_id IS NOT NULL AND draft IS NOT NULL AND revision = ?4
+        AND published_revision IS NOT revision AND ${allowed('content.publish', '?3')} RETURNING id`, id, revision),
+      this.audit({ action: 'material.published', target: id, detail: { revision } }), ...this.staleRevisions(id),
+    ])
+    return published!.results.length ? this.summary(id) : null
+  }
+
+  /** Withdraws a material learners could read; the revisions nothing holds then go. The material, or null when it is not theirs to read. */
+  async withdraw(id: string) {
+    await this.db.batch([
+      this.prepare(`UPDATE materials SET publication = NULL, published_revision = NULL WHERE organization_id = ?1 AND id = ?3 AND collection_id IS NOT NULL AND published_revision IS NOT NULL
+        AND ${allowed('content.publish', '?3')}`, id),
+      this.audit({ action: 'material.withdrawn', target: id, detail: new AuditSql("(SELECT json_object('revision', revision) FROM materials WHERE organization_id = ?1 AND id = ?3)") }, { sql: 'changes() > 0', args: [id] }),
       ...this.staleRevisions(id),
     ])
-    return updated!.results[0] ?? null
+    return this.summary(id)
   }
 }

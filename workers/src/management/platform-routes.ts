@@ -8,12 +8,12 @@ import { revokeAgentGrants } from '../platform/agent-endpoints'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
 import { readAlone } from '../platform/reads'
-import { idParam, notFound, parsed } from '../platform/request'
+import { idParam, notFound, parsed, sortCursor } from '../platform/request'
 import { issueRecoverySql } from '../sign-in/link-sql'
 import { newLinkToken } from '../sign-in/links'
 import { removeSignInProvider, saveSignInProvider, signInProviderBody } from '../sign-in/provider-settings'
 import { providerCallbackUrl, signInProvidersRead } from '../sign-in/sign-in-providers'
-import { createOrganization } from './organizations'
+import { createOrganization, listOrganizations } from './organizations'
 
 /** What operators of the platform do: create organizations, offer sign-in providers, and recover accounts no organization may. */
 export const platformRoutes = new Hono<App>()
@@ -27,6 +27,7 @@ async function refused(c: RequestContext, otherwise: () => Response) {
   return account.operator ? otherwise() : fail(c, 'not_allowed', 403)
 }
 
+route('GET', '/organizations', 'operator', async c => c.json(await listOrganizations(c.env.DB, sortCursor(c.req.query('cursor'), 2))))
 route('POST', '/organizations', 'operator', bodySize, async c => {
   const input = await parsed(c, organizationInput)
   const created = await createOrganization(c.env.DB, { ...await operatorOf(c), origin: c.env.APP_ORIGIN }, input)

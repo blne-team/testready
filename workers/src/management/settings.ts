@@ -1,8 +1,12 @@
-import { learnerQuotaKeys, type GroupQuotas, type LearnerQuotas, type Locale, type OrganizationAuditDetails, type OrganizationSettings, type Permission, type SettingsSection } from '@testready/shared'
+import { learnerQuotaKeys, type GroupQuotas, type LearnerQuotas, type MemberStorage, type Locale, type OrganizationAuditDetails, type OrganizationSettings, type Permission, type SettingsSection } from '@testready/shared'
 import { ScopedRepository } from '../access/repository'
 import { allowed, learnerRole } from '../access/rule'
 import { AuditSql } from '../platform/audit'
-import { limitColumns, quotaColumns } from '../platform/quotas'
+import { fileUse } from '../learning/stored-file-uses'
+import { textUse } from '../learning/text-use'
+import { groupSetting } from '../platform/group-settings'
+import { limitColumns, quotaColumns, quotaOf } from '../platform/quotas'
+import { claimWindowStart } from '../platform/stored-objects'
 
 type SettingsRow = Record<keyof LearnerQuotas | keyof OrganizationSettings['limits']['limits'], number> &
   { enabled: string; defaultLocale: Locale; contentLocale: Locale; registration: number; domains: string; groupId: string | null; days: number }
@@ -63,6 +67,30 @@ export class SettingsRepository extends ScopedRepository {
       this.audit({ action, target: this.scope.organization, detail: new AuditSql<OrganizationAuditDetails[typeof action]>('json(?3)') } as never, { sql: 'changes() > 0', args: [JSON.stringify(value)] }),
     ])
     return saved!.results.length > 0
+  }
+
+  /** The quotas of its own that group `id` has, for staff who may set them; null for others. */
+  async groupQuotas(id: string): Promise<{ quotas: GroupQuotas | null } | null> {
+    const { table, seen } = holders.group
+    const row = await this.prepare(`SELECT own.group_id IS NOT NULL AS has, own.priority, ${learnerQuotaKeys.map(key => `own.${quotaColumns[key]} AS ${key}`).join(', ')}
+      FROM ${table} holder LEFT JOIN group_quotas own ON own.organization_id = ?1 AND own.group_id = holder.id
+      WHERE holder.organization_id = ?1 AND holder.id = ?3 AND ${seen} AND ${allowed('limits.write', '?1')}`, id).first<GroupQuotas & { has: number }>()
+    if (!row) return null
+    const { has, ...quotas } = row
+    return { quotas: has ? quotas : null }
+  }
+
+  /** What member `id` may keep and keeps, for staff who may set quotas; null for others. */
+  async storage(id: string): Promise<MemberStorage | null> {
+    const { seen } = holders.member
+    const count = (from: string) => `(SELECT COUNT(*) FROM ${from} WHERE organization_id = ?1 AND ${from === 'boards' ? 'member_id' : 'owner_id'} = ?3)`
+    const row = await this.prepare(`SELECT json_object(${learnerQuotaKeys.map(key => `'${key}', ${quotaOf('?3', key)}`).join(', ')}) AS quotas,
+        (SELECT json_object(${learnerQuotaKeys.map(key => `'${key}', own.${quotaColumns[key]}`).join(', ')}) FROM member_quotas own WHERE own.organization_id = ?1 AND own.member_id = ?3) AS own,
+        ${groupSetting('group_quotas', quotaColumns.boards, '?3')} IS NOT NULL AS grouped,
+        json_object('fileBytes', ${fileUse('?3', '?4')}, 'textBytes', ${textUse('?3')}, 'learnings', ${count('learnings')}, 'boards', ${count('boards')}) AS used
+      FROM memberships member WHERE member.organization_id = ?1 AND member.id = ?3 AND ${seen} AND ${allowed('limits.write', '?1')}`, id, claimWindowStart())
+      .first<{ quotas: string; own: string | null; grouped: number; used: string }>()
+    return row && { own: row.own ? JSON.parse(row.own) : null, quotas: JSON.parse(row.quotas), source: row.own ? 'member' : row.grouped ? 'group' : 'organization', used: JSON.parse(row.used) }
   }
 
   /** Whether there is a member or group `id` that the staff member may see. */

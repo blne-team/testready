@@ -364,8 +364,8 @@ CREATE TABLE audit_log (
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX audit_log_newest ON audit_log(organization_id, id DESC);
--- Names a member who is gone by what their removal recorded.
-CREATE INDEX audit_log_removed ON audit_log(organization_id, target_id) WHERE action IN ('member.deleted', 'member.invitation_revoked');
+-- A record's last change, and the name of a member who is gone, by what their removal recorded.
+CREATE INDEX audit_log_target ON audit_log(organization_id, target_id, id DESC);
 
 -- ───────────────────────────── Settings ─────────────────────────────
 

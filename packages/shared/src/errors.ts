@@ -19,8 +19,9 @@ export const hostedErrorCodes = [
   // whose browser could not take it
   'agent_request_invalid', 'agent_limit', 'invalid_token', 'agent_request_too_large', 'agent_file_too_large',
   'lesson_view_unavailable', 'lesson_view_failed',
-  // Staff workspace
-  'management_conflict', 'already_member', 'email_taken',
+  // Staff workspace: a record that moved on since the page read it, answered with it as it is now (`current`); something a save names that is
+  // not there or not theirs to use; a draft that cannot go live yet, with each `problem` to fix (`Problem`)
+  'management_conflict', 'source_unavailable', 'not_ready', 'already_member', 'email_taken',
   // Organizations: an address another organization has; the last owner of an organization, who stays until someone else is one;
   // a recovery only an operator of the platform may do
   'slug_taken', 'last_owner', 'operator_required',

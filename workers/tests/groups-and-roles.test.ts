@@ -7,7 +7,7 @@ import { organization, type TestMember, type TestOrganization } from './helpers/
 const give = (org: TestOrganization, who: TestMember, principal: string, role: string, scope = org.id, expiresAt: number | null = null) =>
   org.call(who, `/access/${scope}/${principal}/${role}`, 'PUT', { expiresAt })
 const take = (org: TestOrganization, who: TestMember, principal: string, role: string, scope = org.id) => org.call(who, `/access/${scope}/${principal}/${role}`, 'DELETE')
-const held = async (org: TestOrganization, who: TestMember, path: string): Promise<Assignment[]> => (await json(await org.call(who, path))).assignments
+const held = async (org: TestOrganization, who: TestMember, path: string): Promise<Assignment[]> => (await json(await org.call(who, path))).items
 const add = (org: TestOrganization, who: TestMember, group: string, member: string) => org.call(who, `/groups/${group}/members`, 'POST', { member })
 const session = async (org: TestOrganization, who: TestMember) => json(await org.call(who, '/session'))
 /** A role of the organization's own. */
@@ -21,9 +21,9 @@ describe('groups', () => {
     const other = await json(await org.call(org.owner, '/groups', 'POST', { name: 'Writers' }), 201)
     const rename = (name: string, revision: number) => org.call(org.owner, `/groups/${other.id}`, 'PATCH', { name, revision })
     expect(await json(await rename('READERS', 0), 409)).toEqual({ error: 'name_taken' })
-    expect(await json(await rename('Authors', 0))).toEqual({ id: other.id, name: 'Authors', revision: 1 })
-    expect(await json(await rename('Late', 0), 409)).toEqual({ error: 'management_conflict' })
-    expect((await json(await org.call(org.owner, '/groups'))).groups.map((group: { name: string }) => group.name)).toEqual(['Authors', 'Readers'])
+    expect(await json(await rename('Authors', 0))).toMatchObject({ id: other.id, name: 'Authors', revision: 1 })
+    expect(await json(await rename('Late', 0), 409)).toMatchObject({ error: 'management_conflict', current: { name: 'Authors', revision: 1 } })
+    expect((await json(await org.call(org.owner, '/groups'))).items.map((group: { name: string }) => group.name)).toEqual(['Authors', 'Readers'])
     await expectStatus(org.call(org.owner, `/groups/${created.id}`, 'DELETE'), 204)
     expect((await org.call(org.owner, `/groups/${created.id}`, 'DELETE')).status).toBe(404)
     expect((await org.call(await org.member('people', 'people-manager'), '/groups', 'POST', { name: 'More' })).status).toBe(403)
@@ -38,12 +38,18 @@ describe('groups', () => {
     await org.give(manager.id, 'group-manager', mine)
     const learner = await org.member('learner')
     await sql('UPDATE memberships SET email = ? WHERE id = ?', 'learner@example.test', learner.id)
-    expect((await json(await org.call(manager, '/groups'))).groups.map((group: { id: string }) => group.id)).toEqual([mine])
+    expect((await json(await org.call(manager, '/groups'))).items.map((group: { id: string }) => group.id)).toEqual([mine])
     await expectStatus(add(org, manager, mine, 'LEARNER@example.test'), 204)
     expect(await json(await add(org, manager, mine, learner.id), 409)).toEqual({ error: 'already_member' })
+    // The group's page: what this person may do with it, and who is in it. Quotas are for staff who set them.
+    expect(await json(await org.call(manager, `/groups/${mine}`))).toEqual({
+      group: { id: mine, name: 'Mine', revision: 0, can: ['groups.read', 'groups.members.read', 'groups.members.write'] }, enrol: true,
+      members: { items: [{ id: learner.id, name: 'learner', email: 'learner@example.test', status: 'active' }], nextCursor: null },
+    })
+    expect((await org.call(manager, `/groups/${other}`)).status).toBe(404)
     expect((await add(org, manager, other, learner.id)).status).toBe(404)
     expect((await add(org, manager, mine, newId())).status).toBe(409)
-    expect((await json(await org.call(manager, `/groups/${mine}/members`))).members).toEqual([{ id: learner.id, name: 'learner', email: 'learner@example.test', status: 'active' }])
+    expect((await json(await org.call(manager, `/groups/${mine}/members`))).items).toEqual([{ id: learner.id, name: 'learner', email: 'learner@example.test', status: 'active' }])
     // Suspending someone changes nothing about their groups.
     const away = await org.member('away')
     await sql(`UPDATE memberships SET status = 'suspended' WHERE id = ?`, away.id)
@@ -83,8 +89,12 @@ describe('giving access', () => {
     expect((await give(org, lead, sam.id, 'author', maths)).status).toBe(404)
     expect((await give(org, lead, sam.id, 'author')).status).toBe(404)
     expect(await held(org, lead, `/access/${physics}`)).toEqual(expect.arrayContaining([
-      { principal: { id: sam.id, kind: 'space', name: 'sam' }, scope: { id: physics, kind: 'collection', name: 'Collection' }, roleId: 'author', roleName: 'Author', expiresAt: null },
-      expect.objectContaining({ principal: { id: org.owner.id, kind: 'space', name: 'Olivia Owner' }, roleId: 'owner', scope: { id: org.id, kind: 'organization', name: 'Acme' } })]))
+      { principal: { id: sam.id, kind: 'space', name: 'sam' }, scope: { id: physics, kind: 'collection', name: 'Collection' }, roleId: 'author', roleName: 'Author', expiresAt: null, removable: true },
+      expect.objectContaining({ principal: { id: org.owner.id, kind: 'space', name: 'Olivia Owner' }, roleId: 'owner', scope: { id: org.id, kind: 'organization', name: 'Acme' }, removable: false })]))
+    // The page is offered the roles it can give there, and no other.
+    const { place, roles } = await json(await org.call(lead, `/access/${physics}`))
+    expect(place).toEqual({ id: physics, kind: 'collection', name: 'Collection' })
+    expect(roles.map((entry: Role) => entry.id)).toEqual(['author', role.id])
     expect((await org.call(lead, `/access/${maths}`)).status).toBe(404)
     // Sam may write there, and give nobody anything.
     expect((await give(org, sam, lead.id, 'learner', physics)).status).toBe(403)
@@ -103,7 +113,7 @@ describe('giving access', () => {
     await expectStatus(give(org, manager, org.id, 'preview-visitor', collection), 204)
     expect((await give(org, manager, readers, 'author', collection)).status).toBe(403)
     expect((await held(org, manager, `/access/${collection}`)).map(entry => entry.roleId).sort()).toEqual(['learner-with-tutor', 'preview-visitor'])
-    expect((await json(await org.call(manager, '/roles'))).roles.map((role: Role) => role.id)).toContain('learner')
+    expect((await json(await org.call(manager, '/roles'))).items.map((role: Role) => role.id)).toContain('learner')
     expect((await org.call(await org.member('learner', 'learner'), '/roles')).status).toBe(403)
   })
 
@@ -165,7 +175,7 @@ describe('giving access', () => {
     const role = await custom(org, 'Starter', 'learning.view')
     await expectStatus(give(org, org.owner, newcomers, role.id), 204)
     const change = (permissions: Permission[], revision: number) => org.call(org.owner, `/roles/${role.id}`, 'PUT', { name: 'Starter', permissions, revision })
-    expect((await change(['learning.view', 'audit.view'], 0)).status).toBe(409)
+    expect((await change(['learning.view', 'audit.view'], 0)).status).toBe(403)
     await expectStatus(change(['learning.view', 'learning.boards'], 0), 200)
   })
 })
@@ -193,7 +203,7 @@ describe('an organization\'s own roles', () => {
     const administrator = await org.member('administrator', 'administrator')
     const change = (permissions: Permission[], revision = 0) => org.call(administrator, `/roles/${role.id}`, 'PUT', { name: 'Helper', permissions, revision })
     // An administrator does not hold it, so cannot hand it out by widening a role.
-    expect((await change(['members.read', 'members.delete'])).status).toBe(409)
+    expect((await change(['members.read', 'members.delete'])).status).toBe(403)
     await expectStatus(change(['members.read', 'members.suspend']), 200)
   })
 
@@ -208,7 +218,7 @@ describe('an organization\'s own roles', () => {
     await expectStatus(org.call(org.owner, `/roles/${role.id}`, 'DELETE'), 204)
     const elsewhere = await custom(await organization(), 'Theirs', 'audit.view')
     expect((await org.call(org.owner, `/roles/${elsewhere.id}`, 'DELETE')).status).toBe(404)
-    expect((await json(await org.call(org.owner, '/roles'))).roles.every((entry: Role) => entry.builtIn)).toBe(true)
+    expect((await json(await org.call(org.owner, '/roles'))).items.every((entry: Role) => entry.builtIn)).toBe(true)
   })
 })
 
@@ -221,7 +231,7 @@ describe('the audit log', () => {
     await expectStatus(give(org, org.owner, leaver.id, 'auditor'), 204)
     await expectStatus(take(org, org.owner, leaver.id, 'auditor'), 204)
     await expectStatus(org.call(org.owner, `/members/${leaver.id}`, 'DELETE'), 204)
-    const { events }: { events: OrganizationAuditEvent[] } = await json(await org.call(await org.member('auditor', 'auditor'), '/audit'))
+    const { items: events }: { items: OrganizationAuditEvent[] } = await json(await org.call(await org.member('auditor', 'auditor'), '/audit'))
     expect(events.slice(0, 4).map(event => [event.action, event.actorName, event.targetName])).toEqual([
       ['member.deleted', 'Olivia Owner', 'leaver'], ['access.removed', 'Olivia Owner', 'leaver'], ['access.given', 'Olivia Owner', 'leaver'], ['access.given', 'Olivia Owner', 'Readers']])
     expect(events[3]!.detail).toEqual({ role: 'learner', roleName: 'Learner', scope: org.id, scopeName: 'Acme', expiresAt: null })

@@ -1547,6 +1547,8 @@ export const fr: Messages = {
   nameTaken: 'Ce nom est déjà utilisé.',
   roleInUse: 'Quelqu’un a encore ce rôle. Retirez-le d’abord à tout le monde.',
   roleDoesNotFit: 'Ce rôle n’a aucun effet ici. Choisissez un autre rôle ou un autre endroit.',
+  sourceUnavailable: 'Ceci utilise un élément qui n’existe plus ou que vous ne pouvez pas utiliser. Choisissez-le à nouveau, puis enregistrez.',
+  notReady: 'La publication n’est pas encore possible. Corrigez d’abord ce qui est indiqué.',
   providerAlreadyMember: 'Vous appartenez déjà à cette organisation : vous êtes connecté. L’invitation n’a pas été utilisée.',
   settingsPasskeysHeading: 'Clés d’accès',
   settingsIdentitiesHeading: 'Comptes associés',

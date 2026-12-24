@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Authoring, ItemPage } from './authored.ts'
 import { refusedAs } from './errors.ts'
 import { packBatches } from './batches.ts'
 import { practiceSetLimits } from './limits.ts'
@@ -11,7 +12,7 @@ import { uuidPattern } from './ids.ts'
  * A practice set's draft in the manager workspace, and the revision learners practise when it is published. The draft's
  * questions are rows, which `GET /manager/practice-sets/:id` reads a page at a time (`PracticeSetPage`).
  */
-export interface PracticeSetSummary {
+export interface PracticeSetSummary extends Authoring {
   id: string
   collectionId: string
   title: string
@@ -24,13 +25,9 @@ export interface PracticeSetSummary {
   publishedRevision: number | null
   questionCount: number
 }
-/** A page of a collection's practice sets, by title. */
-export interface PracticeSetsPage { practiceSets: PracticeSetSummary[]; nextCursor: string | null }
 /** A page of a practice set's draft: the draft and its questions after the page whose `nextCursor` it was asked with. */
-export interface PracticeSetPage {
+export interface PracticeSetPage extends ItemPage<Question> {
   practiceSet: PracticeSetSummary
-  questions: Question[]
-  nextCursor: string | null
 }
 /** A practice set as the browser edits it, every question in order: `revision` is null for a new draft. */
 export interface PracticeSetForm extends Omit<PracticeSetSummary, 'revision' | 'questionCount'> {

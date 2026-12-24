@@ -1547,6 +1547,8 @@ export const es: Messages = {
   nameTaken: 'Ese nombre ya está en uso.',
   roleInUse: 'Alguien todavía tiene este rol. Quítaselo antes a todos.',
   roleDoesNotFit: 'Este rol no hace nada aquí. Elige otro rol u otro lugar.',
+  sourceUnavailable: 'Esto usa algo que ya no existe o que no puedes usar. Vuelve a elegirlo y guarda.',
+  notReady: 'Aún no se puede publicar. Corrige primero lo que aparece en la lista.',
   providerAlreadyMember: 'Ya perteneces a esta organización, así que has iniciado sesión. La invitación no se ha usado.',
   settingsPasskeysHeading: 'Llaves de acceso',
   settingsIdentitiesHeading: 'Cuentas vinculadas',

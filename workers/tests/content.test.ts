@@ -7,7 +7,7 @@ import { expectStatus, json, jsonBytes } from './helpers/api'
 import { count, practiceSetSave, question, sql } from './helpers/fixtures'
 import { organization, type TestMember, type TestOrganization } from './helpers/organizations'
 
-const collections = async (org: TestOrganization, who: TestMember): Promise<ManagedCollection[]> => (await json(await org.call(who, '/collections'))).collections
+const collections = async (org: TestOrganization, who: TestMember): Promise<ManagedCollection[]> => (await json(await org.call(who, '/collections'))).items
 const savedSet = async (response: Response | Promise<Response>, status = 200): Promise<PracticeSetSummary> => (await json(await response, status)).practiceSet
 /** Saves `changes` in the requests the editor and importer send, each at the revision the one before answered. */
 async function saveInBatches(org: TestOrganization, who: TestMember, set: string, { collectionId, title, examOnly = false, ...changes }: Omit<PracticeSetRequest, 'examOnly'> & { examOnly?: boolean }) {
@@ -25,9 +25,9 @@ async function draftQuestions(org: TestOrganization, set: string) {
   const questions: Question[] = []
   let [cursor, pages]: [string | null, number] = [null, 0]
   do {
-    const page: { questions: Question[]; nextCursor: string | null } = await json(await org.call(org.owner, `/practice-sets/${set}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`))
-    expect(page.questions.length).toBeLessThanOrEqual(pageLimits.practiceSetQuestions)
-    questions.push(...page.questions)
+    const page: { items: Question[]; nextCursor: string | null } = await json(await org.call(org.owner, `/practice-sets/${set}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`))
+    expect(page.items.length).toBeLessThanOrEqual(pageLimits.practiceSetQuestions)
+    questions.push(...page.items)
     ;[cursor, pages] = [page.nextCursor, pages + 1]
   } while (cursor)
   return { questions, pages }
@@ -37,7 +37,7 @@ const positioned = (questions: Question[]) => questions.map((entry, position) =>
 async function publishedSet(org: TestOrganization, collection: string, questions = [question()], options: { title?: string; examOnly?: boolean } = {}) {
   const id = newId()
   const { revision } = await savedSet(org.call(org.owner, `/practice-sets/${id}`, 'PUT', practiceSetSave({ collectionId: collection, title: 'Set', questions, revision: null, ...options })))
-  await expectStatus(org.call(org.owner, `/practice-sets/${id}/publish`, 'POST', { revision }), 200)
+  await expectStatus(org.call(org.owner, `/practice-sets/${id}/publication`, 'PUT', { revision }), 200)
   return id
 }
 
@@ -45,14 +45,15 @@ describe('collections', () => {
   it('are made and named by who may, opened and closed again', async () => {
     const org = await organization()
     const { collection } = await json(await org.call(org.owner, '/collections', 'POST', { title: 'Physics' }), 201)
-    expect(collection).toMatchObject({ title: 'Physics', status: 'draft', paidNote: '', revision: 0, can: expect.arrayContaining(['content.publish', 'content.audience.write']) })
-    const change = (method: string, body: object, path = '') => org.call(org.owner, `/collections/${collection.id}${path}`, method, body)
-    expect((await json(await change('PATCH', { action: 'publish', revision: 0 }))).collection).toMatchObject({ status: 'published', revision: 1 })
-    expect((await json(await change('PUT', { title: 'Mechanics', revision: 1 }))).collection.title).toBe('Mechanics')
-    expect((await change('PUT', { title: 'Late', revision: 1 })).status).toBe(409)
-    expect((await json(await change('PUT', { paidNote: 'Ask us.', revision: 2 }, '/paid-note'))).collection.paidNote).toBe('Ask us.')
-    expect((await json(await change('PATCH', { action: 'archive', revision: 3 }))).collection.status).toBe('archived')
-    expect((await change('PATCH', { action: 'archive', revision: 4 })).status).toBe(409)
+    expect(collection).toMatchObject({ title: 'Physics', state: 'draft', reviews: 0, learners: 1, counts: { learnings: 0, practiceSets: 0, exams: 0, materials: 0 }, changed: { by: { id: org.owner.id }, agent: null }, paidNote: '', revision: 0, can: expect.arrayContaining(['content.publish', 'content.audience.write']) })
+    const change = (method: string, body: object | undefined, path = '') => org.call(org.owner, `/collections/${collection.id}${path}`, method, body)
+    const open = (method: string) => change(method, method === 'PUT' ? {} : undefined, '/publication')
+    // Opening and closing change what learners see, not what staff are editing, and doing it again changes nothing.
+    for (let times = 0; times < 2; times++) expect((await json(await open('PUT'))).collection).toMatchObject({ state: 'published', revision: 0 })
+    expect((await json(await change('PUT', { title: 'Mechanics', revision: 0 }))).collection.title).toBe('Mechanics')
+    expect(await json(await change('PUT', { title: 'Late', revision: 0 }), 409)).toMatchObject({ error: 'management_conflict', current: { title: 'Mechanics', revision: 1 } })
+    expect((await json(await change('PUT', { paidNote: 'Ask us.', revision: 1 }, '/paid-note'))).collection.paidNote).toBe('Ask us.')
+    for (let times = 0; times < 2; times++) expect((await json(await open('DELETE'))).collection.state).toBe('archived')
     expect((await org.audited()).map(entry => entry.action).filter(action => action.startsWith('collection'))).toEqual(
       ['collection.created', 'collection.published', 'collection.renamed', 'collection.paid_note_changed', 'collection.archived'])
   })
@@ -66,7 +67,7 @@ describe('collections', () => {
     await org.give(author.id, 'publisher', algebra)
     expect((await collections(org, author)).map(collection => [collection.title, collection.can])).toEqual([
       ['algebra', ['content.read', 'content.publish']], ['Physics', ['content.read', 'content.write', 'content.tutor.preview']]])
-    expect((await json(await org.call(author, '/collections?can=content.write'))).collections.map((collection: ManagedCollection) => collection.id)).toEqual([physics])
+    expect((await json(await org.call(author, '/collections?can=content.write'))).items.map((collection: ManagedCollection) => collection.id)).toEqual([physics])
     expect((await org.call(author, '/collections?can=content.publish')).status).toBe(400)
     // Someone who decides only who learns there finds the collection, and reads nothing in it.
     const { id: role } = await json(await org.call(org.owner, '/roles', 'POST', { name: 'Enrolment', permissions: ['content.audience.write'] }), 201)
@@ -91,11 +92,11 @@ describe('practice sets', () => {
     const questions = Array.from({ length: 2000 }, (_, index) => question(`Question ${index + 1}: ${'Which reading is right? '.repeat(8)}`))
     const { saved, requests } = await saveInBatches(org, org.owner, set, { collectionId: collection, title: 'Two thousand', questions: positioned(questions), moved: [], removed: [] })
     expect(requests).toBeGreaterThan(1)
-    expect(saved).toEqual({ id: set, collectionId: collection, title: 'Two thousand', examOnly: false, revision: requests - 1, questionCount: 2000, publishedRevision: null })
+    expect(saved).toMatchObject({ id: set, collectionId: collection, title: 'Two thousand', examOnly: false, revision: requests - 1, questionCount: 2000, publishedRevision: null, state: 'draft' })
     const read = await draftQuestions(org, set)
     expect(read.pages).toBe(2000 / pageLimits.practiceSetQuestions)
     expect(read.questions.map(entry => entry.id)).toEqual(questions.map(entry => entry.id))
-    expect(await savedSet(org.call(org.owner, `/practice-sets/${set}/publish`, 'POST', { revision: saved.revision }))).toMatchObject({ publishedRevision: saved.revision })
+    expect(await savedSet(org.call(org.owner, `/practice-sets/${set}/publication`, 'PUT', { revision: saved.revision }))).toMatchObject({ publishedRevision: saved.revision })
     expect(await env.DB.prepare('SELECT COUNT(*) AS count, MIN(position) AS first, MAX(position) AS last FROM catalog_questions WHERE practice_set_id = ? AND version = 1').bind(set).first()).toEqual({ count: 2000, first: 0, last: 1999 })
     // A released question is found by its organization's own term, its set's title and its words, and its key is kept apart.
     const row = await env.DB.prepare('SELECT terms, item FROM catalog_questions WHERE practice_set_id = ? AND position = 1999').bind(set).first<{ terms: string; item: string }>()
@@ -109,14 +110,15 @@ describe('practice sets', () => {
     const [collection, set] = [await org.collection(), newId()]
     const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(prompt => question(prompt)) as [Question, Question, Question, Question]
     const put = (body: object) => org.call(org.owner, `/practice-sets/${set}`, 'PUT', { collectionId: collection, title: 'Order', examOnly: false, questions: [], moved: [], removed: [], ...body })
-    const publish = (revision: number) => org.call(org.owner, `/practice-sets/${set}/publish`, 'POST', { revision })
+    const publish = (revision: number) => org.call(org.owner, `/practice-sets/${set}/publication`, 'PUT', { revision })
     await expectStatus(put({ questions: positioned([a, b, c]), revision: null }), 200)
     await expectStatus(publish(0), 200)
-    expect((await publish(0)).status).toBe(409)
+    // Published already: the same answer, and no second release.
+    expect(await savedSet(publish(0))).toMatchObject({ state: 'published' })
     const changed = { ...a, item: { ...a.item, prompt: 'A, revised' } }
-    expect(await savedSet(put({ revision: 0, questions: [{ ...d, position: 1 }, { ...changed, position: 2 }], moved: [{ id: c.id, position: 0 }], removed: [b.id] }))).toMatchObject({ revision: 1, questionCount: 3, publishedRevision: 0 })
+    expect(await savedSet(put({ revision: 0, questions: [{ ...d, position: 1 }, { ...changed, position: 2 }], moved: [{ id: c.id, position: 0 }], removed: [b.id] }))).toMatchObject({ revision: 1, questionCount: 3, publishedRevision: 0, state: 'changed' })
     expect((await draftQuestions(org, set)).questions).toEqual([c, d, changed])
-    expect(await json(await put({ revision: 0, removed: [c.id] }), 409)).toEqual({ error: 'management_conflict' })
+    expect(await json(await put({ revision: 0, removed: [c.id] }), 409)).toMatchObject({ error: 'management_conflict', current: { revision: expect.any(Number) } })
     expect((await put({ revision: null, questions: positioned([a]) })).status).toBe(409)
     expect((await put({ revision: 1, moved: [{ id: c.id, position: 3 }], removed: [c.id] })).status).toBe(400)
     await expectStatus(publish(1), 200)
@@ -124,7 +126,7 @@ describe('practice sets', () => {
       .toEqual([{ version: 1, questions: 3 }, { version: 2, questions: 3 }])
     await expectStatus(put({ revision: 1, removed: [a.id, c.id, d.id] }), 200)
     // Nothing to ask, nothing to publish.
-    expect((await publish(2)).status).toBe(409)
+    expect(await json(await publish(2), 409)).toEqual({ error: 'not_ready', problems: [{ code: 'no_questions', item: { kind: 'set', id: set, title: 'Order' } }] })
   })
 
   it('take a question at its limits, and name the request size past one batch', async () => {
@@ -158,8 +160,8 @@ describe('practice sets', () => {
     await expectStatus(org.call(author, `/practice-sets/${set}`, 'PUT', body(physics)), 200)
     // A set stays in its collection.
     expect((await org.call(org.owner, `/practice-sets/${set}`, 'PUT', body(maths, 0))).status).toBe(409)
-    expect((await org.call(author, `/practice-sets/${set}/publish`, 'POST', { revision: 0 })).status).toBe(403)
-    await expectStatus(org.call(publisher, `/practice-sets/${set}/publish`, 'POST', { revision: 0 }), 200)
+    expect((await org.call(author, `/practice-sets/${set}/publication`, 'PUT', { revision: 0 })).status).toBe(403)
+    await expectStatus(org.call(publisher, `/practice-sets/${set}/publication`, 'PUT', { revision: 0 }), 200)
     // Another organization finds no such set, and may use the same id for its own.
     expect((await other.call(other.owner, `/practice-sets/${set}`)).status).toBe(404)
     await expectStatus(other.call(other.owner, `/practice-sets/${set}`, 'PUT', body(await other.collection())), 200)
@@ -173,8 +175,8 @@ describe('practice sets', () => {
     await sql(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, value, 'set', ?2 FROM json_each(?3)`, org.id, collection, JSON.stringify(ids))
     await sql(`INSERT INTO practice_sets (organization_id, id, collection_id, title) SELECT ?1, value, ?2, printf('Set %02d', key) FROM json_each(?3)`, org.id, collection, JSON.stringify(ids))
     const first = await json(await org.call(org.owner, `/collections/${collection}/practice-sets`))
-    expect(first.practiceSets.map((set: PracticeSetSummary) => set.id)).toEqual(ids.slice(0, -1))
-    expect(await json(await org.call(org.owner, `/collections/${collection}/practice-sets?cursor=${encodeURIComponent(first.nextCursor)}`))).toMatchObject({ practiceSets: [{ id: ids.at(-1) }], nextCursor: null })
+    expect(first.items.map((set: PracticeSetSummary) => set.id)).toEqual(ids.slice(0, -1))
+    expect(await json(await org.call(org.owner, `/collections/${collection}/practice-sets?cursor=${encodeURIComponent(first.nextCursor)}`))).toMatchObject({ items: [{ id: ids.at(-1) }], nextCursor: null })
   })
 
   it('show only images uploaded to their collection', async () => {
@@ -204,18 +206,18 @@ describe('exams', () => {
     // A section asks no more than its set has.
     expect((await json(await save())).exam).toMatchObject({ id: exam, title: 'Final', questionCount: 2, revision: 0, publishedRevision: null })
     expect((await json(await save({ title: 'Final exam', revision: 0 }))).exam).toMatchObject({ title: 'Final exam', revision: 1 })
-    const status = (action: string, revision: number, id = exam) => org.call(org.owner, `/exams/${id}`, 'PATCH', { action, revision })
+    const status = (action: string, revision: number, id = exam) => org.call(org.owner, `/exams/${id}/publication`, action === 'publish' ? 'PUT' : 'DELETE', action === 'publish' ? { revision } : undefined)
     // An exam is prepared before its sets are released, and waits for them to be published.
     const early = newId()
     expect((await json(await org.call(org.owner, `/exams/${early}`, 'PUT', { collectionId: collection, title: 'Early', minutes: 10_080, passPercent: 50, sections: [{ setId: unpublished, count: 1 }], revision: null }))).exam).toMatchObject({ questionCount: 0 })
-    expect((await status('publish', 0, early)).status).toBe(409)
-    await expectStatus(org.call(org.owner, `/practice-sets/${unpublished}/publish`, 'POST', { revision: 0 }), 200)
+    expect(await json(await status('publish', 0, early), 409)).toEqual({ error: 'not_ready', problems: [{ code: 'set_not_released', item: { kind: 'set', id: unpublished, title: 'Draft' } }] })
+    await expectStatus(org.call(org.owner, `/practice-sets/${unpublished}/publication`, 'PUT', { revision: 0 }), 200)
     expect((await json(await status('publish', 0, early))).exam).toMatchObject({ questionCount: 1, publishedRevision: 0 })
     expect((await status('publish', 0)).status).toBe(409)
     expect((await json(await status('publish', 1))).exam).toMatchObject({ publishedRevision: 1 })
     expect((await json(await status('withdraw', 1))).exam).toMatchObject({ publishedRevision: null })
     const listed = await json(await org.call(org.owner, `/collections/${collection}/exams`))
-    expect(listed).toMatchObject({ exams: [{ id: early, title: 'Early' }, { id: exam, title: 'Final exam', minutes: 60, questionCount: 2 }], nextCursor: null })
+    expect(listed).toMatchObject({ items: [{ id: early, title: 'Early' }, { id: exam, title: 'Final exam', minutes: 60, questionCount: 2 }], nextCursor: null })
     expect((await org.audited()).map(entry => entry.action).filter(action => action.startsWith('exam'))).toEqual(['exam.created', 'exam.updated', 'exam.created', 'exam.published', 'exam.published', 'exam.withdrawn'])
   })
 })

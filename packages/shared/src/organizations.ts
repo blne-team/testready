@@ -70,7 +70,14 @@ export interface Member {
   linkExpiresAt: number | null
   groupIds: string[] | null
 }
-export interface MemberPage { members: Member[]; nextCursor: string | null }
+
+/** An organization as operators list it, with its owners. */
+export interface ListedOrganization extends OrganizationName {
+  status: 'active' | 'suspended' | 'closing'
+  createdAt: number
+  members: number
+  owners: { name: string; email: string | null; status: MembershipStatus }[]
+}
 
 /** `POST /orgs/:organization/members`: a person staff invite, and the groups they join. */
 export const memberInvitationInput = z.strictObject({

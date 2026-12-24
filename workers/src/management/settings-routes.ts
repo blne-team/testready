@@ -1,3 +1,4 @@
+import equal from 'fast-deep-equal'
 import { Hono } from 'hono'
 import { groupQuotasInput, memberQuotasInput, settingsInputs, type SettingsSection } from '@testready/shared'
 import { organizationRoute, unchanged } from '../access/routes'
@@ -18,12 +19,15 @@ route('GET', '/settings', 'member', 'organization', async c => {
 for (const section of Object.keys(settingsInputs) as SettingsSection[]) {
   route('PUT', `/settings/${section}`, sectionPermission(section), 'organization', async c => {
     const { value, expected } = await parsed(c, settingsInputs[section])
-    return await store(c).save(section, value, expected) ? c.json(await store(c).read()) : unchanged(c)
+    if (await store(c).save(section, value, expected)) return c.json(await store(c).read())
+    const now = (await store(c).read())?.[section] ?? null
+    // As the page read it, the section names a group people who register may not join.
+    return equal(now, expected) ? fail(c, 'source_unavailable', 409) : unchanged(c, undefined, now)
   })
 }
 
 const quotasSaved = async (c: RequestContext, of: 'member' | 'group', id: string, saved: boolean) =>
-  saved ? c.body(null, 204) : unchanged(c, () => store(c).hasHolder(of, id))
+  saved ? c.body(null, 204) : unchanged(c, () => store(c).hasHolder(of, id), of === 'member' ? (await store(c).storage(id))?.own ?? null : (await store(c).groupQuotas(id))?.quotas ?? null)
 route('PUT', '/quotas/members/:id', 'limits.write', 'organization', async c => {
   const [id, { quotas, expected }] = [idParam(c, 'id'), await parsed(c, memberQuotasInput)]
   return quotasSaved(c, 'member', id, await store(c).setQuotas('member', id, quotas, expected))

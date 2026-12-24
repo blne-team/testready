@@ -194,7 +194,6 @@ export type OrganizationAuditEvent = { [A in keyof OrganizationAuditDetails]: {
   detail: OrganizationAuditDetails[A]
   createdAt: number
 } }[keyof OrganizationAuditDetails]
-export interface OrganizationAuditPage { events: OrganizationAuditEvent[]; nextCursor: string | null }
 
 /** What the platform's own audit log records (`platform_audit`): accounts, organizations and sign-in providers. */
 export interface PlatformAuditDetails {

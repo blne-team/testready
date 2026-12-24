@@ -1,13 +1,13 @@
 import { Hono } from 'hono'
-import { materialBatchBodyBytes, materialDraftInput, materialSectionBatch, requestBodyLimits } from '@testready/shared'
-import { organizationRoute, unsaved } from '../access/routes'
+import { materialBatchBodyBytes, materialDraftInput, materialSectionBatch, publicationInput, requestBodyLimits } from '@testready/shared'
+import { organizationRoute, unchanged, unsaved } from '../access/routes'
 import { materialFileRoutes } from '../catalog/material-files'
 import { QuestionImages } from '../catalog/question-images'
-import { publicationBody } from '../learning/authoring-input'
 import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { idParam, notFound, parsed, sortCursor } from '../platform/request'
 import { wholeUpload } from '../platform/stored-objects'
 import { MaterialRepository } from './material-repository'
+import { publicationAnswer } from './publications'
 
 /** A collection's materials and question images, as its staff write and publish them. */
 export const materialRoutes = new Hono<App>()
@@ -37,13 +37,14 @@ route('PUT', '/collections/:id/question-images/:image', 'content.write', here, w
 route('PUT', '/materials/:id', 'guarded', 'organization', bodySize, async c => {
   const id = idParam(c, 'id')
   const { collectionId, revision, file, keepSections, ...details } = await parsed(c, materialDraftInput)
+  const over = { revision, current: () => store(c).summary(id) }
   if (keepSections) {
     if (revision === null) return badRequest()
     const material = await store(c).saveDetails(id, collectionId, details, file, revision)
-    return material ? c.json({ material }) : unsaved(c, 'content.write', id)
+    return material ? c.json({ material }) : unsaved(c, 'content.write', id, over)
   }
   const save = await store(c).save(id, collectionId, details, file, revision)
-  return save ? c.json(save) : unsaved(c, 'content.write', revision === null ? collectionId : id)
+  return save ? c.json(save) : unsaved(c, 'content.write', revision === null ? collectionId : id, over)
 })
 
 /**
@@ -55,12 +56,15 @@ route('PUT', '/materials/:id/sections', 'content.write', here, requestBodyLimit(
   const result = await store(c).writeSections(id, await parsed(c, materialSectionBatch))
   if (result === 'changed') return fail(c, 'material_save_changed', 409)
   if (result === 'duplicate') return badRequest()
-  return result ? c.json(result) : unsaved(c, 'content.write', id)
+  return result ? c.json(result) : unchanged(c, async () => false)
 })
 
-route('PATCH', '/materials/:id', 'content.publish', here, bodySize, async c => {
+route('PUT', '/materials/:id/publication', 'content.publish', here, bodySize, async c => {
   const id = idParam(c, 'id')
-  const { action, revision } = await parsed(c, publicationBody)
-  const material = await store(c).setPublished(id, action === 'publish', revision)
-  return material ? c.json({ material }) : unsaved(c, 'content.publish', id)
+  const { revision } = await parsed(c, publicationInput)
+  return publicationAnswer(c, id, 'material', revision, await store(c).publish(id, revision), () => store(c).summary(id), async () => [])
+})
+route('DELETE', '/materials/:id/publication', 'content.publish', here, async c => {
+  const material = await store(c).withdraw(idParam(c, 'id'))
+  return material ? c.json({ material }) : notFound(c)
 })

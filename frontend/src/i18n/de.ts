@@ -1547,6 +1547,8 @@ export const de: Messages = {
   nameTaken: 'Dieser Name ist bereits vergeben.',
   roleInUse: 'Jemand hat diese Rolle noch. Entziehen Sie sie zuerst allen.',
   roleDoesNotFit: 'Diese Rolle bewirkt hier nichts. Wählen Sie eine andere Rolle oder einen anderen Ort.',
+  sourceUnavailable: 'Hier wird etwas verwendet, das es nicht mehr gibt oder das Sie nicht verwenden dürfen. Wählen Sie es neu aus und speichern Sie.',
+  notReady: 'Das kann noch nicht veröffentlicht werden. Beheben Sie zuerst die aufgeführten Punkte.',
   providerAlreadyMember: 'Sie gehören bereits zu dieser Organisation und sind jetzt angemeldet. Die Einladung wurde nicht verwendet.',
   settingsPasskeysHeading: 'Passkeys',
   settingsIdentitiesHeading: 'Verknüpfte Konten',

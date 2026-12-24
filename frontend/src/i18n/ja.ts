@@ -1547,6 +1547,8 @@ export const ja: Messages = {
   nameTaken: 'この名前はすでに使われています。',
   roleInUse: 'このロールを持つ人がまだいます。先に全員から外してください。',
   roleDoesNotFit: 'このロールはここでは何もできません。別のロールか別の場所を選んでください。',
+  sourceUnavailable: 'ここで使われているものは、もう存在しないか、使う権限がありません。選び直して保存してください。',
+  notReady: 'まだ公開できません。先に一覧の問題を直してください。',
   providerAlreadyMember: 'すでにこの組織に所属しているため、サインインしました。招待は使用されていません。',
   settingsPasskeysHeading: 'パスキー',
   settingsIdentitiesHeading: 'リンク済みのアカウント',

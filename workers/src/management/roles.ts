@@ -1,5 +1,5 @@
 import {
-  newId, pageLimits, type Assignment, type AssignmentPage, type OrganizationAuditEvent, type OrganizationAuditPage, type Permission, type ResourceKind, type Role, type RoleInput,
+  newId, pageLimits, roleFits, type Assignment, type ItemPage, type OrganizationAuditEvent, type PlaceAccess, type Permission, type ResourceKind, type Role, type RoleInput,
 } from '@testready/shared'
 import { ScopedRepository } from '../access/repository'
 import { actingMember, allowed, holdersOf, lastOwner, learnerRole, mayAdd, mayGive, staffPermission } from '../access/rule'
@@ -19,13 +19,14 @@ const nameTaken = (name: string, except: string) => `EXISTS (SELECT 1 FROM roles
 /** The group that people who register join may hold learner roles only. */
 const joinedByAnyone = (principal: string) => `EXISTS (SELECT 1 FROM organization_settings WHERE organization_id = ?1 AND registration_group_id = ${principal})`
 
-type AssignmentRow = { principalId: string; principalKind: Assignment['principal']['kind']; principalName: string; scopeId: string; scopeKind: ResourceKind; scopeName: string; roleId: string; roleName: string; expiresAt: number | null }
+type AssignmentRow = { principalId: string; principalKind: Assignment['principal']['kind']; principalName: string; scopeId: string; scopeKind: ResourceKind; scopeName: string; roleId: string; roleName: string; expiresAt: number | null; removable: number }
 const assignmentFields = `given.principal_id AS principalId, ${kindOf('given.principal_id')} AS principalKind, ${resourceName('given.principal_id', kindOf('given.principal_id'))} AS principalName,
   given.scope_id AS scopeId, ${kindOf('given.scope_id')} AS scopeKind, ${resourceName('given.scope_id', kindOf('given.scope_id'))} AS scopeName,
-  given.role_id AS roleId, role.name AS roleName, given.expires_at AS expiresAt`
+  given.role_id AS roleId, role.name AS roleName, given.expires_at AS expiresAt,
+  (given.principal_id = ${actingMember} OR ${mayGive('given.role_id', 'given.scope_id')}) AS removable`
 const assignmentOf = (row: AssignmentRow): Assignment => ({
   principal: { id: row.principalId, kind: row.principalKind, name: row.principalName }, scope: { id: row.scopeId, kind: row.scopeKind, name: row.scopeName },
-  roleId: row.roleId, roleName: row.roleName, expiresAt: row.expiresAt,
+  roleId: row.roleId, roleName: row.roleName, expiresAt: row.expiresAt, removable: row.removable === 1,
 })
 
 /** Roles, who holds them where, and the record of every change to them. */
@@ -86,20 +87,31 @@ export class AccessRepository extends ScopedRepository {
     return await this.prepare(`SELECT ${own('?3')} AND EXISTS (SELECT 1 FROM role_assignments WHERE role_id = ?3) AS used`, id).first<number>('used') ? 'role_in_use' : null
   }
 
-  private async assignments(where: string, args: readonly unknown[], cursor: SortCursor | null): Promise<AssignmentPage> {
+  private async assignments(where: string, args: readonly unknown[], cursor: SortCursor | null): Promise<ItemPage<Assignment>> {
     const at = args.length + 3
     const { results } = await this.prepare(`SELECT ${assignmentFields} FROM role_assignments given JOIN roles role ON role.id = given.role_id AND role.kind = 'general'
       WHERE given.organization_id = ?1 AND (given.expires_at IS NULL OR given.expires_at > ${sqlNow}) AND ${where}
         AND ${cursor ? `(given.principal_id, given.scope_id, given.role_id) > (?${at}, ?${at + 1}, ?${at + 2})` : '1'}
       ORDER BY given.principal_id, given.scope_id, given.role_id LIMIT ${pageLimits.assignments + 1}`, ...args, ...cursor ?? []).all<AssignmentRow>()
     const { page, last } = pageOf(results, pageLimits.assignments)
-    return { assignments: page.map(assignmentOf), nextCursor: last ? sortCursorOf(last.principalId, last.scopeId, last.roleId) : null }
+    return { items: page.map(assignmentOf), nextCursor: last ? sortCursorOf(last.principalId, last.scopeId, last.roleId) : null }
   }
 
   /**
-   * Who holds a role at `resource`, there or above it. Staff who only decide who learns there see the learner roles.
+   * Who holds a role at `resource`, there or above it, and the roles the session may give there. Staff who only decide who
+   * learns there see the learner roles.
    */
-  at(resource: string, cursor: SortCursor | null) {
+  async at(resource: string, cursor: SortCursor | null): Promise<PlaceAccess | null> {
+    const [place, giving, held] = await Promise.all([
+      this.prepare(`SELECT ?3 AS id, ${kindOf('?3')} AS kind, ${resourceName('?3', kindOf('?3'))} AS name`, resource).first<{ id: string; kind: ResourceKind | null; name: string }>(),
+      this.prepare(`SELECT ${roleFields} FROM roles role WHERE ${givable} AND ${mayGive('role.id', '?3')} AND (role.id <> 'owner' OR ?3 = ?1) ORDER BY role.organization_id IS NOT NULL, role.rowid`, resource).all<RoleRow>(),
+      this.assignedAt(resource, cursor),
+    ])
+    const kind = place?.kind
+    return kind ? { ...held, place: { ...place, kind }, roles: giving.results.map(roleOf).filter(role => roleFits(role.permissions, kind)) } : null
+  }
+
+  private assignedAt(resource: string, cursor: SortCursor | null) {
     return this.assignments(`given.scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = ?1 AND resource_id = ?3)
       AND (${allowed('access.read', '?3')} OR (${allowed('content.audience.write', '?3')} AND ${learnerRole('given.role_id')}))`, [resource], cursor)
   }
@@ -149,7 +161,7 @@ export class AccessRepository extends ScopedRepository {
   }
 
   /** A page of the organization's audit log, newest first: the entries before `before`, or the latest. */
-  async audited(before: number | null): Promise<OrganizationAuditPage> {
+  async audited(before: number | null): Promise<ItemPage<OrganizationAuditEvent>> {
     const gone = (id: string) => `(SELECT json_extract(ended.detail, '$.name') FROM audit_log ended WHERE ended.organization_id = ?1 AND ended.target_id = ${id}
       AND ended.action IN ('member.deleted', 'member.invitation_revoked', 'group.deleted', 'role.deleted') ORDER BY ended.id DESC LIMIT 1)`
     const named = (id: string) => `COALESCE(${resourceName(id, kindOf(id))}, (SELECT name FROM roles WHERE id = ${id} AND organization_id = ?1), ${gone(id)})`
@@ -158,6 +170,6 @@ export class AccessRepository extends ScopedRepository {
       FROM audit_log entry WHERE entry.organization_id = ?1 AND ${allowed('audit.view', '?1')} AND (?3 IS NULL OR entry.id < ?3) ORDER BY entry.id DESC LIMIT ${pageLimits.auditEvents + 1}`, before)
       .all<Omit<OrganizationAuditEvent, 'detail'> & { detail: string | null }>()
     const { page, last } = pageOf(results, pageLimits.auditEvents)
-    return { events: page.map(({ detail, ...event }) => ({ ...event, detail: detail === null ? null : JSON.parse(detail) }) as OrganizationAuditEvent), nextCursor: last ? String(last.id) : null }
+    return { items: page.map(({ detail, ...event }) => ({ ...event, detail: detail === null ? null : JSON.parse(detail) }) as OrganizationAuditEvent), nextCursor: last ? String(last.id) : null }
   }
 }

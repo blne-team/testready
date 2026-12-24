@@ -1547,6 +1547,8 @@ export const ko: Messages = {
   nameTaken: '이미 사용 중인 이름입니다.',
   roleInUse: '아직 이 역할을 가진 사람이 있습니다. 먼저 모두에게서 역할을 제거하세요.',
   roleDoesNotFit: '이 역할은 여기에서 아무 효과가 없습니다. 다른 역할이나 다른 위치를 선택하세요.',
+  sourceUnavailable: '여기서 사용한 항목이 더 이상 없거나 사용할 권한이 없습니다. 다시 선택한 후 저장하세요.',
+  notReady: '아직 게시할 수 없습니다. 먼저 나열된 문제를 해결하세요.',
   providerAlreadyMember: '이미 이 조직에 속해 있어 로그인되었습니다. 초대는 사용되지 않았습니다.',
   settingsPasskeysHeading: '패스키',
   settingsIdentitiesHeading: '연결된 계정',

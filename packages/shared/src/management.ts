@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
 import type { AccountLink, AccountStatus } from './accounts.ts'
 import type { AccountAiAllowance } from './hosted-ai.ts'
-import type { Permission } from './permissions.ts'
+import type { Authoring } from './authored.ts'
 import type { AccountQuotas, GroupQuotas } from './quotas.ts'
 
 /** What the manager workspace opens with: the first page of learner groups and collections the account may see. */
@@ -48,16 +48,20 @@ export interface ManagedGroupMember { id: string; name: string; email: string | 
  * A collection as its staff list it. Who learns from it is given as roles at the collection or at its items (its Access
  * page). `paidNote` is what someone who can see but not open an item is told.
  */
-export interface ManagedCollection {
+export interface ManagedCollection extends Authoring {
   id: string
   title: string
   paidNote: string
   revision: number
-  status: 'draft' | 'published' | 'archived'
-  /** What the staff member may do in it. */
-  can: Permission[]
+  /** How many submitted lectures wait for a review in it. */
+  reviews: number
 }
-export interface ManagedCollectionPage { collections: ManagedCollection[]; nextCursor: string | null }
+
+/** `GET …/collections/:id`: a collection as its own page opens, with how much is in it and how many active members can learn there. */
+export interface CollectionDetail extends ManagedCollection {
+  counts: { learnings: number; practiceSets: number; exams: number; materials: number }
+  learners: number
+}
 
 export const collectionLimits = { title: 150, paidNoteChars: 1000 } as const
 /** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */

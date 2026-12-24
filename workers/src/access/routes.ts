@@ -74,19 +74,26 @@ export const organizationRoute = (router: Hono<App>) => {
 
 /**
  * The answer to a guarded write that changed nothing: the refusal when access ended since the route admitted it; else 404
- * when `there` says the record is not there or not the actor's to change, and 409 when it moved on.
+ * when `there` says the record is not there or not the actor's to change, and 409 when it moved on, with the record as it is
+ * now when the caller read it.
  */
-export async function unchanged(c: RequestContext, there?: () => Promise<boolean>) {
+export async function unchanged(c: RequestContext, there?: () => Promise<boolean>, current?: object | null) {
   const decision = await c.get('decide')()
   if (!decision.allowed) return refuse(c, decision.status)
-  return !there || await there() ? fail(c, 'management_conflict', 409) : refuse(c, 404)
+  return !there || await there() ? fail(c, 'management_conflict', 409, current === undefined ? {} : { current }) : refuse(c, 404)
 }
+
+/** A record a page saves, as it is now (`current`, null when it is not there), and the revision the page read (null for a new one). */
+export interface SavedOver { revision: number | null; current: () => Promise<{ revision: number } | null> }
 
 /**
  * The answer to a guarded write that changed nothing, by what it needed: `permission` on `resource`. A refusal when the
- * session does not hold it there, else 409, since the record is there and moved on or cannot be changed so.
+ * session does not hold it there. Else the record moved on since the page read it, and is answered as it is now; or it is
+ * as the page read it, and the save names something that is not there or not theirs to use.
  */
-export async function unsaved(c: RequestContext, permission: Permission, resource: string) {
+export async function unsaved(c: RequestContext, permission: Permission, resource: string, { revision, current }: SavedOver) {
   const decision = await authorize(c.get('scope'), permission, resource)
-  return decision.allowed ? fail(c, 'management_conflict', 409) : refuse(c, decision.status)
+  if (!decision.allowed) return refuse(c, decision.status)
+  const now = await current()
+  return (now?.revision ?? null) === revision ? fail(c, 'source_unavailable', 409) : fail(c, 'management_conflict', 409, { current: now })
 }

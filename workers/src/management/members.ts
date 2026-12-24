@@ -1,4 +1,4 @@
-import { newId, pageLimits, type AccountLink, type Member, type MemberInvitation, type MemberInvitationInput, type MemberPage, type MembershipStatus } from '@testready/shared'
+import { newId, pageLimits, type AccountLink, type ItemPage, type Member, type MemberAction, type MemberInvitation, type MemberInvitationInput, type MembershipStatus } from '@testready/shared'
 import { ScopedRepository } from '../access/repository'
 import { personalRoleStatement, removeSpaces } from '../access/resources'
 import { actingMember, allowed, lastOwner, mayEnrol, mayManage } from '../access/rule'
@@ -24,16 +24,37 @@ export class MemberRepository extends ScopedRepository {
   }
 
   /** A page of members after id `after`, matching `query` in a name or email, and `status` when given. */
-  async page(query: string, after: string, status: MembershipStatus | null): Promise<MemberPage> {
+  async page(query: string, after: string, status: MembershipStatus | null): Promise<ItemPage<Member>> {
     const rows = await this.select(`member.id > ?4 AND (instr(lower(member.name), lower(?5)) > 0 OR instr(lower(member.email), lower(?5)) > 0)
       AND (?6 IS NULL OR member.status = ?6)`, [after, query, status], pageLimits.accounts + 1)
     const { page, last } = pageOf(rows, pageLimits.accounts)
-    return { members: page, nextCursor: last?.id ?? null }
+    return { items: page, nextCursor: last?.id ?? null }
   }
 
   async member(id: string) {
     const [member] = await this.select('member.id = ?4', [id], 1)
     return member ?? null
+  }
+
+  /** Member `id` as their own page opens: what staff may do to them now, their groups and the agents they connected. */
+  async detail(id: string) {
+    const member = await this.member(id)
+    if (!member) return null
+    const flag = (sql: string) => `(${sql}) AS`
+    const row = (await this.prepare(`SELECT member.created_at AS joinedAt, ${flag(mayManage('member.id'))} manageable, ${flag(`${this.accountIsOurs}`)} ours, ${flag(`NOT ${lastOwner('?1', 'member.id')}`)} notLast,
+        ${flag(allowed('members.invite', '?1'))} invite, ${flag(allowed('members.suspend', '?1'))} suspend, ${flag(allowed('members.recover', '?1'))} recover,
+        ${flag(allowed('members.sessions.revoke', '?1'))} sessions, ${flag(allowed('members.delete', '?1'))} remove,
+        CASE WHEN ${allowed('groups.members.read', '?1')} THEN (SELECT json_group_array(json_object('id', g.id, 'name', g.name) ORDER BY g.name) FROM group_members joined
+          JOIN groups g ON g.organization_id = ?1 AND g.id = joined.group_id WHERE joined.organization_id = ?1 AND joined.member_id = member.id) END AS groups,
+        (SELECT json_group_array(json_object('name', client_name, 'connectedAt', created_at) ORDER BY created_at DESC) FROM agent_connections WHERE organization_id = ?1 AND member_id = member.id) AS agents
+      FROM memberships member WHERE ${memberId}`, id).first<Record<'joinedAt' | 'manageable' | 'ours' | 'notLast' | 'invite' | 'suspend' | 'recover' | 'sessions' | 'remove', number> & { groups: string | null; agents: string }>())!
+    const can: [MemberAction, unknown][] = member.status === 'invited'
+      ? [['renew_invitation', row.invite], ['withdraw_invitation', row.invite], ['delete', row.remove]]
+      : [[member.status === 'active' ? 'suspend' : 'reactivate', row.suspend && row.notLast], ['recover', row.recover && row.ours], ['end_sessions', row.sessions && row.ours], ['delete', row.remove && row.notLast]]
+    return {
+      member, joinedAt: row.joinedAt, actions: row.manageable ? can.filter(([, may]) => may).map(([action]) => action) : [],
+      groups: row.groups === null ? null : JSON.parse(row.groups) as { id: string; name: string }[], agents: JSON.parse(row.agents) as { name: string; connectedAt: number }[],
+    }
   }
 
   /**

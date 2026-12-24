@@ -19,7 +19,7 @@ const details = (collectionId: string, more: Partial<MaterialInput> = {}): Mater
 const fileAt = (org: TestOrganization, collection: string, key: string) => org.path(`/collections/${collection}/material-files/${key}`)
 const readOf = (org: TestOrganization, who: TestMember, id: string, revision = 0) => org.call(who, `/materials/${id}/revisions/${revision}`)
 const originalOf = (org: TestOrganization, who: TestMember, id: string, revision = 0, headers = {}) => call(org.path(`/materials/${id}/revisions/${revision}/file`), { cookie: who.cookie, headers })
-const publish = (org: TestOrganization, id: string, revision = 0, action = 'publish', who = org.owner) => org.call(who, `/materials/${id}`, 'PATCH', { action, revision })
+const publish = (org: TestOrganization, id: string, revision = 0, who = org.owner) => org.call(who, `/materials/${id}/publication`, 'PUT', { revision })
 /** The passages of an organization's materials found by the words `query`. */
 const found = async (query: string) => (await env.DB.prepare(`SELECT p.material_id AS id FROM material_search JOIN material_passages p ON p.rowid = material_search.rowid
   WHERE material_search MATCH ?`).bind(query).all<{ id: string }>()).results.map(row => row.id)
@@ -55,10 +55,13 @@ describe('collection materials', () => {
     const sections = [section('Page one explains turns.', { locator: 'Page 1', page: 1 }), section('Page two checks the count.', { locator: 'Page 2', page: 2 })]
     const input = details(physics, { title: 'Winding pages', sections })
     const foreign = (await json(await uploadOriginal(fileAt(org, maths, newId()), org.owner.cookie, pdfFile()), 201)).file.id
-    for (const other of [foreign, newId()]) expect((await saveMaterial(org, org.owner, id, { ...input, file: other }, null)).status).toBe(409)
+    for (const other of [foreign, newId()]) expect(await json(await saveMaterial(org, org.owner, id, { ...input, file: other }, null), 409)).toEqual({ error: 'source_unavailable' })
     expect((await saveMaterial(org, learner, id, input, null)).status).toBe(403)
     expect((await saveMaterial(org, author, id, details(maths), null)).status).toBe(404)
-    expect((await json(await saveMaterial(org, author, id, { ...input, file: key }, null))).material).toEqual({ id, collectionId: physics, title: 'Winding pages', revision: 0, publishedRevision: null })
+    expect((await json(await saveMaterial(org, author, id, { ...input, file: key }, null))).material).toEqual({
+      id, collectionId: physics, title: 'Winding pages', revision: 0, publishedRevision: null, state: 'draft', can: ['content.read', 'content.write', 'content.tutor.preview'],
+      changed: { at: expect.any(Number), by: { id: author.id, name: 'author' }, agent: null },
+    })
     expect((await json(await org.call(author, `/materials/${id}`))).material).toMatchObject({ id, revision: 0, file, practiceSets: [] })
 
     // Staff read the draft and its original at its revision; learners wait for the publication, and an open collection.
@@ -66,7 +69,7 @@ describe('collection materials', () => {
     expect(await json(await readOf(org, author, id))).toEqual({ material: { ...shown, id, revision: 0, own: false, file }, sections, next: null })
     expect(new TextDecoder().decode(await (await originalOf(org, author, id)).arrayBuffer())).toContain('first')
     expect((await readOf(org, learner, id)).status).toBe(404)
-    expect((await publish(org, id, 0, 'publish', author)).status).toBe(403)
+    expect((await publish(org, id, 0, author)).status).toBe(403)
     await expectStatus(publish(org, id), 200)
     expect((await readOf(org, learner, id)).status).toBe(404)
     await org.open(physics)
@@ -91,7 +94,9 @@ describe('collection materials', () => {
     expect(await streamStatus(originalOf(org, learner, id, 1))).toBe(404)
     expect((await readOf(org, learner, id)).status).toBe(404)
     for (const table of ['sections', 'passages']) expect(await count(`SELECT COUNT(*) AS count FROM material_${table} WHERE material_id = ? AND revision = 0`, id)).toBe(0)
-    await expectStatus(publish(org, id, 1, 'withdraw'), 200)
+    // Publishing what is published changes nothing; withdrawing says what is left.
+    expect((await json(await publish(org, id, 1))).material).toMatchObject({ state: 'published' })
+    expect((await json(await org.call(org.owner, `/materials/${id}/publication`, 'DELETE'))).material).toMatchObject({ state: 'draft', publishedRevision: null })
     expect((await readOf(org, learner, id, 1)).status).toBe(404)
     await expectStatus(readOf(org, author, id, 1), 200)
     expect((await org.audited()).map(entry => entry.action).filter(action => action.startsWith('material'))).toEqual(
@@ -112,6 +117,22 @@ describe('collection materials', () => {
     expect(await json(await readOf(org, org.owner, recording))).toMatchObject({ material: { title: 'Recording', file: { name: 'Lecture.mp3' } }, sections: [], next: null })
   })
 
+  it('say who changed them last, and through which agent', async () => {
+    const org = await organization()
+    const [collection, id] = [await org.collection(), newId()]
+    const author = await org.member('author', 'author')
+    await expectStatus(saveMaterial(org, org.owner, id, details(collection), null), 200)
+    const session = await org.agent(author)
+    const agent = (await env.DB.prepare('SELECT id FROM agent_connections WHERE member_id = ?').bind(author.id).first<string>('id'))!
+    await org.give(agent, 'agent-author')
+    const { sections: _sections, file, ...input } = details(collection, { title: 'By an agent' })
+    const { collectionId: _collection, ...draft } = input
+    const saved = await new MaterialRepository({ db: env.DB, organization: org.id, session }).saveDetails(id, collection, draft, file, 0)
+    // An agent reads and writes, and is offered no more, whatever its person may do.
+    expect(saved).toMatchObject({ state: 'draft', changed: { by: { id: author.id, name: 'author' }, agent: 'Agent' }, can: ['content.read', 'content.write'] })
+    expect((await json(await org.call(org.owner, `/collections/${collection}/materials`))).items[0].changed).toMatchObject({ by: { name: 'author' }, agent: 'Agent' })
+  })
+
   it('are listed a page at a time, by title', async () => {
     const org = await organization()
     const collection = await org.collection()
@@ -119,8 +140,8 @@ describe('collection materials', () => {
     await sql(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, value, 'material', ?2 FROM json_each(?3)`, org.id, collection, JSON.stringify(ids))
     await sql(`INSERT INTO materials (organization_id, id, collection_id, draft) SELECT ?1, value, ?2, json_object('title', printf('Book %02d', key)) FROM json_each(?3)`, org.id, collection, JSON.stringify(ids))
     const first = await json(await org.call(org.owner, `/collections/${collection}/materials`))
-    expect(first.materials.map((material: ManagedMaterial) => material.id)).toEqual(ids.slice(0, -1))
-    expect(await json(await org.call(org.owner, `/collections/${collection}/materials?cursor=${encodeURIComponent(first.nextCursor)}`))).toMatchObject({ materials: [{ id: ids.at(-1) }], nextCursor: null })
+    expect(first.items.map((material: ManagedMaterial) => material.id)).toEqual(ids.slice(0, -1))
+    expect(await json(await org.call(org.owner, `/collections/${collection}/materials?cursor=${encodeURIComponent(first.nextCursor)}`))).toMatchObject({ items: [{ id: ids.at(-1) }], nextCursor: null })
   })
 
   it('support practice sets their author may read, and keep those another linked', async () => {
@@ -168,7 +189,8 @@ describe('material text of any size', () => {
     const { sections, ...renamed } = { ...input, title: 'Secondtitle', edition: 'Revised' }
     const save = (revision: number | null) => org.call(org.owner, `/materials/${id}`, 'PUT', { ...renamed, revision, keepSections: true })
     expect((await json(await save(0))).material).toMatchObject({ title: 'Secondtitle', revision: 1 })
-    expect((await save(0)).status).toBe(409)
+    // Too late: the answer holds the material as it is now.
+    expect(await json(await save(0), 409)).toMatchObject({ error: 'management_conflict', current: { id, title: 'Secondtitle', revision: 1 } })
     expect((await save(null)).status).toBe(400)
     expect((await readAll(org, org.owner, id, 1)).sections).toEqual(sections)
     expect(await found(`${organizationTermOf(org)} AND secondtitle AND keptwords`)).toEqual([id])
@@ -257,7 +279,7 @@ describe('material text of any size', () => {
       const { save } = await json(await org.call(org.owner, `/materials/${id}`, 'PUT', { ...begun, revision }))
       await expectStatus(org.call(org.owner, `/materials/${id}/sections`, 'PUT', { save, from: 0, sections: longSections(1, 100), last: false }), 200)
     }
-    const listed = async () => (await json(await org.call(org.owner, `/collections/${collection}/materials`))).materials.map((material: ManagedMaterial) => material.id)
+    const listed = async () => (await json(await org.call(org.owner, `/collections/${collection}/materials`))).items.map((material: ManagedMaterial) => material.id)
     const rows = (id: string) => count('SELECT COUNT(*) AS count FROM material_sections WHERE material_id = ?', id)
     expect(await listed()).toEqual([kept])
     await removeUnfinishedSaves(env.DB)

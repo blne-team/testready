@@ -1,4 +1,5 @@
-import { newId, pageLimits, type MemberGroup, type MemberGroupPage, type MembershipStatus } from '@testready/shared'
+import { newId, pageLimits, type GroupMember, type ItemPage, type MemberGroup } from '@testready/shared'
+import { capabilities } from '../access/access'
 import { ScopedRepository } from '../access/repository'
 import { actingMember, allowed, mayEnrol } from '../access/rule'
 import { AuditSql } from '../platform/audit'
@@ -8,26 +9,43 @@ import { afterCursor, sortCursorOf, type SortCursor } from '../platform/request'
 const nameTaken = (name: string, except = "''") => `EXISTS (SELECT 1 FROM groups WHERE organization_id = ?1 AND name = ${name} AND id <> ${except})`
 const groupNamed = (group: string) => `json_object('group', ${group}.id, 'groupName', ${group}.name)`
 
+type GroupRow = Omit<MemberGroup, 'can'>
+
 /** The groups of an organization and who is in them. What a group may do is what it is given (`AccessRepository`). */
 export class GroupRepository extends ScopedRepository {
+  private async withAccess(rows: GroupRow[]): Promise<MemberGroup[]> {
+    const held = await capabilities(this.scope, rows.map(row => row.id))
+    return rows.map(row => ({ ...row, can: held.get(row.id) ?? [] }))
+  }
+
+  /** Group `id`, and whether the session may add people to it, as it gives them its roles. */
+  async group(id: string) {
+    const row = await this.prepare(`SELECT g.id, g.name, g.revision, ${mayEnrol('?3')} AS enrol FROM groups g WHERE g.organization_id = ?1 AND g.id = ?3 AND ${allowed('groups.read', '?3')}`, id)
+      .first<GroupRow & { enrol: number }>()
+    if (!row) return null
+    const { enrol, ...group } = row
+    return { group: (await this.withAccess([group]))[0]!, enrol: enrol === 1 }
+  }
+
   /** A page of the groups the session may see, by name. */
-  async page(cursor: SortCursor | null): Promise<MemberGroupPage> {
+  async page(cursor: SortCursor | null): Promise<ItemPage<MemberGroup>> {
     const after = afterCursor(['g.name', 'g.id'], cursor)
     const { results } = await this.db.prepare(`SELECT g.id, g.name, g.revision FROM groups g WHERE g.organization_id = ?1 AND ${allowed('groups.read', 'g.id')}
       AND ${cursor ? '(g.name, g.id) > (?3, ?4)' : '1'} ORDER BY g.name, g.id LIMIT ${pageLimits.managerGroups + 1}`)
-      .bind(this.scope.organization, this.scope.session, ...after.args).all<MemberGroup>()
+      .bind(this.scope.organization, this.scope.session, ...after.args).all<GroupRow>()
     const { page, last } = pageOf(results, pageLimits.managerGroups)
-    return { groups: page, nextCursor: last ? sortCursorOf(last.name, last.id) : null }
+    return { items: await this.withAccess(page), nextCursor: last ? sortCursorOf(last.name, last.id) : null }
   }
 
   async create(name: string): Promise<MemberGroup | 'name_taken' | null> {
     const id = newId()
-    const results = await this.db.batch<MemberGroup>([
+    const results = await this.db.batch<GroupRow>([
       this.prepare(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, ?3, 'group', ?1 WHERE ${allowed('groups.create', '?1')} AND NOT ${nameTaken('?4')}`, id, name),
       this.prepare(`INSERT INTO groups (organization_id, id, name) SELECT ?1, id, ?4 FROM resources WHERE organization_id = ?1 AND id = ?3 RETURNING id, name, revision`, id, name),
       this.audit({ action: 'group.created', target: id, detail: { name } }),
     ])
-    return results[1]!.results[0] ?? (await this.taken(name) ? 'name_taken' : null)
+    const [created] = results[1]!.results
+    return created ? (await this.withAccess([created]))[0]! : await this.taken(name) ? 'name_taken' : null
   }
 
   private async taken(name: string, except = '') {
@@ -36,13 +54,14 @@ export class GroupRepository extends ScopedRepository {
 
   /** Renames group `id` at the revision staff read. */
   async rename(id: string, name: string, revision: number): Promise<MemberGroup | 'name_taken' | null> {
-    const results = await this.db.batch<MemberGroup>([
+    const results = await this.db.batch<GroupRow>([
       // Recorded first, over the row, which still has the name it had.
       this.audit({ action: 'group.renamed', target: id, detail: new AuditSql(`json_object('name', ?5, 'before', g.name)`) },
         { from: 'groups g', sql: `g.organization_id = ?1 AND g.id = ?3 AND g.revision = ?4 AND ${allowed('groups.write', '?3')} AND NOT ${nameTaken('?5', '?3')}`, args: [id, revision, name] }),
       this.prepare('UPDATE groups SET name = ?4, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND changes() = 1 RETURNING id, name, revision', id, name),
     ])
-    return results[1]!.results[0] ?? (await this.taken(name, id) ? 'name_taken' : null)
+    const [renamed] = results[1]!.results
+    return renamed ? (await this.withAccess([renamed]))[0]! : await this.taken(name, id) ? 'name_taken' : null
   }
 
   /** Deletes group `id`; its members lose the roles it gave them and nothing else. Whether it did. */
@@ -55,13 +74,13 @@ export class GroupRepository extends ScopedRepository {
     return deleted!.results.length > 0
   }
 
-  async members(id: string, after: string) {
+  async members(id: string, after: string): Promise<ItemPage<GroupMember>> {
     const { results } = await this.prepare(`SELECT member.id, member.name, member.email, member.status FROM group_members joined
       JOIN memberships member ON member.organization_id = ?1 AND member.id = joined.member_id
       WHERE joined.organization_id = ?1 AND joined.group_id = ?3 AND member.id > ?4 AND ${allowed('groups.members.read', '?3')} ORDER BY member.id LIMIT ${pageLimits.groupMembers + 1}`, id, after)
-      .all<{ id: string; name: string; email: string | null; status: MembershipStatus }>()
+      .all<GroupMember>()
     const { page, last } = pageOf(results, pageLimits.groupMembers)
-    return { members: page, nextCursor: last?.id ?? null }
+    return { items: page, nextCursor: last?.id ?? null }
   }
 
   /**

@@ -1551,6 +1551,8 @@ export const en = {
   nameTaken: 'Another one already has this name.',
   roleInUse: 'Someone still holds this role. Take it away from everyone first.',
   roleDoesNotFit: 'This role does nothing here. Choose another role or another place.',
+  sourceUnavailable: 'This uses something that is no longer there or that you can’t use. Choose it again and save.',
+  notReady: 'This can’t be published yet. Fix what is listed first.',
   providerAlreadyMember: 'You already belong to this organization, so you are signed in. The invitation was not used.',
   settingsPasskeysHeading: 'Passkeys',
   settingsIdentitiesHeading: 'Linked accounts',

@@ -114,6 +114,15 @@ export const lastOwner = (organization: string, member: string) => `(
   AND NOT EXISTS (SELECT 1 FROM role_assignments peer JOIN memberships owner ON owner.organization_id = peer.organization_id AND owner.id = peer.principal_id AND owner.status = 'active'
     WHERE peer.organization_id = ${organization} AND peer.role_id = 'owner' AND peer.principal_id <> ${member}))`
 
+/** SQL for how many active members can study or practise at `scope`: through their own roles, their groups' or everyone's. */
+export const learnersAt = (scope: string) => {
+  const active = "SELECT id FROM memberships WHERE organization_id = ?1 AND status = 'active'"
+  const principals = `SELECT given.principal_id FROM role_assignments given JOIN role_permissions held ON held.role_id = given.role_id AND held.permission IN ('learning.view', 'practice.view')
+    WHERE given.organization_id = ?1 AND ${current('given')} AND given.scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = ?1 AND resource_id = ${scope})`
+  return `(SELECT COUNT(*) FROM (${active}) learner WHERE ?1 IN (${principals}) OR learner.id IN (${principals})
+    OR learner.id IN (SELECT member_id FROM group_members WHERE organization_id = ?1 AND group_id IN (${principals})))`
+}
+
 /** Rows of (resource_id, permission) the session holds on the resources of `resources`, a SQL list; needs are for the caller to apply. */
 export const heldOn = (resources: string) => {
   const held = (principals: string) => `SELECT reached.resource_id, held.permission FROM resource_scopes reached
