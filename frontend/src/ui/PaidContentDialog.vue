@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, Dia
 import DialogContent from '@/ui/DialogContent.vue'
 
 /**
- * What opening paid content shows (`PaidContent`): that it belongs to the paid course, and the note its collection's staff
+ * What opening locked content shows (`PaidContent`): that it does not open for them, and the note its collection's staff
  * wrote on how to get access. Open while `paid` holds the content's note; closing clears it.
  */
 const paid = defineModel<PaidContent | null>({ required: true })

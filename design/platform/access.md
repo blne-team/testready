@@ -152,6 +152,7 @@ These are the only attributes the module reads. Each is typed code. Organization
 | Membership | The session is live, the membership is active and the organization is active. One exception: people can always download their own records while the membership exists |
 | Expiry | An assignment past its `expires_at` counts for nothing |
 | Publication | Learner permissions reach published content only. Drafts need `content.read`. A lecture announced as coming soon shows its title to those who can discover its module, and never opens |
+| Opening (planned) | Each item is free, opens by role, or only for people given it ([opening content](opening-content.md)) |
 | Exam only | A practice set kept for exams is reached through its exams alone, never through practice, search or the tutor |
 | Collection state | Archived collections are closed to learners |
 | Place | A lecture's board opens while the person can open that lecture. Any other board, and own materials, need the learning to open for them and `learning.boards` there. A member can remove their own at any time. An own learning opens while its member has `learning.view` at its collection |

@@ -44,7 +44,7 @@ So the database stores **only what someone chose**. Everything else follows from
 
 ## What Explore shows
 
-- **What opens, and what one may know of** (`content.discover`). A course that does not open is marked *Locked*, one that opens in part *Free preview*, each with the note its staff write. Its lectures are named only as far as they may be known of.
+- **What opens, and what one may know of** (`content.discover`). A course that does not open is marked *Locked*, one that opens in part *Partly open*, each with the note its staff write. Its lectures are named only as far as they may be known of.
 - **Search looks through titles:** courses, paths, lectures, practice sets and exams. It answers only what the person may know of, so a count never gives away what is hidden. Asking questions of the content itself is the tutor's Search, which moves later.
 - **A course's picture is the board of its first lecture,** as everywhere else ([pages.md](pages.md#how-pages-behave)). One with only practice has a plain board.
 - **Counts are what the person would find,** not what the course holds.
