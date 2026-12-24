@@ -43,7 +43,7 @@ describe('groups', () => {
     expect(await json(await add(org, manager, mine, learner.id), 409)).toEqual({ error: 'already_member' })
     // The group's page: what this person may do with it, and who is in it. Quotas are for staff who set them.
     expect(await json(await org.call(manager, `/groups/${mine}`))).toEqual({
-      group: { id: mine, name: 'Mine', revision: 0, can: ['groups.read', 'groups.members.read', 'groups.members.write'] }, enrol: true,
+      group: { id: mine, name: 'Mine', revision: 0, can: ['groups.read', 'groups.members.read', 'groups.members.write'] }, enrol: true, access: null,
       members: { items: [{ id: learner.id, name: 'learner', email: 'learner@example.test', status: 'active' }], nextCursor: null },
     })
     expect((await org.call(manager, `/groups/${other}`)).status).toBe(404)
@@ -66,6 +66,11 @@ describe('groups', () => {
     await org.give(leads, 'author', collection)
     const people = await org.member('people', 'people-manager')
     const learner = await org.member('learner')
+    // The group's page says which roles those are, to staff who may see roles.
+    const given = [{ principal: { id: leads, kind: 'group', name: 'Leads' }, roleId: 'author', scope: { id: collection, kind: 'collection' } }]
+    expect((await json(await org.call(org.owner, `/groups/${leads}`))).access).toMatchObject({ items: given, nextCursor: null })
+    expect((await json(await org.call(people, `/groups/${leads}/access`))).items).toMatchObject(given)
+    expect((await org.call(learner, `/groups/${leads}/access`)).status).toBe(404)
     expect((await add(org, people, leads, learner.id)).status).toBe(409)
     expect((await add(org, org.owner, leads, org.owner.id)).status).toBe(409)
     await expectStatus(add(org, org.owner, leads, learner.id), 204)
@@ -184,10 +189,16 @@ describe('an organization\'s own roles', () => {
   it('hold permissions of learners and staff, and change for everyone who holds them', async () => {
     const org = await organization()
     const role = await custom(org, 'Helper', 'groups.read', 'members.read')
-    expect(role).toEqual({ id: role.id, name: 'Helper', builtIn: false, permissions: ['groups.read', 'members.read'], revision: 0 })
+    expect(role).toEqual({ id: role.id, name: 'Helper', builtIn: false, permissions: ['groups.read', 'members.read'], revision: 0, given: 0 })
     const helper = await org.member('helper')
     await expectStatus(give(org, org.owner, helper.id, role.id), 204)
     expect((await session(org, helper)).held).toEqual(['members.read', 'groups.read'])
+    // How often it is given is counted here, without what has ended, and never across organizations.
+    await give(org, org.owner, await org.group('Helpers'), role.id)
+    await sql('UPDATE role_assignments SET expires_at = 1 WHERE role_id = ? AND principal_id <> ?', role.id, helper.id)
+    await (await organization()).member('elsewhere', 'auditor')
+    const { items }: { items: Role[] } = await json(await org.call(org.owner, '/roles'))
+    expect(items.flatMap(entry => entry.given ? [[entry.name, entry.given]] : [])).toEqual([['Owner', 1], ['Helper', 1]])
     const change = (who: TestMember, body: object) => org.call(who, `/roles/${role.id}`, 'PUT', { name: 'Helper', permissions: ['members.read'], revision: 0, ...body })
     expect(await json(await change(org.owner, {}))).toMatchObject({ permissions: ['members.read'], revision: 1 })
     expect((await session(org, helper)).held).toEqual(['members.read'])

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { effectivePermissions, permissions, permissionsNeeded, type Permission } from '../src/index.ts'
+import { builtInRoles, effectivePermissions, permissions, permissionsNeeded, withPermission, type Permission } from '../src/index.ts'
 
 const all = Object.keys(permissions) as Permission[]
 /** The built-in roles, as the schema creates them. */
@@ -39,4 +39,20 @@ test('every built-in role holds known permissions, all of which count', () => {
 test('an owner holds every permission that is not for a personal space', () => {
   assert.deepEqual([...roles.get('owner')!].sort(), all.filter(name => permissions[name].class !== 'personal').sort())
   assert.deepEqual([...roles.get('personal')!].sort(), all.filter(name => permissions[name].class === 'personal').sort())
+})
+
+test('giving a permission gives what it needs, and taking one takes what needs it', () => {
+  assert.deepEqual(withPermission([], 'practice.explain', true), ['practice.view', 'practice.answers', 'practice.explain'])
+  assert.deepEqual(withPermission(['content.read', 'content.write', 'audit.view'], 'content.read', false), ['audit.view'])
+  // Whatever is chosen, and in whatever order, everything the role holds counts.
+  for (const first of all) for (const second of all) {
+    const held = withPermission(withPermission([first], second, true), first, false)
+    assert.ok(!held.includes(first))
+    assert.deepEqual(effectivePermissions(new Set(withPermission(held, second, true))), withPermission(held, second, true))
+  }
+})
+
+test('the built-in roles staff give are those the schema creates', () => {
+  const created = [...schema.matchAll(/^  \('([\w-]+)', '[^']+', 'general'\)/gm)].map(([, id]) => id)
+  assert.deepEqual([...builtInRoles], created)
 })

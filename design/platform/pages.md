@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, learnings, lectures, mistakes, practice, exams, records); Teach, Manage and Platform follow. 24 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, learnings, lectures, mistakes, practice, exams, records), and people, groups and roles in Manage. Settings, Teach and Platform follow. 24 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -38,6 +38,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | **People** | Find someone | Name, status and groups | Invite, open |
 | **A person** | Understand and help one person | What may be done to them now, what they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, suspend |
 | **A group** | Run a class or a team | Members, the group's roles, its quotas | Add and remove members, give roles |
+| **Roles** | Decide what people may do | Every role, what it allows, and how often it is given | Make one, start from a built-in one, change or delete their own |
 | **Settings** | Set the organization up | Every section the person may change | Save one section |
 | **Platform** | Run the installation | Organizations with their state, owners and use | Create, suspend, invite an owner |
 
@@ -100,6 +101,25 @@ The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../fronten
 - **Every attempt has one page,** whatever it asks from. An exam adds a clock and keeps its verdicts to itself.
 - **The lesson has a surface of its own.** Boards and the tutor will lie over it when they move, so a lecture never waits for them.
 - **Not there yet in Learn:** boards, own materials and learnings, the tutor, search, and written answers, which need the organization's AI.
+
+## How pages behave
+
+**Plan for the pages not built yet, and the rule for all of them.** The first Learn pages were lists of links with a badge: correct, and saying almost nothing. These are the decisions that came from looking at products that do this well, tried out in a clickable prototype first.
+
+| What others found | What we do |
+| --- | --- |
+| Learners asked whether they were doing it right, so [Duolingo](https://blog.duolingo.com/new-duolingo-home-screen-design) replaced a choice of skills with one path. [Khan Academy](https://blog.khanacademy.org/meet-the-new-khan-academy-classroom-experience/) replaced a list of assignments with a queue | Home puts what waits in one order. A learning is a path with the learner's place on it |
+| In a [study of course dashboards](https://koreascience.kr/article/JAKO201919761178670.page), charts alone were not enough: people wanted to be told what to do | Every figure sits beside the action it calls for |
+| [Linear](https://linear.app/now/behind-the-latest-design-refresh) dims what helps people find their way, so that the work stands out | Navigation is quiet, and colour means state or the one next action |
+| [Stripe](https://docs.stripe.com/stripe-apps/patterns/full-page-apps) keeps the list in sight for a quick look, and gives a page to what has work of its own | A person, a group and a role open beside their list. A lecture and a practice set have a page |
+| [Kowalski](https://github.com/emilkowalski/skills/blob/main/skills/emil-design-eng/SKILL.md): the more often something is used, the less it should move, and a key press not at all | Motion shows what changed, under 300 ms, and less for people who ask for less |
+
+- **The board is the picture.** A lecture shows its own board wherever it is named: on Home where the learner stopped, on the path, in its editor and in a review.
+- **Streaks are left out.** They work by fear of losing them. A week says what was done.
+- **Steps are named** when a task has several: inviting (who, groups, link), publishing (choose, check, live).
+- **A choice says what it does first.** The role about to be given lists what it allows; the changes about to go live list their problems.
+- **Undo before asking.** What can be taken back happens at once, with Undo. What shuts someone out, or cannot be taken back, is asked about first.
+- **What a page shows of learners to staff is counted, never named.** How far people get in a lecture and which questions are missed need totals the Worker keeps as answers arrive, since counting them on each visit would read every record.
 
 ## On every page
 

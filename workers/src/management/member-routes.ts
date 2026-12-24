@@ -4,8 +4,10 @@ import { memberInvitationInput, membershipStatuses, peopleLimits, requestBodyLim
 import { authorize, capabilities, heldSomewhere } from '../access/access'
 import { organizationRoute, unchanged } from '../access/routes'
 import { actingMember } from '../access/rule'
+import { offeredCapabilitiesRead } from '../ai/capabilities'
 import { revokeAgentGrants } from '../platform/agent-endpoints'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { readAlone } from '../platform/reads'
 import { idCursor, idParam, notFound, optionalTrimmedField, parsed, parseValue } from '../platform/request'
 import { languageFields, languagesOf, type LanguageRow } from '../sign-in/organization-door'
 import { MemberRepository } from './members'
@@ -26,18 +28,18 @@ const bodies = {
 
 route('GET', '/session', 'member', 'organization', async c => {
   const scope = c.get('scope')
-  const [row, held, somewhere] = await Promise.all([
-    scope.db.prepare(`SELECT organization.id, organization.slug, organization.name, member.id AS memberId, member.name AS memberName, member.email, member.save_conversations AS saves, ${languageFields}
+  const [row, held, somewhere, media] = await Promise.all([
+    scope.db.prepare(`SELECT organization.id, organization.slug, organization.name, member.id AS memberId, member.name AS memberName, member.email, member.save_conversations AS saves, settings.upload_bytes AS uploadBytes, ${languageFields}
       FROM organizations organization JOIN organization_settings settings ON settings.organization_id = organization.id
       JOIN memberships member ON member.organization_id = organization.id AND member.id = ${actingMember} WHERE organization.id = ?1`).bind(scope.organization, scope.session)
-      .first<LanguageRow & { id: string; slug: string; name: string; memberId: string; memberName: string; email: string | null; saves: number }>(),
-    capabilities(scope, [scope.organization]), heldSomewhere(scope),
+      .first<LanguageRow & { id: string; slug: string; name: string; memberId: string; memberName: string; email: string | null; saves: number; uploadBytes: number }>(),
+    capabilities(scope, [scope.organization]), heldSomewhere(scope), readAlone(offeredCapabilitiesRead(c.env, scope.organization)),
   ])
   if (!row) return notFound(c)
   return c.json({
     organization: { id: row.id, slug: row.slug, name: row.name },
     member: { id: row.memberId, name: row.memberName, email: row.email, saveConversations: row.saves === 1 },
-    held: held.get(scope.organization) ?? [], heldSomewhere: somewhere, languages: languagesOf(row),
+    held: held.get(scope.organization) ?? [], heldSomewhere: somewhere, languages: languagesOf(row), media, uploadBytes: row.uploadBytes,
   } satisfies OrganizationSession)
 })
 

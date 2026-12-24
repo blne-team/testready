@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { assignmentInput, groupInput, peopleLimits, permissionsOfStaffPages, requestBodyLimits, roleFits, roleInput, type GroupDetail, type ItemPage, type Role } from '@testready/shared'
+import { assignmentInput, groupInput, peopleLimits, permissionsOfStaffPages, requestBodyLimits, roleFits, roleInput, type GroupDetail, type ItemPage, type Permission, type Role } from '@testready/shared'
 import { authorize, heldSomewhere } from '../access/access'
 import { organizationRoute, unchanged, unsaved } from '../access/routes'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
@@ -28,15 +28,16 @@ route('POST', '/groups', 'groups.create', 'organization', bodySize, async c => {
   if (created === 'name_taken') return fail(c, created, 409)
   return created ? c.json(created, 201) : unchanged(c)
 })
-/** A group as its own page opens: its members' first page and its quotas, each for staff who may see them. */
+/** A group as its own page opens: the first page of its members and of the roles it gives, and its quotas, each for staff who may see them. */
 route('GET', '/groups/:id', 'groups.read', group, async c => {
   const id = idParam(c, 'id')
   const found = await groups(c).group(id)
   if (!found) return notFound(c)
-  const [members, quotas] = await Promise.all([
-    found.group.can.includes('groups.members.read') ? groups(c).members(id, '') : null, new SettingsRepository(c.get('scope')).groupQuotas(id),
+  const may = (permission: Permission) => found.group.can.includes(permission)
+  const [members, given, quotas] = await Promise.all([
+    may('groups.members.read') ? groups(c).members(id, '') : null, may('access.read') ? access(c).ofGroup(id, null) : null, new SettingsRepository(c.get('scope')).groupQuotas(id),
   ])
-  return c.json({ ...found, members, ...quotas && { quotas: quotas.quotas } } satisfies GroupDetail)
+  return c.json({ ...found, members, access: given, ...quotas && { quotas: quotas.quotas } } satisfies GroupDetail)
 })
 route('PATCH', '/groups/:id', 'groups.write', group, bodySize, async c => {
   const { name, revision } = await parsed(c, bodies.rename)
@@ -46,6 +47,7 @@ route('PATCH', '/groups/:id', 'groups.write', group, bodySize, async c => {
 })
 route('DELETE', '/groups/:id', 'groups.write', group, async c => await groups(c).remove(idParam(c, 'id')) ? c.body(null, 204) : unchanged(c))
 route('GET', '/groups/:id/members', 'groups.members.read', group, async c => c.json(await groups(c).members(idParam(c, 'id'), idCursor(c.req.query('cursor')) ?? '')))
+route('GET', '/groups/:id/access', 'access.read', group, async c => c.json(await access(c).ofGroup(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 3))))
 route('POST', '/groups/:id/members', 'groups.members.write', group, bodySize, async c => {
   const added = await groups(c).add(idParam(c, 'id'), (await parsed(c, bodies.add)).member)
   if (added === 'already_member') return fail(c, added, 409)

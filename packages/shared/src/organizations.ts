@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Locale } from './locales.ts'
 import type { AccountLink } from './accounts.ts'
+import type { AiCapability } from './hosted-ai.ts'
 import type { Permission } from './permissions.ts'
 import type { SignInProvider } from './site.ts'
 import { invitedAccountFields } from './management.ts'
@@ -59,6 +60,10 @@ export interface OrganizationSession {
   held: Permission[]
   heldSomewhere: Permission[]
   languages: OrganizationLanguages
+  /** The media the organization's AI provides: spoken narration, transcripts of recordings, drawn images. */
+  media: AiCapability[]
+  /** The largest file anyone uploads here. */
+  uploadBytes: number
 }
 
 /** A member as staff see them. `linkExpiresAt` is when an open invitation ends; `groupIds` is null for staff who may not see members of groups. */

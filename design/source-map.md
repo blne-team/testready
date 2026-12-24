@@ -16,6 +16,8 @@ Where each part of TestReady lives today, and what it reuses. Search the code fi
 ```text
 frontend/src/
   main.ts, App.vue
+  features/people/  Manage's people, groups and roles: words.ts names the permission catalogue, the built-in roles and the places
+                they apply; memberActions.ts says what may be done to a member; GiveRoleDialog gives a person or a group a role.
   app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here
                 is moved, and features/ manage, ai-settings, site-settings, tutor-skills, data-privacy, search and generate, a
                 learning's boards, conversations, own materials and editor, and tutor/ wait for their turn, unreachable until then.

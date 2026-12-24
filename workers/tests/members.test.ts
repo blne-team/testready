@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { newId, type ItemPage, type ListedOrganization, type Member, type MemberDetail } from '@testready/shared'
+import { newId, siteLimitDefaults, type ItemPage, type ListedOrganization, type Member, type MemberDetail } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { api, call, claimLink, expectStatus, json, linkToken, openLink, passkeySignIn } from './helpers/api'
 import { count, sql } from './helpers/fixtures'
@@ -19,7 +19,7 @@ describe('creating an organization', () => {
     expect((await call(`${api}/orgs/${created.id}/session`, { cookie })).status).toBe(404)
     const owner = await claimLink(linkToken(ownerLink.url))
     const opened = await json(await call(`${api}/orgs/${created.id}/session`, { cookie: owner.cookie }))
-    expect(opened).toMatchObject({ organization: created, member: { name: 'Olivia' }, languages: { default: 'en' } })
+    expect(opened).toMatchObject({ organization: created, member: { name: 'Olivia' }, languages: { default: 'en' }, media: [], uploadBytes: siteLimitDefaults.uploadBytes })
     expect(opened.held).toEqual(expect.arrayContaining(['organization.close', 'content.write', 'learning.view']))
     expect((await create(owner.cookie)).status).toBe(403)
     // Operators find every organization, with whom to ask about it.

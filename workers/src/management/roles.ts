@@ -10,7 +10,8 @@ import { sortCursorOf, type SortCursor } from '../platform/request'
 import { kindOf, resourceName } from './names'
 
 type RoleRow = Omit<Role, 'builtIn' | 'permissions'> & { builtIn: number; permissions: string }
-const roleFields = `role.id, role.name, role.organization_id IS NULL AS builtIn, role.revision, (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id) AS permissions`
+const roleFields = `role.id, role.name, role.organization_id IS NULL AS builtIn, role.revision, (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id) AS permissions,
+  (SELECT COUNT(*) FROM role_assignments held WHERE held.role_id = role.id AND held.organization_id = ?1 AND (held.expires_at IS NULL OR held.expires_at > ${sqlNow})) AS given`
 const roleOf = (row: RoleRow): Role => ({ ...row, builtIn: row.builtIn === 1, permissions: JSON.parse(row.permissions) as Permission[] })
 /** The roles staff can give in this organization. */
 const givable = `role.kind = 'general' AND (role.organization_id IS NULL OR role.organization_id = ?1)`
@@ -120,6 +121,11 @@ export class AccessRepository extends ScopedRepository {
   of(member: string, cursor: SortCursor | null) {
     return this.assignments(`given.principal_id IN (${holdersOf('?3')}) AND EXISTS (SELECT 1 FROM memberships WHERE organization_id = ?1 AND id = ?3)
       AND (?3 = ${actingMember} OR ${allowed('access.read', '?1')})`, [member], cursor)
+  }
+
+  /** The roles group `group` gives its members, and where. */
+  ofGroup(group: string, cursor: SortCursor | null) {
+    return this.assignments(`given.principal_id = ?3 AND ${allowed('access.read', '?3')}`, [group], cursor)
   }
 
   /** What a role is given to and where, as the checks before giving it read them; null when any is not there. */

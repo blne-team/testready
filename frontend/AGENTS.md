@@ -20,13 +20,21 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 - Real HTML in reading order, a name on every control, keyboard use, and reduced motion.
 - Every string goes through `useI18nStore()`: `t`, `n`, `d`. Add a key to all nine languages; the type check fails otherwise. A count lists one branch per plural category of its language. Study content is never translated: bind `lang` and direction from the content's language.
 
+## Steps, feedback and motion
+
+[pages.md](../design/platform/pages.md#how-pages-behave) has the reasons.
+
+- A list and the record chosen from it are `ListDetail`, with the record in the address. A task of several steps shows them with `StepTrack`.
+- Offer what the Worker will accept, and say what a choice does before it is made. What can be taken back is done at once with Undo in its toast; what cannot, or shuts someone out, is asked about first.
+- Animate what changed, never decoration: a row that joins, leaves or moves, a step reached, a setting that changed with another (`animate-mark`). Under 300 ms with `ease-out-strong`, and nothing for a key press. `theme.css` turns motion off for people who ask for less.
+
 ## State and requests
 
 - An organization's pages call the Worker through `orgRequest` (`app/organization.ts`), typed with the shared contract, in the feature's `api.ts`, or in `app/` when several features make the call. Only signing in and the platform use `hostedRequest`.
 - `useRequestTask` runs one request at a time and holds its message. `useDraft` holds an editor's draft. `usePagedList` and `readWhole` read pages, and `PagedRows` shows a paged list in each of its states. Do not write another.
 - Requests cost money. Keep interface state in the browser, combine reads, and never poll.
 - A page declares whom it is for (`meta.for`) and the permissions that open it (`meta.needs`), and its area lists it in `app/areas.ts`. `AccessGate` enforces it; pages do not check again. What a person may do with a record, the record says (`can`).
-- What differs by kind (an attempt's source, a mistake's) is a table keyed by the kind, which the type check keeps complete, never a chain of conditions.
+- What differs by kind (an attempt's source, a mistake's, an action on a member) is a table keyed by the kind, which the type check keeps complete, never a chain of conditions.
 - A name from the content among the interface's words goes in `ContentName`, so both read right when their directions differ.
 - Private learner data stays in memory. Local storage holds only language, theme and accent.
 
@@ -38,4 +46,4 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 
 ## Checking
 
-Type check, `lint` and the tests, then look at the page itself in `pnpm dev:local`, as the preview learner and as the owner.
+Type check, `lint`, the tests and the browser journeys (`pnpm e2e`), then look at the page itself in `pnpm dev:local`, as the preview learner and as the owner.

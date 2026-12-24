@@ -58,6 +58,10 @@ export const router = createRouter({
         { path: 'records', name: 'records', component: () => import('@/features/practice/RecordsView.vue') },
         { path: 'attempts/:attemptId', name: 'attempt', component: () => import('@/features/practice/AttemptView.vue'), props: true,
           meta: { layout: 'study', viewKey: recordKey('attemptId') } },
+        // A record chosen from a list is part of its page's address.
+        { path: 'manage/people/:memberId?', name: 'people', component: () => import('@/features/people/PeopleView.vue'), props: true, meta: { needs: pageNeeds('people') } },
+        { path: 'manage/groups/:groupId?', name: 'groups', component: () => import('@/features/people/GroupsView.vue'), props: true, meta: { needs: pageNeeds('groups') } },
+        { path: 'manage/roles/:roleId?', name: 'roles', component: () => import('@/features/people/RolesView.vue'), props: route => ({ roleId: route.params.roleId, from: route.query.from }), meta: { needs: pageNeeds('roles') } },
         { path: 'learnings', name: 'learnings', component: () => import('@/features/learning/library/LibraryView.vue'), meta: { needs: pageNeeds('learnings') } },
         {
           path: 'learnings/:learningId', component: () => import('@/features/learning/LearningView.vue'), props: true, meta: { needs: pageNeeds('learnings'), partOf: 'learnings', viewKey: recordKey('learningId') },
