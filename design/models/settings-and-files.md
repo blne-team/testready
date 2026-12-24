@@ -1,6 +1,6 @@
 # Settings and files
 
-**Status: design, not built.** Built in phase 1, except upload grants, which come earlier. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
+**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/settings.ts) are built and tested. AI settings and files are not. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
 
 ## Tables
 

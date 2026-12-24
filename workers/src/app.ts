@@ -9,12 +9,11 @@ import { catalogRoutes } from './catalog/routes'
 import { removeUnusedFiles } from './learning/stored-file-uses'
 import { dataRoutes } from './management/data-routes'
 import { contentRoutes } from './management/content-routes'
+import { materialRoutes } from './management/material-routes'
 import { memberRoutes } from './management/member-routes'
 import { platformRoutes } from './management/platform-routes'
 import { accessRoutes } from './management/access-routes'
-import { workspaceRoutes } from './management/workspace'
-import { siteRoutes } from './management/site-routes'
-import { quotaRoutes } from './management/quota-routes'
+import { settingsRoutes } from './management/settings-routes'
 import { accountRoutes } from './sign-in/account-routes'
 import { authRoutes } from './sign-in/auth-routes'
 import { providerRoutes } from './sign-in/provider-routes'
@@ -97,16 +96,15 @@ app.route('/account', accountRoutes)
 app.route('/platform', platformRoutes)
 app.route('/', memberRoutes)
 app.route('/', accessRoutes)
+app.route('/', settingsRoutes)
+app.route('/', contentRoutes)
 app.route('/account', accountExportRoutes)
 app.route('/catalog', catalogRoutes)
 app.route('/', practiceRoutes)
-app.route('/manager', workspaceRoutes)
-app.route('/manager', contentRoutes)
+app.route('/manager', materialRoutes)
 app.route('/manager', aiManagerRoutes)
 app.route('/manager', tutorSkillRoutes)
 app.route('/manager', dataRoutes)
-app.route('/manager', siteRoutes)
-app.route('/manager', quotaRoutes)
 app.route('/tools', learningToolRoutes)
 app.route('/learning/authoring', authoringRoutes)
 app.route('/learning/authoring', composingRoutes)

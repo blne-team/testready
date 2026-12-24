@@ -3,9 +3,9 @@ import type { SiteLanguages } from './locales.ts'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
 import type { AgentAccess } from './agents.ts'
 import type { AiCapability, AiMediaSetting, HostedAiSettings } from './hosted-ai.ts'
-import type { ManagedCollection } from './management.ts'
 import type { SiteRegistration } from './site.ts'
 import type { GroupQuotas, LearnerQuotas, SiteLimits } from './quotas.ts'
+import type { OrganizationSettings } from './settings.ts'
 import type { LessonMediaKind } from './lesson-media.ts'
 
 /** The draft revision a publication or withdrawal applied to, counted from 0. */
@@ -62,9 +62,6 @@ export interface AuditDetails extends Publications, ContentChanges {
   'account.permissions_changed': { permissions: AccountPermission[] }
   'account.group_delegation_changed': GroupDelegation
   'account.collection_delegation_changed': CollectionDelegation
-  /** The audience the collection has after the change, and the groups the change added to or removed from it. */
-  'collection.created': { audience: ManagedCollection['audience']; addedGroupIds: string[]; removedGroupIds: string[] }
-  'collection.updated': { audience: ManagedCollection['audience']; addedGroupIds: string[]; removedGroupIds: string[] }
   'collection.published': null
   'collection.archived': null
   /** The groups and items the change added to or removed from the collection's preview. */
@@ -142,7 +139,7 @@ export interface AuditLogPage {
 interface AuditedAssignment { role: string; roleName: string; scope: string; scopeName: string | null }
 
 /** What an organization's audit log records (`audit_log`). The target of a `member.*` action is the member. */
-export interface OrganizationAuditDetails {
+export interface OrganizationAuditDetails extends Publications, ContentChanges {
   /** Who was invited, since withdrawing the invitation deletes the membership. */
   'member.invited': { name: string; email: string | null }
   'member.invitation_revoked': { name: string; email: string | null }
@@ -167,6 +164,18 @@ export interface OrganizationAuditDetails {
   'role.created': { name: string; permissions: string[] }
   'role.changed': { name: string; permissions: string[]; before: { name: string; permissions: string[] } }
   'role.deleted': { name: string }
+  'collection.created': { title: string }
+  'collection.renamed': { title: string; before: string }
+  'collection.paid_note_changed': null
+  'collection.published': null
+  'collection.archived': null
+  /** The target is the organization; the section as it was saved. */
+  'settings.languages_changed': OrganizationSettings['languages']
+  'settings.registration_changed': OrganizationSettings['registration']
+  'settings.limits_changed': OrganizationSettings['limits']
+  'settings.retention_changed': OrganizationSettings['retention']
+  /** The target is the member or group; null when the quotas of its own were taken away. */
+  'quotas.changed': { quotas: LearnerQuotas | GroupQuotas | null }
   /** The target is the member, group or organization (everyone) the role was given to or taken from. */
   'access.given': AuditedAssignment & { expiresAt: number | null }
   'access.removed': AuditedAssignment

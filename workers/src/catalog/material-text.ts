@@ -42,8 +42,11 @@ export const materialQuery = (text: string, contentLocale: Locale) => searchQuer
 export const questionTerms = ({ prompt, interaction }: ItemView) =>
   searchTerms(prompt, ...interaction.kind === 'choice' ? interaction.options.map(option => option.text) : [])
 
+/** The search term every indexed text of organization `organization` begins with, so a query for it reads no other's. */
+export const organizationTerm = (organization: string) => `org${organization.replaceAll('-', '')}`
+
 /**
- * SQL: the terms Search finds a released question by, its set's title terms (`searchTerms`, a SQL expression) followed by
+ * SQL: the terms Search finds a released question by, beginning with its organization's own (`organizationTerm`) and its set's title terms (both in `titleTerms`, a SQL expression), followed by
  * the question's own (`questionTerms`, a SQL expression).
  */
 export const releasedTerms = (titleTerms: string, terms: string) => `trim(${titleTerms} || ' ' || ${terms})`

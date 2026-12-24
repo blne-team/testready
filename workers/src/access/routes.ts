@@ -43,18 +43,25 @@ export const platformRoute = (router: Hono<App>) => (method: Method, path: strin
     await next()
   }, handlers)
 
+/**
+ * What admits a session to a route: a permission; `member`, for what every active member may do for themself, which no
+ * agent may; or `guarded`, any live session of the organization, where the statement itself decides on a resource the
+ * route learns from its body or its rows.
+ */
+type Needs = Permission | 'member' | 'guarded'
+
 /** Where a route's permission is asked: at the organization, or at the resource its path parameter names. */
 type At = 'organization' | { param: string }
 
 /**
- * Routes of an organization, at `/orgs/:organization`. Each names the permission it needs and where, or `member` for what
- * every active member may do for themself, which no agent may. The organization always comes from the address.
+ * Routes of an organization, at `/orgs/:organization`. Each names what it needs (`Needs`) and where a permission is asked.
+ * The organization always comes from the address.
  */
 export const organizationRoute = (router: Hono<App>) => {
-  const at = (method: Method, path: string, needs: Permission | 'member', where: At, ...handlers: Handler<App>[]) =>
+  const at = (method: Method, path: string, needs: Needs, where: At, ...handlers: Handler<App>[]) =>
     register(router, method, `/orgs/:organization${path}`, async (c, next) => {
       const scope = { db: c.env.DB, organization: idParam(c, 'organization'), session: await sessionDigest(c) }
-      const decide = () => needs === 'member' ? isMember(scope) : authorize(scope, needs, where === 'organization' ? scope.organization : idParam(c, where.param))
+      const decide = () => needs === 'member' || needs === 'guarded' ? isMember(scope, needs === 'guarded') : authorize(scope, needs, where === 'organization' ? scope.organization : idParam(c, where.param))
       if (needs === 'member' && agentSession(c)) return refuse(c, 403)
       const decision = await decide()
       if (!decision.allowed) return refuse(c, decision.status)
@@ -73,4 +80,13 @@ export async function unchanged(c: RequestContext, there?: () => Promise<boolean
   const decision = await c.get('decide')()
   if (!decision.allowed) return refuse(c, decision.status)
   return !there || await there() ? fail(c, 'management_conflict', 409) : refuse(c, 404)
+}
+
+/**
+ * The answer to a guarded write that changed nothing, by what it needed: `permission` on `resource`. A refusal when the
+ * session does not hold it there, else 409, since the record is there and moved on or cannot be changed so.
+ */
+export async function unsaved(c: RequestContext, permission: Permission, resource: string) {
+  const decision = await authorize(c.get('scope'), permission, resource)
+  return decision.allowed ? fail(c, 'management_conflict', 409) : refuse(c, decision.status)
 }

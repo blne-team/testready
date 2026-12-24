@@ -7,7 +7,7 @@ import {
   minuteMs, newId, pageLimits, siteLimitDefaults, storedFileLimits, type LessonObject,
 } from '@testready/shared'
 import app from '../src/app'
-import { ContentRepository } from '../src/management/content-repository'
+import { MaterialRepository } from '../src/management/material-repository'
 import { removeUnfinishedSaves } from '../src/catalog/materials'
 import { removeUnusedFiles } from '../src/learning/stored-file-uses'
 import { api, call, expectStatus, json, manage, openCitation, origin, streamStatus } from './helpers/api'
@@ -392,7 +392,7 @@ describe('material text of any size', () => {
         return env.DB.batch(statements)
       },
     } as D1Database
-    const repository = new ContentRepository(scopeOf(staff, db))
+    const repository = new MaterialRepository(scopeOf(staff, db))
     const result = await repository.writeMaterialSections(id, { ...body, last: true, sections: [{ ...sections[0]!, text: 'Changed on replay' }] })
     expect(result).toBe('changed')
     expect(await env.DB.prepare('SELECT draft, pending_save FROM materials WHERE id = ?').bind(id).first()).toEqual({ draft: null, pending_save: save })

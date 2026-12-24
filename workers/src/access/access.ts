@@ -23,9 +23,9 @@ export async function authorize({ db, organization, session }: Scope, permission
   return { allowed: false, status: !read!.live ? 401 : read!.known ? 403 : 404 }
 }
 
-/** Whether the session is an active member's, in person: enough for what every member may do for themself. */
-export async function isMember({ db, organization, session }: Scope): Promise<Decision> {
-  const read = await db.prepare(`SELECT ${actingMember} IS NOT NULL AND ${inPerson} AS member, ${signedIn} AS live`)
+/** Whether the session is an active member's: in person, for what every member may do for themself, or through an agent too. */
+export async function isMember({ db, organization, session }: Scope, agents = false): Promise<Decision> {
+  const read = await db.prepare(`SELECT ${actingMember} IS NOT NULL${agents ? '' : ` AND ${inPerson}`} AS member, ${signedIn} AS live`)
     .bind(organization, session).first<{ member: number; live: number }>()
   return read!.member ? { allowed: true } : { allowed: false, status: read!.live ? 404 : 401 }
 }

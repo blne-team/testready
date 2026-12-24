@@ -62,9 +62,9 @@ export const examClockWarnings = { lowMs: 5 * minuteMs, urgentMs: minuteMs } as 
 /** The time and pass mark a new exam starts from, within `examLimits`. */
 export const examDefaults = { minutes: 60, passPercent: 70 } as const
 
-/** One section of an exam: `count` questions drawn from the latest release of the collection's practice set `slug`. */
+/** One section of an exam: `count` questions drawn from the latest release of the collection's practice set `setId`. */
 interface ExamSection {
-  slug: string
+  setId: string
   count: number
 }
 
@@ -93,7 +93,7 @@ export type SavedExam = ExamDraft & Pick<ExamSummary, 'questionCount'>
  * is for exams only (`PracticeSetSummary.examOnly`), so learners meet its questions in exams alone.
  */
 export interface ExamSetChoice {
-  slug: string
+  id: string
   title: string
   questionCount: number
   examOnly: boolean

@@ -16,7 +16,6 @@ import { sessionDigest } from '../platform/identity'
 import {
   cursorOf, idField, idParam, keysetCursor, localeField, notFound, numberParam, parsed, parseValue, trimmedField, type KeysetCursor,
 } from '../platform/request'
-import { traceRetentionDays } from '../platform/trace-retention'
 import type { CatalogEvidence } from './catalog-tools'
 import { tutorOperations, uniqueVersions } from './materials'
 import { hostedTutor, storedTutorReply, toolsRequestLimit, tutorImageField, tutorRequestLimit, type HostedTutorQuestion } from './run'
@@ -204,8 +203,8 @@ function storedTurn({ steers, proposal, ...row }: TurnRow): StoredTurn {
 const shown = ({ id, index, question, reply, reported, readable }: StoredTurn): TutorConversationTurn =>
   ({ id, index, question, reply: readable ? reply : null, reported })
 
-/** The site's run retention in milliseconds, as SQL; the owner sets the days under Data & privacy. */
-const traceRetentionMs = `(${traceRetentionDays} * ${dayMs})`
+/** The run retention of the organization a run is in, in milliseconds, as SQL. */
+const traceRetentionMs = `((SELECT trace_days FROM organization_settings settings WHERE settings.organization_id = tutor_runs.organization_id) * ${dayMs})`
 
 /**
  * Removes tutor runs older than the site's trace retention, Search conversations past their continuity, and active runs

@@ -79,7 +79,7 @@ describe('giving access', () => {
     expect((await give(org, lead, sam.id, 'author', maths)).status).toBe(404)
     expect((await give(org, lead, sam.id, 'author')).status).toBe(404)
     expect(await held(org, lead, `/access/${physics}`)).toEqual(expect.arrayContaining([
-      { principal: { id: sam.id, kind: 'space', name: 'sam' }, scope: { id: physics, kind: 'collection', name: null }, roleId: 'author', roleName: 'Author', expiresAt: null },
+      { principal: { id: sam.id, kind: 'space', name: 'sam' }, scope: { id: physics, kind: 'collection', name: 'Collection' }, roleId: 'author', roleName: 'Author', expiresAt: null },
       expect.objectContaining({ principal: { id: org.owner.id, kind: 'space', name: 'Olivia Owner' }, roleId: 'owner', scope: { id: org.id, kind: 'organization', name: 'Acme' } })]))
     expect((await org.call(lead, `/access/${maths}`)).status).toBe(404)
     // Sam may write there, and give nobody anything.

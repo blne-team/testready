@@ -51,6 +51,6 @@ export const coursePack: CoursePack = {
   }],
   exams: [{
     id: '01a25000-0000-7000-8000-000000000030', title: 'Circuit basics check', minutes: 10, passPercent: 50,
-    sections: [{ slug: '01a25000-0000-7000-8000-000000000010', count: 2 }],
+    sections: [{ setId: '01a25000-0000-7000-8000-000000000010', count: 2 }],
   }],
 }

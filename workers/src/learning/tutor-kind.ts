@@ -15,7 +15,7 @@ import { rasterImageContentType } from '../platform/stored-objects'
 import { BoardImages } from './board-images'
 import { fileUse } from './stored-file-uses'
 import { unmadeBoardVersion } from './board-items'
-import { readSiteLimits } from '../platform/quotas'
+import { tutorLimitsOf } from '../platform/quotas'
 import { BoardProposals, turnProposal, tutorView } from './board-proposals'
 import { LearningBoardRepository, type BoardRef } from './boards'
 import { evidenceReadable, LearningRepository, teachingUnchanged, type LessonAt } from './repository'
@@ -166,8 +166,8 @@ export const learningTutor = tutorKind({
       const ref = await boardRef()
       return ref ? boards.version(ref) : unmadeBoardVersion
     }
-    const [working, details, { limits }] = await Promise.all([
-      readBoard(), boardId ? boards.tutorDetails({ learningId, id: boardId }) : null, readSiteLimits(c.env.DB),
+    const [working, details, limits] = await Promise.all([
+      readBoard(), boardId ? boards.tutorDetails({ learningId, id: boardId }) : null, tutorLimitsOf(c.env.DB, c.get('scope').organization),
     ])
     if (boardId && !details) return contextChanged()
     // The lesson on a lecture's board, as far as the learner can reach it; their board state names the revision they play.

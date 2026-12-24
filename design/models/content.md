@@ -1,6 +1,6 @@
 # Content
 
-**Status: design, not built.** Built in phase 1. The review of lectures can come earlier. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
+**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them. Materials, learnings, and the learners' side are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
 
 ## Tables
 
@@ -105,11 +105,15 @@ export interface LessonSave { header: LessonHeader; order: string[]; pages: Less
 classDiagram
   class ContentRepository {
     +collections(cursor)
-    +saveCollection(input, revision)
-    +setPublished(collection, published)
-    +savePracticeSet(batch)
-    +publishPracticeSet(set, revision)
-    +saveExam(input, revision)
+    +createCollection(title)
+    +renameCollection(id, title, revision)
+    +setPaidNote(id, note, revision)
+    +setPublished(collection, published, revision)
+    +practiceSet(id, cursor)
+    +savePracticeSet(id, batch)
+    +publishPracticeSet(id, revision)
+    +saveExam(id, collection, input, revision)
+    +setExamPublished(id, published, revision)
   }
   class LearningAuthoring {
     +workspace(learning)

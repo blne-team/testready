@@ -51,10 +51,9 @@ export async function organization(name = 'Acme') {
       for (const member of members) await run('INSERT INTO group_members (organization_id, member_id, group_id) VALUES (?, ?, ?)', id, member, group)
       return group
     },
-    async collection() {
-      const collection = newId()
-      await run(`INSERT INTO resources (organization_id, id, kind, parent_id) VALUES (?, ?, 'collection', ?)`, id, collection, id)
-      return collection
+    /** A collection made through the API, open to learners once something in it is published. */
+    async collection(title = 'Collection') {
+      return (await json(await call(`${api}/orgs/${id}/collections`, { cookie: owner.cookie, method: 'POST', body: { title } }), 201)).collection.id as string
     },
     /** Connects an agent of `member` as the consent page will, and returns the digest of its session. */
     async agent(member: TestMember) {

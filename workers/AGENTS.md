@@ -49,6 +49,8 @@ It has started, on a branch. `schema.sql` is the new schema, so an area works on
 To move an area, change it where it is:
 
 - Routes of an organization use `organizationRoute(method, path, permission, where, handler)` and those of an account or operators `platformRoute` (`access/routes.ts`). The organization comes from the address.
+- A route whose resource is only known from its body, such as a new record's collection, is `guarded`: the statement decides, and `unsaved(c, permission, resource)` says why nothing was saved.
+- To create something that can hold access, insert its row in `resources` first, under `allowed`, and its record `WHERE changes() = 1`.
 - A repository extends `ScopedRepository`: every statement begins with the organization as `?1` and the session as `?2`, and is never told who the member is. Reads filter and writes guard with `allowed(permission, resource)`. Nothing but `access/` reads the access tables to decide.
 - Every tenant table and statement carries `organization_id`. `isolation.test.ts` checks every table and calls every route as another organization's owner.
 - Ask whether a write happened with `RETURNING` and its rows. D1's `meta.changes` also counts what triggers and cascades change.

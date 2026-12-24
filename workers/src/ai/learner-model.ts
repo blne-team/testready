@@ -20,7 +20,7 @@ import { hostedModel, profileModel, textCompletion, type CompletionAllowance, ty
  */
 
 /** SQL: `column` of the group assignment that gives account `account` (a SQL expression) its model and allowance, if any. */
-const learnerRoute = (account: string, column: 'profile_id' | 'daily_tokens') => groupSetting('hosted_ai_group_routes', column, account)
+const learnerRoute = (account: string, column: 'profile_id' | 'daily_tokens') => groupSetting('ai_group_assignments', column, account)
 
 const personalAllowance = (account: string) => `(SELECT daily_tokens FROM ai_account_allowances WHERE user_id = ${account})`
 
