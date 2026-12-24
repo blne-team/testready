@@ -1,7 +1,7 @@
 # Develop TestReady
 
 This guide covers running TestReady on your machine, working with a full course, testing and customizing the site.
-[AGENTS.md](AGENTS.md) describes the architecture and conventions, and [CONTRIBUTING.md](CONTRIBUTING.md) how to submit
+[AGENTS.md](AGENTS.md) has the rules every change follows, [design/source-map.md](design/source-map.md) shows where things are, and [CONTRIBUTING.md](CONTRIBUTING.md) how to submit
 changes.
 
 ## Run the local preview

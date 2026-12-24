@@ -46,7 +46,7 @@ Personal practice is account-owned. A learner's personal history stays private w
 
 ### Source organization
 
-The hosted code is organized by workflow, with layers inside each workflow, so one change can be followed from the screen to storage. [AGENTS.md](../AGENTS.md) lists every folder.
+The hosted code is organized by workflow, with layers inside each workflow, so one change can be followed from the screen to storage. The [source map](source-map.md) lists every folder.
 
 | Layer | Home and responsibilities |
 | --- | --- |

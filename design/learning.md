@@ -326,7 +326,7 @@ The proposed [component work](board-components.md#delivery-and-verification) cut
 5. **The tutor** (built): board state measured by the browser (one payload, the objects' words from the published lesson), drawing on a lecture's board through the boards' one proposal path with collisions against the lesson's objects, teaching on the board in lesson pages with spoken steps (`teach_page`, the `lesson` kind), the `plot` object kind (mathjs and function-plot), question stops withheld from the tutor until answered, lesson pages that contain what outgrows them, and the unified conversation.
 6. **Materials** (built): one store for collections' and learners' own materials, structure for every format (pages, headings, slides, sheets, transcripts), originals kept for every format, audio and video transcribed, every material in the board's document viewer with excerpts, and citations on objects opened through the one citation route.
 7. **Courses, libraries and access** with the new schema, pages and navigation.
-8. **Docs:** the glossary, GUIDE.md, saas.md and AGENTS.md rewritten to this design, the old learning code removed, and every release check passing.
+8. **Docs:** the glossary, GUIDE.md, saas.md and source-map.md rewritten to this design, the old learning code removed, and every release check passing.
 
 **Content limits.** A collection has no fixed number of materials. The size of an original, the size of one request and the total content a learner can keep are separate decisions.
 

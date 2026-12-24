@@ -1,5 +1,5 @@
 /**
- * Module boundaries, checked by `pnpm boundaries` (part of `pnpm check`). AGENTS.md describes the layout these rules keep.
+ * Module boundaries, checked by `pnpm boundaries` (part of `pnpm check`). design/source-map.md describes the layout these rules keep.
  */
 
 /** Worker modules, lowest first: each may import only modules below it. `app.ts` and `site.ts` sit on top. */

@@ -66,7 +66,7 @@ The preview runs at http://localhost:8790 with a sample learning of three short 
 | [design/authorization.md](design/authorization.md) | Accounts, roles, groups and collection access |
 | [design/glossary.md](design/glossary.md) | Domain terms |
 | [design/README.md](design/README.md) | All design documents, and the plans not built yet |
-| [AGENTS.md](AGENTS.md) | Architecture reference for contributors and coding agents |
+| [AGENTS.md](AGENTS.md) | The rules every change follows, for people and coding agents |
 
 ## Contributing
 

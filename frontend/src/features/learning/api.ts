@@ -1,7 +1,7 @@
 import type {
   LearningCollectionPage, LearningPage, LectureFeedbackInput,
   LearningBoard, LearningBoardSummary, BoardContent, BoardItemsPage, KeptProposal, LearnerLessonPages, LearningHome, ItemResponse, LecturePage,
-  LectureRead, LearningMistake, LearningOverview, LessonAnswer, LessonPosition, MaterialSave, OwnMaterial,
+  LectureRead, LearningMistake, LearningOverview, LessonAnswer, LessonPosition, LessonViewRead, MaterialSave, OwnMaterial,
 } from '@testready/shared'
 import { newId } from '@testready/shared'
 import { apiUrl, hostedRequest, putStoredFile, withQuery } from '@/app/http'
@@ -18,6 +18,12 @@ const materialPath = (id: string, materialId: string) => `${learningPath(id)}/ma
 /** One access-checked URL serves a lecture's draft files (images, animations) to its authors and its published files to learners. */
 export const lectureMedia = (lecture: string, media: string) =>
   apiUrl(`/learning/authoring/lectures/${encodeURIComponent(lecture)}/media/${encodeURIComponent(media)}`)
+
+/** The draft page the site's own browser draws for an agent, and its files, as the ticket it carries admits. */
+export const lessonView = {
+  read: (signal: AbortSignal) => hostedRequest<LessonViewRead>('/lesson-view', signal),
+  media: (media: string) => apiUrl(`/lesson-view/media/${encodeURIComponent(media)}`),
+}
 
 export const lectureNarrationPath = (lecture: string) => `/learning/authoring/lectures/${encodeURIComponent(lecture)}/narration`
 export const lectureNarrationClip = (lecture: string, clip: string) =>

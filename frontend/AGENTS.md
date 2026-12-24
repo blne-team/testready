@@ -1,0 +1,39 @@
+# Frontend
+
+Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwind CSS 4 and shadcn-vue. Rules for the whole repository are in [../AGENTS.md](../AGENTS.md), and the details behind these in [../design/conventions.md](../design/conventions.md).
+
+## Where code goes
+
+| Folder | Holds |
+| --- | --- |
+| `src/features/<name>/` | One workflow: its views, composables and `api.ts`. Features never import each other |
+| `src/app/` | Shell, router, session, HTTP client, and what several features call |
+| `src/tutor/` | The one conversation view and its state |
+| `src/ui/` | Shared presentation. `ui/components/` is generated: add with `pnpm --dir frontend run ui:add <name>`, customize through `ui/theme.css` or a wrapper |
+| `src/i18n/` | One complete module per language |
+
+## Building a page
+
+- Compose shadcn-vue components and lucide icons with theme tokens (`bg-primary`, `text-muted-foreground`; `--board-*` on a board). No raw colours, inline styles or new button and card classes. A concept's icon comes from `ui/domainIcons.ts`.
+- Use the one control that exists: `FilePicker`, `CopyButton`, `ConfirmAction`, `LoadingState`, `DiscardChangesGuard`, and `ui/DialogContent` and `ui/SheetContent` for overlays.
+- Phones are first-class. Arrange a page's controls as a whole, not one by one as features arrive. Lay out with logical properties (`ms-`, `start-`), since Arabic runs right to left.
+- Real HTML in reading order, a name on every control, keyboard use, and reduced motion.
+- Every string goes through `useI18nStore()`: `t`, `n`, `d`. Add a key to all nine languages; the type check fails otherwise. A count lists one branch per plural category of its language. Study content is never translated: bind `lang` and direction from the content's language.
+
+## State and requests
+
+- Call the Worker through `hostedRequest`, typed with the shared contract, in the feature's `api.ts`, or in `app/` or `tutor/` when several features make the call.
+- `useRequestTask` runs one request at a time and holds its message. `useDraft` holds an editor's draft. `usePagedList` and `readWhole` read pages. Do not write another.
+- Requests cost money. Keep interface state in the browser, combine reads, and never poll.
+- A page declares who may open it in its route's `meta.access`. `AccessGate` enforces it; pages do not check again.
+- Private learner data stays in memory. Local storage holds only language, theme and accent.
+
+## Lessons and boards
+
+- A kind of board object has one view (`learning/objects/`), used by lessons, boards, the tutor's drawings and the storyboard. A file format is an entry in a registry, never a branch.
+- What an object draws after it mounts (a plot, an animation) sets `data-drawing` until it is done, so a picture of the page waits for it (`lesson/drawn.ts`).
+- Render Markdown only through `ui/MarkdownText.vue`.
+
+## Checking
+
+Type check, `lint` and the tests, then look at the page itself in `pnpm dev:local`, as the preview learner and as the owner.
