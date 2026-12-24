@@ -1,6 +1,6 @@
 # Preparing lectures with an agent
 
-**Status: agreed direction, 23 December 2026. Not built, except where it says so.** [Content](models/content.md) and [Settings and files](models/settings-and-files.md) have its types and tables. It covers how a teacher and their agent prepare a lecture through MCP. It builds on [Creating content](learning.md#10-creating-content) and [Controlling the presentation](lesson-presentation.md).
+**Status: agreed direction, 23 December 2026. The guide, the checks, the storyboard and pictures for agents are built. Upload links and submitting are not.** [Content](models/content.md) and [Settings and files](models/settings-and-files.md) have its types and tables. It covers how a teacher and their agent prepare a lecture through MCP. It builds on [Creating content](learning.md#10-creating-content) and [Controlling the presentation](lesson-presentation.md).
 
 A teacher describes a lecture to an agent such as Claude or Codex. The agent reads the materials, writes the lesson, checks it, shows it and submits it. This is how [givemotion](https://github.com/givemotion/givemotion) makes a video, with one difference: **we never render a video.** The lecture stays live, so learners can stop, answer, operate, draw and ask.
 
@@ -14,9 +14,9 @@ A teacher describes a lecture to an agent such as Claude or Codex. The agent rea
 | **Pictures and animation** | Any web code | Illustrations with named parts, images, Lottie, plots, tracks | Keep ours. The tutor can read every part, and a phone can lay it out |
 | **Audio** | A file the author supplies | Made by the site from the narration text, once per clip (`prepare_narration`) | Keep ours, and add [word times](lesson-timing.md). Consider a teacher's own voice later |
 | **Interactions** | None. A video only plays | Graded questions, controls, scenarios, the board and the tutor | Keep ours. This is the point of the product |
-| **Guidance** | A short core text, and more to read when needed | One very long tool description | **Add** |
-| **Checks** | About 60, each with a fix | Validation, and overlap warnings | **Add** |
-| **Looking at the result** | Sheets of frames | Nothing an agent can see | **Add** |
+| **Guidance** | A short core text, and more to read when needed | `lesson_guide`, in topics | Built |
+| **Checks** | About 60, each with a fix | Validation, and eight checks (`check_lesson`) | Built, more to come |
+| **Looking at the result** | Sheets of frames | The storyboard, and `view_page` | Built |
 | **Large files** | Local files | Images up to 1 MB and animations up to 0.4 MB, and no originals or audio | **Add** |
 | **Handing it over** | A finished file | A draft that waits for someone to notice | **Add** |
 
@@ -44,25 +44,24 @@ flowchart TD
 
 ## What to add
 
-### 1. A guide the agent reads in parts
+### 1. A guide the agent reads in parts (built)
 
-`lesson_guide` returns a short core text, or one topic in full. The topics are planning a lecture, narration, illustrations and movement, controls and scenarios, questions, and reviewing. The description of `write_lesson` shrinks to what the tool does.
+`lesson_guide` returns a short core text, or one topic in full. The topics are starting (how to work and what makes a lesson teach), the format, figures, motion, questions, and reviewing. The description of `write_lesson` says only what the tool does.
 
 The core text holds the teaching rules, such as one new idea a step, ask before telling, and move only what changes meaning. An organization can add its own page, such as its terms or house style.
 
-### 2. Checks that can be run at any time
+### 2. Checks that can be run at any time (built)
 
 `check_lesson` returns every problem in the saved draft, by page, step and object, each with a suggested fix. It gives the [checks that need no drawn page](lesson-presentation.md#checks). `write_lesson` returns the same for the pages it saved.
 
-### 3. A way to see the lesson
+### 3. A way to see the lesson (built)
 
 | Who | How |
 | --- | --- |
-| **The teacher** | The [storyboard](lesson-presentation.md#the-storyboard) and the preview in the lecture editor. Each tool result carries their links |
-| **An agent with a browser** | The same links, in a browser where the teacher is signed in |
-| **An agent without one** | It cannot see the pages. `describe_step` tells it what is on the page after a step: each object, its place, its words and marks |
+| **The teacher** | The [storyboard](lesson-presentation.md#the-storyboard) and the preview in the lecture editor |
+| **Any agent** | `view_page` returns a picture of up to six frames of one page: each step as it ends, and one that moves something also halfway through |
 
-The Worker cannot draw a page, so MCP cannot return a picture of one. A rendering service could do it later, at a cost for each picture.
+The Worker cannot draw a page, so Cloudflare's Browser Run opens it and takes the picture. This replaces the `describe_step` planned before: a picture shows an agent what crowds, collides or is cut off, which a list of objects does not. The Workers Free plan allows 10 minutes of browser time a day and one picture every 10 seconds, enough for an agent working page by page. A deployment without the binding answers `lesson_view_unavailable`, and the checks still work. [Agents through MCP](saas.md#agents-through-mcp) says how the browser is let in.
 
 ### 4. Upload links for large files
 
@@ -99,5 +98,5 @@ We would first extend our own objects, with [focus and readouts](lesson-presenta
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | **1** | [Phrase timing](lesson-timing.md) | As its specification says |
-| **2** | `lesson_guide`, `check_lesson`, `describe_step` and the storyboard | An agent given one chapter and one paragraph of instructions writes a lecture that passes every check, and a teacher needs only small corrections |
+| **2** (built, not yet tried on a real chapter) | `lesson_guide`, `check_lesson`, `view_page` and the storyboard | An agent given one chapter and one paragraph of instructions writes a lecture that passes every check, and a teacher needs only small corrections |
 | **3** | `request_upload`, and submitting for review | A teacher prepares a lecture from a PDF with their agent, and another person publishes it, without leaving the agent except to look and publish |

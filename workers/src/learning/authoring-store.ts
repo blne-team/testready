@@ -52,6 +52,9 @@ const allCitable = (refs: string, collection: string) => `NOT EXISTS (SELECT 1 F
 export const citable = (details: string, collection = 'g.collection_id') =>
   allCitable(`SELECT value FROM json_each(${details}, '$.references')`, collection)
 
+/** The position before a lesson's first page, from which a read starts at its beginning. */
+export const beforeFirstPage = -1
+
 /**
  * A lecture's lesson pages as a candidate snapshot checks them: a SQL query of rows whose `page` is a page's JSON. By
  * default, the pages of the draft of lecture `lectureId`.
@@ -306,7 +309,7 @@ export abstract class AuthoringStore extends AccountRepository {
 
   /** The lecture draft with its lesson's header and first page of pages, when the author may read it. */
   async lecture(id: string): Promise<LectureDraftRead | null> {
-    const pages = await this.draftPages<LectureDraftRow>(lectureFields, id, -1)
+    const pages = await this.draftPages<LectureDraftRow>(lectureFields, id, beforeFirstPage)
     if (!pages) return null
     const { row: { lesson: header, clips, ...summary }, lesson } = pages
     return { lecture: { ...authoredLecture(summary), lesson: header === null ? null : JSON.parse(header) as LessonHeader }, lesson }

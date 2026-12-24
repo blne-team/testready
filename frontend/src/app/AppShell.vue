@@ -24,20 +24,21 @@ const layout = computed(() => access.state.value === 'open' ? route.meta.layout 
 /**
  * The main region's frame for each layout declared in the router. A framed page widens while the tutor's side panel
  * (`TutorDock`) is open beside the work; `study` fills the height below the header and the page supplies its own
- * controls; `area` pages bring their own sidebar frame.
+ * controls; `area` pages bring their own sidebar frame; `bare` is the page and nothing else.
  */
 const mainLayout = {
   page: 'mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-9 has-[.tutor-dock]:max-w-360',
   tool: 'mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-7 xl:max-w-6xl has-[.tutor-dock]:max-w-360',
   study: 'flex min-h-0 flex-col',
   area: '',
+  bare: '',
 } as const
 const framed = computed(() => layout.value === 'page' || layout.value === 'tool')
 </script>
 
 <template>
   <div :class="cn('flex flex-col bg-background text-foreground', layout === 'study' ? 'h-dvh overflow-hidden' : 'min-h-dvh')">
-    <SiteHeader />
+    <SiteHeader v-if="layout !== 'bare'" />
     <div v-if="i18n.unavailableLocale" class="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6">
       <WorkspaceNotice tone="error" :text="i18n.t('localeUnavailable', { language: i18n.languageName(i18n.unavailableLocale) })">
         <Button variant="outline" size="sm" type="button" @click="i18n.retry()">{{ i18n.t('commonRetry') }}</Button>
@@ -51,7 +52,7 @@ const framed = computed(() => layout.value === 'page' || layout.value === 'tool'
       <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
       <RouterLink class="hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
     </footer>
-    <PhoneNavigation v-if="layout !== 'study'" />
+    <PhoneNavigation v-if="layout !== 'study' && layout !== 'bare'" />
     <Toaster position="top-center" :offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }"
       :mobile-offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }" :dir="localeDirection(i18n.locale)" />
   </div>

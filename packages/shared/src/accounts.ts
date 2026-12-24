@@ -56,9 +56,9 @@ export const passkeyLimits = { perAccount: 10, name: 64, encodedChars: 8192, tra
 
 /**
  * The SPA's pages the Worker sends people to: the join page of a one-time link, where a provider sign-in returns, and the
- * consent page of an agent's request to connect.
+ * consent page of an agent's request to connect. The site's own browser opens the lesson view.
  */
-export const accountPages = { join: '/join', signedIn: '/signed-in', connect: '/connect' } as const
+export const accountPages = { join: '/join', signedIn: '/signed-in', connect: '/connect', lessonView: '/lesson-view' } as const
 
 /**
  * The address of one-time link `token` on the site at `origin`: the SPA's join page, with the token in the URL fragment so

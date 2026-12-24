@@ -317,7 +317,8 @@ function stepTiming({ say, ops, cues = [] }: z.output<typeof step>, inFlow: (id:
     issue({ path: ['say'], message: `Write "${unspoken}" as it is spoken, and as it is read in caption`, params: issueParams('say_not_spoken', { text: unspoken }) })
   }
   const order: StepOrder = value => {
-    if (typeof value === 'number') return value * say.length
+    // A silent step has no text to place its shares in; their own order is enough.
+    if (typeof value === 'number') return value * (say.length || 1)
     const place = phrasePlace(say, value)
     return 'problem' in place ? undefined : value.edge === 'end' ? place.to : place.from
   }

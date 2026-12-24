@@ -15,8 +15,10 @@ export const hostedErrorCodes = [
   'sign_in_failed', 'link_invalid', 'passkey_failed', 'last_sign_in_method', 'passkey_limit',
   // Agents: a consent request or answer that is malformed, expired or already used; too many agents; an MCP request
   // whose agent session ended, in OAuth's own words so the client connects again; an MCP request, or a file sent inline
-  // in one, past its bound (`agentRequestLimits`, with `maxBytes`)
+  // in one, past its bound (`agentRequestLimits`, with `maxBytes`); a picture of a lesson the site has no browser to take, or
+  // whose browser could not take it
   'agent_request_invalid', 'agent_limit', 'invalid_token', 'agent_request_too_large', 'agent_file_too_large',
+  'lesson_view_unavailable', 'lesson_view_failed',
   // Staff workspace
   'management_conflict', 'already_member', 'cannot_delete_account', 'email_taken',
   // A sign-in provider whose issuer another provider of the site has, or whose OpenID Connect metadata could not be read

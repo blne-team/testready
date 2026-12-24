@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import {
-  agentRequestLimits, boardChangesFields, changesEachItemOnce, itemView, encodeClipTimes, lessonLayoutWarnings, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
+  agentRequestLimits, boardChangesFields, changesEachItemOnce, itemView, encodeClipTimes, lessonProblems, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
   materialSectionLimits, narrationLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches, withinPlotBudget,
   learnerLesson, pageLimits, type BoardItem, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
@@ -87,11 +87,11 @@ describe('the largest lesson page save', () => {
       steps: objects.map((object, index) => ({ id: `s${index}`, say, ops: [{ op: 'add', id: object.id }] })),
     }],
   })
-  /** The route's synchronous work: the body read and validated, the page's layout warnings, and its rows' JSON. */
+  /** The route's synchronous work: the body read and validated, what the checks find, and its rows' JSON. */
   const save = (body: string) => () => {
     const { lang, macros, order, pages } = lessonSaveBody.parse(JSON.parse(body))
     const header: LessonHeader = { version: lessonSchemaVersion, lang, ...macros && { macros } }
-    lessonLayoutWarnings({ ...header, pages })
+    lessonProblems({ pages })
     return [JSON.stringify(header), JSON.stringify(order), JSON.stringify(pages)]
   }
   const label = (index: number, box = { x: index % 40 * 2.5, y: Math.floor(index / 40) % 50 * 2, width: 2, height: 1.5 }): LessonObject =>

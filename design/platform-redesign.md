@@ -1,6 +1,6 @@
 # Platform redesign: organizations, one access layer, live boards
 
-**Status: direction agreed, 23 December 2026. Nothing here is built.** The existing documents in this folder describe today's system and stay correct until a phase lands. That phase then rewrites them.
+**Status: direction agreed, 23 December 2026. Nothing here is built. Phase 0, the test on Cloudflare, is done.** The existing documents in this folder describe today's system and stay correct until a phase lands. That phase then rewrites them.
 
 TestReady becomes a platform that hosts many organizations, each with its own people, groups, content and AI setup. Two parts are replaced:
 
@@ -130,14 +130,14 @@ flowchart LR
 | Phase | Delivers | Done when |
 | --- | --- | --- |
 | **First: lesson timing** | [Phrase timing](lesson-timing.md). The other steps of [Lesson presentation](lesson-presentation.md#order-of-work) and [Preparing lectures with an agent](authoring-with-agents.md) can follow at any time | Reveals land on their words after a change of voice |
-| **0. Prove the board** | A throwaway room and tutor run on the real Cloudflare plan | Two tabs and an agent edit one board, and CPU, duration and reconnection are measured |
+| **0. Prove the board** (done, 24 December 2026: [results](platform/board-rooms.md#what-phase-0-showed)) | A throwaway room and tutor run on the real Cloudflare plan | Two tabs and an agent edit one board, and CPU, duration and reconnection are measured |
 | **1. Organizations and access** | The new schema, the access module, every query moved to it, the access pages for giving roles, and a first organization made by an operator | The cross-organization test passes on every route, and each arrangement in [the access table](platform/access.md#how-todays-arrangements-look) can be set up and works |
 | **2. Running many organizations** | Creating, switching and configuring organizations, custom roles and the operator area | Two organizations with overlapping members cannot see each other |
 | **3. Board rooms** | Live boards with attribution and undo, and tutor runs that survive a closed tab. The tutor suggests through operations | The old save, merge, proposal and steering code is deleted |
 | **4. Working together** | Tasks, *Work with me*, the three workflows and board tools for connected agents | A learner and an agent complete each workflow on desktop and phone |
 | **5. Shared boards** | Several people on one board, switched on per organization | Each person's access is respected on a shared board |
 
-Organizations and access go together because both change every query. Phase 0 must finish before phase 3, and is best done early because its result could change the board design.
+Organizations and access go together because both change every query. Phase 0 confirmed the board design on the Free plan.
 
 **Not included:** billing, a custom domain per organization, staff views of learner results, and the split into libraries and courses planned in [Learning §9](learning.md#9-courses-libraries-and-access). This redesign keeps today's collections and learnings. The access model can take the split later, because a library and a course would each be a scope.
 
@@ -145,7 +145,7 @@ Organizations and access go together because both change every query. Phase 0 mu
 
 | Risk | What we do |
 | --- | --- |
-| Cloudflare's pages disagree on the CPU a Durable Object may use on the Free plan | Phase 0 measures it before anything depends on it |
+| Cloudflare's pages disagree on the CPU a Durable Object may use on the Free plan | [Measured](platform/board-rooms.md#what-phase-0-showed): about 30 seconds. Cloudflare could change it, so rooms and runs stay far below it |
 | All organizations share one plan's daily limits | Cap each organization, and move to Workers Paid before a second real organization joins |
 | Phase 1 touches every query | The access module replaces the predicates one area at a time on a branch, with the cross-organization test covering all routes before release |
 | A room may act on access that ended up to 60 seconds ago | Accepted for boards only. [Details](platform/board-rooms.md#access-inside-a-room) |

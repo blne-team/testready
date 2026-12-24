@@ -15,6 +15,8 @@ interface LessonPlaybackOptions {
   narration?: () => LessonNarration | null
   check?: CheckAnswer
   start?: LessonPosition | null
+  /** The lesson as a picture: every step stays at this position (0 its start, 1 its end), and what moves by itself rests. */
+  still?: number
 }
 
 /** The speed the learner chose, kept for every lesson they open in this tab. */
@@ -29,7 +31,7 @@ const rate = ref<number>(1)
  * under way finishes the step, and goes on when it can. `applied` is how many steps are on the board; a lesson opens where the learner left it
  * (`start`, with the questions they answered), and `applied` is where they are, to save.
  */
-export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration, check, start }: LessonPlaybackOptions) {
+export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration, check, start, still }: LessonPlaybackOptions) {
   const answers = ref<Record<string, LessonAnswer>>({ ...start?.answers })
   const solved = computed(() => Object.keys(answers.value).filter(id => answers.value[id]!.correct))
   /** The question whose answer is being checked, and the one whose last check failed. */
@@ -51,7 +53,7 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration
   const steps = computed(() => scene.value.steps)
   const reduced = usePreferredReducedMotion()
   const overrides = shallowReactive(new Map<string, LessonInput>())
-  const frame = computed(() => scene.value.at(applied.value, () => whole.value || reduced.value === 'reduce' ? 1 : clock.progress.value, overrides))
+  const frame = computed(() => scene.value.at(applied.value, () => still ?? (whole.value || reduced.value === 'reduce' ? 1 : clock.progress.value), overrides))
   const happened = computed(() => frame.value.happened())
   /** What the step's operations have done so far. */
   const stage = computed(() => frame.value.stage(happened.value))
@@ -190,7 +192,7 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration
     applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, canGoOn, board, stage, current, step, pages, pageStarts,
     frame, interact, exploring: computed(() => overrides.size > 0),
     resetControl: (id: string) => overrides.delete(id), hasOverride: (id: string) => overrides.has(id),
-    rate, captions, play, pause, settle, next, previous, seek, answer, setRate, replay: () => voice(),
+    still: still !== undefined, rate, captions, play, pause, settle, next, previous, seek, answer, setRate, replay: () => voice(),
   }
 }
 

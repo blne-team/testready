@@ -253,12 +253,13 @@ TestReady's own product for authors is a set of interfaces:
    - switch to lesson mode to see it as a learner
 3. **Agent tools (MCP).** Agents can:
    - create and edit courses, units, lessons, activities and materials through the same schema
-   - get validation problems and layout warnings by id, to fix them (built: `write_lesson` answers with the layout warnings; reading them back with the lesson is planned)
-   - read the lesson back as its lesson file, with the shared checks' results
+   - get validation problems and what the lesson checks find, to fix them (built: `write_lesson` and `check_lesson`)
+   - see a page of the lesson as learners do, step by step (built: `view_page`)
+   - read the lesson back as its lesson file
 4. **Imports.** Lesson files, practice-set files into banks, and documents into materials.
 5. **Publishing** checks the lesson and that its narration is prepared, and publishes the revision with its pages. Planned: a person can give a connected agent publishing at consent time, as a level above *author*; it is off by default and audited like any other publish. Today agents connect at `learning:read` or `learning:author` and never publish.
 
-Validation runs in one place, the shared schema plus the layout checks. Every object validates through `boardObject`; each container adds its own rules: `lessonDocument` its pages, regions and steps (drawings only in figure regions, words on every object, alt text or a `decorative` mark on every image, each object within its kind's own bounds), and a board save (`boardChangesFields`) each item once. The editor, MCP `write_lesson`, imports, board saves and the tutor's board tools all call it, so every route to a board meets the same rules.
+Validation runs in one place, the shared schema plus the lesson checks (`lesson-checks.ts`), which are advice. Every object validates through `boardObject`; each container adds its own rules: `lessonDocument` its pages, regions and steps (drawings only in figure regions, words on every object, alt text or a `decorative` mark on every image, each object within its kind's own bounds), and a board save (`boardChangesFields`) each item once. The editor, MCP `write_lesson`, imports, board saves and the tutor's board tools all call it, so every route to a board meets the same rules.
 
 **Proposed editor workflow.** Authors [compose and rehearse on the board](board-components.md#authoring-and-reuse). A person can record an interaction against narration, inspect its effects in linked views and save the sequence as lesson data. An agent can write the same sequence through the lesson schema. The authoring inspector, learner controls and tutor each offer the actions appropriate to that use.
 

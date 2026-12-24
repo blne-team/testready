@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  item, itemLimits, itemResponse, itemText, itemView, optionLetters, responseFeedback, responseText, scoreResponse,
+  item, itemLimits, itemResponse, itemText, itemView, optionLetters, responseFeedback, responseText, rightResponse, scoreResponse,
   solutionText, type Item,
 } from '../src/item.ts'
 
@@ -74,4 +74,9 @@ test('feedback and text read the item as the learner saw it', () => {
   assert.equal(responseText(blanks, { kind: 'textEntry', values: ['resistance', 'volt'] }), '1. resistance\n2. volt')
   assert.equal(solutionText(blanks), '1. resistance\n2. ohm / Ω')
   assert.equal(solutionText(written), 'Current needs a closed path.')
+})
+
+test('the response an author would give is right, whatever the interaction', () => {
+  for (const scored of [choice(), choice(true), blanks]) assert.equal(scoreResponse(scored, itemResponse.parse(rightResponse(scored))), true)
+  assert.deepEqual(rightResponse(written), { kind: 'extendedText', text: 'Current needs a closed path.' })
 })

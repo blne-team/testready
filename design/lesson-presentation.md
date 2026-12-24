@@ -1,6 +1,6 @@
 # Controlling the presentation of a lesson
 
-**Status: research and proposal, 23 December 2026. Step 1, timing, is built. The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
+**Status: research and proposal, 23 December 2026. Step 1, timing, is built, and most of step 2. The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
 
 Tools that let AI agents write videos as code have worked hard on one problem we share: making pictures, words and movement land together. We read the source of two of them, [givemotion](https://github.com/givemotion/givemotion) (version 0.1.9) and [showtime](https://github.com/FavioVazquez/showtime) (commit `2efdb11`), and looked at [OpenPresent](https://github.com/vamgan/openpresent) for its checks. We read the code and guides and did not run the tools.
 
@@ -32,8 +32,8 @@ flowchart LR
 | Visuals timed to spoken words | `@pricing` in any time field | Reveals read word times from the voice | **No.** Cues are fractions of a step |
 | New voice or wording | Times follow the words | `retime --from-voice` | **Partly.** Fractions mostly survive a new voice, but not new words |
 | Movement has a natural curve | Chosen by kind of move | House defaults | **No.** Cues move at constant speed |
-| Automatic checks | About 60 named codes, each with a fix | Similar, and tests every state of an interactive figure | **Little.** Valid data, and warnings for overlapping regions and objects |
-| Seeing the whole piece | Contact sheets and motion strips | Contact sheet, then a review pack | **No.** The author plays it through |
+| Automatic checks | About 60 named codes, each with a fix | Similar, and tests every state of an interactive figure | **Partly.** Eight checks of the lesson's data, each with a fix, and words cut off |
+| Seeing the whole piece | Contact sheets and motion strips | Contact sheet, then a review pack | **Yes.** The storyboard, and pictures for agents |
 | Stopping to ask | — | Questions tied to a line, with a reply for each choice | **Yes,** and answers are graded |
 | Things the viewer can operate | — | Steps, knobs and readouts | **Partly.** Controls and scenarios, no readouts |
 
@@ -56,30 +56,33 @@ We tested this with Fish Audio. Its word times land within about 0.1 s in eight 
 
 ### Checks
 
-Each check has a name, a place and a suggested fix, so a person or an agent can act on it. **Errors** stop publishing. **Warnings** do not.
+Each check has a name, a place and a suggested fix, so a person or an agent can act on it. **Errors** refuse the save. **Warnings** are advice and stop nothing.
 
-| Check | Finds | Level | Where it runs |
+| Check | Finds | Level | State |
 | --- | --- | --- | --- |
-| `phrase_missing`, `say_not_spoken` and the other [timing rules](lesson-timing.md#rules-when-saving) | A phrase the narration does not say, or shorthand that breaks its timing | Error | Worker, on save |
-| `objects_overlap`, `regions_overlap` | As today | Warning | Worker |
-| `step_crowded` | More than four new objects in one step | Warning | Worker |
-| `hold_short` | Text erased sooner than it can be read | Warning | Worker, once narration is prepared |
-| `text_repeats_voice` | A paragraph on the page that says the narration word for word | Warning | Worker |
-| `answer_early` | The right answer's words appear before the question that asks for them | Warning | Worker |
-| `state_overlap` | Objects collide at an end of a control or in a state of a scenario | Warning | Editor |
-| `text_cut`, `text_small`, `contrast_low` | Text cut off, too small on a phone, or hard to see | Warning | Editor |
+| `phrase_missing`, `say_not_spoken` and the other [timing rules](lesson-timing.md#rules-when-saving) | A phrase the narration does not say, or shorthand that breaks its timing | Error | Built |
+| `objects_overlap`, `regions_overlap` | Boxes that collide while both are on the board | Warning | Built |
+| `object_unused` | An object no step adds | Warning | Built |
+| `crowded_moment` | More than six objects with words appearing at one moment | Warning | Built |
+| `still_narration` | A long narration during which nothing changes | Warning | Built |
+| `text_brief` | Text erased sooner than it can be read, estimated from the narration's length | Warning | Built |
+| `text_repeats_voice` | A paragraph on the page that says the narration word for word | Warning | Built |
+| `answer_shown` | The page shows the right answer while it asks the question | Warning | Built |
+| `state_overlap` | Objects collide at an end of a control or in a state of a scenario | Warning | Planned |
+| Words cut off | A part of the page holds more than it shows | Red outline on the picture | Built |
+| `text_small`, `contrast_low` | Text too small on a phone, or hard to see | Warning | Planned |
 
-- Checks that need only the lesson's data go beside [`lessonLayoutWarnings`](../packages/shared/src/lesson.ts), so the editor, imports and `write_lesson` all give the same answer.
-- Checks that need the drawn page run in the author's browser. The Worker cannot draw pages.
-- The numbers, such as four objects or the reading speed, start from those tools' values and are tuned on real lessons.
+- Checks that need only the lesson's data are in [lesson-checks.ts](../packages/shared/src/lesson-checks.ts), so the editor, `write_lesson` and `check_lesson` all give the same answer.
+- Checks that need the drawn page run where the page is drawn: the author's browser, or the one that takes an agent's picture.
+- The numbers, such as six objects or the reading speed, are to be tuned on real lessons.
 
 ### The storyboard
 
-The editor gets a **Storyboard**: every step of the lesson in its finished state, in order, with its narration beneath and its warnings on it. A step with movement shows its start, middle and end. Selecting one opens that step.
+**Built.** The lecture editor has a **Storyboard** beside the preview: every step of the lesson as it ends, in order, with its narration beneath and its problems on it. A step with movement also shows halfway through. **Open in the preview** plays from that step, with the questions before it answered.
 
-This is cheap for us. A lesson can already be rebuilt at any step, so the storyboard is the same page view drawn many times at a small size.
+A lesson can be rebuilt at any step, so the storyboard is the same page view drawn many times at a small size, each picture as it comes near the window.
 
-A connected agent cannot see pages through MCP, which returns no pictures of them. [Preparing lectures with an agent](authoring-with-agents.md#3-a-way-to-see-the-lesson) says what it can do instead.
+A connected agent gets the same pictures from `view_page`. [Preparing lectures with an agent](authoring-with-agents.md#3-a-way-to-see-the-lesson) says how.
 
 ### One author, one fresh reviewer
 
@@ -121,7 +124,7 @@ A [taught page](tutor-pages.md) uses the same lesson format, so it gains phrase 
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | **1. Timing** | Phrase moments for cues and operations, word times stored with clips, gentle movement | In a lesson in English and one in Mandarin, reveals land on their words after a change of voice |
-| **2. Seeing** | The checks and the storyboard | An agent fixes a deliberately flawed lesson from the warnings alone |
+| **2. Seeing** (built, except the checks marked planned and the trial at right) | The checks and the storyboard | An agent fixes a deliberately flawed lesson from the warnings alone |
 | **3. Focus** | `focus`, `readout`, and checks over control and scenario states | Three sample lessons in different fields use them on desktop and phone |
 
 Existing lessons are not preserved. The format can change wherever that makes it better, and lessons are written again.

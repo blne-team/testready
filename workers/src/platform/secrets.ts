@@ -5,10 +5,11 @@ import type { Bindings } from './http'
  * Secrets the site stores in D1, AI provider keys and sign-in providers' client secrets, sealed with AES-GCM under the
  * deployment's `CONFIG_ENCRYPTION_KEY` (32 random bytes in base64). Every sealed secret is bound to its owner: the kind
  * of record, the record's id and what the secret is good for (an AI key's endpoint, a client secret's issuer), so a
- * sealed value opens for no other record and no other endpoint or issuer.
+ * sealed value opens for no other record and no other endpoint or issuer. A lesson view's ticket, which only the site's own
+ * browser carries, is sealed the same way and stored nowhere (`mcp/lesson-view.ts`).
  */
 export interface SecretOwner {
-  kind: 'ai_credential' | 'sign_in_provider'
+  kind: 'ai_credential' | 'sign_in_provider' | 'lesson_view'
   id: string
   /** What the secret is sent to: an AI key's endpoint, or a sign-in provider's issuer. */
   audience: string
@@ -42,17 +43,24 @@ export async function sealSecret(env: Bindings, owner: SecretOwner, plaintext: s
   return `${toBase64(iv)}.${toBase64(new Uint8Array(ciphertext))}`
 }
 
+/** What `sealed` holds for `owner`, or null when it does not open: it was not sealed here for this owner, or under another key. */
+export async function openSealed(env: Bindings, owner: SecretOwner, sealed: string) {
+  const key = await encryptionKey(env)
+  try {
+    const [iv, ciphertext] = sealed.split('.')
+    return new TextDecoder().decode(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromBase64(iv!), additionalData: context(owner) }, key, fromBase64(ciphertext!)))
+  } catch {
+    return null
+  }
+}
+
 /**
  * The secret `sealed` holds for `owner`. A value that does not open, because `CONFIG_ENCRYPTION_KEY` changed since it was
  * sealed or it was moved to another record, is a deployment error: the message names the record, never the secret.
  */
 export async function openSecret(env: Bindings, owner: SecretOwner, sealed: string) {
-  const [iv, ciphertext] = sealed.split('.')
-  const key = await encryptionKey(env)
-  try {
-    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(iv!), additionalData: context(owner) }, key, fromBase64(ciphertext!))
-    return new TextDecoder().decode(plaintext)
-  } catch {
-    throw new Error(`The stored ${owner.kind} ${owner.id} does not open with CONFIG_ENCRYPTION_KEY; enter it again`)
-  }
+  const secret = await openSealed(env, owner, sealed)
+  if (secret === null) throw new Error(`The stored ${owner.kind} ${owner.id} does not open with CONFIG_ENCRYPTION_KEY; enter it again`)
+  return secret
 }

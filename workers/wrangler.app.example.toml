@@ -31,6 +31,10 @@ id = "<testready-oauth-kv-id>"
 binding = "FILES"
 bucket_name = "<testready-private-files>"
 
+# Optional: Browser Run takes the pictures connected agents see their draft lessons in (the MCP view_page). Without it they see none.
+[browser]
+binding = "BROWSER"
+
 [[ratelimits]]
 name = "ATTEMPT_START_LIMIT"
 namespace_id = "1002"

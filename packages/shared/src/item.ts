@@ -153,6 +153,14 @@ export const itemResponse = z.discriminatedUnion('kind', [
 ])
 export type ItemResponse = z.output<typeof itemResponse>
 
+/** A response `item` accepts, as its author would give it: the correct options (one of them for a choose-one), each blank's first accepted answer, or the reference. */
+export function rightResponse({ interaction: current }: Item): ItemResponse {
+  if (current.kind === 'textEntry') return { kind: 'textEntry', values: current.blanks.map(blank => blank.accepted[0]!) }
+  if (current.kind === 'extendedText') return { kind: 'extendedText', text: current.reference }
+  const correct = current.options.filter(option => option.correct).map(option => option.id).sort()
+  return { kind: 'choice', selected: current.multiple ? correct : correct.slice(0, 1) }
+}
+
 /** Full-width ASCII (U+FF01..U+FF5E) and the ideographic space as their half-width forms. */
 const halfWidth = (text: string) => text
   .replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))

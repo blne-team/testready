@@ -8,10 +8,10 @@ import type { TextKey } from '@/i18n/messages'
 /**
  * How the application shell frames a page: `page` is a centered reading column, `tool` a wider working column,
  * `study` a full-height surface below the site header with no footer or phone navigation (the page supplies its own
- * controls), and `area` a full-width page that frames itself with its area's sidebar (Learning, Practice, the manager
+ * controls), `bare` the page alone, which the site's own browser takes a picture of, and `area` a full-width page that frames itself with its area's sidebar (Learning, Practice, the manager
  * workspace).
  */
-type AppLayout = 'page' | 'tool' | 'study' | 'area'
+type AppLayout = 'page' | 'tool' | 'study' | 'area' | 'bare'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -90,6 +90,8 @@ const router = createRouter({
     // An agent's request to connect, which the signed-in person allows or denies.
     { path: accountPages.connect, name: 'connect', component: () => import('@/features/account/ConnectView.vue'),
       meta: { access: signedIn, signInPrompt: 'agentConnectSignIn' } },
+    // The frames of a draft lesson's page an agent looks at, drawn for the site's own browser.
+    { path: accountPages.lessonView, name: 'lesson-view', component: () => import('@/features/learning/authoring/LessonViewPage.vue'), meta: { layout: 'bare' } },
     {
       path: '/exams', meta: { access: learnerAccess('practice.read') },
       children: [

@@ -17,6 +17,8 @@ export interface Bindings {
   AI_ALLOWED_ENDPOINTS?: string
   /** Seals the secrets the site stores in D1; see platform/secrets.ts. */
   CONFIG_ENCRYPTION_KEY?: string
+  /** Browser Run, which takes the pictures agents see their lessons in; without it they see none. */
+  BROWSER?: BrowserRun
   /** The per-account burst limit on AI requests: tutor turns, grading, generation, speech and provider tests. */
   LEARNING_AI_LIMIT: RateLimit
   /** The OAuth library's store of agent clients, grants and tokens. */

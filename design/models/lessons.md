@@ -206,5 +206,5 @@ classDiagram
 | `StepClock`, `LessonPlayback` | [useStepClock.ts](../../frontend/src/features/learning/lesson/useStepClock.ts), [useLessonPlayback.ts](../../frontend/src/features/learning/lesson/useLessonPlayback.ts) | Built |
 | `LectureNarration` | [lecture-narration.ts](../../workers/src/learning/lecture-narration.ts) | Built |
 | `AudioAdapter` | [audio.ts](../../workers/src/ai/audio.ts), [fish-audio.ts](../../workers/src/ai/fish-audio.ts) | Built. `wordTimes` in the provider registry names the languages a provider times reliably |
-| `LessonChecks` | `packages/shared/src/lesson-checks.ts` | Planned. `lessonLayoutWarnings` moves here |
-| `Storyboard` | `frontend/src/features/learning/authoring/` | Planned |
+| `LessonChecks` | [lesson-checks.ts](../../packages/shared/src/lesson-checks.ts) | Built for the checks that need only the lesson's data. Of those that need a drawn page, words cut off (`wordsCut` in [drawn.ts](../../frontend/src/features/learning/lesson/drawn.ts)) |
+| `Storyboard` | [storyboard.ts](../../packages/shared/src/storyboard.ts), [LessonStoryboard.vue](../../frontend/src/features/learning/authoring/LessonStoryboard.vue), [LessonPicture.vue](../../frontend/src/features/learning/lesson/LessonPicture.vue) | Built |

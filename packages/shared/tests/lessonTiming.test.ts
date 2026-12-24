@@ -42,7 +42,9 @@ test('a phrase the narration does not say is refused with the nearest it does', 
   assert.deepEqual(problems({ ops: [add('current', said('voltage'))] }), ['phrase_missing ops.0.at'])
   assert.deepEqual(problems({ ops: [add('current', said('the'))] }), ['phrase_repeated ops.0.at'])
   assert.deepEqual(problems({ ops: [add('current', said('the', { nth: 2 }))] }), [])
-  // A silent step has no phrases.
+  // A silent step has no phrases; shares of it order what it does.
+  assert.deepEqual(problems({ say: '', cues: [turn(0, .5), turn(.5, 1, { from: 90, to: 0 })] }), [])
+  assert.deepEqual(problems({ say: '', cues: [turn(0, .5), turn(.4, 1)] }), ['motion_interval cues.1'])
   assert.deepEqual(problems({ say: '', ops: [add('current', said('current'))] }), ['phrase_missing ops.0.at'])
 })
 

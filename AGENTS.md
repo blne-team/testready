@@ -55,13 +55,13 @@ frontend/src/
                 read-only preview): the lesson as an optional layer of pages under the learner's layer, one selection of
                 lesson objects and board items, and the bar that acts on it. The rest is grouped by page: library/,
                 lectures/, boards/, conversations/ (useLearningConversation: a place's conversations in the address, the
-                board's selection sent with each question), materials/ (the reader, and the paged originals the reader and the board share: paged-documents.ts, a PDF's pages or a presentation's slides drawn once and cached, with DocumentPageSurface; originalViews.ts, the one registry of what draws an original of each view, which both use), records/ and authoring/ (figurePages.ts: figures as lesson pages; figureSources.ts, the one registry of the formats that become them), with board/ (BoardStage
+                board's selection sent with each question), materials/ (the reader, and the paged originals the reader and the board share: paged-documents.ts, a PDF's pages or a presentation's slides drawn once and cached, with DocumentPageSurface; originalViews.ts, the one registry of what draws an original of each view, which both use), records/ and authoring/ (LessonStoryboard: every step at once with what the checks find; LessonViewPage, which the site's own browser takes a picture of for an agent; figurePages.ts: figures as lesson pages; figureSources.ts, the one registry of the formats that become them), with board/ (BoardStage
                 with useBoardCamera, useBoardGestures, BoardInteractionLayer (Konva) and BoardViewerLayer with BoardViewerHost; BoardEditor with
                 useBoardItems, useBoardSelection, useBoardShortcuts, BoardToolbar and BoardSelectionBar; useLearnerBoard, which
                 saves `autosaveDelayMs` after a change and at once when the window or tab is left, with `keepalive` as the page goes away, and DiscardChangesGuard,
                 which saves before the page is left; history, snapshots), objects/ (BoardObjectView, BoardControl, BoardIllustration, BoardImage with ImageParts (an image's named parts in its own coordinates), BoardAnimation (a Lottie animation whose playhead the lesson's motion drives) and BoardShape, the one view of each
                 kind of board object, words fitted by measuring them; boardTone, the palette's mapping to the `--board-*`
-                tokens) and lesson/ (useLessonPlayback with useStepClock, local controls and scenarios, pages, the timeline, and lessonPages.ts:
+                tokens) and lesson/ (useLessonPlayback with useStepClock, local controls and scenarios, pages, the timeline, LessonPicture (a storyboard frame, a page held still at a step), drawn.ts (when a page is drawn and whether its words are cut off), and lessonPages.ts:
                 readLesson, the one read of a lesson's pages a page at a time that the lecture and the authors' editor share).
   tutor/        the one conversation view (TutorConversation: switcher, new and delete, the full conversation's "start
                 another", an optional first request and suggestions) used by Search, Practice and Learning, inside TutorDock
@@ -105,6 +105,7 @@ packages/shared/src/   API contracts, one file per domain, with no import cycles
                        bounds and functions) and plot-expression.ts (its expressions read by mathjs, ranges; only what validates or draws
                        objects imports it, so mathjs stays out of other pages' scripts; the package is `sideEffects: false`), board.ts (board items and their
                        content, sizes, tutor proposals, board saves), raster-image.ts (the raster image formats and their signatures; imports nothing), lottie.ts (a Lottie animation as a lesson plays it: embedded images only, no font files), lesson-media.ts (the lesson objects that show a lecture file, by media type), illustration.ts (bounded SVG drawing tree, named parts and the local definitions it uses: gradients, patterns, clips, masks, filters, markers, symbols),
+                       lesson-checks.ts (what a valid lesson can still do better, found from its data), storyboard.ts (a lesson as pictures),
                        lesson-motion.ts (timed tracks by motion family: transforms, traces, a shown value such as an animation's playhead, scenario states; bindings), lesson-scene.ts (keyframes, active bindings
                        and sampled object and part poses), lesson.ts (the lesson format, its checks and replay, its
                        narration by step), tutor.ts (tutor limits, replies, images, stream events, voice, conversation kinds, places, turns
@@ -186,7 +187,8 @@ workers/
                 the site's limits and every account's and group's quotas, owner-only (quota-routes.ts; quotas.ts: an account's
                 quotas and use as Users shows them),
                 the site's language and sign-in routes (site-routes.ts), and data retention and tutor report routes (data-routes.ts)
-  src/mcp/      MCP server and tools (server.ts), OAuth consent API (consent.ts), connected agents in Settings (connections.ts)
+  src/mcp/      MCP server and tools (server.ts; app-call.ts, the app's API called in-process with the agent's session; lesson-guide.ts;
+                lesson-view.ts, a picture of a draft page taken by Browser Run with a sealed ticket), OAuth consent API (consent.ts), connected agents in Settings (connections.ts)
   schema.sql    D1 schema, all a new deployment starts from (it has no content), with structural checks only (JSON shape, columns
                 null together, single-row settings, foreign keys); code lists and limits live in the shared contract and are checked
                 at the route; scripts/ catalog SQL (catalog-sql.mjs --course <dir>: a course
@@ -228,6 +230,7 @@ Worker modules depend only downward: `platform → ai → sign-in → catalog �
 
 - People connect agents such as Claude or Codex at `/api/v1/mcp`. An agent acts in its own row of `sessions` (the `agent_*` columns), created when the person allows it on the SPA's consent page (`/#/connect`, backed by `GET`/`POST /api/v1/oauth/consent`). Whatever ends the session ends the connection; **Settings → Connected agents** lists and disconnects them.
 - Access is one level, chosen by the person: `learning:author` includes `learning:read`. Each MCP tool calls an application route in-process with the agent's session in `X-TestReady-Agent-Session`, which the public site strips from incoming requests; only routes that declare `{ agent }` admit it, so agents never publish, delete or reach Practice or account settings.
+- An agent writes a lesson with `lesson_guide` (how, a topic at a time), `check_lesson` (what the checks find) and `view_page` (a picture of a page's storyboard, where the deployment has the `BROWSER` binding).
 - Agents bring content through the routes people use: `save_material` (a collection's draft, with the staff grant), `add_own_material` (the person's own material in a learning) and `write_material_sections` save a material's details and then its sections in batches, `list_collection_materials` and `read_material` read them a page at a time, and `upload_lesson_image` and `upload_lesson_animation` store an image (inline as base64) or a Lottie animation (inline as its JSON) the author has through the lecture file upload (`PUT …/lectures/:id/media/:media`). MCP has no binary transport, so agents send materials' text, never originals, and an inline image is at most `agentRequestLimits.imageBytes` and an inline animation `agentRequestLimits.animationBytes`; an MCP request is at most `agentRequestLimits.requestBytes` (`agent_file_too_large`, `agent_request_too_large`).
 - Audit rows written for an agent carry its name in `manager_audit.agent_name`; connecting and disconnecting record `agent.connected` and `agent.disconnected`. The design is in [design/saas.md](design/saas.md#agents-through-mcp).
 

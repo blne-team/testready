@@ -1,10 +1,11 @@
 import { seedModelProfile } from './helpers/ai'
 import { env } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vitest'
-import { agentLimits, agentRequestLimits, newId, sectionBatches, type AgentAccess, type MaterialSection, dayMs } from '@testready/shared'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { agentLimits, agentRequestLimits, newId, sectionBatches, type AgentAccess, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
 import { mcpHandler } from '../src/mcp/server'
-import { account, api, call, expectStatus, json, manage, origin, rawCall, sessionToken } from './helpers/api'
+import { account, api, call, expectStatus, json, manage, origin, rawCall, sessionToken, streamStatus } from './helpers/api'
+import { browserDouble } from './helpers/browser'
 import { longSections } from './helpers/materials'
 import { tutorImage } from './helpers/tutor'
 import { digest } from '../src/platform/digest'
@@ -19,7 +20,7 @@ import {
 beforeAll(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
 const readTools = ['list_learnings', 'list_collection_learnings', 'get_learning', 'read_sections', 'list_questions', 'get_lecture',
-  'list_collection_materials', 'read_material']
+  'list_collection_materials', 'read_material', 'check_lesson', 'view_page', 'lesson_guide']
 const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lesson', 'generate_lesson_image',
   'prepare_narration', 'save_material', 'add_own_material', 'write_material_sections', 'upload_lesson_image', 'upload_lesson_animation']
 
@@ -253,14 +254,14 @@ describe('agents authoring through MCP', () => {
     expect(invalidTool.data.result.content[0].text).toMatch(/"primary" is not on the board yet at pages\[0\]\.steps\[0\]\.ops\[1\]/)
     expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.revision).toBe(draft.revision)
 
-    // A valid lesson saves, with the layout warnings it still has for the agent to fix.
+    // A valid lesson saves, with what the checks find for the agent to fix.
     const crowded = structuredClone(lesson)
     firstPage(crowded).objects.at(-1)!.box = { x: 15, y: 12, width: 40, height: 40 }
     const written = await callTool(token, 'write_lesson', { lectureId, ...lessonSave(draft.revision, crowded) })
-    expect(written).toEqual({ isError: false, body: { revision: draft.revision + 1, warnings: [{ ids: ['primary', 'picture'], message: expect.any(String) }] } })
+    expect(written).toEqual({ isError: false, body: { revision: draft.revision + 1, problems: [{ code: 'objects_overlap', page: 'p1', step: 's4', objects: ['primary', 'picture'], message: expect.any(String) }] } })
     expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(crowded)
     const fixed = await callTool(token, 'write_lesson', { lectureId, ...lessonSave(draft.revision + 1, lesson) })
-    expect(fixed.body).toEqual({ revision: draft.revision + 2, warnings: [] })
+    expect(fixed.body).toEqual({ revision: draft.revision + 2, problems: [] })
     expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(lesson)
     // A cursor reads the pages after the one it names, at the draft revision now.
     expect((await callTool(token, 'get_lecture', { lectureId, cursor: '0' })).body).toMatchObject({ revision: draft.revision + 2, pages: [], nextCursor: null })
@@ -506,9 +507,10 @@ describe('agents propose, people publish', () => {
       ['upload_lesson_image', { lectureId: newId(), image: tutorImage.split(',')[1] }],
       ['upload_lesson_animation', { lectureId: newId(), animation: JSON.parse(new TextDecoder().decode(lottie)) }],
       ['generate_lesson_image', { lectureId: newId(), prompt: 'A diagram' }],
-      ['prepare_narration', { lectureId: newId() }],
+      ['prepare_narration', { lectureId: newId() }], ['check_lesson', { lectureId: newId() }], ['check_lesson', { lectureId: newId(), cursor: '3' }],
     ]
-    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name)
+    // The guide makes no request, and a view several (`a lesson an agent looks at`, below).
+    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => !['lesson_guide', 'view_page'].includes(name))
     expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(listed.sort())
     for (const [name, args] of calls) {
       const result = await rpc('tools/call', { name, arguments: args })
@@ -521,6 +523,82 @@ describe('agents propose, people publish', () => {
       expect([method, url, response.status]).toEqual([method, url, 401])
     }
     expect((await env.APP.fetch(new Request(`${origin}${api}/learning/authoring/lecture/${newId()}`, { headers: { Origin: origin } }))).status).toBe(404)
+  })
+})
+
+describe('a lesson an agent looks at', () => {
+  /** A view of page `page` of the lecture as the agent of `token` gets it: whether it failed, what it says, and its picture. */
+  async function view(token: string, args: object) {
+    const { data } = await mcp(token, 'tools/call', { name: 'view_page', arguments: args })
+    const { isError, content: [said, picture] } = data.result as { isError?: boolean; content: { type: string; text: string; data: string; mimeType: string }[] }
+    return { isError: !!isError, body: JSON.parse(said!.text), picture }
+  }
+  const lessonView = (cookie?: string, path = '') => rawCall(`${api}/lesson-view${path}`, { cookie })
+
+  it('is one page of the draft, drawn by the site\'s own browser with a ticket that opens nothing else', async () => {
+    const { staff, author: staffAuthor, lectureId, revision } = await lectureFixture()
+    const { token } = await connectAgent(staff.cookie, 'learning:author')
+    await initialize(token)
+    await grant(staff.id, 'images.generate')
+    const media = (await callTool(token, 'generate_lesson_image', { lectureId, prompt: 'One winding.' })).body.id as string
+    const lesson = sampleLesson(lessonImage(media))
+    lesson.pages.push({
+      id: 'p2', regions: [{ id: 'more', kind: 'flow', box: { x: 0, y: 0, width: 100, height: 100 } }],
+      objects: ['one', 'two'].map(id => ({ id, region: 'more', kind: 'heading' as const, text: `Part ${id}` })),
+      steps: ['one', 'two'].map(id => ({ id: `show-${id}`, say: '', ops: [{ op: 'add' as const, id }] })),
+    })
+    await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, lesson)), 200)
+
+    const seen = await view(token, { lectureId, page: 1 })
+    expect(seen).toEqual({
+      isError: false, picture: { type: 'image', mimeType: 'image/jpeg', data: btoa('picture') },
+      body: { revision: revision + 1, page: 'p1', next: null, problems: [], frames: ['s1', 's2', 's3', 's4'].map((step, index) => ({ frame: index + 1, step, moment: 'end' })) },
+    })
+    const { url, cookies: [carried], selector } = browserDouble.taken.at(-1)!
+    expect([url, selector]).toEqual([`${origin}/#/lesson-view`, '[data-lesson-view]'])
+    expect(carried).toMatchObject({ url: origin, httpOnly: true, secure: true, sameSite: 'Strict' })
+    const ticket = `${carried!.name}=${carried!.value}`
+    // What the view page reads with the ticket: that page, and the lecture's files.
+    const read = await json(await lessonView(ticket))
+    expect(read.lesson).toEqual({ ...lesson, pages: [lesson.pages[0]] })
+    expect((await lessonView(ticket, `/media/${media}`)).headers.get('Content-Type')).toMatch(/^image\//)
+    expect(await streamStatus(lessonView(ticket, `/media/${newId()}`))).toBe(404)
+    expect((await rawCall(`${api}/learning/authoring/lectures/${lectureId}`, { cookie: ticket })).status).toBe(401)
+    // Without it, or with one this Worker did not seal, there is nothing to read.
+    for (const cookie of [undefined, `${carried!.name}=AAAA.AAAA`]) expect((await lessonView(cookie)).status).toBe(404)
+
+    expect((await view(token, { lectureId, page: 2, from: 1 })).body).toMatchObject({ page: 'p2', frames: [{ frame: 2, step: 'show-two' }] })
+    expect(await view(token, { lectureId, page: 3 })).toMatchObject({ isError: true, body: { error: 'not_found' } })
+    expect(await view(token, { lectureId: newId(), page: 1 })).toMatchObject({ isError: true, body: { error: 'not_found' } })
+
+    // A ticket is soon past, and ends with the agent's connection.
+    vi.setSystemTime(Date.now() + 3 * minuteMs)
+    try {
+      expect((await lessonView(ticket)).status).toBe(404)
+    } finally {
+      vi.useRealTimers()
+    }
+    await sql('DELETE FROM sessions WHERE user_id = ? AND agent_id IS NOT NULL', staff.id)
+    expect((await lessonView(ticket)).status).toBe(404)
+  })
+
+  it('answers why there is no picture', async () => {
+    const { staff, lectureId } = await lectureFixture()
+    const { token } = await connectAgent(staff.cookie, 'learning:author')
+    await initialize(token)
+    browserDouble.answerNext(429)
+    expect(await view(token, { lectureId, page: 1 })).toMatchObject({ isError: true, body: { error: 'rate_limited' } })
+    browserDouble.answerNext(500)
+    expect(await view(token, { lectureId, page: 1 })).toMatchObject({ isError: true, body: { error: 'lesson_view_failed' } })
+  })
+
+  it('comes with a guide in topics, the first of which says how to work', async () => {
+    const { staff } = await lectureFixture()
+    const { token } = await connectAgent(staff.cookie, 'learning:read')
+    await initialize(token)
+    const guide = async (args: object) => (await mcp(token, 'tools/call', { name: 'lesson_guide', arguments: args })).data.result.content[0].text as string
+    expect(await guide({})).toMatch(/^# Writing a lesson/)
+    for (const topic of ['format', 'figures', 'motion', 'questions', 'review']) expect(await guide({ topic })).toMatch(/^# /)
   })
 })
 

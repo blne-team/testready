@@ -3,8 +3,9 @@ import { lessonScene } from '../src/lesson-scene.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  learnerLesson, lessonBoardAt, lessonDocument, lessonQuestion, lessonQuestionIds, lessonLayoutWarnings, lessonPageText, lessonReachable, lessonSteps, reachedOnPage, type LessonDocument,
+  learnerLesson, lessonBoardAt, lessonDocument, lessonQuestion, lessonQuestionIds, lessonPageText, lessonReachable, lessonSteps, reachedOnPage, type LessonDocument,
 } from '../src/lesson.ts'
+import { lessonProblems } from '../src/lesson-checks.ts'
 import { boardObjectLimits, stepWords } from '../src/board-object.ts'
 import { plotLimits } from '../src/plot.ts'
 import { narrationLimits } from '../src/lesson.ts'
@@ -136,11 +137,6 @@ test('a step asks only a question of its page', () => {
   const asked = lesson()
   asked.pages[0]!.steps[2] = { ...asked.pages[0]!.steps[2]!, ask: 'title' }
   assert.deepEqual(lessonDocument.safeParse(asked).error?.issues.map(issue => issue.path.join('.')), ['pages.0.steps.2.ask'])
-})
-
-test('layout warnings name overlapping objects of one figure, but not drawings crossing them', () => {
-  const warnings = lessonLayoutWarnings(lessonDocument.parse(lesson()) as LessonDocument)
-  assert.deepEqual(warnings.map(warning => warning.ids), [['a', 'b']])
 })
 
 test('a lesson object needs words, an image its alt text or a decorative mark, and a drawing a figure region', () => {
@@ -299,7 +295,7 @@ test('a control owns its targets while visible and can share a step with their a
 test('scenario cues follow available actions, hold between steps and seek to the same state', () => {
   const source = readFileSync(new URL('fixtures/holding-circuit.lesson.json', import.meta.url), 'utf8')
   const doc = lessonDocument.parse(JSON.parse(source))
-  assert.deepEqual(lessonLayoutWarnings(doc), [])
+  assert.deepEqual(lessonProblems(doc), [])
   const scene = lessonScene(learnerLesson(doc))
   const sample = (count: number, position: number) => {
     const control = scene.at(count, () => position).control('starter')

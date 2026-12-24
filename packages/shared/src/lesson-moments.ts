@@ -100,7 +100,8 @@ function spokenWeight(character: string) {
   if (/[.。!?！？]/.test(character)) return 10
   return /[,，;；:：、،]/.test(character) ? 6 : 1
 }
-const spokenLength = (text: string) => [...text].reduce((length, character) => length + spokenWeight(character), 0)
+/** How long a voice takes over `text`, in letters: about fifteen a second. */
+export const spokenLength = (text: string) => [...text].reduce((length, character) => length + spokenWeight(character), 0)
 
 /** The position of character `at` of the narration, estimated from its place in the clip that says it. */
 function estimatedPosition(say: string, clips: readonly TextRange[], at: number, end: boolean) {

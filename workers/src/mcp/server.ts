@@ -4,41 +4,38 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider'
 import { z } from 'zod'
 import {
-  agentRequestLimits, boardColors, boardComponents, boardObjectKinds, boxedKind, lottieMediaType, rasterImageTypes, boardMarks, boardObjectLimits, itemLimits, learningLimits, lectureImageLimits, materialDraftInput, materialLimits, materialReference,
-  kibibyte, materialSectionBatch, materialSectionLimits, minuteMs, narrationLimits, newId, ownMaterialInput, pageLimits, plotFunctions, plotLimits, requestBodyLimits,
-  storedFileLimits, type AgentAccess, type HostedErrorCode,
+  agentRequestLimits, kibibyte, learningLimits, lectureImageLimits, lottieMediaType, materialDraftInput, materialLimits, materialReference, materialSectionBatch,
+  materialSectionLimits, minuteMs, narrationLimits, newId, ownMaterialInput, pageLimits, rasterImageTypes, requestBodyLimits, storedFileLimits,
+  storyboardLimits, type AgentAccess,
 } from '@testready/shared'
 import { fail, requestBodyLimit, type Bindings } from '../platform/http'
 import { idField } from '../platform/request'
-import { digest, fromBase64 } from '../platform/digest'
+import { fromBase64, toBase64 } from '../platform/digest'
 import { rasterImageContentType } from '../platform/stored-objects'
 import { agentMay } from '../platform/authorization'
-import { AGENT_SESSION_HEADER, agentEndpoints } from '../platform/agent-endpoints'
+import { agentEndpoints } from '../platform/agent-endpoints'
 import { IdentityRepository } from '../platform/identity'
-import { apiBase } from '../platform/auth-endpoints'
 import {
   inlineLessonAnimation, inlineLessonImage, learningCreateBody, lectureCreateBody, lectureSaveBody, lessonBody, moduleBody, lectureImageBody, syllabusBody,
 } from '../learning/authoring-input'
-import { motionInstructions } from '../tutor/lesson-instructions'
+import { agentCalls, type AgentCalls, type ApiCall, type AppFetch, type Refusal } from './app-call'
 import type { AgentProps } from './consent'
+import { lessonGuide, lessonGuideIndex, lessonGuideTopics } from './lesson-guide'
+import { viewLessonPage } from './lesson-view'
 
-/** The application Worker's own API, which every tool calls in-process with the agent's session. */
-type AppFetch = (request: Request, env: Bindings, ctx: ExecutionContext) => Response | Promise<Response>
-/**
- * An API request a tool makes: with a JSON `body`, or with a `file`'s bytes and media type as the browser uploads them.
- * `answer` shapes what a request that succeeded answers, such as naming the id the tool chose for what it made.
- */
-type ApiCall = {
-  method: 'GET' | 'POST' | 'PUT'; path: string; body?: unknown; file?: { bytes: Uint8Array<ArrayBuffer>; type: string }
-  answer?: (body: unknown) => unknown
-}
+/** A tool's API request; `answer` shapes what one that succeeded answers, such as naming the id the tool chose for what it made. */
+type ToolRequest = ApiCall & { answer?: (body: unknown) => unknown }
 /** A request a tool refuses to make, answered as the API answers an error. */
-type ToolRefusal = { refused: { error: HostedErrorCode } & Record<string, unknown> }
+type ToolRefusal = { refused: Refusal }
+/** What a tool answers: a body, sent as JSON unless it is text already, and a picture it may come with. */
+type ToolAnswer = { status: number; body: unknown; image?: { bytes: Uint8Array<ArrayBuffer>; type: string } }
+/** What a tool acts with: the deployment, and the API and session of the agent. */
+interface ToolContext { env: Bindings; calls: AgentCalls; session: string }
 /**
  * The upload of a file an agent sent inline, as file `media` of lecture `lectureId`, as the editor uploads one: refused past
  * `maxBytes`, its kind's bound in `agentRequestLimits`.
  */
-const inlineUpload = (lectureId: string, media: string, bytes: Uint8Array<ArrayBuffer>, type: string, maxBytes: number): ApiCall | ToolRefusal =>
+const inlineUpload = (lectureId: string, media: string, bytes: Uint8Array<ArrayBuffer>, type: string, maxBytes: number): ToolRequest | ToolRefusal =>
   bytes.byteLength > maxBytes
     ? { refused: { error: 'agent_file_too_large', maxBytes } }
     : { method: 'PUT', path: `/learning/authoring/lectures/${lectureId}/media/${media}`, file: { bytes, type }, answer: () => ({ id: media }) }
@@ -56,23 +53,36 @@ interface AgentTool {
   readOnly?: boolean
   /** The tool replaces something the agent may not have read, such as a lecture's whole lesson or a material's draft. */
   destructive?: boolean
-  /** `created` is a new id the request may use for what it creates. */
-  request: (args: Record<string, unknown>, created: string) => ApiCall | ToolRefusal
+  run: (args: Record<string, unknown>, context: ToolContext) => Promise<ToolAnswer>
 }
 
-/** A tool whose request is typed by its input, which the MCP server has validated before the request is made. */
-function tool<Input extends z.ZodObject>(definition: Omit<AgentTool, 'input' | 'request'> & {
-  input: Input; request: (args: z.output<Input>, created: string) => ApiCall | ToolRefusal
+/** A tool whose `run` is typed by its input, which the MCP server has validated before it runs. */
+function acting<Input extends z.ZodObject>({ run, ...definition }: Omit<AgentTool, 'input' | 'run'> & {
+  input: Input; run: (args: z.output<Input>, context: ToolContext) => Promise<ToolAnswer>
 }): AgentTool {
-  return { ...definition, request: (args, created) => definition.request(args as z.output<Input>, created) }
+  return { ...definition, run: (args, context) => run(args as z.output<Input>, context) }
 }
+
+/** A tool that makes one API request; `created` is a new id the request may use for what it creates. */
+const tool = <Input extends z.ZodObject>({ request, ...definition }: Omit<AgentTool, 'input' | 'run'> & {
+  input: Input; request: (args: z.output<Input>, created: string) => ToolRequest | ToolRefusal
+}) => acting<Input>({
+  ...definition,
+  async run(args, { calls }) {
+    const made = request(args, newId())
+    if ('refused' in made) return { status: 400, body: made.refused }
+    const { answer = body => body, ...call } = made
+    const { status, body } = await calls.json(call)
+    return { status, body: status < 400 ? answer(body) : body }
+  },
+} as Parameters<typeof acting<Input>>[0])
 
 /** The request that begins saving material `materialId` at `path` with `body`, answering the material's id with the save. */
-const materialSave = (path: string, materialId: string, body: unknown): ApiCall =>
+const materialSave = (path: string, materialId: string, body: unknown): ToolRequest =>
   ({ method: 'PUT', path, body, answer: save => ({ materialId, ...save as object }) })
 
 /**
- * Each tool, the access it needs and the API request it makes. Write tools send the authoring routes' own bodies, so their
+ * Each tool, the access it needs and what it does, for most one API request. Write tools send the authoring routes' own bodies, so their
  * schemas are the routes' contracts. Agents read what the account can read and write drafts; nothing here publishes or
  * deletes, because only people do.
  */
@@ -163,9 +173,35 @@ const tools: AgentTool[] = [
   }),
   tool({
     name: 'write_lesson', access: 'learning:author', destructive: true,
-    description: `Saves the lecture's draft lesson at the revision from get_lecture, a batch of pages at a time. A lesson is a board built up page by page. It teaches under the lecture's title and has no title of its own. Send its \`lang\` and optional \`macros\`, \`order\` (the id of every page the lesson holds after this save, in order; a page left out is deleted) and \`pages\` (the pages this save writes, each named in \`order\`, new or replacing the page of its id; pages saved before and still in \`order\` are kept). One call carries at most ${Math.floor(requestBodyLimits.lesson / kibibyte)} KiB of JSON (larger is refused as lesson_too_large with maxBytes), so write a long lesson in several calls, each with the revision the previous one returned and an \`order\` of the pages written so far; in a learning of the account's own, its pages count toward the account's text quota, a save past it refused as text_storage_limit with the limit and the bytes used. A lesson has any number of pages, shown side by side in a row; each page is one board-sized panel with its own regions (each with a \`box\` {x, y, width, height} in percent of the page), objects and steps. Objects are board objects placed on the page: each has an id unique in the whole lesson (a repeated id is refused as lesson_id_taken), a kind, and the \`region\` of its page it sits in. In a \`figure\` region every object has a \`box\` in percent of the region, so a diagram stays exact; in a \`flow\` region objects stack in order and have no box, and a region scrolls what outgrows it. Kinds: heading, text (Markdown with $math$, up to ${boardObjectLimits.textChars} characters), label (a few words), callout (Markdown with a tone), rectangle, ellipse, line and arrow (\`points\`: x, y pairs in percent of the box), path (\`d\` in the box's own 0–100 coordinates, up to ${boardObjectLimits.pathChars} characters), plot, image (\`media\`, and \`alt\` describing it, or \`decorative: true\` for an image that only decorates), animation (a Lottie file's \`media\` from upload_lesson_animation, described the same way; optional \`loop: true\`; in a figure region, where a cue or a control binding on its \`value\` track, 0 its first frame and 1 its last, plays or scrubs it, and without one it plays at its own speed) and question. A plot draws graphs on axes: \`x\` is the [from, to] range it shows and \`y\` optionally fixes the other axis, \`xLabel\` and \`yLabel\` name them, \`grid\` draws a grid, and \`graphs\` (up to ${plotLimits.graphs}) are functions \`{fn, color}\` of x (such as "x^2 - 1" or "sin(2 pi x)": numbers, x, pi, e, + - * / ^, brackets and ${plotFunctions.join(', ')}; up to ${plotLimits.expressionChars} characters) or point sets \`{points: [[x, y], ...], color, joined}\` (up to ${plotLimits.points} points); a page's functions, and one call's, hold at most ${plotLimits.saveExpressionChars} characters together (more is refused as plot_expressions_too_long). ${boardObjectKinds.filter(kind => boardComponents[kind].page && boxedKind(kind)).join(', ')} objects belong in figure regions. Colours are ${boardColors.join(', ')}. Any object may carry \`lang\` (when it differs from the lesson's), \`alt\` (up to ${boardObjectLimits.altChars} characters), and \`cites\`: up to ${boardObjectLimits.cites} sections it draws on, each {materialId, revision, sectionId} of a published material of the learning's collection from get_learning, which learners open beside the object. Steps say their narration (\`say\`, read aloud; a long narration is voiced in several clips) while their ops \`add\`, \`emphasize\` (${boardMarks.join(', ')}) or \`erase\` objects of their page by id, at a moment of what the step says when they carry \`at\`; an object is added before it is emphasized or erased. A figure can also contain an illustration with alt and svg: a viewBox with shapes, groups, text, use, and in defs the gradients, patterns, clip paths, masks, filters, markers and symbols they refer to by local url(#id) or href="#id"; no style attributes, style sheets, external or embedded files, scripts or SVG animations. ${motionInstructions('authored')} On an illustration, a step can emphasize a part by its SVG id (group, shape or text) with \`part\`, and a visual cue or binding can move it. Trace only a line, polyline or path inside it. An image on a page can name \`parts\` of what it shows (a photographed component, a detail of a slide), each {id, text naming it, shape: rectangle or ellipse, box in percent of the image itself}, which stay on their feature however the image is fitted: a part shows while a step emphasizes it (\`emphasize\` with \`part\`) or a cue or binding presents it (x, y, rotate, scale, opacity with \`part\`). Learners step through a page at their own pace, so make each step one move. Math is TeX in $…$ or $$…$$ (KaTeX, with \\ce{} for chemistry); the lesson's optional \`macros\` map defines commands for all its formulas. To point at one term of a formula, wrap it as \\htmlData{part=name}{…} and emphasize it with \`part: "name"\`; emphasize an image part the same way. A question holds one \`item\`: a \`prompt\` (Markdown), an \`interaction\`, an optional \`hint\` and an optional \`explanation\` shown once it is answered correctly. Interactions: \`{kind: "choice", multiple, options: [{id, text, correct, feedback}]}\` (${itemLimits.options.min}–${itemLimits.options.max} options; with \`multiple\` false any correct option is right, with true exactly the correct ones; true or false is a choice of two), \`{kind: "textEntry", blanks: [{accepted: [...]}]}\` (one entry per blank of the prompt, each listing the answers it accepts, matched ignoring case, width and trailing punctuation) and \`{kind: "extendedText", reference}\` (a written answer the learner's tutor judges against the reference). A step with \`ask\` naming a question of its page already on the board asks it: the lesson waits until the learner answers it correctly, and the site grades each answer; give each option its own feedback. An image object's media is an id from generate_lesson_image or upload_lesson_image, or of an image people uploaded to the lecture. Validation problems come back with the path of each; the save returns the lecture's new revision with layout warnings naming overlapping regions or objects of the pages it wrote by id, which you should fix.`,
+    description: `Saves the lecture's draft lesson at the revision from get_lecture, a batch of pages at a time. Read lesson_guide before you write: it says how to work, what makes a lesson teach, and the format. Send the lesson's \`lang\` and optional \`macros\`, \`order\` (the id of every page the lesson holds after this save, in order; a page left out is deleted) and \`pages\` (the pages this save writes, each named in \`order\`, new or replacing the page of its id; pages saved before and still in \`order\` are kept). The lesson teaches under the lecture's title and has none of its own. One call carries at most ${Math.floor(requestBodyLimits.lesson / kibibyte)} KiB of JSON (larger is refused as lesson_too_large with maxBytes), so write a page or a few in a call, each with the revision the previous one returned and an \`order\` of the pages written so far. In a learning of the account's own, its pages count toward the account's text quota (refused past it as text_storage_limit with the limit and the bytes used). A page the schema refuses comes back with the path of each problem, and nothing is saved. A save returns the lecture's new revision and \`problems\`, what the checks find in the pages it wrote: fix them, then look at the page with view_page.`,
     input: lessonBody.extend({ lectureId: id }),
     request: ({ lectureId, ...lesson }) => ({ method: 'PUT', path: `/learning/authoring/lectures/${lectureId}/lesson`, body: lesson }),
+  }),
+  acting({
+    name: 'lesson_guide', access: 'learning:read', readOnly: true,
+    description: `How to write a lesson that teaches and looks right, a topic at a time. Topics: ${lessonGuideIndex}.`,
+    input: z.object({ topic: z.enum(lessonGuideTopics).optional().describe('start when omitted') }),
+    run: async ({ topic = 'start' }) => ({ status: 200, body: lessonGuide(topic) }),
+  }),
+  tool({
+    name: 'check_lesson', access: 'learning:read', readOnly: true,
+    description: 'What the checks find in a lecture\'s draft lesson, each problem with its page, step and objects and what to do about it, a page of the lesson\'s pages at a time: pass a page\'s nextCursor as cursor for the next. They are advice, and none stops a publication.',
+    input: z.object({ lectureId: id, cursor }),
+    request: ({ lectureId, cursor: after }) => ({
+      method: 'GET', path: `/learning/authoring/lectures/${lectureId}/checks${after ? `?cursor=${encodeURIComponent(after)}` : ''}`,
+    }),
+  }),
+  acting({
+    name: 'view_page', access: 'learning:read', readOnly: true,
+    description: `A picture of one page of a lecture's draft lesson as learners see it: up to ${storyboardLimits.frames} frames, each step as it ends and one that moves something also halfway through, each under its number and with its narration. A frame outlined in red has words cut off. It answers what each frame shows, \`next\` (the \`from\` of the frames after these, null after the last) and the page's \`problems\`. Look at every page you write. The site can take only one picture every few seconds: on rate_limited, wait ten seconds. A site without a browser refuses it as lesson_view_unavailable; then a person looks at the storyboard in the lecture editor.`,
+    input: z.object({
+      lectureId: id, page: z.int().min(1).describe('The page\'s number in the lesson, from 1'),
+      from: z.int().min(0).optional().describe('The `next` of the picture before; omit for the page\'s first frames'),
+    }),
+    async run({ lectureId, page, from = 0 }, { env, calls, session }) {
+      const viewed = await viewLessonPage(env, calls, session, { lectureId, page, from })
+      return 'refused' in viewed ? { status: 400, body: viewed.refused } : { status: 200, ...viewed }
+    },
   }),
   tool({
     name: 'save_material', access: 'learning:author', destructive: true,
@@ -220,9 +256,9 @@ const tools: AgentTool[] = [
 ]
 
 /** One MCP server per request: the agent's tools within the access it was granted. */
-function agentServer(call: (request: ApiCall) => Promise<{ status: number; body: unknown }>, access: AgentAccess) {
+function agentServer(context: ToolContext, access: AgentAccess) {
   const server = new McpServer({ name: 'TestReady', version: '1.0.0' }, {
-    instructions: 'TestReady prepares learners for exams. Collections hold materials and question banks; learnings turn them into a syllabus of modules and lectures, each taught by a lesson: a board its author builds up in steps with narration. You act for one signed-in account with its own permissions. Read the materials before writing, cite them, and leave publishing to people.',
+    instructions: 'TestReady prepares learners for exams. Collections hold materials and question banks; learnings turn them into a syllabus of modules and lectures, each taught by a lesson: a board its author builds up in steps with narration. You act for one signed-in account with its own permissions. Read the materials before writing and cite them. To write a lesson, start with lesson_guide, look at each page with view_page, and leave publishing to people.',
   })
   for (const tool of tools) {
     if (!agentMay(access, tool.access)) continue
@@ -230,10 +266,14 @@ function agentServer(call: (request: ApiCall) => Promise<{ status: number; body:
       description: tool.description, inputSchema: tool.input,
       annotations: { readOnlyHint: !!tool.readOnly, destructiveHint: !!tool.destructive, openWorldHint: false },
     }, async (args: Record<string, unknown>) => {
-      const request = tool.request(args, newId())
-      const { status, body } = 'refused' in request ? { status: 400, body: request.refused } : await call(request)
-      const answer = status < 400 && 'answer' in request && request.answer ? request.answer(body) : body
-      return { isError: status >= 400, content: [{ type: 'text' as const, text: JSON.stringify(answer) }] }
+      const { status, body, image } = await tool.run(args, context)
+      return {
+        isError: status >= 400,
+        content: [
+          { type: 'text' as const, text: typeof body === 'string' ? body : JSON.stringify(body) },
+          ...image ? [{ type: 'image' as const, data: toBase64(image.bytes), mimeType: image.type }] : [],
+        ],
+      }
     })
   }
   return server
@@ -256,19 +296,9 @@ export function mcpHandler(app: AppFetch) {
       c.header('WWW-Authenticate', `Bearer realm="OAuth", error="invalid_token", error_description="The agent's session ended", resource_metadata="${metadata}"`)
       return fail(c, 'invalid_token', 401, { error_description: 'The agent was disconnected or its session ended.' })
     }
-    const call = async ({ method, path, body, file }: ApiCall) => {
-      // A file goes as the browser uploads one: its bytes with their type, length and SHA-256.
-      const content: Record<string, string> = file
-        ? { 'Content-Type': file.type, 'Content-Length': String(file.bytes.byteLength), 'X-Content-SHA256': await digest(file.bytes) }
-        : { 'Content-Type': 'application/json' }
-      const response = await app(new Request(`${c.env.APP_ORIGIN}${apiBase}${path}`, {
-        method, headers: { Origin: c.env.APP_ORIGIN, ...content, [AGENT_SESSION_HEADER]: ctx.props.sessionToken },
-        body: file?.bytes ?? (body === undefined ? undefined : JSON.stringify(body)),
-      }), c.env, ctx)
-      return { status: response.status, body: response.status === 204 ? null : await response.json() }
-    }
+    const session = ctx.props.sessionToken
     const transport = new StreamableHTTPTransport()
-    await agentServer(call, agent.agentAccess).connect(transport)
+    await agentServer({ env: c.env, calls: agentCalls(app, c.env, ctx, session), session }, agent.agentAccess).connect(transport)
     return transport.handleRequest(c)
   })
   return { fetch: mcp.fetch }

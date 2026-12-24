@@ -92,6 +92,7 @@ upstream repository; the web editor commits them anyway, and a local clone needs
 | `database_name`, `database_id` | `testready-prod` and its ID from step 1. |
 | `bucket_name` of `FILES` | The bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `id` of `OAUTH_KV` | The namespace ID from step 1. |
+| `[browser]` | Optional. Cloudflare's Browser Run takes the pictures in which a connected agent sees the lesson it is writing. The Workers Free plan allows 10 minutes of browser time a day and a picture every 10 seconds. Remove the section to do without. |
 | `namespace_id` of each `[[ratelimits]]` | A number unique within your Cloudflare account, as a string such as `"2002"`. Give every environment its own numbers. |
 | `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
 

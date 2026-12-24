@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { learnerLesson, lessonAnswer, lessonQuestion, scoreResponse, type ItemResponse, type LessonDocument, type LessonNarration } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import LearningBoard from '../LearningBoard.vue'
+import { authorPosition } from './authorPosition'
 import { useLessonPlayback } from './useLessonPlayback'
 
 /**
@@ -19,6 +20,8 @@ const props = defineProps<{
   narration: LessonNarration | null
   clipUrl: (clip: string) => string
   mediaUrl: (media: string) => string
+  /** The step it opens at, with every question before it answered; none opens the start card. */
+  start?: number
 }>()
 const i18n = useI18nStore()
 const shown = computed(() => learnerLesson(props.lesson))
@@ -27,7 +30,7 @@ async function check(id: string, response: ItemResponse) {
   return lessonAnswer(item, response, { correct: scoreResponse(item, response) !== false })
 }
 const playback = useLessonPlayback(shown, {
-  audio: step => props.narration?.[step.id]?.clips.map(props.clipUrl), narration: () => props.narration, check,
+  audio: step => props.narration?.[step.id]?.clips.map(props.clipUrl), narration: () => props.narration, check, start: props.start ? authorPosition(props.lesson, props.start) : null,
 })
 </script>
 

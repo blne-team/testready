@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef, watch } from 'vue'
+import { ref, useTemplateRef, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { boardObjectText, plotFunction, plotRanges, type BoardObjectOf } from '@testready/shared'
 import type { FunctionPlotDatum, FunctionPlotDatumScope } from 'function-plot'
@@ -19,6 +19,7 @@ const tickSpacing = { x: 56, y: 32 }
 const host = useTemplateRef<HTMLElement>('host')
 const { width, height } = useElementSize(host)
 let drawing = 0
+const built = ref(false)
 
 watch([() => props.plot, width, height], async () => {
   const target = host.value
@@ -50,11 +51,12 @@ watch([() => props.plot, width, height], async () => {
     yAxis?.ticks(Math.max(2, Math.floor(height / tickSpacing.y)))
   })
   chart.build()
+  built.value = true
 }, { immediate: true })
 </script>
 
 <template>
-  <div ref="host" class="board-plot pointer-events-none size-full overflow-hidden" role="img" :aria-label="boardObjectText(plot)" />
+  <div ref="host" class="board-plot pointer-events-none size-full overflow-hidden" :data-drawing="!built || undefined" role="img" :aria-label="boardObjectText(plot)" />
 </template>
 
 <style scoped>

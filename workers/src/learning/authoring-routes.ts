@@ -162,7 +162,7 @@ route('POST', '/lectures/:id/media', 'learning.author', author, async c => {
   return new LectureMedia(c, param(c, 'id'), fileUse).generate(prompt)
 })
 
-route('GET', '/lectures/:id/media/:media', 'session', c =>
+route('GET', '/lectures/:id/media/:media', 'session', read, c =>
   new LectureMedia(c, param(c, 'id'), fileUse).serve(param(c, 'media')))
 
 route('PUT', '/learnings/:id/guide', 'learning.author', size, async c => {

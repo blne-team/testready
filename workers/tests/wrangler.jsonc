@@ -21,6 +21,7 @@
   ],
   "services": [
     { "binding": "SITE", "service": "testready-test", "entrypoint": "PublicSite" },
-    { "binding": "APP", "service": "testready-test" }
+    { "binding": "APP", "service": "testready-test" },
+    { "binding": "BROWSER", "service": "testready-test", "entrypoint": "Browser" }
   ]
 }

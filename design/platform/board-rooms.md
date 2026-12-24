@@ -1,6 +1,6 @@
 # Board rooms and tutor runs
 
-**Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md). [Learning with agents](learning-with-agents.md) says what this must support. Phase 0 tests the parts marked *to measure*.
+**Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md). [Learning with agents](learning-with-agents.md) says what this must support. Phase 0 has [measured](#what-phase-0-showed) what it depends on.
 
 Every board gets a **room**, a Cloudflare Durable Object that holds the board and puts everyone's changes in order. Every tutor turn gets a **run**, a second Durable Object that outlives the browser tab.
 
@@ -117,7 +117,7 @@ sequenceDiagram
 ```
 
 - **Sign-in** uses the existing session cookie. The Worker checks the `Origin` header itself, because browsers do not apply CORS to WebSockets. Tokens never appear in the address.
-- **The site Worker** must return the upgrade response untouched. Today it rebuilds each response to add a header, which must not happen to a WebSocket. *To measure.*
+- **The site Worker** must return the upgrade response untouched. Today it rebuilds each response to add a header. The connection survived that in [phase 0](#what-phase-0-showed), but nothing promises it.
 - **After a dropped connection** the browser waits a little longer each time, reconnects with its last sequence number and sends unconfirmed batches again. If access has ended, it closes the board and says so.
 - **A large board** arrives in pages, as today.
 
@@ -242,15 +242,25 @@ Free plan limits are per day, for the whole deployment ([pricing](https://develo
 
 Presence is sent at most 10 times a second, only when someone else is on the board, and is never stored.
 
-**Phase 0 must answer:**
+## What phase 0 showed
 
-1. How much CPU may a Durable Object use per message, and in an alarm, on the Free plan? Cloudflare's pages disagree: [one](https://developers.cloudflare.com/durable-objects/platform/limits/) gives 30 seconds and says Workers limits apply, and [the Workers page](https://developers.cloudflare.com/workers/platform/limits/) gives 10 ms.
-2. Does the WebSocket pass through the site Worker and the service binding?
-3. How long does a change take to reach a second tab?
-4. How much duration does a real tutor run use?
-5. What happens to a room and a run during a deployment?
+Measured on 24 December 2026 with a throwaway room and run on the Free plan, using the real board schema and the real agent loop with a fake model that streamed 50 tokens a second. The Workers have been deleted.
 
-If the Free plan's CPU limit is too low for a run, runs need Workers Paid. Rooms are small enough that we expect them to fit either way, and phase 0 checks that too.
+| Question | Answer |
+| --- | --- |
+| **How much CPU may a Durable Object use?** | About 30 seconds for one message or one alarm, not 10 ms. 25 s in a message and 19 s in an alarm finished. Both were stopped at 32.5 s. An ordinary Worker was stopped at about 2 s, and its 10 ms allowance still applies |
+| **What does the work cost?** | An ordinary change took 0 to 7 ms of CPU, usually 1 ms or less. A run of 10 minutes took 0.7 s in all |
+| **Does the WebSocket pass through the site Worker?** | Yes, also when the site Worker rebuilds the response as it does today |
+| **How long does a change take to reach a second tab?** | 48 ms typically, 51 ms for nine in ten, 126 ms at most, over 120 changes from one place. A round trip to the site alone took 18 ms |
+| **What does a change write?** | 5 rows for one item: the item, the log and their indexes. Trimming the log later adds to that |
+| **How much duration does a run use?** | Its whole length: 602 s for a run of 10 minutes, which is 77 GB-seconds. The Free plan's day allows about 170 such runs, or 1,700 of one minute |
+| **Does a quiet room sleep?** | Yes. After 38 s it had left memory with its connection still open, and the next change took 81 ms |
+| **What does a deployment do?** | In two deployments the room moved to the new version within seconds, its connection stayed open and no change was lost. A run under way finished on the old version 47 s later |
+| **What does a crash do?** | A crashed room closed its connection, and the browser was back within a second. A crashed run started again 2.5 s later from its last saved step. All 136 changes and the run's 3 drawings arrived exactly once |
+
+**What this decides:** rooms and runs fit the Free plan, and the design stands. A run must still save each step and a browser must still reconnect, because Cloudflare may restart an object at any time.
+
+**Not measured:** a real AI provider, many boards at once, people far apart, and a run longer than 10 minutes. Two deployments do not prove that a connection always survives one.
 
 ## What goes away
 

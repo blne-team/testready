@@ -82,6 +82,7 @@ In the **application** configuration (`app.prod.local.toml`), set:
 | `database_name`, `database_id` | The D1 database from step 1. |
 | `FILES` `bucket_name` | The R2 bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `OAUTH_KV` `id` | The KV namespace from step 1. Agents connect at `<APP_ORIGIN>/api/v1/mcp`; the site forwards the OAuth discovery paths to the application Worker. |
+| `[browser]` | Optional. Cloudflare's Browser Run takes the pictures in which a connected agent sees the lesson it is writing. The Workers Free plan allows 10 minutes of browser time a day and a picture every 10 seconds. Remove the section to do without. |
 | `namespace_id` of each rate limit | A number unique within your Cloudflare account. Give every environment its own numbers. |
 | `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
 

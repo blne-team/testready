@@ -34,6 +34,7 @@ import { agentAccessLevels, agentLimits, dayMs, minuteMs, secondMs } from '@test
 
 import { agentConnectionRoutes } from './mcp/connections'
 import { consentRoutes } from './mcp/consent'
+import { lessonViewRoutes } from './mcp/lesson-view'
 import { mcpHandler } from './mcp/server'
 import { agentEndpoints } from './platform/agent-endpoints'
 import { apiBase } from './platform/auth-endpoints'
@@ -109,6 +110,7 @@ app.route('/', tutorConversationRoutes)
 app.route('/', tutorTrialRoutes)
 app.route('/', consentRoutes)
 app.route('/account', agentConnectionRoutes)
+app.route('/', lessonViewRoutes(app.fetch))
 
 /**
  * Agents connect through OAuth: the library serves discovery, client registration, tokens and revocation, and admits

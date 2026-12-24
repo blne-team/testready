@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
-import { lessonLayoutWarnings, lessonSchemaVersion, requestBodyLimits, type DraftLessonPages, type LessonChange, type LessonHeader, type PreparedNarration } from '@testready/shared'
+import { lessonProblems, lessonSchemaVersion, requestBodyLimits, type DraftLessonPages, type LessonChange, type LessonChecks, type LessonHeader, type PreparedNarration } from '@testready/shared'
 import { hostedRoute, type RouteOptions } from '../platform/authorization'
 import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { idParam as param, notFound, parsed, parseValue, positionCursor } from '../platform/request'
 import { lessonSaveBody, sectionsQuery } from './authoring-input'
 import { AuthoringSources } from './authoring-sources'
 import { atRevision, refused } from './authoring-routes'
+import { beforeFirstPage } from './authoring-store'
 import { LectureNarration, unprepared } from './lecture-narration'
 
 /** Lessons and their narration, and the section text authors write from. */
@@ -25,9 +26,15 @@ route('GET', '/lectures/:id/lesson', 'learning.author', read, async c => {
   return pages ? c.json(pages satisfies DraftLessonPages) : notFound(c)
 })
 
+/** What the checks find in the draft lesson, a page of its pages at a time as `GET …/lesson` reads them, from the first without a cursor. */
+route('GET', '/lectures/:id/checks', 'learning.author', read, async c => {
+  const pages = await sources(c).lessonPages(param(c, 'id'), positionCursor(c.req.query('cursor')) ?? beforeFirstPage)
+  return pages ? c.json({ revision: pages.revision, problems: lessonProblems(pages), nextCursor: pages.nextCursor } satisfies LessonChecks) : notFound(c)
+})
+
 /**
  * Saves the draft lesson at the revision the author read, a batch of pages at a time (`lessonSaveBody`), and answers the new
- * revision with the layout warnings the pages it wrote still have. Each page is validated by its schema; the Worker checks
+ * revision with what the checks find in the pages it wrote (`lessonProblems`). Each page is validated by its schema; the Worker checks
  * that ids are unique in the whole lesson, that the order names only pages it has, and that the files the pages show are
  * the lecture's own, each for an object of its kind. A body larger than `requestBodyLimits.lesson` is refused as `lesson_too_large`, naming the limit; in
  * a learner's own learning, a save that would take them past their text quota as `text_storage_limit`.
@@ -40,8 +47,7 @@ route('PUT', '/lectures/:id/lesson', 'learning.author', author, lessonSize, asyn
   const store = sources(c)
   const saved = await store.saveLesson(id, revision, save)
   if (saved !== null) {
-    const warnings = lessonLayoutWarnings({ ...save.header, pages })
-    return c.json({ revision: saved, warnings } satisfies LessonChange)
+    return c.json({ revision: saved, problems: lessonProblems({ pages }) } satisfies LessonChange)
   }
   const refusal = await store.lessonRefusal(id, revision, save)
   if (refusal?.media.length) return fail(c, 'lesson_media_unknown', 409, { media: refusal.media })

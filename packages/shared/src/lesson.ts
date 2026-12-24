@@ -1,6 +1,5 @@
-import RBush from 'rbush'
 import { z } from 'zod'
-import { boardComponents, boardObjectText, languageTag, lessonMacros, stepWords, type BoardMark } from './board-object.ts'
+import { boardObjectText, languageTag, lessonMacros, stepWords, type BoardMark } from './board-object.ts'
 import { boardObject, checkLessonPage, lessonPageOf, type BoardObjectOf, type LearnerObject } from './board-object-schema.ts'
 import { itemView, responseFeedback, type Item, type ItemResponse } from './item.ts'
 import { narrationClipLimits, workerLimits } from './limits.ts'
@@ -145,64 +144,6 @@ export function lessonAnswer(item: Item, response: ItemResponse, graded: { corre
 
 /** The ids of the questions the lesson's steps ask, in playing order. */
 export const lessonQuestionIds = (lesson: AnyLesson) => lessonSteps(lesson).flatMap(({ step }) => step.ask ? [step.ask] : [])
-
-type Box = { x: number; y: number; width: number; height: number }
-const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-/** Drawings may cross other objects by design (an arrow into a label). */
-const drawn = (item: LessonObject) => boardComponents[item.kind].family === 'drawing'
-
-/** A save answers at most `warnings` layout warnings, the first found: enough to fix and save again, and bounded work. */
-const lessonLayoutLimits = { warnings: 20 } as const
-
-/** An object on the board with its box, as a region's index of what is on the board holds it. */
-type Placed = { minX: number; minY: number; maxX: number; maxY: number; box: Box; id: string }
-
-/**
- * Layout warnings a valid lesson can still have, by id, up to `lessonLayoutLimits.warnings`: regions of one page that
- * overlap, and objects of one figure region whose boxes overlap while both are on the board. Only overlaps between
- * objects that are not drawings count. Each region keeps what is on its board in a spatial index (rbush), so an object
- * added is checked against those near it alone, however many objects a page has.
- */
-export function lessonLayoutWarnings(lesson: LessonDocument) {
-  const warnings: { ids: [string, string]; message: string }[] = []
-  const full = () => warnings.length >= lessonLayoutLimits.warnings
-  for (const current of lesson.pages) {
-    current.regions.forEach((a, i) => current.regions.slice(i + 1).forEach(b => {
-      if (!full() && overlaps(a.box, b.box)) warnings.push({ ids: [a.id, b.id], message: 'These regions overlap' })
-    }))
-    const byId = new Map(current.objects.map(item => [item.id, item]))
-    const regions = new Map<string, RBush<Placed>>()
-    const placed = new Map<string, Placed>()
-    const reported = new Set<string>()
-    for (const item of current.steps) {
-      for (const action of item.ops) {
-        if (full()) return warnings
-        const shown = placed.get(action.id)
-        if (action.op === 'erase' && shown) {
-          regions.get(byId.get(action.id)!.region)!.remove(shown)
-          placed.delete(action.id)
-        }
-        const added = byId.get(action.id)
-        if (action.op !== 'add' || shown || !added?.box || drawn(added)) continue
-        const { box } = added
-        const entry = { minX: box.x, minY: box.y, maxX: box.x + box.width, maxY: box.y + box.height, box, id: added.id }
-        const index = regions.get(added.region) ?? regions.set(added.region, new RBush<Placed>()).get(added.region)!
-        for (const other of index.search(entry)) {
-          const pair = [added.id, other.id].sort().join(' ')
-          if (!overlaps(other.box, box) || reported.has(pair)) continue
-          reported.add(pair)
-          warnings.push({ ids: [other.id, added.id], message: 'These objects overlap on the board' })
-          if (full()) return warnings
-        }
-        index.insert(entry)
-        placed.set(added.id, entry)
-      }
-    }
-  }
-  return warnings
-}
-
-export type LessonLayoutWarning = ReturnType<typeof lessonLayoutWarnings>[number]
 
 /** A step in the order the lesson plays it, with its page and its place on that page (from 1). */
 export interface LessonPlayStep { step: LessonStep; page: string; number: number; count: number }

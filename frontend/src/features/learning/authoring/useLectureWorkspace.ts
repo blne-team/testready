@@ -1,6 +1,6 @@
 import equal from 'fast-deep-equal'
 import { computed, ref, shallowRef } from 'vue'
-import type { AuthoredModule, LectureDraft, LectureInput, LessonDocument, LessonLayoutWarning, SyllabusOrder } from '@testready/shared'
+import type { AuthoredModule, LectureDraft, LectureInput, LessonDocument, SyllabusOrder } from '@testready/shared'
 import { HostedRequestError } from '@/app/http'
 import { useDraft } from '@/app/useDraft'
 import { authoring } from './api'
@@ -65,20 +65,17 @@ export function useLectureWorkspace(initial: LectureDraft, onSaved: (lecture: Le
     discardDetails: () => adopt(saved.value, true),
     /**
      * Saves `lesson` whole in as many requests as its pages need (`lessonSaves`), each at the revision the one before
-     * left, then reads the lecture back once; answers the layout warnings of its pages.
+     * left, then reads the lecture back once.
      */
     saveLesson: (lesson: LessonDocument, signal: AbortSignal) => mutate(signal, async () => {
       const saves = lessonSaves(lesson)
-      const warnings: LessonLayoutWarning[] = []
       let at = revision.value
       for (const save of saves) {
         const result = await authoring.saveLesson(id, { ...save, revision: at }, signal)
         signal.throwIfAborted()
         at = result.revision
-        warnings.push(...result.warnings)
       }
       adopt(await authoring.lecture(id, signal))
-      return warnings
     }),
     uploadMedia: (media: string, file: Blob, signal: AbortSignal) => authoring.uploadMedia(id, media, file, signal),
     /**

@@ -1,5 +1,6 @@
 import type { BoardItemsPage } from './board.ts'
-import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonLayoutWarning, LessonNarration } from './lesson.ts'
+import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonNarration } from './lesson.ts'
+import type { LessonProblem } from './lesson-checks.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { CatalogVersion } from './practice.ts'
 import type { PaidContent } from './collection-preview.ts'
@@ -274,11 +275,27 @@ export interface LectureStatusChange {
 
 /**
  * `PUT /learning/authoring/lectures/:id/lesson` saves pages of the draft lesson at the revision the author read and answers
- * the lecture's new revision with the layout warnings the pages it wrote still have.
+ * the lecture's new revision with what the checks find in the pages it wrote.
  */
 export interface LessonChange {
   revision: number
-  warnings: LessonLayoutWarning[]
+  problems: LessonProblem[]
+}
+
+/**
+ * `GET /learning/authoring/lectures/:id/checks`: what the checks find in a page of the draft lesson's pages at `revision`.
+ * `nextCursor` goes on to the next pages, as the lesson's own read does, null on the last.
+ */
+export interface LessonChecks {
+  revision: number
+  problems: LessonProblem[]
+  nextCursor: string | null
+}
+
+/** `GET /lesson-view`: the page of a draft the site's browser takes a picture of, from storyboard frame `from` (`mcp/lesson-view.ts`). */
+export interface LessonViewRead {
+  lesson: LessonDocument
+  from: number
 }
 
 /**

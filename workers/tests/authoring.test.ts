@@ -308,16 +308,18 @@ describe('authoring rules', () => {
 })
 
 describe('lesson saves', () => {
-  it('save a valid lesson at its revision and answer the layout warnings it still has', async () => {
+  it('save a valid lesson at its revision and answer what the checks find in it', async () => {
     const { author: staffAuthor, lectureId, revision, lesson } = await lectureFixture()
     // A second label laid over the first is valid, and warned about by id.
     const crowded = sampleLesson({ id: 'secondary', region: 'figure', box: { x: 20, y: 12, width: 30, height: 10 }, kind: 'label', text: 'Secondary', color: 'blue' })
     const saved = await json(await staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, crowded)))
-    expect(saved).toEqual({ revision: revision + 1, warnings: [{ ids: ['primary', 'secondary'], message: expect.any(String) }] })
+    expect(saved).toEqual({ revision: revision + 1, problems: [{ code: 'objects_overlap', page: 'p1', step: 's4', objects: ['primary', 'secondary'], message: expect.any(String) }] })
+    const checks = `/lectures/${lectureId}/checks`
+    expect(await json(await staffAuthor(checks))).toEqual({ ...saved, nextCursor: null })
     expect(await draftLecture(staffAuthor, lectureId)).toMatchObject({ revision: revision + 1, lesson: crowded, narration: null })
     // A stale revision changes nothing.
     expect(await json(await staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, lesson)), 409)).toEqual({ error: 'management_conflict' })
-    expect((await json(await staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision + 1, lesson)))).warnings).toEqual([])
+    expect((await json(await staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision + 1, lesson)))).problems).toEqual([])
   })
 
   it('refuse an invalid page with the path of each problem', async () => {

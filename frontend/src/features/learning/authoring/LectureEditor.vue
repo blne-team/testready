@@ -3,8 +3,7 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Download, Film, ImagePlus, SlidersHorizontal } from '@lucide/vue'
 import {
-  lessonDocument, lessonSteps, stepPhrases, requestBodyLimits, type HostedErrorCode, type LectureDraft, type LessonDocument, type LessonLayoutWarning,
-  type LessonMediaKind,
+  lessonDocument, lessonProblems, lessonSteps, stepPhrases, requestBodyLimits, type HostedErrorCode, type LectureDraft, type LessonDocument, type LessonMediaKind,
 } from '@testready/shared'
 import SidebarToggle from '@/app/SidebarToggle.vue'
 import { useHostedSession } from '@/app/session'
@@ -25,11 +24,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/ui/
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/components/empty'
 import { Separator } from '@/ui/components/separator'
 import { Spinner } from '@/ui/components/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/components/tabs'
 import LearningBreadcrumb from '../LearningBreadcrumb.vue'
 import LessonPreview from '../lesson/LessonPreview.vue'
 import { lectureMedia, lectureNarrationClip } from '../api'
 import { useAuthoringTrail, useAuthoringWorkspace } from './context'
 import LectureDetailsSheet from './LectureDetailsSheet.vue'
+import LessonStoryboard from './LessonStoryboard.vue'
 import { syllabusOrder, updateSyllabusLecture } from './syllabus'
 import { useBankQuestions } from './useBankQuestions'
 import { LessonPageTooLarge } from './lessonSaves'
@@ -38,7 +39,7 @@ import { figureAccept, figuresOf, lectureFile, lectureFileAccept, type LectureFi
 import { useLectureWorkspace } from './useLectureWorkspace'
 
 /**
- * A lecture's editor: the draft lesson played as learners will see it, the lesson file it is imported from and exported
+ * A lecture's editor: the draft lesson played as learners will see it or laid out step by step (its storyboard, with what the checks find), the lesson file it is imported from and exported
  * to, the files and pages added to it, its narration, and the lecture's details. Agents write lessons through MCP into the same draft.
  */
 const props = defineProps<{ lecture: LectureDraft }>()
@@ -68,8 +69,15 @@ const publishBlocker = computed<TextKey | undefined>(() => {
 
 /** Problems of the last file the author tried to import, by path in the file. */
 const issues = ref<string[]>([])
-/** The layout warnings the server found in the lesson last saved here. */
-const warnings = ref<LessonLayoutWarning[]>([])
+/** What the checks find in the draft lesson. */
+const problems = computed(() => author.lesson.value ? lessonProblems(author.lesson.value) : [])
+const view = ref<'preview' | 'storyboard'>('preview')
+/** The step the preview opens at, chosen in the storyboard. */
+const start = ref<number>()
+function openStep(step: number) {
+  start.value = step
+  view.value = 'preview'
+}
 const uploaded = ref<{ kind: LessonMediaKind; media: string }[]>([])
 const voiced = computed(() => {
   const lesson = author.lesson.value
@@ -99,14 +107,13 @@ function checkedLesson(value: unknown) {
 }
 
 /**
- * Saves `lesson` as the draft's lesson, its layout warnings shown: whether it was saved. What it holds that the lecture
+ * Saves `lesson` as the draft's lesson: whether it was saved. What it holds that the lecture
  * cannot take (a page past a save's size, a file the lecture lacks, an id it repeats, a page it does not have) is the
  * lesson's problem, listed with its other problems.
  */
 async function savedLesson(lesson: LessonDocument, signal: AbortSignal) {
-  let saved: LessonLayoutWarning[]
   try {
-    saved = await author.saveLesson(lesson, signal)
+    await author.saveLesson(lesson, signal)
   } catch (error) {
     if (error instanceof LessonPageTooLarge) {
       issues.value = [i18n.t('schemaIssueAt', { path: `pages.${error.page}`, problem: i18n.t('lessonPageTooLarge', { size: i18n.formatFileSize(requestBodyLimits.lesson) }) })]
@@ -118,9 +125,7 @@ async function savedLesson(lesson: LessonDocument, signal: AbortSignal) {
     }
     throw error
   }
-  if (signal.aborted) return false
-  warnings.value = saved
-  return true
+  return !signal.aborted
 }
 
 function importLesson(file: File) {
@@ -264,9 +269,22 @@ async function moveToModule(targetId: string) {
     <WorkspaceNotice v-if="message && !detailsOpen" :text="i18n.t(message)" tone="error" />
     <div class="grid min-h-0 flex-1 overflow-y-auto bg-muted xl:grid-cols-[minmax(0,1fr)_22rem] xl:overflow-hidden">
       <section class="flex min-w-0 flex-col xl:min-h-0 xl:overflow-hidden" :aria-label="i18n.t('lessonPreview')">
-        <LessonPreview v-if="author.lesson.value" :key="revision" :lesson="author.lesson.value" :narration="author.narration.value"
-          :title="draft.title" :objectives="draft.objectives"
-          :clip-url="clip => lectureNarrationClip(lecture.id, clip)" :media-url="media => lectureMedia(lecture.id, media)" />
+        <Tabs v-if="author.lesson.value" v-model="view" class="min-h-0 flex-1 gap-0">
+          <div class="shrink-0 border-b bg-background px-4 py-2">
+            <TabsList>
+              <TabsTrigger value="preview" class="px-3">{{ i18n.t('lessonPreview') }}</TabsTrigger>
+              <TabsTrigger value="storyboard" class="px-3">{{ i18n.t('lessonStoryboard') }}</TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value="preview" class="flex min-h-0 flex-1 flex-col">
+            <LessonPreview :key="revision" :lesson="author.lesson.value" :narration="author.narration.value" :start="start"
+              :title="draft.title" :objectives="draft.objectives"
+              :clip-url="clip => lectureNarrationClip(lecture.id, clip)" :media-url="media => lectureMedia(lecture.id, media)" />
+          </TabsContent>
+          <TabsContent value="storyboard" class="min-h-0 flex-1 xl:overflow-y-auto">
+            <LessonStoryboard :key="revision" :lesson="author.lesson.value" :problems="problems" :media-url="media => lectureMedia(lecture.id, media)" @open="openStep" />
+          </TabsContent>
+        </Tabs>
         <div v-else class="grid flex-1 place-items-center p-4">
           <Empty class="max-w-md border bg-background">
             <EmptyHeader>
@@ -306,11 +324,9 @@ async function moveToModule(targetId: string) {
                 <li v-for="issue in issues" :key="issue">{{ issue }}</li>
               </ul>
             </div>
-            <div v-if="warnings.length" class="grid gap-1 rounded-md border p-3 text-sm">
-              <p class="font-medium">{{ i18n.t('lessonWarnings') }}</p>
-              <ul class="grid gap-0.5 text-xs wrap-anywhere" dir="ltr">
-                <li v-for="warning in warnings" :key="warning.ids.join(' ')"><code>{{ warning.ids.join(', ') }}</code>: {{ warning.message }}</li>
-              </ul>
+            <div v-if="problems.length && view === 'preview'" class="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
+              <p class="flex-1">{{ i18n.t('lessonToCheck', problems.length) }}</p>
+              <Button variant="outline" size="sm" @click="view = 'storyboard'">{{ i18n.t('lessonStoryboard') }}</Button>
             </div>
           </CardContent>
         </Card>

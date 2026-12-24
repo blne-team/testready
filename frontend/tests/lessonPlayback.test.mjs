@@ -5,9 +5,11 @@ import { effectScope, ref } from 'vue'
 import { runnerImport } from 'vite'
 import { lessonPlaybackPace } from '@testready/shared'
 
-const { useLessonPlayback } = (await runnerImport('/src/features/learning/lesson/useLessonPlayback.ts', {
+const load = async file => (await runnerImport(`/src/features/learning/lesson/${file}`, {
   configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
 })).module
+const { useLessonPlayback } = await load('useLessonPlayback.ts')
+const { authorPosition } = await load('authorPosition.ts')
 
 const frames = new Set()
 globalThis.requestAnimationFrame = callback => { frames.add(callback); return callback }
@@ -232,4 +234,20 @@ test('a step without known times shows its objects by estimate, in its reading t
   now = lessonPlaybackPace.minStepMs * .5
   paint()
   assert.deepEqual(waits(lesson), [])
+})
+
+test('a picture of a step holds it at its moment and starts nothing', () => {
+  assert.equal(turned(player(() => ['clip'], [step], undefined, [arm], { start: { step: 1, answers: {} }, still: .5 })), .5)
+  assert.equal(turned(player(() => ['clip'], [step], undefined, [arm], { start: { step: 1, answers: {} }, still: 1 })), 1)
+})
+
+test('an author opens any step with the questions before it answered', () => {
+  const ask = id => ({ id, region: 'figure', kind: 'question', item: { prompt: id, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'No', correct: false }, { id: 'b', text: 'Yes', correct: true }] } } })
+  const steps = ['first', 'second'].map(id => ({ id: `ask-${id}`, say: '', ops: [{ op: 'add', id }], ask: id }))
+  const objects = [ask('first'), ask('second')]
+  const lesson = { lang: 'en', pages: [{ id: 'diagram', regions: [], steps: [...steps, { id: 'end', say: '', ops: [] }], objects }] }
+  const at = number => player(() => undefined, lesson.pages[0].steps, undefined, objects, { start: authorPosition(lesson, number) })
+  assert.deepEqual([at(2).applied.value, at(2).settled.value, at(2).asking.value], [2, ['first'], 'second'])
+  assert.deepEqual([at(3).applied.value, at(3).settled.value], [3, ['first', 'second']])
+  assert.deepEqual(authorPosition(lesson, 2).answers.first.response, { kind: 'choice', selected: ['b'] })
 })
