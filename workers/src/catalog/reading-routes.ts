@@ -1,0 +1,24 @@
+import { Hono } from 'hono'
+import { organizationRoute } from '../access/routes'
+import type { App } from '../platform/http'
+import { idParam, notFound, numberParam } from '../platform/request'
+import { Materials } from './materials'
+import { QuestionImages } from './question-images'
+
+/**
+ * Materials and question images, as anyone who may see them reads them. Each has one route for staff and learners alike:
+ * SQL answers staff what drafts show and learners what is published.
+ */
+export const readingRoutes = new Hono<App>()
+const route = organizationRoute(readingRoutes)
+
+route('GET', '/question-images/:image', 'guarded', 'organization', c => new QuestionImages(c.get('scope')).serve(c, idParam(c, 'image')))
+
+/** A material at a revision. Its sections come a page at a time, from `?from=` (`MaterialRead`). */
+route('GET', '/materials/:id/revisions/:revision', 'guarded', 'organization', async c => {
+  const from = c.req.query('from')
+  const read = await new Materials(c.get('scope')).read(idParam(c, 'id'), numberParam(c.req.param('revision'), 0), from === undefined ? 0 : numberParam(from, 0))
+  return read ? c.json(read) : notFound(c)
+})
+route('GET', '/materials/:id/revisions/:revision/file', 'guarded', 'organization', c =>
+  new Materials(c.get('scope')).serveFile(c, idParam(c, 'id'), numberParam(c.req.param('revision'), 0)))

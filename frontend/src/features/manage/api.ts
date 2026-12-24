@@ -101,10 +101,10 @@ export const managerApi = {
    * Saves a material's draft as its editor holds it: its details, then its sections in batches, or its details alone when
    * `keepSections` (an existing draft whose sections, title and edition are as saved); the material's summary.
    */
-  saveMaterial: async ({ id, collectionId, title, edition, sourceUrl, sections, bankSlugs, file, revision }: MaterialForm, keepSections: boolean,
+  saveMaterial: async ({ id, collectionId, title, edition, sourceUrl, sections, practiceSetIds, file, revision }: MaterialForm, keepSections: boolean,
     signal: AbortSignal) => {
     const path = `/materials/${encodeURIComponent(id)}`
-    const details = { collectionId, title, edition, sourceUrl, bankSlugs, file: file?.id ?? null, revision }
+    const details = { collectionId, title, edition, sourceUrl, practiceSetIds, file: file?.id ?? null, revision }
     if (keepSections) return request<{ material: ManagedMaterial }>(path, signal, 'PUT', { ...details, keepSections })
     const save = await request<MaterialSave>(path, signal, 'PUT', details)
     const writer = sectionWriter<{ material: ManagedMaterial }>(`/manager${path}`, save, signal)

@@ -1,4 +1,4 @@
-import { searchLimits, type ItemView, type Locale, type MaterialContent, type MaterialTextFormat } from '@testready/shared'
+import { searchLimits, type ItemView, type Locale, type MaterialContent, type MaterialSection, type MaterialTextFormat } from '@testready/shared'
 import { ara, deu, eng, fra, jpn, kor, rus, spa, zho } from 'stopword'
 
 /**
@@ -46,8 +46,9 @@ export const questionTerms = ({ prompt, interaction }: ItemView) =>
 export const organizationTerm = (organization: string) => `org${organization.replaceAll('-', '')}`
 
 /**
- * SQL: the terms Search finds a released question by, beginning with its organization's own (`organizationTerm`) and its set's title terms (both in `titleTerms`, a SQL expression), followed by
- * the question's own (`questionTerms`, a SQL expression).
+ * SQL: the terms Search finds a released question by, beginning with its organization's own (`organizationTerm`) and its
+ * set's title terms (both in `titleTerms`, a SQL expression), followed by the question's own (`questionTerms`, a SQL
+ * expression).
  */
 export const releasedTerms = (titleTerms: string, terms: string) => `trim(${titleTerms} || ' ' || ${terms})`
 
@@ -63,12 +64,20 @@ const markdownMarkup = /\\(?:begin|end)\{[^}]*\}|\\[A-Za-z]+|\]\([^)]*\)/g
 const termText = (body: string, format: MaterialTextFormat) => format === 'markdown' ? body.replace(markdownMarkup, ' ') : body
 
 /**
- * Splits a material's sections into overlapping searchable passages, found by its title, edition, locators and text. A
- * passage keeps its section's text as written, Markdown and all, for the tutor to read; its terms leave the markup out.
+ * What every passage of a material of organization `organization` is found by beside its own words: the organization's own
+ * term, and the material's title and edition.
  */
-export function materialPassages(material: Pick<MaterialContent, 'title' | 'edition' | 'sections'>) {
-  return material.sections.flatMap(({ id, locator, text, format }) => {
-    const passages: { sectionId: string; locator: string; body: string; terms: string }[] = []
+export const materialHeading = (organization: string, { title, edition }: Pick<MaterialContent, 'title' | 'edition'>) =>
+  `${organizationTerm(organization)} ${searchTerms(title, edition)}`.trimEnd()
+
+/**
+ * Splits a material's sections into overlapping searchable passages, found by their locators and text (`words`) and the
+ * material's `materialHeading`. A passage keeps its section's text as written, Markdown and all, for the tutor to read;
+ * its words leave the markup out.
+ */
+export function materialPassages(sections: readonly Pick<MaterialSection, 'id' | 'locator' | 'text' | 'format'>[]) {
+  return sections.flatMap(({ id, locator, text, format }) => {
+    const passages: { sectionId: string; locator: string; body: string; words: string }[] = []
     let start = 0
     while (start < text.length) {
       const upper = Math.min(start + passageChars, text.length)
@@ -77,7 +86,7 @@ export function materialPassages(material: Pick<MaterialContent, 'title' | 'edit
       let end = upper === text.length ? upper : [paragraph, space, upper].find(position => position > start + passageChars * passageBreakShare)!
       if (/[\uD800-\uDBFF]/.test(text[end - 1]!)) end--
       const body = text.slice(start, end).trim()
-      if (body) passages.push({ sectionId: id, locator, body, terms: searchTerms(material.title, material.edition, locator, termText(body, format)) })
+      if (body) passages.push({ sectionId: id, locator, body, words: searchTerms(locator, termText(body, format)) })
       if (upper === text.length) break
       start = end - passageOverlap
       if (/[\uDC00-\uDFFF]/.test(text[start]!)) start--

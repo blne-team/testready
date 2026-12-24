@@ -9,7 +9,7 @@ import { materialQuery } from '../catalog/material-text'
 import { verifiedQuotations } from './quotes'
 import {
   citableMaterial, passageFields, passageJoin, passageSearchJoin, referenceMatch, sectionMatch, sectionRows, type CitationScope,
-} from '../catalog/materials'
+} from '../catalog/citations'
 
 /**
  * Where a tutor question comes from. A learning question cites the learning's sections, or one lecture's when it is about

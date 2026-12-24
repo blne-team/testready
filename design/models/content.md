@@ -1,6 +1,6 @@
 # Content
 
-**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them. Materials, learnings, and the learners' side are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
+**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials.ts) as staff, learners and members with their own use them. Citing them, learnings, and the learners' side of practice are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
 
 ## Tables
 
@@ -152,13 +152,27 @@ classDiagram
     +saveProgress(lecture, place)
     +answer(lecture, question, response)
   }
-  class Materials {
-    +beginSave(material)
-    +writeSections(batch)
-    +setPublished(material, published)
-    +read(material, revision, from)
-    +citable(place, reference)
+  class MaterialStore {
+    #beganSave(material, save)
+    #sectionBatch(material, batch)
+    #writeBatch(material, batch)
   }
+  class MaterialRepository {
+    +materials(collection, cursor)
+    +save(material, collection, details, file, revision)
+    +saveDetails(material, collection, details, file, revision)
+    +writeSections(material, batch)
+    +setPublished(material, published, revision)
+  }
+  class Materials {
+    +read(material, revision, from)
+    +serveFile(material, revision)
+    +beginOwn(learning, material, title, file)
+    +writeOwnSections(learning, material, batch)
+    +removeOwn(learning, material)
+  }
+  MaterialStore <|-- MaterialRepository
+  MaterialStore <|-- Materials
   LectureReviews ..> LectureAuthoring : publishes through
   LectureAuthoring ..> LectureNarration : needs every clip
 ```
@@ -175,4 +189,6 @@ classDiagram
 | A lecture is submitted or published only without errors and with all its narration. Warnings do not stop it | `LectureReviews.submit` and `LectureAuthoring.publish` |
 | A reviewer publishes exactly what was submitted | `answer` names the revision |
 | One review waits at a time, and none is left behind | A unique index, and a trigger that closes it when the submission ends |
+| A material changes only when its save is complete | `MaterialStore`: the last batch makes the revision the material's |
+| A material supports only practice sets its author may read, or that it supported already | `MaterialRepository.save` |
 | A learner's own learning is saved and published at once, with no review | `owner_id` is set |

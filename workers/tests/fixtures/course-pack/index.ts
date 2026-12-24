@@ -43,7 +43,7 @@ export const coursePack: CoursePack = {
     title: 'Circuit basics guide',
     edition: 'Course pack fixture',
     sourceUrl: '',
-    bankSlugs: ['01a25000-0000-7000-8000-000000000010'],
+    practiceSetIds: ['01a25000-0000-7000-8000-000000000010'],
     sections: [
       { id: '01a25000-0000-7000-8000-000000000021', locator: '1 Current', text: 'Current is the rate at which charge flows. Ohm’s law gives the current through a resistor: the voltage across it divided by its resistance.', format: 'plain' },
       { id: '01a25000-0000-7000-8000-000000000022', locator: '2 Power', text: 'Power is the rate at which a load uses energy. For a resistive load it is the voltage across the load times the current through it.', format: 'plain' },

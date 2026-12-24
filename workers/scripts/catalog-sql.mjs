@@ -73,9 +73,9 @@ function collectionMaterial(collectionId, id, { sections, ...details }) {
     sql(`INSERT INTO material_sections (material_id, revision, position, id, locator, text, format, page, start) VALUES (${material}, ${revision}, ${position}, ${quote(section.id)}, ${quote(section.locator)}, ${quote(first)}, ${quote(section.format)}, ${section.page ?? 'NULL'}, ${section.start ?? 'NULL'});`)
     for (const piece of rest) sql(`UPDATE material_sections SET text = text || ${quote(piece)} WHERE material_id = ${material} AND revision = ${revision} AND position = ${position};`)
   }
-  for (const [position, passage] of materialPassages({ ...details, sections }).entries()) {
-    const fields = [passage.sectionId, passage.locator, passage.body, passage.terms].map(quote).join(', ')
-    sql(`INSERT INTO material_passages (material_id, revision, position, section_id, locator, body, terms) VALUES (${material}, ${revision}, ${position}, ${fields});`)
+  for (const [position, passage] of materialPassages(sections).entries()) {
+    const fields = [passage.sectionId, passage.locator, passage.body, searchTerms(details.title, details.edition), passage.words].map(quote).join(', ')
+    sql(`INSERT INTO material_passages (material_id, revision, position, section_id, locator, body, heading, words) VALUES (${material}, ${revision}, ${position}, ${fields});`)
   }
 }
 

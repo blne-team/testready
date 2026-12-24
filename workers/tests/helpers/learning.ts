@@ -123,7 +123,7 @@ export async function learningFixture() {
   const sectionId = newId()
   const unlinkedSection = newId()
   await expectStatus(saveMaterial(staff.cookie, materialId, {
-    collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', sourceUrl: '', bankSlugs: [], file: null,
+    collectionId: sourceCollection, title: 'Approved learner reference', edition: '2026', sourceUrl: '', practiceSetIds: [], file: null,
     sections: [{ id: sectionId, locator: 'Page 2', text: sourceText, format: 'plain' }, { id: unlinkedSection, locator: 'Page 3', text: unlinkedText, format: 'plain' }],
   }, null), 200)
   await expectStatus(manage(staff.cookie, `/materials/${materialId}`, 'PATCH', { action: 'publish', revision: 0 }), 200)

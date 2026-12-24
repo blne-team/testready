@@ -1,10 +1,10 @@
 import { encodeClipTimes, narrationLimits, packBatches, type PreparedNarration } from '@testready/shared'
 import { admitMedia, runMediaQueue, siteMedia, synthesizeSpeech } from '../ai/capabilities'
 import { auditStatement } from '../platform/audit'
-import { AiProviderError, fail, type Bindings, type RequestContext } from '../platform/http'
+import { AiProviderError, fail, type RequestContext } from '../platform/http'
 import { lectureFrom, lectureRead } from '../platform/learning-visibility'
 import { AccountRepository, notFound } from '../platform/request'
-import { claimed, claimStatement, serveStoredObject, storeObject, uploadedAt, type StoredBytes } from '../platform/stored-objects'
+import { claimed, storedFiles, type StoredBytes, type StoredFiles } from '../platform/stored-objects'
 import { lessonStepsOf } from '../platform/lesson-pages'
 import { author, learningOfItem, staffLearning, type Role } from './authoring-store'
 import { lectureSays, lessonClips, lessonNarration, narrationColumn, says, type SpokenStep } from './narration-clips'
@@ -24,17 +24,17 @@ export function unprepared(c: RequestContext, reason: Unprepared) {
 
 /**
  * Stores narration clip `clip`, synthesized by `synthesize` only when nothing claimable is stored under it yet
- * (`uploadedAt`), and answers its bytes as stored. A clip is named by what decides its audio (`clipOf`), not by
+ * (`StoredFiles.stored`), and answers its bytes as stored. A clip is named by what decides its audio (`clipOf`), not by
  * its bytes, and speech differs from one synthesis of the same text to the next: a clip already stored under its name, by
  * an earlier preparation or a concurrent one, is that narration, and is kept as it is rather than synthesized or stored again.
  * Its word times are true of that take alone, so they are stored with it, as its object's metadata (`words`).
  */
-async function storedClip(env: Bindings, clip: string, synthesize: () => ReturnType<typeof synthesizeSpeech>) {
-  const stored = await uploadedAt(env, clip)
+async function storedClip(files: StoredFiles, clip: string, synthesize: () => ReturnType<typeof synthesizeSpeech>) {
+  const stored = await files.stored(clip)
   if (stored !== null) return stored
   const { audio, mediaType, times } = await synthesize()
-  // A concurrent preparation that stored its own take of the clip first keeps it (`storeObject`).
-  return storeObject(env, clip, audio, mediaType, times ? { words: encodeClipTimes(times) } : {})
+  // A concurrent preparation that stored its own take of the clip first keeps it (`StoredFiles.store`).
+  return files.store(clip, audio, mediaType, times ? { words: encodeClipTimes(times) } : {})
 }
 
 /** The first of `clips`, each saying `said(clip)`, that one request synthesizes (`narrationLimits`). */
@@ -115,7 +115,7 @@ export class LectureNarration extends AccountRepository {
     if (round.length && !speech) return 'rate_limited'
     const uploads: (StoredBytes & { key: string })[] = []
     const failure = await runMediaQueue(round, narrationLimits.concurrency, async clip => {
-      const stored = await storedClip(c.env, clip,
+      const stored = await storedClip(storedFiles(c), clip,
         () => synthesizeSpeech(speech!, { text: said.get(clip)!, language, timed: true, abortSignal: c.req.raw.signal }))
       uploads.push({ key: clip, ...stored })
     })
@@ -126,7 +126,7 @@ export class LectureNarration extends AccountRepository {
     const named = wanted.filter(clip => reused.has(clip) || uploads.some(upload => upload.key === clip)).map(clip => ({ clip, said: said.get(clip)! }))
     const timed = uploads.flatMap(({ key, metadata }) => metadata.words ? [{ clip: key, words: metadata.words }] : [])
     const [, , , , claimedClips] = await this.db.batch([
-      claimStatement(this.db, 'narration_clip', uploads),
+      storedFiles(this.c).claim('narration_clip', uploads),
       this.db.prepare(`INSERT INTO narration_times (clip, words)
         SELECT json_extract(value, '$.clip'), json_extract(value, '$.words') FROM json_each(?)
         WHERE ${claimed('narration_clip', "json_extract(value, '$.clip')")} ON CONFLICT DO NOTHING`).bind(JSON.stringify(timed)),
@@ -160,6 +160,6 @@ export class LectureNarration extends AccountRepository {
     const key = await this.db.prepare(`SELECT n.clip AS key ${lectureFrom} JOIN lecture_narration n ON (n.lecture_id, n.clip) = (l.id, ?4)
       WHERE l.id = ?3 AND ((${author('read')} AND ${lectureSays()}) OR (${lectureRead()} AND ${says('l.id', 'publication', 'n.said')}))`)
       .bind(...await this.args(), this.lectureId, clip).first<string>('key')
-    return key ? serveStoredObject(this.c, 'narration_clip', key) : notFound(this.c)
+    return key ? storedFiles(this.c).serve(this.c, key, { personal: false }) : notFound(this.c)
   }
 }

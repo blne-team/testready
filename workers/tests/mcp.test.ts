@@ -308,7 +308,7 @@ describe('agents authoring through MCP', () => {
     // A material too long for one request: its details, then its sections in three batches, as the editor saves it.
     const sections = longSections(3, 10_000)
     expect(sectionBatches(sections)).toHaveLength(3)
-    const details = { collectionId: practice.collection, title: 'Agent notes', edition: '', sourceUrl: '', bankSlugs: [practice.slug], file: null }
+    const details = { collectionId: practice.collection, title: 'Agent notes', edition: '', sourceUrl: '', practiceSetIds: [practice.slug], file: null }
     const begun = await callTool(token, 'save_material', { ...details, revision: null })
     expect(begun).toEqual({ isError: false, body: { materialId: expect.any(String), revision: 0, save: expect.any(String) } })
     const { materialId, save } = begun.body
@@ -381,7 +381,7 @@ describe('agents authoring through MCP', () => {
 
     // Without content rights on the collection, its materials are not the agent's to save or list.
     expect(await callTool(token, 'save_material', { collectionId: practice.collection, revision: null, title: 'Not mine', edition: '', sourceUrl: '',
-      bankSlugs: [], file: null })).toEqual({ isError: true, body: { error: 'not_allowed' } })
+      practiceSetIds: [], file: null })).toEqual({ isError: true, body: { error: 'not_allowed' } })
     expect(await callTool(token, 'list_collection_materials', { collectionId: practice.collection })).toEqual({ isError: true, body: { error: 'not_allowed' } })
 
     const begun = await callTool(token, 'add_own_material', { learningId: own.id, title: 'My notes' })
@@ -454,7 +454,7 @@ describe('agents propose, people publish', () => {
     expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/media`, 'POST', { prompt: 'A diagram' })).status).toBe(403)
     expect((await asAgent(reader.token, `/learning/authoring/lectures/${lectureId}/media/${newId()}`, 'PUT')).status).toBe(403)
     expect((await asAgent(reader.token, `/manager/materials/${newId()}`, 'PUT', { collectionId: sourceCollection, revision: null, title: 'Notes',
-      edition: '', sourceUrl: '', bankSlugs: [], file: null })).status).toBe(403)
+      edition: '', sourceUrl: '', practiceSetIds: [], file: null })).status).toBe(403)
     expect((await asAgent(reader.token, `/manager/materials/${materialId}/sections`, 'PUT', { save: newId(), from: 0, sections: [], last: true })).status).toBe(403)
     expect((await asAgent(reader.token, `/learning/learnings/${learningId}/materials/${newId()}`, 'PUT', { title: 'Mine', file: null })).status).toBe(403)
     expect((await asAgent(reader.token, `/catalog/materials/${materialId}/revisions/0`)).status).toBe(200)
@@ -482,7 +482,7 @@ describe('agents propose, people publish', () => {
     }
     const page = 'p1'
     const lecture = { learningId: newId(), title: 'Lecture', objectives: '', references: [], practice: null }
-    const material = { collectionId: newId(), revision: null, title: 'Notes', edition: '', sourceUrl: '', bankSlugs: [], file: null }
+    const material = { collectionId: newId(), revision: null, title: 'Notes', edition: '', sourceUrl: '', practiceSetIds: [], file: null }
     const batch = { materialId: newId(), save: newId(), from: 0, sections: [{ id: newId(), locator: 'p. 1', text: 'Text', format: 'plain' }], last: true }
     // Each tool with arguments that take each way its request is built.
     const calls: [string, object][] = [

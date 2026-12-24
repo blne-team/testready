@@ -4,6 +4,10 @@
 const newestRelease = (release: string) => `${release}.version = (SELECT MAX(newest.version) FROM catalog_releases newest
   WHERE newest.organization_id = ?1 AND newest.practice_set_id = ${release}.practice_set_id)`
 
+/** Practice set `set` is released for practice, not kept for exams (its newest release says). */
+export const practisable = (set: string) => `EXISTS (SELECT 1 FROM catalog_releases offered WHERE offered.organization_id = ?1 AND offered.practice_set_id = ${set}
+  AND offered.exam_only = 0 AND ${newestRelease('offered')})`
+
 /** How many questions release `release` has. */
 const releaseQuestions = (release: string) => `(SELECT COUNT(*) FROM catalog_questions asked
   WHERE asked.organization_id = ?1 AND asked.practice_set_id = ${release}.practice_set_id AND asked.version = ${release}.version)`

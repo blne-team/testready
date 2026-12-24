@@ -11,19 +11,20 @@ import { bytePage, bytePageOf, type PageBounds } from './http'
 /** A lecture's lesson in one of its two copies: the author's draft, or the publication learners read. */
 export type LessonCopy = 'draft' | 'publication'
 
-/** Page row `page` is one of lecture `lecture`'s pages in `copy` (SQL expressions). */
-export const onLessonPage = (page: string, lecture: string, copy: LessonCopy) => `(${page}.lecture_id = ${lecture} AND ${page}.copy = '${copy}')`
+/** Page row `page` is one of lecture `lecture`'s pages in `copy`, in organization `organization` (SQL expressions; ?1 in a statement of one). */
+export const onLessonPage = (page: string, lecture: string, copy: LessonCopy, organization = '?1') =>
+  `(${page}.organization_id = ${organization} AND ${page}.lecture_id = ${lecture} AND ${page}.copy = '${copy}')`
 
 /**
  * The objects of lecture `lecture`'s lesson in `copy`, as a join of its page rows `page` and their objects `object` (each
  * object's JSON in `object.value`), for a `FROM` or `JOIN` the caller extends.
  */
-export const lessonObjectsOf = (lecture: string, copy: LessonCopy) =>
-  `lecture_pages page JOIN json_each(page.page, '$.objects') object ON ${onLessonPage('page', lecture, copy)}`
+export const lessonObjectsOf = (lecture: string, copy: LessonCopy, organization?: string) =>
+  `lecture_pages page JOIN json_each(page.page, '$.objects') object ON ${onLessonPage('page', lecture, copy, organization)}`
 
 /** The steps of lecture `lecture`'s lesson in `copy`, as a join of its page rows `page` and their steps `step`, as `lessonObjectsOf`. */
-export const lessonStepsOf = (lecture: string, copy: LessonCopy) =>
-  `lecture_pages page JOIN json_each(page.page, '$.steps') step ON ${onLessonPage('page', lecture, copy)}`
+export const lessonStepsOf = (lecture: string, copy: LessonCopy, organization?: string) =>
+  `lecture_pages page JOIN json_each(page.page, '$.steps') step ON ${onLessonPage('page', lecture, copy, organization)}`
 
 /**
  * The question stops of lecture `lecture`'s lesson in `copy`, as a join for a `FROM` or `JOIN`: each `stop` row is a

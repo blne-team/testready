@@ -9,7 +9,7 @@ import { quotaOf, quotaUse } from '../platform/quotas'
 import { bytePage, bytePageOf, pageOf } from '../platform/http'
 import { afterCursor, sortCursor, sortCursorOf, type SortCursor } from '../platform/request'
 import { latestRelease, practisedRelease } from '../catalog/repository'
-import { referencedSection, sectionRows } from '../catalog/materials'
+import { referencedSection, sectionRows } from '../catalog/citations'
 import {
   appended, author, AuthoringStore, authoredLecture, authoredModule, citable, lectureFields, lectureOrder, lectureReady,
   learningDraft, learningFields, learningOfItem, moduleFields, moduleOrder, ofKind, publication, publishedRevision, removable, roles, staffLearning, syllabusLimits, syllabusRoom,

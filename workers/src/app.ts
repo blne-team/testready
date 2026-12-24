@@ -10,6 +10,8 @@ import { removeUnusedFiles } from './learning/stored-file-uses'
 import { dataRoutes } from './management/data-routes'
 import { contentRoutes } from './management/content-routes'
 import { materialRoutes } from './management/material-routes'
+import { readingRoutes } from './catalog/reading-routes'
+import { ownMaterialRoutes } from './learning/own-material-routes'
 import { memberRoutes } from './management/member-routes'
 import { platformRoutes } from './management/platform-routes'
 import { accessRoutes } from './management/access-routes'
@@ -98,10 +100,12 @@ app.route('/', memberRoutes)
 app.route('/', accessRoutes)
 app.route('/', settingsRoutes)
 app.route('/', contentRoutes)
+app.route('/', materialRoutes)
+app.route('/', readingRoutes)
+app.route('/', ownMaterialRoutes)
 app.route('/account', accountExportRoutes)
 app.route('/catalog', catalogRoutes)
 app.route('/', practiceRoutes)
-app.route('/manager', materialRoutes)
 app.route('/manager', aiManagerRoutes)
 app.route('/manager', tutorSkillRoutes)
 app.route('/manager', dataRoutes)

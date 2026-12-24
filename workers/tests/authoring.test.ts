@@ -28,7 +28,7 @@ describe('own learnings', () => {
     const hidden = await publishedPractice(staff.cookie, [question()], { groupIds: [await group('Hidden readers')] })
     const hiddenMaterial = { id: newId(), section: newId() }
     await expectStatus(saveMaterial(staff.cookie, hiddenMaterial.id, { collectionId: hidden.collection, title: 'Hidden', edition: '',
-      sourceUrl: '', bankSlugs: [], file: null, sections: [{ id: hiddenMaterial.section, locator: '', text: 'Hidden text', format: 'plain' }] }, null), 200)
+      sourceUrl: '', practiceSetIds: [], file: null, sections: [{ id: hiddenMaterial.section, locator: '', text: 'Hidden text', format: 'plain' }] }, null), 200)
     await expectStatus(manage(staff.cookie, `/materials/${hiddenMaterial.id}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     const mine = (path: string, method?: string, body?: unknown) => author(creator.cookie, path, method, body)
     const own = newId()
@@ -181,7 +181,7 @@ describe('authoring rules', () => {
     const elsewhere = await publishedPractice(staff.cookie, [question()])
     const material = { id: newId(), section: newId() }
     await expectStatus(saveMaterial(staff.cookie, material.id, { collectionId: elsewhere.collection, title: 'Elsewhere', edition: '',
-      sourceUrl: '', bankSlugs: [], file: null, sections: [{ id: material.section, locator: '', text: 'Readable elsewhere', format: 'plain' }] }, null), 200)
+      sourceUrl: '', practiceSetIds: [], file: null, sections: [{ id: material.section, locator: '', text: 'Readable elsewhere', format: 'plain' }] }, null), 200)
     await expectStatus(manage(staff.cookie, `/materials/${material.id}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     const foreign = { materialId: material.id, revision: 0, sectionId: material.section }
     // A staff author who can read the other collection still cannot cite it: the learning's learners may not read it.

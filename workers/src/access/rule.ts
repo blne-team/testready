@@ -49,6 +49,13 @@ const holds = (permission: string | undefined, resource: string) =>
 export const allowed = (permission: Permission, resource: string) =>
   `(${permissionsNeeded(permission).map(needed => holds(literal(needed), resource)).join(' AND ')})`
 
+/**
+ * SQL that is true while the person behind the session may use `permission` on `resource`, whatever the agent they act
+ * through may do: for a condition on the person beside the permission that is checked (`allowed`).
+ */
+export const personMay = (permission: Permission, resource: string) =>
+  `(${permissionsNeeded(permission).map(needed => reaches(resource, person, literal(needed))).join(' AND ')})`
+
 /** SQL that is true while the session holds any role that reaches `resource`: enough to know that it exists. */
 export const knows = (resource: string) => holds(undefined, resource)
 

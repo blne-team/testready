@@ -4,7 +4,7 @@ import type {
 import { learningLimits, type AuditAction, type AuditDetails } from '@testready/shared'
 import { collectionStaffAccess, learningAccess, liveAccount } from '../platform/access-sql'
 import { siteMedia } from '../ai/capabilities'
-import { referencedSection, sectionRows } from '../catalog/materials'
+import { referencedSection, sectionRows } from '../catalog/citations'
 import { practisedRelease } from '../catalog/repository'
 import { auditStatement } from '../platform/audit'
 import type { RequestContext } from '../platform/http'

@@ -1,6 +1,6 @@
 # Settings and files
 
-**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/settings.ts) are built and tested. AI settings and files are not. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
+**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/settings.ts) and [stored files](../../workers/src/platform/stored-objects.ts) are built and tested. AI settings are not. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
 
 ## Tables
 
@@ -52,7 +52,7 @@ export interface AiConfiguration {
   media: Partial<Record<AiCapability, { provider: string; credentialId: string; model: string; voices: AiSpeechVoice[] }>>
 }
 
-export type StoredFileKind = 'question_image' | 'material_file' | 'own_material_file' | 'board_image' | 'lecture_media' | 'narration_clip'
+export type StoredFileKind = 'question_image' | 'material_file' | 'board_image' | 'lecture_media' | 'narration_clip'
 /** What `request_upload` answers. The token goes in a header, never in the address, so no log keeps it. */
 export interface UploadGrant { url: string; headers: { Authorization: string; 'Content-Type': string; 'X-Content-SHA256': string }; maxBytes: number; expiresAt: number; fileId: string }
 ```
@@ -76,10 +76,11 @@ classDiagram
     +setAllowance(member, tokens)
   }
   class StoredFiles {
-    +store(key, kind, bytes, metadata)
-    +claim(files)
-    +serve(kind, key)
-    +sweep()
+    +storeFor(owner, kind, key, source)
+    +store(key, bytes, type, metadata)
+    +claim(kind, files) Statement
+    +beginParts(owner, key, file)
+    +serve(key, personal)
   }
   class UploadGrants {
     +request(kind, target, name, type, bytes, sha256) UploadGrant
@@ -122,6 +123,8 @@ The organization's own page of the lesson guide comes with phase 1. Until then `
 | --- | --- |
 | A key or profile in use is not deleted | Foreign keys that only check |
 | A sealed key opens only for its record | The organization, id and endpoint are part of the seal |
-| A file is served only through its kind's access rule | `StoredFiles.serve` |
-| A stored file nobody claims is removed | The daily sweep |
+| A file is served only through its kind's access rule | The statement that answers its key to `StoredFiles.serve` |
+| Organizations share no file | An object's name in R2 begins with the organization's id |
+| An upload in parts goes on only for whom it was begun | `stored_file_uploads.holder_id` |
+| A stored file nobody claims is removed | The daily sweep, `sweepStoredFiles` |
 | A setting stays within the platform's bounds | `SettingsRepository.save` |

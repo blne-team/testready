@@ -1,5 +1,5 @@
 import { newId, type LessonHeader, type LessonPage, type MaterialReference, type MaterialTextFormat } from '@testready/shared'
-import { referencedSection, sectionRows } from '../catalog/materials'
+import { referencedSection, sectionRows } from '../catalog/citations'
 import { onLessonPage } from '../platform/lesson-pages'
 import { quotaUse, textStorageOf, textStorageRoom } from '../platform/quotas'
 import { author, AuthoringStore, lectureReady, ofKind, unheldMedia } from './authoring-store'

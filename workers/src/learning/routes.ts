@@ -1,18 +1,15 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  answerBodyBytes, boardChangesFields, lectureFeedbackKinds, lectureFeedbackLimits, changesEachItemOnce, itemResponse, learningLimits, lessonId, materialBatchBodyBytes, materialSectionBatch, mistakeLimits, ownMaterialInput, requestBodyLimits, type LearningCollectionPage, type LearningHome, type LearningPage,
+  answerBodyBytes, boardChangesFields, lectureFeedbackKinds, lectureFeedbackLimits, changesEachItemOnce, itemResponse, learningLimits, lessonId, mistakeLimits, requestBodyLimits, type LearningCollectionPage, type LearningHome, type LearningPage,
   withinPlotBudget, type BoardItemsPage, type LearnerLessonPages, type LearningMistake, type LectureRead, type LessonAnswer,
 } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { materialFileRoutes } from '../catalog/material-files'
-import { Materials } from '../catalog/materials'
 import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
 import { wholeUpload } from '../platform/stored-objects'
 import { BoardImages } from './board-images'
 import { fileUse } from './stored-file-uses'
-import { textUse } from './text-use'
 import { LearningBoardRepository, type BoardRef } from './boards'
 import { discardProposal, keepProposal } from './board-proposals'
 import { LectureFeedbackStore } from './feedback'
@@ -228,38 +225,4 @@ route('PATCH', boardPath, 'learning.boards', size, async c => {
 route('DELETE', boardPath, 'learning.boards', async c => {
   const { learningId, id } = boardOf(c)
   return await new LearningBoardRepository(c).remove(learningId, id) ? c.body(null, 204) : notFound(c)
-})
-
-/** The originals of the learner's own materials in a learning, stored before the material that names them is added. */
-materialFileRoutes(route, '/learnings/:id/material-files', 'learning.boards', learningId => ({ learningId, files: fileUse }))
-
-/**
- * Begins adding one of the learner's own materials to the learning with its title and original (`MaterialSave`); its
- * sections follow in batches, and the last adds it. A material added already never changes (`material_save_changed`).
- */
-route('PUT', '/learnings/:id/materials/:materialId', 'learning.boards', { agent: 'learning:author' }, async c => {
-  const learningId = param(c, 'id')
-  const materialId = param(c, 'materialId')
-  const { title, file } = await parsed(c, ownMaterialInput)
-  const materials = new Materials(c)
-  const save = await materials.beginOwn(learningId, materialId, title, file)
-  if (save) return c.json(save)
-  return await materials.ownSummary(learningId, materialId) ? fail(c, 'material_save_changed', 409) : notFound(c)
-})
-
-/**
- * A batch of an own material being added (`MaterialSectionBatch`): the sections written, and with the last the material
- * as listed. A batch whose text would take the learner past their text quota is `text_storage_limit`.
- */
-route('PUT', '/learnings/:id/materials/:materialId/sections', 'learning.boards', { agent: 'learning:author' }, requestBodyLimit(materialBatchBodyBytes, 'material_batch_too_large'), async c => {
-  const result = await new Materials(c).writeOwnSections(param(c, 'id'), param(c, 'materialId'), await parsed(c, materialSectionBatch), textUse)
-  if (!result) return notFound(c)
-  if (result === 'changed') return fail(c, 'material_save_changed', 409)
-  if (result === 'duplicate') return badRequest()
-  if ('text' in result) return fail(c, 'text_storage_limit', 409, result.text)
-  return c.json(result)
-})
-
-route('DELETE', '/learnings/:id/materials/:materialId', 'learning.boards', async c => {
-  return await new Materials(c).removeOwn(param(c, 'id'), param(c, 'materialId')) ? c.body(null, 204) : notFound(c)
 })

@@ -15,7 +15,7 @@ import { speechClipBytes } from './speech-clip.ts'
 
 /**
  * The largest file the browser reads to take its text when nothing keeps the file: a source to generate questions from.
- * A material's original is kept and may be as large as the site's upload limit (`SiteLimitValues.uploadBytes`).
+ * A material's original is kept and may be as large as the organization's upload limit (`SiteLimitValues.uploadBytes`).
  */
 export const documentReadBytes = 8 * mebibyte
 
@@ -45,7 +45,7 @@ export const materialBatchBodyBytes = textBodyBytes(materialSectionLimits.batchC
   + materialSectionLimits.batchSections * textBodyBytes(materialLimits.locator)
 
 /**
- * A material's original file, at most the site's upload limit (`SiteLimitValues.uploadBytes`). A file of at most
+ * A material's original file, at most the organization's upload limit (`SiteLimitValues.uploadBytes`). A file of at most
  * `partBytes` uploads in one request streamed to R2; a larger one in R2 multipart parts of `partBytes` (R2 takes parts of
  * 5 MiB or more, all but the last the same size), one request each, so a failed part is sent again on its own.
  * Completion sends all the part numbers and R2 tags together. A MiB holds 10,000 entries even with 64-character tags.
@@ -229,13 +229,13 @@ export interface MaterialFile {
 
 /**
  * A material's content at a revision. A collection material cites its edition and source and names the practice sets
- * whose questions it supports; a learner's own material has none of them.
+ * whose questions it supports (`practiceSetIds`); a learner's own material has none of them.
  */
 export interface MaterialContent {
   title: string
   edition: string
   sourceUrl: string
-  bankSlugs: string[]
+  practiceSetIds: string[]
   sections: MaterialSection[]
   file: MaterialFile | null
 }
@@ -247,7 +247,7 @@ export type MaterialDetails = Omit<MaterialContent, 'sections'>
 export type Material = MaterialContent & { id: string; revision: number; own: boolean }
 
 /**
- * What `GET /catalog/materials/:id/revisions/:revision?from=` answers: the material's details, and its sections from
+ * What `GET …/materials/:id/revisions/:revision?from=` answers: the material's details, and its sections from
  * position `from` (0 when absent) up to a batch of text (`materialSectionLimits`); `next` is the position the next page
  * starts at, null on the last.
  */
@@ -258,8 +258,8 @@ export interface MaterialRead {
 }
 
 /**
- * A save of a material in progress: its details are saved first (`PUT /manager/materials/:id`, or `PUT
- * /learning/learnings/:id/materials/:materialId` for a learner's own), which answers the revision its sections go to and
+ * A save of a material in progress: its details are saved first (`PUT …/materials/:id`, or `PUT
+ * …/learnings/:id/materials/:materialId` for a learner's own), which answers the revision its sections go to and
  * the save that writes them; each batch then sends sections in order (`MaterialSectionBatch`), and the `last` completes
  * the revision. Until then readers read the revision before it, and a new save replaces one that was interrupted.
  */
@@ -283,11 +283,10 @@ const title = limitedText(materialLimits.title, 'material_title_too_long').refin
 
 /**
  * The details that begin a save (`MaterialSave`): a learner's own material's title and original (`ownMaterialInput`,
- * `PUT /learning/learnings/:id/materials/:materialId`), or a collection material's draft (`materialDraftInput`, `PUT
- * /manager/materials/:id`: a new material in `collectionId` with `revision` null, or its draft saved at `revision`). The
+ * `PUT …/learnings/:id/materials/:materialId`), or a collection material's draft (`materialDraftInput`, `PUT
+ * …/materials/:id`: a new material in `collectionId` with `revision` null, or its draft saved at `revision`). The
  * original is named by the id it was uploaded under (`…/material-files/:key`), or none. A save of a draft's details alone
- * (`keepSections`) keeps its sections and completes at once, answering the material's summary; its title and edition are
- * the draft's, as every passage's search terms hold them.
+ * (`keepSections`) keeps its sections and completes at once, answering the material's summary.
  */
 export const ownMaterialInput = z.strictObject({ title, file: id.nullable() })
 export const materialDraftInput = z.strictObject({
@@ -296,7 +295,7 @@ export const materialDraftInput = z.strictObject({
   title,
   edition: limitedText(materialLimits.edition, 'material_edition_too_long'),
   sourceUrl: z.string().trim().max(materialLimits.url).refine(isSourceUrl),
-  bankSlugs: z.array(id).refine(slugs => new Set(slugs).size === slugs.length),
+  practiceSetIds: z.array(id).refine(ids => new Set(ids).size === ids.length),
   file: id.nullable(),
   keepSections: z.boolean().optional(),
 })
@@ -315,17 +314,20 @@ const sectionInput = z.strictObject({
 const fitsBatch = (sections: readonly Pick<MaterialSection, 'text'>[]) => sections.length <= materialSectionLimits.batchSections
   && sections.reduce((sum, { text }) => sum + text.length, 0) <= materialSectionLimits.batchChars
 
-/** `PUT …/sections`: a batch of a save's sections (`MaterialSectionBatch`), each with its own id, within one batch's limits. */
+/**
+ * `PUT …/sections`: a batch of a save's sections (`MaterialSectionBatch`), each with its own id, within one batch's limits.
+ * Only the last may be empty, which ends a save of a material without text: a scan, or a recording nobody transcribed.
+ */
 export const materialSectionBatch = z.strictObject({
   save: id,
   from: z.int().min(0),
-  sections: z.array(sectionInput).min(1).refine(fitsBatch, refusedAs('material_batch_too_large'))
+  sections: z.array(sectionInput).refine(fitsBatch, refusedAs('material_batch_too_large'))
     .refine(sections => new Set(sections.map(section => section.id)).size === sections.length),
   last: z.boolean(),
-})
+}).refine(({ sections, last }) => last || sections.length > 0)
 
-/** `sections` in the batches a save sends them in, in order: as many as fit each batch (`materialSectionLimits`). */
-export const sectionBatches = <S extends Pick<MaterialSection, 'text'>>(sections: readonly S[]) => packBatches(sections, {
+/** `sections` in the batches a save sends them in, in order: as many as fit each batch (`materialSectionLimits`), or one empty batch for none. */
+export const sectionBatches = <S extends Pick<MaterialSection, 'text'>>(sections: readonly S[]) => !sections.length ? [[]] : packBatches(sections, {
   envelopeBytes: 0, maxBytes: materialSectionLimits.batchChars, maxEntries: materialSectionLimits.batchSections,
   entryBytes: section => section.text.length,
 })
@@ -358,14 +360,14 @@ export interface ManagedMaterial {
   publishedRevision: number | null
 }
 
-/** A collection's material as its editor reads it: its draft's details; the sections are read in pages at its revision. */
-export type MaterialDraft = ManagedMaterial & MaterialDetails
+/** A page of a collection's materials, by title. */
+export interface ManagedMaterialsPage { materials: ManagedMaterial[]; nextCursor: string | null }
 
-export interface MaterialBank {
-  slug: string
-  title: string
-  collectionTitle: string
-}
+/**
+ * A collection's material as its editor reads it: its draft's details; the sections are read in pages at its revision.
+ * `practiceSets` titles those of `practiceSetIds` the editor may read.
+ */
+export type MaterialDraft = ManagedMaterial & MaterialDetails & { practiceSets: { id: string; title: string }[] }
 
 /** A learner's own material in a learning, as its overview lists it: its one revision is 0. */
 export interface OwnMaterial {

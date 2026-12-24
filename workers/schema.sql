@@ -486,12 +486,14 @@ CREATE TABLE stored_files (
   PRIMARY KEY (organization_id, key)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX stored_files_created ON stored_files(created_at);
+-- `holder_id` is the collection or the member the file belongs to. R2 aborts by itself an upload whose record went with them.
 CREATE TABLE stored_file_uploads (
-  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  key TEXT NOT NULL, upload_id TEXT NOT NULL, tag TEXT NOT NULL, kind TEXT NOT NULL, owner TEXT NOT NULL,
+  organization_id TEXT NOT NULL, key TEXT NOT NULL, upload_id TEXT NOT NULL, tag TEXT NOT NULL, holder_id TEXT NOT NULL,
   name TEXT NOT NULL, type TEXT NOT NULL, bytes INTEGER NOT NULL CHECK (bytes > 0), created_at INTEGER NOT NULL,
-  PRIMARY KEY (organization_id, key)
+  PRIMARY KEY (organization_id, key),
+  FOREIGN KEY (organization_id, holder_id) REFERENCES resources(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX stored_file_uploads_holder ON stored_file_uploads(organization_id, holder_id);
 CREATE INDEX stored_file_uploads_created ON stored_file_uploads(created_at);
 -- An address an agent may send one file to, once (`request_upload`).
 CREATE TABLE upload_grants (
@@ -711,6 +713,7 @@ CREATE TABLE materials (
 CREATE INDEX materials_collection ON materials(organization_id, collection_id);
 CREATE INDEX materials_owner ON materials(organization_id, owner_id, learning_id);
 CREATE INDEX materials_learning ON materials(organization_id, learning_id);
+CREATE INDEX materials_pending ON materials(pending_at) WHERE pending_at IS NOT NULL;
 CREATE TABLE material_files (
   organization_id TEXT NOT NULL, id TEXT NOT NULL, collection_id TEXT, owner_id TEXT, learning_id TEXT, name TEXT NOT NULL, type TEXT NOT NULL,
   PRIMARY KEY (organization_id, id),
@@ -734,7 +737,9 @@ CREATE TABLE material_sections (
 CREATE INDEX material_sections_bytes ON material_sections(organization_id, material_id, bytes);
 CREATE TABLE material_passages (
   organization_id TEXT NOT NULL, material_id TEXT NOT NULL, revision INTEGER NOT NULL, position INTEGER NOT NULL CHECK (position >= 0),
-  section_id TEXT NOT NULL, locator TEXT NOT NULL, body TEXT NOT NULL, terms TEXT NOT NULL,
+  section_id TEXT NOT NULL, locator TEXT NOT NULL, body TEXT NOT NULL,
+  -- Search finds a passage by its organization's own term, its material's title and edition (`heading`) and its own words.
+  heading TEXT NOT NULL, words TEXT NOT NULL, terms TEXT GENERATED ALWAYS AS (heading || ' ' || words) VIRTUAL,
   PRIMARY KEY (organization_id, material_id, revision, position),
   FOREIGN KEY (organization_id, material_id) REFERENCES materials(organization_id, id) ON DELETE CASCADE
 ) STRICT;

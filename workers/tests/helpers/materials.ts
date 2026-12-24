@@ -1,9 +1,9 @@
 import { env } from 'cloudflare:workers'
-import {
-  materialFileLimits, newId, sectionBatches, speechClipFormat, type MaterialSection,
-} from '@testready/shared'
+import { materialFileLimits, materialFormatOf, newId, sectionBatches, speechClipFormat, storedFileLimits, type MaterialRead, type MaterialSection } from '@testready/shared'
+import { vi } from 'vitest'
 import { digest } from '../../src/platform/digest'
-import { api, call, json, manage, origin } from './api'
+import { call, json, origin } from './api'
+import type { TestMember, TestOrganization } from './organizations'
 
 /**
  * Materials as the browser saves them: an original streamed in one request or sent in parts, its transcript in rounds of
@@ -101,12 +101,12 @@ export function transcriptRound(path: string, cookie: string, clips: { audio: Ui
  * Writes `sections` into the save `save` begun at `path` (`…/materials/:id`), batch by batch, as the browser does;
  * answers the last batch's response.
  */
-async function writeSections(path: string, cookie: string, save: string, sections: MaterialSection[]) {
+async function writeSections(org: TestOrganization, who: TestMember, path: string, save: string, sections: MaterialSection[]) {
   const batches = sectionBatches(sections)
   let from = 0
   let response: Response | undefined
   for (const [index, batch] of batches.entries()) {
-    response = await call(`${path}/sections`, { cookie, method: 'PUT', body: { save, from, sections: batch, last: index === batches.length - 1 } })
+    response = await org.call(who, `${path}/sections`, 'PUT', { save, from, sections: batch, last: index === batches.length - 1 })
     if (!response.ok) return response
     if (index < batches.length - 1) await response.json()
     from += batch.length
@@ -120,7 +120,7 @@ export interface MaterialInput {
   title: string
   edition: string
   sourceUrl: string
-  bankSlugs: string[]
+  practiceSetIds: string[]
   file: string | null
   sections: MaterialSection[]
 }
@@ -129,23 +129,58 @@ export interface MaterialInput {
  * Saves collection material `id` as its editor does, at `revision` (null for a new one): its details, then its sections
  * in batches. Answers the response that ended the save: the details' when they were refused, else the last batch's.
  */
-export async function saveMaterial(cookie: string, id: string, { sections, ...details }: MaterialInput, revision: number | null) {
-  const begun = await manage(cookie, `/materials/${id}`, 'PUT', { ...details, revision })
-  if (!begun.ok) return begun
-  const { save } = await begun.json() as { save: string }
-  return writeSections(`${api}/manager/materials/${id}`, cookie, save, sections)
+export async function saveMaterial(org: TestOrganization, who: TestMember, id: string, { sections, ...details }: MaterialInput, revision: number | null) {
+  const begun = await org.call(who, `/materials/${id}`, 'PUT', { ...details, revision })
+  return begun.ok ? writeSections(org, who, `/materials/${id}`, (await begun.json() as { save: string }).save, sections) : begun
 }
 
 /**
- * Adds a learner's own material `id` to the learning at `learningPath` as the browser does: its title and original, then
- * its sections in batches. Answers the response that ended the save.
+ * Adds a member's own material `id` to a learning as the browser does: its title and original, then its sections in
+ * batches. Answers the response that ended the save.
  */
-export async function addOwnMaterial(cookie: string, learningPath: string, id: string,
+export async function addOwnMaterial(org: TestOrganization, who: TestMember, learning: string, id: string,
   { title, sections, file }: { title: string; sections: MaterialSection[]; file: string | null }) {
-  const begun = await call(`${learningPath}/materials/${id}`, { cookie, method: 'PUT', body: { title, file } })
-  if (!begun.ok) return begun
-  const { save } = await begun.json() as { save: string }
-  return writeSections(`${learningPath}/materials/${id}`, cookie, save, sections)
+  const path = `/learnings/${learning}/materials/${id}`
+  const begun = await org.call(who, path, 'PUT', { title, file })
+  return begun.ok ? writeSections(org, who, path, (await begun.json() as { save: string }).save, sections) : begun
+}
+
+/** The bytes of a small PDF; `marker` tells one from another. */
+const pdf = (marker = 'document') => new TextEncoder().encode(`%PDF-1.4\n% ${marker}\n%%EOF\n`)
+const typeOf = (extension: string) => materialFormatOf(`file.${extension}`)!.type
+/** Originals as people have them: a PDF, a Word document (a ZIP archive's first bytes, as every Office Open XML file is) and a recording. */
+export const pdfFile = (marker?: string): OriginalFile => ({ bytes: pdf(marker), name: 'Winding pages.pdf', type: typeOf('pdf') })
+export const docxFile: OriginalFile = { bytes: new TextEncoder().encode('PK\x03\x04 word/document.xml'), name: 'Workbook.docx', type: typeOf('docx') }
+export const audioFile: OriginalFile = { bytes: new Uint8Array([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0, 0, 0, 0, 0]), name: 'Lecture.mp3', type: typeOf('mp3') }
+/** A PDF of `bytes`, every byte past its header a space. */
+export const largePdf = (bytes: number): OriginalFile => {
+  const file = new Uint8Array(bytes).fill(0x20)
+  file.set(pdf())
+  return { bytes: file, name: 'Large book.pdf', type: typeOf('pdf') }
+}
+
+/** Runs `task` once the claim window of everything stored so far has passed. */
+export async function afterWindow<T>(task: () => Promise<T>) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
+  try {
+    return await task()
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+/** Every section of material `id` at `revision`, read page by page as a reader does; and the pages it took. */
+export async function readAll(org: TestOrganization, who: TestMember, id: string, revision: number) {
+  const sections: MaterialSection[] = []
+  let [pages, material]: [number, any] = [0, undefined]
+  for (let from: number | null = 0; from !== null; pages++) {
+    const read: MaterialRead = await json(await org.call(who, `/materials/${id}/revisions/${revision}?from=${from}`))
+    material = read.material
+    sections.push(...read.sections)
+    from = read.next
+  }
+  return { material, sections, pages }
 }
 
 /** `count` sections of `chars` characters of words each, named `name` and their number. */

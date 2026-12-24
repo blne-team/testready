@@ -48,10 +48,10 @@ export const platformRoute = (router: Hono<App>) => (method: Method, path: strin
  * agent may; or `guarded`, any live session of the organization, where the statement itself decides on a resource the
  * route learns from its body or its rows.
  */
-type Needs = Permission | 'member' | 'guarded'
+export type Needs = Permission | 'member' | 'guarded'
 
 /** Where a route's permission is asked: at the organization, or at the resource its path parameter names. */
-type At = 'organization' | { param: string }
+export type At = 'organization' | { param: string }
 
 /**
  * Routes of an organization, at `/orgs/:organization`. Each names what it needs (`Needs`) and where a permission is asked.

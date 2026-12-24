@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { newId, type CreatedOrganization, type MemberInvitation } from '@testready/shared'
 import { digest } from '../../src/platform/digest'
-import { api, call, claimLink, directSession, expectStatus, json, linkToken } from './api'
+import { api, call, claimLink, directSession, expectStatus, json, linkToken, sessionToken } from './api'
 
 const run = (sql: string, ...args: unknown[]) => env.DB.prepare(sql).bind(...args).run()
 
@@ -31,6 +31,8 @@ export async function organization(name = 'Acme') {
     run('INSERT INTO role_assignments (organization_id, principal_id, scope_id, role_id, created_at) VALUES (?, ?, ?, ?, 0)', id, principal, scope, role)
   return {
     ...created.organization, owner, give,
+    /** The address of `path` in the organization, for a request that is not JSON. */
+    path: (path: string) => `${api}/orgs/${id}${path}`,
     call: (who: { cookie?: string }, path: string, method = 'GET', body?: unknown) => call(`${api}/orgs/${id}${path}`, { cookie: who.cookie, method, body }),
     /** An active member named `subject` who holds `roles` across the organization. Someone signed in elsewhere in the test is the same person here. */
     async member(subject: string, ...roles: string[]): Promise<TestMember> {
@@ -51,9 +53,21 @@ export async function organization(name = 'Acme') {
       for (const member of members) await run('INSERT INTO group_members (organization_id, member_id, group_id) VALUES (?, ?, ?)', id, member, group)
       return group
     },
-    /** A collection made through the API, open to learners once something in it is published. */
+    /** A collection made through the API, not yet open to learners. */
     async collection(title = 'Collection') {
       return (await json(await call(`${api}/orgs/${id}/collections`, { cookie: owner.cookie, method: 'POST', body: { title } }), 201)).collection.id as string
+    },
+    /** A published learning of a collection, or one member `owner` made from it, written directly. */
+    async learning(collection: string, owner: string | null = null) {
+      const learning = newId()
+      await run(`INSERT INTO resources (organization_id, id, kind, parent_id) VALUES (?, ?, 'learning', ?)`, id, learning, owner ?? collection)
+      await run(`INSERT INTO learnings (organization_id, id, collection_id, owner_id, draft, published_revision, publication) VALUES (?1, ?2, ?3, ?4, '{}', 0, '{}')`, id, learning, collection, owner)
+      return learning
+    },
+    /** Opens a collection to its learners, or closes it to them. */
+    async open(collection: string, opened = true) {
+      const { revision } = (await json(await call(`${api}/orgs/${id}/collections/${collection}`, { cookie: owner.cookie }))).collection
+      await expectStatus(call(`${api}/orgs/${id}/collections/${collection}`, { cookie: owner.cookie, method: 'PATCH', body: { action: opened ? 'publish' : 'archive', revision } }), 200)
     },
     /** Connects an agent of `member` as the consent page will, and returns the digest of its session. */
     async agent(member: TestMember) {
@@ -77,3 +91,6 @@ export async function organization(name = 'Acme') {
   }
 }
 export type TestOrganization = Awaited<ReturnType<typeof organization>>
+
+/** The digest of a member's session, for a repository a test calls itself. */
+export const sessionDigestOf = (who: { cookie: string }) => digest(sessionToken(who.cookie))

@@ -1,5 +1,11 @@
 import type { Scope } from './access'
 import { organizationAudit } from './audit'
+import { actingMember } from './rule'
+
+/** Begins a statement that names the acting member more than once, as `me`, so SQL finds them once. */
+export const withMe = `WITH acting AS (SELECT ${actingMember} AS id)`
+/** SQL for the acting member's id in a statement that begins with `withMe`. */
+export const me = '(SELECT id FROM acting)'
 
 /**
  * A repository acts in one organization, in one session. Its statements begin with the organization as ?1 and the

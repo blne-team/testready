@@ -94,7 +94,7 @@ onMounted(() => {
   if (props.materialId !== 'new') return void run(load, 'materialUnavailable')
   install({
     id: newId(), collectionId: props.collectionId, title: '', edition: '',
-    sourceUrl: '', bankSlugs: [], file: null, sections: [{ id: newId(), locator: '', text: '', format: 'plain' }], revision: null, publishedRevision: null,
+    sourceUrl: '', practiceSetIds: [], file: null, sections: [{ id: newId(), locator: '', text: '', format: 'plain' }], revision: null, publishedRevision: null,
   })
 })
 
@@ -137,7 +137,7 @@ function setStatus(action: 'publish' | 'withdraw', done?: () => void) {
 
 function toggleBank(slug: string, checked: boolean | 'indeterminate') {
   if (!draft.value) return
-  draft.value.bankSlugs = checked === true ? [...draft.value.bankSlugs, slug] : draft.value.bankSlugs.filter(item => item !== slug)
+  draft.value.practiceSetIds = checked === true ? [...draft.value.practiceSetIds, slug] : draft.value.practiceSetIds.filter(item => item !== slug)
 }
 
 function addSection() {
@@ -230,7 +230,7 @@ function importFile(file: File) {
             <ScrollArea class="max-h-60 rounded-md border">
               <div class="grid gap-3 p-3">
                 <Field v-for="bank in banks" :key="bank.slug" orientation="horizontal">
-                  <Checkbox :id="`${id}-bank-${bank.slug}`" :model-value="draft.bankSlugs.includes(bank.slug)"
+                  <Checkbox :id="`${id}-bank-${bank.slug}`" :model-value="draft.practiceSetIds.includes(bank.slug)"
                     :disabled="!canWrite"
                     @update:model-value="checked => toggleBank(bank.slug, checked)" />
                   <FieldLabel :for="`${id}-bank-${bank.slug}`" class="min-w-0 font-normal wrap-break-word">

@@ -107,13 +107,17 @@ workers/
                 (audit.ts), identity and sessions (identity.ts), route authorization (authorization.ts: hostedRoute, agentMay), policy (policy.ts), SQL access predicates and the SQL
                 clock (access-sql.ts), manager grants (staff-grants.ts), tokens and the one base64 codec (digest.ts), sealed secrets, site
                 settings (site-settings.ts: saveSiteSetting; site-languages.ts, trace-retention.ts), learning visibility (readable
-                learnings and lectures, learning-visibility.ts: learningRead and lectureRead with a learner's grants), the stored-file protocol (stored-objects.ts: storeObject, storeClaimedFile with its
-                refusal mapping refusedFile, serveStoredObject, sweepStoredFiles, which lists a bounded part of R2 each run from
+                learnings and lectures, learning-visibility.ts: learningRead and lectureRead with a learner's grants), the stored-file protocol (stored-objects.ts: StoredFiles, one organization's files,
+                stored, claimed and served, refusedFile, and sweepStoredFiles, which lists a bounded part of R2 each run from
                 where the last stopped), a lecture's lesson as its header and page rows (lesson-pages.ts: the SQL joins of its
                 pages, objects, steps and question stops, and lessonPagesPage and lessonPagesOf, the one paged read learners and
                 authors share), the site's limits and every account's quotas (quotas.ts) with the one rule for a setting
                 learner groups give (group-settings.ts: groupSetting, the AI assignment's and the quotas'), the sign-in endpoints
                 (auth-endpoints.ts: authEndpoints, signInLimits), agent endpoints and the agent session header (agent-endpoints.ts)
+  src/access/   who may do what in an organization: the one SQL rule over roles (rule.ts: allowed, knows, personMay), its other
+                conditions (conditions.ts: collectionOpen, ownWorkPlace), decisions before a route acts (access.ts), the
+                routes of organizations and of the platform (routes.ts), the base of repositories (repository.ts), sessions,
+                the audit log (audit.ts) and personal spaces (resources.ts)
   src/sign-in/  how people get in: one-time links and joining an organization (links.ts, link-sql.ts, new-account.ts, organization-door.ts), passkeys, sign-in providers
                 and their settings (sign-in-providers.ts, site-sign-in.ts, provider-routes.ts), auth and account routes
                 (auth-routes.ts, account-routes.ts)
@@ -130,8 +134,10 @@ workers/
                 `openMistakes`, the list projection with answers and eligible keys, with the lesson questions it lists, `lessonItems`);
                 the one grading engine for every item (grading.ts), question search (search.ts), the one material store of
                 both scopes, a collection's and a learner's own, with its passages, the one citation rule and a material's read and
-                original (materials.ts: citableMaterial, Materials), originals uploaded and transcribed (material-files.ts), the
-                full-text search text of passages and questions (material-text.ts), question images (question-images.ts), the catalog routes that serve practice sets, materials and images (routes.ts), and question
+                original (materials.ts: MaterialStore, the saves both scopes share, and Materials; citations.ts:
+                citableMaterial), originals uploaded (material-files.ts) and transcribed (material-transcripts.ts), the
+                full-text search text of passages and questions (material-text.ts), question images (question-images.ts), the
+                routes that read materials and images (reading-routes.ts) and list practice sets (routes.ts), and question
                 generation (generation.ts)
   src/tutor/    agent loop and prompt (agent.ts), catalog and mistakes tools with their evidence (catalog-tools.ts), board
                 tools (board-tools.ts), streamed runs and traces (run.ts), the one conversation store (conversations.ts: the
@@ -148,7 +154,7 @@ workers/
                 subrequest budget and writes the whole board atomically. A further page past the budget returns
                 `413 mistake_board_too_large` without creating the board), learner boards, a
                 lecture's among them (boards.ts: the one board access rule and the board scope; board-items.ts: a board's items
-                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of the learner's own materials, Mistake boards, authoring for staff
+                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of a member's own materials (own-material-routes.ts), Mistake boards, authoring for staff
                 and owners (authoring-store.ts: roles and the one lecture readiness rule; authoring.ts: CRUD, syllabus order and
                 publishing; authoring-routes.ts; composing-routes.ts: the lesson's paged read and guarded saves, narration rounds and
                 section text; authoring-sources.ts: guarded lesson saves; authoring-input.ts: request schemas MCP tools reuse),

@@ -7,15 +7,15 @@ import { AccountRepository, notFound } from '../platform/request'
 import { fileStorageOf, fileStorageRoom, quotaUse, type FileUse } from '../platform/quotas'
 import { lessonMediaFits, lessonMediaKind, type LessonMediaKind } from '@testready/shared'
 import {
-  claimed, claimedOtherwise, claimWindowStart, inClaimWindow, rasterImageContentType, refusedFile, serveStoredObject,
-  storeClaimedFile, uploadedFile, type FileRefusal, type FileSource,
+  claimed, claimedOtherwise, claimWindowStart, inClaimWindow, rasterImageContentType, refusedFile, storedFiles,
+  uploadedFile, type FileRefusal, type FileSource,
 } from '../platform/stored-objects'
 import { lessonObjectsOf, type LessonCopy } from '../platform/lesson-pages'
 import { author, learningOfItem, showsMedia, staffLearning } from './authoring-store'
 
 /** The lesson in `copy` of lecture `lecture` (a SQL expression) uses its file `m` (a `lecture_media` row): an object of its pages shows it. */
 const lectureShows = (lecture: string, copy: LessonCopy, m = 'm') =>
-  `EXISTS (SELECT 1 FROM ${lessonObjectsOf(lecture, copy)} WHERE ${showsMedia('object', m)})`
+  `EXISTS (SELECT 1 FROM ${lessonObjectsOf(lecture, copy, `${m}.organization_id`)} WHERE ${showsMedia('object', m)})`
 
 /** The draft or the publication of lecture `l` uses its file `m`. */
 const inLecture = (l = 'l', m = 'm') => `(${lectureShows(`${l}.id`, 'draft', m)} OR ${lectureShows(`${l}.id`, 'publication', m)})`
@@ -25,8 +25,8 @@ const inLecture = (l = 'l', m = 'm') => `(${lectureShows(`${l}.id`, 'draft', m)}
  * the editor chooses, or images generated, each claimed for its lecture with the kind of object it is for. SQL on the
  * claim `file`: its lecture's draft or publication shows it, so what a published lecture shows never changes under its id.
  */
-export const lectureMediaUse = `EXISTS (SELECT 1 FROM lecture_media m JOIN learning_lectures l ON l.id = m.lecture_id
-  WHERE m.id = file.key AND ${inLecture()})`
+export const lectureMediaUse = `EXISTS (SELECT 1 FROM lecture_media m JOIN learning_lectures l ON l.organization_id = m.organization_id AND l.id = m.lecture_id
+  WHERE m.organization_id = file.organization_id AND m.id = file.key AND ${inLecture()})`
 
 const from = 'FROM learning_lectures l JOIN learnings g ON g.id = l.learning_id'
 /**
@@ -59,7 +59,7 @@ export class LectureMedia extends AccountRepository {
    */
   private async store(id: string, kind: LessonMediaKind, source: FileSource, generated = false) {
     const args = await this.mediaArgs(id, 'bytes' in source ? source.bytes.byteLength : source.file.bytes, kind)
-    return storeClaimedFile(this.c.env, 'lecture_media', id, source, {
+    return storedFiles(this.c).storeFor({
       check: this.db.prepare(`SELECT ${roomColumns} ${from}${withStorage(this.files)} WHERE ${editable(generated)}`).bind(...args),
       insert: this.db.prepare(`INSERT INTO lecture_media (id, lecture_id, kind)
         SELECT ?4, l.id, ?7 ${from} WHERE ${editable(generated)} AND ${room(this.files)} AND ${claimed('lecture_media', '?4')}
@@ -69,7 +69,7 @@ export class LectureMedia extends AccountRepository {
         target: this.lectureId, detail: generated ? { mediaId: id } : { mediaId: id, kind },
       }, { sql: `changes() > 0 AND ${staffLearning(learningOfItem('lecture', '?1'))}`, args: [this.lectureId] })],
       written: this.db.prepare('SELECT 1 FROM lecture_media WHERE id = ? AND lecture_id = ? AND kind = ?').bind(id, this.lectureId, kind),
-    })
+    }, 'lecture_media', id, source)
   }
 
   /** The answer for a file that was not stored, or an image not generated. */
@@ -123,6 +123,6 @@ export class LectureMedia extends AccountRepository {
         OR (${lectureRead()} AND ${lectureShows('l.id', 'publication')}))`)
       .bind(...await this.args(), this.lectureId, id, claimWindowStart()).first<{ key: string; own: number }>()
     // An own learning's files are its learner's private data, which the browser keeps nothing of.
-    return row ? serveStoredObject(this.c, 'lecture_media', row.key, { own: !!row.own }) : notFound(this.c)
+    return row ? storedFiles(this.c).serve(this.c, row.key, { personal: !!row.own }) : notFound(this.c)
   }
 }

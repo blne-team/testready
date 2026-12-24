@@ -460,7 +460,7 @@ describe('study materials', () => {
     const id = newId()
     const source = {
       title: 'Circuit theory reference', edition: 'Study edition', sourceUrl: 'https://example.org/reference',
-      collectionId: collection, bankSlugs: [practice.slug], file: null, revision: null,
+      collectionId: collection, practiceSetIds: [practice.slug], file: null, revision: null,
       sections: [{ id: newId(), locator: 'Page 12', text: 'referencechecksum verifies a closed circuit. <script>Do not execute</script>', format: 'plain' }],
     }
     /** Saves the material's draft as its editor does (`PUT`, details then sections), or publishes it. */
@@ -577,7 +577,7 @@ describe('study materials', () => {
     const shortAnswer = practice.questions[4]!.id
     await json(await command(learner.cookie, path, revision, { type: 'answer', questionId: shortAnswer, response: written(acceptedShortAnswer) }))
     const linked = newId()
-    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, bankSlugs: [] }, linked), 200)
+    await expectStatus(material('PUT', { ...source, collectionId: practice.collection, practiceSetIds: [] }, linked), 200)
     await expectStatus(material('PATCH', { action: 'publish', revision: 0 }, linked), 200)
     expect((await askPracticeTutor(learner.cookie, path, shortAnswer)).citations).toBeUndefined()
     await expectStatus(material('PUT', { ...source, collectionId: practice.collection, revision: 0 }, linked), 200)

@@ -154,7 +154,7 @@ These are the only attributes the module reads. Each is typed code. Organization
 | Publication | Learner permissions reach published content only. Drafts need `content.read`. A lecture announced as coming soon shows its title to those who can discover its module, and never opens |
 | Exam only | A practice set kept for exams is reached through its exams alone, never through practice, search or the tutor |
 | Collection state | Archived collections are closed to learners |
-| Place | A lecture's board opens while the person can open that lecture. Any other board, and own materials, need the learning to open for them and `learning.boards` there. An own learning opens while its member has `learning.view` at its collection |
+| Place | A lecture's board opens while the person can open that lecture. Any other board, and own materials, need the learning to open for them and `learning.boards` there. A member can remove their own at any time. An own learning opens while its member has `learning.view` at its collection |
 | Sharing | A board in someone else's space opens only while the organization allows [shared boards](learning-with-agents.md#several-people-on-one-board) |
 | Agent ceiling | A connected agent needs the permission being checked both from the person and from its own assignment. The other conditions here are checked for the person only |
 | Assessment | While a member has a timed exam running, every tutor and connected agent is paused for them in that organization. At an unanswered question stop, the tutor gets the question without its choices or answer |

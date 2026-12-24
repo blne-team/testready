@@ -197,7 +197,7 @@ describe('learnings, modules and lectures', () => {
     const sections = Array.from({ length: pageLimits.materialSections + 1 }, (_, index) =>
       ({ id: newId(), locator: `Part ${index + 1}`, text: `Text ${index + 1}`, format: 'plain' as const }))
     await expectStatus(saveMaterial(staff.cookie, long, {
-      collectionId: practice.collection, title: 'Long reference', edition: '', sourceUrl: '', bankSlugs: [], file: null, sections,
+      collectionId: practice.collection, title: 'Long reference', edition: '', sourceUrl: '', practiceSetIds: [], file: null, sections,
     }, null), 200)
     await expectStatus(manage(staff.cookie, `/materials/${long}`, 'PATCH', { action: 'publish', revision: 0 }), 200)
     const first = await json(await sectionsOf(long))
@@ -611,7 +611,7 @@ describe('learner boards and materials', () => {
     expect(await json(await my(privateSource, 'PUT', { title: 'Replayed', file: null }), 409)).toEqual({ error: 'material_save_changed' })
     // The one material route reads it, as it reads every material: an own material at its one revision, 0.
     expect(await json(await my(ownRead))).toEqual({
-      material: { title: 'My workbook', file: null, id: sourceId, revision: 0, own: true, edition: '', sourceUrl: '', bankSlugs: [] }, sections: workbook.sections, next: null,
+      material: { title: 'My workbook', file: null, id: sourceId, revision: 0, own: true, edition: '', sourceUrl: '', practiceSetIds: [] }, sections: workbook.sections, next: null,
     })
     expect((await my(`${api}/catalog/materials/${sourceId}/revisions/1`)).status).toBe(404)
     const overview = (await json(await my(learningPath))).learning
