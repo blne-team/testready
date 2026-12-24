@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import type { Authoring, ItemPage } from './authored.ts'
 import type { BoardItemsPage } from './board.ts'
 import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonNarration } from './lesson.ts'
 import type { LessonProblem } from './lesson-checks.ts'
@@ -20,7 +22,7 @@ export const learningLimits = {
 } as const
 
 /**
- * The largest `PUT /learning/authoring/learnings/:id/syllabus` body: every module and lecture of the largest learning, each
+ * The largest `PUT …/authoring/learnings/:id/syllabus` body: every module and lecture of the largest learning, each
  * an id and a revision of at most `syllabusEntryBytes` with the list around it.
  */
 const syllabusEntryBytes = 96
@@ -179,13 +181,16 @@ export interface LearningLecture extends Omit<LectureInput, 'references' | 'prac
   narration: LessonNarration | null
 }
 
-export interface TutorGuideDraft {
+export interface TutorGuideDraft extends Standing {
   instructions: string
   revision: number
   publishedRevision: number | null
 }
 
-export interface LearningDraft extends LearningInput {
+/** Where a part of a learning stands with what learners see, and who changed it last (nobody recorded in a member's own learning). */
+type Standing = Pick<Authoring, 'state' | 'changed'>
+
+export interface LearningDraft extends LearningInput, Standing {
   id: string
   collectionId: string
   owned: boolean
@@ -199,13 +204,15 @@ export interface LearningDraft extends LearningInput {
 }
 
 /** A module in the editor's syllabus with its editable details, as every module write returns it. */
-export interface AuthoredModule extends ModuleSummary, ModuleInput {
+export interface AuthoredModule extends ModuleSummary, ModuleInput, Standing {
   publishedRevision: number | null
   removable: boolean
 }
 
 /** A lecture in the editor's syllabus, as every lecture write returns it. */
-export interface AuthoredLecture extends LectureSummary, LectureInput {
+export interface AuthoredLecture extends LectureSummary, LectureInput, Standing {
+  /** How many pages its draft lesson has. */
+  pages: number
   publishedRevision: number | null
   removable: boolean
 }
@@ -217,7 +224,7 @@ export interface LectureChange {
 }
 
 /**
- * `PUT /learning/authoring/learnings/:id/syllabus`: every module of the learning in order, each with every lecture that
+ * `PUT …/authoring/learnings/:id/syllabus`: every module of the learning in order, each with every lecture that
  * is to sit in it in order, at the revisions the author read. The server numbers them, moves lectures between modules,
  * and answers with the whole syllabus (`SyllabusChange`); a list that leaves out or adds an item, or names a stale
  * revision, changes nothing.
@@ -246,7 +253,7 @@ export interface LectureDraft extends AuthoredLecture {
  * A page of a draft lesson's pages as its author reads them, in order, at the draft revision `revision`: at most
  * `pageLimits.lessonPages` pages, fewer once they hold `pageLimits.lessonBytes` (at least one; none without a lesson),
  * with the prepared narration of their steps (null when none is). `nextCursor` continues the lesson
- * (`GET /learning/authoring/lectures/:id/lesson?cursor=`), null on its last page.
+ * (`GET …/authoring/lectures/:id/lesson?cursor=`), null on its last page.
  */
 export interface DraftLessonPages {
   revision: number
@@ -256,7 +263,7 @@ export interface DraftLessonPages {
 }
 
 /**
- * `GET /learning/authoring/lectures/:id` as it answers: the lecture draft with its lesson's header (null until it has a
+ * `GET …/authoring/lectures/:id` as it answers: the lecture draft with its lesson's header (null until it has a
  * lesson) and the first page of its pages. The editor reads the rest of the pages and makes the `LectureDraft` it edits.
  */
 export interface LectureDraftRead {
@@ -265,16 +272,20 @@ export interface LectureDraftRead {
 }
 
 /**
- * What a lecture's publication or withdrawal returns: the lecture as the editor lists it, and every module of its
- * learning, whose `removable` it may change.
+ * `PUT …/authoring/learnings/:id/publication`: the parts of a staff learning that go live together or not at all, each by the
+ * revision the author read; the guide is named by its learning's id.
  */
-export interface LectureStatusChange {
-  lecture: AuthoredLecture
-  modules: AuthoredModule[]
-}
+export const learningPublicationInput = z.strictObject({
+  items: z.array(z.strictObject({ kind: z.enum(['learning', 'module', 'lecture', 'guide']), id: z.uuid(), revision: z.int().min(0) })).min(1)
+    .refine(items => new Set(items.map(item => item.kind + item.id)).size === items.length),
+})
+export type PublishedPart = z.infer<typeof learningPublicationInput>['items'][number]
+
+/** What publishing or withdrawing parts of a learning returns: every part as its editor lists it. */
+export type PublishedLearning = Pick<LearningWorkspace, 'learning' | 'modules' | 'lectures' | 'guide'>
 
 /**
- * `PUT /learning/authoring/lectures/:id/lesson` saves pages of the draft lesson at the revision the author read and answers
+ * `PUT …/authoring/lectures/:id/lesson` saves pages of the draft lesson at the revision the author read and answers
  * the lecture's new revision with what the checks find in the pages it wrote.
  */
 export interface LessonChange {
@@ -283,7 +294,7 @@ export interface LessonChange {
 }
 
 /**
- * `GET /learning/authoring/lectures/:id/checks`: what the checks find in a page of the draft lesson's pages at `revision`.
+ * `GET …/authoring/lectures/:id/checks`: what the checks find in a page of the draft lesson's pages at `revision`.
  * `nextCursor` goes on to the next pages, as the lesson's own read does, null on the last.
  */
 export interface LessonChecks {
@@ -299,9 +310,9 @@ export interface LessonViewRead {
 }
 
 /**
- * `POST /learning/authoring/lectures/:id/narration`: the narration of the draft lesson at `revision` once one round of the
+ * `POST …/authoring/lectures/:id/narration`: the narration of the draft lesson at `revision` once one round of the
  * clips it lacked is synthesized (at most `narrationLimits.clipsPerRequest`), and how many clips it still lacks
- * (`remaining`), which the next round prepares. Each clip is served at `/learning/authoring/lectures/:id/narration/:clip`.
+ * (`remaining`), which the next round prepares. Each clip is served at `…/authoring/lectures/:id/narration/:clip`.
  */
 export interface PreparedNarration {
   revision: number
@@ -317,18 +328,14 @@ export interface PreparedNarration {
  */
 export const lectureImageLimits = { promptChars: 600 } as const
 
-/** A learning in its collection's list of learnings, for staff. */
-export interface ManagedLearning {
+/** A learning in its collection's list of learnings, for staff, with how many lectures it has and how many learners see. */
+export interface ManagedLearning extends Authoring {
   id: string
   title: string
   revision: number
   publishedRevision: number | null
-}
-
-/** A page of a collection's staff learnings (`GET /learning/authoring/collections/:id/learnings?cursor=`). */
-export interface ManagedLearningPage {
-  learnings: ManagedLearning[]
-  nextCursor: string | null
+  lectures: number
+  publishedLectures: number
 }
 
 /**
@@ -358,24 +365,18 @@ export interface LearningWorkspace {
 
 /**
  * A page of the sections of a published material of a learning's collection, as its editor lists them to cite one
- * (`GET /learning/authoring/learnings/:id/materials/:materialId/revisions/:revision/sections?cursor=`): their ids and
+ * (`GET …/authoring/learnings/:id/materials/:materialId/revisions/:revision/sections?cursor=`): their ids and
  * locators in order, `pageLimits.materialSections` at a time; `nextCursor` is null on the last page.
  */
-export interface MaterialSectionPage {
-  sections: Omit<MaterialSection, 'text' | 'format'>[]
-  nextCursor: string | null
-}
+export type MaterialSectionPage = ItemPage<Omit<MaterialSection, 'text' | 'format'>>
 
 /**
  * A page of the questions of a practice set release in a learning's collection, in order, as a lecture's checkpoint picker
- * lists them (`GET /learning/authoring/learnings/:id/questions?slug=&version=&cursor=`): at most
+ * lists them (`GET …/authoring/learnings/:id/questions?slug=&version=&cursor=`): at most
  * `pageLimits.releaseQuestions`, fewer once the page holds `pageLimits.releaseQuestionBytes` of prompts (at least one);
  * `nextCursor` is null on the last page.
  */
-export interface ReleaseQuestionPage {
-  questions: { id: string; prompt: string }[]
-  nextCursor: string | null
-}
+export type ReleaseQuestionPage = ItemPage<{ id: string; prompt: string }>
 
 /** A collection the account can create a learning of its own from. */
 export interface LearningCollection {

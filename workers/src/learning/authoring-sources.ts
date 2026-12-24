@@ -1,8 +1,9 @@
 import { newId, type LessonHeader, type LessonPage, type MaterialReference, type MaterialTextFormat } from '@testready/shared'
+import { allowed } from '../access/rule'
 import { referencedSection, sectionRows } from '../catalog/citations'
 import { onLessonPage } from '../platform/lesson-pages'
 import { quotaUse, textStorageOf, textStorageRoom } from '../platform/quotas'
-import { author, AuthoringStore, lectureReady, ofKind, unheldMedia } from './authoring-store'
+import { author, AuthoringStore, lessonCitable, lessonMediaHeld, ofKind, unheldMedia } from './authoring-store'
 import { textUse } from './text-use'
 
 /** A save of a lecture's draft lesson: its header, the ids of every page it is to hold in order, and the pages it writes. */
@@ -61,16 +62,15 @@ export class AuthoringSources extends AuthoringStore {
    * author may try its guide: staff with preview rights on its collection; null otherwise.
    */
   async guideTrial(learningId: string) {
-    return this.db.prepare(`SELECT json_extract(g.draft, '$.title') AS learning, json_extract(g.draft, '$.description') AS description
-      FROM learnings g WHERE g.id = ?3 AND ${author('previewGuide')}`)
-      .bind(...await this.args(), learningId).first<{ learning: string; description: string }>()
+    return this.prepare(`SELECT json_extract(g.draft, '$.title') AS learning, json_extract(g.draft, '$.description') AS description
+      FROM learnings g WHERE g.organization_id = ?1 AND g.id = ?3 AND ${author('previewGuide')}`, learningId).first<{ learning: string; description: string }>()
   }
 
   /**
    * Saves the draft lesson at the expected revision: its header, the order of its pages (`order`, every page it is to
    * hold), and the pages `pages` writes, new or replacing the page of their id; a page `order` leaves out goes. The save
    * applies while the author may edit the lecture, every page `order` names is written now or kept, every id is unique in
-   * the lesson, the lesson's pages cite only the collection's sections and show only the lecture's files, and in an own
+   * the lesson, the pages cite no new section but the collection's and show only the lecture's files, and in an own
    * learning its pages stay within the owner's text quota (`lessonRoom`). One guarded
    * batch: the lecture's row claims the save with a token, and the page rows change only under it. Returns the new
    * revision, or null when nothing changed.
@@ -78,29 +78,26 @@ export class AuthoringSources extends AuthoringStore {
   async saveLesson(id: string, revision: number, save: LessonSave) {
     const token = newId()
     // ?3 the lecture, ?4 the revision read, ?5 this save, ?6 the header, ?7 the order, ?8 the pages written.
-    const args = [...await this.args(), id, revision, token, JSON.stringify(save.header), JSON.stringify(save.order), JSON.stringify(save.pages)] as const
-    const draft = `json_set(l.draft, '$.lesson', json(?6))`
-    const claim = this.db.prepare(`UPDATE learning_lectures AS l SET draft = ${draft}, revision = revision + 1, write_token = ?5
-      WHERE l.id = ?3 AND l.revision = ?4 AND EXISTS (SELECT 1 FROM learnings g WHERE g.id = l.learning_id AND ${author('edit')}
-        AND ${lectureReady(draft, 'l.id', { pages: candidatePages })} AND ${lessonRoom})
-        AND NOT EXISTS (${unknownPages}) AND NOT EXISTS (${repeatedIds})`).bind(...args)
-    const claimed = 'EXISTS (SELECT 1 FROM learning_lectures WHERE id = ?3 AND write_token = ?5)'
+    const args = [id, revision, token, JSON.stringify(save.header), JSON.stringify(save.order), JSON.stringify(save.pages)] as const
+    const claim = this.prepare(`UPDATE learning_lectures AS l SET draft = json_set(l.draft, '$.lesson', json(?6)), revision = revision + 1, write_token = ?5
+      WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND EXISTS (SELECT 1 FROM learnings g WHERE g.organization_id = ?1 AND g.id = l.learning_id AND ${author('edit')}
+        AND ${lessonCitable(candidatePages, 'l.id')} AND ${lessonMediaHeld(candidatePages, 'l.id')} AND ${lessonRoom})
+        AND NOT EXISTS (${unknownPages}) AND NOT EXISTS (${repeatedIds}) RETURNING id`, ...args)
+    const claimed = 'EXISTS (SELECT 1 FROM learning_lectures WHERE organization_id = ?1 AND id = ?3 AND write_token = ?5)'
     // D1 binds exactly the parameters a statement names, up to its last: the order (?7), or the pages written (?8).
-    const throughOrder = args.slice(0, 7)
+    const throughOrder = args.slice(0, 5)
     const pages = [
-      this.db.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
-        AND id NOT IN (SELECT value FROM json_each(?7)) AND ${claimed}`).bind(...throughOrder),
-      this.db.prepare(`INSERT INTO lecture_pages (lecture_id, copy, id, position, page)
-        SELECT ?3, 'draft', want.value, want.key, json(written.value) FROM json_each(?8) written
+      this.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
+        AND id NOT IN (SELECT value FROM json_each(?7)) AND ${claimed}`, ...throughOrder),
+      this.prepare(`INSERT INTO lecture_pages (organization_id, lecture_id, copy, id, position, page)
+        SELECT ?1, ?3, 'draft', want.value, want.key, json(written.value) FROM json_each(?8) written
           JOIN json_each(?7) want ON want.value = json_extract(written.value, '$.id') WHERE ${claimed}
-        ON CONFLICT (lecture_id, copy, id) DO UPDATE SET page = excluded.page, position = excluded.position`).bind(...args),
-      this.db.prepare(`UPDATE lecture_pages SET position = (SELECT want.key FROM json_each(?7) want WHERE want.value = lecture_pages.id)
-        WHERE ${onLessonPage('lecture_pages', '?3', 'draft')} AND ${claimed}`).bind(...throughOrder),
+        ON CONFLICT (organization_id, lecture_id, copy, id) DO UPDATE SET page = excluded.page, position = excluded.position`, ...args),
+      this.prepare(`UPDATE lecture_pages SET position = (SELECT want.key FROM json_each(?7) want WHERE want.value = lecture_pages.id)
+        WHERE ${onLessonPage('lecture_pages', '?3', 'draft')} AND ${claimed}`, ...throughOrder),
     ]
-    const { row } = await this.write<{ revision: number }>(claim, { kind: 'lecture', id }, 'lecture.lesson_written', id, {
-      then: pages, read: this.db.prepare('SELECT revision FROM learning_lectures WHERE id = ? AND write_token = ?').bind(id, token),
-    })
-    return row?.revision ?? null
+    const { changed } = await this.write([claim], { kind: 'lecture', id }, 'lecture.lesson_written', id, { then: pages })
+    return changed ? revision + 1 : null
   }
 
   /**
@@ -110,15 +107,14 @@ export class AuthoringSources extends AuthoringStore {
    * them past it (`text`). Null when the author may not read the lecture, or it is no longer at `revision`.
    */
   async lessonRefusal(id: string, revision: number, save: LessonSave) {
-    const row = await this.db.prepare(`SELECT
+    const row = await this.prepare(`SELECT
         (SELECT json_group_array(DISTINCT json_extract(object.value, '$.media')) FROM json_each(?8) written, json_each(written.value, '$.objects') object
           WHERE ${unheldMedia('object', 'l.id')}) AS media,
         (SELECT json_group_array(DISTINCT id) FROM (${repeatedIds})) AS ids,
         (SELECT json_group_array(want) FROM (${unknownPages})) AS pages,
         CASE WHEN g.owner_id IS NOT NULL THEN (SELECT json_object('used', used, 'quota', quota)
           FROM ${textStorageOf(textUse, 'g.owner_id', lessonGrowth)} WHERE NOT storage.room) END AS text
-      ${ofKind.lecture.from} WHERE l.id = ?3 AND l.revision = ?4 AND ${author('read')}`)
-      .bind(...await this.args(), id, revision, null, null, JSON.stringify(save.order), JSON.stringify(save.pages))
+      ${ofKind.lecture.from} WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND ${author('read')}`, id, revision, null, null, JSON.stringify(save.order), JSON.stringify(save.pages))
       .first<{ media: string; ids: string; pages: string; text: string | null }>()
     return row && {
       media: JSON.parse(row.media) as string[], ids: JSON.parse(row.ids) as string[], pages: JSON.parse(row.pages) as string[],
@@ -128,12 +124,12 @@ export class AuthoringSources extends AuthoringStore {
 
   /** The text of published material sections of learning ?3's collection, for writing its lessons. */
   async sectionTexts(learningId: string, references: MaterialReference[]) {
-    const { results } = await this.db.prepare(`SELECT m.id AS materialId, m.published_revision AS revision,
+    const { results } = await this.prepare(`SELECT m.id AS materialId, m.published_revision AS revision,
         section.id AS sectionId, json_extract(m.publication, '$.title') AS title, section.locator, section.text, section.format, section.page
-      FROM learnings g JOIN json_each(?4) ref JOIN materials m ON m.collection_id = g.collection_id
+      FROM learnings g JOIN json_each(?4) ref JOIN materials m ON m.organization_id = ?1 AND m.collection_id = g.collection_id AND (${allowed('content.read', 'm.id')} OR ${allowed('learning.view', 'm.id')})
       JOIN ${sectionRows} ON ${referencedSection('ref')}
-      WHERE g.id = ?3 AND ${author('read')}
-      ORDER BY ref.key`).bind(...await this.args(), learningId, JSON.stringify(references)).all<SectionText>()
+      WHERE g.organization_id = ?1 AND g.id = ?3 AND ${author('read')}
+      ORDER BY ref.key`, learningId, JSON.stringify(references)).all<SectionText>()
     return results
   }
 }

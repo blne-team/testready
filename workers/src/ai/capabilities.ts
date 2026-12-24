@@ -1,6 +1,7 @@
 import PQueue from 'p-queue'
 import { generateImages } from '@earendil-works/pi-ai/api/pi-image'
-import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, canLearn, inlineTutorImage, newId, speechVoice, timesWords, type AiCapability, type AiMediaSetting, type AiProviderFor, type AiSpeechVoice } from '@testready/shared'
+import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, inlineTutorImage, newId, speechVoice, timesWords, type AiCapability, type AiMediaSetting, type AiProviderFor, type AiSpeechVoice } from '@testready/shared'
+import { authorize, memberOf } from '../access/access'
 import type { Bindings, RequestContext } from '../platform/http'
 import { read, readAlone, type Read } from '../platform/reads'
 import { fishAudio } from './fish-audio'
@@ -40,26 +41,26 @@ type MediaRow = SealedCredential & { capability: AiCapability; provider: AiProvi
 
 /** The column `voices` of a media setting `m`: the voices of particular languages as a JSON array, speech's only. */
 export const mediaVoicesColumn = `CASE m.capability WHEN 'speech' THEN (SELECT json_group_array(json_object('language', language, 'voice', voice, 'speed', speed))
-  FROM (SELECT language, voice, speed FROM ai_speech_voices ORDER BY language)) ELSE '[]' END AS voices`
+  FROM (SELECT language, voice, speed FROM ai_speech_voices WHERE organization_id = m.organization_id ORDER BY language)) ELSE '[]' END AS voices`
 
-/** The read of the site's media capabilities, with their sealed keys. */
-function mediaRead(env: Bindings): Read<AiMedia> {
+/** The read of an organization's media capabilities, with their sealed keys. */
+function mediaRead(env: Bindings, organization: string): Read<AiMedia> {
   return read(env.DB.prepare(`SELECT m.capability, m.provider, m.model, m.voice, ${mediaVoicesColumn}, ${sealedCredentialColumns('c')}
-    FROM ai_media_settings m JOIN ai_credentials c ON c.id = m.credential_id`), (rows: MediaRow[]) => Object.fromEntries(rows
+    FROM ai_media_settings m JOIN ai_credentials c ON c.organization_id = m.organization_id AND c.id = m.credential_id WHERE m.organization_id = ?`).bind(organization), (rows: MediaRow[]) => Object.fromEntries(rows
     .filter(row => approvedEndpoint(env, row))
     .map(row => [row.capability, { ...row, voices: JSON.parse(row.voices) as AiSpeechVoice[], apiKey: () => openCredential(env, row) }])) as AiMedia)
 }
 
 /** The read of the media capabilities the site offers, as every visitor's session reports them. */
-export const offeredCapabilitiesRead = (env: Bindings): Read<AiCapability[]> => {
-  const media = mediaRead(env)
+export const offeredCapabilitiesRead = (env: Bindings, organization: string): Read<AiCapability[]> => {
+  const media = mediaRead(env, organization)
   return read(media.statement, rows => aiCapabilities.filter(capability => media.value(rows)[capability]))
 }
 
 /** The site's media capabilities, read once per request when a route first needs them. */
 export function siteMedia(c: RequestContext): Promise<AiMedia> {
   let media = c.get('aiMedia')
-  if (!media) c.set('aiMedia', media = readAlone(mediaRead(c.env)))
+  if (!media) c.set('aiMedia', media = readAlone(mediaRead(c.env, c.get('scope').organization)))
   return media
 }
 
@@ -74,7 +75,7 @@ type AdmittedMedia<C extends AiCapability> = MediaSetting<C> & { admission: AiAd
  * lesson's narration clips or a recording's segments.
  */
 export async function admitMedia<C extends AiCapability>(c: RequestContext, setting: MediaSetting<C>): Promise<AdmittedMedia<C> | null> {
-  const admission = await withinAiBurst(c.env, c.get('actor').id)
+  const admission = await withinAiBurst(c.env, await memberOf(c.get('scope')) ?? '')
   return admission ? { ...setting, admission } : null
 }
 
@@ -151,7 +152,8 @@ export type ImageRefusal = 'not_allowed' | 'unavailable' | 'rate_limited'
  * `generateImage` makes first, and a tutor run makes before offering its image tool.
  */
 export async function imageGenerationRefusal(c: RequestContext): Promise<Exclude<ImageRefusal, 'rate_limited'> | null> {
-  if (!canLearn(c.get('actor'), 'ai.image')) return 'not_allowed'
+  const scope = c.get('scope')
+  if (!(await authorize(scope, 'images.generate', scope.organization)).allowed) return 'not_allowed'
   return (await siteMedia(c)).image ? null : 'unavailable'
 }
 

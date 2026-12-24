@@ -347,7 +347,7 @@ export class LearningRepository extends AccountRepository {
   private async learnerPages({ revision, lesson: header, clips, solved }: PagesContext, rows: LessonPageRow[]): Promise<LearnerLessonPages> {
     const { lesson, nextCursor } = lessonPagesOf(header, rows)
     return {
-      revision, pages: learnerLesson(lesson!).pages, narration: await narrationOf(this.db, await this.speech(), lesson, clips),
+      revision, pages: learnerLesson(lesson!).pages, narration: await narrationOf({ db: this.db, organization: '' }, await this.speech(), lesson, clips),
       answers: answeredStops(lesson!, solved), nextCursor,
     }
   }

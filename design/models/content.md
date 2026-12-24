@@ -1,6 +1,6 @@
 # Content
 
-**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials.ts) as staff, learners and members with their own use them. Citing them, learnings, and the learners' side of practice are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
+**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials.ts) as staff, learners and members with their own use them. So is [authoring learnings and lectures](../../workers/src/learning/authoring.ts), with their media and narration. What learners read of them, their practice, and reviews are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
 
 ## Tables
 

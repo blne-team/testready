@@ -12,9 +12,9 @@ const unitTests = 'tests/unit/**/*.test.ts'
  * is gone, so each waits here until its area moves, and then runs again. The phase is done when the list is empty.
  */
 const waiting = [
-  'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'authoring', 'board-items', 'board-media', 'catalog-lists',
+  'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'board-items', 'board-media', 'catalog-lists',
   'checkpoints', 'collection-preview', 'conversations', 'course-pack', 'cpu-budget', 'data', 'exams', 'learning',
-  'learning-data', 'learning-integrity', 'lecture-feedback', 'lecture-narration', 'material-uses', 'mcp',
+  'learning-data', 'learning-integrity', 'lecture-feedback', 'material-uses', 'mcp',
   'media-queue', 'mistakes', 'pi-tutor', 'practice', 'practice-modes',
   'quotas', 'site-languages', 'tutor', 'tutor-board',
 ]

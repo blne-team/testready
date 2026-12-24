@@ -13,8 +13,9 @@ import { cursorOf, sortCursorOf, type KeysetCursor, type SortCursor } from '../p
 
 type Read<T> = Omit<T, 'state' | 'changed' | 'can'> & { changed: string | null }
 type CollectionRow = Read<ManagedCollection> & { status: ContentState }
-/** The session works on collection `collection`: on what is in it, or on who learns from it. */
-const staffOf = (collection: string) => `(${allowed('content.read', collection)} OR ${allowed('content.audience.write', collection)})`
+/** The session works on collection `collection`: on what is in it, one of its learnings, or who learns from it. */
+const staffOf = (collection: string) => `(${allowed('content.read', collection)} OR ${allowed('content.audience.write', collection)}
+  OR EXISTS (SELECT 1 FROM learnings theirs WHERE theirs.organization_id = ?1 AND theirs.collection_id = ${collection} AND theirs.owner_id IS NULL AND ${allowed('content.read', 'theirs.id')}))`
 const collectionFields = `c.id, c.title, c.paid_note AS paidNote, c.revision, ${lastChange('c.id')} AS changed,
   (SELECT COUNT(*) FROM lecture_reviews waiting JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = waiting.lecture_id
     JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id WHERE waiting.organization_id = ?1 AND waiting.outcome IS NULL AND g.collection_id = c.id) AS reviews,

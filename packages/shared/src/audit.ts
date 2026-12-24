@@ -164,6 +164,9 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'role.created': { name: string; permissions: string[] }
   'role.changed': { name: string; permissions: string[]; before: { name: string; permissions: string[] } }
   'role.deleted': { name: string }
+  'lecture.narration_prepared': AuditedRevision
+  'lecture.image_generated': { mediaId: string }
+  'lecture.media_uploaded': { mediaId: string; kind: LessonMediaKind }
   'collection.created': { title: string }
   'collection.renamed': { title: string; before: string }
   'collection.paid_note_changed': null

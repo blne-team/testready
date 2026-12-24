@@ -1,4 +1,4 @@
-import { actingMember, personMay } from './rule'
+import { actingMember, allowed, personMay } from './rule'
 
 /**
  * The conditions of the access rule beside roles (design/platform/access.md, Conditions), as SQL a statement adds to
@@ -17,3 +17,21 @@ export const ownWorkPlace = (learning: string) => `EXISTS (SELECT 1 FROM learnin
   AND place.published_revision IS NOT NULL AND ${collectionOpen('place.collection_id')}
   AND CASE WHEN place.owner_id IS NULL THEN ${personMay('learning.boards', 'place.id')}
     ELSE place.owner_id = ${actingMember} AND ${personMay('learning.boards', 'place.collection_id')} END)`
+
+/** The member may study own learning `g` (a row alias): it is theirs, and its collection is open to them. */
+const ownOpens = (g: string) => `(${g}.owner_id IS NOT NULL AND ${allowed('personal.view', `${g}.id`)} AND ${collectionOpen(`${g}.collection_id`)} AND ${personMay('learning.view', `${g}.collection_id`)})`
+
+/** Module `m` of learning `g` (row aliases) opens for the session: published, in an open collection, with `learning.view` on it, or in their own learning. */
+export const moduleOpens = (m: string, g: string) => `(${m}.published_revision IS NOT NULL AND CASE WHEN ${g}.owner_id IS NULL
+  THEN ${allowed('learning.view', `${m}.id`)} AND ${collectionOpen(`${g}.collection_id`)} ELSE ${ownOpens(g)} END)`
+
+/** Learning `g` (a row alias) opens for the session: published, and they may study it or a module in it. They see only the modules that open. */
+export const learningOpens = (g: string) => `(${g}.published_revision IS NOT NULL AND CASE WHEN ${g}.owner_id IS NULL
+  THEN ${collectionOpen(`${g}.collection_id`)} AND (${allowed('learning.view', `${g}.id`)} OR EXISTS (SELECT 1 FROM learning_modules part
+    WHERE part.organization_id = ?1 AND part.learning_id = ${g}.id AND part.published_revision IS NOT NULL AND ${allowed('learning.view', 'part.id')}))
+  ELSE ${ownOpens(g)} END)`
+
+/** Lecture `l` of learning `g` (row aliases) opens for the session: published in a published module, with `learning.view` on it, in a published learning. */
+export const lectureOpens = (l: string, g: string) => `(${l}.published_revision IS NOT NULL AND ${g}.published_revision IS NOT NULL
+  AND EXISTS (SELECT 1 FROM learning_modules shelf WHERE shelf.organization_id = ?1 AND shelf.id = ${l}.published_module_id AND shelf.published_revision IS NOT NULL)
+  AND CASE WHEN ${g}.owner_id IS NULL THEN ${allowed('learning.view', `${l}.id`)} AND ${collectionOpen(`${g}.collection_id`)} ELSE ${ownOpens(g)} END)`

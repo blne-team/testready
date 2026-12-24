@@ -69,9 +69,6 @@ export const syllabusBody = z.strictObject({
   return new Set(ids).size === ids.length
 }, 'Each module and lecture is listed once')
 
-/** `PATCH` of a staff learning's part: publishing or withdrawing it at the revision the author read. */
-export const publicationBody = z.strictObject({ revision: revisionField, action: z.enum(['publish', 'withdraw']) })
-
 /** `PUT /learnings/:id/guide`: the tutor guide, created when `revision` is null. */
 export const guideBody = z.strictObject({ instructions: trimmedField(learningLimits.guide), revision: revisionField.nullable() })
 

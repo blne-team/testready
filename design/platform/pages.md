@@ -67,7 +67,7 @@ export interface Problem { code: string; item: { kind: ResourceKind; id: string;
 
 ## Where the API stands
 
-The calls of settings, people, groups, roles, collections, practice sets, exams and materials keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
+The calls of settings, people, groups, roles, collections, practice sets, exams, materials and the authoring of learnings keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
 
 | Error | Means | Carries |
 | --- | --- | --- |
@@ -78,12 +78,9 @@ The calls of settings, people, groups, roles, collections, practice sets, exams 
 - **Publishing what is published already answers as if it had just been,** and so does withdrawing what is withdrawn. A repeated request is never an error.
 - **A practice set is not withdrawn,** since attempts ask its releases. Its collection closes instead. A collection has no draft, so publishing it takes no revision.
 
-Learnings and lectures still have to follow. Two rules of theirs change with that:
-
-| Today | Becomes |
-| --- | --- |
-| Publishing one lecture for the first time takes three calls: the learning, its module, the lecture | One publication |
-| Republishing a material blocks every later save of a lecture that cites it | A save checks only the sources it adds. A source that went out of date is a check, not a refusal |
+- **Parts of a learning go live together or not at all** (`PUT …/authoring/learnings/:id/publication`). Only a lecture can be unready: without a lesson, or with narration missing.
+- **A save checks only the sources it adds.** A reference that went out of date when its material was republished no longer blocks the author.
+- **What the checks find in a lesson is advice.** It never stops a publication.
 
 ## On every page
 

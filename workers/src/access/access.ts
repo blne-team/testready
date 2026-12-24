@@ -30,6 +30,10 @@ export async function isMember({ db, organization, session }: Scope, agents = fa
   return read!.member ? { allowed: true } : { allowed: false, status: read!.live ? 404 : 401 }
 }
 
+/** The member behind the session, for what is counted by member outside D1; null when it is nobody's here. */
+export const memberOf = ({ db, organization, session }: Scope) =>
+  db.prepare(`SELECT ${actingMember} AS id`).bind(organization, session).first<string | null>('id')
+
 /** What the member may do somewhere in the organization, for the navigation to offer. */
 export async function heldSomewhere({ db, organization, session }: Scope) {
   const { results } = await db.prepare(heldAnywhere).bind(organization, session).all<{ permission: Permission }>()

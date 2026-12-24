@@ -1,6 +1,7 @@
 import {
   decodeClipTimes, lessonSteps, narrationLimits, speechLimits, speechParts, speechVoice, stepPhrases, timedPhrases, type LessonDocument, type LessonNarration, type LessonStep,
 } from '@testready/shared'
+import type { Scope } from '../access/access'
 import type { AiMedia } from '../ai/capabilities'
 import { digest } from '../platform/digest'
 import { lessonStepsOf, type LessonCopy } from '../platform/lesson-pages'
@@ -37,14 +38,14 @@ export function lessonClips<Step extends Pick<SpokenStep, 'id' | 'say'>>(voice: 
  * each step whose every clip is claimed, with when it says the phrases it names where those clips have word times
  * (`narration_times`), or null for none.
  */
-export async function lessonNarration(db: D1Database, voice: NarrationVoice | undefined, language: string, steps: readonly SpokenStep[],
+export async function lessonNarration({ db, organization }: Pick<Scope, 'db' | 'organization'>, voice: NarrationVoice | undefined, language: string, steps: readonly SpokenStep[],
   claimed: readonly string[]): Promise<LessonNarration | null> {
   if (!voice) return null
   const kept = new Set(claimed)
   const voiced = (await lessonClips(voice, language, steps)).filter(step => step.parts.every(part => kept.has(part.clip)))
   if (!voiced.length) return null
   const spoken = voiced.map(({ step, parts }) => ({ step, clips: parts.map(part => part.clip), named: stepPhrases(step) }))
-  const times = await wordTimes(db, spoken.filter(({ named }) => named.length).flatMap(({ clips }) => clips))
+  const times = await wordTimes(db, organization, spoken.filter(({ named }) => named.length).flatMap(({ clips }) => clips))
   return Object.fromEntries(spoken.map(({ step, clips, named }) => {
     const phrases = timedPhrases(step.say, named, clips.map(clip => times.get(clip) ?? null))
     return [step.id, { clips, ...phrases.length && { phrases } }]
@@ -52,19 +53,19 @@ export async function lessonNarration(db: D1Database, voice: NarrationVoice | un
 }
 
 /** The word times of those of `clips` that have them; nothing is read when no step names a phrase. */
-async function wordTimes(db: D1Database, clips: readonly string[]) {
+async function wordTimes(db: D1Database, organization: string, clips: readonly string[]) {
   if (!clips.length) return new Map<string, ReturnType<typeof decodeClipTimes>>()
-  const { results } = await db.prepare('SELECT clip, words FROM narration_times WHERE clip IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify(clips)).all<{ clip: string; words: string }>()
+  const { results } = await db.prepare('SELECT clip, words FROM narration_times WHERE organization_id = ? AND clip IN (SELECT value FROM json_each(?))')
+    .bind(organization, JSON.stringify(clips)).all<{ clip: string; words: string }>()
   return new Map(results.map(row => [row.clip, decodeClipTimes(row.words)]))
 }
 
 /** The clips lecture `lecture` (a SQL expression) claims, as a JSON array column named `clips`. */
-export const narrationColumn = (lecture: string) => `(SELECT json_group_array(n.clip) FROM lecture_narration n WHERE n.lecture_id = ${lecture}) AS clips`
+export const narrationColumn = (lecture: string) => `(SELECT json_group_array(n.clip) FROM lecture_narration n WHERE n.organization_id = ?1 AND n.lecture_id = ${lecture}) AS clips`
 
 /** The narration of `lesson` with the site's `speech` provider, from the row's `narrationColumn`. */
-export const narrationOf = (db: D1Database, speech: NarrationVoice | undefined, lesson: LessonDocument | null, clips: string) =>
-  lesson ? lessonNarration(db, speech, lesson.lang, spokenSteps(lesson), JSON.parse(clips) as string[]) : Promise.resolve(null)
+export const narrationOf = (scope: Pick<Scope, 'db' | 'organization'>, speech: NarrationVoice | undefined, lesson: LessonDocument | null, clips: string) =>
+  lesson ? lessonNarration(scope, speech, lesson.lang, spokenSteps(lesson), JSON.parse(clips) as string[]) : Promise.resolve(null)
 
 /** A step of the lesson in `copy` of lecture `lecture` says `text`, a part of its narration (SQL expressions). */
 export const says = (lecture: string, copy: LessonCopy, text: string, organization?: string) =>
