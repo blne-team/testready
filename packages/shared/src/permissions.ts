@@ -48,8 +48,9 @@ export const permissions = {
   'content.read': { class: 'staff', scopes: learnings },
   'content.write': { class: 'staff', scopes: learnings, needs: ['content.read'] },
   'content.publish': { class: 'staff', scopes: learnings, needs: ['content.read'] },
-  'content.audience.write': { class: 'staff', scopes: collections, needs: ['content.write'] },
-  'content.tutor.preview': { class: 'staff', scopes: learnings, needs: ['content.write'] },
+  // Deciding who learns somewhere takes no right to read its drafts or change it.
+  'content.audience.write': { class: 'staff', scopes: collections },
+  'content.tutor.preview': { class: 'staff', scopes: learnings, needs: ['content.read'] },
   'members.read': { class: 'staff', scopes: organization },
   'members.invite': { class: 'staff', scopes: organization, needs: ['members.read'] },
   'members.suspend': { class: 'staff', scopes: organization, needs: ['members.read'] },

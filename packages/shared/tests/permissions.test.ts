@@ -10,7 +10,7 @@ const roles = new Map([...schema.matchAll(/INSERT INTO role_permissions \(role_i
   .map(([, role, held]) => [role!, JSON.parse(held!) as Permission[]]))
 
 test('a permission needs what its needs need', () => {
-  assert.deepEqual(permissionsNeeded('content.audience.write').sort(), ['content.audience.write', 'content.read', 'content.write'])
+  assert.deepEqual(permissionsNeeded('search.explain').sort(), ['search.explain', 'search.view'])
   assert.deepEqual(permissionsNeeded('practice.explain').sort(), ['practice.answers', 'practice.explain', 'practice.view'])
   assert.deepEqual(permissionsNeeded('audit.view'), ['audit.view'])
 })

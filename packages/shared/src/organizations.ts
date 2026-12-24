@@ -3,7 +3,7 @@ import type { Locale } from './locales.ts'
 import type { AccountLink } from './accounts.ts'
 import type { Permission } from './permissions.ts'
 import type { SignInProvider } from './site.ts'
-import { invitedAccountFields, peopleLimits } from './management.ts'
+import { invitedAccountFields } from './management.ts'
 
 /**
  * Organizations and the people in them (design/platform/organizations.md). An account is one person's sign-in; a
@@ -75,7 +75,7 @@ export interface MemberPage { members: Member[]; nextCursor: string | null }
 /** `POST /orgs/:organization/members`: a person staff invite, and the groups they join. */
 export const memberInvitationInput = z.strictObject({
   ...invitedAccountFields,
-  groupIds: z.array(z.uuid()).max(peopleLimits.invitationGroups).refine(ids => new Set(ids).size === ids.length),
+  groupIds: z.array(z.uuid()).refine(ids => new Set(ids).size === ids.length),
 })
 export type MemberInvitationInput = z.infer<typeof memberInvitationInput>
 export interface MemberInvitation { member: Member; link: AccountLink }

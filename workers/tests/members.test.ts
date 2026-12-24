@@ -158,6 +158,16 @@ describe('recovering an account', () => {
     expect((await org.audited()).map(entry => entry.action).slice(-2)).toEqual(['member.sign_in_methods_removed', 'member.link_issued'])
   })
 
+  it('helps a suspended member too, who signs in only to download their records', async () => {
+    const org = await organization()
+    const alice = await org.member('alice', 'learner')
+    await expectStatus(suspend(org, org.owner, alice.id), 204)
+    const link = await json(await recover(org, org.owner, alice.id))
+    const recovered = await claimLink(linkToken(link.url))
+    await expectStatus(recovered.response, 204)
+    expect((await org.call({ cookie: recovered.cookie }, '/groups')).status).toBe(404)
+  })
+
   it('is an operator\'s when the account belongs elsewhere too, whatever its standing there', async () => {
     const [here, there] = [await organization(), await organization()]
     const alice = await here.member('alice', 'learner')

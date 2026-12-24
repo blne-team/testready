@@ -1,22 +1,20 @@
 import {
-  itemView, newId, pageLimits, type ExamDraft, type ExamInput, type ExamSetChoice, type ExamSummary, type ManagedCollection, type ManagedCollectionPage, type PracticeSetBatch,
-  type PracticeSetPage, type PracticeSetSummary, type Question, type SavedExam, type WritableCollection,
+  itemView, newId, pageLimits, type ExamDraft, type ExamInput, type ExamsPage, type ExamSummary, type ManagedCollection, type ManagedCollectionPage, type PracticeSetBatch,
+  type PracticeSetPage, type PracticeSetsPage, type PracticeSetSummary, type Permission, type Question, type SavedExam,
 } from '@testready/shared'
 import { capabilities } from '../access/access'
 import { ScopedRepository } from '../access/repository'
 import { allowed } from '../access/rule'
 import { organizationTerm, questionTerms, releasedTerms, searchTerms } from '../catalog/material-text'
-import { examQuestions, newestRelease, releaseQuestions, sectionsReleased } from '../catalog/releases'
+import { examQuestions, sectionsInCollection, sectionsReleased } from '../catalog/releases'
 import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { cursorOf, sortCursorOf, type KeysetCursor, type SortCursor } from '../platform/request'
 
-type CollectionRow = Omit<ManagedCollection, 'hasPublishedContent' | 'can'> & { hasPublishedContent: number }
-/** A collection can be published once it has a practice release, a published material or a published learning of its staff. */
-const hasContent = (collection: string) => `(EXISTS (SELECT 1 FROM practice_sets WHERE organization_id = ?1 AND collection_id = ${collection} AND published_revision IS NOT NULL)
-  OR EXISTS (SELECT 1 FROM materials WHERE organization_id = ?1 AND collection_id = ${collection} AND published_revision IS NOT NULL)
-  OR EXISTS (SELECT 1 FROM learnings WHERE organization_id = ?1 AND collection_id = ${collection} AND owner_id IS NULL AND published_revision IS NOT NULL))`
-const collectionFields = `c.id, c.title, c.paid_note AS paidNote, c.revision, ${hasContent('c.id')} AS hasPublishedContent,
+type CollectionRow = Omit<ManagedCollection, 'can'>
+/** The session works on collection `collection`: on what is in it, or on who learns from it. */
+const staffOf = (collection: string) => `(${allowed('content.read', collection)} OR ${allowed('content.audience.write', collection)})`
+const collectionFields = `c.id, c.title, c.paid_note AS paidNote, c.revision,
   CASE WHEN c.archived_at IS NOT NULL THEN 'archived' WHEN c.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status`
 
 const setFields = `d.id, d.collection_id AS collectionId, d.title, d.exam_only AS examOnly, d.revision, d.published_revision AS publishedRevision,
@@ -35,26 +33,20 @@ export class ContentRepository extends ScopedRepository {
   /** The collections of `rows`, each with what the staff member may do in it. */
   private async withAccess(rows: CollectionRow[]): Promise<ManagedCollection[]> {
     const held = await capabilities(this.scope, rows.map(row => row.id))
-    return rows.map(row => ({ ...row, hasPublishedContent: row.hasPublishedContent === 1, can: held.get(row.id) ?? [] }))
+    return rows.map(row => ({ ...row, can: held.get(row.id) ?? [] }))
   }
 
-  /** A page of the collections whose content the staff member may read, by title. */
-  async collections(cursor: SortCursor | null): Promise<ManagedCollectionPage> {
-    const { results } = await this.prepare(`SELECT ${collectionFields} FROM collections c WHERE c.organization_id = ?1 AND ${allowed('content.read', 'c.id')}
+  /** A page of the collections the staff member works on, by title, or only those they hold `permission` in. */
+  async collections(cursor: SortCursor | null, permission: Permission | null): Promise<ManagedCollectionPage> {
+    const { results } = await this.prepare(`SELECT ${collectionFields} FROM collections c WHERE c.organization_id = ?1 AND ${permission ? allowed(permission, 'c.id') : staffOf('c.id')}
       AND ${cursor ? '(c.title COLLATE NOCASE, c.id) > (?3, ?4)' : '1'} ORDER BY c.title COLLATE NOCASE, c.id LIMIT ${pageLimits.managerCollections + 1}`, ...cursor ?? []).all<CollectionRow>()
     const { page, last } = pageOf(results, pageLimits.managerCollections)
     return { collections: await this.withAccess(page), nextCursor: last ? sortCursorOf(last.title, last.id) : null }
   }
 
   async collection(id: string): Promise<ManagedCollection | null> {
-    const row = await this.prepare(`SELECT ${collectionFields} FROM collections c WHERE c.organization_id = ?1 AND c.id = ?3 AND ${allowed('content.read', '?3')}`, id).first<CollectionRow>()
+    const row = await this.prepare(`SELECT ${collectionFields} FROM collections c WHERE c.organization_id = ?1 AND c.id = ?3 AND ${staffOf('?3')}`, id).first<CollectionRow>()
     return row && (await this.withAccess([row]))[0]!
-  }
-
-  /** The collections the session may save content into, for a page that does (Generate). */
-  async writable(): Promise<WritableCollection[]> {
-    return (await this.prepare(`SELECT c.id, c.title FROM collections c WHERE c.organization_id = ?1 AND ${allowed('content.write', 'c.id')}
-      ORDER BY c.title COLLATE NOCASE, c.id LIMIT ${pageLimits.writableCollections}`).all<WritableCollection>()).results
   }
 
   async createCollection(title: string) {
@@ -85,21 +77,23 @@ export class ContentRepository extends ScopedRepository {
     return saved!.results.length ? this.collection(id) : null
   }
 
-  /** Opens a collection to its learners, once it has something published, or archives it, which closes it to them. */
+  /** Opens a collection to its learners, or archives it, which closes it to them. */
   async setPublished(id: string, published: boolean, revision: number) {
     const [saved] = await this.db.batch([
       this.prepare(`UPDATE collections SET ${published ? 'published_at = COALESCE(published_at, ?5), archived_at = NULL' : 'archived_at = ?5'}, revision = revision + 1
-        WHERE organization_id = ?1 AND id = ?3 AND revision = ?4 AND ${published ? `(published_at IS NULL OR archived_at IS NOT NULL) AND ${hasContent('?3')}` : 'published_at IS NOT NULL AND archived_at IS NULL'}
+        WHERE organization_id = ?1 AND id = ?3 AND revision = ?4 AND ${published ? '(published_at IS NULL OR archived_at IS NOT NULL)' : 'published_at IS NOT NULL AND archived_at IS NULL'}
           AND ${allowed('content.publish', '?3')} RETURNING id`, id, revision, Date.now()),
       this.audit({ action: published ? 'collection.published' : 'collection.archived', target: id }),
     ])
     return saved!.results.length ? this.collection(id) : null
   }
 
-  async practiceSets(collection: string): Promise<PracticeSetSummary[]> {
+  /** A page of a collection's practice sets, by title. */
+  async practiceSets(collection: string, cursor: SortCursor | null): Promise<PracticeSetsPage> {
     const { results } = await this.prepare(`SELECT ${setFields} FROM practice_sets d WHERE d.organization_id = ?1 AND d.collection_id = ?3 AND ${allowed('content.read', 'd.id')}
-      ORDER BY d.title COLLATE NOCASE, d.id`, collection).all<SetRow>()
-    return results.map(setSummary)
+      AND ${cursor ? '(d.title COLLATE NOCASE, d.id) > (?4, ?5)' : '1'} ORDER BY d.title COLLATE NOCASE, d.id LIMIT ${pageLimits.practiceSets + 1}`, collection, ...cursor ?? []).all<SetRow>()
+    const { page, last } = pageOf(results, pageLimits.practiceSets)
+    return { practiceSets: page.map(setSummary), nextCursor: last ? sortCursorOf(last.title, last.id) : null }
   }
 
   /**
@@ -196,19 +190,13 @@ export class ContentRepository extends ScopedRepository {
     return saved ? setSummary(saved) : null
   }
 
-  /** A collection's exams, and the released practice sets of the collection they can draw from, exam-only sets among them. */
-  async exams(collection: string): Promise<{ exams: ExamSummary[]; sets: ExamSetChoice[] }> {
-    const [exams, sets] = await this.db.batch([
-      this.prepare(`SELECT ${examFields} FROM collection_exams e WHERE e.organization_id = ?1 AND e.collection_id = ?3 AND ${allowed('content.read', 'e.id')}
-        ORDER BY json_extract(e.draft, '$.title') COLLATE NOCASE, e.id`, collection),
-      this.prepare(`SELECT r.practice_set_id AS id, r.title, ${releaseQuestions('r')} AS questionCount, r.exam_only AS examOnly FROM practice_sets d
-        JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id AND ${newestRelease('r')}
-        WHERE d.organization_id = ?1 AND d.collection_id = ?3 AND ${allowed('content.read', 'd.id')} ORDER BY r.title COLLATE NOCASE, d.id`, collection),
-    ])
-    return {
-      exams: (exams!.results as ExamRow[]).map(examSummary),
-      sets: (sets!.results as (Omit<ExamSetChoice, 'examOnly'> & { examOnly: number })[]).map(set => ({ ...set, examOnly: set.examOnly === 1 })),
-    }
+  /** A page of a collection's exams, by title. */
+  async exams(collection: string, cursor: SortCursor | null): Promise<ExamsPage> {
+    const title = "json_extract(e.draft, '$.title') COLLATE NOCASE"
+    const { results } = await this.prepare(`SELECT ${examFields} FROM collection_exams e WHERE e.organization_id = ?1 AND e.collection_id = ?3 AND ${allowed('content.read', 'e.id')}
+      AND ${cursor ? `(${title}, e.id) > (?4, ?5)` : '1'} ORDER BY ${title}, e.id LIMIT ${pageLimits.exams + 1}`, collection, ...cursor ?? []).all<ExamRow>()
+    const { page, last } = pageOf(results.map(examSummary), pageLimits.exams)
+    return { exams: page, nextCursor: last ? sortCursorOf(last.title, last.id) : null }
   }
 
   async exam(id: string): Promise<ExamDraft | null> {
@@ -216,18 +204,18 @@ export class ContentRepository extends ScopedRepository {
     return row && (({ questionCount: _count, ...exam }) => exam)(savedExam(row))
   }
 
-  /** Creates an exam (`revision` null) or saves its draft, when every section draws from a released practice set of its collection. */
+  /** Creates an exam (`revision` null) or saves its draft, when every section names a practice set of its collection. */
   async saveExam(id: string, collection: string, input: ExamInput, revision: number | null): Promise<SavedExam | null> {
     const draft = JSON.stringify(input)
     const audit = this.audit({ action: revision === null ? 'exam.created' : 'exam.updated', target: id })
     const results = await this.db.batch([
       ...revision === null ? [
         this.prepare(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, ?3, 'exam', c.id FROM collections c WHERE c.organization_id = ?1 AND c.id = ?4
-          AND ${allowed('content.write', '?4')} AND ${sectionsReleased('?5', '?4')} AND NOT EXISTS (SELECT 1 FROM resources WHERE organization_id = ?1 AND id = ?3)`, id, collection, draft),
+          AND ${allowed('content.write', '?4')} AND ${sectionsInCollection('?5', '?4')} AND NOT EXISTS (SELECT 1 FROM resources WHERE organization_id = ?1 AND id = ?3)`, id, collection, draft),
         this.prepare('INSERT INTO collection_exams (organization_id, id, collection_id, draft) SELECT ?1, ?3, ?4, ?5 WHERE changes() = 1', id, collection, draft),
       ] : [
         this.prepare(`UPDATE collection_exams SET draft = ?5, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND collection_id = ?4 AND revision = ?6
-          AND ${sectionsReleased('?5', '?4')} AND ${allowed('content.write', '?3')}`, id, collection, draft, revision),
+          AND ${sectionsInCollection('?5', '?4')} AND ${allowed('content.write', '?3')}`, id, collection, draft, revision),
       ],
       audit,
       this.prepare(`SELECT ${examFields} FROM collection_exams e WHERE e.organization_id = ?1 AND e.id = ?3 AND changes() = 1`, id),
@@ -236,7 +224,7 @@ export class ContentRepository extends ScopedRepository {
     return saved ? savedExam(saved) : null
   }
 
-  /** Publishes an exam's draft at `revision` for learners to take, or withdraws it; attempts under way keep their terms. */
+  /** Publishes an exam's draft at `revision`, once every set it draws from is released, or withdraws it; attempts under way keep their terms. */
   async setExamPublished(id: string, published: boolean, revision: number): Promise<ExamSummary | null> {
     const results = await this.db.batch([
       this.prepare(`UPDATE collection_exams SET publication = ${published ? 'draft' : 'NULL'}, published_revision = ${published ? 'revision' : 'NULL'} WHERE organization_id = ?1 AND id = ?3 AND revision = ?4

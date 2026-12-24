@@ -87,7 +87,7 @@ flowchart TD
 
 - The link names the organization and the invited membership. It never says whether an email address already has an account.
 - Attaching the account and using up the link happen in one D1 batch.
-- **Registration** without an invitation stays available through sign-in providers. Each organization decides whether it is open, for which email domains and into which group. It starts closed.
+- **Registration** without an invitation stays available through sign-in providers. Each organization decides whether it is open, for which email domains and into which group. It starts closed. A list of domains admits only an email the provider verified. Without a list anyone may join, with or without an email.
 
 ## Recovering an account
 
@@ -95,7 +95,7 @@ Today, staff with the recovery permission can issue a link that adds a passkey t
 
 | Situation | Who can issue a recovery link |
 | --- | --- |
-| The account's only membership is in this organization | Staff with `members.recover`, for people whose roles they may manage |
+| The account's only membership is in this organization | Staff with `members.recover`, for people whose roles they may manage, suspended ones too |
 | The account has a membership in any other organization | An operator |
 | The account has no membership left | An operator |
 | The account belongs to an operator, whatever its memberships | Another operator, or the deployment's owner-link procedure |

@@ -143,10 +143,10 @@ async function signIn(c: RequestContext, identity: Identity): Promise<ProviderSi
 }
 
 /**
- * Registers in organization `organization` while it lets people whose provider-verified email is in its domains join
- * without an invitation: a member of its own accord, in the group the organization chose for them, with the account the
- * identity is linked to or a new one named as the provider names the person. The member keeps the email unless another
- * member has it. All of it happens in one batch, or none.
+ * Registers in organization `organization` while it lets people join without an invitation: anyone, or those whose
+ * provider-verified email is in its domains. They become a member of their own accord, in the group the organization chose
+ * for them, with the account the identity is linked to or a new one named as the provider names the person. The member
+ * keeps the verified email unless another member has it. All of it happens in one batch, or none.
  */
 async function register(c: RequestContext, providerName: string, identity: Identity, organization: string): Promise<ProviderSignInResult> {
   const known = await linkedTo(c, identity)
@@ -154,12 +154,11 @@ async function register(c: RequestContext, providerName: string, identity: Ident
   const member = known && await DB.prepare('SELECT 1 FROM memberships WHERE organization_id = ? AND account_id = ?').bind(organization, known).first()
   if (member) return await startFor(c, identity, known) ? 'already_member' : 'failed'
   const email = identity.verifiedEmail
-  if (!email) return 'not_linked'
   const [account, space, token] = [known ?? newId(), newId(), randomToken()]
   const session = await digest(token)
-  const name = (identity.name?.trim() || email).slice(0, peopleLimits.accountName)
+  const name = (identity.name?.trim() || email || providerName).slice(0, peopleLimits.accountName)
   const open = registrationOpenTo('?1', '?2')
-  const door = [organization, email.slice(email.lastIndexOf('@') + 1).toLowerCase()]
+  const door = [organization, email ? email.slice(email.lastIndexOf('@') + 1).toLowerCase() : '']
   const admitted = 'EXISTS (SELECT 1 FROM memberships WHERE organization_id = ?1 AND id = ?2)'
   const results = await DB.batch([
     ...known ? [] : [

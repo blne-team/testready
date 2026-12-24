@@ -75,8 +75,8 @@ Learner permissions keep today's names. They now apply at a scope instead of the
 | `generate.run`, `speech.use`, `images.generate` | Generate questions, use voice, create images | Organization |
 | **Content staff** | | |
 | `content.read`, `content.write`, `content.publish` | Read drafts and keys, edit, publish and archive. Creating a collection needs `content.write` at the organization | Organization, collection, learning |
-| `content.audience.write` | See, give and remove learner roles on this content, including the free preview, and edit its note on paid content. The holder can look up groups by name, but not their members | Organization, collection |
-| `content.tutor.preview` | Try the tutor on a draft guide | Organization, collection, learning |
+| `content.audience.write` | See, give and remove learner roles on this content, including the free preview, and edit its note on paid content. It needs no right to read drafts. The holder can look up groups by name, but not their members | Organization, collection |
+| `content.tutor.preview` | Try the tutor on a draft guide, which needs `content.read` | Organization, collection, learning |
 | **People staff** | | |
 | `members.read`, `members.invite`, `members.suspend` | See, invite and suspend members. Inviting includes withdrawing an invitation | Organization |
 | `members.recover`, `members.sessions.revoke` | Recovery links and ending sessions, within the [recovery rule](organizations.md#recovering-an-account) | Organization |

@@ -284,6 +284,12 @@ describe('sign-in providers', () => {
     expect(await count('SELECT COUNT(*) AS count FROM group_members WHERE group_id = ? AND member_id = ?', newcomers, member.id)).toBe(1)
     expect((await org.audited()).at(-1)).toMatchObject({ action: 'member.registered', actor: member.id })
     expect((await register(nova, verified)).result).toBe('already_member')
+    // With no domains anyone may join, and an email the provider did not verify is neither needed nor kept.
+    await sql(`UPDATE organization_settings SET allowed_domains = '[]' WHERE organization_id = ?`, org.id)
+    const anyone = await register(`anyone-${newId()}`, { email: 'claimed@campus.test', email_verified: false })
+    expect(anyone.result).toBe('registered')
+    expect(await memberOf(anyone.cookie, org)).toMatchObject({ name: 'Campus', email: null })
+    await sql(`UPDATE organization_settings SET allowed_domains = '["campus.test"]' WHERE organization_id = ?`, org.id)
     // Another member's email is never taken over; and one organization letting people in says nothing of another.
     const twin = await register(`twin-${newId()}`, { email: 'nova@campus.test', email_verified: true })
     expect(await memberOf(twin.cookie, org)).toMatchObject({ name: 'nova@campus.test', email: null })

@@ -33,7 +33,6 @@ export interface SiteSignInSettings extends SiteRegistration {
   /** The address each provider's client registers as its redirect URI. */
   redirectUri: string
 }
-export const siteSignInLimits = { domains: 20 } as const
 /** An allowed email domain: a lowercase DNS name such as `example.edu`, with labels of letters, digits and inner hyphens. */
 export const emailDomainPattern = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
 

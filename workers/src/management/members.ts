@@ -109,9 +109,10 @@ export class MemberRepository extends ScopedRepository {
 
   /**
    * SQL that is true while staff of this organization may act on the whole account of member row `member`: it belongs
-   * nowhere else, and to no operator. A recovery link or an ended session reaches everywhere the account does.
+   * nowhere else, and to no operator. A recovery link or an ended session reaches everywhere the account does. A suspended
+   * member still signs in, to download their records.
    */
-  private readonly accountIsOurs = `member.status = 'active' AND NOT EXISTS (SELECT 1 FROM memberships elsewhere WHERE elsewhere.account_id = member.account_id AND elsewhere.organization_id <> ?1)
+  private readonly accountIsOurs = `member.account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM memberships elsewhere WHERE elsewhere.account_id = member.account_id AND elsewhere.organization_id <> ?1)
     AND NOT EXISTS (SELECT 1 FROM accounts WHERE id = member.account_id AND operator = 1)`
 
   /**
@@ -154,7 +155,7 @@ export class MemberRepository extends ScopedRepository {
     if (!row) return 'not_found'
     if (action === 'status' && row.lastOwner) return 'last_owner'
     if (!row.manageable) return 'not_found'
-    if (action === 'account' && row.status === 'active' && !row.ours) return 'operator_required'
+    if (action === 'account' && row.status !== 'invited' && !row.ours) return 'operator_required'
     return 'changed'
   }
 

@@ -53,10 +53,10 @@ export const questionImageLimits = { descriptionChars: 2000 } as const
 
 /**
  * A mock exam staff define on a collection: `minutes` to answer, the score in percent that passes, and the questions drawn
- * at random from each section's practice set. Exams take `examLimits.sections` sets and `examLimits.questions` questions at
- * most; a learner has `examLimits.minutes` at most.
+ * at random from each section's practice set, `examLimits.questions` in all at most. `examLimits.minutes`, a year, only
+ * keeps a deadline a date.
  */
-export const examLimits = { title: 150, sections: 50, questions: 1000, minutes: 1440, passPercent: 100 } as const
+export const examLimits = { title: 150, questions: 1000, minutes: 366 * 24 * 60, passPercent: 100 } as const
 /** A timed exam's clock warns the learner once less than `lowMs` remains, and urgently once less than `urgentMs` does. */
 export const examClockWarnings = { lowMs: 5 * minuteMs, urgentMs: minuteMs } as const
 /** The time and pass mark a new exam starts from, within `examLimits`. */
@@ -84,20 +84,12 @@ export interface ExamDraft extends ExamInput {
   publishedRevision: number | null
 }
 
+/** `questionCount` is what an attempt would ask now: a section whose set is not released yet asks nothing. */
 export type ExamSummary = Omit<ExamDraft, 'sections'> & { questionCount: number }
+/** A page of a collection's exams, by title. */
+export interface ExamsPage { exams: ExamSummary[]; nextCursor: string | null }
 /** An exam's draft as saving it answers: the draft, and how many questions it draws. */
 export type SavedExam = ExamDraft & Pick<ExamSummary, 'questionCount'>
-
-/**
- * A practice set of the collection an exam can draw from: its latest release, how many questions it has, and whether it
- * is for exams only (`PracticeSetSummary.examOnly`), so learners meet its questions in exams alone.
- */
-export interface ExamSetChoice {
-  id: string
-  title: string
-  questionCount: number
-  examOnly: boolean
-}
 
 /**
  * A published exam the learner can take, at its published revision. `questionCount` is what an attempt asks now: each

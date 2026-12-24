@@ -24,6 +24,8 @@ export interface PracticeSetSummary {
   publishedRevision: number | null
   questionCount: number
 }
+/** A page of a collection's practice sets, by title. */
+export interface PracticeSetsPage { practiceSets: PracticeSetSummary[]; nextCursor: string | null }
 /** A page of a practice set's draft: the draft and its questions after the page whose `nextCursor` it was asked with. */
 export interface PracticeSetPage {
   practiceSet: PracticeSetSummary

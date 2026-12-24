@@ -21,7 +21,7 @@ const bodies = {
   add: z.strictObject({ member: trimmedField(peopleLimits.accountLookup) }),
 }
 
-route('GET', '/groups', 'member', 'organization', async c => c.json(await groups(c).page(sortCursor(c.req.query('cursor'), 2))))
+route('GET', '/groups', 'guarded', 'organization', async c => c.json(await groups(c).page(sortCursor(c.req.query('cursor'), 2))))
 route('POST', '/groups', 'groups.create', 'organization', bodySize, async c => {
   const created = await groups(c).create((await parsed(c, groupInput)).name)
   if (created === 'name_taken') return fail(c, created, 409)

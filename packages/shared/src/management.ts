@@ -54,19 +54,14 @@ export interface ManagedCollection {
   paidNote: string
   revision: number
   status: 'draft' | 'published' | 'archived'
-  /** Whether the collection has a published practice set, study material or learning, which publishing it requires. */
-  hasPublishedContent: boolean
   /** What the staff member may do in it. */
   can: Permission[]
 }
 export interface ManagedCollectionPage { collections: ManagedCollection[]; nextCursor: string | null }
 
-/** `GET …/collections/writable`: a collection whose content the account may write, as a page that saves into one lists it. */
-export type WritableCollection = Pick<ManagedCollection, 'id' | 'title'>
-
 export const collectionLimits = { title: 150, paidNoteChars: 1000 } as const
 /** Learner group names, the account directory search, and the exact email or account ID used to enroll a member. */
-export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254, accountName: 120, email: 254, invitationGroups: 50 } as const
+export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254, accountName: 120, email: 254 } as const
 
 /**
  * The account an invitation creates: its name and an optional contact email. Invitations and the script that

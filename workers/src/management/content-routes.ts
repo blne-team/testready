@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { collectionLimits, examLimits, practiceSetBatch, requestBodyLimits, type Permission } from '@testready/shared'
 import { organizationRoute, unsaved } from '../access/routes'
 import { requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { idField, idParam, keysetCursor, notFound, parsed, revisionField, sortCursor, trimmedField } from '../platform/request'
+import { idField, idParam, keysetCursor, notFound, parsed, parseValue, revisionField, sortCursor, trimmedField } from '../platform/request'
 import { ContentRepository } from './content'
 
 /** Collections with their practice sets and exams, as their staff write and publish them. */
@@ -24,7 +24,7 @@ const bodies = {
   /** An exam: distinct practice sets of its collection, drawing at most `examLimits.questions` questions in all. */
   exam: z.strictObject({
     collectionId: idField, title: trimmedField(examLimits.title), minutes: z.number().int().min(1).max(examLimits.minutes), passPercent: z.number().int().min(1).max(examLimits.passPercent),
-    sections: z.array(z.strictObject({ setId: idField, count: z.number().int().min(1).max(examLimits.questions) })).min(1).max(examLimits.sections)
+    sections: z.array(z.strictObject({ setId: idField, count: z.number().int().min(1).max(examLimits.questions) })).min(1)
       .refine(sections => new Set(sections.map(({ setId }) => setId)).size === sections.length)
       .refine(sections => sections.reduce((total, { count }) => total + count, 0) <= examLimits.questions),
     revision: revisionField.nullable(),
@@ -35,11 +35,12 @@ const bodies = {
 const answer = (c: RequestContext, key: string, saved: object | null, permission: Permission, resource: string, status: 200 | 201 = 200) =>
   saved ? c.json({ [key]: saved }, status) : unsaved(c, permission, resource)
 
-route('GET', '/collections', 'member', 'organization', async c => c.json(await store(c).collections(sortCursor(c.req.query('cursor'), 2))))
-route('GET', '/collections/writable', 'member', 'organization', async c => c.json({ collections: await store(c).writable() }))
+/** The collections the session works on; `?can=content.write` those it may save into, for a page that does. */
+route('GET', '/collections', 'guarded', 'organization', async c =>
+  c.json(await store(c).collections(sortCursor(c.req.query('cursor'), 2), parseValue(z.literal('content.write').nullable(), c.req.query('can') ?? null))))
 route('POST', '/collections', 'content.write', 'organization', bodySize, async c =>
   answer(c, 'collection', await store(c).createCollection((await parsed(c, bodies.created)).title), 'content.write', c.get('scope').organization, 201))
-route('GET', '/collections/:id', 'content.read', here, async c => {
+route('GET', '/collections/:id', 'guarded', 'organization', async c => {
   const collection = await store(c).collection(idParam(c, 'id'))
   return collection ? c.json({ collection }) : notFound(c)
 })
@@ -59,7 +60,7 @@ route('PATCH', '/collections/:id', 'content.publish', here, bodySize, async c =>
   return answer(c, 'collection', await store(c).setPublished(id, action === 'publish', revision), 'content.publish', id)
 })
 
-route('GET', '/collections/:id/practice-sets', 'content.read', here, async c => c.json({ practiceSets: await store(c).practiceSets(idParam(c, 'id')) }))
+route('GET', '/collections/:id/practice-sets', 'content.read', here, async c => c.json(await store(c).practiceSets(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 2))))
 /** A practice set's draft and a page of its questions, after the page whose `nextCursor` the `cursor` query value is. */
 route('GET', '/practice-sets/:id', 'content.read', here, async c => {
   const page = await store(c).practiceSet(idParam(c, 'id'), keysetCursor(c.req.query('cursor')))
@@ -76,7 +77,7 @@ route('POST', '/practice-sets/:id/publish', 'content.publish', here, bodySize, a
   return answer(c, 'practiceSet', await store(c).publishPracticeSet(id, (await parsed(c, bodies.release)).revision), 'content.publish', id)
 })
 
-route('GET', '/collections/:id/exams', 'content.read', here, async c => c.json(await store(c).exams(idParam(c, 'id'))))
+route('GET', '/collections/:id/exams', 'content.read', here, async c => c.json(await store(c).exams(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 2))))
 route('GET', '/exams/:id', 'content.read', here, async c => {
   const exam = await store(c).exam(idParam(c, 'id'))
   return exam ? c.json({ exam }) : notFound(c)

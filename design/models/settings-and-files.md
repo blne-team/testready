@@ -35,13 +35,16 @@ The five site settings tables become `organization_settings` and `ai_settings`. 
 import type { AiCapability, AiSpeechVoice, LearnerQuotas, Locale } from '@testready/shared'
 
 export interface OrganizationSettings {
-  locales: { enabled: Locale[]; default: Locale; content: Locale }
+  languages: { enabled: Locale[]; default: Locale; content: Locale }
   registration: { open: boolean; domains: string[]; groupId: string | null }
-  sharedBoards: boolean; traceDays: number; uploadBytes: number
-  /** How much of a board the tutor reads with a question. */
-  tutorBoard: { tokens: number; objectChars: number }
-  quotas: LearnerQuotas; lessonGuide: string; revision: number
+  /** The largest upload, how much of a board the tutor reads with a question, and the quotas members start with. */
+  limits: { limits: { uploadBytes: number; tutorBoardTokens: number; tutorObjectChars: number }; quotas: LearnerQuotas }
+  retention: { days: number }
+  /** Planned: they come with shared boards and with the MCP tools. */
+  sharedBoards: boolean; lessonGuide: string
 }
+/** A section is saved with what it was when staff read it, so nobody overwrites a change they did not see. */
+export interface SavedSection<T> { value: T; expected: T }
 export interface OrganizationLimits { members: number | null; fileBytes: number | null; textBytes: number | null; platformAiTokens: number | null }
 
 export interface AiConfiguration {
@@ -59,11 +62,9 @@ export interface UploadGrant { url: string; headers: { Authorization: string; 'C
 ```mermaid
 classDiagram
   class SettingsRepository {
-    +settings()
-    +save(settings, revision)
-    +quotas(member)
-    +setMemberQuotas(member, quotas)
-    +setGroupQuotas(group, quotas)
+    +read()
+    +save(section, value, expected)
+    +setQuotas(holder, quotas, expected)
     +lessonGuide(topic)
   }
   class AiConfigurationRepository {

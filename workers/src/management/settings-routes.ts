@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { groupQuotasInput, languagesInput, limitsInput, memberQuotasInput, registrationInput, retentionInput } from '@testready/shared'
+import { groupQuotasInput, memberQuotasInput, settingsInputs, type SettingsSection } from '@testready/shared'
 import { organizationRoute, unchanged } from '../access/routes'
 import { fail, type App, type RequestContext } from '../platform/http'
 import { idParam, parsed } from '../platform/request'
@@ -15,20 +15,20 @@ route('GET', '/settings', 'member', 'organization', async c => {
   return settings ? c.json(settings) : fail(c, 'not_allowed', 403)
 })
 
-const inputs = { languages: languagesInput, registration: registrationInput, limits: limitsInput, retention: retentionInput }
-for (const section of Object.keys(inputs) as (keyof typeof inputs)[]) {
+for (const section of Object.keys(settingsInputs) as SettingsSection[]) {
   route('PUT', `/settings/${section}`, sectionPermission(section), 'organization', async c => {
-    const { revision, ...value } = await parsed(c, inputs[section])
-    return await store(c).save(section, value as never, revision) ? c.json(await store(c).read()) : unchanged(c)
+    const { value, expected } = await parsed(c, settingsInputs[section])
+    return await store(c).save(section, value, expected) ? c.json(await store(c).read()) : unchanged(c)
   })
 }
 
-const quotasSaved = async (c: RequestContext, saved: boolean) => saved ? c.body(null, 204) : unchanged(c)
+const quotasSaved = async (c: RequestContext, of: 'member' | 'group', id: string, saved: boolean) =>
+  saved ? c.body(null, 204) : unchanged(c, () => store(c).hasHolder(of, id))
 route('PUT', '/quotas/members/:id', 'limits.write', 'organization', async c => {
-  const { quotas, expected } = await parsed(c, memberQuotasInput)
-  return quotasSaved(c, await store(c).setQuotas('member', idParam(c, 'id'), quotas, expected))
+  const [id, { quotas, expected }] = [idParam(c, 'id'), await parsed(c, memberQuotasInput)]
+  return quotasSaved(c, 'member', id, await store(c).setQuotas('member', id, quotas, expected))
 })
 route('PUT', '/quotas/groups/:id', 'limits.write', 'organization', async c => {
-  const { quotas, expected } = await parsed(c, groupQuotasInput)
-  return quotasSaved(c, await store(c).setQuotas('group', idParam(c, 'id'), quotas, expected))
+  const [id, { quotas, expected }] = [idParam(c, 'id'), await parsed(c, groupQuotasInput)]
+  return quotasSaved(c, 'group', id, await store(c).setQuotas('group', id, quotas, expected))
 })

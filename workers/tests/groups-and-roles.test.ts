@@ -44,9 +44,13 @@ describe('groups', () => {
     expect((await add(org, manager, other, learner.id)).status).toBe(404)
     expect((await add(org, manager, mine, newId())).status).toBe(409)
     expect((await json(await org.call(manager, `/groups/${mine}/members`))).members).toEqual([{ id: learner.id, name: 'learner', email: 'learner@example.test', status: 'active' }])
+    // Suspending someone changes nothing about their groups.
+    const away = await org.member('away')
+    await sql(`UPDATE memberships SET status = 'suspended' WHERE id = ?`, away.id)
+    await expectStatus(add(org, manager, mine, away.id), 204)
     await expectStatus(org.call(manager, `/groups/${mine}/members/${learner.id}`, 'DELETE'), 204)
-    expect((await org.audited()).slice(-2).map(entry => [entry.action, entry.target, JSON.parse(entry.detail!)])).toEqual([
-      ['member.added_to_group', learner.id, { group: mine, groupName: 'Mine' }], ['member.removed_from_group', learner.id, { group: mine, groupName: 'Mine' }]])
+    expect((await org.audited()).slice(-3).map(entry => [entry.action, entry.target, JSON.parse(entry.detail!)])).toEqual([
+      ['member.added_to_group', learner.id, { group: mine, groupName: 'Mine' }], ['member.added_to_group', away.id, { group: mine, groupName: 'Mine' }], ['member.removed_from_group', learner.id, { group: mine, groupName: 'Mine' }]])
   })
 
   it('give their roles, so joining one takes someone who could give those, and nobody adds themself', async () => {

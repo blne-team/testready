@@ -65,11 +65,11 @@ export class GroupRepository extends ScopedRepository {
   }
 
   /**
-   * Adds the member whose id or email is `who` to group `id`: someone else, not suspended, by staff who could give them the
-   * group's roles. `already_member` when they are in it, null when there is no such member or the staff member may not.
+   * Adds the member whose id or email is `who` to group `id`: someone else, by staff who could give them the group's roles.
+   * `already_member` when they are in it, null when there is no such member or the staff member may not.
    */
   async add(id: string, who: string): Promise<'added' | 'already_member' | null> {
-    const chosen = `(SELECT id FROM memberships WHERE organization_id = ?1 AND (id = ?4 OR email = ?4 COLLATE NOCASE) AND status <> 'suspended' ORDER BY id = ?4 DESC LIMIT 1)`
+    const chosen = `(SELECT id FROM memberships WHERE organization_id = ?1 AND (id = ?4 OR email = ?4 COLLATE NOCASE) ORDER BY id = ?4 DESC LIMIT 1)`
     const [added] = await this.db.batch<{ member_id: string }>([
       this.prepare(`INSERT INTO group_members (organization_id, member_id, group_id) SELECT ?1, chosen.id, ?3 FROM ${chosen} chosen
         WHERE chosen.id <> ${actingMember} AND ${mayEnrol('?3')} ON CONFLICT DO NOTHING RETURNING member_id`, id, who),

@@ -391,7 +391,6 @@ CREATE TABLE organization_settings (
   file_bytes INTEGER NOT NULL, text_bytes INTEGER NOT NULL, learnings INTEGER NOT NULL, boards INTEGER NOT NULL, answer_chars INTEGER NOT NULL,
   -- The organization's own page of lesson_guide.
   lesson_guide TEXT NOT NULL DEFAULT '',
-  revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
   FOREIGN KEY (organization_id, registration_group_id) REFERENCES groups(organization_id, id)
 ) STRICT;
 CREATE TRIGGER groups_unregistered BEFORE DELETE ON groups BEGIN
