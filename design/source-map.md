@@ -115,9 +115,10 @@ workers/
                 learner groups give (group-settings.ts: groupSetting, the AI assignment's and the quotas'), the sign-in endpoints
                 (auth-endpoints.ts: authEndpoints, signInLimits), agent endpoints and the agent session header (agent-endpoints.ts)
   src/access/   who may do what in an organization: the one SQL rule over roles (rule.ts: allowed, knows, personMay), its other
-                conditions (conditions.ts: collectionOpen, ownWorkPlace), decisions before a route acts (access.ts), the
+                conditions (conditions.ts: collectionOpen, what of a learning opens, ownWorkPlace), decisions before a route acts (access.ts), the
                 routes of organizations and of the platform (routes.ts), the base of repositories (repository.ts), sessions,
-                the audit log (audit.ts) and personal spaces (resources.ts)
+                the audit log (audit.ts), what every authored record says of itself (authored.ts) and personal spaces
+                (resources.ts)
   src/sign-in/  how people get in: one-time links and joining an organization (links.ts, link-sql.ts, new-account.ts, organization-door.ts), passkeys, sign-in providers
                 and their settings (sign-in-providers.ts, site-sign-in.ts, provider-routes.ts), auth and account routes
                 (auth-routes.ts, account-routes.ts)
@@ -154,7 +155,8 @@ workers/
                 subrequest budget and writes the whole board atomically. A further page past the budget returns
                 `413 mistake_board_too_large` without creating the board), learner boards, a
                 lecture's among them (boards.ts: the one board access rule and the board scope; board-items.ts: a board's items
-                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of a member's own materials (own-material-routes.ts), Mistake boards, authoring for staff
+                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of a member's own materials (own-material-routes.ts), Mistake boards, studying (study.ts, study-routes.ts: home, a learning, a
+                lecture, places, answers and feedback), authoring for staff
                 and owners (authoring-store.ts: roles and the one lecture readiness rule; authoring.ts: CRUD, syllabus order and
                 publishing; authoring-routes.ts; composing-routes.ts: the lesson's paged read and guarded saves, narration rounds and
                 section text; authoring-sources.ts: guarded lesson saves; authoring-input.ts: request schemas MCP tools reuse),

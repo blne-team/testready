@@ -145,7 +145,6 @@ export const en = {
   tutorNoModel: 'The AI tutor isn’t available yet: no AI model is set up for your account.',
   generateNeedsModel: 'Generate needs an AI model, and none is set up for your account yet.',
   learningAskQuestion: 'What would you like to understand?',
-  learningSourcesChanged: 'A cited source changed. Review the citations and try again.',
   learningNoStaffLearnings: 'This collection has no staff learnings yet.',
   learningWithdrawConfirm: 'Learners will lose access to this content until it is published again.',
   learningWithdraw: 'Withdraw',

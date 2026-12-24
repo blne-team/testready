@@ -1,6 +1,6 @@
 # Content
 
-**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials.ts) as staff, learners and members with their own use them. So is [authoring learnings and lectures](../../workers/src/learning/authoring.ts), with their media and narration. What learners read of them, their practice, and reviews are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
+**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials.ts) as staff, learners and members with their own use them. So is [authoring learnings and lectures](../../workers/src/learning/authoring.ts), with their media and narration, and [studying them](../../workers/src/learning/study.ts). Practice, the tutor and reviews are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
 
 ## Tables
 
@@ -74,7 +74,6 @@ Learners always see the last publication. *Changed* means there is a newer draft
 
 ```ts
 import type { LectureInput, LessonHeader, LessonPage } from '@testready/shared'
-import type { LessonProblem } from './lessons.ts'
 
 export type LectureState = 'draft' | 'submitted' | 'published' | 'changed'
 export interface AuthoredLecture extends LectureInput {
@@ -90,10 +89,7 @@ export interface LectureReview {
   answer: { outcome: 'published' | 'returned'; by: { id: string; name: string }; comment: string; at: number } | { outcome: 'superseded'; at: number } | null
 }
 
-/** Why a lecture cannot be submitted or published yet. */
-export type LectureRefusal =
-  | { error: 'lesson_missing' } | { error: 'narration_incomplete'; remaining: number }
-  | { error: 'checks_failed'; problems: LessonProblem[] } | { error: 'lecture_changed'; revision: number }
+// Why a lecture cannot be submitted or published yet: `Problem`, with `no_lesson` or `narration_missing` (packages/shared/src/authored.ts).
 
 /** One save of a lesson: its header, the order of all its pages, and the pages this save writes. */
 export interface LessonSave { header: LessonHeader; order: string[]; pages: LessonPage[] }
@@ -121,7 +117,8 @@ classDiagram
     +saveModule(input, revision)
     +orderSyllabus(order)
     +saveGuide(text, revision)
-    +setPublished(item, published)
+    +publish(learning, items)
+    +withdraw(item)
     +remove(item)
   }
   class LectureAuthoring {
@@ -145,12 +142,14 @@ classDiagram
     +needed(id, revision)
     +serve(clip)
   }
-  class LearningRepository {
+  class Study {
     +home()
+    +learnings(cursor)
     +overview(learning)
     +lecture(learning, lecture)
-    +saveProgress(lecture, place)
+    +savePlace(lecture, revision, step)
     +answer(lecture, question, response)
+    +sendFeedback(lecture, feedback)
   }
   class MaterialStore {
     #beganSave(material, save)
@@ -177,7 +176,7 @@ classDiagram
   LectureAuthoring ..> LectureNarration : needs every clip
 ```
 
-`LearningAuthoring` and `LectureAuthoring` split today's authoring classes by what they save. `LearningRepository` is the learner's side only.
+`LearningAuthoring` and `LectureAuthoring` split today's authoring classes by what they save. `Study` is the learner's side only.
 
 ## Rules, and where each is kept
 
@@ -186,7 +185,8 @@ classDiagram
 | Only someone with `content.write` there creates, changes, uploads to or submits a lecture | The access rule in each statement. For an agent, both it and its person need the permission |
 | Only someone with `content.publish` publishes, returns or withdraws. Never an agent | The same, and no agent role contains it |
 | A submission is for the draft as it stands | A check on the table: `submitted_revision` equals `revision`. A save clears it |
-| A lecture is submitted or published only without errors and with all its narration. Warnings do not stop it | `LectureReviews.submit` and `LectureAuthoring.publish` |
+| A lecture is submitted or published only with a lesson and all its narration. What the checks find is advice | `LectureReviews.submit` and `LearningAuthoring.publish` |
+| Parts of a learning go live together or not at all | `LearningAuthoring.publish` claims them all first |
 | A reviewer publishes exactly what was submitted | `answer` names the revision |
 | One review waits at a time, and none is left behind | A unique index, and a trigger that closes it when the submission ends |
 | A material changes only when its save is complete | `MaterialStore`: the last batch makes the revision the material's |

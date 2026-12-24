@@ -37,7 +37,7 @@ export const hostedErrorCodes = [
   // `plot_expressions_too_long` when the plot expressions of one save or one lesson page exceed
   // `plotLimits.saveExpressionChars`; `feedback_limit` when an account sent its day's lecture feedback
   // (`lectureFeedbackLimits.perDay`)
-  'feedback_limit', 'lecture_changed', 'answer_limit', 'board_changed', 'board_save_too_large', 'plot_expressions_too_long', 'details_changed', 'learning_sources_changed',
+  'feedback_limit', 'lecture_changed', 'answer_limit', 'board_changed', 'board_save_too_large', 'plot_expressions_too_long', 'details_changed',
   'syllabus_limit',
   // An account's quotas (`LearnerQuotas`), each answered with the quota (`limit`) and how much is used (`used`, `QuotaUse`):
   // its stored files and its stored text in bytes, its own learnings, its own boards in a learning; and a written answer
@@ -58,9 +58,8 @@ export const hostedErrorCodes = [
   'ai_credential_name_taken', 'ai_credential_in_use', 'ai_profile_name_taken', 'ai_profile_in_use', 'ai_provider_auth', 'ai_provider_settings',
   'ai_provider_failed', 'tutor_context_changed', 'tutor_stopped', 'tutor_steer_limit', 'tutor_reply_limit', 'tutor_request_too_large',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',
-  // A lecture's narration could not be prepared: the speech provider failed, or a clip could not be claimed yet; and a
-  // lecture published before every clip of its narration is prepared
-  'narration_failed', 'narration_incomplete',
+  // A lecture's narration could not be prepared: the speech provider failed, or a clip could not be claimed yet
+  'narration_failed',
   // A stored file's key already holds other bytes, as a file never changes under its key; a file larger than the site's
   // upload limit for it (`maxBytes`: `wholeUploadBytes` for a file uploaded in one request, the upload limit for one in parts)
   'stored_file_conflict', 'file_too_large',

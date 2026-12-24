@@ -146,7 +146,6 @@ export const de: Messages = {
   tutorNoModel: 'Der KI-Tutor ist noch nicht verfügbar. Für Ihr Konto ist kein KI-Modell eingerichtet.',
   generateNeedsModel: 'Zum Erstellen von Fragen benötigen Sie ein KI-Modell. Für Ihr Konto ist noch keines eingerichtet.',
   learningAskQuestion: 'Was möchten Sie verstehen?',
-  learningSourcesChanged: 'Eine zitierte Quelle wurde geändert. Prüfen Sie die Quellenangaben und versuchen Sie es erneut.',
   learningNoStaffLearnings: 'Diese Sammlung enthält noch keine von Mitarbeitenden erstellten Kurse.',
   learningWithdrawConfirm: 'Lernende können erst nach erneuter Veröffentlichung wieder auf diese Inhalte zugreifen.',
   learningWithdraw: 'Veröffentlichung zurücknehmen',

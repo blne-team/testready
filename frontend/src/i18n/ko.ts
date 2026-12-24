@@ -146,7 +146,6 @@ export const ko: Messages = {
   tutorNoModel: '계정에 설정된 AI 모델이 없어 아직 AI 튜터를 이용할 수 없습니다.',
   generateNeedsModel: '문제를 생성하려면 AI 모델이 필요합니다. 계정에 아직 설정된 모델이 없습니다.',
   learningAskQuestion: '어떤 내용을 알고 싶으신가요?',
-  learningSourcesChanged: '인용한 출처가 변경되었습니다. 인용 출처를 확인하고 다시 시도하세요.',
   learningNoStaffLearnings: '이 컬렉션에는 담당자가 만든 강좌가 아직 없습니다.',
   learningWithdrawConfirm: '다시 공개할 때까지 학습자가 이 콘텐츠에 접근할 수 없습니다.',
   learningWithdraw: '공개 취소',

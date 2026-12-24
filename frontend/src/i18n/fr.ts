@@ -146,7 +146,6 @@ export const fr: Messages = {
   tutorNoModel: 'Le tuteur IA est indisponible pour le moment : aucun modèle n’est configuré pour votre compte.',
   generateNeedsModel: 'La génération nécessite un modèle d’IA. Aucun modèle n’est encore configuré pour votre compte.',
   learningAskQuestion: 'Que souhaitez-vous comprendre ?',
-  learningSourcesChanged: 'Une source citée a changé. Vérifiez les citations et réessayez.',
   learningNoStaffLearnings: 'Cette collection ne contient encore aucun cours du personnel.',
   learningWithdrawConfirm: 'Les apprenants n’auront plus accès à ce contenu jusqu’à sa republication.',
   learningWithdraw: 'Retirer de la publication',

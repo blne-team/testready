@@ -754,10 +754,12 @@ CREATE TRIGGER material_passages_reindexed AFTER UPDATE ON material_passages BEG
 CREATE TABLE lecture_progress (
   organization_id TEXT NOT NULL, member_id TEXT NOT NULL, lecture_id TEXT NOT NULL,
   revision INTEGER NOT NULL CHECK (revision >= 0), step INTEGER NOT NULL CHECK (step >= 0), completed INTEGER NOT NULL CHECK (completed IN (0, 1)),
+  updated_at INTEGER NOT NULL,
   PRIMARY KEY (organization_id, member_id, lecture_id),
   FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_id, lecture_id) REFERENCES learning_lectures(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX lecture_progress_latest ON lecture_progress(organization_id, member_id, updated_at DESC);
 CREATE INDEX lecture_progress_lecture ON lecture_progress(organization_id, lecture_id);
 CREATE TABLE lecture_feedback (
   organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL, lecture_id TEXT NOT NULL,

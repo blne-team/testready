@@ -14,7 +14,7 @@ const unitTests = 'tests/unit/**/*.test.ts'
 const waiting = [
   'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'board-items', 'board-media', 'catalog-lists',
   'checkpoints', 'collection-preview', 'conversations', 'course-pack', 'cpu-budget', 'data', 'exams', 'learning',
-  'learning-data', 'learning-integrity', 'lecture-feedback', 'material-uses', 'mcp',
+  'learning-data', 'learning-integrity', 'material-uses', 'mcp',
   'media-queue', 'mistakes', 'pi-tutor', 'practice', 'practice-modes',
   'quotas', 'site-languages', 'tutor', 'tutor-board',
 ]

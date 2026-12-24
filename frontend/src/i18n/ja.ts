@@ -146,7 +146,6 @@ export const ja: Messages = {
   tutorNoModel: 'アカウントにAIモデルが設定されていないため、AIチューターはまだ利用できません。',
   generateNeedsModel: '問題作成にはAIモデルが必要ですが、アカウントにはまだ設定されていません。',
   learningAskQuestion: '何について知りたいですか？',
-  learningSourcesChanged: '引用元が変更されました。引用を確認して、もう一度お試しください。',
   learningNoStaffLearnings: 'このコレクションには、スタッフが作成したコースがまだありません。',
   learningWithdrawConfirm: '再公開するまで、学習者はこのコンテンツを利用できなくなります。',
   learningWithdraw: '公開を取り消す',

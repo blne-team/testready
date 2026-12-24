@@ -60,6 +60,12 @@ export interface LearningSummary {
   owned: boolean
 }
 
+/** A learning as a member's list shows it, with how many lectures open for them and how many they finished. */
+export interface StudiedLearning extends LearningSummary {
+  lectures: number
+  completed: number
+}
+
 /** A module's editable details. Its place in the syllabus is the server's: a new module comes last (see `SyllabusOrder`). */
 export interface ModuleInput {
   title: string
@@ -169,8 +175,8 @@ export interface LearningOverview extends LearningSummary {
   materials: OwnMaterial[]
   /** The learner's checkpoint attempts in the learning, newest first: at most `learningLimits.checkpointAttempts`. */
   attempts: LectureAttempt[]
-  /** Whether the account can open the learning's editor. */
-  canEdit: boolean
+  /** What the member can do here: open its editor, keep boards and materials of their own in it, and ask its tutor. */
+  can: { edit: boolean; keepWork: boolean; ask: boolean }
 }
 
 export interface LearningLecture extends Omit<LectureInput, 'references' | 'practice'>, LectureSummary {
@@ -384,25 +390,15 @@ export interface LearningCollection {
   title: string
 }
 
-/** A page of the learnings the account can open (`GET /learning/learnings?cursor=`), with the cursor of the next, null on the last. */
-export interface LearningPage {
-  learnings: LearningSummary[]
-  nextCursor: string | null
-}
-
-/** A page of the collections the account can create a learning of its own from (`GET /learning/collections?cursor=`). */
-export interface LearningCollectionPage {
-  collections: LearningCollection[]
-  nextCursor: string | null
-}
-
 /**
- * `GET /learning`: the first page of the learnings the account can open, and of the collections it can create a learning
- * of its own from (empty without `learning.create`), each with the cursor of its next page.
+ * `GET …/home`: what a member's home opens with. `resume` is the lecture they were last in and how many of its steps are on
+ * their board, or the next one when they finished it; null before they start one. `makes` is whether they can make a
+ * learning of their own.
  */
-export interface LearningHome extends LearningPage {
-  collections: LearningCollection[]
-  nextCollectionsCursor: string | null
+export interface LearnerHome {
+  resume: { learning: { id: string; title: string }; lecture: { id: string; title: string }; step: number; steps: number } | null
+  learnings: ItemPage<StudiedLearning>
+  makes: boolean
 }
 
 /**
@@ -441,7 +437,8 @@ export interface LearnerLessonPages {
 export interface LectureRead {
   lecture: Omit<LearningLecture, 'lesson' | 'narration'> & { lesson: Omit<LearnerLesson, 'pages'> }
   lesson: LearnerLessonPages
-  board: LecturePage['board']
+  /** The member's board on the lecture, once they have one. */
+  board: string | null
   step: number | null
 }
 

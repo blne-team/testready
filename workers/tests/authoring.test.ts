@@ -78,7 +78,7 @@ describe('staff learnings', () => {
   })
 
   it('publish all of what was chosen or nothing, naming each problem', async () => {
-    const { author, learning, module, lecture, addLecture, publish } = await lectureFixture()
+    const { org, collection, author, learning, module, lecture, addLecture, publish } = await lectureFixture()
     const bare = await addLecture('No lesson yet')
     expect(await json(await publish(['learning', learning, 0], ['module', module, 0], ['lecture', lecture, 1], ['lecture', bare, 0]), 409)).toEqual({
       error: 'not_ready', problems: [{ code: 'no_lesson', item: { kind: 'lecture', id: bare, title: 'No lesson yet' } }] })
@@ -86,8 +86,9 @@ describe('staff learnings', () => {
     // One that moved on since the page read it stops them all, and comes back as it is.
     expect(await json(await publish(['learning', learning, 0], ['lecture', lecture, 0]), 409)).toMatchObject({ error: 'management_conflict', current: { lectures: [{ id: lecture, revision: 1 }, { id: bare }] } })
     // A part of another learning is no part of this one.
-    const other = await lectureFixture()
+    const other = await lectureFixture({}, org, collection)
     expect((await publish(['lecture', other.lecture, 1])).status).toBe(409)
+    expect((await publish(['learning', other.learning, 0])).status).toBe(409)
     expect((await workspaceOf(author, learning)).learning.state).toBe('draft')
   })
 

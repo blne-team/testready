@@ -146,7 +146,6 @@ export const ar: Messages = {
   tutorNoModel: 'المعلّم الذكي غير متاح بعد، إذ لم يُعدّ نموذج ذكاء اصطناعي لحسابك.',
   generateNeedsModel: 'يتطلب التوليد نموذج ذكاء اصطناعي، ولم يُعدّ أي نموذج لحسابك بعد.',
   learningAskQuestion: 'ما الذي ترغب في فهمه؟',
-  learningSourcesChanged: 'تغيّر أحد المصادر المستشهد بها. راجع الاستشهادات وحاول مجددًا.',
   learningNoStaffLearnings: 'لا توجد دورات لفريق العمل في هذه المجموعة بعد.',
   learningWithdrawConfirm: 'سيفقد المتعلّمون إمكانية الوصول إلى هذا المحتوى إلى أن يُنشر مجددًا.',
   learningWithdraw: 'سحب من النشر',

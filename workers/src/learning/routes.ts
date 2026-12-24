@@ -1,48 +1,27 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  answerBodyBytes, boardChangesFields, lectureFeedbackKinds, lectureFeedbackLimits, changesEachItemOnce, itemResponse, learningLimits, lessonId, mistakeLimits, requestBodyLimits, type LearningCollectionPage, type LearningHome, type LearningPage,
-  withinPlotBudget, type BoardItemsPage, type LearnerLessonPages, type LearningMistake, type LectureRead, type LessonAnswer,
+  boardChangesFields, changesEachItemOnce, learningLimits, mistakeLimits, requestBodyLimits, withinPlotBudget, type BoardItemsPage, type LearningMistake,
 } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
+import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { wholeUpload } from '../platform/stored-objects'
 import { BoardImages } from './board-images'
 import { fileUse } from './stored-file-uses'
 import { LearningBoardRepository, type BoardRef } from './boards'
 import { discardProposal, keepProposal } from './board-proposals'
-import { LectureFeedbackStore } from './feedback'
 import { LearningMistakeRepository } from './mistakes'
-import { collectionCursor, learningCursor, LearningRepository } from './repository'
-import { idCursor, idField, idParam as param, notFound, optionalTrimmedField, parsed, positionCursor, revisionField, trimmedField } from '../platform/request'
+import { idCursor, idField, idParam as param, notFound, optionalTrimmedField, parsed, revisionField, trimmedField } from '../platform/request'
 
 export const learningRoutes = new Hono<App>()
 const route = hostedRoute(learningRoutes)
 const size = requestBodyLimit(requestBodyLimits.learning)
 const itemsSize = requestBodyLimit(requestBodyLimits.board, 'board_save_too_large')
 
-/**
- * A learner reaches a lecture or board only through its learning: `/learnings/:id/lectures/:lectureId` and
- * `/learnings/:id/boards/:boardId`, so a lecture or board of another learning is not found.
- */
-const lecturePath = '/learnings/:id/lectures/:lectureId'
+/** A learner reaches a board only through its learning, so a board of another learning is not found. */
 const boardPath = '/learnings/:id/boards/:boardId'
-const lectureOf = (c: RequestContext) => ({ learningId: param(c, 'id'), id: param(c, 'lectureId') })
 const boardOf = (c: RequestContext): BoardRef => ({ learningId: param(c, 'id'), id: param(c, 'boardId') })
 
-/** `PUT …/lectures/:lectureId/progress`: how many steps of the lesson are on the learner's board, at the published revision they read. */
-const progressBody = z.strictObject({ revision: revisionField, step: z.number().int().min(0) })
-/** `POST …/lectures/:lectureId/answers`: an answer to a question stop of the lesson at the published revision the learner read. */
-const answerBody = z.strictObject({ revision: revisionField, questionId: lessonId, response: itemResponse })
-/**
- * `POST …/lectures/:lectureId/feedback`: what the learner tells the site about the lecture and where in its lesson they
- * were, with the id the browser gives the draft.
- */
-const feedbackBody = z.strictObject({
-  id: idField, kind: z.enum(lectureFeedbackKinds), message: trimmedField(lectureFeedbackLimits.messageChars),
-  revision: revisionField, page: z.int().min(1), step: z.int().min(0),
-})
 /** `PUT …/boards/:boardId`: a board of the learner's own with its title, or their board on a lecture of the learning. */
 const newBoardBody = z.union([z.strictObject({ title: trimmedField(learningLimits.title) }), z.strictObject({ lectureId: idField })])
 /** A Mistake board's title, and the label its notes name each source of a mistake with, in the learner's language. */
@@ -57,81 +36,10 @@ const boardDetailsBody = z.strictObject({
   title: trimmedField(learningLimits.title), goal: optionalTrimmedField(learningLimits.goal), detailsRevision: revisionField,
 })
 
-// The first page of the learnings the account can open and of the collections it may start one in, then the next pages
-// of each; the MCP tools list learnings here too.
-route('GET', '/', 'learning.read', { agent: 'learning:read' }, async c => c.json(await new LearningRepository(c).home() satisfies LearningHome))
-route('GET', '/learnings', 'learning.read', { agent: 'learning:read' }, async c =>
-  c.json(await new LearningRepository(c).learningPage(learningCursor(c.req.query('cursor'))) satisfies LearningPage))
-route('GET', '/collections', 'learning.read', async c =>
-  c.json(await new LearningRepository(c).collectionPage(collectionCursor(c.req.query('cursor'))) satisfies LearningCollectionPage))
-
-route('GET', '/learnings/:id', 'learning.read', async c => {
-  const learning = await new LearningRepository(c).overview(param(c, 'id'))
-  return learning ? c.json({ learning }) : notFound(c)
-})
-
 // The learner's open mistakes in the learning, which its Records page shows.
 route('GET', '/learnings/:id/mistakes', 'learning.read', async c => {
   const mistakes = await new LearningMistakeRepository(c).list(param(c, 'id'))
   return mistakes ? c.json({ mistakes } satisfies { mistakes: LearningMistake[] }) : notFound(c)
-})
-
-// The lecture with the first page of its lesson's pages and the learner's board on it once they have one.
-route('GET', lecturePath, 'learning.read', async c => {
-  const { learningId, id } = lectureOf(c)
-  const [lecture, board] = await Promise.all([
-    new LearningRepository(c).lecture(learningId, id), new LearningBoardRepository(c).lectureBoard(learningId, id),
-  ])
-  return lecture ? c.json({ ...lecture, board } satisfies LectureRead) : notFound(c)
-})
-
-// The page of the lesson's pages of the published revision after the page position `cursor` names, naming the revision.
-route('GET', `${lecturePath}/lesson`, 'learning.read', async c => {
-  const { learningId, id } = lectureOf(c)
-  const pages = await new LearningRepository(c).lessonPages(learningId, id, positionCursor(c.req.query('cursor')) ?? badRequest())
-  return pages ? c.json(pages satisfies LearnerLessonPages) : notFound(c)
-})
-
-route('PUT', `${lecturePath}/progress`, 'learning.read', size, async c => {
-  const { learningId, id } = lectureOf(c)
-  const { revision, step } = await parsed(c, progressBody)
-  const saved = await new LearningRepository(c).savePosition(learningId, id, revision, step)
-  if (saved === 'saved') return c.body(null, 204)
-  if (saved === 'invalid') return badRequest()
-  const access = await reauthorize(c, 'learning.read')
-  if (access.response) return access.response
-  return saved === 'changed' ? fail(c, 'lecture_changed', 409) : notFound(c)
-})
-
-/**
- * Grades an answer to a question stop and records it, as the one request a question stop makes; answers what the lesson
- * says to it. A written answer is judged by the learner's model.
- */
-route('POST', `${lecturePath}/answers`, 'learning.read', requestBodyLimit(answerBodyBytes), async c => {
-  const { learningId, id } = lectureOf(c)
-  const { revision, questionId, response } = await parsed(c, answerBody)
-  const answer = await new LearningRepository(c).answer(learningId, id, revision, questionId, response,
-    writtenAnswerJudge(c.env, c.get('actor').id))
-  if (answer !== null && typeof answer === 'object') return c.json({ answer } satisfies { answer: LessonAnswer })
-  if (answer === 'invalid') return badRequest()
-  const access = await reauthorize(c, 'learning.read')
-  if (access.response) return access.response
-  if (answer === 'changed') return fail(c, 'lecture_changed', 409)
-  if (answer === 'limit') return fail(c, 'answer_limit', 409)
-  return answer === null ? notFound(c) : fail(c, answer, judgeRefusalStatus[answer])
-})
-
-// Feedback on a lecture of a staff learning, which the site's owner reads without who sent it.
-route('POST', `${lecturePath}/feedback`, 'learning.read', size, async c => {
-  const { learningId, id } = lectureOf(c)
-  const { id: feedbackId, ...feedback } = await parsed(c, feedbackBody)
-  const sent = await new LectureFeedbackStore(c).send(learningId, id, feedbackId, feedback)
-  if (sent === 'sent') return c.body(null, 204)
-  if (sent === 'invalid') return badRequest()
-  const access = await reauthorize(c, 'learning.read')
-  if (access.response) return access.response
-  if (sent === 'changed') return fail(c, 'lecture_changed', 409)
-  return sent === 'limit' ? fail(c, 'feedback_limit', 429) : notFound(c)
 })
 
 /**

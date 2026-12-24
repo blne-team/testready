@@ -146,7 +146,6 @@ export const zh: Messages = {
   tutorNoModel: '你的账号尚未配置 AI 模型，暂时无法使用 AI 助教。',
   generateNeedsModel: '你的账号尚未配置 AI 模型，暂时无法使用生成功能。',
   learningAskQuestion: '你想了解什么？',
-  learningSourcesChanged: '引用的资料已更改。请核对引用后重试。',
   learningNoStaffLearnings: '此内容集暂无工作人员编写的课程。',
   learningWithdrawConfirm: '撤回后，学习者需等内容重新发布才能访问。',
   learningWithdraw: '撤回',

@@ -67,7 +67,7 @@ export interface Problem { code: string; item: { kind: ResourceKind; id: string;
 
 ## Where the API stands
 
-The calls of settings, people, groups, roles, collections, practice sets, exams, materials and the authoring of learnings keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
+The calls of settings, people, groups, roles, collections, practice sets, exams, materials and learnings, for their authors and for those who study them, keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
 
 | Error | Means | Carries |
 | --- | --- | --- |
@@ -80,6 +80,8 @@ The calls of settings, people, groups, roles, collections, practice sets, exams,
 
 - **Parts of a learning go live together or not at all** (`PUT …/authoring/learnings/:id/publication`). Only a lecture can be unready: without a lesson, or with narration missing.
 - **A save checks only the sources it adds.** A reference that went out of date when its material was republished no longer blocks the author.
+- **Home** (`GET …/home`) goes on at the lecture the learner was last in, or the next one once they finished it. Mistakes to retry, exams and suggestions join it when practice and boards move.
+- **A learning says what one can do in it** (`can`): open its editor, keep work of one's own, ask the tutor.
 - **What the checks find in a lesson is advice.** It never stops a publication.
 
 ## On every page
