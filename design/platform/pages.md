@@ -107,6 +107,7 @@ The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../fronten
 - **Practice is chosen, then checked,** so a slip of the finger is not an answer. The verdict says why, the focus moves on to the next question, and the last one leads to the results without asking.
 - **Every attempt has one page,** whatever it asks from. An exam adds a clock and keeps its verdicts to itself.
 - **The lesson has a surface of its own.** Boards and the tutor will lie over it when they move, so a lecture never waits for them.
+- **Planned next in Learn:** Home as one's own courses, Explore for everything one can reach, and a page for each course ([courses.md](courses.md)).
 - **Not there yet from the prototype:** a tile for every question met in a learning, and all of Teach (a collection's overview, ordering by dragging, publishing in steps).
 - **Not there yet in Learn:** boards, own materials and learnings, the tutor, search, and written answers, which need the organization's AI.
 
