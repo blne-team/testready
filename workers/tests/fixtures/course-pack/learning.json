@@ -1,2992 +1,1483 @@
 {
-  "learnings": [
+ "id": "01a25000-0000-7000-8000-000000000040",
+ "title": "Sample lessons",
+ "description": "Three short lessons in different fields: science, language and mathematics.",
+ "references": [],
+ "guide": "Ask the learner to predict what comes next before each step.",
+ "modules": [
+  {
+   "id": "01a25000-0000-7000-8000-000000000041",
+   "title": "Sample lessons",
+   "description": "One lesson each in science, language and mathematics.",
+   "lectures": [
     {
-      "id": "01a25000-0000-7000-8000-000000000040",
-      "collection_id": "01a25000-0000-7000-8000-000000000001",
-      "owner_id": null,
-      "revision": 0,
-      "draft": {
-        "title": "Sample lessons",
-        "description": "Three short lessons in different fields: science, language and mathematics.",
-        "references": []
-      },
-      "published_revision": 0,
-      "publication": {
-        "title": "Sample lessons",
-        "description": "Three short lessons in different fields: science, language and mathematics.",
-        "references": []
-      }
-    }
-  ],
-  "guides": [
-    {
-      "learning_id": "01a25000-0000-7000-8000-000000000040",
-      "revision": 0,
-      "instructions": "Ask the learner to predict what comes next before each step.",
-      "published_revision": 0,
-      "publication": "Ask the learner to predict what comes next before each step."
-    }
-  ],
-  "modules": [
-    {
-      "id": "01a25000-0000-7000-8000-000000000041",
-      "learning_id": "01a25000-0000-7000-8000-000000000040",
-      "revision": 0,
-      "draft": {
-        "title": "Sample lessons",
-        "description": "One lesson each in science, language and mathematics.",
-        "position": 1
-      },
-      "published_revision": 0,
-      "publication": {
-        "title": "Sample lessons",
-        "description": "One lesson each in science, language and mathematics.",
-        "position": 1
-      }
-    }
-  ],
-  "lectures": [
-    {
-      "id": "01a25000-0000-7000-8000-000000000042",
-      "learning_id": "01a25000-0000-7000-8000-000000000040",
-      "module_id": "01a25000-0000-7000-8000-000000000041",
-      "revision": 0,
-      "draft": {
-        "title": "The water cycle",
-        "objectives": "- Trace water through evaporation, condensation and precipitation.\n- Explain where rain comes from.",
-        "references": [],
-        "practice": null,
-        "position": 1,
-        "lesson": {
-          "version": 1,
-          "lang": "en",
-          "pages": [
-            {
-              "id": "p1",
-              "regions": [
-                {
-                  "id": "scene",
-                  "kind": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 3,
-                    "width": 60,
-                    "height": 94
-                  }
-                },
-                {
-                  "id": "notes",
-                  "kind": "flow",
-                  "box": {
-                    "x": 65,
-                    "y": 3,
-                    "width": 33,
-                    "height": 94
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "title",
-                  "region": "scene",
-                  "box": {
-                    "x": 2,
-                    "y": 1,
-                    "width": 70,
-                    "height": 11
-                  },
-                  "kind": "heading",
-                  "text": "The water cycle"
-                },
-                {
-                  "id": "question",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Today:** where does rain come from?"
-                },
-                {
-                  "id": "sun",
-                  "region": "scene",
-                  "box": {
-                    "x": 82,
-                    "y": 4,
-                    "width": 13,
-                    "height": 15
-                  },
-                  "kind": "ellipse",
-                  "fill": true,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "rays",
-                  "region": "scene",
-                  "box": {
-                    "x": 77,
-                    "y": 0,
-                    "width": 23,
-                    "height": 23
-                  },
-                  "kind": "path",
-                  "d": "M50 0 L50 12 M50 88 L50 100 M0 50 L12 50 M88 50 L100 50 M15 15 L23 23 M77 77 L85 85 M85 15 L77 23 M23 77 L15 85",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "sea",
-                  "region": "scene",
-                  "box": {
-                    "x": 0,
-                    "y": 80,
-                    "width": 52,
-                    "height": 16
-                  },
-                  "kind": "path",
-                  "d": "M0 25 Q12.5 5 25 25 T50 25 T75 25 T100 25 M0 70 Q12.5 50 25 70 T50 70 T75 70 T100 70",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "blue"
-                },
-                {
-                  "id": "sea-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 2,
-                    "y": 72,
-                    "width": 12,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "sea",
-                  "color": "blue"
-                },
-                {
-                  "id": "evaporation",
-                  "region": "scene",
-                  "box": {
-                    "x": 16,
-                    "y": 40,
-                    "width": 22,
-                    "height": 36
-                  },
-                  "kind": "arrow",
-                  "points": [
-                    10,
-                    100,
-                    90,
-                    0
-                  ],
-                  "dashed": true,
-                  "color": "ink"
-                },
-                {
-                  "id": "evaporation-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 0,
-                    "y": 52,
-                    "width": 17,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "evaporation",
-                  "color": "ink"
-                },
-                {
-                  "id": "term-evaporation",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Evaporation**: liquid water → water vapour. Takes energy in."
-                },
-                {
-                  "id": "cloud",
-                  "region": "scene",
-                  "box": {
-                    "x": 38,
-                    "y": 20,
-                    "width": 30,
-                    "height": 17
-                  },
-                  "kind": "path",
-                  "d": "M20 85 C5 85 5 55 20 52 C20 25 45 15 55 35 C62 10 90 15 88 45 C100 48 100 85 85 85 Z",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "ink"
-                },
-                {
-                  "id": "show-cloud",
-                  "region": "notes",
-                  "kind": "control",
-                  "input": "switch",
-                  "text": "Show the cloud",
-                  "initial": 0,
-                  "bindings": [
-                    {
-                      "object": "cloud",
-                      "track": "opacity",
-                      "from": 0,
-                      "to": 1
-                    },
-                    {
-                      "object": "cloud",
-                      "track": "scale",
-                      "from": 0.6,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "condensation-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 40,
-                    "y": 13,
-                    "width": 26,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "condensation",
-                  "color": "ink"
-                },
-                {
-                  "id": "term-condensation",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Condensation**: vapour cools into droplets. Gives energy out."
-                },
-                {
-                  "id": "heavy-droplets",
-                  "region": "notes",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "What happens when the droplets in a cloud grow too heavy?",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "evaporate",
-                          "text": "They evaporate again",
-                          "correct": false,
-                          "feedback": "Evaporation needs heat, and the rising air is cooling. Think about what gravity does to something heavy."
-                        },
-                        {
-                          "id": "fall",
-                          "text": "They fall as precipitation",
-                          "correct": true,
-                          "feedback": "Once droplets merge and grow heavy enough, gravity wins and they fall."
-                        },
-                        {
-                          "id": "stay",
-                          "text": "They stay in the cloud",
-                          "correct": false,
-                          "feedback": "Clouds do not hold water forever. The droplets keep merging until the air can no longer hold them up."
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
-                  "id": "rain",
-                  "region": "scene",
-                  "box": {
-                    "x": 44,
-                    "y": 40,
-                    "width": 16,
-                    "height": 20
-                  },
-                  "kind": "path",
-                  "d": "M20 0 L12 30 M50 0 L42 30 M80 0 L72 30 M35 45 L27 75 M65 45 L57 75",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "blue"
-                },
-                {
-                  "id": "land",
-                  "region": "scene",
-                  "box": {
-                    "x": 58,
-                    "y": 58,
-                    "width": 42,
-                    "height": 38
-                  },
-                  "kind": "path",
-                  "d": "M0 100 L30 20 L48 55 L65 30 L100 100 Z",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "green"
-                },
-                {
-                  "id": "precipitation-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 62,
-                    "y": 43,
-                    "width": 26,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "precipitation",
-                  "color": "ink"
-                },
-                {
-                  "id": "term-precipitation",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Precipitation**: heavy droplets fall as rain, snow or hail."
-                },
-                {
-                  "id": "collection",
-                  "region": "scene",
-                  "box": {
-                    "x": 30,
-                    "y": 86,
-                    "width": 30,
-                    "height": 12
-                  },
-                  "kind": "arrow",
-                  "points": [
-                    100,
-                    20,
-                    50,
-                    90,
-                    0,
-                    40
-                  ],
-                  "dashed": false,
-                  "color": "blue"
-                },
-                {
-                  "id": "collection-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 38,
-                    "y": 75,
-                    "width": 18,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "collection",
-                  "color": "blue"
-                },
-                {
-                  "id": "term-collection",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Collection**: rivers and groundwater carry water back to the sea."
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s1",
-                  "say": "Today's question: where does rain actually come from? We will build the answer on the board.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "question"
-                    }
-                  ]
-                },
-                {
-                  "id": "s2",
-                  "say": "Start with the energy source. The Sun heats the surface of the sea.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "sun",
-                      "at": {
-                        "said": "The Sun"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "rays",
-                      "at": {
-                        "said": "heats"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "sea",
-                      "at": {
-                        "said": "the sea"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "sea-label",
-                      "at": {
-                        "said": "the sea"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "s3",
-                  "say": "Warmed water evaporates: liquid water becomes invisible water vapour, and it rises.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "evaporation",
-                      "at": {
-                        "said": "evaporates"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "evaporation-label",
-                      "at": {
-                        "said": "evaporates"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-evaporation",
-                      "at": {
-                        "said": "water vapour"
-                      }
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "evaporation",
-                      "track": "trace",
-                      "at": {
-                        "said": "evaporates"
-                      },
-                      "until": {
-                        "said": "it rises",
-                        "edge": "end"
-                      },
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s4",
-                  "say": "As the vapour rises it cools and condenses into tiny droplets. Those droplets are the cloud.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "cloud"
-                    },
-                    {
-                      "op": "add",
-                      "id": "condensation-label"
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-condensation"
-                    },
-                    {
-                      "op": "add",
-                      "id": "show-cloud"
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "show-cloud",
-                      "track": "value",
-                      "at": 0.25,
-                      "until": 0.75,
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s5",
-                  "say": "Before I draw the next part, it is your turn. What happens when the droplets get too heavy?",
-                  "ops": [
-                    {
-                      "op": "erase",
-                      "id": "show-cloud"
-                    },
-                    {
-                      "op": "add",
-                      "id": "heavy-droplets"
-                    }
-                  ],
-                  "ask": "heavy-droplets"
-                },
-                {
-                  "id": "s6",
-                  "say": "They fall. Rain, snow or hail: all of it is precipitation, and here it lands on the hills.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "rain"
-                    },
-                    {
-                      "op": "add",
-                      "id": "land"
-                    },
-                    {
-                      "op": "add",
-                      "id": "precipitation-label"
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-precipitation"
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "rain",
-                      "track": "y",
-                      "at": 0,
-                      "until": 0.4,
-                      "from": -25,
-                      "to": 0
-                    }
-                  ]
-                },
-                {
-                  "id": "s7",
-                  "say": "On land, water runs off in rivers or soaks into the ground, and makes its way back to the sea.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "collection",
-                      "at": {
-                        "said": "water runs off"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "collection-label",
-                      "at": {
-                        "said": "water runs off"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-collection",
-                      "at": {
-                        "said": "back to the sea"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "s8",
-                  "say": "Notice the two energy steps. Evaporation takes energy in, and condensation gives it back out.",
-                  "ops": [
-                    {
-                      "op": "emphasize",
-                      "id": "term-evaporation",
-                      "mark": "highlight"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "term-condensation",
-                      "mark": "highlight"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "id": "p2",
-              "regions": [
-                {
-                  "id": "summary",
-                  "kind": "flow",
-                  "box": {
-                    "x": 3,
-                    "y": 4,
-                    "width": 55,
-                    "height": 92
-                  }
-                },
-                {
-                  "id": "check",
-                  "kind": "flow",
-                  "box": {
-                    "x": 62,
-                    "y": 4,
-                    "width": 35,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "summary-title",
-                  "region": "summary",
-                  "kind": "heading",
-                  "text": "One closed loop"
-                },
-                {
-                  "id": "summary-steps",
-                  "region": "summary",
-                  "kind": "text",
-                  "text": "1. **Evaporation**: the Sun's heat lifts water as vapour.\n2. **Condensation**: rising vapour cools into cloud droplets.\n3. **Precipitation**: heavy droplets fall.\n4. **Collection**: water returns to the sea, and the loop starts again."
-                },
-                {
-                  "id": "summary-key",
-                  "region": "summary",
-                  "kind": "callout",
-                  "tone": "key",
-                  "text": "The Sun supplies the energy that lifts the water; gravity brings it back down."
-                },
-                {
-                  "id": "heat-release",
-                  "region": "check",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "Which step releases heat into the air?",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "evaporation",
-                          "text": "Evaporation",
-                          "correct": false,
-                          "feedback": "Evaporation takes heat in: that is why sunlight drives it."
-                        },
-                        {
-                          "id": "condensation",
-                          "text": "Condensation",
-                          "correct": true,
-                          "feedback": "When vapour turns back into droplets, it gives back the energy evaporation took in."
-                        },
-                        {
-                          "id": "precipitation",
-                          "text": "Precipitation",
-                          "correct": false,
-                          "feedback": "Falling water does not change state, so no heat is released by the fall itself."
-                        },
-                        {
-                          "id": "collection",
-                          "text": "Collection",
-                          "correct": false,
-                          "feedback": "Collection moves liquid water around; it does not change its state."
-                        }
-                      ]
-                    }
-                  }
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s9",
-                  "say": "Let us put it together on a fresh board: one closed loop, in four steps.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "summary-title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "summary-steps"
-                    }
-                  ]
-                },
-                {
-                  "id": "s10",
-                  "say": "The Sun lifts the water, and gravity brings it back down. One last check before we finish.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "summary-key"
-                    },
-                    {
-                      "op": "add",
-                      "id": "heat-release"
-                    }
-                  ],
-                  "ask": "heat-release"
-                },
-                {
-                  "id": "s11",
-                  "say": "That is the whole cycle. Keep this board: your notes stay on it.",
-                  "ops": [
-                    {
-                      "op": "emphasize",
-                      "id": "summary-key",
-                      "mark": "underline"
-                    }
-                  ]
-                }
-              ]
-            }
+     "id": "01a25000-0000-7000-8000-000000000042",
+     "title": "The water cycle",
+     "objectives": "- Trace water through evaporation, condensation and precipitation.\n- Explain where rain comes from.",
+     "references": [],
+     "practice": {
+      "setId": "01a25000-0000-7000-8000-000000000050",
+      "version": 1,
+      "questionIds": [
+       "01a25000-0000-7000-8000-000000000051",
+       "01a25000-0000-7000-8000-000000000052",
+       "01a25000-0000-7000-8000-000000000053"
+      ]
+     },
+     "lesson": {
+      "version": 1,
+      "lang": "en",
+      "pages": [
+       {
+        "id": "p1",
+        "regions": [
+         {
+          "id": "scene",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 3,
+           "width": 60,
+           "height": 94
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "flow",
+          "box": {
+           "x": 65,
+           "y": 3,
+           "width": 33,
+           "height": 94
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "title",
+          "region": "scene",
+          "box": {
+           "x": 2,
+           "y": 1,
+           "width": 70,
+           "height": 11
+          },
+          "kind": "heading",
+          "text": "The water cycle"
+         },
+         {
+          "id": "question",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Today:** where does rain come from?"
+         },
+         {
+          "id": "sun",
+          "region": "scene",
+          "box": {
+           "x": 82,
+           "y": 4,
+           "width": 13,
+           "height": 15
+          },
+          "kind": "ellipse",
+          "fill": true,
+          "dashed": false,
+          "color": "yellow"
+         },
+         {
+          "id": "rays",
+          "region": "scene",
+          "box": {
+           "x": 77,
+           "y": 0,
+           "width": 23,
+           "height": 23
+          },
+          "kind": "path",
+          "d": "M50 0 L50 12 M50 88 L50 100 M0 50 L12 50 M88 50 L100 50 M15 15 L23 23 M77 77 L85 85 M85 15 L77 23 M23 77 L15 85",
+          "fill": false,
+          "dashed": false,
+          "color": "yellow"
+         },
+         {
+          "id": "sea",
+          "region": "scene",
+          "box": {
+           "x": 0,
+           "y": 80,
+           "width": 52,
+           "height": 16
+          },
+          "kind": "path",
+          "d": "M0 25 Q12.5 5 25 25 T50 25 T75 25 T100 25 M0 70 Q12.5 50 25 70 T50 70 T75 70 T100 70",
+          "fill": false,
+          "dashed": false,
+          "color": "blue"
+         },
+         {
+          "id": "sea-label",
+          "region": "scene",
+          "box": {
+           "x": 2,
+           "y": 72,
+           "width": 12,
+           "height": 6
+          },
+          "kind": "label",
+          "text": "sea",
+          "color": "blue"
+         },
+         {
+          "id": "evaporation",
+          "region": "scene",
+          "box": {
+           "x": 16,
+           "y": 40,
+           "width": 22,
+           "height": 36
+          },
+          "kind": "arrow",
+          "points": [
+           10,
+           100,
+           90,
+           0
+          ],
+          "dashed": true,
+          "color": "ink"
+         },
+         {
+          "id": "evaporation-label",
+          "region": "scene",
+          "box": {
+           "x": 0,
+           "y": 52,
+           "width": 17,
+           "height": 6
+          },
+          "kind": "label",
+          "text": "evaporation",
+          "color": "ink"
+         },
+         {
+          "id": "term-evaporation",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Evaporation**: liquid water → water vapour. Takes energy in."
+         },
+         {
+          "id": "cloud",
+          "region": "scene",
+          "box": {
+           "x": 38,
+           "y": 20,
+           "width": 30,
+           "height": 17
+          },
+          "kind": "path",
+          "d": "M20 85 C5 85 5 55 20 52 C20 25 45 15 55 35 C62 10 90 15 88 45 C100 48 100 85 85 85 Z",
+          "fill": false,
+          "dashed": false,
+          "color": "ink"
+         },
+         {
+          "id": "show-cloud",
+          "region": "notes",
+          "kind": "control",
+          "input": "switch",
+          "text": "Show the cloud",
+          "initial": 0,
+          "bindings": [
+           {
+            "object": "cloud",
+            "track": "opacity",
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "cloud",
+            "track": "scale",
+            "from": 0.6,
+            "to": 1
+           }
           ]
-        }
-      },
-      "published_revision": 0,
-      "publication": {
-        "title": "The water cycle",
-        "objectives": "- Trace water through evaporation, condensation and precipitation.\n- Explain where rain comes from.",
-        "references": [],
-        "practice": null,
-        "position": 1,
-        "lesson": {
-          "version": 1,
-          "lang": "en",
-          "pages": [
-            {
-              "id": "p1",
-              "regions": [
-                {
-                  "id": "scene",
-                  "kind": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 3,
-                    "width": 60,
-                    "height": 94
-                  }
-                },
-                {
-                  "id": "notes",
-                  "kind": "flow",
-                  "box": {
-                    "x": 65,
-                    "y": 3,
-                    "width": 33,
-                    "height": 94
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "title",
-                  "region": "scene",
-                  "box": {
-                    "x": 2,
-                    "y": 1,
-                    "width": 70,
-                    "height": 11
-                  },
-                  "kind": "heading",
-                  "text": "The water cycle"
-                },
-                {
-                  "id": "question",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Today:** where does rain come from?"
-                },
-                {
-                  "id": "sun",
-                  "region": "scene",
-                  "box": {
-                    "x": 82,
-                    "y": 4,
-                    "width": 13,
-                    "height": 15
-                  },
-                  "kind": "ellipse",
-                  "fill": true,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "rays",
-                  "region": "scene",
-                  "box": {
-                    "x": 77,
-                    "y": 0,
-                    "width": 23,
-                    "height": 23
-                  },
-                  "kind": "path",
-                  "d": "M50 0 L50 12 M50 88 L50 100 M0 50 L12 50 M88 50 L100 50 M15 15 L23 23 M77 77 L85 85 M85 15 L77 23 M23 77 L15 85",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "sea",
-                  "region": "scene",
-                  "box": {
-                    "x": 0,
-                    "y": 80,
-                    "width": 52,
-                    "height": 16
-                  },
-                  "kind": "path",
-                  "d": "M0 25 Q12.5 5 25 25 T50 25 T75 25 T100 25 M0 70 Q12.5 50 25 70 T50 70 T75 70 T100 70",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "blue"
-                },
-                {
-                  "id": "sea-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 2,
-                    "y": 72,
-                    "width": 12,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "sea",
-                  "color": "blue"
-                },
-                {
-                  "id": "evaporation",
-                  "region": "scene",
-                  "box": {
-                    "x": 16,
-                    "y": 40,
-                    "width": 22,
-                    "height": 36
-                  },
-                  "kind": "arrow",
-                  "points": [
-                    10,
-                    100,
-                    90,
-                    0
-                  ],
-                  "dashed": true,
-                  "color": "ink"
-                },
-                {
-                  "id": "evaporation-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 0,
-                    "y": 52,
-                    "width": 17,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "evaporation",
-                  "color": "ink"
-                },
-                {
-                  "id": "term-evaporation",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Evaporation**: liquid water → water vapour. Takes energy in."
-                },
-                {
-                  "id": "cloud",
-                  "region": "scene",
-                  "box": {
-                    "x": 38,
-                    "y": 20,
-                    "width": 30,
-                    "height": 17
-                  },
-                  "kind": "path",
-                  "d": "M20 85 C5 85 5 55 20 52 C20 25 45 15 55 35 C62 10 90 15 88 45 C100 48 100 85 85 85 Z",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "ink"
-                },
-                {
-                  "id": "show-cloud",
-                  "region": "notes",
-                  "kind": "control",
-                  "input": "switch",
-                  "text": "Show the cloud",
-                  "initial": 0,
-                  "bindings": [
-                    {
-                      "object": "cloud",
-                      "track": "opacity",
-                      "from": 0,
-                      "to": 1
-                    },
-                    {
-                      "object": "cloud",
-                      "track": "scale",
-                      "from": 0.6,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "condensation-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 40,
-                    "y": 13,
-                    "width": 26,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "condensation",
-                  "color": "ink"
-                },
-                {
-                  "id": "term-condensation",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Condensation**: vapour cools into droplets. Gives energy out."
-                },
-                {
-                  "id": "heavy-droplets",
-                  "region": "notes",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "What happens when the droplets in a cloud grow too heavy?",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "evaporate",
-                          "text": "They evaporate again",
-                          "correct": false,
-                          "feedback": "Evaporation needs heat, and the rising air is cooling. Think about what gravity does to something heavy."
-                        },
-                        {
-                          "id": "fall",
-                          "text": "They fall as precipitation",
-                          "correct": true,
-                          "feedback": "Once droplets merge and grow heavy enough, gravity wins and they fall."
-                        },
-                        {
-                          "id": "stay",
-                          "text": "They stay in the cloud",
-                          "correct": false,
-                          "feedback": "Clouds do not hold water forever. The droplets keep merging until the air can no longer hold them up."
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
-                  "id": "rain",
-                  "region": "scene",
-                  "box": {
-                    "x": 44,
-                    "y": 40,
-                    "width": 16,
-                    "height": 20
-                  },
-                  "kind": "path",
-                  "d": "M20 0 L12 30 M50 0 L42 30 M80 0 L72 30 M35 45 L27 75 M65 45 L57 75",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "blue"
-                },
-                {
-                  "id": "land",
-                  "region": "scene",
-                  "box": {
-                    "x": 58,
-                    "y": 58,
-                    "width": 42,
-                    "height": 38
-                  },
-                  "kind": "path",
-                  "d": "M0 100 L30 20 L48 55 L65 30 L100 100 Z",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "green"
-                },
-                {
-                  "id": "precipitation-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 62,
-                    "y": 43,
-                    "width": 26,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "precipitation",
-                  "color": "ink"
-                },
-                {
-                  "id": "term-precipitation",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Precipitation**: heavy droplets fall as rain, snow or hail."
-                },
-                {
-                  "id": "collection",
-                  "region": "scene",
-                  "box": {
-                    "x": 30,
-                    "y": 86,
-                    "width": 30,
-                    "height": 12
-                  },
-                  "kind": "arrow",
-                  "points": [
-                    100,
-                    20,
-                    50,
-                    90,
-                    0,
-                    40
-                  ],
-                  "dashed": false,
-                  "color": "blue"
-                },
-                {
-                  "id": "collection-label",
-                  "region": "scene",
-                  "box": {
-                    "x": 38,
-                    "y": 75,
-                    "width": 18,
-                    "height": 6
-                  },
-                  "kind": "label",
-                  "text": "collection",
-                  "color": "blue"
-                },
-                {
-                  "id": "term-collection",
-                  "region": "notes",
-                  "kind": "text",
-                  "text": "**Collection**: rivers and groundwater carry water back to the sea."
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s1",
-                  "say": "Today's question: where does rain actually come from? We will build the answer on the board.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "question"
-                    }
-                  ]
-                },
-                {
-                  "id": "s2",
-                  "say": "Start with the energy source. The Sun heats the surface of the sea.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "sun",
-                      "at": {
-                        "said": "The Sun"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "rays",
-                      "at": {
-                        "said": "heats"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "sea",
-                      "at": {
-                        "said": "the sea"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "sea-label",
-                      "at": {
-                        "said": "the sea"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "s3",
-                  "say": "Warmed water evaporates: liquid water becomes invisible water vapour, and it rises.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "evaporation",
-                      "at": {
-                        "said": "evaporates"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "evaporation-label",
-                      "at": {
-                        "said": "evaporates"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-evaporation",
-                      "at": {
-                        "said": "water vapour"
-                      }
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "evaporation",
-                      "track": "trace",
-                      "at": {
-                        "said": "evaporates"
-                      },
-                      "until": {
-                        "said": "it rises",
-                        "edge": "end"
-                      },
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s4",
-                  "say": "As the vapour rises it cools and condenses into tiny droplets. Those droplets are the cloud.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "cloud"
-                    },
-                    {
-                      "op": "add",
-                      "id": "condensation-label"
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-condensation"
-                    },
-                    {
-                      "op": "add",
-                      "id": "show-cloud"
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "show-cloud",
-                      "track": "value",
-                      "at": 0.25,
-                      "until": 0.75,
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s5",
-                  "say": "Before I draw the next part, it is your turn. What happens when the droplets get too heavy?",
-                  "ops": [
-                    {
-                      "op": "erase",
-                      "id": "show-cloud"
-                    },
-                    {
-                      "op": "add",
-                      "id": "heavy-droplets"
-                    }
-                  ],
-                  "ask": "heavy-droplets"
-                },
-                {
-                  "id": "s6",
-                  "say": "They fall. Rain, snow or hail: all of it is precipitation, and here it lands on the hills.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "rain"
-                    },
-                    {
-                      "op": "add",
-                      "id": "land"
-                    },
-                    {
-                      "op": "add",
-                      "id": "precipitation-label"
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-precipitation"
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "rain",
-                      "track": "y",
-                      "at": 0,
-                      "until": 0.4,
-                      "from": -25,
-                      "to": 0
-                    }
-                  ]
-                },
-                {
-                  "id": "s7",
-                  "say": "On land, water runs off in rivers or soaks into the ground, and makes its way back to the sea.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "collection",
-                      "at": {
-                        "said": "water runs off"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "collection-label",
-                      "at": {
-                        "said": "water runs off"
-                      }
-                    },
-                    {
-                      "op": "add",
-                      "id": "term-collection",
-                      "at": {
-                        "said": "back to the sea"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "s8",
-                  "say": "Notice the two energy steps. Evaporation takes energy in, and condensation gives it back out.",
-                  "ops": [
-                    {
-                      "op": "emphasize",
-                      "id": "term-evaporation",
-                      "mark": "highlight"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "term-condensation",
-                      "mark": "highlight"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "id": "p2",
-              "regions": [
-                {
-                  "id": "summary",
-                  "kind": "flow",
-                  "box": {
-                    "x": 3,
-                    "y": 4,
-                    "width": 55,
-                    "height": 92
-                  }
-                },
-                {
-                  "id": "check",
-                  "kind": "flow",
-                  "box": {
-                    "x": 62,
-                    "y": 4,
-                    "width": 35,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "summary-title",
-                  "region": "summary",
-                  "kind": "heading",
-                  "text": "One closed loop"
-                },
-                {
-                  "id": "summary-steps",
-                  "region": "summary",
-                  "kind": "text",
-                  "text": "1. **Evaporation**: the Sun's heat lifts water as vapour.\n2. **Condensation**: rising vapour cools into cloud droplets.\n3. **Precipitation**: heavy droplets fall.\n4. **Collection**: water returns to the sea, and the loop starts again."
-                },
-                {
-                  "id": "summary-key",
-                  "region": "summary",
-                  "kind": "callout",
-                  "tone": "key",
-                  "text": "The Sun supplies the energy that lifts the water; gravity brings it back down."
-                },
-                {
-                  "id": "heat-release",
-                  "region": "check",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "Which step releases heat into the air?",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "evaporation",
-                          "text": "Evaporation",
-                          "correct": false,
-                          "feedback": "Evaporation takes heat in: that is why sunlight drives it."
-                        },
-                        {
-                          "id": "condensation",
-                          "text": "Condensation",
-                          "correct": true,
-                          "feedback": "When vapour turns back into droplets, it gives back the energy evaporation took in."
-                        },
-                        {
-                          "id": "precipitation",
-                          "text": "Precipitation",
-                          "correct": false,
-                          "feedback": "Falling water does not change state, so no heat is released by the fall itself."
-                        },
-                        {
-                          "id": "collection",
-                          "text": "Collection",
-                          "correct": false,
-                          "feedback": "Collection moves liquid water around; it does not change its state."
-                        }
-                      ]
-                    }
-                  }
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s9",
-                  "say": "Let us put it together on a fresh board: one closed loop, in four steps.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "summary-title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "summary-steps"
-                    }
-                  ]
-                },
-                {
-                  "id": "s10",
-                  "say": "The Sun lifts the water, and gravity brings it back down. One last check before we finish.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "summary-key"
-                    },
-                    {
-                      "op": "add",
-                      "id": "heat-release"
-                    }
-                  ],
-                  "ask": "heat-release"
-                },
-                {
-                  "id": "s11",
-                  "say": "That is the whole cycle. Keep this board: your notes stay on it.",
-                  "ops": [
-                    {
-                      "op": "emphasize",
-                      "id": "summary-key",
-                      "mark": "underline"
-                    }
-                  ]
-                }
-              ]
-            }
+         },
+         {
+          "id": "condensation-label",
+          "region": "scene",
+          "box": {
+           "x": 40,
+           "y": 13,
+           "width": 26,
+           "height": 6
+          },
+          "kind": "label",
+          "text": "condensation",
+          "color": "ink"
+         },
+         {
+          "id": "term-condensation",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Condensation**: vapour cools into droplets. Gives energy out."
+         },
+         {
+          "id": "heavy-droplets",
+          "region": "notes",
+          "kind": "question",
+          "item": {
+           "prompt": "What happens when the droplets in a cloud grow too heavy?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "evaporate",
+              "text": "They evaporate again",
+              "correct": false,
+              "feedback": "Evaporation needs heat, and the rising air is cooling. Think about what gravity does to something heavy."
+             },
+             {
+              "id": "fall",
+              "text": "They fall as precipitation",
+              "correct": true,
+              "feedback": "Once droplets merge and grow heavy enough, gravity wins and they fall."
+             },
+             {
+              "id": "stay",
+              "text": "They stay in the cloud",
+              "correct": false,
+              "feedback": "Clouds do not hold water forever. The droplets keep merging until the air can no longer hold them up."
+             }
+            ]
+           }
+          }
+         },
+         {
+          "id": "rain",
+          "region": "scene",
+          "box": {
+           "x": 44,
+           "y": 40,
+           "width": 16,
+           "height": 20
+          },
+          "kind": "path",
+          "d": "M20 0 L12 30 M50 0 L42 30 M80 0 L72 30 M35 45 L27 75 M65 45 L57 75",
+          "fill": false,
+          "dashed": false,
+          "color": "blue"
+         },
+         {
+          "id": "land",
+          "region": "scene",
+          "box": {
+           "x": 58,
+           "y": 58,
+           "width": 42,
+           "height": 38
+          },
+          "kind": "path",
+          "d": "M0 100 L30 20 L48 55 L65 30 L100 100 Z",
+          "fill": false,
+          "dashed": false,
+          "color": "green"
+         },
+         {
+          "id": "precipitation-label",
+          "region": "scene",
+          "box": {
+           "x": 62,
+           "y": 43,
+           "width": 26,
+           "height": 6
+          },
+          "kind": "label",
+          "text": "precipitation",
+          "color": "ink"
+         },
+         {
+          "id": "term-precipitation",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Precipitation**: heavy droplets fall as rain, snow or hail."
+         },
+         {
+          "id": "collection",
+          "region": "scene",
+          "box": {
+           "x": 30,
+           "y": 86,
+           "width": 30,
+           "height": 12
+          },
+          "kind": "arrow",
+          "points": [
+           100,
+           20,
+           50,
+           90,
+           0,
+           40
+          ],
+          "dashed": false,
+          "color": "blue"
+         },
+         {
+          "id": "collection-label",
+          "region": "scene",
+          "box": {
+           "x": 38,
+           "y": 75,
+           "width": 18,
+           "height": 6
+          },
+          "kind": "label",
+          "text": "collection",
+          "color": "blue"
+         },
+         {
+          "id": "term-collection",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Collection**: rivers and groundwater carry water back to the sea."
+         }
+        ],
+        "steps": [
+         {
+          "id": "s1",
+          "say": "Today's question: where does rain actually come from? We will build the answer on the board.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "title"
+           },
+           {
+            "op": "add",
+            "id": "question"
+           }
           ]
-        }
-      },
-      "published_module_id": "01a25000-0000-7000-8000-000000000041"
+         },
+         {
+          "id": "s2",
+          "say": "Start with the energy source. The Sun heats the surface of the sea.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "sun",
+            "at": {
+             "said": "The Sun"
+            }
+           },
+           {
+            "op": "add",
+            "id": "rays",
+            "at": {
+             "said": "heats"
+            }
+           },
+           {
+            "op": "add",
+            "id": "sea",
+            "at": {
+             "said": "the sea"
+            }
+           },
+           {
+            "op": "add",
+            "id": "sea-label",
+            "at": {
+             "said": "the sea"
+            }
+           }
+          ]
+         },
+         {
+          "id": "s3",
+          "say": "Warmed water evaporates: liquid water becomes invisible water vapour, and it rises.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "evaporation",
+            "at": {
+             "said": "evaporates"
+            }
+           },
+           {
+            "op": "add",
+            "id": "evaporation-label",
+            "at": {
+             "said": "evaporates"
+            }
+           },
+           {
+            "op": "add",
+            "id": "term-evaporation",
+            "at": {
+             "said": "water vapour"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "evaporation",
+            "track": "trace",
+            "at": {
+             "said": "evaporates"
+            },
+            "until": {
+             "said": "it rises",
+             "edge": "end"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s4",
+          "say": "As the vapour rises it cools and condenses into tiny droplets. Those droplets are the cloud.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "cloud"
+           },
+           {
+            "op": "add",
+            "id": "condensation-label"
+           },
+           {
+            "op": "add",
+            "id": "term-condensation"
+           },
+           {
+            "op": "add",
+            "id": "show-cloud"
+           }
+          ],
+          "cues": [
+           {
+            "object": "show-cloud",
+            "track": "value",
+            "at": 0.25,
+            "until": 0.75,
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s5",
+          "say": "Before I draw the next part, it is your turn. What happens when the droplets get too heavy?",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "show-cloud"
+           },
+           {
+            "op": "add",
+            "id": "heavy-droplets"
+           }
+          ],
+          "ask": "heavy-droplets"
+         },
+         {
+          "id": "s6",
+          "say": "They fall. Rain, snow or hail: all of it is precipitation, and here it lands on the hills.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "rain"
+           },
+           {
+            "op": "add",
+            "id": "land"
+           },
+           {
+            "op": "add",
+            "id": "precipitation-label"
+           },
+           {
+            "op": "add",
+            "id": "term-precipitation"
+           }
+          ],
+          "cues": [
+           {
+            "object": "rain",
+            "track": "y",
+            "at": 0,
+            "until": 0.4,
+            "from": -25,
+            "to": 0
+           }
+          ]
+         },
+         {
+          "id": "s7",
+          "say": "On land, water runs off in rivers or soaks into the ground, and makes its way back to the sea.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "collection",
+            "at": {
+             "said": "water runs off"
+            }
+           },
+           {
+            "op": "add",
+            "id": "collection-label",
+            "at": {
+             "said": "water runs off"
+            }
+           },
+           {
+            "op": "add",
+            "id": "term-collection",
+            "at": {
+             "said": "back to the sea"
+            }
+           }
+          ]
+         },
+         {
+          "id": "s8",
+          "say": "Notice the two energy steps. Evaporation takes energy in, and condensation gives it back out.",
+          "ops": [
+           {
+            "op": "emphasize",
+            "id": "term-evaporation",
+            "mark": "highlight"
+           },
+           {
+            "op": "emphasize",
+            "id": "term-condensation",
+            "mark": "highlight"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "p2",
+        "regions": [
+         {
+          "id": "summary",
+          "kind": "flow",
+          "box": {
+           "x": 3,
+           "y": 4,
+           "width": 55,
+           "height": 92
+          }
+         },
+         {
+          "id": "check",
+          "kind": "flow",
+          "box": {
+           "x": 62,
+           "y": 4,
+           "width": 35,
+           "height": 92
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "summary-title",
+          "region": "summary",
+          "kind": "heading",
+          "text": "One closed loop"
+         },
+         {
+          "id": "summary-steps",
+          "region": "summary",
+          "kind": "text",
+          "text": "1. **Evaporation**: the Sun's heat lifts water as vapour.\n2. **Condensation**: rising vapour cools into cloud droplets.\n3. **Precipitation**: heavy droplets fall.\n4. **Collection**: water returns to the sea, and the loop starts again."
+         },
+         {
+          "id": "summary-key",
+          "region": "summary",
+          "kind": "callout",
+          "tone": "key",
+          "text": "The Sun supplies the energy that lifts the water; gravity brings it back down."
+         },
+         {
+          "id": "heat-release",
+          "region": "check",
+          "kind": "question",
+          "item": {
+           "prompt": "Which step releases heat into the air?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "evaporation",
+              "text": "Evaporation",
+              "correct": false,
+              "feedback": "Evaporation takes heat in: that is why sunlight drives it."
+             },
+             {
+              "id": "condensation",
+              "text": "Condensation",
+              "correct": true,
+              "feedback": "When vapour turns back into droplets, it gives back the energy evaporation took in."
+             },
+             {
+              "id": "precipitation",
+              "text": "Precipitation",
+              "correct": false,
+              "feedback": "Falling water does not change state, so no heat is released by the fall itself."
+             },
+             {
+              "id": "collection",
+              "text": "Collection",
+              "correct": false,
+              "feedback": "Collection moves liquid water around; it does not change its state."
+             }
+            ]
+           }
+          }
+         }
+        ],
+        "steps": [
+         {
+          "id": "s9",
+          "say": "Let us put it together on a fresh board: one closed loop, in four steps.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "summary-title"
+           },
+           {
+            "op": "add",
+            "id": "summary-steps"
+           }
+          ]
+         },
+         {
+          "id": "s10",
+          "say": "The Sun lifts the water, and gravity brings it back down. One last check before we finish.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "summary-key"
+           },
+           {
+            "op": "add",
+            "id": "heat-release"
+           }
+          ],
+          "ask": "heat-release"
+         },
+         {
+          "id": "s11",
+          "say": "That is the whole cycle. Keep this board: your notes stay on it.",
+          "ops": [
+           {
+            "op": "emphasize",
+            "id": "summary-key",
+            "mark": "underline"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
     },
     {
-      "id": "01a25000-0000-7000-8000-000000000043",
-      "learning_id": "01a25000-0000-7000-8000-000000000040",
-      "module_id": "01a25000-0000-7000-8000-000000000041",
-      "revision": 0,
-      "draft": {
-        "title": "Ser and estar: two ways to say “to be”",
-        "objectives": "- Choose between ser and estar.\n- Explain the difference in meaning between them.",
-        "references": [],
-        "practice": null,
-        "position": 2,
-        "lesson": {
-          "version": 1,
-          "lang": "en",
-          "pages": [
-            {
-              "id": "p1",
-              "regions": [
-                {
-                  "id": "ser",
-                  "kind": "flow",
-                  "box": {
-                    "x": 3,
-                    "y": 4,
-                    "width": 45,
-                    "height": 92
-                  }
-                },
-                {
-                  "id": "estar",
-                  "kind": "flow",
-                  "box": {
-                    "x": 52,
-                    "y": 4,
-                    "width": 45,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "ser-title",
-                  "region": "ser",
-                  "kind": "heading",
-                  "text": "ser: what something is"
-                },
-                {
-                  "id": "ser-uses",
-                  "region": "ser",
-                  "kind": "text",
-                  "text": "- identity and profession\n- origin\n- lasting traits\n- time and dates"
-                },
-                {
-                  "id": "ser-examples",
-                  "region": "ser",
-                  "kind": "text",
-                  "lang": "es",
-                  "text": "*Soy* profesora.  \n*Es* de México.  \n*Son* las tres."
-                },
-                {
-                  "id": "estar-title",
-                  "region": "estar",
-                  "kind": "heading",
-                  "text": "estar: how or where something is"
-                },
-                {
-                  "id": "estar-uses",
-                  "region": "estar",
-                  "kind": "text",
-                  "text": "- location\n- temporary states and feelings\n- the result of a change"
-                },
-                {
-                  "id": "estar-examples",
-                  "region": "estar",
-                  "kind": "text",
-                  "lang": "es",
-                  "text": "*Estoy* en casa.  \nLa sopa *está* fría.  \n*Estamos* cansados."
-                },
-                {
-                  "id": "test-question",
-                  "region": "estar",
-                  "kind": "callout",
-                  "tone": "key",
-                  "text": "Ask yourself: is this what it **is**, or how or where it **is** right now?"
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s1",
-                  "say": "Spanish has two verbs for to be. Let us split the board. On the left, ser: what something is.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "ser-title"
-                    }
-                  ]
-                },
-                {
-                  "id": "s2",
-                  "say": "Ser covers identity and profession, where someone is from, lasting traits, and the time.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "ser-uses"
-                    },
-                    {
-                      "op": "add",
-                      "id": "ser-examples"
-                    }
-                  ]
-                },
-                {
-                  "id": "s3",
-                  "say": "On the right, estar: how or where something is, right now.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "estar-title"
-                    }
-                  ]
-                },
-                {
-                  "id": "s4",
-                  "say": "Estar covers location, temporary states and feelings, and the result of a change.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "estar-uses"
-                    },
-                    {
-                      "op": "add",
-                      "id": "estar-examples"
-                    }
-                  ]
-                },
-                {
-                  "id": "s5",
-                  "say": "One question sorts most cases. Is this what it is, or how or where it is at the moment?",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "test-question"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "ser-title",
-                      "mark": "underline"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "estar-title",
-                      "mark": "underline"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "id": "p2",
-              "regions": [
-                {
-                  "id": "practice",
-                  "kind": "flow",
-                  "box": {
-                    "x": 3,
-                    "y": 4,
-                    "width": 56,
-                    "height": 92
-                  }
-                },
-                {
-                  "id": "tips",
-                  "kind": "flow",
-                  "box": {
-                    "x": 63,
-                    "y": 4,
-                    "width": 34,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "practice-title",
-                  "region": "practice",
-                  "kind": "heading",
-                  "text": "Your turn"
-                },
-                {
-                  "id": "tired",
-                  "region": "practice",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "*Mi hermana ___ cansada hoy.*",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "es",
-                          "text": "es",
-                          "correct": false,
-                          "feedback": "*Es* describes what she is. Being tired today is a state, so Spanish uses *estar*."
-                        },
-                        {
-                          "id": "esta",
-                          "text": "está",
-                          "correct": true,
-                          "feedback": "Tired today is a temporary state, so *está*."
-                        },
-                        {
-                          "id": "son",
-                          "text": "son",
-                          "correct": false,
-                          "feedback": "*Son* is plural, and it is still the verb for what something is."
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
-                  "id": "party",
-                  "region": "practice",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "*La fiesta ___ en el jardín.*",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "es",
-                          "text": "es",
-                          "correct": true,
-                          "feedback": "Where an event takes place uses *ser*."
-                        },
-                        {
-                          "id": "esta",
-                          "text": "está",
-                          "correct": false,
-                          "feedback": "A good trap. Location usually takes *estar*, but the place where an event happens takes *ser*."
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
-                  "id": "event-rule",
-                  "region": "tips",
-                  "kind": "callout",
-                  "tone": "warning",
-                  "text": "**The exception:** events. *La clase **es** en el aula 5.*"
-                },
-                {
-                  "id": "tips-summary",
-                  "region": "tips",
-                  "kind": "text",
-                  "text": "**ser** — identity, origin, traits, time, events.\n\n**estar** — location, states, results of change."
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s6",
-                  "say": "Your turn. Which verb completes this sentence?",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "practice-title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "tired"
-                    }
-                  ],
-                  "ask": "tired"
-                },
-                {
-                  "id": "s7",
-                  "say": "Now a harder one. Think before you answer.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "party"
-                    }
-                  ],
-                  "ask": "party"
-                },
-                {
-                  "id": "s8",
-                  "say": "That one catches almost everybody. Events take ser, even when you say where they are.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "event-rule"
-                    },
-                    {
-                      "op": "add",
-                      "id": "tips-summary"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "event-rule",
-                      "mark": "circle"
-                    }
-                  ]
-                }
-              ]
-            }
+     "id": "01a25000-0000-7000-8000-000000000043",
+     "title": "Ser and estar: two ways to say “to be”",
+     "objectives": "- Choose between ser and estar.\n- Explain the difference in meaning between them.",
+     "references": [],
+     "practice": null,
+     "lesson": {
+      "version": 1,
+      "lang": "en",
+      "pages": [
+       {
+        "id": "p1",
+        "regions": [
+         {
+          "id": "ser",
+          "kind": "flow",
+          "box": {
+           "x": 3,
+           "y": 4,
+           "width": 45,
+           "height": 92
+          }
+         },
+         {
+          "id": "estar",
+          "kind": "flow",
+          "box": {
+           "x": 52,
+           "y": 4,
+           "width": 45,
+           "height": 92
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "ser-title",
+          "region": "ser",
+          "kind": "heading",
+          "text": "ser: what something is"
+         },
+         {
+          "id": "ser-uses",
+          "region": "ser",
+          "kind": "text",
+          "text": "- identity and profession\n- origin\n- lasting traits\n- time and dates"
+         },
+         {
+          "id": "ser-examples",
+          "region": "ser",
+          "kind": "text",
+          "lang": "es",
+          "text": "*Soy* profesora.  \n*Es* de México.  \n*Son* las tres."
+         },
+         {
+          "id": "estar-title",
+          "region": "estar",
+          "kind": "heading",
+          "text": "estar: how or where something is"
+         },
+         {
+          "id": "estar-uses",
+          "region": "estar",
+          "kind": "text",
+          "text": "- location\n- temporary states and feelings\n- the result of a change"
+         },
+         {
+          "id": "estar-examples",
+          "region": "estar",
+          "kind": "text",
+          "lang": "es",
+          "text": "*Estoy* en casa.  \nLa sopa *está* fría.  \n*Estamos* cansados."
+         },
+         {
+          "id": "test-question",
+          "region": "estar",
+          "kind": "callout",
+          "tone": "key",
+          "text": "Ask yourself: is this what it **is**, or how or where it **is** right now?"
+         }
+        ],
+        "steps": [
+         {
+          "id": "s1",
+          "say": "Spanish has two verbs for to be. Let us split the board. On the left, ser: what something is.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "ser-title"
+           }
           ]
-        }
-      },
-      "published_revision": 0,
-      "publication": {
-        "title": "Ser and estar: two ways to say “to be”",
-        "objectives": "- Choose between ser and estar.\n- Explain the difference in meaning between them.",
-        "references": [],
-        "practice": null,
-        "position": 2,
-        "lesson": {
-          "version": 1,
-          "lang": "en",
-          "pages": [
-            {
-              "id": "p1",
-              "regions": [
-                {
-                  "id": "ser",
-                  "kind": "flow",
-                  "box": {
-                    "x": 3,
-                    "y": 4,
-                    "width": 45,
-                    "height": 92
-                  }
-                },
-                {
-                  "id": "estar",
-                  "kind": "flow",
-                  "box": {
-                    "x": 52,
-                    "y": 4,
-                    "width": 45,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "ser-title",
-                  "region": "ser",
-                  "kind": "heading",
-                  "text": "ser: what something is"
-                },
-                {
-                  "id": "ser-uses",
-                  "region": "ser",
-                  "kind": "text",
-                  "text": "- identity and profession\n- origin\n- lasting traits\n- time and dates"
-                },
-                {
-                  "id": "ser-examples",
-                  "region": "ser",
-                  "kind": "text",
-                  "lang": "es",
-                  "text": "*Soy* profesora.  \n*Es* de México.  \n*Son* las tres."
-                },
-                {
-                  "id": "estar-title",
-                  "region": "estar",
-                  "kind": "heading",
-                  "text": "estar: how or where something is"
-                },
-                {
-                  "id": "estar-uses",
-                  "region": "estar",
-                  "kind": "text",
-                  "text": "- location\n- temporary states and feelings\n- the result of a change"
-                },
-                {
-                  "id": "estar-examples",
-                  "region": "estar",
-                  "kind": "text",
-                  "lang": "es",
-                  "text": "*Estoy* en casa.  \nLa sopa *está* fría.  \n*Estamos* cansados."
-                },
-                {
-                  "id": "test-question",
-                  "region": "estar",
-                  "kind": "callout",
-                  "tone": "key",
-                  "text": "Ask yourself: is this what it **is**, or how or where it **is** right now?"
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s1",
-                  "say": "Spanish has two verbs for to be. Let us split the board. On the left, ser: what something is.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "ser-title"
-                    }
-                  ]
-                },
-                {
-                  "id": "s2",
-                  "say": "Ser covers identity and profession, where someone is from, lasting traits, and the time.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "ser-uses"
-                    },
-                    {
-                      "op": "add",
-                      "id": "ser-examples"
-                    }
-                  ]
-                },
-                {
-                  "id": "s3",
-                  "say": "On the right, estar: how or where something is, right now.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "estar-title"
-                    }
-                  ]
-                },
-                {
-                  "id": "s4",
-                  "say": "Estar covers location, temporary states and feelings, and the result of a change.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "estar-uses"
-                    },
-                    {
-                      "op": "add",
-                      "id": "estar-examples"
-                    }
-                  ]
-                },
-                {
-                  "id": "s5",
-                  "say": "One question sorts most cases. Is this what it is, or how or where it is at the moment?",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "test-question"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "ser-title",
-                      "mark": "underline"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "estar-title",
-                      "mark": "underline"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "id": "p2",
-              "regions": [
-                {
-                  "id": "practice",
-                  "kind": "flow",
-                  "box": {
-                    "x": 3,
-                    "y": 4,
-                    "width": 56,
-                    "height": 92
-                  }
-                },
-                {
-                  "id": "tips",
-                  "kind": "flow",
-                  "box": {
-                    "x": 63,
-                    "y": 4,
-                    "width": 34,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "practice-title",
-                  "region": "practice",
-                  "kind": "heading",
-                  "text": "Your turn"
-                },
-                {
-                  "id": "tired",
-                  "region": "practice",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "*Mi hermana ___ cansada hoy.*",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "es",
-                          "text": "es",
-                          "correct": false,
-                          "feedback": "*Es* describes what she is. Being tired today is a state, so Spanish uses *estar*."
-                        },
-                        {
-                          "id": "esta",
-                          "text": "está",
-                          "correct": true,
-                          "feedback": "Tired today is a temporary state, so *está*."
-                        },
-                        {
-                          "id": "son",
-                          "text": "son",
-                          "correct": false,
-                          "feedback": "*Son* is plural, and it is still the verb for what something is."
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
-                  "id": "party",
-                  "region": "practice",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "*La fiesta ___ en el jardín.*",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "es",
-                          "text": "es",
-                          "correct": true,
-                          "feedback": "Where an event takes place uses *ser*."
-                        },
-                        {
-                          "id": "esta",
-                          "text": "está",
-                          "correct": false,
-                          "feedback": "A good trap. Location usually takes *estar*, but the place where an event happens takes *ser*."
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
-                  "id": "event-rule",
-                  "region": "tips",
-                  "kind": "callout",
-                  "tone": "warning",
-                  "text": "**The exception:** events. *La clase **es** en el aula 5.*"
-                },
-                {
-                  "id": "tips-summary",
-                  "region": "tips",
-                  "kind": "text",
-                  "text": "**ser** — identity, origin, traits, time, events.\n\n**estar** — location, states, results of change."
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s6",
-                  "say": "Your turn. Which verb completes this sentence?",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "practice-title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "tired"
-                    }
-                  ],
-                  "ask": "tired"
-                },
-                {
-                  "id": "s7",
-                  "say": "Now a harder one. Think before you answer.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "party"
-                    }
-                  ],
-                  "ask": "party"
-                },
-                {
-                  "id": "s8",
-                  "say": "That one catches almost everybody. Events take ser, even when you say where they are.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "event-rule"
-                    },
-                    {
-                      "op": "add",
-                      "id": "tips-summary"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "event-rule",
-                      "mark": "circle"
-                    }
-                  ]
-                }
-              ]
-            }
+         },
+         {
+          "id": "s2",
+          "say": "Ser covers identity and profession, where someone is from, lasting traits, and the time.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "ser-uses"
+           },
+           {
+            "op": "add",
+            "id": "ser-examples"
+           }
           ]
-        }
-      },
-      "published_module_id": "01a25000-0000-7000-8000-000000000041"
+         },
+         {
+          "id": "s3",
+          "say": "On the right, estar: how or where something is, right now.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "estar-title"
+           }
+          ]
+         },
+         {
+          "id": "s4",
+          "say": "Estar covers location, temporary states and feelings, and the result of a change.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "estar-uses"
+           },
+           {
+            "op": "add",
+            "id": "estar-examples"
+           }
+          ]
+         },
+         {
+          "id": "s5",
+          "say": "One question sorts most cases. Is this what it is, or how or where it is at the moment?",
+          "ops": [
+           {
+            "op": "add",
+            "id": "test-question"
+           },
+           {
+            "op": "emphasize",
+            "id": "ser-title",
+            "mark": "underline"
+           },
+           {
+            "op": "emphasize",
+            "id": "estar-title",
+            "mark": "underline"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "p2",
+        "regions": [
+         {
+          "id": "practice",
+          "kind": "flow",
+          "box": {
+           "x": 3,
+           "y": 4,
+           "width": 56,
+           "height": 92
+          }
+         },
+         {
+          "id": "tips",
+          "kind": "flow",
+          "box": {
+           "x": 63,
+           "y": 4,
+           "width": 34,
+           "height": 92
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "practice-title",
+          "region": "practice",
+          "kind": "heading",
+          "text": "Your turn"
+         },
+         {
+          "id": "tired",
+          "region": "practice",
+          "kind": "question",
+          "item": {
+           "prompt": "*Mi hermana ___ cansada hoy.*",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "es",
+              "text": "es",
+              "correct": false,
+              "feedback": "*Es* describes what she is. Being tired today is a state, so Spanish uses *estar*."
+             },
+             {
+              "id": "esta",
+              "text": "está",
+              "correct": true,
+              "feedback": "Tired today is a temporary state, so *está*."
+             },
+             {
+              "id": "son",
+              "text": "son",
+              "correct": false,
+              "feedback": "*Son* is plural, and it is still the verb for what something is."
+             }
+            ]
+           }
+          }
+         },
+         {
+          "id": "party",
+          "region": "practice",
+          "kind": "question",
+          "item": {
+           "prompt": "*La fiesta ___ en el jardín.*",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "es",
+              "text": "es",
+              "correct": true,
+              "feedback": "Where an event takes place uses *ser*."
+             },
+             {
+              "id": "esta",
+              "text": "está",
+              "correct": false,
+              "feedback": "A good trap. Location usually takes *estar*, but the place where an event happens takes *ser*."
+             }
+            ]
+           }
+          }
+         },
+         {
+          "id": "event-rule",
+          "region": "tips",
+          "kind": "callout",
+          "tone": "warning",
+          "text": "**The exception:** events. *La clase **es** en el aula 5.*"
+         },
+         {
+          "id": "tips-summary",
+          "region": "tips",
+          "kind": "text",
+          "text": "**ser** — identity, origin, traits, time, events.\n\n**estar** — location, states, results of change."
+         }
+        ],
+        "steps": [
+         {
+          "id": "s6",
+          "say": "Your turn. Which verb completes this sentence?",
+          "ops": [
+           {
+            "op": "add",
+            "id": "practice-title"
+           },
+           {
+            "op": "add",
+            "id": "tired"
+           }
+          ],
+          "ask": "tired"
+         },
+         {
+          "id": "s7",
+          "say": "Now a harder one. Think before you answer.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "party"
+           }
+          ],
+          "ask": "party"
+         },
+         {
+          "id": "s8",
+          "say": "That one catches almost everybody. Events take ser, even when you say where they are.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "event-rule"
+           },
+           {
+            "op": "add",
+            "id": "tips-summary"
+           },
+           {
+            "op": "emphasize",
+            "id": "event-rule",
+            "mark": "circle"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
     },
     {
-      "id": "01a25000-0000-7000-8000-000000000044",
-      "learning_id": "01a25000-0000-7000-8000-000000000040",
-      "module_id": "01a25000-0000-7000-8000-000000000041",
-      "revision": 0,
-      "draft": {
-        "title": "Why a triangle is half a rectangle",
-        "objectives": "- Find the area of a triangle from its base and height.\n- Explain why the area is half that of a rectangle.",
-        "references": [],
-        "practice": null,
-        "position": 3,
-        "lesson": {
-          "version": 1,
-          "lang": "en",
-          "macros": {
-            "\\area": "A_{\\triangle}"
-          },
-          "pages": [
-            {
-              "id": "p1",
-              "regions": [
-                {
-                  "id": "figure",
-                  "kind": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 3,
-                    "width": 56,
-                    "height": 94
-                  }
-                },
-                {
-                  "id": "work",
-                  "kind": "flow",
-                  "box": {
-                    "x": 62,
-                    "y": 4,
-                    "width": 35,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "title",
-                  "region": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 1,
-                    "width": 96,
-                    "height": 12
-                  },
-                  "kind": "heading",
-                  "text": "Why a triangle is half a rectangle"
-                },
-                {
-                  "id": "rectangle",
-                  "region": "figure",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "rectangle",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "ink"
-                },
-                {
-                  "id": "rectangle-area",
-                  "region": "work",
-                  "kind": "text",
-                  "text": "Rectangle: $A = b \\times h$"
-                },
-                {
-                  "id": "diagonal",
-                  "region": "figure",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "line",
-                  "points": [
-                    0,
-                    100,
-                    100,
-                    0
-                  ],
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "two-halves",
-                  "region": "work",
-                  "kind": "text",
-                  "text": "The diagonal cuts it into two **identical** triangles."
-                },
-                {
-                  "id": "shaded",
-                  "region": "figure",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "path",
-                  "d": "M0 100 L100 0 L100 100 Z",
-                  "fill": true,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "turn",
-                  "region": "work",
-                  "kind": "control",
-                  "input": "slider",
-                  "text": "Turn the triangle",
-                  "initial": 0,
-                  "bindings": [
-                    {
-                      "object": "shaded",
-                      "track": "rotate",
-                      "from": 180,
-                      "to": 0
-                    }
-                  ]
-                },
-                {
-                  "id": "base",
-                  "region": "figure",
-                  "box": {
-                    "x": 36,
-                    "y": 79,
-                    "width": 20,
-                    "height": 7
-                  },
-                  "kind": "label",
-                  "text": "base b",
-                  "color": "ink"
-                },
-                {
-                  "id": "height",
-                  "region": "figure",
-                  "box": {
-                    "x": 82,
-                    "y": 47,
-                    "width": 16,
-                    "height": 7
-                  },
-                  "kind": "label",
-                  "text": "height h",
-                  "color": "ink"
-                },
-                {
-                  "id": "triangle-area",
-                  "region": "work",
-                  "kind": "text",
-                  "text": "$$\\area = \\tfrac{1}{2}\\, b\\, \\htmlData{part=height}{h}$$"
-                },
-                {
-                  "id": "try-one",
-                  "region": "work",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "A triangle has base 8 cm and height 5 cm. What is its area?",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "forty",
-                          "text": "40 cm²",
-                          "correct": false,
-                          "feedback": "That is the whole rectangle. The triangle is half of it."
-                        },
-                        {
-                          "id": "twenty",
-                          "text": "20 cm²",
-                          "correct": true,
-                          "feedback": "½ × 8 × 5 = 20 cm²."
-                        },
-                        {
-                          "id": "thirteen",
-                          "text": "13 cm²",
-                          "correct": false,
-                          "feedback": "That adds the base and the height. Area multiplies them."
-                        },
-                        {
-                          "id": "eighty",
-                          "text": "80 cm²",
-                          "correct": false,
-                          "feedback": "That doubles the rectangle instead of halving it."
-                        }
-                      ]
-                    }
-                  }
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s1",
-                  "say": "Start with a rectangle. Its area is the base times the height.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "rectangle"
-                    },
-                    {
-                      "op": "add",
-                      "id": "rectangle-area"
-                    }
-                  ]
-                },
-                {
-                  "id": "s2",
-                  "say": "Now draw one diagonal, from corner to corner.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "diagonal"
-                    },
-                    {
-                      "op": "add",
-                      "id": "two-halves",
-                      "at": {
-                        "said": "corner",
-                        "nth": 2
-                      }
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "diagonal",
-                      "track": "trace",
-                      "at": {
-                        "said": "from corner"
-                      },
-                      "until": {
-                        "said": "to corner",
-                        "edge": "end"
-                      },
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s3",
-                  "say": "The two triangles are identical, so each one is exactly half of the rectangle.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "shaded"
-                    },
-                    {
-                      "op": "add",
-                      "id": "base"
-                    },
-                    {
-                      "op": "add",
-                      "id": "height"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "two-halves",
-                      "mark": "underline"
-                    },
-                    {
-                      "op": "add",
-                      "id": "turn"
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "turn",
-                      "track": "value",
-                      "at": 0,
-                      "until": 0.65,
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s4",
-                  "say": "So the area of the triangle is half the base times the height.",
-                  "ops": [
-                    {
-                      "op": "erase",
-                      "id": "turn"
-                    },
-                    {
-                      "op": "add",
-                      "id": "triangle-area",
-                      "at": {
-                        "said": "half the base"
-                      }
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "triangle-area",
-                      "mark": "circle",
-                      "part": "height",
-                      "at": {
-                        "said": "the height"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "s5",
-                  "say": "Try one before we go on.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "try-one"
-                    }
-                  ],
-                  "ask": "try-one"
-                }
-              ]
-            },
-            {
-              "id": "p2",
-              "regions": [
-                {
-                  "id": "figure-2",
-                  "kind": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 3,
-                    "width": 56,
-                    "height": 94
-                  }
-                },
-                {
-                  "id": "work-2",
-                  "kind": "flow",
-                  "box": {
-                    "x": 62,
-                    "y": 4,
-                    "width": 35,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "frame",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "rectangle",
-                  "fill": false,
-                  "dashed": true,
-                  "color": "ink"
-                },
-                {
-                  "id": "general",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "path",
-                  "d": "M0 100 L35 0 L100 100 Z",
-                  "fill": true,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "drop",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "line",
-                  "points": [
-                    35,
-                    0,
-                    35,
-                    100
-                  ],
-                  "dashed": true,
-                  "color": "red"
-                },
-                {
-                  "id": "drop-label",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 38,
-                    "y": 47,
-                    "width": 16,
-                    "height": 7
-                  },
-                  "kind": "label",
-                  "text": "h",
-                  "color": "red"
-                },
-                {
-                  "id": "not-right",
-                  "region": "work-2",
-                  "kind": "text",
-                  "text": "Not a right triangle? Drop the height. It splits the triangle into two right triangles, each half of its own rectangle."
-                },
-                {
-                  "id": "any-triangle",
-                  "region": "work-2",
-                  "kind": "callout",
-                  "tone": "key",
-                  "text": "Any triangle: $A = \\tfrac{1}{2} b h$, with $h$ measured at right angles to $b$."
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s6",
-                  "say": "But what if the triangle has no right angle? Put it inside a rectangle again.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "frame"
-                    },
-                    {
-                      "op": "add",
-                      "id": "general"
-                    },
-                    {
-                      "op": "add",
-                      "id": "not-right"
-                    }
-                  ]
-                },
-                {
-                  "id": "s7",
-                  "say": "Drop the height from the top corner. Each side is now half of its own smaller rectangle.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "drop"
-                    },
-                    {
-                      "op": "add",
-                      "id": "drop-label"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "not-right",
-                      "mark": "highlight"
-                    }
-                  ]
-                },
-                {
-                  "id": "s8",
-                  "say": "So the rule holds for every triangle: half the base times the height.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "any-triangle"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "any-triangle",
-                      "mark": "circle"
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
+     "id": "01a25000-0000-7000-8000-000000000044",
+     "title": "Why a triangle is half a rectangle",
+     "objectives": "- Find the area of a triangle from its base and height.\n- Explain why the area is half that of a rectangle.",
+     "references": [],
+     "practice": null,
+     "lesson": {
+      "version": 1,
+      "lang": "en",
+      "macros": {
+       "\\area": "A_{\\triangle}"
       },
-      "published_revision": 0,
-      "publication": {
-        "title": "Why a triangle is half a rectangle",
-        "objectives": "- Find the area of a triangle from its base and height.\n- Explain why the area is half that of a rectangle.",
-        "references": [],
-        "practice": null,
-        "position": 3,
-        "lesson": {
-          "version": 1,
-          "lang": "en",
-          "macros": {
-            "\\area": "A_{\\triangle}"
+      "pages": [
+       {
+        "id": "p1",
+        "regions": [
+         {
+          "id": "figure",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 3,
+           "width": 56,
+           "height": 94
+          }
+         },
+         {
+          "id": "work",
+          "kind": "flow",
+          "box": {
+           "x": 62,
+           "y": 4,
+           "width": 35,
+           "height": 92
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "title",
+          "region": "figure",
+          "box": {
+           "x": 2,
+           "y": 1,
+           "width": 96,
+           "height": 12
           },
-          "pages": [
-            {
-              "id": "p1",
-              "regions": [
-                {
-                  "id": "figure",
-                  "kind": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 3,
-                    "width": 56,
-                    "height": 94
-                  }
-                },
-                {
-                  "id": "work",
-                  "kind": "flow",
-                  "box": {
-                    "x": 62,
-                    "y": 4,
-                    "width": 35,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "title",
-                  "region": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 1,
-                    "width": 96,
-                    "height": 12
-                  },
-                  "kind": "heading",
-                  "text": "Why a triangle is half a rectangle"
-                },
-                {
-                  "id": "rectangle",
-                  "region": "figure",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "rectangle",
-                  "fill": false,
-                  "dashed": false,
-                  "color": "ink"
-                },
-                {
-                  "id": "rectangle-area",
-                  "region": "work",
-                  "kind": "text",
-                  "text": "Rectangle: $A = b \\times h$"
-                },
-                {
-                  "id": "diagonal",
-                  "region": "figure",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "line",
-                  "points": [
-                    0,
-                    100,
-                    100,
-                    0
-                  ],
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "two-halves",
-                  "region": "work",
-                  "kind": "text",
-                  "text": "The diagonal cuts it into two **identical** triangles."
-                },
-                {
-                  "id": "shaded",
-                  "region": "figure",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "path",
-                  "d": "M0 100 L100 0 L100 100 Z",
-                  "fill": true,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "turn",
-                  "region": "work",
-                  "kind": "control",
-                  "input": "slider",
-                  "text": "Turn the triangle",
-                  "initial": 0,
-                  "bindings": [
-                    {
-                      "object": "shaded",
-                      "track": "rotate",
-                      "from": 180,
-                      "to": 0
-                    }
-                  ]
-                },
-                {
-                  "id": "base",
-                  "region": "figure",
-                  "box": {
-                    "x": 36,
-                    "y": 79,
-                    "width": 20,
-                    "height": 7
-                  },
-                  "kind": "label",
-                  "text": "base b",
-                  "color": "ink"
-                },
-                {
-                  "id": "height",
-                  "region": "figure",
-                  "box": {
-                    "x": 82,
-                    "y": 47,
-                    "width": 16,
-                    "height": 7
-                  },
-                  "kind": "label",
-                  "text": "height h",
-                  "color": "ink"
-                },
-                {
-                  "id": "triangle-area",
-                  "region": "work",
-                  "kind": "text",
-                  "text": "$$\\area = \\tfrac{1}{2}\\, b\\, \\htmlData{part=height}{h}$$"
-                },
-                {
-                  "id": "try-one",
-                  "region": "work",
-                  "kind": "question",
-                  "item": {
-                    "prompt": "A triangle has base 8 cm and height 5 cm. What is its area?",
-                    "interaction": {
-                      "kind": "choice",
-                      "multiple": false,
-                      "options": [
-                        {
-                          "id": "forty",
-                          "text": "40 cm²",
-                          "correct": false,
-                          "feedback": "That is the whole rectangle. The triangle is half of it."
-                        },
-                        {
-                          "id": "twenty",
-                          "text": "20 cm²",
-                          "correct": true,
-                          "feedback": "½ × 8 × 5 = 20 cm²."
-                        },
-                        {
-                          "id": "thirteen",
-                          "text": "13 cm²",
-                          "correct": false,
-                          "feedback": "That adds the base and the height. Area multiplies them."
-                        },
-                        {
-                          "id": "eighty",
-                          "text": "80 cm²",
-                          "correct": false,
-                          "feedback": "That doubles the rectangle instead of halving it."
-                        }
-                      ]
-                    }
-                  }
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s1",
-                  "say": "Start with a rectangle. Its area is the base times the height.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "title"
-                    },
-                    {
-                      "op": "add",
-                      "id": "rectangle"
-                    },
-                    {
-                      "op": "add",
-                      "id": "rectangle-area"
-                    }
-                  ]
-                },
-                {
-                  "id": "s2",
-                  "say": "Now draw one diagonal, from corner to corner.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "diagonal"
-                    },
-                    {
-                      "op": "add",
-                      "id": "two-halves",
-                      "at": {
-                        "said": "corner",
-                        "nth": 2
-                      }
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "diagonal",
-                      "track": "trace",
-                      "at": {
-                        "said": "from corner"
-                      },
-                      "until": {
-                        "said": "to corner",
-                        "edge": "end"
-                      },
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s3",
-                  "say": "The two triangles are identical, so each one is exactly half of the rectangle.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "shaded"
-                    },
-                    {
-                      "op": "add",
-                      "id": "base"
-                    },
-                    {
-                      "op": "add",
-                      "id": "height"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "two-halves",
-                      "mark": "underline"
-                    },
-                    {
-                      "op": "add",
-                      "id": "turn"
-                    }
-                  ],
-                  "cues": [
-                    {
-                      "object": "turn",
-                      "track": "value",
-                      "at": 0,
-                      "until": 0.65,
-                      "from": 0,
-                      "to": 1
-                    }
-                  ]
-                },
-                {
-                  "id": "s4",
-                  "say": "So the area of the triangle is half the base times the height.",
-                  "ops": [
-                    {
-                      "op": "erase",
-                      "id": "turn"
-                    },
-                    {
-                      "op": "add",
-                      "id": "triangle-area",
-                      "at": {
-                        "said": "half the base"
-                      }
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "triangle-area",
-                      "mark": "circle",
-                      "part": "height",
-                      "at": {
-                        "said": "the height"
-                      }
-                    }
-                  ]
-                },
-                {
-                  "id": "s5",
-                  "say": "Try one before we go on.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "try-one"
-                    }
-                  ],
-                  "ask": "try-one"
-                }
-              ]
-            },
-            {
-              "id": "p2",
-              "regions": [
-                {
-                  "id": "figure-2",
-                  "kind": "figure",
-                  "box": {
-                    "x": 2,
-                    "y": 3,
-                    "width": 56,
-                    "height": 94
-                  }
-                },
-                {
-                  "id": "work-2",
-                  "kind": "flow",
-                  "box": {
-                    "x": 62,
-                    "y": 4,
-                    "width": 35,
-                    "height": 92
-                  }
-                }
-              ],
-              "objects": [
-                {
-                  "id": "frame",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "rectangle",
-                  "fill": false,
-                  "dashed": true,
-                  "color": "ink"
-                },
-                {
-                  "id": "general",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "path",
-                  "d": "M0 100 L35 0 L100 100 Z",
-                  "fill": true,
-                  "dashed": false,
-                  "color": "yellow"
-                },
-                {
-                  "id": "drop",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 12,
-                    "y": 26,
-                    "width": 68,
-                    "height": 50
-                  },
-                  "kind": "line",
-                  "points": [
-                    35,
-                    0,
-                    35,
-                    100
-                  ],
-                  "dashed": true,
-                  "color": "red"
-                },
-                {
-                  "id": "drop-label",
-                  "region": "figure-2",
-                  "box": {
-                    "x": 38,
-                    "y": 47,
-                    "width": 16,
-                    "height": 7
-                  },
-                  "kind": "label",
-                  "text": "h",
-                  "color": "red"
-                },
-                {
-                  "id": "not-right",
-                  "region": "work-2",
-                  "kind": "text",
-                  "text": "Not a right triangle? Drop the height. It splits the triangle into two right triangles, each half of its own rectangle."
-                },
-                {
-                  "id": "any-triangle",
-                  "region": "work-2",
-                  "kind": "callout",
-                  "tone": "key",
-                  "text": "Any triangle: $A = \\tfrac{1}{2} b h$, with $h$ measured at right angles to $b$."
-                }
-              ],
-              "steps": [
-                {
-                  "id": "s6",
-                  "say": "But what if the triangle has no right angle? Put it inside a rectangle again.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "frame"
-                    },
-                    {
-                      "op": "add",
-                      "id": "general"
-                    },
-                    {
-                      "op": "add",
-                      "id": "not-right"
-                    }
-                  ]
-                },
-                {
-                  "id": "s7",
-                  "say": "Drop the height from the top corner. Each side is now half of its own smaller rectangle.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "drop"
-                    },
-                    {
-                      "op": "add",
-                      "id": "drop-label"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "not-right",
-                      "mark": "highlight"
-                    }
-                  ]
-                },
-                {
-                  "id": "s8",
-                  "say": "So the rule holds for every triangle: half the base times the height.",
-                  "ops": [
-                    {
-                      "op": "add",
-                      "id": "any-triangle"
-                    },
-                    {
-                      "op": "emphasize",
-                      "id": "any-triangle",
-                      "mark": "circle"
-                    }
-                  ]
-                }
-              ]
-            }
+          "kind": "heading",
+          "text": "Why a triangle is half a rectangle"
+         },
+         {
+          "id": "rectangle",
+          "region": "figure",
+          "box": {
+           "x": 12,
+           "y": 26,
+           "width": 68,
+           "height": 50
+          },
+          "kind": "rectangle",
+          "fill": false,
+          "dashed": false,
+          "color": "ink"
+         },
+         {
+          "id": "rectangle-area",
+          "region": "work",
+          "kind": "text",
+          "text": "Rectangle: $A = b \\times h$"
+         },
+         {
+          "id": "diagonal",
+          "region": "figure",
+          "box": {
+           "x": 12,
+           "y": 26,
+           "width": 68,
+           "height": 50
+          },
+          "kind": "line",
+          "points": [
+           0,
+           100,
+           100,
+           0
+          ],
+          "dashed": false,
+          "color": "yellow"
+         },
+         {
+          "id": "two-halves",
+          "region": "work",
+          "kind": "text",
+          "text": "The diagonal cuts it into two **identical** triangles."
+         },
+         {
+          "id": "shaded",
+          "region": "figure",
+          "box": {
+           "x": 12,
+           "y": 26,
+           "width": 68,
+           "height": 50
+          },
+          "kind": "path",
+          "d": "M0 100 L100 0 L100 100 Z",
+          "fill": true,
+          "dashed": false,
+          "color": "yellow"
+         },
+         {
+          "id": "turn",
+          "region": "work",
+          "kind": "control",
+          "input": "slider",
+          "text": "Turn the triangle",
+          "initial": 0,
+          "bindings": [
+           {
+            "object": "shaded",
+            "track": "rotate",
+            "from": 180,
+            "to": 0
+           }
           ]
-        }
-      },
-      "published_module_id": "01a25000-0000-7000-8000-000000000041"
+         },
+         {
+          "id": "base",
+          "region": "figure",
+          "box": {
+           "x": 36,
+           "y": 79,
+           "width": 20,
+           "height": 7
+          },
+          "kind": "label",
+          "text": "base b",
+          "color": "ink"
+         },
+         {
+          "id": "height",
+          "region": "figure",
+          "box": {
+           "x": 82,
+           "y": 47,
+           "width": 16,
+           "height": 7
+          },
+          "kind": "label",
+          "text": "height h",
+          "color": "ink"
+         },
+         {
+          "id": "triangle-area",
+          "region": "work",
+          "kind": "text",
+          "text": "$$\\area = \\tfrac{1}{2}\\, b\\, \\htmlData{part=height}{h}$$"
+         },
+         {
+          "id": "try-one",
+          "region": "work",
+          "kind": "question",
+          "item": {
+           "prompt": "A triangle has base 8 cm and height 5 cm. What is its area?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "forty",
+              "text": "40 cm²",
+              "correct": false,
+              "feedback": "That is the whole rectangle. The triangle is half of it."
+             },
+             {
+              "id": "twenty",
+              "text": "20 cm²",
+              "correct": true,
+              "feedback": "½ × 8 × 5 = 20 cm²."
+             },
+             {
+              "id": "thirteen",
+              "text": "13 cm²",
+              "correct": false,
+              "feedback": "That adds the base and the height. Area multiplies them."
+             },
+             {
+              "id": "eighty",
+              "text": "80 cm²",
+              "correct": false,
+              "feedback": "That doubles the rectangle instead of halving it."
+             }
+            ]
+           }
+          }
+         }
+        ],
+        "steps": [
+         {
+          "id": "s1",
+          "say": "Start with a rectangle. Its area is the base times the height.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "title"
+           },
+           {
+            "op": "add",
+            "id": "rectangle"
+           },
+           {
+            "op": "add",
+            "id": "rectangle-area"
+           }
+          ]
+         },
+         {
+          "id": "s2",
+          "say": "Now draw one diagonal, from corner to corner.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "diagonal"
+           },
+           {
+            "op": "add",
+            "id": "two-halves",
+            "at": {
+             "said": "corner",
+             "nth": 2
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "diagonal",
+            "track": "trace",
+            "at": {
+             "said": "from corner"
+            },
+            "until": {
+             "said": "to corner",
+             "edge": "end"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s3",
+          "say": "The two triangles are identical, so each one is exactly half of the rectangle.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "shaded"
+           },
+           {
+            "op": "add",
+            "id": "base"
+           },
+           {
+            "op": "add",
+            "id": "height"
+           },
+           {
+            "op": "emphasize",
+            "id": "two-halves",
+            "mark": "underline"
+           },
+           {
+            "op": "add",
+            "id": "turn"
+           }
+          ],
+          "cues": [
+           {
+            "object": "turn",
+            "track": "value",
+            "at": 0,
+            "until": 0.65,
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s4",
+          "say": "So the area of the triangle is half the base times the height.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "turn"
+           },
+           {
+            "op": "add",
+            "id": "triangle-area",
+            "at": {
+             "said": "half the base"
+            }
+           },
+           {
+            "op": "emphasize",
+            "id": "triangle-area",
+            "mark": "circle",
+            "part": "height",
+            "at": {
+             "said": "the height"
+            }
+           }
+          ]
+         },
+         {
+          "id": "s5",
+          "say": "Try one before we go on.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "try-one"
+           }
+          ],
+          "ask": "try-one"
+         }
+        ]
+       },
+       {
+        "id": "p2",
+        "regions": [
+         {
+          "id": "figure-2",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 3,
+           "width": 56,
+           "height": 94
+          }
+         },
+         {
+          "id": "work-2",
+          "kind": "flow",
+          "box": {
+           "x": 62,
+           "y": 4,
+           "width": 35,
+           "height": 92
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "frame",
+          "region": "figure-2",
+          "box": {
+           "x": 12,
+           "y": 26,
+           "width": 68,
+           "height": 50
+          },
+          "kind": "rectangle",
+          "fill": false,
+          "dashed": true,
+          "color": "ink"
+         },
+         {
+          "id": "general",
+          "region": "figure-2",
+          "box": {
+           "x": 12,
+           "y": 26,
+           "width": 68,
+           "height": 50
+          },
+          "kind": "path",
+          "d": "M0 100 L35 0 L100 100 Z",
+          "fill": true,
+          "dashed": false,
+          "color": "yellow"
+         },
+         {
+          "id": "drop",
+          "region": "figure-2",
+          "box": {
+           "x": 12,
+           "y": 26,
+           "width": 68,
+           "height": 50
+          },
+          "kind": "line",
+          "points": [
+           35,
+           0,
+           35,
+           100
+          ],
+          "dashed": true,
+          "color": "red"
+         },
+         {
+          "id": "drop-label",
+          "region": "figure-2",
+          "box": {
+           "x": 38,
+           "y": 47,
+           "width": 16,
+           "height": 7
+          },
+          "kind": "label",
+          "text": "h",
+          "color": "red"
+         },
+         {
+          "id": "not-right",
+          "region": "work-2",
+          "kind": "text",
+          "text": "Not a right triangle? Drop the height. It splits the triangle into two right triangles, each half of its own rectangle."
+         },
+         {
+          "id": "any-triangle",
+          "region": "work-2",
+          "kind": "callout",
+          "tone": "key",
+          "text": "Any triangle: $A = \\tfrac{1}{2} b h$, with $h$ measured at right angles to $b$."
+         }
+        ],
+        "steps": [
+         {
+          "id": "s6",
+          "say": "But what if the triangle has no right angle? Put it inside a rectangle again.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "frame"
+           },
+           {
+            "op": "add",
+            "id": "general"
+           },
+           {
+            "op": "add",
+            "id": "not-right"
+           }
+          ]
+         },
+         {
+          "id": "s7",
+          "say": "Drop the height from the top corner. Each side is now half of its own smaller rectangle.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "drop"
+           },
+           {
+            "op": "add",
+            "id": "drop-label"
+           },
+           {
+            "op": "emphasize",
+            "id": "not-right",
+            "mark": "highlight"
+           }
+          ]
+         },
+         {
+          "id": "s8",
+          "say": "So the rule holds for every triangle: half the base times the height.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "any-triangle"
+           },
+           {
+            "op": "emphasize",
+            "id": "any-triangle",
+            "mark": "circle"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
     }
-  ]
+   ]
+  }
+ ]
 }

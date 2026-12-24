@@ -13,10 +13,6 @@ declare global {
       SCHEMA_MIGRATIONS: D1Migration[]
       /** A database with only the schema, for reading the settings a new deployment starts with. */
       FRESH_DB: D1Database
-      /** A database for loading a course pack into a fresh schema. */
-      COURSE_DB: D1Database
-      /** The schema, then the statements of `catalog-sql.mjs --course` for the fixture pack in `fixtures/course-pack/`. */
-      COURSE_MIGRATIONS: D1Migration[]
     }
   }
 }

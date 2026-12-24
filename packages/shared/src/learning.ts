@@ -392,7 +392,8 @@ export interface LearningCollection {
 
 /**
  * `GET …/home`: what a member's home opens with. `resume` is the lecture they were last in and how many of its steps are on
- * their board, or the next one when they finished it; null before they start one. `makes` is whether they can make a
+ * their board, the next one when they finished it, or the first of their learnings before they start any; null when none is
+ * left. `makes` is whether they can make a
  * learning of their own. `waiting` is what else there is to do: the exam under way, exams not yet taken, and where their
  * most recent open mistakes are, each at most `homeLimits` long.
  */

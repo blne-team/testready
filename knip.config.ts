@@ -19,7 +19,7 @@ export default {
       ignoreDependencies: ['@tesseract.js-data/*'],
     },
     workers: {
-      // The sample course pack, which `catalog-sql.mjs --course` loads by path, seeds the local preview too.
+      // The sample course pack, which the local site loads by path, is a fixture of the tests too.
       entry: ['src/app.ts!', 'scripts/*.mjs!', 'tests/fixtures/course-pack/index.ts!', 'tests/worker.ts'],
       project: ['src/**/*.ts!', 'scripts/**/*.{mjs,ts}!', 'tests/fixtures/course-pack/*.ts!', 'tests/**/*.ts'],
     },

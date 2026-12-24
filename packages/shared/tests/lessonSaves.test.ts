@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { runnerImport } from 'vite'
-import { lessonSchemaVersion, requestBodyLimits } from '@testready/shared'
+import { LessonPageTooLarge, lessonSaves, lessonSchemaVersion, requestBodyLimits } from '../src/index.ts'
 
 /**
  * A lesson file saved in as many saves as its pages take (`lessonSaves`): each save within the lesson body limit with its
  * order of the pages saved so far, the last ordering them all; a page no save carries is named.
  */
-const load = async path => (await runnerImport(path, { configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } } })).module
-const { lessonSaves, LessonPageTooLarge } = await load('/src/features/learning/authoring/lessonSaves.ts')
 
 const page = (id, words) => ({
   id, regions: [{ id: `${id}-r`, kind: 'flow', box: { x: 0, y: 0, width: 100, height: 100 } }],

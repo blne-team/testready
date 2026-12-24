@@ -38,7 +38,8 @@ describe('studying', () => {
     await expectStatus(publish(['lecture', second, 1]), 200)
 
     const listed = { id: learning, title: 'Foundations', collectionTitle: 'Physics', owned: false }
-    expect(await home()).toMatchObject({ resume: null, learnings: { items: [{ ...listed, lectures: 2, completed: 0 }] } })
+    // Before they begin, Home already names where: the first lecture of their first learning.
+    expect(await home()).toMatchObject({ resume: { lecture: { id: lecture }, step: 0, steps: 3 }, learnings: { items: [{ ...listed, lectures: 2, completed: 0 }] } })
     expect(await studying(fixture, stranger).home()).toMatchObject({ learnings: { items: [] } })
     await expectStatus(place(2), 204)
     expect((await home()).resume).toEqual({ learning: { id: learning, title: 'Foundations' }, lecture: { id: lecture, title: 'Study and practise' }, step: 2, steps: 3 })

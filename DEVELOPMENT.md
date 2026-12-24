@@ -13,10 +13,10 @@ pnpm install --frozen-lockfile
 pnpm preview:local
 ```
 
-The command prints a one-time link for the preview learner and one for the preview owner. Open each link to create that
-person's passkey (your device, browser or password manager stores it). After that, **Sign in** offers the passkeys and
-signs you in as the person you choose: the learner saves and resumes practice, and the owner opens **Manage**
-(the manager workspace). Sign out to switch accounts.
+The command prints a one-time link for each person of the sample organization: Olivia, who owns it and operates the
+platform, Theo, who writes its course, and Lea, who learns. Open a link to create that person's passkey (your device,
+browser or password manager stores it). After that, **Sign in** offers the passkeys and signs you in as the person you
+choose. Sign out to switch.
 
 In a dev container, forward port 8790 to the same port on your machine and use the localhost URL, which browsers accept
 for passkeys.
@@ -29,13 +29,10 @@ database schema changes. Both commands use port 8790, so stop one with Ctrl+C be
 
 ### Preview data
 
-Both commands run the preview Workers against an in-memory D1 database seeded with the sample course pack
-([workers/tests/fixtures/course-pack](workers/tests/fixtures/course-pack)): a collection with a practice set, a study
-guide and an exam, and the **Sample lessons** learning, three lessons in different fields (the water cycle, Spanish
-*ser* and *estar*, and why a triangle is half a rectangle). The preview learner may practise and see answers and
-explanations, study and make boards and learnings. Both also import the example tutor skills in
-[tutor-skills](tutor-skills), turned on; a deployment starts with none ([DEPLOYMENT.md](DEPLOYMENT.md)). Restarting clears
-your changes.
+Both commands run the preview Workers against an in-memory D1 database and set the site up through its own API, as its
+people would: the operator creates the organization, everyone accepts their invitation, and the owner loads the sample
+course ([workers/tests/fixtures/course-pack](workers/tests/fixtures/course-pack)): two practice sets, a study guide, an
+exam, and a learning of three lessons in different fields. Restarting clears your changes.
 
 `--persist <dir>` keeps the database and stored files in `dir` between runs, and prints the one-time links again until
 each person has a passkey.
@@ -67,18 +64,12 @@ pnpm dev:local --course <dir>
 A course pack holds one collection:
 
 - `index.ts` exports `coursePack`: the collection, its practice sets, materials and exams, in the shape
-  [learning-pack.ts](workers/scripts/catalog/learning-pack.ts) defines.
-- `learning.json` holds a learning authored on a site.
+  [course-pack.ts](workers/scripts/course-pack.ts) defines.
+- `learning.json` holds its learning: modules and lectures, each with its whole lesson.
 
-To export a learning into a pack:
-
-1. Run the preview with `--persist <dir>`, then author and publish the learning.
-2. Run `node workers/scripts/export-learning.mjs <d1 sqlite file> <learning id> <pack>/learning.json`. The database
-   file is the `.sqlite` file under `<dir>/d1/miniflare-D1DatabaseObject/` other than `metadata.sqlite`.
-
-The script refuses stored images, which stay on the site that stored them, and lectures that cite a material or practice
-set at another revision or version than the pack publishes (material revision 0, practice set version 1). A pack's
-materials carry their text, not their original files. Deployments never load a course pack.
+The pack is loaded through the calls the site itself makes, so it passes every check an author's work does. Its
+materials carry their text, not their original files, and its lessons cannot show stored images. Deployments never load
+a course pack.
 
 ## Test
 
@@ -124,14 +115,13 @@ contracts needs both apps' type checks.
 | `workers/src/mcp` | `mcp`, `identity`, `security` |
 | `workers/src/app.ts`, `workers/src/site.ts` | `security`, `data`; every integration test passes through both |
 | `workers/schema.sql` | the whole suite |
-| `workers/scripts/catalog-sql.mjs`, `workers/scripts/catalog` | `course-pack` (the Worker tests run `catalog-sql.mjs` as they start, so a broken script stops them all) |
-| `workers/scripts/operator-link.mjs`, `account-link.mjs`, `preview-local.mjs`, `export-learning.mjs`, `frontend/scripts/preview-dev.mjs` | run the script (`pnpm preview:local` or `pnpm dev:local` for the preview) |
+| `workers/scripts/course-pack.ts` | `course-pack`, and the local site, which loads one |
+| `workers/scripts/operator-link.mjs`, `account-link.mjs`, `preview-local.mjs`, `frontend/scripts/preview-dev.mjs` | run the script (`pnpm preview:local` or `pnpm dev:local` for the preview) |
 | `tutor-skills/` | Worker `ai-skills`, `learning`, `tutor` (the tests load every `SKILL.md`), the preview and [synthetic tutor cases](tutor-skills/README.md#evaluate-changes-in-the-repository) |
-| `frontend/src/app`, `tutor`, `ui` | frontend type check, design-system guard and frontend tests (`requests`, `place`, `speechOutput`, `readAloud`, `materialText`, `outlineSections`, `documentText`, `managerNavigation`, `slides`); for `app/router.ts`, `AccessGate.vue` or `pageAccess.ts`, open the gated pages signed out, as a learner and as staff in the preview |
+| `frontend/src/app`, `tutor`, `ui` | frontend type check, design-system guard and frontend tests (`requests`, `place`, `speechOutput`, `readAloud`, `materialText`, `outlineSections`, `documentText`, `slides`); for `app/router.ts`, `AccessGate.vue` or `pageAccess.ts`, open the gated pages signed out, as a learner and as staff in the preview |
 | `frontend/src/i18n` | frontend type check (every locale complete), frontend `plurals` |
 | `frontend/src/features/account/policies` | frontend type check, frontend `policies` |
-| `frontend/src/features/exams` | frontend checks, frontend `requests` (paged review); Worker `exams` |
-| `frontend/src/features/practice` | frontend checks, frontend `requests` (attempt and review reads); Worker `practice`, `mistakes` |
+| `frontend/src/features/practice`, `home` | frontend checks, frontend `requests` (starting, answering, conflicts); Worker `practice`, `exams`, `mistakes` |
 | `frontend/src/features/learning` | frontend checks, frontend `boardItems`, `boardSnapshot`, `lessonPlayback`, `lessonSaves`, `figurePages`, `requests` (lesson and board reads); Worker `learning`, `board-items`, `tutor-board`, `learning-data`, `authoring`, `mistakes`, `board-media`, `materials`, `lecture-narration`, `learning-integrity`, `study`; for `lesson/`, `objects/` and `board/`, a lecture and a board on desktop and phone in the preview |
 | `frontend/src/features/search` | frontend checks; Worker `tutor`, `conversations` |
 | `frontend/src/features/generate` | frontend checks; Worker `tutor` (the collections it saves into) |

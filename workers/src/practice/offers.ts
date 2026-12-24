@@ -8,8 +8,8 @@ import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
 import { examStanding, type ExamStandingRow } from './exam-standing'
 
-/** Something of collection `c` the learner may know of and not open: it is listed as paid. */
-const paidFor = (item: string) => `(${collectionOpen('c.id')} AND ${allowed('content.discover', item)} AND NOT ${allowed('practice.view', item)})`
+/** The learner may know of `item` in collection `c`. Listed without opening for them, it is paid. */
+const discovered = (item: string) => `(${collectionOpen('c.id')} AND ${allowed('content.discover', item)})`
 const collection = "json_object('id', c.id, 'title', c.title) AS collection"
 
 const setPractised = setOpens('d.id', 'd.collection_id')
@@ -51,13 +51,13 @@ export class PracticeOffers extends ScopedRepository {
           WHERE a.organization_id = ?1 AND a.member_id = ${me} AND a.practice_set_id = d.id AND a.kind = 'set' AND a.status = 'in_progress' ORDER BY a.updated_at DESC LIMIT 1)) AS running
       FROM practice_sets d JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id AND r.exam_only = 0 AND ${newestRelease('r')}
         JOIN collections c ON c.organization_id = ?1 AND c.id = d.collection_id LEFT JOIN missed ON missed.practice_set_id = d.id
-      WHERE d.organization_id = ?1 AND (${setPractised} OR ${paidFor('d.id')}) AND ${where}`, ...args).all<SetRow>()
+      WHERE d.organization_id = ?1 AND (${setPractised} OR ${discovered('d.id')}) AND ${where}`, ...args).all<SetRow>()
   }
 
   /** A page of the exams, each with the learner's newest attempt at it. */
   async exams(cursor: SortCursor | null): Promise<ItemPage<LearnerExam>> {
     const offered = `FROM collection_exams e JOIN collections c ON c.organization_id = ?1 AND c.id = e.collection_id
-      WHERE e.organization_id = ?1 AND e.published_revision IS NOT NULL AND (${examTaken} OR ${paidFor('e.id')}) AND ${after(examOrder, cursor, 3)}
+      WHERE e.organization_id = ?1 AND e.published_revision IS NOT NULL AND (${examTaken} OR ${discovered('e.id')}) AND ${after(examOrder, cursor, 3)}
       ORDER BY ${examOrder.join(', ')} LIMIT ${pageLimits.exams + 1}`
     const sections = sectionReleases('e.publication', 'e.collection_id')
     const [exams, latest] = await this.db.batch([

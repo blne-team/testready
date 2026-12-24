@@ -44,7 +44,7 @@ An identity at a sign-in provider the site offers, such as Google or Microsoft, 
 The resources for one exam: materials, practice sets (the question bank) and **Exams**, with a **Collection audience**. A collection can hold several **Learnings**.
 
 **Course pack**
-One collection's content for local development: its practice sets, materials and exams, and a **Learning** exported from a site, with its lessons. The local preview seeds the sample pack in `workers/tests/fixtures/course-pack`, three lessons in different fields, or another pack it is given; a deployment never loads one and starts empty.
+One collection's content for local development and the tests: its practice sets, materials and exams, and a **Learning** with its lessons, loaded through the site's own calls. The local site opens with the sample in `workers/tests/fixtures/course-pack`, or another pack it is given; a deployment never loads one and starts empty.
 
 **Learning**
 A course built on one collection's resources: a description, the material sections it draws on, a teaching guide for the tutor, and a **Syllabus**. Its lectures cite and ask only the materials and practice sets of that collection. Staff author learnings for the collection audience and publish them. An account with the `learning.create` grant can author a learning of its own from a collection it can read; it is private to that account and live as it is saved.

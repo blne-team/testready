@@ -1,7 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
@@ -9,9 +8,10 @@ import { readD1Migrations } from '@cloudflare/vitest-plugin'
 import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare'
 import { experimental_readRawConfig } from 'wrangler'
-import { mebibyte, newId } from '@testready/shared'
-import { enabledSkillImports } from '../src/tutor/skill-file.ts'
+import { newId } from '@testready/shared'
+import { digest, randomToken } from '../src/platform/digest.ts'
 import { accountLink } from './account-link.mjs'
+import { loadCourse } from './course-pack.ts'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const watch = process.argv.includes('--watch')
@@ -25,21 +25,22 @@ function option(name) {
   process.exit(2)
 }
 // `--persist <dir>` keeps the site's database, stored objects and agent OAuth state in `dir` between runs; a run seeds it
-// until a seed has succeeded. It seeds the course pack in `--course <dir>` (see `catalog/learning-pack.ts`), by default
-// the test fixture pack, whose published learning holds three sample lessons, and imports the example tutor skills.
+// until a seed has succeeded. `--course <dir>` names the course pack the site opens with (see `course-pack.ts`), by
+// default the tests' sample, whose learning holds three lessons.
 const persistDir = option('--persist')
 const persist = persistDir && resolve(root, persistDir)
 const course = resolve(root, option('--course') ?? 'workers/tests/fixtures/course-pack')
 const port = Number(process.env.TESTREADY_PREVIEW_PORT ?? 8790)
 const host = '127.0.0.1'
 const origin = `http://localhost:${port}`
-// The preview's two people. Each signs in with a passkey created through the link the preview prints until they have one.
-const accounts = {
-  learner: { name: 'Preview learner', email: 'learner@preview.test' },
-  owner: { name: 'Preview owner', email: 'owner@preview.test' },
+// Who uses the preview, one for each way of using an organization. Each signs in with a passkey created through the link
+// the preview prints until they have one. The operator runs the platform and is the organization's first owner.
+const people = {
+  owner: { name: 'Olivia Owner', role: null },
+  author: { name: 'Theo Author', role: 'author' },
+  learner: { name: 'Lea Learner', role: 'learner' },
 }
-/** The most output the course pack's SQL may print: a pack's SQL can be several mebibytes, above the default output buffer. */
-const catalogOutputBytes = 64 * mebibyte
+const organization = { name: 'Northfield College', slug: 'northfield' }
 // Both Workers as deployed: the site's asset routing, so the preview sends exactly the same paths to the Worker before the
 // assets, and each Worker's compatibility settings and bindings.
 const config = file => experimental_readRawConfig({ config: fileURLToPath(new URL(`../${file}`, import.meta.url)) }).rawConfig
@@ -154,14 +155,14 @@ process.once('SIGTERM', stop)
 let closeFrontend
 try {
   const db = await preview.getD1Database('DB', 'app')
-  if (!persist || !await seeded(db)) await seed(db)
+  if (!persist || !await seeded(db)) await seed(db, (path, init) => preview.dispatchFetch(`${origin}/api/v1${path}`, init))
   await printLinks(db)
 
   if (watch) {
     const { startPreviewFrontend } = await import('../../frontend/scripts/preview-dev.mjs')
     closeFrontend = await startPreviewFrontend({ host, port, workerUrl: await preview.ready })
   }
-  console.log(`TestReady local ${watch ? 'development' : 'preview'}: ${origin}/#/learning`)
+  console.log(`TestReady local ${watch ? 'development' : 'preview'}: ${origin}/#/o/${organization.slug}`)
   await stopped
 } finally {
   process.off('SIGINT', stop)
@@ -170,52 +171,61 @@ try {
   if (assets) await rm(assets, { recursive: true, force: true })
 }
 
-/** A persisted site is seeded once it has the preview accounts, which the seed writes at the end of its one transaction. */
+/** A persisted site is seeded once its organization is open to the learner, which the seed does last. */
 async function seeded(db) {
-  if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").first()) return false
-  return (await db.prepare('SELECT COUNT(*) AS count FROM users WHERE email IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify(Object.values(accounts).map(({ email }) => email))).first('count')) === Object.keys(accounts).length
+  if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").first()) return false
+  if (await db.prepare("SELECT 1 FROM role_assignments given JOIN memberships member ON member.id = given.principal_id WHERE given.role_id = 'learner' AND member.name = ?").bind(people.learner.name).first()) return true
+  throw new Error(`An earlier run stopped while seeding ${persist}. Remove that folder and start again.`)
 }
-
-/** The example tutor skills (`tutor-skills/`, one folder per skill): each folder's `SKILL.md`, imported with `enabledSkillImports`. */
-async function exampleSkills() {
-  const folder = join(root, 'tutor-skills')
-  const skills = (await readdir(folder, { withFileTypes: true })).filter(entry => entry.isDirectory())
-  return Promise.all(skills.map(({ name: skill }) => readFile(join(folder, skill, 'SKILL.md'), 'utf8')))
-}
-
 
 /**
- * The schema, the course pack, the example tutor skills, enabled, and the two preview accounts, in one batch: the
- * catalog is built before the database is touched, and a batch is one transaction, so a failed seed leaves the database
- * empty for the next run to seed.
+ * Sets the site up as its people would, through its own API: the operator creates the organization, everyone joins it with
+ * the invitation they are sent, and its owner loads the course and says who writes and who learns there. Only what no
+ * request can do is written to the database: the schema, the accounts, and a session for each while the seed runs.
  */
-async function seed(db) {
-  const catalog = execFileSync(process.execPath, ['workers/scripts/catalog-sql.mjs', '--course', course],
-    { cwd: root, encoding: 'utf8', maxBuffer: catalogOutputBytes })
-  const roles = Object.entries(accounts).map(([role, { name, email }]) => ({ role, name, email, id: newId() }))
-  const learner = roles.find(({ role }) => role === 'learner')
-  const skills = await exampleSkills()
-  await db.batch([
-    ...schema.queries.map(query => db.prepare(query)),
-    ...catalog.trim().split('\n').map(query => db.prepare(query)),
-    ...enabledSkillImports(db, skills),
-    // The preview learner studies, keeps boards and materials, creates learnings of their own, and asks the tutor once an
-    // AI profile is set up.
-    ...roles.map(({ role, name, email, id }) => db.prepare('INSERT INTO users (id, name, email, role) VALUES (?, ?, ?, ?)').bind(id, name, email, role)),
-    db.prepare(`INSERT INTO account_permissions (user_id, permission) SELECT ?1, value FROM json_each(?2)`)
-      .bind(learner.id, JSON.stringify(['practice.view', 'practice.submit', 'practice.answers', 'learning.view', 'learning.explain', 'learning.boards', 'learning.create'])),
-  ])
+async function seed(db, request) {
+  await db.batch(schema.queries.map(query => db.prepare(query)))
+  const sessions = {}
+  for (const [key, { name }] of Object.entries(people)) {
+    const [id, token] = [newId(), randomToken()]
+    await db.batch([
+      db.prepare('INSERT INTO accounts (id, name, operator, created_at) VALUES (?, ?, ?, ?)').bind(id, name, key === 'owner' ? 1 : 0, Date.now()),
+      db.prepare('INSERT INTO sessions (token_digest, account_id, expires_at) VALUES (?, ?, ?)').bind(await digest(token), id, Date.now() + 10 * 60_000),
+    ])
+    sessions[key] = token
+  }
+  const as = person => async (path, method, body) => {
+    const response = await request(path, {
+      method, headers: { Origin: origin, Cookie: `__Host-testready_session=${sessions[person]}`, ...body && { 'Content-Type': 'application/json' } }, ...body && { body: JSON.stringify(body) },
+    })
+    if (!response.ok) throw new Error(`Seeding failed at ${method} ${path}: ${response.status} ${await response.text()}`)
+    return response.status === 204 ? undefined : response.json()
+  }
+  const owner = as('owner')
+  const joinWith = (person, { url }) => as(person)('/account/memberships', 'POST', { token: url.slice(url.lastIndexOf('/') + 1) })
+  const created = await owner('/platform/organizations', 'POST', { ...organization, owner: { name: people.owner.name, email: null } })
+  await joinWith('owner', created.ownerLink)
+  const inside = (path, method, body) => owner(`/orgs/${created.organization.id}${path}`, method, body)
+  const invited = {}
+  for (const [person, { name, role }] of Object.entries(people)) {
+    if (!role) continue
+    const { member, link } = await inside('/members', 'POST', { name, email: null, groupIds: [] })
+    await joinWith(person, link)
+    invited[person] = member.id
+  }
+
+  const { coursePack } = await import(pathToFileURL(resolve(course, 'index.ts')).href)
+  const collection = await loadCourse(inside, coursePack, JSON.parse(await readFile(resolve(course, 'learning.json'), 'utf8')))
+  for (const [person, member] of Object.entries(invited)) await inside(`/access/${collection}/${member}/${people[person].role}`, 'PUT', { expiresAt: null })
+  await db.prepare('DELETE FROM sessions').run()
 }
 
-/** Prints a link for each preview person who has no passkey yet: their invitation, or a recovery once they joined. */
+/** Prints a link for each person who has no passkey yet. */
 async function printLinks(db) {
-  const { results } = await db.prepare(`SELECT id, email FROM users WHERE email IN (SELECT value FROM json_each(?))
-    AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)`).bind(JSON.stringify(Object.values(accounts).map(({ email }) => email))).all()
-  for (const { id, email } of results) {
+  const { results } = await db.prepare('SELECT id, name FROM accounts WHERE NOT EXISTS (SELECT 1 FROM passkeys WHERE account_id = accounts.id) ORDER BY id').all()
+  for (const { id, name } of results) {
     const link = await accountLink(id, origin)
     await db.prepare(link.sql).run()
-    const role = Object.keys(accounts).find(key => accounts[key].email === email)
-    console.log(`Create the preview ${role}'s passkey: ${link.url}`)
+    console.log(`Create ${name}'s passkey: ${link.url}`)
   }
 }

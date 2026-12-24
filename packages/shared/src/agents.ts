@@ -52,7 +52,6 @@ export interface AgentConnection {
 export interface AccountSignInMethods {
   passkeys: Passkey[]
   identities: LinkedIdentity[]
-  agents: AgentConnection[]
 }
 
 /**

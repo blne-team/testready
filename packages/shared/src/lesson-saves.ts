@@ -1,4 +1,7 @@
-import { packBatches, plotExpressionChars, plotLimits, requestBodyLimits, splitLesson, type LessonDocument, type LessonPage } from '@testready/shared'
+import { packBatches } from './batches.ts'
+import { splitLesson, type LessonDocument, type LessonPage } from './lesson.ts'
+import { requestBodyLimits } from './limits.ts'
+import { plotExpressionChars, plotLimits } from './plot.ts'
 
 /** One save of a lesson's pages, as `PUT …/lectures/:id/lesson` takes it without the revision it is made at. */
 export interface LessonSave {
@@ -10,8 +13,11 @@ export interface LessonSave {
 
 /** A page larger than one save can carry on its own (`requestBodyLimits.lesson`), which the author makes smaller. */
 export class LessonPageTooLarge extends Error {
-  constructor(readonly page: string) {
+  readonly page: string
+
+  constructor(page: string) {
     super(`Page ${page} is larger than one save`)
+    this.page = page
   }
 }
 

@@ -1,10 +1,10 @@
-import type { CoursePack } from '../../../scripts/catalog/learning-pack.ts'
+import type { CoursePack } from '../../../scripts/course-pack.ts'
 
-/** The smallest course pack: one practice set, one study guide, one exam, and a learning in `learning.json`. */
+/** A small course: two practice sets, a study guide, an exam, and a learning of three lessons in `learning.json`. */
 export const coursePack: CoursePack = {
-  collection: { id: '01a25000-0000-7000-8000-000000000001', title: 'Course pack fixture' },
+  collection: { title: 'Sample course' },
   practiceSets: [{
-    slug: '01a25000-0000-7000-8000-000000000010',
+    id: '01a25000-0000-7000-8000-000000000010',
     title: 'Circuit basics',
     questions: [
       {
@@ -34,6 +34,35 @@ export const coursePack: CoursePack = {
           prompt: 'The unit of electrical resistance is the ___.',
           interaction: { kind: 'textEntry', blanks: [{ accepted: ['ohm', 'Ω'] }] },
           explanation: 'Resistance is measured in **ohms** (Ω), after Georg Ohm.',
+        },
+      },
+    ],
+  }, {
+    id: '01a25000-0000-7000-8000-000000000050',
+    title: 'The water cycle',
+    questions: [
+      {
+        id: '01a25000-0000-7000-8000-000000000051',
+        item: {
+          prompt: 'What turns liquid water at the sea’s surface into vapour?',
+          interaction: { kind: 'choice', options: [{ text: 'Cold air' }, { text: 'Energy from the sun', correct: true }, { text: 'The pull of the moon' }] },
+          explanation: 'The sun warms the surface, and the fastest molecules leave as vapour: **evaporation**.',
+        },
+      },
+      {
+        id: '01a25000-0000-7000-8000-000000000052',
+        item: {
+          prompt: 'Water vapour rises and cools. What does it become?',
+          interaction: { kind: 'choice', options: [{ text: 'Tiny droplets in a cloud', correct: true }, { text: 'Salt' }, { text: 'Warm wind' }] },
+          explanation: 'Cool air holds less vapour, so some of it **condenses** into droplets.',
+        },
+      },
+      {
+        id: '01a25000-0000-7000-8000-000000000053',
+        item: {
+          prompt: 'Where does most rain over land start?',
+          interaction: { kind: 'choice', options: [{ text: 'In rivers' }, { text: 'In the ocean', correct: true }, { text: 'Underground' }] },
+          explanation: 'Most evaporation is over the ocean, and wind carries the vapour inland.',
         },
       },
     ],

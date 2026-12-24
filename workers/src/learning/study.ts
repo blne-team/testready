@@ -61,6 +61,11 @@ function citedMaterial({ file: fileJson, page, start, position, ...section }: Ma
   return { ...section, ...(page !== null && { page }), ...(start !== null && { start }), file, viewerPage: viewerPage({ file }, { page: page ?? undefined }, position) }
 }
 
+const resumeFields = `l.id AS lectureId, json_extract(l.publication, '$.title') AS lecture, g.id AS learningId, json_extract(g.publication, '$.title') AS learning,
+  (SELECT COALESCE(SUM(json_array_length(page.page, '$.steps')), 0) FROM lecture_pages page WHERE ${onLessonPage('page', 'l.id', 'publication')}) AS steps`
+type ResumeRow = { lectureId: string; lecture: string; learningId: string; learning: string; steps: number; step: number; completed: number }
+const lectureAt = ({ lectureId, lecture, learningId, learning, steps, step }: ResumeRow) => ({ learning: { id: learningId, title: learning }, lecture: { id: lectureId, title: lecture }, step, steps })
+
 /** The order of a member's learnings: by collection, staff learnings before their own, then title. */
 const learningOrder = ['c.title COLLATE NOCASE', 'c.id', 'g.owner_id IS NOT NULL', "json_extract(g.publication, '$.title') COLLATE NOCASE", 'g.id']
 type LearningRow = Omit<StudiedLearning, 'owned'> & { owned: number }
@@ -84,27 +89,25 @@ export class Study extends ScopedRepository {
 
   /** What a member's home opens with: where to go on, what waits, and the first page of their learnings. */
   async home(): Promise<LearnerHome> {
-    const [resume, waiting, learnings, makes] = await Promise.all([this.resume(), new Waiting(this.scope).all(), this.learnings(null), this.places(null)])
+    const [last, waiting, learnings, makes] = await Promise.all([this.lastLecture(), new Waiting(this.scope).all(), this.learnings(null), this.places(null)])
+    // Someone who has not begun starts at the first of their learnings.
+    const resume = last && !last.completed ? lectureAt(last) : await this.nextLecture(last?.learningId ?? learnings.items[0]?.id)
     return { resume, waiting, learnings, makes: makes.items.length > 0 }
   }
 
-  /**
-   * Where the member goes on: the lecture they were last in, at their step, or when they finished it, the next of that
-   * learning they have not. Null before they start one, and once there is nothing left.
-   */
-  private async resume(): Promise<LearnerHome['resume']> {
-    const steps = `(SELECT COALESCE(SUM(json_array_length(page.page, '$.steps')), 0) FROM lecture_pages page WHERE ${onLessonPage('page', 'l.id', 'publication')}) AS steps`
-    const fields = `l.id AS lectureId, json_extract(l.publication, '$.title') AS lecture, g.id AS learningId, json_extract(g.publication, '$.title') AS learning, ${steps}`
-    type Row = { lectureId: string; lecture: string; learningId: string; learning: string; steps: number; step: number; completed: number }
-    const at = ({ lectureId, lecture, learningId, learning, steps: total, step }: Row) => ({ learning: { id: learningId, title: learning }, lecture: { id: lectureId, title: lecture }, step, steps: total })
-    const last = await this.prepare(`${withMe} SELECT ${fields}, lp.step, lp.completed FROM lecture_progress lp JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = lp.lecture_id
+  /** The lecture the member was last in, at their step; null before they start one. */
+  private lastLecture() {
+    return this.prepare(`${withMe} SELECT ${resumeFields}, lp.step, lp.completed FROM lecture_progress lp JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = lp.lecture_id
         JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
-      WHERE lp.organization_id = ?1 AND lp.member_id = ${me} AND lp.revision = l.published_revision AND ${lectureOpens('l', 'g')} ORDER BY lp.updated_at DESC LIMIT 1`).first<Row>()
-    if (!last) return null
-    if (!last.completed) return at(last)
-    const next = await this.prepare(`${withMe} SELECT ${fields}, COALESCE((SELECT lp.step FROM ${progress}), 0) AS step, 0 AS completed ${lectureFrom} ${shelved}
-      WHERE l.organization_id = ?1 AND l.learning_id = ?3 AND ${lectureOpens('l', 'g')} AND NOT EXISTS (SELECT 1 FROM ${progress} AND lp.completed) ORDER BY ${syllabusOrder} LIMIT 1`, last.learningId).first<Row>()
-    return next && at(next)
+      WHERE lp.organization_id = ?1 AND lp.member_id = ${me} AND lp.revision = l.published_revision AND ${lectureOpens('l', 'g')} ORDER BY lp.updated_at DESC LIMIT 1`).first<ResumeRow>()
+  }
+
+  /** The first lecture of a learning the member has not finished; null when nothing is left. */
+  private async nextLecture(learning: string | undefined): Promise<LearnerHome['resume']> {
+    if (!learning) return null
+    const next = await this.prepare(`${withMe} SELECT ${resumeFields}, COALESCE((SELECT lp.step FROM ${progress}), 0) AS step, 0 AS completed ${lectureFrom} ${shelved}
+      WHERE l.organization_id = ?1 AND l.learning_id = ?3 AND ${lectureOpens('l', 'g')} AND NOT EXISTS (SELECT 1 FROM ${progress} AND lp.completed) ORDER BY ${syllabusOrder} LIMIT 1`, learning).first<ResumeRow>()
+    return next && lectureAt(next)
   }
 
   /** A page of the learnings that open for the member, with how many lectures each has for them and how many they finished. */

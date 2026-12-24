@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
@@ -13,17 +12,14 @@ const unitTests = 'tests/unit/**/*.test.ts'
  */
 const waiting = [
   'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'board-items', 'board-media', 'catalog-lists',
-  'collection-preview', 'conversations', 'course-pack', 'cpu-budget', 'data', 'learning', 'learning-data',
+  'collection-preview', 'conversations', 'cpu-budget', 'data', 'learning', 'learning-data',
   'learning-integrity', 'material-uses', 'mcp', 'media-queue', 'pi-tutor', 'practice-unmoved', 'quotas',
   'site-languages', 'tutor', 'tutor-board',
 ]
 
 export default defineConfig(async () => {
-  // The deployed schema, which each test file's database starts from (`tests/helpers/setup.ts`), and the same schema with
-  // the sample course pack as `catalog-sql.mjs --course` loads it, which the course-pack test loads into a database of its own.
+  // The deployed schema, which each test file's database starts from (`tests/helpers/setup.ts`).
   const schema = await readD1Migrations({ projectPath: workers, migrationsDir: '.', migrationsPattern: 'schema.sql' })
-  const course = execFileSync(process.execPath, ['scripts/catalog-sql.mjs', '--course', 'tests/fixtures/course-pack'], { cwd: workers, encoding: 'utf8' })
-  const courseMigrations = [...schema, { name: 'course-pack.sql', queries: course.trim().split('\n') }]
 
   return {
     test: {
@@ -34,7 +30,7 @@ export default defineConfig(async () => {
           plugins: [cloudflareTest({
             remoteBindings: false,
             wrangler: { configPath: './tests/wrangler.jsonc' },
-            miniflare: { bindings: { SCHEMA_MIGRATIONS: schema, COURSE_MIGRATIONS: courseMigrations } },
+            miniflare: { bindings: { SCHEMA_MIGRATIONS: schema } },
           })],
           test: {
             name: 'workers',
