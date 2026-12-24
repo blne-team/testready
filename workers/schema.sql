@@ -384,6 +384,8 @@ CREATE TABLE organization_settings (
   registration INTEGER NOT NULL DEFAULT 0 CHECK (registration IN (0, 1)),
   allowed_domains TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(allowed_domains) AND json_type(allowed_domains) = 'array'),
   registration_group_id TEXT,
+  -- What its courses are about, in order: a course names one by its id.
+  subjects TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(subjects) AND json_type(subjects) = 'array'),
   shared_boards INTEGER NOT NULL DEFAULT 0 CHECK (shared_boards IN (0, 1)),
   trace_days INTEGER NOT NULL,
   upload_bytes INTEGER NOT NULL, tutor_board_tokens INTEGER NOT NULL, tutor_object_chars INTEGER NOT NULL,
@@ -510,14 +512,24 @@ CREATE INDEX upload_grants_target ON upload_grants(organization_id, target_id);
 
 -- ───────────────────────────── Content ─────────────────────────────
 
+-- A course, as people see it. `subject_id` names one of the subjects in the organization's settings; one no longer there is none.
 CREATE TABLE collections (
   organization_id TEXT NOT NULL, id TEXT NOT NULL,
-  title TEXT NOT NULL, paid_note TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', subject_id TEXT, paid_note TEXT NOT NULL DEFAULT '',
   revision INTEGER NOT NULL DEFAULT 0, published_at INTEGER, archived_at INTEGER,
   PRIMARY KEY (organization_id, id),
   FOREIGN KEY (organization_id, id) REFERENCES resources(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX collections_title ON collections(organization_id, title COLLATE NOCASE, id);
+-- What a member chose about their Home, and when. Without a row, their roles and what they did decide.
+CREATE TABLE home_courses (
+  organization_id TEXT NOT NULL, member_id TEXT NOT NULL, collection_id TEXT NOT NULL,
+  shown INTEGER NOT NULL CHECK (shown IN (0, 1)), chosen_at INTEGER NOT NULL,
+  PRIMARY KEY (organization_id, member_id, collection_id),
+  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (organization_id, collection_id) REFERENCES collections(organization_id, id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE INDEX home_courses_collection ON home_courses(organization_id, collection_id);
 
 CREATE TABLE practice_sets (
   organization_id TEXT NOT NULL, id TEXT NOT NULL, collection_id TEXT NOT NULL,
@@ -807,6 +819,8 @@ CREATE TABLE attempts (
 CREATE INDEX attempts_history ON attempts(organization_id, member_id, updated_at DESC, id DESC);
 CREATE INDEX attempts_running_exam ON attempts(organization_id, member_id, deadline_at) WHERE kind = 'exam' AND status = 'in_progress';
 CREATE INDEX attempts_collection ON attempts(organization_id, collection_id);
+-- When a member last practised in a course.
+CREATE INDEX attempts_course ON attempts(organization_id, member_id, collection_id, updated_at);
 CREATE INDEX attempts_release ON attempts(organization_id, practice_set_id, version);
 CREATE INDEX attempts_running_set ON attempts(organization_id, member_id, practice_set_id, updated_at) WHERE kind = 'set' AND status = 'in_progress';
 CREATE INDEX attempts_exam ON attempts(organization_id, exam_id, member_id, started_at);

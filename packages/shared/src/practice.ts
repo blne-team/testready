@@ -1,4 +1,5 @@
 import type { Authoring, ItemPage } from './authored.ts'
+import type { LearningPlace } from './course.ts'
 import { dayMs, minuteMs } from './limits.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { LearnerQuestion } from './question.ts'
@@ -151,8 +152,9 @@ export interface AttemptExam {
 export type AttemptSource =
   | { kind: 'set'; set: SetRelease; mode: PracticeMode }
   /** `lecture` is null once it no longer opens for the learner. */
-  | { kind: 'checkpoint'; set: SetRelease; lecture: { id: string; title: string; learning: { id: string; title: string } } | null }
-  | { kind: 'mistakes'; learningId: string }
+  | { kind: 'checkpoint'; set: SetRelease; lecture: { id: string; title: string; learning: LearningPlace } | null }
+  /** `learning` is null once it no longer opens for the learner. */
+  | { kind: 'mistakes'; learning: LearningPlace | null }
   | { kind: 'exam'; exam: AttemptExam }
 
 export interface AttemptSummary {

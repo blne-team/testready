@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { aiTraceRetentionLimits } from './hosted-ai.ts'
 import { groupPriority } from './limits.ts'
+import { courseLimits } from './course.ts'
 import { isLocale, supportedLocales, type Locale } from './locales.ts'
 import { learnerQuotaRanges, siteLimitRanges, type LearnerQuotas, type SiteLimitValues } from './quotas.ts'
 import { emailDomainPattern } from './site.ts'
@@ -44,9 +45,13 @@ const limits = z.strictObject({
 /** How many days tutor traces, and the copies of conversations members let staff review, are kept. */
 const retention = z.strictObject({ days: z.int().min(aiTraceRetentionLimits.minDays).max(aiTraceRetentionLimits.maxDays) })
 
+/** What the organization's courses are about: a short list in its own words and order, which a course names one of. */
+const subjects = z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(courseLimits.subjectName) })).max(courseLimits.subjects)
+  .refine(list => new Set(list.map(({ id }) => id)).size === list.length && new Set(list.map(({ name }) => name.toLowerCase())).size === list.length)
+
 /** `PUT …/settings/:section`: the section, and what it was when staff read it. */
 const section = <T extends z.ZodType>(schema: T) => z.strictObject({ value: schema, expected: schema })
-export const settingsInputs = { languages: section(languages), registration: section(registration), limits: section(limits), retention: section(retention) }
+export const settingsInputs = { languages: section(languages), registration: section(registration), limits: section(limits), retention: section(retention), subjects: section(subjects) }
 export type SettingsSection = keyof typeof settingsInputs
 export type OrganizationSettings = { [S in SettingsSection]: z.output<typeof settingsInputs[S]>['value'] }
 

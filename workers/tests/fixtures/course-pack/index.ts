@@ -2,7 +2,7 @@ import type { CoursePack } from '../../../scripts/course-pack.ts'
 
 /** A small course: two practice sets, a study guide, an exam, and a learning of three lessons in `learning.json`. */
 export const coursePack: CoursePack = {
-  collection: { title: 'Sample course' },
+  collection: { title: 'Sample course', summary: 'Where water goes, and how a circuit works: a short course to try the site with.', subject: 'Science' },
   practiceSets: [{
     id: '01a25000-0000-7000-8000-000000000010',
     title: 'Circuit basics',

@@ -3,6 +3,7 @@ import { collectionOpen } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import { allowed } from '../access/rule'
 import { attemptProgress, openMistakes, setMistakes } from '../catalog/attempts'
+import { within, type Within } from '../catalog/courses'
 import { examOpens, examQuestions, newestRelease, sectionReleases, setOpens } from '../catalog/releases'
 import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
@@ -32,8 +33,10 @@ const after = (order: string[], cursor: SortCursor | null, first: number) => cur
 
 /** What a learner can practise and take: the released practice sets and published exams that open for them, and those they may only know of. */
 export class PracticeOffers extends ScopedRepository {
-  async sets(cursor: SortCursor | null): Promise<ItemPage<LearnerSet>> {
-    const { results } = await this.setRows(`${after(setOrder, cursor, 3)} ORDER BY ${setOrder.join(', ')} LIMIT ${pageLimits.practiceSets + 1}`, ...cursor ?? [])
+  async sets(cursor: SortCursor | null, filter: Within = {}): Promise<ItemPage<LearnerSet>> {
+    const read = cursor ?? []
+    const only = within(filter, 'c.id', 'r.title', 3 + read.length)
+    const { results } = await this.setRows(`${only.sql} AND ${after(setOrder, cursor, 3)} ORDER BY ${setOrder.join(', ')} LIMIT ${pageLimits.practiceSets + 1}`, ...read, ...only.args)
     const { page, last } = pageOf(results, pageLimits.practiceSets)
     return { items: page.map(learnerSet), nextCursor: last ? sortCursorOf(last.collectionTitle, last.collectionId, last.opens ? 0 : 1, last.title, last.id) : null }
   }
@@ -55,18 +58,20 @@ export class PracticeOffers extends ScopedRepository {
   }
 
   /** A page of the exams, each with the learner's newest attempt at it. */
-  async exams(cursor: SortCursor | null): Promise<ItemPage<LearnerExam>> {
+  async exams(cursor: SortCursor | null, filter: Within = {}): Promise<ItemPage<LearnerExam>> {
+    const read = cursor ?? []
+    const only = within(filter, 'c.id', examTitle, 3 + read.length)
     const offered = `FROM collection_exams e JOIN collections c ON c.organization_id = ?1 AND c.id = e.collection_id
-      WHERE e.organization_id = ?1 AND e.published_revision IS NOT NULL AND (${examTaken} OR ${discovered('e.id')}) AND ${after(examOrder, cursor, 3)}
+      WHERE e.organization_id = ?1 AND e.published_revision IS NOT NULL AND (${examTaken} OR ${discovered('e.id')}) AND ${only.sql} AND ${after(examOrder, cursor, 3)}
       ORDER BY ${examOrder.join(', ')} LIMIT ${pageLimits.exams + 1}`
     const sections = sectionReleases('e.publication', 'e.collection_id')
     const [exams, latest] = await this.db.batch([
       this.prepare(`SELECT e.id, e.published_revision AS revision, ${examTitle} AS title, ${collection}, c.id AS collectionId, c.title AS collectionTitle, c.paid_note AS paidNote,
           json_extract(e.publication, '$.minutes') AS minutes, json_extract(e.publication, '$.passPercent') AS passPercent, ${examQuestions('e.publication', 'e.collection_id')} AS questionCount,
-          EXISTS (SELECT 1 FROM ${sections} WHERE r.judged = 1) AS judged, ${examTaken} AS opens, ${allowed('practice.submit', 'e.id')} AS takes ${offered}`, ...cursor ?? []),
+          EXISTS (SELECT 1 FROM ${sections} WHERE r.judged = 1) AS judged, ${examTaken} AS opens, ${allowed('practice.submit', 'e.id')} AS takes ${offered}`, ...read, ...only.args),
       this.prepare(`${withMe} SELECT a.id, a.exam_id AS examId, a.pass_percent AS passPercent, a.deadline_at AS deadlineAt, a.updated_at AS updatedAt, ${attemptProgress('a')}
         FROM (SELECT e.id ${offered}) listed JOIN attempts a ON a.organization_id = ?1 AND a.exam_id = listed.id AND a.member_id = ${me}
-        WHERE a.id = (SELECT newest.id FROM attempts newest WHERE newest.organization_id = ?1 AND newest.exam_id = listed.id AND newest.member_id = ${me} ORDER BY newest.started_at DESC, newest.id DESC LIMIT 1)`, ...cursor ?? []),
+        WHERE a.id = (SELECT newest.id FROM attempts newest WHERE newest.organization_id = ?1 AND newest.exam_id = listed.id AND newest.member_id = ${me} ORDER BY newest.started_at DESC, newest.id DESC LIMIT 1)`, ...read, ...only.args),
     ])
     const now = Date.now()
     const attempts = new Map((latest!.results as LatestRow[]).map(({ examId, ...row }) => {

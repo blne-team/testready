@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watch } from 'vue'
-import { useElementVisibility } from '@vueuse/core'
+import { computed } from 'vue'
 import { Check, Clock, Lock } from '@lucide/vue'
-import type { LectureAttempt, LecturePicture } from '@testready/shared'
+import type { LectureAttempt } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import ContentName from '@/ui/ContentName.vue'
 import PaidBadge from '@/ui/PaidBadge.vue'
@@ -13,8 +12,7 @@ import type { learnerOutline } from '../outline'
 
 /**
  * A lecture on the path: its place, its board, and where the learner is in it. An open one leads to its lesson, a paid one
- * says how to get it (`paid`), and one coming soon is only named. `near` tells when it comes close to the window, which is
- * when its board is worth reading.
+ * says how to get it (`paid`), and one coming soon is only named.
  */
 const props = defineProps<{
   lecture: ReturnType<typeof learnerOutline>['lectures'][number]
@@ -24,15 +22,10 @@ const props = defineProps<{
   first: boolean
   last: boolean
   checkpoint?: LectureAttempt
-  picture?: LecturePicture
   pictured: boolean
 }>()
-const emit = defineEmits<{ paid: []; near: [] }>()
+const emit = defineEmits<{ paid: [] }>()
 const i18n = useI18nStore()
-
-const row = useTemplateRef<HTMLElement>('row')
-const near = useElementVisibility(row, { once: true, rootMargin: '600px' })
-watch(near, is => { if (is) emit('near') }, { immediate: true })
 
 const dot = computed(() => props.lecture.completed ? 'border-primary bg-primary text-primary-foreground' : props.here ? 'border-primary bg-background text-primary ring-4 ring-primary/15' : 'border-border bg-background text-muted-foreground')
 const status = computed(() => {
@@ -45,7 +38,7 @@ const status = computed(() => {
 </script>
 
 <template>
-  <li ref="row" class="flex gap-3">
+  <li class="flex gap-3">
     <!-- The path runs through the places, in the colour of what is behind the learner. -->
     <span class="flex shrink-0 flex-col items-center">
       <span class="w-0.5 flex-1" :class="first ? 'invisible' : lecture.completed || here ? 'bg-primary' : 'bg-border'" aria-hidden="true" />
@@ -59,8 +52,8 @@ const status = computed(() => {
     </span>
     <Item as-child size="sm" class="my-0.5 min-w-0 flex-1 flex-nowrap px-3 text-start" :class="lecture.access !== 'upcoming' && 'hover:bg-accent/50'">
       <component :is="lecture.access === 'open' ? 'RouterLink' : lecture.access === 'paid' ? 'button' : 'div'" :aria-current="here ? 'step' : undefined"
-        v-bind="lecture.access === 'open' ? { to: { name: 'lecture', params: { lectureId: lecture.id } } } : lecture.access === 'paid' ? { type: 'button', onClick: () => emit('paid') } : {}">
-        <LectureBoard v-if="pictured" class="w-32 shrink-0" :class="lecture.access !== 'open' && 'opacity-60'" :picture="picture" />
+        v-bind="lecture.access === 'open' ? { to: { name: 'lecture', params: { learningId: lecture.learningId, lectureId: lecture.id } } } : lecture.access === 'paid' ? { type: 'button', onClick: () => emit('paid') } : {}">
+        <LectureBoard v-if="pictured" class="w-32 shrink-0" :class="lecture.access !== 'open' && 'opacity-60'" :lecture="lecture.access === 'open' ? lecture.id : null" />
         <ItemContent class="min-w-0">
           <ItemTitle class="wrap-anywhere" :class="lecture.access === 'upcoming' && 'text-muted-foreground'"><ContentName>{{ lecture.title }}</ContentName></ItemTitle>
           <ItemDescription v-if="status" class="tabular-nums">{{ status }}</ItemDescription>

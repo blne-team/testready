@@ -62,9 +62,11 @@ export const router = createRouter({
         { path: 'manage/people/:memberId?', name: 'people', component: () => import('@/features/people/PeopleView.vue'), props: true, meta: { needs: pageNeeds('people') } },
         { path: 'manage/groups/:groupId?', name: 'groups', component: () => import('@/features/people/GroupsView.vue'), props: true, meta: { needs: pageNeeds('groups') } },
         { path: 'manage/roles/:roleId?', name: 'roles', component: () => import('@/features/people/RolesView.vue'), props: route => ({ roleId: route.params.roleId, from: route.query.from }), meta: { needs: pageNeeds('roles') } },
-        { path: 'learnings', name: 'learnings', component: () => import('@/features/learning/library/LibraryView.vue'), meta: { needs: pageNeeds('learnings') } },
+        { path: 'explore', name: 'explore', component: () => import('@/features/learning/explore/ExploreView.vue'), meta: { needs: pageNeeds('explore') } },
+        { path: 'courses/:courseId', name: 'course', component: () => import('@/features/learning/course/CourseView.vue'), props: true,
+          meta: { needs: pageNeeds('explore'), partOf: 'explore', viewKey: recordKey('courseId') } },
         {
-          path: 'learnings/:learningId', component: () => import('@/features/learning/LearningView.vue'), props: true, meta: { needs: pageNeeds('learnings'), partOf: 'learnings', viewKey: recordKey('learningId') },
+          path: 'learnings/:learningId', component: () => import('@/features/learning/LearningView.vue'), props: true, meta: { needs: ['learning.view'], partOf: 'explore', viewKey: recordKey('learningId') },
           children: [
             { path: '', name: 'learning', component: () => import('@/features/learning/OverviewView.vue') },
             { path: 'mistakes', name: 'learning-mistakes', component: () => import('@/features/learning/MistakesView.vue') },

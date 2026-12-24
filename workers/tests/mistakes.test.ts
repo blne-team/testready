@@ -41,7 +41,7 @@ describe('a lecture\'s checkpoint', () => {
     // A newer release changes nothing for the lecture until its author chooses it.
     await publishSet(org, collection, questions.map(entry => ({ ...entry, item: { ...entry.item, prompt: `New: ${entry.item.prompt}` } })), { id: set, title: 'Windings', revision: 0 })
     let attempt = await alice.start(checkpoint)
-    expect(attempt).toMatchObject({ title: 'Windings', questionCount: 2, source: { kind: 'checkpoint', set: { setId: set, version: 1 }, lecture: { id: lecture, title: 'Study and practise', learning: { id: learning, title: 'Foundations' } } }, currentQuestion: { question: { id: questions[2]!.id, item: { prompt: 'Question 3' } } } })
+    expect(attempt).toMatchObject({ title: 'Windings', questionCount: 2, source: { kind: 'checkpoint', set: { setId: set, version: 1 }, lecture: { id: lecture, title: 'Study and practise', learning: { id: learning, title: 'Foundations', course: { id: collection, title: 'Physics' }, alone: true } } }, currentQuestion: { question: { id: questions[2]!.id, item: { prompt: 'Question 3' } } } })
     attempt = await alice.move(await alice.answer(attempt, 'B'), 1)
     expect(shown(attempt.currentQuestion).question.id).toBe(questions[0]!.id)
     await alice.finish(attempt)
@@ -120,7 +120,7 @@ describe('mistakes in a learning', () => {
     await alice.answer(await alice.move(await alice.start(checkpoint), 1), 'A')
     let attempt = await alice.start(missed)
     expect(attempt).toMatchObject({
-      title: 'Foundations', source: { kind: 'mistakes', learningId: learning }, questionCount: 2,
+      title: 'Foundations', source: { kind: 'mistakes', learning: { id: learning, title: 'Foundations' } }, questionCount: 2,
       currentQuestion: { question: { id: 'check', item: itemView(lessonItem) }, lecture: { id: lecture, title: 'Study and practise' }, response: null, feedback: null },
     })
     attempt = await alice.answer(attempt, 'A')
@@ -155,6 +155,9 @@ describe('Home', () => {
     const { org, collection, learning, set, learner, alice, home, answerStop } = await checkpointFixture()
     expect((await home()).waiting).toEqual({ exam: null, exams: [], mistakes: [] })
     const exam = await publishExam(org, collection, [{ setId: set, count: 2 }])
+    // An exam waits once its course is on the member's Home.
+    expect((await home()).waiting.exams).toEqual([])
+    await expectStatus(org.call(learner, `/courses/${collection}/home`, 'PUT', { shown: true }), 200)
     expect((await home()).waiting.exams).toEqual([{ id: exam, title: 'Mock exam', minutes: 30, questionCount: 2 }])
     const running = await alice.start({ kind: 'exam', examId: exam, revision: 0 })
     expect((await home()).waiting).toMatchObject({ exam: { id: exam, title: 'Mock exam', attemptId: running.id, remainingMs: expect.any(Number) }, exams: [] })

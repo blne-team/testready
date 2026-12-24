@@ -1,36 +1,33 @@
 import type { AttemptSource } from '@testready/shared'
-import type { RouteLocationRaw } from 'vue-router'
+import { learningTrail } from '@/app/courses'
 import type { TextKey } from '@/i18n/messages'
+import type { Translate } from '@/i18n/store'
+import type { Crumb } from '@/ui/PageTrail.vue'
 
 type Of<Kind extends AttemptSource['kind']> = Extract<AttemptSource, { kind: Kind }>
-/** A place above an attempt, named by the interface (`key`) or by the content (`title`). */
-type Place = { to: RouteLocationRaw } & ({ key: TextKey } | { title: string })
 interface SourceView<Source> {
   /** What the learner calls such an attempt. */
   label: (source: Source) => TextKey
   /** The places above it, from its area's page to where its questions come from. `title` is that source's name. */
-  above: (source: Source, title: string) => Place[]
+  above: (source: Source, title: string, t: Translate) => Crumb[]
   /** The source has no page of its own, so the attempt itself carries its name. */
   named?: (source: Source) => boolean
 }
 const modes = { sequential: 'practiceModeSequential', random: 'practiceModeRandom', mistakes: 'practiceModeMistakes' } as const satisfies Record<Of<'set'>['mode'], TextKey>
 
-const learnings: Place = { to: { name: 'learnings' }, key: 'learningPlural' }
-const learningAt = (learningId: string, title: string): Place => ({ to: { name: 'learning', params: { learningId } }, title })
-
 /** How each kind of attempt shows itself. */
 const views: { [Kind in AttemptSource['kind']]: SourceView<Of<Kind>> } = {
-  set: { label: ({ mode }) => modes[mode], above: ({ set }, title) => [{ to: { name: 'practice' }, key: 'savedPracticeTitle' }, { to: { name: 'practice-set', params: { setId: set.setId } }, title }] },
+  set: { label: ({ mode }) => modes[mode], above: ({ set }, title, t) => [{ to: { name: 'practice' }, label: t('savedPracticeTitle') }, { to: { name: 'practice-set', params: { setId: set.setId } }, label: title }] },
   checkpoint: {
     label: () => 'practiceModeCheckpoint',
-    above: ({ lecture }) => lecture ? [learnings, learningAt(lecture.learning.id, lecture.learning.title), { to: { name: 'lecture', params: { learningId: lecture.learning.id, lectureId: lecture.id } }, title: lecture.title }]
-      : [{ to: { name: 'records' }, key: 'learningRecords' }],
+    above: ({ lecture }, _title, t) => lecture ? [...learningTrail(lecture.learning, t), { to: { name: 'lecture', params: { learningId: lecture.learning.id, lectureId: lecture.id } }, label: lecture.title }]
+      : [{ to: { name: 'records' }, label: t('learningRecords') }],
     named: ({ lecture }) => !lecture,
   },
-  mistakes: { label: () => 'practiceModeMistakes', above: ({ learningId }, title) => [learnings, learningAt(learningId, title)] },
-  exam: { label: () => 'examMode', above: () => [{ to: { name: 'exams' }, key: 'navExams' }], named: () => true },
+  mistakes: { label: () => 'practiceModeMistakes', above: ({ learning }, _title, t) => learning ? learningTrail(learning, t) : [{ to: { name: 'records' }, label: t('learningRecords') }], named: ({ learning }) => !learning },
+  exam: { label: () => 'examMode', above: (_source, _title, t) => [{ to: { name: 'exams' }, label: t('navExams') }], named: () => true },
 }
 const viewOf = <Kind extends AttemptSource['kind']>(source: Of<Kind>) => views[source.kind as Kind] as unknown as SourceView<Of<Kind>>
 export const sourceLabel = (source: AttemptSource) => viewOf(source).label(source)
-export const placesAbove = (source: AttemptSource, title: string) => viewOf(source).above(source, title)
+export const placesAbove = (source: AttemptSource, title: string, t: Translate) => viewOf(source).above(source, title, t)
 export const namedItself = (source: AttemptSource) => viewOf(source).named?.(source) ?? false

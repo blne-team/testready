@@ -32,7 +32,7 @@ const study = computed(() => route.meta.layout === 'study')
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton as-child :tooltip="home.label">
-              <RouterLink :to="home.to"><domain.learnings aria-hidden="true" /><span>{{ home.label }}</span></RouterLink>
+              <RouterLink :to="home.to"><domain.learning aria-hidden="true" /><span>{{ home.label }}</span></RouterLink>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>

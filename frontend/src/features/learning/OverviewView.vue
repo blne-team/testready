@@ -1,57 +1,32 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ArrowRight } from '@lucide/vue'
-import type { PaidContent } from '@testready/shared'
-import PageFrame from '@/ui/PageFrame.vue'
-import PageSection from '@/ui/PageSection.vue'
+import { computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { learningPage, learningTrail } from '@/app/courses'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
-import PaidContentDialog from '@/ui/PaidContentDialog.vue'
-import { Button } from '@/ui/components/button'
-import ProgressBar from '@/ui/ProgressBar.vue'
-import CheckpointResults from './CheckpointResults.vue'
+import PageFrame from '@/ui/PageFrame.vue'
 import { useLearning } from './learningContext'
-import { syllabusModules } from './outline'
-import MistakesPanel from './MistakesPanel.vue'
-import LearningPath from './path/LearningPath.vue'
-import ContentName from '@/ui/ContentName.vue'
+import LearningNext from './LearningNext.vue'
+import LearningParts from './LearningParts.vue'
+import { provideLecturePictures } from './lecturePictures'
+import { placeOf } from './outline'
 
-/** A learning's front page: what to study next, how far the learner is on its path, what they got wrong and how their checkpoints went. */
+/** A learning path's own page, for a course that has several. The only path of a course is on the course's page, which its address leads to. */
 const { overview } = useLearning()
 const i18n = useI18nStore()
-/** The paid content the learner opened, whose dialog is open. */
-const paid = ref<PaidContent | null>(null)
-const completed = computed(() => overview.value.lectures.filter(lecture => lecture.completed).length)
-const next = computed(() => syllabusModules(overview.value.modules, overview.value.lectures).flatMap(module => module.lectures).find(lecture => !lecture.completed))
-const begun = computed(() => overview.value.lectures.some(lecture => lecture.started || lecture.completed))
+const router = useRouter()
+provideLecturePictures()
+const place = computed(() => placeOf(overview.value))
+onMounted(() => { if (place.value.alone) void router.replace(learningPage(place.value)) })
 </script>
 
 <template>
-  <PageFrame :trail="[{ to: { name: 'learnings' }, label: i18n.t('learningPlural') }]" :title="overview.title" content>
-    <template #above><template v-if="overview.owned">{{ i18n.t('learningMadeByYou') }}</template><ContentName v-else>{{ overview.collectionTitle }}</ContentName></template>
+  <PageFrame v-if="!place.alone" :trail="learningTrail(place, i18n.t).slice(0, -1)" :title="overview.title" content>
+    <template v-if="overview.owned" #above>{{ i18n.t('learningMadeByYou') }}</template>
     <template #below>
       <MarkdownText v-if="overview.description" :text="overview.description" class="max-w-prose" v-bind="i18n.content" />
-      <div v-if="next" class="flex flex-wrap items-center gap-3">
-        <Button size="lg" as-child>
-          <RouterLink :to="{ name: 'lecture', params: { lectureId: next.id } }">{{ i18n.t(begun ? 'lectureContinue' : 'learningStart') }}<ArrowRight class="rtl:rotate-180" aria-hidden="true" /></RouterLink>
-        </Button>
-        <span class="text-sm text-muted-foreground wrap-anywhere"><ContentName>{{ next.title }}</ContentName></span>
-      </div>
-      <div v-if="overview.lectures.length" class="grid w-full max-w-sm gap-2">
-        <ProgressBar :value="completed" :max="overview.lectures.length" :label="i18n.t('learningProgress')" />
-        <p class="text-sm text-muted-foreground tabular-nums">{{ i18n.t('learningLectureCount', { done: completed }, overview.lectures.length) }}</p>
-      </div>
+      <LearningNext :overview="overview" />
     </template>
-    <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
-      <!-- Before the path, which can be long, wherever they do not stand side by side. -->
-      <MistakesPanel class="lg:sticky lg:top-6 lg:col-start-2" :learning-id="overview.id" :count="overview.mistakes" />
-      <div class="grid min-w-0 gap-8 lg:col-start-1 lg:row-start-1">
-        <PageSection :title="i18n.t('learningPath')">
-          <LearningPath :overview="overview" :here="next?.id" @paid="paid = overview.paid" />
-        </PageSection>
-        <CheckpointResults v-if="overview.attempts.length" :overview="overview" />
-      </div>
-    </div>
-    <PaidContentDialog v-model="paid" />
+    <LearningParts :overview="overview" />
   </PageFrame>
 </template>

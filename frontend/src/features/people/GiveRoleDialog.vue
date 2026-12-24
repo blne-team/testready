@@ -34,7 +34,7 @@ const open = ref(false)
 const places = useRequestTask()
 const offer = useRequestTask()
 const giving = useRequestTask()
-const listed = shallowRef<{ label: 'navGroups' | 'managerCollections'; places: { id: string; name: string }[] }[]>([])
+const listed = shallowRef<{ label: 'navGroups' | 'exploreCourses'; places: { id: string; name: string }[] }[]>([])
 const place = ref('')
 const access = shallowRef<PlaceAccess>()
 const chosen = ref('')
@@ -51,7 +51,7 @@ watch(open, shown => {
     ])
     if (signal.aborted) return
     listed.value = [
-      { label: 'managerCollections' as const, places: collections.rows.map(({ id: key, title }) => ({ id: key, name: title })) },
+      { label: 'exploreCourses' as const, places: collections.rows.map(({ id: key, title }) => ({ id: key, name: title })) },
       { label: 'navGroups' as const, places: groups.rows.map(({ id: key, name }) => ({ id: key, name })) },
     ].filter(entry => entry.places.length)
   }, 'requestLoadFailed')

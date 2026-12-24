@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { newId, type AttemptCommand, type AttemptReviewPage, type AttemptStart, type SavedAttempt } from '@testready/shared'
+import { hourMs, minuteMs, newId, secondMs, type AttemptCommand, type AttemptReviewPage, type AttemptStart, type SavedAttempt } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
 import { HostedRequestError, withQuery } from './http'
 import { orgRequest, orgUrl } from './organization'
@@ -65,4 +65,14 @@ export function useAttemptStart() {
   }
 
   return { busy: task.busy, message: task.message, failure: task.failure, start }
+}
+
+/** A remaining or used time as a clock shows it, rounded up to the whole second: `h:mm:ss`, or `mm:ss` under an hour. */
+export function formatExamClock(milliseconds: number, number: (value: number, options?: Intl.NumberFormatOptions) => string) {
+  const time = Math.ceil(Math.max(0, milliseconds) / secondMs) * secondMs
+  const hours = Math.floor(time / hourMs)
+  const minutes = Math.floor((time % hourMs) / minuteMs)
+  const seconds = (time % minuteMs) / secondMs
+  const pad = (value: number) => number(value, { minimumIntegerDigits: 2, useGrouping: false })
+  return `${hours ? `${number(hours)}:` : ''}${pad(minutes)}:${pad(seconds)}`
 }

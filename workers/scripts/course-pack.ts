@@ -1,4 +1,4 @@
-import { lessonSaves, practiceSetRequests, sectionBatches, type ExamInput, type ItemInput, type LectureInput, type LessonDocument, type MaterialContent, type MaterialReference, type Question } from '@testready/shared'
+import { lessonSaves, newId, practiceSetRequests, sectionBatches, type ExamInput, type ItemInput, type LectureInput, type LessonDocument, type MaterialContent, type MaterialReference, type OrganizationSettings, type Question } from '@testready/shared'
 
 /**
  * A course pack: one collection's content, for local development and for the tests. Packs live outside the repository but
@@ -7,7 +7,8 @@ import { lessonSaves, practiceSetRequests, sectionBatches, type ExamInput, type 
  * `<dir>/index.ts` exports `coursePack`, and `<dir>/learning.json` holds the collection's learning (`CourseLearning`).
  */
 export interface CoursePack {
-  collection: { title: string }
+  /** `subject` is the name of one of the organization's subjects, which it is given if it has none of that name. */
+  collection: { title: string; summary?: string; subject?: string }
   practiceSets: { id: string; title: string; questions: { id: string; item: ItemInput }[] }[]
   materials: ({ id: string } & Omit<MaterialContent, 'file'>)[]
   exams: ({ id: string } & ExamInput)[]
@@ -26,6 +27,16 @@ export interface CourseLearning {
 export type CourseCall = <T>(path: string, method: string, body?: unknown) => Promise<T>
 type Revised<Name extends string> = Record<Name, { revision: number }>
 
+/** The organization's subject of this name, made if it has none. */
+async function subjectOf(call: CourseCall, name: string) {
+  const { subjects } = await call<OrganizationSettings>('/settings', 'GET')
+  const known = subjects.find(subject => subject.name === name)
+  if (known) return known.id
+  const made = { id: newId(), name }
+  await call('/settings/subjects', 'PUT', { value: [...subjects, made], expected: subjects })
+  return made.id
+}
+
 /**
  * Loads a course as its authors would, through the calls the site itself makes, so everything in it passes the checks
  * they do: writes and publishes its practice sets, materials, exams and learning, then opens the collection. Answers the
@@ -33,7 +44,8 @@ type Revised<Name extends string> = Record<Name, { revision: number }>
  */
 export async function loadCourse(call: CourseCall, pack: CoursePack, learning: CourseLearning) {
   const publish = (path: string, revision: number) => call(`${path}/publication`, 'PUT', { revision })
-  const { collection: { id: collectionId } } = await call<{ collection: { id: string } }>('/collections', 'POST', pack.collection)
+  const { subject, ...described } = pack.collection
+  const { collection: { id: collectionId } } = await call<{ collection: { id: string } }>('/collections', 'POST', { ...described, ...subject && { subjectId: await subjectOf(call, subject) } })
 
   for (const { id, title, questions } of pack.practiceSets) {
     let revision: number | null = null

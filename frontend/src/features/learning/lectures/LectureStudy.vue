@@ -5,6 +5,7 @@ import type { ItemResponse, LearningLecture, LessonPosition } from '@testready/s
 import { useAttemptStart } from '@/app/attempts'
 import { useRequestTask } from '@/app/useRequestTask'
 import SurfaceHeader from '@/ui/SurfaceHeader.vue'
+import { learningTrail } from '@/app/courses'
 import { useI18nStore } from '@/i18n/store'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import { domainIcons as domain } from '@/ui/domainIcons'
@@ -13,7 +14,7 @@ import { Button } from '@/ui/components/button'
 import { useLearning } from '../learningContext'
 import LessonBoard from '../lesson/LessonBoard.vue'
 import { useLessonPlayback } from '../lesson/useLessonPlayback'
-import { syllabusModules } from '../outline'
+import { placeOf, syllabusModules } from '../outline'
 import { lectureMedia, lectureNarrationClip, studyApi } from '../studyApi'
 import LectureFeedbackDialog from './LectureFeedbackDialog.vue'
 import { usePlace } from './usePlace'
@@ -72,7 +73,7 @@ const stale = computed(() => tasks.some(({ failure }) => failure.value?.code ===
 
 <template>
   <div class="flex h-full min-h-0 flex-1 flex-col">
-    <SurfaceHeader :trail="[{ to: { name: 'learnings' }, label: i18n.t('learningPlural') }, { to: { name: 'learning' }, label: overview.title }]">
+    <SurfaceHeader :trail="learningTrail(placeOf(overview), i18n.t)">
       <ContentName>{{ lecture.title }}</ContentName>
       <template #actions>
         <span v-if="place.completed.value" class="flex items-center gap-1 text-sm text-primary"><Check class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('lectureCompleted') }}</span></span>

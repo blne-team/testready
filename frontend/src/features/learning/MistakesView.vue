@@ -6,6 +6,7 @@ import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import RowList from '@/ui/RowList.vue'
+import { learningTrail } from '@/app/courses'
 import { useI18nStore } from '@/i18n/store'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import MarkdownText from '@/ui/MarkdownText.vue'
@@ -13,6 +14,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Spinner } from '@/ui/components/spinner'
 import { useLearning } from './learningContext'
+import { placeOf } from './outline'
 import { studyApi } from './studyApi'
 import ContentName from '@/ui/ContentName.vue'
 
@@ -30,7 +32,7 @@ const solution = ({ key }: LearningMistake) => key && [solutionText(key), key.ex
 </script>
 
 <template>
-  <PageFrame width="reading" :trail="[{ to: { name: 'learnings' }, label: i18n.t('learningPlural') }, { to: { name: 'learning' }, label: overview.title }]" :title="i18n.t('learningMistakesTitle')" :description="i18n.t('learningMistakesIntro')">
+  <PageFrame width="reading" :trail="learningTrail(placeOf(overview), i18n.t)" :title="i18n.t('learningMistakesTitle')" :description="i18n.t('learningMistakesIntro')">
     <template #actions>
       <Button v-if="mistakes.rows.value?.length" :disabled="busy" @click="start({ kind: 'mistakes', learningId })">
         <Spinner v-if="busy" /><domain.myPractice v-else aria-hidden="true" />{{ i18n.t('learningPractiseMistakes') }}

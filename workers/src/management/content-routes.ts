@@ -1,10 +1,10 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { collectionLimits, examLimits, practiceSetBatch, publicationInput, requestBodyLimits } from '@testready/shared'
-import { organizationRoute, unchanged, unsaved } from '../access/routes'
+import { organizationRoute, unsaved } from '../access/routes'
 import { publicationAnswer } from './publications'
 import { requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { idField, idParam, keysetCursor, notFound, parsed, parseValue, revisionField, sortCursor, trimmedField } from '../platform/request'
+import { idField, idParam, keysetCursor, notFound, optionalTrimmedField, parsed, parseValue, revisionField, sortCursor, trimmedField } from '../platform/request'
 import { ContentRepository } from './content'
 
 /** Collections with their practice sets and exams, as their staff write and publish them. */
@@ -15,9 +15,10 @@ const bodySize = requestBodyLimit(requestBodyLimits.management)
 const here = { param: 'id' }
 
 const title = trimmedField(collectionLimits.title)
+const about = { title, summary: optionalTrimmedField(collectionLimits.summaryChars), subjectId: idField.nullable() }
 const bodies = {
-  created: z.strictObject({ title }),
-  renamed: z.strictObject({ title, revision: revisionField }),
+  created: z.strictObject({ ...about, summary: about.summary.default(''), subjectId: about.subjectId.default(null) }),
+  described: z.strictObject({ ...about, revision: revisionField }),
   paidNote: z.strictObject({ paidNote: z.string().trim().max(collectionLimits.paidNoteChars), revision: revisionField }),
   /** An exam: distinct practice sets of its collection, drawing at most `examLimits.questions` questions in all. */
   exam: z.strictObject({
@@ -33,8 +34,8 @@ const bodies = {
 route('GET', '/collections', 'guarded', 'organization', async c =>
   c.json(await store(c).collections(sortCursor(c.req.query('cursor'), 2), parseValue(z.literal('content.write').nullable(), c.req.query('can') ?? null))))
 route('POST', '/collections', 'content.write', 'organization', bodySize, async c => {
-  const collection = await store(c).createCollection((await parsed(c, bodies.created)).title)
-  return collection ? c.json({ collection }, 201) : unchanged(c)
+  const collection = await store(c).createCollection(await parsed(c, bodies.created))
+  return collection ? c.json({ collection }, 201) : unsaved(c, 'content.write', c.get('scope').organization, { revision: null, current: async () => null })
 })
 route('GET', '/collections/:id', 'guarded', 'organization', async c => {
   const collection = await store(c).collection(idParam(c, 'id'))
@@ -42,8 +43,8 @@ route('GET', '/collections/:id', 'guarded', 'organization', async c => {
 })
 route('PUT', '/collections/:id', 'content.write', here, bodySize, async c => {
   const id = idParam(c, 'id')
-  const { title: named, revision } = await parsed(c, bodies.renamed)
-  const collection = await store(c).renameCollection(id, named, revision)
+  const { revision, ...details } = await parsed(c, bodies.described)
+  const collection = await store(c).describeCollection(id, details, revision)
   return collection ? c.json({ collection }) : unsaved(c, 'content.write', id, { revision, current: () => store(c).collection(id) })
 })
 route('PUT', '/collections/:id/paid-note', 'content.audience.write', here, bodySize, async c => {

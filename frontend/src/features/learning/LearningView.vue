@@ -33,7 +33,7 @@ provideLearning({
   <RouterView v-if="overview" v-slot="{ Component, route }"><component :is="Component" :key="route.fullPath" /></RouterView>
   <PageFrame v-else width="narrow" class="p-4">
     <ReadState :value="undefined" :message="failure?.status === 404 ? 'learningUnavailable' : message" @retry="load">
-      <template v-if="failure?.status === 404" #instead><Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'learnings' }">{{ i18n.t('learningPlural') }}</RouterLink></Button></template>
+      <template v-if="failure?.status === 404" #instead><Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'explore' }">{{ i18n.t('navExplore') }}</RouterLink></Button></template>
     </ReadState>
   </PageFrame>
 </template>

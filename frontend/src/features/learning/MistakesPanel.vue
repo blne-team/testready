@@ -20,7 +20,7 @@ const { busy, message, start } = useAttemptStart()
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
     <div v-if="count" class="flex flex-wrap gap-2">
       <Button v-if="may('practice.submit')" size="sm" class="pointer-coarse:h-11" :disabled="busy" @click="start({ kind: 'mistakes', learningId })">{{ i18n.t('learningPractiseMistakes') }}</Button>
-      <Button variant="outline" size="sm" class="pointer-coarse:h-11" as-child><RouterLink :to="{ name: 'learning-mistakes' }">{{ i18n.t('learningSeeMistakes') }}</RouterLink></Button>
+      <Button variant="outline" size="sm" class="pointer-coarse:h-11" as-child><RouterLink :to="{ name: 'learning-mistakes', params: { learningId } }">{{ i18n.t('learningSeeMistakes') }}</RouterLink></Button>
     </div>
   </section>
 </template>

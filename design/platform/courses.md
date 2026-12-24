@@ -1,16 +1,10 @@
 # Courses: Home, Explore and the course page
 
-**Status: plan, agreed in outline on 24 December 2026. Nothing here is built.** How a person finds their courses, and everything else they can reach, once an organization has many courses in different subjects. Part of the [platform redesign](../platform-redesign.md). It changes the Learn area of [pages.md](pages.md); who may open what stays as in [access.md](access.md).
-
-## What is wrong today
-
-- **Home does not know what is theirs.** It lists every learning that opens for the person, up to 50. With many courses that list is a catalogue, not a home.
-- **Nothing says what a course is about.** A collection has a title and no subject, summary or picture.
-- **A course has no page.** Its learnings, practice sets and exams are on three lists, where its name is only a heading.
+**Status: built on 24 December 2026, but for what the end of this page lists.** How a person finds their courses, and everything else they can reach, once an organization has many courses in different subjects. Part of the [platform redesign](../platform-redesign.md). It changes the Learn area of [pages.md](pages.md); who may open what stays as in [access.md](access.md).
 
 ## Decisions
 
-1. **A course is a collection.** That is the word people see, everywhere. A learning becomes a *learning path* of its course. The code keeps `collection` and `learning`, and the [glossary](../glossary.md) says so when this is built.
+1. **A course is a collection.** That is the word people see, everywhere. A learning becomes a *learning path* of its course. The code keeps `collection` and `learning`, as the [glossary](../glossary.md) says.
 2. **Home is what is mine, Explore is what I can reach.** No list does both.
 3. **What is given to someone, or to a group of theirs, is on their Home by itself.** What is open to everyone is in Explore until they add it or start it. They may take any course off Home.
 4. **Each organization has its own short list of subjects, and a course is in at most one.** One level, no free tags: tags drift into near-duplicates, and [too many categories hide things](https://baymard.com/research/homepage-and-category-usability).
@@ -20,15 +14,17 @@
 | Page | The person wants to | The read answers | They can |
 | --- | --- | --- | --- |
 | **Home** | Do the next thing | The board where they stopped; courses given to them and not begun, and through which group; what waits; their week; their courses, last used first, six of them; the subjects there are | Go on, open, take off Home |
-| **Explore** | Find something | The subjects with how many courses each has for them, and the first page of courses: title, summary, subject, counts, whether it opens, whether it is on Home, its picture | Search, choose a subject, show learning paths, practice or exams instead, add to Home |
+| **Explore** | Find something | The subjects with how many courses each has for them, and the first page of courses: title, summary, subject, counts, whether it opens, whether it is on Home, its picture | Search, choose a subject, show lectures, learning paths, practice or exams instead, add to Home |
 | **A course** | See all of one course | What it is, how far they are, its paths, practice sets, exams, their open mistakes, and paths they made themselves | Go on, practise, take an exam, make a path of their own, add or take off Home |
 
-The sidebar is Home, Explore, Practice, Exams, Records. **Learnings goes:** Explore and the course page replace it. **Practice and Exams keep to the person's own courses,** and lead to Explore for the rest. **Records stays whole,** also for courses taken off Home.
+The sidebar is Home, Explore, Practice, Exams, Records. **Practice and Exams keep to the person's own courses,** and lead to Explore for the rest. **Records stays whole,** also for courses taken off Home.
 
 - **Staff have the same Home.** What needs them comes first (notes from learners, reviews, drafts not published) and the courses they work on, once Teach exists. Below is what they study themselves. Nobody chooses a kind of Home: a part shows when there is something in it.
 - **A course with one path shows that path** as its page. One with several shows each with its lectures, and a path's own page remains for a long one.
 - **Breadcrumbs start at Explore,** the one place every course is: *Explore › Trades › Electrical circuits › Ohm's law*. A course is in one subject, so there is one way down.
-- **Nobody meets an empty page.** With nothing on Home, the subjects are the invitation. With nothing to reach at all, today's welcome stays.
+- **Nobody meets an empty page.** With nothing on Home, the subjects are the invitation. With nothing to reach at all, Home says that what they are given will appear there.
+- **A choice about Home can be undone** from its message, also after the course has gone from the page (`app/homeChoice.ts`).
+- **What someone looks for in Explore is in its address,** so going back finds it again.
 
 ## What is on Home
 
@@ -49,60 +45,54 @@ So the database stores **only what someone chose**. Everything else follows from
 ## What Explore shows
 
 - **What opens, and what one may know of** (`content.discover`). A course that does not open is marked *Locked*, one that opens in part *Free preview*, each with the note its staff write. Its lectures are named only as far as they may be known of.
-- **Search looks through titles:** courses, paths, lectures, practice sets and exams. It answers only what the person may know of, filtered before it is ranked and counted, so a count never gives away what is hidden. Asking questions of the content itself is the tutor's Search, which moves later.
+- **Search looks through titles:** courses, paths, lectures, practice sets and exams. It answers only what the person may know of, so a count never gives away what is hidden. Asking questions of the content itself is the tutor's Search, which moves later.
 - **A course's picture is the board of its first lecture,** as everywhere else ([pages.md](pages.md#how-pages-behave)). One with only practice has a plain board.
 - **Counts are what the person would find,** not what the course holds.
 
 ## Data
 
-```sql
-CREATE TABLE subjects (
-  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, id TEXT NOT NULL,
-  name TEXT NOT NULL COLLATE NOCASE, position INTEGER NOT NULL CHECK (position >= 0),
-  PRIMARY KEY (organization_id, id), UNIQUE (organization_id, name)
-) STRICT, WITHOUT ROWID;
-
--- collections gains:  summary TEXT NOT NULL DEFAULT '', subject_id TEXT, with a foreign key to subjects
-
--- What a member chose about their Home, and when. No row: roles and records decide.
-CREATE TABLE home_courses (
-  organization_id TEXT NOT NULL, member_id TEXT NOT NULL, collection_id TEXT NOT NULL,
-  shown INTEGER NOT NULL CHECK (shown IN (0, 1)), chosen_at INTEGER NOT NULL,
-  PRIMARY KEY (organization_id, member_id, collection_id),
-  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (organization_id, collection_id) REFERENCES collections(organization_id, id) ON DELETE CASCADE
-) STRICT, WITHOUT ROWID;
-```
-
+- **`home_courses`** holds what a member chose about their Home, and when. Without a row, roles and records decide.
+- **A collection** has a `summary` and a `subject_id`.
+- **Subjects are a section of the organization's settings** (`subjects`, a list of ids and names in their order), saved as the other sections are. A table of their own would have been a second way to save a short list.
+- **What a course is to someone is defined once,** in `catalog/courses.ts`: whether it opens, what is in it for them, and whether it is on their Home. Every list and page reads it from there.
 - **Last used** is the newest place or attempt in a course, read from `lecture_progress` and `attempts`. "Study in it again" compares that time with `chosen_at`, so studying writes nothing more than today.
-- **A subject in use is not deleted from under its courses:** they go to *Other*, and the page says how many before it asks.
-- **Subjects are the organization's words,** in its content language, and are not translated. They are one of its settings (`settings.write`). A course's staff choose its subject with `content.write`.
-- `home_courses` is personal: it goes into the account export, and agents may neither read nor change it.
+- **A subject in use is not deleted from under its courses:** they go to *Other*.
+- **Subjects are the organization's words,** in its content language, and are not translated. Changing them takes `settings.write`. A course's staff choose its subject with `content.write`.
+- `home_courses` is personal: agents may neither read nor change it.
 
 ## API
 
 | Call | Answers |
 | --- | --- |
-| `GET …/home?today=` | As today, with `courses` (six), `courseCount`, `given` and `subjects` in place of `learnings` |
-| `GET …/courses?subject=&mine=&cursor=` | A page of courses. The first also has the subjects with their counts |
-| `GET …/courses/:id` | The course page |
-| `GET …/explore?kind=&subject=&q=&cursor=` | A page of paths, lectures, practice sets or exams, each with its course. With `q`, the first page also counts every kind |
+| `GET …/home?today=` | Where they stopped, their week and what waits, with `given`, `courses` (six of each), `total` and `subjects` |
+| `GET …/courses` | A page of courses. The first also has the subjects with their counts |
+| `GET …/courses/:id` | The course page: the course, the first page of its paths, sets and exams, and its path whole when it has only one |
+| `GET …/learnings`, `…/lectures`, `…/practice/sets`, `…/practice/exams` | A page of what is in courses |
 | `PUT …/courses/:id/home` `{ shown }` | The course as it is listed now. Repeating it changes nothing |
-| `GET`, `PUT …/subjects` | The list, and the list as it should be, with its revision |
+| `PUT …/collections/:id` | A course's title, summary and subject, by its staff |
+| `PUT …/settings/subjects` | The subjects |
 
-`GET …/learnings` goes with its page. `GET …/practice/sets` and `…/exams` take `mine`.
+**Every list takes the same filter:** `course`, `subject` (`none` for *Other*), `home=1` and `q`, words in the title. So Explore, the course page, Practice, Exams and the command menu read the same lists, and none has a call of its own.
 
-## To settle by measuring
+## What it costs
 
-- **Rows read.** D1 counts them. Counting lectures, sets and exams for a page of 24 courses must begin at those courses. Measure with 200 courses of 50 lectures before choosing the page size.
-- **Search.** A search table of titles, kept by the publications, against reading the titles that are reachable. The first must also find two-character words in Chinese, Japanese and Korean.
-- **Pictures.** Twenty-four boards on a page: one read of them, a page at a time, as a path does.
+Rows read in D1, for a member who may open all of 200 courses of 50 lectures each:
 
-## Build order
+| Read | Rows |
+| --- | --- |
+| Home | about 5,000 |
+| A page of Explore (24 courses) | about 24,000 |
+| A course's page | 2,000 to 3,000 |
+| Lectures by a word, in every course | about 53,000 |
+| Lectures by a word, in one course | about 3,000 |
 
-1. Subjects and a course's summary: the tables, their calls, the sample courses. Staff set them through the API until Teach has its pages.
-2. The course page, then breadcrumbs from Explore.
-3. Explore with subjects, then its other kinds and search.
-4. Home from the rule above. Learnings leaves the sidebar, and the words change in nine languages.
+The first version read 900,000 for Home and 3.6 million for Explore. What brought it down: the roles are read once for a request, the tables are joined in a fixed order (`CROSS JOIN`) by a named index, since D1 keeps no statistics to choose by, and counting begins at the courses on the page.
 
-Each step has browser journeys for the five kinds of learner, with people who were given a course themselves, through a group, through everyone, in part, only to know of, and not at all.
+**Search reads the titles that are reachable.** It finds any part of a word, two-character words in Chinese, Japanese and Korean too. A search table of titles becomes worth its upkeep if organizations grow well beyond this size.
+
+## Not there yet
+
+- Pages where staff write a course's summary, choose its subject and arrange the subjects. Until Teach and the settings pages exist, that goes through the API.
+- What needs staff first on their Home, which comes with Teach.
+- Making a path of one's own from a course's page, which comes with own learnings.
+- `home_courses` in the account export, when the export moves.

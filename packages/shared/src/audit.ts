@@ -168,7 +168,7 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'lecture.image_generated': { mediaId: string }
   'lecture.media_uploaded': { mediaId: string; kind: LessonMediaKind }
   'collection.created': { title: string }
-  'collection.renamed': { title: string; before: string }
+  'collection.changed': { title: string; before: string }
   'collection.paid_note_changed': null
   'collection.published': null
   'collection.archived': null
@@ -177,6 +177,7 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'settings.registration_changed': OrganizationSettings['registration']
   'settings.limits_changed': OrganizationSettings['limits']
   'settings.retention_changed': OrganizationSettings['retention']
+  'settings.subjects_changed': OrganizationSettings['subjects']
   /** The target is the member or group; null when the quotas of its own were taken away. */
   'quotas.changed': { quotas: LearnerQuotas | GroupQuotas | null }
   /** The target is the member, group or organization (everyone) the role was given to or taken from. */

@@ -46,16 +46,17 @@ describe('collections', () => {
     const org = await organization()
     const { collection } = await json(await org.call(org.owner, '/collections', 'POST', { title: 'Physics' }), 201)
     expect(collection).toMatchObject({ title: 'Physics', state: 'draft', reviews: 0, learners: 1, counts: { learnings: 0, practiceSets: 0, exams: 0, materials: 0 }, changed: { by: { id: org.owner.id }, agent: null }, paidNote: '', revision: 0, can: expect.arrayContaining(['content.publish', 'content.audience.write']) })
+    const about = { summary: 'Things that move.', subjectId: null }
     const change = (method: string, body: object | undefined, path = '') => org.call(org.owner, `/collections/${collection.id}${path}`, method, body)
     const open = (method: string) => change(method, method === 'PUT' ? {} : undefined, '/publication')
     // Opening and closing change what learners see, not what staff are editing, and doing it again changes nothing.
     for (let times = 0; times < 2; times++) expect((await json(await open('PUT'))).collection).toMatchObject({ state: 'published', revision: 0 })
-    expect((await json(await change('PUT', { title: 'Mechanics', revision: 0 }))).collection.title).toBe('Mechanics')
-    expect(await json(await change('PUT', { title: 'Late', revision: 0 }), 409)).toMatchObject({ error: 'management_conflict', current: { title: 'Mechanics', revision: 1 } })
+    expect((await json(await change('PUT', { ...about, title: 'Mechanics', revision: 0 }))).collection.title).toBe('Mechanics')
+    expect(await json(await change('PUT', { ...about, title: 'Late', revision: 0 }), 409)).toMatchObject({ error: 'management_conflict', current: { title: 'Mechanics', revision: 1 } })
     expect((await json(await change('PUT', { paidNote: 'Ask us.', revision: 1 }, '/paid-note'))).collection.paidNote).toBe('Ask us.')
     for (let times = 0; times < 2; times++) expect((await json(await open('DELETE'))).collection.state).toBe('archived')
     expect((await org.audited()).map(entry => entry.action).filter(action => action.startsWith('collection'))).toEqual(
-      ['collection.created', 'collection.published', 'collection.renamed', 'collection.paid_note_changed', 'collection.archived'])
+      ['collection.created', 'collection.published', 'collection.changed', 'collection.paid_note_changed', 'collection.archived'])
   })
 
   it('are listed to staff with a role there, each saying what they may do', async () => {

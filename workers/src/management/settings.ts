@@ -9,7 +9,7 @@ import { limitColumns, quotaColumns, quotaOf } from '../platform/quotas'
 import { claimWindowStart } from '../platform/stored-objects'
 
 type SettingsRow = Record<keyof LearnerQuotas | keyof OrganizationSettings['limits']['limits'], number> &
-  { enabled: string; defaultLocale: Locale; contentLocale: Locale; registration: number; domains: string; groupId: string | null; days: number }
+  { subjects: string; enabled: string; defaultLocale: Locale; contentLocale: Locale; registration: number; domains: string; groupId: string | null; days: number }
 const columns = { ...limitColumns, ...quotaColumns }
 /** Quotas as the columns of their tables. */
 const quotaValues = (quotas: LearnerQuotas) => Object.fromEntries(learnerQuotaKeys.map(key => [quotaColumns[key], quotas[key]]))
@@ -23,6 +23,7 @@ const sections: { [S in SettingsSection]: { permission: Permission; action: `set
   limits: { permission: 'limits.write', action: 'settings.limits_changed',
     values: ({ limits, quotas }) => ({ ...Object.fromEntries(Object.entries(limitColumns).map(([key, column]) => [column, limits[key as keyof typeof limits]])), ...quotaValues(quotas) }) },
   retention: { permission: 'privacy.manage', action: 'settings.retention_changed', values: value => ({ trace_days: value.days }) },
+  subjects: { permission: 'settings.write', action: 'settings.subjects_changed', values: value => ({ subjects: JSON.stringify(value) }) },
 }
 export const settingsPermissions = [...new Set(Object.values(sections).map(section => section.permission))]
 export const sectionPermission = (section: SettingsSection) => sections[section].permission
@@ -38,7 +39,7 @@ export class SettingsRepository extends ScopedRepository {
   /** Every section, for staff who may change any of them. */
   async read(): Promise<OrganizationSettings | null> {
     const row = await this.prepare(`SELECT enabled_locales AS enabled, default_locale AS defaultLocale, content_locale AS contentLocale, registration,
-        allowed_domains AS domains, registration_group_id AS groupId, trace_days AS days, ${Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')}
+        allowed_domains AS domains, registration_group_id AS groupId, trace_days AS days, subjects, ${Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')}
       FROM organization_settings WHERE organization_id = ?1 AND (${settingsPermissions.map(permission => allowed(permission, '?1')).join(' OR ')})`).first<SettingsRow>()
     if (!row) return null
     const { fileBytes, textBytes, learnings, boards, answerChars, uploadBytes, tutorBoardTokens, tutorObjectChars } = row
@@ -47,6 +48,7 @@ export class SettingsRepository extends ScopedRepository {
       registration: { open: row.registration === 1, domains: JSON.parse(row.domains), groupId: row.groupId },
       limits: { limits: { uploadBytes, tutorBoardTokens, tutorObjectChars }, quotas: { fileBytes, textBytes, learnings, boards, answerChars } },
       retention: { days: row.days },
+      subjects: JSON.parse(row.subjects),
     }
   }
 

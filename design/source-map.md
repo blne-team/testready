@@ -28,14 +28,15 @@ frontend/src/
                 useNavigation.ts, router.ts, AreaLayout (the sidebar every page stands beside), AreaLinks, CommandMenu (going
                 anywhere by name), and on phones SiteHeader and PhoneNavigation. OrganizationMenu, and AccountMenu, which also holds the interface
                 language (LanguageMenu has it for someone who has not signed in).
-                learnings.ts, the list both the library and the command menu read.
+                courses.ts, every list of courses and of what is in them, with one filter; SetRows and ExamRows, how sets and exams
+                are listed; homeChoice.ts, putting a course on Home and taking it off.
                 Shared by features: http.ts, useRequestTask (one request at a time with its outcome message), paging.ts with
                 PagedRows (a paged list in each of its states), attempts.ts (starting an attempt and handing it to its page),
                 useDraft, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts
   features/     Each owns its views, composables and api.ts, and never imports another.
                 practice/ sets, exams, records, and one page for every attempt (AttemptView with
                 useAttempt; attemptSource.ts, how each kind shows itself; answerStates.ts, how each question stands; examClock.ts).
-                learning/ home/ (where a member goes on), the library, path/ (a learning's modules and lectures with the
+                learning/ home/ (where a member goes on), explore/ (all they can reach), course/ (a course's page), path/ (a learning's modules and lectures with the
                 learner's place), LectureBoard (a lecture's own board as its picture, drawn by lesson/LessonPicture), a learning
                 (LearningView reads it once for its pages, `useLearning`), its mistakes, and lectures/ (LectureStudy, usePlace)
                 on lesson/LessonBoard, the one surface a lesson is played on, for learners and for authors who preview it.
@@ -118,7 +119,8 @@ workers/
                 checks before offering its image tool, and runMediaQueue, which uses p-queue to bound concurrent narration and transcription
                 requests. It clears pending tasks at the first failure and waits for active tasks before returning it), speech and
                 transcription requests (audio.ts; fish-audio.ts, Fish Audio's; wav.ts, WAV around a provider's raw PCM speech)
-  src/catalog/  released practice sets and exams, and where they open (releases.ts); the one store of graded answers that learning and
+  src/catalog/  released practice sets and exams, and where they open (releases.ts); what a course is to someone, and the filter
+                every list of courses and their content takes (courses.ts); the one store of graded answers that learning and
                 practice share (attempts.ts: the rules of each kind of attempt, where an attempt and its questions open, `keyShown`, the
                 one rule for an answer key, and the tables of open mistakes, which begin at the learner's wrong answers); until the
                 tutor and boards move, the rules before organizations (repository.ts, unmoved-attempts.ts);
@@ -144,7 +146,7 @@ workers/
                 subrequest budget and writes the whole board atomically. A further page past the budget returns
                 `413 mistake_board_too_large` without creating the board), learner boards, a
                 lecture's among them (boards.ts: the one board access rule and the board scope; board-items.ts: a board's items
-                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of a member's own materials (own-material-routes.ts), Mistake boards, studying (study.ts, study-routes.ts: home, a learning, a
+                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of a member's own materials (own-material-routes.ts), Mistake boards, courses found, listed and put on Home (courses.ts), studying (study.ts, study-routes.ts: home, a learning, a
                 lecture, places, answers and feedback; waiting.ts: what else waits on Home), authoring for staff
                 and owners (authoring-store.ts: roles and the one lecture readiness rule; authoring.ts: CRUD, syllabus order and
                 publishing; authoring-routes.ts; composing-routes.ts: the lesson's paged read and guarded saves, narration rounds and

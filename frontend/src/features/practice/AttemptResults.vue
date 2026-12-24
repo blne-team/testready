@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { ArrowRight, CircleCheck, CircleX } from '@lucide/vue'
 import type { AttemptSlot, SavedAttempt } from '@testready/shared'
-import { scoreOf, useAttemptStart } from '@/app/attempts'
+import { formatExamClock, scoreOf, useAttemptStart } from '@/app/attempts'
 import { useOrganization } from '@/app/organization'
 import type { usePagedList } from '@/app/paging'
 import RetryNotice from '@/app/RetryNotice.vue'
@@ -13,7 +13,6 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import ProgressBar from '@/ui/ProgressBar.vue'
 import { Button } from '@/ui/components/button'
 import AttemptReview from './AttemptReview.vue'
-import { formatExamClock } from './examClock'
 import { examOf } from './useAttempt'
 
 /** How a finished attempt went, what to do about it, and its questions with their verdicts. */

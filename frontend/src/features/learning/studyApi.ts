@@ -1,4 +1,4 @@
-import type { ItemPage, ItemResponse, LearnerLessonPages, LearnerHome, LearningCollection, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LecturePicture, LectureRead, LessonAnswer, LessonPosition } from '@testready/shared'
+import type { ItemPage, ItemResponse, LearnerLessonPages, LearnerHome, LearningCollection, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LecturePictures, LectureRead, LessonAnswer, LessonPosition } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgRequest, orgUrl } from '@/app/organization'
 import { readLesson } from './lesson/lessonPages'
@@ -20,8 +20,8 @@ export const studyApi = {
   /** The collections the member can make a learning of their own from. */
   places: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearningCollection>>(withQuery('/learning-places', { cursor }), signal),
   overview: (id: string, signal: AbortSignal) => orgRequest<{ learning: LearningOverview }>(learningPath(id), signal),
-  /** The boards of a module's lectures, a page at a time. */
-  pictures: (id: string, module: string, cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LecturePicture>>(withQuery(`${learningPath(id)}/pictures`, { module, cursor }), signal),
+  /** The boards of these lectures, as many as one answer holds. */
+  pictures: (lectures: string[], signal: AbortSignal) => orgRequest<LecturePictures>(withQuery('/lecture-pictures', { of: lectures.join() }), signal),
   mistakes: (id: string, cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearningMistake>>(withQuery(`${learningPath(id)}/mistakes`, { cursor }), signal),
   /** The lecture with its lesson read whole, a page of its pages at a time, at one revision (`readLesson`). */
   lecture: async (learning: string, id: string, signal: AbortSignal): Promise<StudiedLecture> => {

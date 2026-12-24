@@ -59,6 +59,20 @@ export const personMay = (permission: Permission, resource: string) =>
 /** SQL that is true while the session holds any role that reaches `resource`: enough to know that it exists. */
 export const knows = (resource: string) => holds(undefined, resource)
 
+/**
+ * Rows of (scope_id, permission): where the person behind the session holds each of `asked`, whatever the agent they act
+ * through may do. A statement about many resources reads this once, as its table `holdings`, and asks `heldAt` of each,
+ * where `personMay` would find the person's roles again every time. None of `asked` may need another permission.
+ */
+export const holdings = (asked: readonly Permission[]) => {
+  if (asked.some(permission => permissionsNeeded(permission).length > 1)) throw new Error('A permission that needs another is asked with personMay')
+  return `SELECT given.scope_id, held.permission FROM role_assignments given JOIN role_permissions held ON held.role_id = given.role_id AND held.permission IN (${asked.map(literal).join(', ')})
+    WHERE given.organization_id = ?1 AND given.principal_id IN (${person}) AND ${current('given')}`
+}
+/** SQL that is true where `holdings` has `permission` for `resource`, at it or above it. */
+export const heldAt = (permission: Permission, resource: string) => `EXISTS (SELECT 1 FROM resource_scopes reached WHERE reached.organization_id = ?1 AND reached.resource_id = ${resource}
+  AND reached.scope_id IN (SELECT scope_id FROM holdings WHERE permission = ${literal(permission)}))`
+
 /** SQL that is true while the session is live, whatever organization it asks about. */
 export const signedIn = `EXISTS (SELECT 1 FROM sessions live JOIN accounts holder ON holder.id = live.account_id AND holder.status = 'active'
   WHERE live.token_digest = ?2 AND live.expires_at > ${sqlNow})`
@@ -70,6 +84,13 @@ export const actingAgent = `(SELECT agent_id FROM (${actor}))`
 
 /** Whom member `member` (a SQL expression) holds roles as: themself and their groups. What everyone holds is not theirs alone. */
 export const holdersOf = (member: string) => `SELECT ${member} UNION ALL SELECT theirs.group_id FROM group_members theirs WHERE theirs.organization_id = ?1 AND theirs.member_id = ${member}`
+/**
+ * Rows of (scope_id, group_id) where member `member` holds one of `held` in particular: themself, when `group_id` is null,
+ * or through a group of theirs.
+ */
+export const givenTo = (member: string, held: readonly Permission[]) => `SELECT DISTINCT given.scope_id, NULLIF(given.principal_id, ${member}) AS group_id FROM role_assignments given
+  JOIN role_permissions part ON part.role_id = given.role_id AND part.permission IN (${held.map(literal).join(', ')})
+  WHERE given.organization_id = ?1 AND given.principal_id IN (${holdersOf(member)}) AND ${current('given')}`
 const staffPermissions = (Object.keys(permissions) as Permission[]).filter(permission => permissions[permission].class === 'staff').map(literal).join(', ')
 
 /**

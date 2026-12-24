@@ -240,7 +240,7 @@ describe('who may practise', () => {
     await sql('UPDATE sessions SET agent = 1 WHERE token_digest = ?', mine)
     await sql('UPDATE agent_connections SET session_digest = ? WHERE session_digest = ?', mine, agent)
     await expectStatus(org.call(learner, '/learnings'), 200)
-    for (const path of ['/practice/sets', `/practice/sets/${set}`, '/practice/exams', '/practice/attempts', `/practice/attempts/${attempt.id}`, `/practice/attempts/${attempt.id}/review`, `/learnings/${newId()}/mistakes`, `/learnings/${newId()}/pictures?module=${newId()}`, '/home']) {
+    for (const path of ['/practice/sets', `/practice/sets/${set}`, '/practice/exams', '/practice/attempts', `/practice/attempts/${attempt.id}`, `/practice/attempts/${attempt.id}/review`, `/learnings/${newId()}/mistakes`, `/lecture-pictures?of=${newId()}`, '/home', '/courses', `/courses/${newId()}`, '/lectures?q=a']) {
       await expectStatus(org.call(learner, path), 404)
     }
     await expectStatus(alice.tryStart(inOrder(set)), 404)

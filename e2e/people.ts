@@ -1,5 +1,6 @@
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
-import type { CollectionDetail, ItemPage, MemberInvitation, OrganizationSession } from '@testready/shared'
+import { newId, practiceSetRequests, type CollectionDetail, type ItemPage, type MemberInvitation, type OrganizationSession, type Question } from '@testready/shared'
+import { course, setQuestions } from './course.ts'
 import { audit } from './audit.ts'
 import { origin, organizationSlug, ownerState } from './site.ts'
 import { wordsOf, type Words } from './words.ts'
@@ -66,7 +67,7 @@ class Staff {
     const { id } = memberships.find(({ organization }) => organization.slug === organizationSlug)!.organization
     await read<OrganizationSession>(`/orgs/${id}/session`)
     const { items } = await read<ItemPage<CollectionDetail>>(`/orgs/${id}/collections`)
-    return new Staff(request, id, items[0]!.id)
+    return new Staff(request, id, items.find(({ title }) => title === course.title)!.id)
   }
 
   private async send<T>(method: string, path: string, data?: unknown): Promise<T> {
@@ -78,6 +79,19 @@ class Staff {
   /** Gives a role, in the course unless it is for the whole organization. */
   give = (member: string, role: string, place = this.collection) => this.send('PUT', `/access/${place}/${member}/${role}`, { expiresAt: null })
   take = (member: string, role: string) => this.send('DELETE', `/access/${this.collection}/${member}/${role}`)
+  /** Opens another course of this title, with one practice set of that name and the sample's questions, in no subject. Answers the ids of both. */
+  async course(title: string) {
+    const { collection: { id: collection } } = await this.send<{ collection: { id: string } }>('POST', '/collections', { title })
+    const set = newId()
+    const questions = setQuestions.map((item, position) => ({ id: newId(), item, position }) as unknown as Question & { position: number })
+    let revision: number | null = null
+    for (const request of practiceSetRequests({ collectionId: collection, title, examOnly: false }, { questions, moved: [], removed: [] })) {
+      revision = (await this.send<{ practiceSet: { revision: number } }>('PUT', `/practice-sets/${set}`, { ...request, revision })).practiceSet.revision
+    }
+    await this.send('PUT', `/practice-sets/${set}/publication`, { revision })
+    await this.send('PUT', `/collections/${collection}/publication`, {})
+    return { collection, set }
+  }
   suspend = (member: string, suspended: boolean) => this.send('PUT', `/members/${member}/status`, { suspended })
 }
 

@@ -21,7 +21,7 @@ export interface Area { id: string; label: TextKey; pages: readonly AreaPage[] }
 const learn = {
   id: 'learn', label: 'areaLearn', pages: [
     { route: 'home', label: 'navHome', icon: domainIcons.home, needs: [] },
-    { route: 'learnings', label: 'learningPlural', icon: domainIcons.learnings, needs: ['learning.view'] },
+    { route: 'explore', label: 'navExplore', icon: domainIcons.explore, needs: ['content.discover', 'learning.view', 'practice.view'] },
     { route: 'practice', label: 'savedPracticeTitle', icon: domainIcons.myPractice, needs: ['practice.view'] },
     { route: 'exams', label: 'navExams', icon: domainIcons.exam, needs: ['practice.view'] },
     // One's own records outlast the right to practise.

@@ -1,10 +1,11 @@
 import { newId, pageLimits, type AttemptKind, type AttemptReviewPage, type AttemptSlot, type AttemptSource, type AttemptSummary, type Item, type ItemPage, type ItemResponse, type PracticeMode, type SavedAttempt, type SavedQuestion } from '@testready/shared'
-import { lectureOpens } from '../access/conditions'
+import { learningOpens, lectureOpens } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import {
   answeredPositions, attemptItems, attemptOpens, attemptOver, attemptProgress, itemAnswers, itemKey, itemOpens, itemQuestion, itemQuestionFields, itemQuestionJoin, keyShown, kindWhere, mayAnswer,
   metThrough, verdictsShown, wrongPositions, type ItemQuestionRow,
 } from '../catalog/attempts'
+import { learningPlace, placeOf } from '../catalog/courses'
 import type { GradedResponse } from '../catalog/grading'
 import { bytePage, bytePageOf, pageOf } from '../platform/http'
 import { cursorOf, type KeysetCursor } from '../platform/request'
@@ -13,14 +14,14 @@ import { examStanding } from './exam-standing'
 type AskedKind = Exclude<AttemptKind, 'lesson'>
 interface SummaryRow {
   id: string; title: string; kind: AskedKind; questionCount: number; status: AttemptSummary['status']; position: number; answered: number; correct: number; updatedAt: number; canOpen: number
-  mode: PracticeMode | null; setId: string | null; version: number | null; learningId: string | null; lecture: string | null
+  mode: PracticeMode | null; setId: string | null; version: number | null; learning: string | null; lecture: string | null
   examId: string | null; passPercent: number | null; startedAt: number | null; deadlineAt: number | null
 }
 /** The source of an attempt of each kind, from the columns the schema gives that kind. */
 const sources: { [Kind in AskedKind]: (row: SummaryRow, now: number) => Extract<AttemptSource, { kind: Kind }> } = {
   set: row => ({ kind: 'set', set: { setId: row.setId!, version: row.version! }, mode: row.mode! }),
   checkpoint: row => ({ kind: 'checkpoint', set: { setId: row.setId!, version: row.version! }, lecture: row.lecture === null ? null : JSON.parse(row.lecture) }),
-  mistakes: row => ({ kind: 'mistakes', learningId: row.learningId! }),
+  mistakes: row => ({ kind: 'mistakes', learning: row.learning === null ? null : placeOf(row.learning) }),
   exam: (row, now) => {
     const terms = { passPercent: row.passPercent!, deadlineAt: row.deadlineAt! }
     // An attempt changes for the last time when it is submitted, so one still open at its deadline ended there.
@@ -31,10 +32,11 @@ const summary = (row: SummaryRow, now: number): AttemptSummary => ({
   id: row.id, title: row.title, source: sources[row.kind](row, now), questionCount: row.questionCount, status: row.status, position: row.position,
   answered: row.answered, correct: row.correct, updatedAt: row.updatedAt, canOpen: row.canOpen === 1,
 })
-const summaryColumns = `a.id, a.title, a.kind, a.mode, a.position, a.updated_at AS updatedAt, a.practice_set_id AS setId, a.version, a.learning_id AS learningId, a.exam_id AS examId,
+const summaryColumns = `a.id, a.title, a.kind, a.mode, a.position, a.updated_at AS updatedAt, a.practice_set_id AS setId, a.version, a.exam_id AS examId,
   a.pass_percent AS passPercent, a.started_at AS startedAt, a.deadline_at AS deadlineAt, ${attemptProgress('a')},
-  (SELECT json_object('id', l.id, 'title', json_extract(l.publication, '$.title'), 'learning', json_object('id', g.id, 'title', json_extract(g.publication, '$.title'))) FROM learning_lectures l JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
-    WHERE l.organization_id = ?1 AND l.id = a.checkpoint_lecture_id AND ${lectureOpens('l', 'g')}) AS lecture`
+  (SELECT json_object('id', l.id, 'title', json_extract(l.publication, '$.title'), 'learning', ${learningPlace('g', 'c')}) FROM learning_lectures l JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id JOIN collections c ON c.organization_id = ?1 AND c.id = g.collection_id
+    WHERE l.organization_id = ?1 AND l.id = a.checkpoint_lecture_id AND ${lectureOpens('l', 'g')}) AS lecture,
+  (SELECT ${learningPlace('g', 'c')} FROM learnings g JOIN collections c ON c.organization_id = ?1 AND c.id = g.collection_id WHERE g.organization_id = ?1 AND g.id = a.learning_id AND ${learningOpens('g')}) AS learning`
 
 type QuestionRow = ItemQuestionRow & {
   position: number; response: string | null; shown: number; correct: number | null; key: string | null; aiFeedback: string | null

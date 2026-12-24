@@ -1,5 +1,5 @@
 import {
-  AudioLines, BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
+  AudioLines, BookMarked, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
   GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search, ShieldCheck,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
@@ -13,7 +13,7 @@ export const domainIcons = {
   // Learner areas
   home: House,
   exam: GraduationCap,
-  learnings: BookOpen,
+  explore: Compass,
   myPractice: Dumbbell,
   practiceRecords: ChartColumn,
   generate: WandSparkles,

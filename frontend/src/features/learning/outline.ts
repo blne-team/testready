@@ -1,4 +1,4 @@
-import type { LearningOverview, LectureSummary, ModuleSummary } from '@testready/shared'
+import type { LearningOverview, LearningPlace, LectureSummary, ModuleSummary } from '@testready/shared'
 
 export function inSyllabusOrder<T extends { position: number; id: string }>(items: readonly T[]) {
   return [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
@@ -30,3 +30,9 @@ export function learnerOutline({ modules, lectures, paid, upcoming }: LearningOv
     ],
   }
 }
+
+/** The first lecture the learner has not finished; undefined when none is left. */
+export const nextLecture = ({ modules, lectures }: LearningOverview) => syllabusModules(modules, lectures).flatMap(module => module.lectures).find(lecture => !lecture.completed)
+
+/** Where a learning read whole is. */
+export const placeOf = ({ id, title, collectionId, collectionTitle, alone }: LearningOverview): LearningPlace => ({ id, title, course: { id: collectionId, title: collectionTitle }, alone })

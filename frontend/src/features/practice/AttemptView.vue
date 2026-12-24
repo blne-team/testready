@@ -3,7 +3,7 @@ import { computed, ref, useTemplateRef, watch, type ComponentPublicInstance } fr
 import { unrefElement } from '@vueuse/core'
 import { ArrowLeft, ArrowRight, Grid2X2, Timer, TriangleAlert } from '@lucide/vue'
 import { examClockWarnings, minuteMs, type ItemResponse, type SavedAttempt } from '@testready/shared'
-import { questionImageUrl } from '@/app/attempts'
+import { formatExamClock, questionImageUrl } from '@/app/attempts'
 import SurfaceHeader from '@/ui/SurfaceHeader.vue'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -17,7 +17,7 @@ import QuestionCard from '@/ui/question/QuestionCard.vue'
 import AttemptNavigator from './AttemptNavigator.vue'
 import AttemptResults from './AttemptResults.vue'
 import { namedItself, placesAbove, sourceLabel } from './attemptSource'
-import { formatExamClock, useExamClock } from './examClock'
+import { useExamClock } from './examClock'
 import { examOf, useAttempt } from './useAttempt'
 import ContentName from '@/ui/ContentName.vue'
 
@@ -32,7 +32,7 @@ const clock = useExamClock(() => void reload())
 const { attempt, active, current, response, pending, review, busy, message, act, answer, draft, retry, reload } = useAttempt(props.attemptId, (saved, receivedAt) =>
   clock.set(saved.status === 'in_progress' ? examOf(saved.source)?.remainingMs ?? null : null, receivedAt))
 const { remaining, level } = clock
-const trail = computed(() => attempt.value ? placesAbove(attempt.value.source, attempt.value.title).map(place => ({ to: place.to, label: 'key' in place ? i18n.t(place.key) : place.title })) : [])
+const trail = computed(() => attempt.value ? placesAbove(attempt.value.source, attempt.value.title, i18n.t): [])
 const exam = computed(() => attempt.value ? examOf(attempt.value.source) : null)
 const over = computed(() => level.value === 'over')
 const locked = computed(() => busy.value || !!pending.value || over.value || !attempt.value?.can.answer)

@@ -7,7 +7,7 @@ test('someone invited joins, studies a lecture to its end, and goes on from ther
   const [first, second] = lectures
   await expect(page.getByRole('heading', { name: first!.title })).toBeVisible()
   // The lecture's own board is its picture, with nothing on it that can be used.
-  await expect(page.locator('[inert] .lesson-page')).toBeVisible()
+  await expect(page.locator('[inert] .lesson-page').first()).toBeVisible()
   await learner.audit('home before anything is studied')
 
   await learner.link(words('homeBegin')).click()
@@ -26,12 +26,12 @@ test('someone invited joins, studies a lecture to its end, and goes on from ther
   await learner.link(words('homeAllLectures')).click()
   await expect(page.locator('[aria-current="step"]')).toContainText(second!.title)
   await expect(page.getByText(words('learningLectureCount', { done: 1 }, lectures.length))).toBeVisible()
-  await learner.audit('a learning under way')
+  await learner.audit('a course under way')
 
   const { page: other, ...elsewhere } = await learner.elsewhere()
-  await elsewhere.open('/learnings')
+  await elsewhere.open()
   await other.getByRole('main').getByRole('button', { name: words('savedSignIn') }).click()
-  await expect(other.getByRole('link', { name: course.learning })).toContainText(words('learningLectureCount', { done: 1 }, lectures.length))
+  await expect(other.getByRole('article').filter({ has: other.getByRole('link', { name: course.title }) })).toContainText(words('learningLectureCount', { done: 1 }, lectures.length))
 })
 
 test('a lecture left halfway opens where it was left', async ({ arrive }) => {
@@ -44,7 +44,7 @@ test('a lecture left halfway opens where it was left', async ({ arrive }) => {
     await learner.button(words('lessonNextStep')).click()
     await expect(place).toHaveAttribute('aria-valuenow', String(step + 1))
   }
-  await learner.link(course.learning).click()
+  await learner.link(course.title).click()
   await learner.open()
   await learner.link(words('homeContinue')).click()
   await expect(place).toHaveAttribute('aria-valuenow', '3')
@@ -62,7 +62,7 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
   const question = await asked(learner)
   // A phone has the nearest place above the checkpoint, and wider screens the whole way down to it.
   await expect(learner.link(lectures[0]!.title)).toBeVisible()
-  if (page.viewportSize()!.width >= 640) await expect(page.getByRole('navigation', { name: words('pathHere') }).getByRole('link')).toHaveText([words('learningPlural'), course.learning, lectures[0]!.title])
+  if (page.viewportSize()!.width >= 640) await expect(page.getByRole('navigation', { name: words('pathHere') }).getByRole('link')).toHaveText([words('navExplore'), course.title, lectures[0]!.title])
   await answer(learner, question, false)
   await expect(page.getByRole('status').filter({ hasText: words('practiceIncorrect') })).toBeVisible()
   await learner.button(words('practiceEnd')).click()
@@ -71,7 +71,7 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
 
   await learner.open()
   await learner.link(words('homeAllLectures')).click()
-  await learner.audit('a learning with a mistake')
+  await learner.audit('a course with a mistake')
   await learner.link(words('learningSeeMistakes')).click()
   await expect(page.getByText(question.prompt)).toBeVisible()
   await learner.audit('mistakes of a learning')

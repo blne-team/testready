@@ -1,4 +1,4 @@
-import { course } from '../course.ts'
+import { course, lectures } from '../course.ts'
 import { expect, test, type Person } from '../people.ts'
 import { origin } from '../site.ts'
 
@@ -34,7 +34,7 @@ test('an administrator makes a role, gives it to a group and invites someone int
   await expect(page.getByText(words('groupRolesNone'))).toBeVisible()
   await admin.button(words('giveRole')).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel(words('giveWhere')).selectOption({ label: 'Sample course' })
+  await dialog.getByLabel(words('giveWhere')).selectOption({ label: course.title })
   await dialog.getByRole('radio', { name: new RegExp(role) }).click()
   await expect(dialog.getByRole('status')).toContainText(words('permissionPracticeSubmit'))
   await admin.audit('a role about to be given')
@@ -56,8 +56,13 @@ test('an administrator makes a role, gives it to a group and invites someone int
   const guest = await accept(invited, link)
   await guest.open('/practice')
   await expect(guest.link(new RegExp(course.set))).toBeVisible()
-  await guest.open('/learnings')
-  await expect(guest.page.getByText(words('pageDenied'))).toBeVisible()
+  // The group gave them the course, whose lectures they may know of and not open.
+  await guest.open()
+  await expect(guest.page.getByRole('article')).toContainText([course.title])
+  await expect(guest.page.getByText(words('homeGivenBy', { group }))).toBeVisible()
+  await guest.open('/explore?kind=lectures')
+  const locked = guest.page.getByRole('img', { name: words('courseLocked') })
+  await expect(locked).toHaveCount(lectures.length)
   await guest.open('/manage/roles')
   await expect(guest.page.getByText(words('pageDenied'))).toBeVisible()
 
@@ -71,9 +76,10 @@ test('an administrator makes a role, gives it to a group and invites someone int
   await expect(page.getByText(words('roleChangesAll'))).toBeVisible()
   await admin.button(words('roleSave')).click()
   await expect(admin.button(words('roleSave'))).toBeDisabled()
-  await guest.open('/learnings')
+  await guest.open('/explore?kind=lectures')
   await guest.page.reload()
-  await expect(guest.link(new RegExp(course.learning))).toBeVisible()
+  await expect(guest.link(lectures[0]!.title)).toBeVisible()
+  await expect(locked).toHaveCount(0)
 })
 
 test('a built-in role is read as it is, and made into one of their own to change', async ({ arrive }) => {
@@ -105,7 +111,7 @@ test('a person is found, given a role until a day, and what is done to them can 
   await expect(page.getByText(words('personReachNothing'))).toBeVisible()
   await admin.button(words('giveRole')).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel(words('giveWhere')).selectOption({ label: 'Sample course' })
+  await dialog.getByLabel(words('giveWhere')).selectOption({ label: course.title })
   await dialog.locator('label').filter({ has: page.getByText(words('roleLearner'), { exact: true }) }).click()
   await dialog.getByLabel(words('giveUntil')).fill('2099-06-30')
   await dialog.getByRole('button', { name: words('giveRole') }).click()
@@ -113,9 +119,9 @@ test('a person is found, given a role until a day, and what is done to them can 
   await expect(take).toBeVisible()
   await expect(page.getByText(/2099/)).toBeVisible()
   await admin.audit('a person')
-  await person.open('/learnings')
+  await person.open('/explore')
   await person.page.reload()
-  await expect(person.link(new RegExp(course.learning))).toBeVisible()
+  await expect(person.link(course.title)).toBeVisible()
 
   await take.click()
   await expect(take).toBeHidden()
@@ -131,5 +137,5 @@ test('a person is found, given a role until a day, and what is done to them can 
   await dialog.getByRole('button', { name: words('personReactivate') }).click()
   await expect(page.getByRole('button', { name: words('personSuspend'), exact: true })).toBeVisible()
   await person.page.reload()
-  await expect(person.link(new RegExp(course.learning))).toBeVisible()
+  await expect(person.link(course.title)).toBeVisible()
 })

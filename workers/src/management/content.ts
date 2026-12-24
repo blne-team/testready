@@ -6,17 +6,23 @@ import { authored, lastChange, stateOf } from '../access/authored'
 import { ScopedRepository } from '../access/repository'
 import { allowed, learnersAt } from '../access/rule'
 import { organizationTerm, questionTerms, releasedTerms, searchTerms } from '../catalog/material-text'
+import { subjects } from '../catalog/courses'
 import { examQuestions, sectionsInCollection, sectionsReleased } from '../catalog/releases'
 import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { cursorOf, sortCursorOf, type KeysetCursor, type SortCursor } from '../platform/request'
+
+/** What staff say of a course: its name, what it is about, and the subject it is in. */
+export interface CourseDetails { title: string; summary: string; subjectId: string | null }
+/** `subject` (a SQL expression) is one of the organization's subjects, or none. */
+const ownSubject = (subject: string) => `(${subject} IS NULL OR ${subject} IN (SELECT id FROM ${subjects}))`
 
 type Read<T> = Omit<T, 'state' | 'changed' | 'can'> & { changed: string | null }
 type CollectionRow = Read<ManagedCollection> & { status: ContentState }
 /** The session works on collection `collection`: on what is in it, one of its learnings, or who learns from it. */
 const staffOf = (collection: string) => `(${allowed('content.read', collection)} OR ${allowed('content.audience.write', collection)}
   OR EXISTS (SELECT 1 FROM learnings theirs WHERE theirs.organization_id = ?1 AND theirs.collection_id = ${collection} AND theirs.owner_id IS NULL AND ${allowed('content.read', 'theirs.id')}))`
-const collectionFields = `c.id, c.title, c.paid_note AS paidNote, c.revision, ${lastChange('c.id')} AS changed,
+const collectionFields = `c.id, c.title, c.summary, c.subject_id AS subjectId, c.paid_note AS paidNote, c.revision, ${lastChange('c.id')} AS changed,
   (SELECT COUNT(*) FROM lecture_reviews waiting JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = waiting.lecture_id
     JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id WHERE waiting.organization_id = ?1 AND waiting.outcome IS NULL AND g.collection_id = c.id) AS reviews,
   CASE WHEN c.archived_at IS NOT NULL THEN 'archived' WHEN c.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status`
@@ -62,23 +68,24 @@ export class ContentRepository extends ScopedRepository {
     return { ...(await this.collectionsOf([summary]))[0]!, learners, counts: JSON.parse(counts) as CollectionDetail['counts'] }
   }
 
-  async createCollection(title: string) {
+  async createCollection({ title, summary, subjectId }: CourseDetails) {
     const id = newId()
     const [, created] = await this.db.batch([
-      this.prepare(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, ?3, 'collection', ?1 WHERE ${allowed('content.write', '?1')}`, id),
-      this.prepare('INSERT INTO collections (organization_id, id, title) SELECT ?1, id, ?4 FROM resources WHERE organization_id = ?1 AND id = ?3 RETURNING id', id, title),
+      this.prepare(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, ?3, 'collection', ?1 WHERE ${allowed('content.write', '?1')} AND ${ownSubject('?4')}`, id, subjectId),
+      this.prepare('INSERT INTO collections (organization_id, id, title, summary, subject_id) SELECT ?1, id, ?4, ?5, ?6 FROM resources WHERE organization_id = ?1 AND id = ?3 RETURNING id', id, title, summary, subjectId),
       this.audit({ action: 'collection.created', target: id, detail: { title } }),
     ])
     return created!.results.length ? this.collection(id) : null
   }
 
-  async renameCollection(id: string, title: string, revision: number) {
-    const [, renamed] = await this.db.batch([
-      this.audit({ action: 'collection.renamed', target: id, detail: new AuditSql("json_object('title', ?5, 'before', c.title)") },
-        { from: 'collections c', sql: `c.organization_id = ?1 AND c.id = ?3 AND c.revision = ?4 AND ${allowed('content.write', '?3')}`, args: [id, revision, title] }),
-      this.prepare('UPDATE collections SET title = ?4, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND changes() = 1 RETURNING id', id, title),
+  /** Saves what a course is called and about. */
+  async describeCollection(id: string, { title, summary, subjectId }: CourseDetails, revision: number) {
+    const [, saved] = await this.db.batch([
+      this.audit({ action: 'collection.changed', target: id, detail: new AuditSql("json_object('title', ?5, 'before', c.title)") },
+        { from: 'collections c', sql: `c.organization_id = ?1 AND c.id = ?3 AND c.revision = ?4 AND ${allowed('content.write', '?3')} AND ${ownSubject('?6')}`, args: [id, revision, title, subjectId] }),
+      this.prepare('UPDATE collections SET title = ?4, summary = ?5, subject_id = ?6, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND changes() = 1 RETURNING id', id, title, summary, subjectId),
     ])
-    return renamed!.results.length ? this.collection(id) : null
+    return saved!.results.length ? this.collection(id) : null
   }
 
   /** Changes what someone who can see but not open an item of the collection is told, by staff who decide who learns from it. */

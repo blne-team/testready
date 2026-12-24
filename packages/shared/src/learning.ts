@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Course, GivenCourse, LearningPlace, SubjectCourses } from './course.ts'
 import type { Authoring, ItemPage } from './authored.ts'
 import type { BoardItemsPage } from './board.ts'
 import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonNarration } from './lesson.ts'
@@ -154,6 +155,8 @@ export interface LearningMistake {
 
 /** What a learner sees of one learning: its syllabus and progress, and what they added to it. */
 export interface LearningOverview extends LearningSummary {
+  /** Whether it is its course's only path, whose page is then the course's. */
+  alone: boolean
   revision: number
   modules: (ModuleSummary & { description: string })[]
   /** Each lecture with the learner's progress: `started` once they have a saved place in it, `completed` once they reached its end. */
@@ -393,18 +396,20 @@ export interface LearningCollection {
 }
 
 /**
- * `GET …/home`: what a member's home opens with. `resume` is the lecture they were last in and how many of its steps are on
- * their board, the next one when they finished it, or the first of their learnings before they start any; null when none is
- * left. `makes` is whether they can make a
- * learning of their own. `waiting` is what else there is to do: the exam under way, exams not yet taken, and where their
- * most recent open mistakes are, each at most `homeLimits` long.
+ * `GET …/home?today=`: what a member's home opens with. `resume` is the lecture they were last in and how many of its steps
+ * are on their board, the next one when they finished it, or the first of a course of theirs before they start any; null
+ * when none is left. `given` are the courses given to them that they have not begun, and `courses` the others on their Home,
+ * last used first; `total` counts all of these. `waiting` is what else there is to do: the exam under way, exams not yet
+ * taken, and where their most recent open mistakes are, each at most `homeLimits` long.
  */
 export interface LearnerHome {
-  resume: { learning: { id: string; title: string }; lecture: { id: string; title: string }; step: number; steps: number; picture: LecturePicture | null } | null
+  resume: { learning: LearningPlace; lecture: { id: string; title: string }; step: number; steps: number; picture: LecturePicture | null } | null
   /** The last `homeLimits.days` days, today last. */
   week: StudyDay[]
-  learnings: ItemPage<StudiedLearning>
-  makes: boolean
+  given: GivenCourse[]
+  courses: Course[]
+  total: number
+  subjects: SubjectCourses[]
   waiting: {
     exam: { id: string; title: string; attemptId: string; remainingMs: number } | null
     exams: { id: string; title: string; minutes: number; questionCount: number }[]
@@ -424,9 +429,11 @@ export interface StudyDay { lectures: number; answers: number; correct: number }
 /**
  * A lecture's board as a picture, wherever the lecture is named: one page of its published lesson with what the learner
  * has on it. Under way it is the page they are on; otherwise the first, up to a question they have not answered.
- * `GET …/learnings/:id/pictures?module=&cursor=` answers those of a module, in syllabus order.
+ * `GET …/lecture-pictures?of=` answers those of the lectures it names.
  */
 export interface LecturePicture { lecture: string; lesson: LearnerLesson; position: LessonPosition }
+/** The pictures of as many of the lectures asked for as one answer holds; `rest` are to be asked for again. One that does not open has none. */
+export interface LecturePictures { items: LecturePicture[]; rest: string[] }
 
 /**
  * A published lecture as the browser plays it, made from its read (`LectureRead`) and the rest of its lesson's pages

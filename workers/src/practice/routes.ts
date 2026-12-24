@@ -1,9 +1,12 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { answerBodyBytes, itemResponse, lessonId, practiceModes, type AttemptCommand, type AttemptStart } from '@testready/shared'
+import { answerBodyBytes, itemResponse, lessonId, practiceModes, type AttemptCommand, type AttemptStart, type CoursePage } from '@testready/shared'
 import { memberOf } from '../access/access'
 import { organizationRoute } from '../access/routes'
+import { courseFilter } from '../catalog/courses'
 import { writtenAnswerJudge } from '../catalog/grading'
+import { Courses } from '../learning/courses'
+import { Study } from '../learning/study'
 import { digest } from '../platform/digest'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { idField, idParam as param, keysetCursor, notFound, parsed, positionCursor, revisionField, sortCursor } from '../platform/request'
@@ -38,12 +41,22 @@ const commandBody = z.strictObject({
 }) satisfies z.ZodType<AttemptCommand>
 const refusalStatus = { sign_in_required: 401, not_allowed: 403, not_found: 404, no_mistakes: 409, exam_changed: 409 } as const satisfies Record<StartRefusal, number>
 
-route('GET', '/practice/sets', async c => c.json(await offers(c).sets(sortCursor(c.req.query('cursor'), 5))))
+/** A course as its page opens: what is in it for the person, and its learning whole when that is its only path. */
+route('GET', '/courses/:id', async c => {
+  const [id, study, filter] = [param(c, 'id'), new Study(c), { courses: [param(c, 'id')] }]
+  const [course, paths, sets, exams] = await Promise.all([new Courses(c.get('scope')).course(id), study.learnings(null, filter), offers(c).sets(null, filter), offers(c).exams(null, filter)])
+  if (!course) return notFound(c)
+  // A course's own path comes before those the member made in it.
+  const [only, ...others] = paths.items.filter(({ owned }) => !owned)
+  const path = only && !others.length ? await study.overview(only.id) : null
+  return c.json({ course, paths, path: path?.alone ? path : null, sets, exams } satisfies CoursePage)
+})
+route('GET', '/practice/sets', async c => c.json(await offers(c).sets(sortCursor(c.req.query('cursor'), 5), await courseFilter(c))))
 route('GET', '/practice/sets/:id', async c => {
   const set = await offers(c).set(param(c, 'id'))
   return set ? c.json({ set }) : notFound(c)
 })
-route('GET', '/practice/exams', async c => c.json(await offers(c).exams(sortCursor(c.req.query('cursor'), 5))))
+route('GET', '/practice/exams', async c => c.json(await offers(c).exams(sortCursor(c.req.query('cursor'), 5), await courseFilter(c))))
 route('GET', '/learnings/:id/mistakes', async c => {
   const page = await new Mistakes(c.get('scope')).inLearning(param(c, 'id'), sortCursor(c.req.query('cursor'), mistakeCursorSize))
   return page ? c.json(page) : notFound(c)

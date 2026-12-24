@@ -1,13 +1,15 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  answerBodyBytes, dayMs, homeLimits, itemResponse, lectureFeedbackKinds, lectureFeedbackLimits, lessonId, requestBodyLimits, type ItemPage, type LearnerHome, type LearnerLessonPages, type LecturePicture, type LectureRead, type LessonAnswer,
+  answerBodyBytes, courseLimits, dayMs, homeLimits, itemResponse, lectureFeedbackKinds, lectureFeedbackLimits, lessonId, requestBodyLimits, type CourseList, type LearnerHome, type LearnerLessonPages, type LecturePictures, type LectureRead, type LessonAnswer,
 } from '@testready/shared'
 import { memberOf } from '../access/access'
 import { organizationRoute } from '../access/routes'
+import { courseFilter } from '../catalog/courses'
 import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
 import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { idCursor, idField, idParam as param, keysetCursor, notFound, numberParam, parsed, positionCursor, revisionField, sortCursor, trimmedField } from '../platform/request'
+import { idField, idParam as param, idsField, keysetCursor, notFound, numberParam, parsed, parseValue, positionCursor, revisionField, sortCursor, trimmedField } from '../platform/request'
+import { Courses } from './courses'
 import { Study } from './study'
 
 /**
@@ -35,16 +37,26 @@ const feedbackBody = z.strictObject({
 
 /** `today` is when the learner's day began where they are, in epoch milliseconds, which their week is counted from. */
 own('GET', '/home', async c => c.json(await study(c).home(numberParam(c.req.query('today'), homeLimits.days * dayMs)) satisfies LearnerHome))
-route('GET', '/learnings', async c => c.json(await study(c).learnings(sortCursor(c.req.query('cursor'), 5))))
+/** The courses the person can reach, and whether each is on their Home, which is theirs to choose. */
+const courses = (c: RequestContext) => new Courses(c.get('scope'))
+own('GET', '/courses', async c => c.json(await courses(c).list(sortCursor(c.req.query('cursor'), 4), await courseFilter(c)) satisfies CourseList))
+own('PUT', '/courses/:id/home', async c => {
+  const { shown } = await parsed(c, z.strictObject({ shown: z.boolean() }))
+  const course = await courses(c).setHome(param(c, 'id'), shown)
+  return course ? c.json({ course }) : notFound(c)
+})
+/** What is in the courses: learnings, and lectures by their titles. Practice sets and exams are practice's (`practice/routes.ts`). */
+route('GET', '/learnings', async c => c.json(await study(c).learnings(sortCursor(c.req.query('cursor'), 5), await courseFilter(c))))
+own('GET', '/lectures', async c => c.json(await courses(c).lectures(sortCursor(c.req.query('cursor'), 8), await courseFilter(c))))
 /** The collections the member can make a learning of their own from. */
 route('GET', '/learning-places', async c => c.json(await study(c).places(sortCursor(c.req.query('cursor'), 2))))
 route('GET', '/learnings/:id', async c => {
   const learning = await study(c).overview(param(c, 'id'))
   return learning ? c.json({ learning }) : notFound(c)
 })
-/** The boards of a module's lectures, with what the member has on them. */
-own('GET', '/learnings/:id/pictures', async c =>
-  c.json(await study(c).pictures(param(c, 'id'), idCursor(c.req.query('module')) ?? badRequest(), sortCursor(c.req.query('cursor'), 3)) satisfies ItemPage<LecturePicture>))
+/** The boards of the lectures `of` names, separated by commas, with what the member has on them. */
+own('GET', '/lecture-pictures', async c =>
+  c.json(await study(c).pictures(parseValue(idsField(courseLimits.page), c.req.query('of')?.split(','))) satisfies LecturePictures))
 route('GET', lecture, async c => {
   const read = await study(c).lecture(...lectureOf(c))
   return read ? c.json(read satisfies LectureRead) : notFound(c)

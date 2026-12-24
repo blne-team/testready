@@ -4,6 +4,15 @@ TestReady is a hosted exam-preparation site. Collections hold the materials and 
 
 ## Language
 
+**Course**
+The word people see for a collection: its materials, practice sets, exams and learnings, with a title, a summary and at most one **Subject**. The code says `collection`. A learning is one *learning path* of its course.
+
+**Subject**
+One of the short list by which an organization sorts its courses. It is a setting of the organization, in its own words.
+
+**Home**
+A person's own page: where they stopped, what waits, and their courses, which are those given to them or their groups, begun or added by themselves. **Explore** holds all they can reach or may know of.
+
 **Learner group**
 A named set of accounts that can receive shared **Learning grants**, qualify for a **Collection audience** or a **Collection preview**, use an assigned AI profile, or have **Quotas** of its own. An account can belong to several groups.
 

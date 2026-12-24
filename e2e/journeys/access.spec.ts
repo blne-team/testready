@@ -7,8 +7,8 @@ test('someone with no role is welcomed, and finds nothing they cannot open', asy
   const { page, words } = person
   await expect(page.getByRole('heading', { name: words('homeWelcome', { name: person.name }) })).toBeVisible()
   await person.audit('home of someone with no role')
-  await expect(page.getByText(course.learning)).toBeHidden()
-  for (const path of ['/learnings', '/practice', '/exams']) {
+  await expect(page.getByText(course.title)).toBeHidden()
+  for (const path of ['/explore', '/practice', '/exams']) {
     await person.open(path)
     await expect(page.getByText(words('pageDenied'))).toBeVisible()
   }
@@ -22,11 +22,11 @@ test('a role opens the course, and taking it away closes the course at once', as
   await page.reload()
   await expect(page.getByRole('heading', { name: lectures[0]!.title })).toBeVisible()
   await person.link(words('homeAllLectures')).click()
-  await expect(page.getByRole('heading', { name: course.learning, level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeVisible()
   await staff.take(person.member, 'learner')
   person.expects(403, 404)
   await page.reload()
-  await expect(page.getByRole('heading', { name: course.learning, level: 1 })).toBeHidden()
+  await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeHidden()
   await expect(page.getByText(words('pageDenied'))).toBeVisible()
 })
 

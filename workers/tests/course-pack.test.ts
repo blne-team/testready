@@ -1,4 +1,4 @@
-import type { ItemPage, LearnerExam, LearnerSet, LearningOverview } from '@testready/shared'
+import type { CourseList, ItemPage, LearnerExam, LearnerSet, LearningOverview } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { loadCourse, type CourseLearning } from '../scripts/course-pack.ts'
 import { json } from './helpers/api'
@@ -19,6 +19,7 @@ describe('a course pack', () => {
     const learner = await org.member('Learner')
     await org.give(learner.id, 'learner', collection)
 
+    expect((await json(await org.call(learner, '/courses')) as CourseList).items).toMatchObject([{ id: collection, summary: coursePack.collection.summary, subject: { name: coursePack.collection.subject }, opens: 'whole' }])
     const sets = (await json(await org.call(learner, '/practice/sets')) as ItemPage<LearnerSet>).items
     expect(new Map(sets.map(set => [set.title, set.questionCount]))).toEqual(new Map(coursePack.practiceSets.map(set => [set.title, set.questions.length])))
     expect((await json(await org.call(learner, '/practice/exams')) as ItemPage<LearnerExam>).items.map(exam => [exam.id, exam.title])).toEqual(coursePack.exams.map(exam => [exam.id, exam.title]))

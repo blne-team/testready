@@ -1,5 +1,5 @@
 import {
-  dayMs, homeLimits, lectureFeedbackLimits, learnerLesson, lessonAnswerLimits, newId, pageLimits, type ItemPage, type ItemResponse, type LearnerHome, type LecturePicture, type LearningOverview, type LectureRead, type LessonDocument,
+  dayMs, homeLimits, lectureFeedbackLimits, learnerLesson, lessonAnswerLimits, newId, pageLimits, type ItemResponse, type LearnerHome, type LecturePictures, type LearningOverview, type LectureRead, type LessonDocument,
 } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { expectStatus, json } from './helpers/api'
@@ -21,7 +21,7 @@ function studying({ org, learning, lecture }: LectureFixture, who: TestMember) {
   const path = (id = lecture) => `/learnings/${learning}/lectures/${id}`
   return {
     home: async (): Promise<LearnerHome> => json(await org.call(who, `/home?today=${today()}`)),
-    pictures: async (module: string, cursor?: string | null): Promise<ItemPage<LecturePicture>> => json(await org.call(who, `/learnings/${learning}/pictures?module=${module}${cursor ? `&cursor=${cursor}` : ''}`)),
+    pictures: async (...lectures: string[]): Promise<LecturePictures> => json(await org.call(who, `/lecture-pictures?of=${lectures.join(',')}`)),
     overview: async (): Promise<LearningOverview> => (await json(await org.call(who, `/learnings/${learning}`))).learning,
     read: (id?: string) => org.call(who, path(id)),
     lecture: async (id?: string): Promise<LectureRead> => json(await org.call(who, path(id))),
@@ -34,28 +34,27 @@ function studying({ org, learning, lecture }: LectureFixture, who: TestMember) {
 describe('studying', () => {
   it('starts, goes on where the learner stopped, and moves to the next lecture', async () => {
     const fixture = await lectureFixture()
-    const { org, author, learning, lecture, addLecture, publish, publishAll } = fixture
+    const { org, collection, author, learning, lecture, addLecture, publish, publishAll } = fixture
     const [alice, stranger] = [await org.member('alice', 'learner'), await org.member('stranger')]
     const { home, overview, place, answer } = studying(fixture, alice)
-    expect(await home()).toEqual({ resume: null, week: quietWeek, waiting: { exam: null, exams: [], mistakes: [] }, learnings: { items: [], nextCursor: null }, makes: false })
+    expect(await home()).toEqual({ resume: null, week: quietWeek, waiting: { exam: null, exams: [], mistakes: [] }, given: [], courses: [], total: 0, subjects: [{ subject: null, courses: 1 }] })
     await publishAll()
     const second = await addLecture('The next one')
     await expectStatus(author(`/lectures/${second}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
     await expectStatus(publish(['lecture', second, 1]), 200)
 
-    const listed = { id: learning, title: 'Foundations', collectionTitle: 'Physics', owned: false }
-    // Before they begin, Home already names where: the first lecture of their first learning.
-    expect(await home()).toMatchObject({ resume: { lecture: { id: lecture }, step: 0, steps: 3 }, learnings: { items: [{ ...listed, lectures: 2, completed: 0 }] } })
-    expect(await studying(fixture, stranger).home()).toMatchObject({ learnings: { items: [] } })
+    // What is open to everyone in the organization is nobody's in particular: it is there to find, until they begin.
+    expect(await home()).toMatchObject({ resume: null, given: [], courses: [], subjects: [{ subject: null, courses: 1 }] })
+    expect(await studying(fixture, stranger).home()).toMatchObject({ subjects: [] })
     await expectStatus(place(2), 204)
-    expect((await home()).resume).toEqual({ learning: { id: learning, title: 'Foundations' }, lecture: { id: lecture, title: 'Study and practise' }, step: 2, steps: 3,
+    expect((await home()).resume).toEqual({ learning: { id: learning, title: 'Foundations', course: { id: collection, title: 'Physics' }, alone: true }, lecture: { id: lecture, title: 'Study and practise' }, step: 2, steps: 3,
       picture: { lecture, lesson: learnerLesson(sampleLesson()), position: { step: 2, answers: {} } } })
     expect((await overview()).lectures).toMatchObject([{ id: lecture, started: true, completed: false }, { id: second, started: false }])
     // The last step asks a question: the place moves past it once it is answered, and that finishes the lecture.
     expect((await place(4)).status).toBe(400)
     await expectStatus(answer(right), 200)
     await expectStatus(place(3), 204)
-    expect(await home()).toMatchObject({ resume: { lecture: { id: second }, step: 0 }, learnings: { items: [{ lectures: 2, completed: 1 }] } })
+    expect(await home()).toMatchObject({ resume: { lecture: { id: second }, step: 0 }, courses: [{ id: collection, counts: { lectures: 2 }, completed: 1, home: true, cover: lecture }], total: 1 })
     // Going back into a finished lecture leaves it finished.
     await expectStatus(place(1), 204)
     expect((await overview()).lectures[0]).toMatchObject({ completed: true, started: true })
@@ -107,7 +106,7 @@ describe('studying', () => {
     await org.give(visitor.id, 'preview-visitor', collection)
     expect((await overview()).paid).toMatchObject({ note: 'Ask us.', modules: [{ id: paid, title: 'The rest' }], lectures: [{ id: closed, title: 'Closed' }] })
     expect([(await read()).status, (await read(closed)).status, (await read(coming)).status]).toEqual([200, 404, 404])
-    expect((await home()).learnings.items).toMatchObject([{ id: learning, lectures: 1, completed: 0 }])
+    expect((await home()).given).toMatchObject([{ id: collection, opens: 'part', note: 'Ask us.', counts: { lectures: 2 }, completed: 0 }])
     expect((await place(1, 1, closed)).status).toBe(404)
   })
 
@@ -145,7 +144,7 @@ describe('studying', () => {
 
   it('shows a lecture as its board: the page the learner is on, or the first, and no key', async () => {
     const fixture = await lectureFixture()
-    const { org, author, module, lecture, addLecture, publish, publishAll } = fixture
+    const { org, author, lecture, addLecture, publish, publishAll } = fixture
     const page = firstPage(sampleLesson())
     const renamed = (name: string) => ({
       ...page, id: name, regions: page.regions.map(region => ({ ...region, id: `${name}-${region.id}` })),
@@ -163,15 +162,14 @@ describe('studying', () => {
     }))
     const alice = await org.member('alice', 'learner')
     const { pictures, place, answer } = studying(fixture, alice)
-    const shown = async () => (await everyPicture()).find(picture => picture.lecture === lecture)!
-    async function everyPicture() {
-      const first = await pictures(module)
-      expect(first.items).toHaveLength(pageLimits.lecturePictures)
-      const rest = await pictures(module, first.nextCursor)
-      expect(rest.nextCursor).toBeNull()
-      return [...first.items, ...rest.items]
-    }
-    expect((await everyPicture()).map(picture => picture.lecture).sort()).toEqual([lecture, ...more].sort())
+    const all = [lecture, ...more]
+    const shown = async () => (await pictures(lecture)).items[0]
+    // As many as one answer holds, and which to ask for again.
+    const first = await pictures(...all)
+    expect([first.items.length, first.rest.length]).toEqual([pageLimits.lecturePictures, 1])
+    const rest = await pictures(...first.rest)
+    expect([...first.items, ...rest.items].map(picture => picture.lecture).sort()).toEqual(all.sort())
+    expect(rest.rest).toEqual([])
     // One not begun shows its first page up to the question it asks, which it does not give away.
     expect(await shown()).toEqual({ lecture, lesson: { ...learnerLesson(lesson), pages: [learnerLesson(lesson).pages[0]] }, position: { step: 3, answers: {} } })
     expect(JSON.stringify(await shown())).not.toContain('The supply side is the primary.')
@@ -185,8 +183,8 @@ describe('studying', () => {
     await expectStatus(place(6, 2), 204)
     expect(await shown()).toMatchObject({ lesson: { pages: [{ id: 'one' }] }, position: { step: 3 } })
     // Whoever the lectures do not open for sees none of them. (Agents: practice.test.ts.)
-    expect((await studying(fixture, await org.member('stranger')).pictures(module)).items).toEqual([])
-    expect((await org.call(alice, `/learnings/${fixture.learning}/pictures`)).status).toBe(400)
+    expect(await studying(fixture, await org.member('stranger')).pictures(lecture)).toEqual({ items: [], rest: [] })
+    expect((await org.call(alice, '/lecture-pictures')).status).toBe(400)
   })
 
   it('counts the days of the learner\'s week where they are', async () => {
@@ -264,13 +262,13 @@ describe('studying', () => {
     await expectStatus(mine(`/lectures/${lecture}`, 'PUT', { learningId: learning, moduleId: module, title: 'Ratios', objectives: '', references: [], practice: null, revision: null }), 200)
     await expectStatus(mine(`/lectures/${lecture}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
     const { home, overview, answer, place } = studying({ org, learning, lecture } as LectureFixture, alice)
-    expect(await home()).toMatchObject({ makes: true, learnings: { items: [{ id: learning, owned: true, lectures: 1 }] } })
+    expect((await json(await org.call(alice, '/learnings'))).items).toMatchObject([{ id: learning, owned: true, lectures: 1 }])
     expect(await overview()).toMatchObject({ owned: true, can: { edit: true }, lectures: [{ id: lecture }] })
     await expectStatus(answer(right), 200)
     await expectStatus(place(3), 204)
     expect((await org.call(org.owner, `/learnings/${learning}`)).status).toBe(404)
     await org.open(collection, false)
-    expect(await home()).toEqual({ resume: null, week: [...quietWeek.slice(1), { ...quiet, lectures: 1 }], waiting: { exam: null, exams: [], mistakes: [] }, learnings: { items: [], nextCursor: null }, makes: false })
+    expect(await home()).toEqual({ resume: null, week: [...quietWeek.slice(1), { ...quiet, lectures: 1 }], waiting: { exam: null, exams: [], mistakes: [] }, given: [], courses: [], total: 0, subjects: [] })
   })
 })
 

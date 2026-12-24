@@ -3,6 +3,8 @@ import { computed, onMounted, shallowRef } from 'vue'
 import { ArrowRight } from '@lucide/vue'
 import { minuteMs, type AttemptStart, type LearnerHome } from '@testready/shared'
 import { useAttemptStart } from '@/app/attempts'
+import { learningPage } from '@/app/courses'
+import { useHomeChoice } from '@/app/homeChoice'
 import { useOrganization } from '@/app/organization'
 import { useRequestTask } from '@/app/useRequestTask'
 import ReadState from '@/app/ReadState.vue'
@@ -14,29 +16,31 @@ import ContentName from '@/ui/ContentName.vue'
 import ProgressBar from '@/ui/ProgressBar.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import LearningRow from '../LearningRow.vue'
+import CourseCards from '../CourseCards.vue'
 import LectureBoard from '../LectureBoard.vue'
+import { provideLecturePictures } from '../lecturePictures'
 import { studyApi } from '../studyApi'
 import WaitingRow from './WaitingRow.vue'
 import WeekPanel from './WeekPanel.vue'
 
-/** Where a member goes on: the board they stopped at, what else waits for them, their week, and their learnings. */
+/** Where a member goes on: the board they stopped at, what else waits for them, their week, and their courses. */
 const i18n = useI18nStore()
-const { may, current } = useOrganization()
+const { current } = useOrganization()
+const { have } = provideLecturePictures()
 const home = shallowRef<LearnerHome>()
 const { message, run } = useRequestTask()
 const start = useAttemptStart()
 
 const load = () => run(async signal => {
   const read = await studyApi.home(new Date().setHours(0, 0, 0, 0), signal)
-  if (!signal.aborted) home.value = read
+  if (signal.aborted) return
+  if (read.resume?.picture) have(read.resume.picture)
+  home.value = read
 }, 'requestLoadFailed')
 onMounted(load)
+useHomeChoice().onChanged(() => load())
 
 const resume = computed(() => home.value?.resume)
-const learnings = computed(() => home.value?.learnings.items ?? [])
-/** Nothing has been given to this person yet. */
-const empty = computed(() => home.value && !resume.value && !learnings.value.length && !waiting.value)
 const waiting = computed(() => {
   const all = home.value?.waiting
   return !!all && (all.exam !== null || all.exams.length + all.mistakes.length > 0)
@@ -53,9 +57,9 @@ const retry = { learning: ({ place }: Mistakes) => ({ kind: 'mistakes', learning
     <ReadState v-slot="{ value: read }" :value="home" :message="message" @retry="load">
       <!-- The board itself is the way back to it. -->
       <section v-if="resume" class="grid items-center overflow-hidden rounded-2xl bg-board text-board-foreground lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" aria-labelledby="home-resume">
-        <LectureBoard v-if="resume.picture" class="rounded-none lg:order-last" :picture="resume.picture" />
+        <LectureBoard v-if="resume.picture" class="rounded-none lg:order-last" :lecture="resume.lecture.id" />
         <div class="grid justify-items-start gap-3 p-6 sm:p-8" :class="resume.picture && 'max-lg:border-t max-lg:border-board-line'">
-          <p class="text-sm text-board-muted"><ContentName>{{ resume.learning.title }}</ContentName></p>
+          <p class="text-sm text-board-muted"><ContentName>{{ resume.learning.course.title }}</ContentName></p>
           <h2 id="home-resume" class="text-2xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-3xl"><ContentName>{{ resume.lecture.title }}</ContentName></h2>
           <p class="text-board-muted tabular-nums">{{ resume.step ? i18n.t('homeStep', { step: resume.step, steps: resume.steps }) : i18n.t('homeNext') }}</p>
           <ProgressBar v-if="resume.step" class="bg-board-line **:data-[slot=progress-indicator]:bg-board-accent" :value="resume.step" :max="resume.steps" :label="i18n.t('learningProgress')" />
@@ -64,7 +68,7 @@ const retry = { learning: ({ place }: Mistakes) => ({ kind: 'mistakes', learning
               <RouterLink :to="{ name: 'lecture', params: { learningId: resume.learning.id, lectureId: resume.lecture.id } }">{{ i18n.t(resume.step ? 'homeContinue' : 'homeBegin') }}<ArrowRight class="rtl:rotate-180" aria-hidden="true" /></RouterLink>
             </Button>
             <Button size="lg" variant="outline" class="border-board-line bg-transparent text-board-foreground hover:bg-board-panel hover:text-board-foreground" as-child>
-              <RouterLink :to="{ name: 'learning', params: { learningId: resume.learning.id } }">{{ i18n.t('homeAllLectures') }}</RouterLink>
+              <RouterLink :to="learningPage(resume.learning)">{{ i18n.t('homeAllLectures') }}</RouterLink>
             </Button>
           </div>
         </div>
@@ -85,16 +89,29 @@ const retry = { learning: ({ place }: Mistakes) => ({ kind: 'mistakes', learning
         <WeekPanel v-if="studied" class="max-w-md" :week="read.week" />
       </div>
 
-      <PageSection v-if="learnings.length" :title="i18n.t('learningYours')">
-        <template v-if="read.learnings.nextCursor" #actions><Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'learnings' }">{{ i18n.t('savedMore') }}</RouterLink></Button></template>
-        <RowList><li v-for="learning in learnings" :key="learning.id"><LearningRow :learning="learning" /></li></RowList>
+      <PageSection v-if="read.given.length" :title="i18n.t('homeGiven')">
+        <CourseCards v-slot="{ course }" :courses="read.given"><p v-if="course.group" class="text-sm text-muted-foreground">{{ i18n.t('homeGivenBy', { group: course.group }) }}</p></CourseCards>
       </PageSection>
 
-      <section v-if="empty" class="grid justify-items-start gap-3 py-8">
+      <PageSection v-if="read.courses.length" :title="i18n.t('homeCourses')">
+        <template v-if="read.total > read.given.length + read.courses.length" #actions>
+          <Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'explore', query: { home: '1' } }">{{ i18n.t('homeAllCourses', read.total) }}</RouterLink></Button>
+        </template>
+        <CourseCards :courses="read.courses" own />
+      </PageSection>
+
+      <section v-if="!read.total" class="grid justify-items-start gap-3 py-4">
         <h2 class="text-2xl font-semibold">{{ i18n.t('homeWelcome', { name: current?.member.name ?? '' }) }}</h2>
-        <p class="max-w-prose text-muted-foreground">{{ i18n.t('homeEmpty') }}</p>
-        <Button v-if="may('practice.view')" variant="outline" as-child><RouterLink :to="{ name: 'practice' }">{{ i18n.t('savedPracticeTitle') }}</RouterLink></Button>
+        <p class="max-w-prose text-muted-foreground">{{ i18n.t(read.subjects.length ? 'homeChoose' : 'homeEmpty') }}</p>
       </section>
+      <PageSection v-if="read.subjects.length" :title="i18n.t(read.total ? 'homeFind' : 'exploreCourses')">
+        <div class="flex flex-wrap gap-2">
+          <Button v-for="{ subject, courses } in read.subjects.filter(({ subject }) => subject)" :key="subject!.id" variant="outline" class="pointer-coarse:h-11" as-child>
+            <RouterLink :to="{ name: 'explore', query: { subject: subject!.id } }"><bdi>{{ subject!.name }}</bdi><span class="text-muted-foreground tabular-nums">{{ i18n.n(courses) }}</span></RouterLink>
+          </Button>
+          <Button :variant="read.total ? 'outline' : 'default'" class="pointer-coarse:h-11" as-child><RouterLink :to="{ name: 'explore' }">{{ i18n.t('homeExplore') }}</RouterLink></Button>
+        </div>
+      </PageSection>
     </ReadState>
   </PageFrame>
 </template>
