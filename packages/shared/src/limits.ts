@@ -128,6 +128,7 @@ export const pageLimits = {
   tutorConversations: 24, tutorTurns: 20,
   learnings: 50, learningCollections: 50, practiceSets: 50, exams: 24, collectionLearnings: 50, practiceSetQuestions: 100,
   practiceSetBytes: 256 * kibibyte, boardItems: 500, boardBytes: 256 * kibibyte, lessonPages: 20, lessonBytes: 256 * kibibyte,
+  lecturePictures: 12, lecturePictureBytes: 128 * kibibyte,
   reviewQuestions: 50, reviewBytes: 256 * kibibyte, materialSections: 100, materialBytes: 64 * kibibyte, releaseQuestions: 100, releaseQuestionBytes: 256 * kibibyte,
   mistakeBoardItems: 100, mistakeBoardBytes: 256 * kibibyte,
   // A Mistake board's one request also needs identity, quota, the atomic write and its follow-up checks.

@@ -6,6 +6,8 @@ test('someone invited joins, studies a lecture to its end, and goes on from ther
   const { page, words } = learner
   const [first, second] = lectures
   await expect(page.getByRole('heading', { name: first!.title })).toBeVisible()
+  // The lecture's own board is its picture, with nothing on it that can be used.
+  await expect(page.locator('[inert] .lesson-page')).toBeVisible()
   await learner.audit('home before anything is studied')
 
   await learner.link(words('homeBegin')).click()
@@ -19,7 +21,10 @@ test('someone invited joins, studies a lecture to its end, and goes on from ther
 
   await learner.open()
   await expect(page.getByRole('heading', { name: second!.title })).toBeVisible()
+  await expect(page.getByRole('heading', { name: words('weekTitle') })).toBeVisible()
+  await learner.audit('home after a lecture')
   await learner.link(words('homeAllLectures')).click()
+  await expect(page.locator('[aria-current="step"]')).toContainText(second!.title)
   await expect(page.getByText(words('learningLectureCount', { done: 1 }, lectures.length))).toBeVisible()
   await learner.audit('a learning under way')
 
@@ -55,6 +60,9 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
   await study(learner, lectures[0]!.lesson)
   await learner.button(words('lectureTakeCheckpoint')).click()
   const question = await asked(learner)
+  // A phone has the nearest place above the checkpoint, and wider screens the whole way down to it.
+  await expect(learner.link(lectures[0]!.title)).toBeVisible()
+  if (page.viewportSize()!.width >= 640) await expect(page.getByRole('navigation', { name: words('pathHere') }).getByRole('link')).toHaveText([words('learningPlural'), course.learning, lectures[0]!.title])
   await answer(learner, question, false)
   await expect(page.getByRole('status').filter({ hasText: words('practiceIncorrect') })).toBeVisible()
   await learner.button(words('practiceEnd')).click()
@@ -63,7 +71,8 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
 
   await learner.open()
   await learner.link(words('homeAllLectures')).click()
-  await learner.link(words('learningMistakesTitle')).click()
+  await learner.audit('a learning with a mistake')
+  await learner.link(words('learningSeeMistakes')).click()
   await expect(page.getByText(question.prompt)).toBeVisible()
   await learner.audit('mistakes of a learning')
   await learner.button(words('learningPractiseMistakes')).click()
@@ -72,6 +81,5 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
   await expect(page.getByRole('status').filter({ hasText: words('practiceCorrect') })).toBeVisible()
   await learner.open()
   await learner.link(words('homeAllLectures')).click()
-  await learner.link(words('learningMistakesTitle')).click()
-  await expect(page.getByText(question.prompt)).toBeHidden()
+  await expect(page.getByText(words('learningNoMistakes'))).toBeVisible()
 })

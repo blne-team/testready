@@ -10,6 +10,8 @@ const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
  * direction, it never scrolls sideways, and it breaks no accessibility rule a machine can check.
  */
 export async function audit(page: Page, where: string, locale: Locale) {
+  // A message that passes would begin to fade while the page is being measured, so it goes first.
+  await expect(page.locator('[data-sonner-toast]'), `${where}: passing messages`).toHaveCount(0)
   await page.evaluate(() => Promise.all(document.getAnimations()
     .filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity).map(animation => animation.finished.catch(() => undefined))))
   await expect(page.locator('html'), `${where}: language`).toHaveAttribute('lang', locale)

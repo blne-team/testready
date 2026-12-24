@@ -12,13 +12,13 @@ import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } fr
 /**
  * Learning bounds. A syllabus has two levels: modules, each holding lectures. `modules` and `lectures` cap one learning,
  * and `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists, of which its front
- * page shows the latest `recentCheckpoints` completed ones, and its lectures `syllabusPage` at a time. A learning or lecture cites at most `references` sections,
+ * page shows the latest `recentCheckpoints` completed ones, and its path opened out whole up to `pathWhole` lectures. A learning or lecture cites at most `references` sections,
  * whose text an author or agent reads `sectionReads` at a time. How many learnings and boards an account keeps, and how
  * much it stores, are its quotas (`LearnerQuotas`).
  */
 export const learningLimits = {
   title: 150, description: 4000, objectives: 2000, goal: 2000, references: 300, sectionReads: 16, questions: 200, guide: 4000,
-  modules: 200, lectures: 2000, checkpointAttempts: 100, recentCheckpoints: 3, syllabusPage: 12,
+  modules: 200, lectures: 2000, checkpointAttempts: 100, recentCheckpoints: 3, pathWhole: 12,
 } as const
 
 /**
@@ -173,6 +173,8 @@ export interface LearningOverview extends LearningSummary {
   boards: LearningBoardSummary[]
   /** The learner's own materials in the learning. */
   materials: OwnMaterial[]
+  /** How many open mistakes the learner has in the learning. */
+  mistakes: number
   /** The learner's checkpoint attempts in the learning, newest first: at most `learningLimits.checkpointAttempts`. */
   attempts: LectureAttempt[]
   /** What the member can do here: open its editor, keep boards and materials of their own in it, and ask its tutor. */
@@ -398,7 +400,9 @@ export interface LearningCollection {
  * most recent open mistakes are, each at most `homeLimits` long.
  */
 export interface LearnerHome {
-  resume: { learning: { id: string; title: string }; lecture: { id: string; title: string }; step: number; steps: number } | null
+  resume: { learning: { id: string; title: string }; lecture: { id: string; title: string }; step: number; steps: number; picture: LecturePicture | null } | null
+  /** The last `homeLimits.days` days, today last. */
+  week: StudyDay[]
   learnings: ItemPage<StudiedLearning>
   makes: boolean
   waiting: {
@@ -409,7 +413,20 @@ export interface LearnerHome {
   }
 }
 /** The most of each kind that Home offers; the rest is on its own page. */
-export const homeLimits = { exams: 3, mistakes: 3 } as const
+export const homeLimits = { exams: 3, mistakes: 3, days: 7 } as const
+
+/**
+ * What a learner did on one day: the lectures they were last in that day, and the questions they practised with a verdict
+ * they may see. A lesson's own questions belong to its lecture.
+ */
+export interface StudyDay { lectures: number; answers: number; correct: number }
+
+/**
+ * A lecture's board as a picture, wherever the lecture is named: one page of its published lesson with what the learner
+ * has on it. Under way it is the page they are on; otherwise the first, up to a question they have not answered.
+ * `GET …/learnings/:id/pictures?module=&cursor=` answers those of a module, in syllabus order.
+ */
+export interface LecturePicture { lecture: string; lesson: LearnerLesson; position: LessonPosition }
 
 /**
  * A published lecture as the browser plays it, made from its read (`LectureRead`) and the rest of its lesson's pages

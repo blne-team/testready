@@ -5,9 +5,11 @@ import { useI18nStore } from '@/i18n/store'
 import type { TextKey } from '@/i18n/messages'
 import { Button } from '@/ui/components/button'
 import LoadingState from '@/ui/LoadingState.vue'
+import PageFrame from '@/ui/PageFrame.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { useOrganization } from './organization'
 import { usePageAccess, type PageAccessState } from './pageAccess'
+import RetryNotice from './RetryNotice.vue'
 import { useSession } from './session'
 import SignInPrompt from './SignInPrompt.vue'
 
@@ -30,11 +32,9 @@ const refusal = computed(() => state.value in refusals ? refusals[state.value as
   <RouterView v-if="state === 'open'" v-slot="{ Component }">
     <component :is="Component" :key="viewKey" />
   </RouterView>
-  <section v-else class="mx-auto grid w-full max-w-xl gap-4">
+  <PageFrame v-else width="narrow">
     <LoadingState v-if="state === 'checking'" :label="i18n.t('workspaceCheckingSession')" />
-    <WorkspaceNotice v-else-if="state === 'failed'" tone="error" :text="i18n.t(message ?? 'workspaceSessionError')">
-      <Button variant="outline" size="sm" type="button" @click="retry">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
+    <RetryNotice v-else-if="state === 'failed'" :message="message ?? 'workspaceSessionError'" @retry="retry" />
     <SignInPrompt v-else-if="state === 'signed-out'" :prompt="route.meta.signInPrompt" />
     <WorkspaceNotice v-else-if="refusal" :text="i18n.t(refusal)">
       <Button variant="outline" size="sm" as-child>
@@ -42,5 +42,5 @@ const refusal = computed(() => state.value in refusals ? refusals[state.value as
         <RouterLink v-else :to="{ name: 'start' }">{{ i18n.t('organizationsYours') }}</RouterLink>
       </Button>
     </WorkspaceNotice>
-  </section>
+  </PageFrame>
 </template>

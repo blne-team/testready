@@ -24,13 +24,17 @@ export async function asked({ page }: Person) {
   throw new Error('The question went away')
 }
 
-/** Answers the practice question on the page, rightly or wrongly. */
+/** Answers the question on the page, rightly or wrongly: practice checks what was chosen, and an exam saves it as it is. */
 export async function answer(person: Person, question: Question, right = true) {
   const { page, words } = person
   if (question.interaction.kind === 'textEntry') {
     await page.getByLabel(words('practiceInputAnswer')).fill(right ? question.interaction.blanks![0]!.accepted[0]! : 'volt')
-    await person.button(new RegExp(`^(${words('practiceSubmitAuto')}|${words('examSaveAnswer')})$`)).click()
-  } else await page.getByRole('button').filter({ has: page.getByText(question.interaction.options!.find(option => !!option.correct === right)!.text, { exact: true }) }).click()
+    await person.button(new RegExp(`^(${words('practiceCheck')}|${words('examSaveAnswer')})$`)).click()
+    return
+  }
+  await page.getByRole('button').filter({ has: page.getByText(question.interaction.options!.find(option => !!option.correct === right)!.text, { exact: true }) }).click()
+  const check = page.getByRole('button', { name: words('practiceCheck'), exact: true })
+  if (await check.isVisible()) await check.click()
 }
 
 /** Goes through a lesson from where it stands to its end, answering its questions; `before` runs as each one waits. */

@@ -59,6 +59,8 @@ export const attemptProgress = (attempt = 'a') => `CASE WHEN ${attemptOver(attem
   CASE WHEN ${verdictsShown(attempt)} THEN (SELECT COUNT(*) FROM ${answersOf(attempt)} AND p.correct = 1) ELSE 0 END AS correct`
 /** The positions of attempt `attempt` the learner has answered, as a JSON array. */
 export const answeredPositions = (attempt = 'a') => `(SELECT json_group_array(p.position ORDER BY p.position) FROM ${answersOf(attempt)})`
+/** The positions of attempt `attempt` answered wrongly, as a JSON array: none before their verdicts show. */
+export const wrongPositions = (attempt = 'a') => `(SELECT json_group_array(p.position ORDER BY p.position) FROM ${answersOf(attempt)} AND p.correct = 0 AND ${verdictsShown(attempt)})`
 
 /** A question stop's place in its lesson as one number: its page's position, and its step's place on the page as a fraction. */
 const stopOrder = '(stop_page.position + stop_step.key * 1.0 / json_array_length(stop_page.page, \'$.steps\'))'

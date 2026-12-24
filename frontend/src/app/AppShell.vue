@@ -2,17 +2,25 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { cn } from 'cn'
+import { Search } from '@lucide/vue'
 import 'vue-sonner/style.css'
 import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
-import { Button } from '@/ui/components/button'
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/ui/components/sidebar'
 import { Toaster } from '@/ui/components/sonner'
 import { useTheme } from '@/ui/theme'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import AccessGate from './AccessGate.vue'
+import AccountMenu from './AccountMenu.vue'
+import AreaLayout from './AreaLayout.vue'
+import AreaLinks from './AreaLinks.vue'
+import { commandMenuOpen } from './commandMenu'
+import CommandMenu from './CommandMenu.vue'
+import OrganizationMenu from './OrganizationMenu.vue'
 import { usePageAccess } from './pageAccess'
 import PhoneNavigation from './PhoneNavigation.vue'
+import RetryNotice from './RetryNotice.vue'
 import SiteHeader from './SiteHeader.vue'
+import { useNavigation } from './useNavigation'
 
 const i18n = useI18nStore()
 const route = useRoute()
@@ -21,32 +29,56 @@ useTheme()
 /** A page the gate holds back (the session check, sign-in, a denial) is framed as a reading column whatever its own layout. */
 const layout = computed(() => access.state.value === 'open' ? route.meta.layout ?? 'page' : 'page')
 
-/** The main region's frame for each layout the router declares; `study` fills the height below the header and `bare` is the page alone. */
+/** The main region's frame for each layout the router declares; `study` fills the window with the page's own controls and `bare` is the page alone. */
 const mainLayout = {
-  page: 'mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-9',
+  page: 'page-column py-6 sm:py-9',
   study: 'flex min-h-0 flex-col',
   bare: '',
 } as const
 const framed = computed(() => layout.value === 'page')
+/**
+ * Pages of an organization have its navigation beside them, folded to icons while the page needs the room, and from the
+ * start: while it opens the frame is there already, so that nothing moves or closes under the person's hand.
+ */
+const { area } = useNavigation()
+const beside = computed(() => layout.value !== 'bare' && (!!area.value || (route.meta.for === 'member' && access.state.value === 'checking')))
 </script>
 
 <template>
-  <div :class="cn('flex flex-col bg-background text-foreground', layout === 'study' ? 'h-dvh overflow-hidden' : 'min-h-dvh')">
-    <SiteHeader v-if="layout !== 'bare'" />
-    <div v-if="i18n.unavailableLocale" class="mx-auto w-full max-w-6xl px-4 pt-4 sm:px-6">
-      <WorkspaceNotice tone="error" :text="i18n.t('localeUnavailable', { language: i18n.languageName(i18n.unavailableLocale) })">
-        <Button variant="outline" size="sm" type="button" @click="i18n.retry()">{{ i18n.t('commonRetry') }}</Button>
-      </WorkspaceNotice>
-    </div>
-    <main :class="cn('w-full flex-1', mainLayout[layout])">
-      <AccessGate />
-    </main>
-    <footer v-if="framed" class="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-5 text-sm text-muted-foreground sm:px-6">
-      <span>© {{ i18n.t('appName') }}</span>
-      <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
-      <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
-    </footer>
-    <PhoneNavigation v-if="layout !== 'study' && layout !== 'bare'" />
+  <!-- What sticks below the header asks for its height, which is none where there is no header. -->
+  <div :class="cn('flex flex-col bg-background text-foreground', layout === 'study' ? 'h-dvh overflow-hidden' : 'min-h-dvh', framed ? beside && 'md:[--site-header-height:0px]' : '[--site-header-height:0px]')">
+    <AreaLayout :label="i18n.t('navPrimary')" :collapsed="route.meta.layout === 'study'" fill>
+      <template v-if="beside" #header>
+        <SidebarMenu>
+          <SidebarMenuItem><OrganizationMenu sidebar /></SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton variant="outline" class="text-muted-foreground pointer-coarse:h-11" :tooltip="i18n.t('navFind')" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" @click="commandMenuOpen = true">
+              <Search aria-hidden="true" /><span>{{ i18n.t('navFind') }}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </template>
+      <template v-if="beside" #sidebar><AreaLinks /></template>
+      <template v-if="beside" #footer>
+        <SidebarMenu>
+          <SidebarMenuItem><AccountMenu sidebar /></SidebarMenuItem>
+        </SidebarMenu>
+      </template>
+      <SiteHeader v-if="framed" :class="beside && 'md:hidden'" />
+      <div v-if="i18n.unavailableLocale" class="page-column pt-4">
+        <RetryNotice :message="{ key: 'localeUnavailable', named: { language: i18n.languageName(i18n.unavailableLocale) } }" @retry="i18n.retry()" />
+      </div>
+      <main :class="cn('w-full flex-1', mainLayout[layout])">
+        <AccessGate />
+      </main>
+      <footer v-if="framed" class="page-column flex flex-wrap items-center gap-x-5 gap-y-2 py-5 text-sm text-muted-foreground">
+        <span>© {{ i18n.t('appName') }}</span>
+        <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'privacy' }">{{ i18n.t('privacyTitle') }}</RouterLink>
+        <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
+      </footer>
+      <PhoneNavigation v-if="framed" />
+    </AreaLayout>
+    <CommandMenu v-if="beside" />
     <Toaster position="top-center" :offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }"
       :mobile-offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }" :dir="localeDirection(i18n.locale)" />
   </div>

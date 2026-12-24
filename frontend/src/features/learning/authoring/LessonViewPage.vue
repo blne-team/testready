@@ -5,7 +5,7 @@ import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { lessonView } from '../api'
-import LessonPicture from '../lesson/LessonPicture.vue'
+import StoryboardPicture from './StoryboardPicture.vue'
 import { textLanguage } from '../objects/language'
 
 /**
@@ -34,7 +34,7 @@ onMounted(() => run(async signal => {
   <WorkspaceNotice v-if="message" :text="i18n.t(message)" tone="error" />
   <ol v-else-if="read" :data-lesson-view="ready ? 'ready' : 'drawing'" class="grid content-start gap-4 bg-background p-4" :class="{ 'grid-cols-2': frames.length > 1 }">
     <li v-for="{ frame, number, words } in frames" :key="number" class="grid content-start gap-2">
-      <LessonPicture :lesson="read.lesson" :frame="frame" :media-url="lessonView.media" @drawn="drawn++" />
+      <StoryboardPicture :lesson="read.lesson" :frame="frame" :media-url="lessonView.media" @drawn="drawn++" />
       <p class="line-clamp-3 text-base">
         <strong>{{ number }}</strong> <code dir="ltr">{{ frame.step }}</code>
         <template v-if="frame.moment === 'middle'"> · {{ i18n.t('storyboardHalfway') }}</template>

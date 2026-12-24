@@ -10,14 +10,16 @@ import { Button } from '@/ui/components/button'
 import { Card, CardContent, CardHeader } from '@/ui/components/card'
 import { Input } from '@/ui/components/input'
 import { Textarea } from '@/ui/components/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
 import { interactionLabel } from './itemLabels'
 
 /**
  * A question of a practice set or exam, for answering and for review: its prompt, image and interaction (options to
- * choose, blanks to type into, or a written answer), with a hint the learner may open before answering. Once a verdict
- * shows, it says right or wrong and, when the learner may see the key (`verdict.key`), the correct answer, each chosen
- * option's feedback, the explanation and the tutor's feedback on a written answer; staff previews pass the key with no
- * grade. In an exam every choice is saved as it is made, and typed answers with Save.
+ * choose, blanks to type into, or a written answer), with a hint the learner may open before answering. In practice the
+ * learner chooses, then checks. Once a verdict shows, it says right or wrong and, when the learner may see the key
+ * (`verdict.key`), the correct answer, each chosen option's feedback, the explanation and the tutor's feedback on a written
+ * answer; staff previews pass the key with no grade. In an exam every choice is saved as it is made, and typed answers with
+ * Save.
  */
 export interface QuestionVerdict { correct: boolean | null; key: Item | null; aiFeedback?: string }
 
@@ -40,9 +42,9 @@ const emit = defineEmits<{ submit: [response: ItemResponse]; draft: [response: I
 type OptionState = 'idle' | 'selected' | 'correct' | 'wrong'
 const optionClass: Record<OptionState, string> = {
   idle: 'border-border',
-  selected: 'border-primary bg-primary/10',
-  correct: 'border-primary bg-primary/10',
-  wrong: 'border-destructive bg-destructive/10',
+  selected: 'border-primary bg-primary/10 data-[state=on]:bg-primary/10',
+  correct: 'border-primary bg-primary/10 data-[state=on]:bg-primary/10',
+  wrong: 'border-destructive bg-destructive/10 data-[state=on]:bg-destructive/10',
 }
 const letterClass: Record<OptionState, string> = {
   idle: 'bg-muted text-muted-foreground',
@@ -79,10 +81,9 @@ const typed = computed((): ItemResponse | null => {
   if (interaction.value.kind === 'extendedText') return text.value.trim() ? { kind: 'extendedText', text: text.value } : null
   return null
 })
+/** The verdict's colour. It rises into place as an answer is checked, and is simply there in a review. */
+const tone = computed(() => [props.verdict?.correct === null ? 'bg-muted' : props.verdict?.correct ? 'bg-primary/10' : 'bg-destructive/10', !props.exam && 'animate-in fade-in slide-in-from-bottom-2 duration-200 ease-out-strong'])
 const learnerAnswer = computed(() => props.response && responseText(props.question.item, props.response))
-const canChoose = (option: string) => interactive.value &&
-  !(props.exam && interaction.value.kind === 'choice' && interaction.value.multiple && selected.value.length === 1 && selected.value[0] === option)
-
 function state(option: string): OptionState {
   const chosen = selected.value.includes(option)
   if (!shown.value) return chosen ? 'selected' : 'idle'
@@ -92,19 +93,16 @@ function state(option: string): OptionState {
   return props.verdict?.correct ? 'correct' : 'wrong'
 }
 
-function choose(option: string) {
-  if (!canChoose(option) || interaction.value.kind !== 'choice') return
-  if (!interaction.value.multiple) {
-    selected.value = [option]
-    emit('submit', { kind: 'choice', selected: [option] })
-    return
-  }
-  selected.value = selected.value.includes(option) ? selected.value.filter(entry => entry !== option) : [...selected.value, option]
-  if (props.exam && selected.value.length) emit('submit', { kind: 'choice', selected: selected.value })
+/** Takes the options picked. In an exam each pick is saved, and an answer is replaced but never taken back. */
+function choose(value: unknown) {
+  const picked = [value].flat().filter((option): option is string => typeof option === 'string' && option !== '')
+  if (!interactive.value || (props.exam && !picked.length)) return
+  selected.value = picked
+  if (props.exam) emit('submit', { kind: 'choice', selected: picked })
 }
 
-function confirmChoice() {
-  if (interactive.value && selected.value.length) emit('submit', { kind: 'choice', selected: selected.value })
+function checkChoice() {
+  if (interactive.value && !props.exam && selected.value.length) emit('submit', { kind: 'choice', selected: selected.value })
 }
 
 function submitTyped() {
@@ -117,37 +115,30 @@ function submitTyped() {
     <CardHeader class="flex flex-row flex-wrap items-center gap-2">
       <Badge v-if="questionNumber !== undefined" variant="secondary" class="tabular-nums">{{ questionNumber }}</Badge>
       <Badge variant="outline">{{ i18n.t(interactionLabel(question.item)) }}</Badge>
-      <p v-if="verdict && verdict.correct !== null" role="status"
-        :class="cn('ms-auto flex items-center gap-1.5 text-sm font-semibold', verdict.correct ? 'text-primary' : 'text-destructive')">
-        <component :is="verdict.correct ? CircleCheck : CircleX" class="size-5" aria-hidden="true" />
-        {{ i18n.t(verdict.correct ? 'practiceCorrect' : 'practiceIncorrect') }}
-      </p>
       <slot name="actions" />
     </CardHeader>
     <CardContent class="space-y-5">
-      <MarkdownText :text="question.item.prompt" class="text-base" v-bind="content" />
+      <MarkdownText :text="question.item.prompt" class="text-lg font-medium" v-bind="content" />
       <figure v-if="question.image && imageSrc" class="space-y-1">
         <img :src="imageSrc" :alt="question.image.description" loading="lazy" decoding="async"
           class="max-h-[28rem] w-auto max-w-full rounded-lg border bg-figure-backdrop object-contain" v-bind="content">
       </figure>
 
       <div v-if="interaction.kind === 'choice'" class="space-y-2.5">
-        <button v-for="(option, index) in interaction.options" :key="option.id" type="button" :disabled="shown || (!exam && !interactive)"
-          :aria-disabled="exam && !shown ? !canChoose(option.id) : undefined"
-          :aria-pressed="exam || interaction.multiple ? selected.includes(option.id) : undefined"
-          :class="cn('flex w-full items-center gap-3.5 rounded-xl border p-3.5 text-start transition-colors enabled:hover:bg-accent aria-disabled:cursor-default aria-disabled:hover:bg-transparent', optionClass[state(option.id)])"
-          @click="choose(option.id)">
-          <span :class="cn('flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold', letterClass[state(option.id)])">
-            {{ optionLetters[index] }}
-          </span>
-          <MarkdownText inline :text="option.text" class="flex-1 text-sm font-medium" v-bind="content" />
-          <CircleCheck v-if="shown && state(option.id) === 'correct'" class="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <CircleX v-else-if="state(option.id) === 'wrong'" class="size-5 shrink-0 text-destructive" aria-hidden="true" />
-        </button>
-        <Button v-if="!exam && interaction.multiple && interactive" class="w-full" :disabled="!selected.length" @click="confirmChoice">
-          {{ i18n.t('practiceConfirmAnswer') }}
-        </Button>
-        <p v-else-if="!exam && interactive" class="text-center text-xs text-muted-foreground">{{ i18n.t('practiceClickToSubmit') }}</p>
+        <!-- One group the arrow keys move through, as a lesson's question has. A save under way must not take the focus away. -->
+        <ToggleGroup :type="interaction.multiple ? 'multiple' : 'single'" orientation="vertical" :spacing="2" class="grid w-full" :model-value="interaction.multiple ? selected : selected[0] ?? ''"
+          :disabled="shown || (!exam && !interactive)" :aria-label="i18n.t('lessonOptions')" @update:model-value="choose">
+          <ToggleGroupItem v-for="(option, index) in interaction.options" :key="option.id" :value="option.id"
+            :class="cn('h-auto min-h-14 w-full justify-start gap-3.5 rounded-xl border-2 p-3 text-start whitespace-normal text-foreground disabled:opacity-100 data-[state=on]:text-foreground', optionClass[state(option.id)])">
+            <span :class="cn('flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold', letterClass[state(option.id)])">
+              {{ optionLetters[index] }}
+            </span>
+            <MarkdownText inline :text="option.text" class="flex-1 text-sm font-medium" v-bind="content" />
+            <CircleCheck v-if="shown && state(option.id) === 'correct'" class="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <CircleX v-else-if="state(option.id) === 'wrong'" class="size-5 shrink-0 text-destructive" aria-hidden="true" />
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <Button v-if="!exam && !shown" size="lg" class="mt-1.5 max-sm:w-full" :disabled="!interactive || !selected.length" @click="checkChoice">{{ i18n.t('practiceCheck') }}</Button>
       </div>
 
       <form v-else-if="!shown" class="space-y-2" @submit.prevent="submitTyped">
@@ -164,7 +155,7 @@ function submitTyped() {
         <Textarea v-else v-model="text" class="min-h-25" v-bind="content" @update:model-value="emit('draft', typed)" :aria-label="i18n.t('practiceInputAnswer')" :placeholder="i18n.t('practiceInputAnswer')"
           :disabled="!exam && !interactive" :readonly="exam && !interactive" />
         <Button type="submit" class="w-full" :disabled="!interactive || !typed">
-          {{ i18n.t(exam ? 'examSaveAnswer' : interaction.kind === 'extendedText' ? 'practiceAiJudge' : 'practiceSubmitAuto') }}
+          {{ i18n.t(exam ? 'examSaveAnswer' : interaction.kind === 'extendedText' ? 'practiceAiJudge' : 'practiceCheck') }}
         </Button>
         <p v-if="!exam" class="text-center text-xs text-muted-foreground">
           <template v-if="interaction.kind === 'extendedText'">{{ i18n.t('practiceAiJudgeHint') }} · {{ i18n.t('workspaceShortAnswerData') }}</template>
@@ -179,9 +170,13 @@ function submitTyped() {
         <MarkdownText v-else :text="question.item.hint" class="text-sm text-muted-foreground" v-bind="content" />
       </div>
 
-      <dl v-if="verdict" class="space-y-3 rounded-xl bg-muted p-3 text-sm">
+      <div v-if="verdict" class="space-y-3 rounded-xl p-4 text-sm" :class="tone">
+      <p v-if="verdict.correct !== null" role="status" :class="cn('flex items-center gap-2 text-base font-semibold', verdict.correct ? 'text-primary' : 'text-destructive')">
+        <component :is="verdict.correct ? CircleCheck : CircleX" class="size-5" aria-hidden="true" />{{ i18n.t(verdict.correct ? 'practiceCorrect' : 'practiceIncorrect') }}
+      </p>
+      <dl class="space-y-3 empty:hidden">
         <div v-if="exam || interaction.kind !== 'choice'">
-          <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewYourAnswer') }}</dt>
+          <dt class="text-xs font-medium text-foreground/80">{{ i18n.t('practiceReviewYourAnswer') }}</dt>
           <dd :class="verdict.correct === null ? '' : verdict.correct ? 'text-primary' : 'text-destructive'">
             <MarkdownText v-if="learnerAnswer" :text="learnerAnswer" v-bind="content" />
             <span v-else>{{ i18n.t('practiceUnanswered') }}</span>
@@ -189,24 +184,25 @@ function submitTyped() {
         </div>
         <template v-if="key">
           <div v-if="interaction.kind !== 'choice' || verdict.correct !== true">
-            <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewCorrectAnswer') }}</dt>
-            <dd class="font-medium text-primary"><MarkdownText :text="solutionText(key)" v-bind="content" /></dd>
+            <dt class="text-xs font-medium text-foreground/80">{{ i18n.t('practiceReviewCorrectAnswer') }}</dt>
+            <dd class="font-medium"><MarkdownText :text="solutionText(key)" v-bind="content" /></dd>
           </div>
           <div v-if="chosenFeedback.length">
-            <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceFeedback') }}</dt>
+            <dt class="text-xs font-medium text-foreground/80">{{ i18n.t('practiceFeedback') }}</dt>
             <dd class="space-y-1"><MarkdownText v-for="feedback in chosenFeedback" :key="feedback" :text="feedback" v-bind="content" /></dd>
           </div>
           <div v-if="key.explanation">
-            <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceReviewExplanation') }}</dt>
+            <dt class="text-xs font-medium text-foreground/80">{{ i18n.t('practiceReviewExplanation') }}</dt>
             <dd><MarkdownText :text="key.explanation" v-bind="content" /></dd>
           </div>
           <div v-if="verdict.aiFeedback">
-            <dt class="text-xs font-medium text-muted-foreground">{{ i18n.t('practiceAiFeedback') }}</dt>
+            <dt class="text-xs font-medium text-foreground/80">{{ i18n.t('practiceAiFeedback') }}</dt>
             <dd><MarkdownText :text="verdict.aiFeedback" v-bind="content" /></dd>
           </div>
         </template>
-        <p v-else class="text-xs text-muted-foreground">{{ i18n.t('practiceAnswersHidden') }}</p>
       </dl>
+      <p v-if="!key" class="text-xs text-muted-foreground">{{ i18n.t('practiceAnswersHidden') }}</p>
+      </div>
     </CardContent>
   </Card>
 </template>

@@ -268,7 +268,7 @@ Validation runs in one place, the shared schema plus the lesson checks (`lesson-
 - **Home:** the learner's courses, with **Continue** at the step they left.
 - **Course:**
   - **Outline:** units and lessons, with progress per lesson: on the course's front page a table of every lesson, numbered in
-    order under its unit and paged (`learningLimits.syllabusPage`), opening on the page of the next lesson to study; the
+    order under its unit and paged, opening on the page of the next lesson to study; the
     sidebar lists the same outline. A lesson the learner can open starts from its row; a paid one shows the collection's
     note (`PaidContent`); one announced but not yet published shows as coming soon and does not open. An author announces
     a lesson in its details (`LectureInput.announced`, staff learnings only), and learners who see its unit then find its

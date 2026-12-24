@@ -23,7 +23,7 @@ async function checkpointFixture() {
   return {
     ...fixture, set, questions, practice, learner, alice: practising(org, learner), missed: { kind: 'mistakes' as const, learningId: learning }, checkpoint: { kind: 'checkpoint' as const, lectureId: lecture },
     answerStop: async (letter: string, who: TestMember = learner, revision = 2) => expectStatus(org.call(who, `${paths(learning, lecture)}/answers`, 'POST', { revision, questionId: 'check', response: choose(letter) }), 200),
-    home: async (who: TestMember = learner): Promise<LearnerHome> => json(await org.call(who, '/home')),
+    home: async (who: TestMember = learner): Promise<LearnerHome> => json(await org.call(who, `/home?today=${Date.now()}`)),
     /** Publishes another lecture of the module, with `details`. */
     async addPublished(title: string, details: object) {
       const id = await fixture.addLecture(title, details)
@@ -41,7 +41,7 @@ describe('a lecture\'s checkpoint', () => {
     // A newer release changes nothing for the lecture until its author chooses it.
     await publishSet(org, collection, questions.map(entry => ({ ...entry, item: { ...entry.item, prompt: `New: ${entry.item.prompt}` } })), { id: set, title: 'Windings', revision: 0 })
     let attempt = await alice.start(checkpoint)
-    expect(attempt).toMatchObject({ title: 'Windings', questionCount: 2, source: { kind: 'checkpoint', set: { setId: set, version: 1 }, lecture: { id: lecture, learningId: learning, title: 'Study and practise' } }, currentQuestion: { question: { id: questions[2]!.id, item: { prompt: 'Question 3' } } } })
+    expect(attempt).toMatchObject({ title: 'Windings', questionCount: 2, source: { kind: 'checkpoint', set: { setId: set, version: 1 }, lecture: { id: lecture, title: 'Study and practise', learning: { id: learning, title: 'Foundations' } } }, currentQuestion: { question: { id: questions[2]!.id, item: { prompt: 'Question 3' } } } })
     attempt = await alice.move(await alice.answer(attempt, 'B'), 1)
     expect(shown(attempt.currentQuestion).question.id).toBe(questions[0]!.id)
     await alice.finish(attempt)
@@ -152,7 +152,7 @@ describe('mistakes in a learning', () => {
 
 describe('Home', () => {
   it('names what waits: an exam under way, exams to take, and where the latest mistakes are', async () => {
-    const { org, collection, learning, set, alice, home, answerStop } = await checkpointFixture()
+    const { org, collection, learning, set, learner, alice, home, answerStop } = await checkpointFixture()
     expect((await home()).waiting).toEqual({ exam: null, exams: [], mistakes: [] })
     const exam = await publishExam(org, collection, [{ setId: set, count: 2 }])
     expect((await home()).waiting.exams).toEqual([{ id: exam, title: 'Mock exam', minutes: 30, questionCount: 2 }])
@@ -169,6 +169,7 @@ describe('Home', () => {
     expect((await home()).waiting.mistakes).toEqual([{ place: { kind: 'set', id: set, title: 'Windings' }, count: 2 }, { place: { kind: 'learning', id: learning, title: 'Foundations' }, count: 2 }])
     expect((await alice.start({ kind: 'set', setId: set, mode: 'mistakes' })).questionCount).toBe(2)
     expect((await alice.start({ kind: 'mistakes', learningId: learning })).questionCount).toBe(2)
+    expect((await json(await org.call(learner, `/learnings/${learning}`))).learning.mistakes).toBe(2)
     expect((await home(await org.member('Bob', 'learner'))).waiting.mistakes).toEqual([])
     await org.open(collection, false)
     expect((await home()).waiting).toEqual({ exam: null, exams: [], mistakes: [] })

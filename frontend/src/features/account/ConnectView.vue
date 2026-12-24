@@ -3,8 +3,8 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { agentAccessLevels, type AgentAccess, type AgentConsentDecision, type AgentConsentRequest } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
+import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
-import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
@@ -52,8 +52,7 @@ function decide(decision: AgentConsentDecision['decision']) {
 </script>
 
 <template>
-  <section class="mx-auto w-full max-w-lg space-y-4">
-    <PageHeader :title="i18n.t('agentConnectTitle')" />
+  <PageFrame width="narrow" :title="i18n.t('agentConnectTitle')">
     <template v-if="!request">
       <WorkspaceNotice tone="error" :text="i18n.t('agentConnectInvalid')" />
       <Button variant="outline" as-child><RouterLink :to="{ name: 'settings', hash: '#connected-agents' }">{{ i18n.t('settingsAgentsHeading') }}</RouterLink></Button>
@@ -97,5 +96,5 @@ function decide(decision: AgentConsentDecision['decision']) {
         </CardContent>
       </Card>
     </template>
-  </section>
+  </PageFrame>
 </template>

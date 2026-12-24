@@ -9,6 +9,7 @@ import { usePasskeyTask } from '@/app/passkeys'
 import ProviderButtons from '@/app/ProviderButtons.vue'
 import { useSession } from '@/app/session'
 import { useRequestTask } from '@/app/useRequestTask'
+import PageSection from '@/ui/PageSection.vue'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -108,8 +109,7 @@ function unlink(identity: LinkedIdentity, done: () => void) {
 </script>
 
 <template>
-  <section id="sign-in" class="scroll-mt-[calc(var(--site-header-height)+1rem)] space-y-3" :aria-labelledby="id">
-    <h2 :id="id" class="text-lg font-semibold">{{ i18n.t('settingsSignInHeading') }}</h2>
+  <PageSection id="sign-in" class="scroll-mt-[calc(var(--site-header-height)+1rem)]" :title="i18n.t('settingsSignInHeading')">
     <Card class="gap-0 py-0">
       <CardContent class="grid gap-1 py-5 text-sm">
         <h3 class="font-medium">{{ i18n.t('settingsPasskeysHeading') }}</h3>
@@ -242,5 +242,5 @@ function unlink(identity: LinkedIdentity, done: () => void) {
         </form>
       </DialogContent>
     </Dialog>
-  </section>
+  </PageSection>
 </template>

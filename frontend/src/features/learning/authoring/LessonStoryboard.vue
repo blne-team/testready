@@ -4,7 +4,7 @@ import { Play } from '@lucide/vue'
 import { stepWords, storyboard, type LessonDocument, type LessonProblem } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import LessonPicture from '../lesson/LessonPicture.vue'
+import StoryboardPicture from './StoryboardPicture.vue'
 import { textLanguage } from '../objects/language'
 import LessonProblems from './LessonProblems.vue'
 
@@ -43,7 +43,7 @@ const pages = computed(() => {
       <LessonProblems :problems="onPage" />
       <ol class="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
         <li v-for="{ frame, key, words, step, problems: inStep } in frames" :key="key" class="grid content-start gap-2 rounded-xl border bg-background p-3">
-          <LessonPicture :lesson="shown" :frame="frame" :media-url="mediaUrl" @drawn="isCut => { if (isCut) cut.add(key) }" />
+          <StoryboardPicture :lesson="shown" :frame="frame" :media-url="mediaUrl" @drawn="isCut => { if (isCut) cut.add(key) }" />
           <div class="flex items-center gap-2">
             <h3 class="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
               {{ i18n.t('storyboardStep', { n: frame.applied, total: page.steps.length }) }}

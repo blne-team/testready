@@ -4,8 +4,8 @@ import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/ui/components/empty'
 import LoadingState from '@/ui/LoadingState.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import type { usePagedList } from './paging'
+import RetryNotice from './RetryNotice.vue'
 
 /**
  * A list read a page at a time, in each of its states: loading, failed with a way to try again, empty with what to do
@@ -28,9 +28,7 @@ const i18n = useI18nStore()
         <slot name="empty" />
       </Empty>
     </template>
-    <WorkspaceNotice v-if="list.task.message.value" tone="error" :text="i18n.t(list.task.message.value)">
-      <Button variant="outline" size="sm" :disabled="list.task.busy.value" @click="list.retry">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
+    <RetryNotice v-if="list.task.message.value" :message="list.task.message.value" :busy="list.task.busy.value" @retry="list.retry" />
     <LoadingState v-else-if="!list.rows.value" />
     <Button v-else-if="list.cursor.value" variant="outline" class="justify-self-start pointer-coarse:h-11" :disabled="list.task.busy.value" @click="list.more">{{ i18n.t('savedMore') }}</Button>
   </div>

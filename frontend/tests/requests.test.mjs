@@ -208,6 +208,22 @@ test('an organization opens for its active members, with what they may do and it
   assert.equal(await organization.open('acme'), 'signed-out')
 })
 
+test('an organization still opening as its person leaves neither opens afterwards nor answers whoever asks next', async t => {
+  const { organization, session } = await inOrganization(t, 'practice.view')
+  await session.read()
+  const answered = globalThis.fetch
+  let answer
+  t.mock.method(globalThis, 'fetch', url => url.includes('/orgs/') ? new Promise(resolve => { answer = () => resolve(answered(url)) }) : answered(url))
+  const opening = organization.open('acme')
+  await new Promise(resolve => setTimeout(resolve))
+  session.clear()
+  const next = organization.open('acme')
+  answer()
+  await assert.rejects(opening, { name: 'AbortError' })
+  assert.equal(await next, 'signed-out')
+  assert.equal(organization.current, undefined)
+})
+
 test('a lost start is sent again as it was, and another choice is another attempt', async t => {
   const { organization } = await inOrganization(t)
   await organization.open('acme')

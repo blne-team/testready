@@ -7,11 +7,13 @@ import { useOrganization } from '@/app/organization'
 import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
 import { useRequestTask } from '@/app/useRequestTask'
+import PageFrame from '@/ui/PageFrame.vue'
+import ListRow from '@/ui/ListRow.vue'
+import RowList from '@/ui/RowList.vue'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import ListDetail from '@/ui/ListDetail.vue'
-import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
@@ -43,8 +45,8 @@ const create = () => run(async signal => {
 </script>
 
 <template>
-  <div class="grid gap-6">
-    <PageHeader :title="i18n.t('navGroups')" :description="i18n.t('groupsIntro')" :class="groupId && 'max-lg:hidden'">
+  <PageFrame :title="i18n.t('navGroups')" :description="i18n.t('groupsIntro')" :covered="!!groupId">
+    <template #actions>
       <Dialog v-if="organization.may('groups.create')" v-model:open="making">
         <DialogTrigger as-child><Button type="button"><Plus aria-hidden="true" />{{ i18n.t('managerNewGroup') }}</Button></DialogTrigger>
         <DialogContent>
@@ -56,19 +58,19 @@ const create = () => run(async signal => {
           </form>
         </DialogContent>
       </Dialog>
-    </PageHeader>
+    </template>
     <ListDetail :open="!!groupId" :label="i18n.t('navGroups')">
       <PagedRows v-slot="{ rows }" :list="groups" :empty="{ title: 'groupsNone', detail: 'groupsNoneDetail' }">
-        <ul class="divide-y overflow-hidden rounded-xl border">
+        <RowList>
           <li v-for="group in rows" :key="group.id">
-            <RouterLink :to="{ name: 'groups', params: { groupId: group.id } }" :aria-current="group.id === groupId ? 'true' : undefined"
-              class="flex min-h-14 items-center gap-3 px-4 py-2.5 font-medium hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-secondary aria-[current=true]:text-secondary-foreground">
-              <domain.group class="size-5 shrink-0" aria-hidden="true" /><bdi class="min-w-0 wrap-anywhere">{{ group.name }}</bdi>
-            </RouterLink>
+            <ListRow :to="{ name: 'groups', params: { groupId: group.id } }" :current="group.id === groupId">
+              <template #media><domain.group class="size-5 shrink-0" aria-hidden="true" /></template>
+              <bdi>{{ group.name }}</bdi>
+            </ListRow>
           </li>
-        </ul>
+        </RowList>
       </PagedRows>
       <template #detail><GroupPanel v-if="groupId" :key="groupId" :group-id="groupId" @changed="groups.load()" /></template>
     </ListDetail>
-  </div>
+  </PageFrame>
 </template>

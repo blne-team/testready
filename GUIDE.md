@@ -693,7 +693,7 @@ lists your agents, and **Disconnect** ends an agent's access at once. See
 Every supported language translates the whole interface. The owner chooses the languages offered to visitors and the
 default under **Site → Languages** in the manager workspace; until then all are offered.
 
-- Visitors change the interface language from the header's language menu; signed-in accounts choose the theme and accent under **Settings → Appearance**. A visitor whose saved language is turned off
+- Visitors change the interface language from the header's language menu, and signed-in accounts from their account menu; accounts choose the theme and accent under **Settings → Appearance**. A visitor whose saved language is turned off
   sees the default, and visitors without a saved choice get their browser language when it is offered.
 - The setting is stored in D1, audited, and delivered with the session, so it applies before sign-in.
 - Study content isn't translated. The same page sets the site's single **content language**, the language every exam,

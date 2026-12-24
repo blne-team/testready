@@ -1,13 +1,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  answerBodyBytes, itemResponse, lectureFeedbackKinds, lectureFeedbackLimits, lessonId, requestBodyLimits, type LearnerHome, type LearnerLessonPages, type LectureRead, type LessonAnswer,
+  answerBodyBytes, dayMs, homeLimits, itemResponse, lectureFeedbackKinds, lectureFeedbackLimits, lessonId, requestBodyLimits, type ItemPage, type LearnerHome, type LearnerLessonPages, type LecturePicture, type LectureRead, type LessonAnswer,
 } from '@testready/shared'
 import { memberOf } from '../access/access'
 import { organizationRoute } from '../access/routes'
 import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
 import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { idField, idParam as param, keysetCursor, notFound, parsed, positionCursor, revisionField, sortCursor, trimmedField } from '../platform/request'
+import { idCursor, idField, idParam as param, keysetCursor, notFound, numberParam, parsed, positionCursor, revisionField, sortCursor, trimmedField } from '../platform/request'
 import { Study } from './study'
 
 /**
@@ -33,7 +33,8 @@ const feedbackBody = z.strictObject({
   id: idField, kind: z.enum(lectureFeedbackKinds), message: trimmedField(lectureFeedbackLimits.messageChars), revision: revisionField, page: z.int().min(1), step: z.int().min(0),
 })
 
-own('GET', '/home', async c => c.json(await study(c).home() satisfies LearnerHome))
+/** `today` is when the learner's day began where they are, in epoch milliseconds, which their week is counted from. */
+own('GET', '/home', async c => c.json(await study(c).home(numberParam(c.req.query('today'), homeLimits.days * dayMs)) satisfies LearnerHome))
 route('GET', '/learnings', async c => c.json(await study(c).learnings(sortCursor(c.req.query('cursor'), 5))))
 /** The collections the member can make a learning of their own from. */
 route('GET', '/learning-places', async c => c.json(await study(c).places(sortCursor(c.req.query('cursor'), 2))))
@@ -41,6 +42,9 @@ route('GET', '/learnings/:id', async c => {
   const learning = await study(c).overview(param(c, 'id'))
   return learning ? c.json({ learning }) : notFound(c)
 })
+/** The boards of a module's lectures, with what the member has on them. */
+own('GET', '/learnings/:id/pictures', async c =>
+  c.json(await study(c).pictures(param(c, 'id'), idCursor(c.req.query('module')) ?? badRequest(), sortCursor(c.req.query('cursor'), 3)) satisfies ItemPage<LecturePicture>))
 route('GET', lecture, async c => {
   const read = await study(c).lecture(...lectureOf(c))
   return read ? c.json(read satisfies LectureRead) : notFound(c)

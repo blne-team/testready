@@ -22,9 +22,10 @@ test('a learner practises a set, learns from a mistake and clears it', async ({ 
     if (!index) await learner.audit('a question answered wrongly')
     if (index < setQuestions.length - 1) await learner.button(words('practiceNextBtn')).click()
   }
-  await learner.button(words('practiceEnd')).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: words('practiceEnd') }).click()
+  // With every question answered there is nothing to ask about before the results.
+  await learner.button(words('practiceSeeResults')).click()
   await expect(page.getByText(words('savedScore', { correct: 2, total: 3 }))).toBeVisible()
+  await expect(page.getByText(words('practiceMistakesWait', 1))).toBeVisible()
   await learner.audit('results')
 
   await learner.open()
@@ -32,6 +33,8 @@ test('a learner practises a set, learns from a mistake and clears it', async ({ 
   await expect(page.getByText(setQuestions[0]!.prompt)).toBeVisible()
   await answer(learner, setQuestions[0]!)
   await expect(page.getByRole('status').filter({ hasText: words('practiceCorrect') })).toBeVisible()
+  await learner.button(words('practiceSeeResults')).click()
+  await expect(page.getByText(words('practiceAllRight'))).toBeVisible()
   await learner.open()
   await expect(learner.link(words('homeAllLectures'))).toBeVisible()
   await expect(page.getByText(words('homeMistakes', 1))).toBeHidden()

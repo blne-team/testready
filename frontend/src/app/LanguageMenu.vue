@@ -3,16 +3,12 @@ import { Languages } from '@lucide/vue'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu'
+import LanguageOptions from './LanguageOptions.vue'
 
-/** The interface language picker. It lists only the languages this site offers and is hidden when it offers one. */
+/** The interface language of someone who has not signed in; afterwards it is in their account menu. It is hidden when the site offers one language. */
 const i18n = useI18nStore()
-
-function choose(code: unknown) {
-  const option = i18n.availableLocales.find(locale => locale.code === code)
-  if (option) i18n.setLocale(option.code)
-}
 </script>
 
 <template>
@@ -26,11 +22,7 @@ function choose(code: unknown) {
     <DropdownMenuContent align="end" class="min-w-44">
       <DropdownMenuLabel>{{ i18n.t('settingsLanguage') }}</DropdownMenuLabel>
       <DropdownMenuSeparator />
-      <DropdownMenuRadioGroup :model-value="i18n.locale" @update:model-value="choose">
-        <DropdownMenuRadioItem v-for="option in i18n.availableLocales" :key="option.code" :value="option.code" :lang="option.code">
-          {{ option.nativeName }}
-        </DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>
+      <LanguageOptions />
     </DropdownMenuContent>
   </DropdownMenu>
 </template>

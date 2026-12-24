@@ -16,6 +16,21 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 
 - Compose shadcn-vue components and lucide icons with theme tokens (`bg-primary`, `text-muted-foreground`; `--board-*` on a board). No raw colours, inline styles or new button and card classes. A concept's icon comes from `ui/domainIcons.ts`.
 - Use the one control that exists: `FilePicker`, `CopyButton`, `ConfirmAction`, `LoadingState`, `DiscardChangesGuard`, and `ui/DialogContent` and `ui/SheetContent` for overlays.
+- Every page stands on the same templates, and none sets its own width, heading or list style:
+
+  | Template | For |
+  | --- | --- |
+  | `app/AreaLayout` | The site's one frame, with the sidebar. The shell has it; a page never does |
+  | `ui/PageFrame` | A page in the frame: the places above it, title, actions, one of three widths, the distance between its parts |
+  | `ui/SurfaceHeader` | The bar over a page that has the window to itself (`meta.layout: 'study'`) |
+  | `ui/PageTrail` | The places above a page, which both of these show from their `trail`: breadcrumbs, or the link back to the nearest |
+  | `ui/PageSection` | A named part of a page, or of a panel |
+  | `ui/RowList`, `ui/ListRow` | A list, and its rows: a link, a button, or holding their own |
+  | `ui/ListDetail` | A list with the record chosen from it |
+  | `app/ReadState`, `app/PagedRows` | What is read, once or a page at a time: loading, failed, empty, there |
+
+- The generated components come first: `Item` for a row, `ToggleGroup` and `RadioGroup` for choices, `Sidebar` inside `AreaLayout` for navigation. Write one only when neither they nor Reka UI have it.
+- A lecture named on a page shows its own board (`LectureBoard`), never a stock picture.
 - Phones are first-class. Arrange a page's controls as a whole, not one by one as features arrive. Lay out with logical properties (`ms-`, `start-`), since Arabic runs right to left.
 - Real HTML in reading order, a name on every control, keyboard use, and reduced motion.
 - Every string goes through `useI18nStore()`: `t`, `n`, `d`. Add a key to all nine languages; the type check fails otherwise. A count lists one branch per plural category of its language. Study content is never translated: bind `lang` and direction from the content's language.
@@ -24,7 +39,7 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 
 [pages.md](../design/platform/pages.md#how-pages-behave) has the reasons.
 
-- A list and the record chosen from it are `ListDetail`, with the record in the address. A task of several steps shows them with `StepTrack`.
+- A record chosen from a list is in the address. A task of several steps shows them with `StepTrack`.
 - Offer what the Worker will accept, and say what a choice does before it is made. What can be taken back is done at once with Undo in its toast; what cannot, or shuts someone out, is asked about first.
 - Animate what changed, never decoration: a row that joins, leaves or moves, a step reached, a setting that changed with another (`animate-mark`). Under 300 ms with `ease-out-strong`, and nothing for a key press. `theme.css` turns motion off for people who ask for less.
 

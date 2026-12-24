@@ -151,7 +151,7 @@ export interface AttemptExam {
 export type AttemptSource =
   | { kind: 'set'; set: SetRelease; mode: PracticeMode }
   /** `lecture` is null once it no longer opens for the learner. */
-  | { kind: 'checkpoint'; set: SetRelease; lecture: { id: string; learningId: string; title: string } | null }
+  | { kind: 'checkpoint'; set: SetRelease; lecture: { id: string; title: string; learning: { id: string; title: string } } | null }
   | { kind: 'mistakes'; learningId: string }
   | { kind: 'exam'; exam: AttemptExam }
 
@@ -198,6 +198,9 @@ export interface SavedQuestion {
   feedback: AnswerFeedback | null
 }
 
+/** Whether an attempt says how its answers went: practice at once, an exam once it is over. */
+export const attemptShowsVerdicts = ({ source, status }: Pick<AttemptSummary, 'source' | 'status'>) => source.kind !== 'exam' || status === 'completed'
+
 export type AttemptSlot = SavedQuestion | { state: 'unavailable'; position: number }
 
 export type SavedAttempt = AttemptSummary & {
@@ -205,6 +208,8 @@ export type SavedAttempt = AttemptSummary & {
   currentQuestion: AttemptSlot | null
   /** The positions the learner has answered, for its question navigator. */
   answeredPositions: number[]
+  /** Those of them answered wrongly; none while an exam is in progress, which shows no verdicts. */
+  wrongPositions: number[]
   /** Whether the learner may answer the question they are at. */
   can: { answer: boolean }
 }

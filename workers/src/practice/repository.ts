@@ -3,7 +3,7 @@ import { lectureOpens } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import {
   answeredPositions, attemptItems, attemptOpens, attemptOver, attemptProgress, itemAnswers, itemKey, itemOpens, itemQuestion, itemQuestionFields, itemQuestionJoin, keyShown, kindWhere, mayAnswer,
-  metThrough, verdictsShown, type ItemQuestionRow,
+  metThrough, verdictsShown, wrongPositions, type ItemQuestionRow,
 } from '../catalog/attempts'
 import type { GradedResponse } from '../catalog/grading'
 import { bytePage, bytePageOf, pageOf } from '../platform/http'
@@ -33,7 +33,7 @@ const summary = (row: SummaryRow, now: number): AttemptSummary => ({
 })
 const summaryColumns = `a.id, a.title, a.kind, a.mode, a.position, a.updated_at AS updatedAt, a.practice_set_id AS setId, a.version, a.learning_id AS learningId, a.exam_id AS examId,
   a.pass_percent AS passPercent, a.started_at AS startedAt, a.deadline_at AS deadlineAt, ${attemptProgress('a')},
-  (SELECT json_object('id', l.id, 'learningId', g.id, 'title', json_extract(l.publication, '$.title')) FROM learning_lectures l JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
+  (SELECT json_object('id', l.id, 'title', json_extract(l.publication, '$.title'), 'learning', json_object('id', g.id, 'title', json_extract(g.publication, '$.title'))) FROM learning_lectures l JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
     WHERE l.organization_id = ?1 AND l.id = a.checkpoint_lecture_id AND ${lectureOpens('l', 'g')}) AS lecture`
 
 type QuestionRow = ItemQuestionRow & {
@@ -93,9 +93,9 @@ export class Attempts extends ScopedRepository {
 
   /** An attempt with the question it is at, and the digest of the start that made it; null when it does not open. */
   async load(id: string): Promise<{ attempt: SavedAttempt; startDigest: string } | null> {
-    type Row = SummaryRow & { revision: number; startDigest: string; answeredPositions: string; answers: number | null }
+    type Row = SummaryRow & { revision: number; startDigest: string; answeredPositions: string; wrongPositions: string; answers: number | null }
     const [found, current] = await this.db.batch([
-      this.prepare(`${withMe} SELECT ${summaryColumns}, 1 AS canOpen, a.revision, a.start_digest AS startDigest, ${answeredPositions('a')} AS answeredPositions,
+      this.prepare(`${withMe} SELECT ${summaryColumns}, 1 AS canOpen, a.revision, a.start_digest AS startDigest, ${answeredPositions('a')} AS answeredPositions, ${wrongPositions('a')} AS wrongPositions,
         (SELECT ${mayAnswer} FROM attempt_items i WHERE (i.organization_id, i.member_id, i.attempt_id, i.position) = (?1, a.member_id, a.id, a.position)) AS answers FROM attempts a WHERE ${opened}`, id),
       this.prepare(`${withMe} ${slots} AND NOT ${attemptOver('a')} AND i.position = a.position`, id),
     ])
@@ -104,7 +104,7 @@ export class Attempts extends ScopedRepository {
     const question = current!.results[0] as QuestionRow | undefined
     return {
       startDigest: row.startDigest,
-      attempt: { ...summary(row, Date.now()), revision: row.revision, answeredPositions: JSON.parse(row.answeredPositions), currentQuestion: question ? slot(question) : null, can: { answer: !!question && row.answers === 1 } },
+      attempt: { ...summary(row, Date.now()), revision: row.revision, answeredPositions: JSON.parse(row.answeredPositions), wrongPositions: JSON.parse(row.wrongPositions), currentQuestion: question ? slot(question) : null, can: { answer: !!question && row.answers === 1 } },
     }
   }
 

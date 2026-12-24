@@ -43,7 +43,7 @@ describe('practising a set', () => {
     const { attempt } = await json(response)
     expect(attempt).toEqual({
       id, title: 'Circuits', source: { kind: 'set', set: { setId: set, version: 1 }, mode: 'sequential' }, questionCount: 4, status: 'in_progress', position: 0, answered: 0, correct: 0, updatedAt: expect.any(Number),
-      canOpen: true, revision: 0, answeredPositions: [], can: { answer: true },
+      canOpen: true, revision: 0, answeredPositions: [], wrongPositions: [], can: { answer: true },
       currentQuestion: { state: 'available', position: 0, question: { id: questions[0]!.id, item: itemView(questions[0]!.item) }, lecture: null, response: null, feedback: null },
     })
     // The set's own page offers to go on with it.
@@ -72,7 +72,7 @@ describe('practising a set', () => {
     await expectStatus(alice.send(attempt.id, attempt.revision, { type: 'answer', questionId: questions[1]!.id, response: choose('B') }), 422)
     await expectStatus(alice.send(attempt.id, attempt.revision, { type: 'answer', questionId: questions[0]!.id, response: typed('B') }), 422)
     attempt = await alice.answer(attempt, 'B')
-    expect(attempt).toMatchObject({ answered: 2, correct: 1, answeredPositions: [0, 2] })
+    expect(attempt).toMatchObject({ answered: 2, correct: 1, answeredPositions: [0, 2], wrongPositions: [2] })
     attempt = await alice.finish(attempt)
     expect(attempt).toMatchObject({ status: 'completed', currentQuestion: null, can: { answer: false } })
     // The review goes over what was answered.
@@ -240,7 +240,7 @@ describe('who may practise', () => {
     await sql('UPDATE sessions SET agent = 1 WHERE token_digest = ?', mine)
     await sql('UPDATE agent_connections SET session_digest = ? WHERE session_digest = ?', mine, agent)
     await expectStatus(org.call(learner, '/learnings'), 200)
-    for (const path of ['/practice/sets', `/practice/sets/${set}`, '/practice/exams', '/practice/attempts', `/practice/attempts/${attempt.id}`, `/practice/attempts/${attempt.id}/review`, `/learnings/${newId()}/mistakes`, '/home']) {
+    for (const path of ['/practice/sets', `/practice/sets/${set}`, '/practice/exams', '/practice/attempts', `/practice/attempts/${attempt.id}`, `/practice/attempts/${attempt.id}/review`, `/learnings/${newId()}/mistakes`, `/learnings/${newId()}/pictures?module=${newId()}`, '/home']) {
       await expectStatus(org.call(learner, path), 404)
     }
     await expectStatus(alice.tryStart(inOrder(set)), 404)

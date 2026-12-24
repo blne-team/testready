@@ -2,9 +2,9 @@
 import { onMounted, shallowRef, type Ref } from 'vue'
 import type { LearningOverview } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
+import ReadState from '@/app/ReadState.vue'
+import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
-import LoadingState from '@/ui/LoadingState.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { provideLearning } from './learningContext'
 import { studyApi } from './studyApi'
@@ -31,11 +31,9 @@ provideLearning({
 
 <template>
   <RouterView v-if="overview" v-slot="{ Component, route }"><component :is="Component" :key="route.fullPath" /></RouterView>
-  <div v-else class="mx-auto grid w-full max-w-xl gap-4 p-4">
-    <LoadingState v-if="!message" />
-    <WorkspaceNotice v-else tone="error" :text="i18n.t(failure?.status === 404 ? 'learningUnavailable' : message)">
-      <Button v-if="failure?.status === 404" variant="outline" size="sm" as-child><RouterLink :to="{ name: 'learnings' }">{{ i18n.t('learningPlural') }}</RouterLink></Button>
-      <Button v-else variant="outline" size="sm" @click="load">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
-  </div>
+  <PageFrame v-else width="narrow" class="p-4">
+    <ReadState :value="undefined" :message="failure?.status === 404 ? 'learningUnavailable' : message" @retry="load">
+      <template v-if="failure?.status === 404" #instead><Button variant="outline" size="sm" as-child><RouterLink :to="{ name: 'learnings' }">{{ i18n.t('learningPlural') }}</RouterLink></Button></template>
+    </ReadState>
+  </PageFrame>
 </template>

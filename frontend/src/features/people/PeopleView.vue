@@ -5,9 +5,11 @@ import { refDebounced } from '@vueuse/core'
 import { useOrganization } from '@/app/organization'
 import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
+import PageFrame from '@/ui/PageFrame.vue'
+import ListRow from '@/ui/ListRow.vue'
+import RowList from '@/ui/RowList.vue'
 import { useI18nStore } from '@/i18n/store'
 import ListDetail from '@/ui/ListDetail.vue'
-import PageHeader from '@/ui/PageHeader.vue'
 import { Avatar, AvatarFallback } from '@/ui/components/avatar'
 import { Input } from '@/ui/components/input'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
@@ -34,10 +36,8 @@ const initial = (name: string) => name.trim().charAt(0).toLocaleUpperCase(i18n.l
 </script>
 
 <template>
-  <div class="grid gap-6">
-    <PageHeader :title="i18n.t('navPeople')" :description="i18n.t('peopleIntro')" :class="memberId && 'max-lg:hidden'">
-      <InviteDialog v-if="organization.may('members.invite')" @invited="people.load()" />
-    </PageHeader>
+  <PageFrame :title="i18n.t('navPeople')" :description="i18n.t('peopleIntro')" :covered="!!memberId">
+    <template #actions><InviteDialog v-if="organization.may('members.invite')" @invited="people.load()" /></template>
     <ListDetail :open="!!memberId" :label="i18n.t('navPeople')">
       <div class="grid gap-3">
         <div class="flex flex-wrap items-center gap-3">
@@ -48,19 +48,19 @@ const initial = (name: string) => name.trim().charAt(0).toLocaleUpperCase(i18n.l
           </ToggleGroup>
         </div>
         <PagedRows v-slot="{ rows }" :list="people" :empty="{ title: 'peopleNone' }">
-          <ul class="divide-y overflow-hidden rounded-xl border">
+          <RowList>
             <li v-for="person in rows" :key="person.id">
-              <RouterLink :to="{ name: 'people', params: { memberId: person.id } }" :aria-current="person.id === memberId ? 'true' : undefined"
-                class="flex min-h-16 items-center gap-3 px-4 py-2.5 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-secondary aria-[current=true]:text-secondary-foreground">
-                <Avatar class="size-9" aria-hidden="true"><AvatarFallback class="bg-muted text-sm font-semibold text-foreground">{{ initial(person.name) }}</AvatarFallback></Avatar>
-                <span class="grid min-w-0 flex-1"><bdi class="truncate font-medium">{{ person.name }}</bdi><span v-if="person.email" class="truncate text-sm opacity-80" dir="ltr">{{ person.email }}</span></span>
-                <StatusBadge v-if="person.status !== 'active'" :status="person.status" />
-              </RouterLink>
+              <ListRow :to="{ name: 'people', params: { memberId: person.id } }" :current="person.id === memberId">
+                <template #media><Avatar class="size-9" aria-hidden="true"><AvatarFallback class="bg-muted text-sm font-semibold text-foreground">{{ initial(person.name) }}</AvatarFallback></Avatar></template>
+                <bdi>{{ person.name }}</bdi>
+                <template v-if="person.email" #detail><bdi dir="ltr">{{ person.email }}</bdi></template>
+                <template v-if="person.status !== 'active'" #end><StatusBadge :status="person.status" /></template>
+              </ListRow>
             </li>
-          </ul>
+          </RowList>
         </PagedRows>
       </div>
       <template #detail><PersonPanel v-if="memberId" :key="memberId" :member-id="memberId" @changed="people.load()" /></template>
     </ListDetail>
-  </div>
+  </PageFrame>
 </template>

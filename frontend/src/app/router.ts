@@ -50,7 +50,7 @@ export const router = createRouter({
     {
       path: '/o/:organization', meta: { for: 'member' },
       children: [
-        { path: '', name: 'home', component: () => import('@/features/home/HomeView.vue') },
+        { path: '', name: 'home', component: () => import('@/features/learning/home/HomeView.vue') },
         { path: 'practice', name: 'practice', component: () => import('@/features/practice/PracticeView.vue'), meta: { needs: pageNeeds('practice') } },
         { path: 'practice/:setId', name: 'practice-set', component: () => import('@/features/practice/SetView.vue'), props: true,
           meta: { needs: pageNeeds('practice'), partOf: 'practice', viewKey: recordKey('setId') } },

@@ -4,23 +4,22 @@ import { useRoute } from 'vue-router'
 import { Check } from '@lucide/vue'
 import type { AccountSignInMethods } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
+import ReadState from '@/app/ReadState.vue'
+import PageFrame from '@/ui/PageFrame.vue'
+import PageSection from '@/ui/PageSection.vue'
 import { useI18nStore } from '@/i18n/store'
-import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
 import { Label } from '@/ui/components/label'
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Separator } from '@/ui/components/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
-import PageHeader from '@/ui/PageHeader.vue'
 import { accents, themes, useTheme, type AccentColor, type Theme } from '@/ui/theme'
-import LoadingState from '@/ui/LoadingState.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import SignInMethods from './SignInMethods.vue'
 import { accountApi } from './api'
 
 /**
  * What belongs to the person whatever organization they are in: how they sign in, and how the site looks on this device
- * (its theme and accent; the interface language is chosen from the header).
+ * (its theme and accent; the interface language is chosen in the account menu).
  */
 const i18n = useI18nStore()
 const route = useRoute()
@@ -43,17 +42,12 @@ void load()
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-8">
-    <PageHeader :title="i18n.t('settingsTitle')" />
-    <LoadingState v-if="loading.busy.value && !methods" />
-    <WorkspaceNotice v-if="loading.message.value" tone="error" :text="i18n.t(loading.message.value)">
-      <Button variant="outline" size="sm" :disabled="loading.busy.value" @click="load">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
+  <PageFrame width="reading" :title="i18n.t('settingsTitle')">
+    <ReadState v-slot="{ value }" :value="methods" :message="loading.message.value" :busy="loading.busy.value" @retry="load">
+      <SignInMethods v-model:passkeys="value.passkeys" v-model:identities="value.identities" />
+    </ReadState>
 
-    <SignInMethods v-if="methods" v-model:passkeys="methods.passkeys" v-model:identities="methods.identities" />
-
-    <section id="appearance" class="scroll-mt-[calc(var(--site-header-height)+1rem)] space-y-3" :aria-labelledby="`${id}-appearance`">
-      <h2 :id="`${id}-appearance`" class="text-lg font-semibold">{{ i18n.t('settingsAppearanceHeading') }}</h2>
+    <PageSection id="appearance" class="scroll-mt-[calc(var(--site-header-height)+1rem)]" :title="i18n.t('settingsAppearanceHeading')">
       <Card class="gap-0 py-0">
         <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
           <span :id="`${id}-theme`" class="text-sm font-medium">{{ i18n.t('settingsTheme') }}</span>
@@ -81,7 +75,6 @@ void load()
           </RadioGroup>
         </CardContent>
       </Card>
-    </section>
-
-  </div>
+    </PageSection>
+  </PageFrame>
 </template>

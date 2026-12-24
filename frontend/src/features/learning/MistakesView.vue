@@ -4,11 +4,11 @@ import { responseText, solutionText, type LearningMistake } from '@testready/sha
 import { questionImageUrl, useAttemptStart } from '@/app/attempts'
 import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
+import PageFrame from '@/ui/PageFrame.vue'
+import RowList from '@/ui/RowList.vue'
 import { useI18nStore } from '@/i18n/store'
-import BackLink from '@/ui/BackLink.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import MarkdownText from '@/ui/MarkdownText.vue'
-import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Spinner } from '@/ui/components/spinner'
@@ -30,16 +30,15 @@ const solution = ({ key }: LearningMistake) => key && [solutionText(key), key.ex
 </script>
 
 <template>
-  <div class="mx-auto grid max-w-3xl gap-6">
-    <BackLink :to="{ name: 'learning' }" :label="overview.title" />
-    <PageHeader :title="i18n.t('learningMistakesTitle')" :description="i18n.t('learningMistakesIntro')">
+  <PageFrame width="reading" :trail="[{ to: { name: 'learnings' }, label: i18n.t('learningPlural') }, { to: { name: 'learning' }, label: overview.title }]" :title="i18n.t('learningMistakesTitle')" :description="i18n.t('learningMistakesIntro')">
+    <template #actions>
       <Button v-if="mistakes.rows.value?.length" :disabled="busy" @click="start({ kind: 'mistakes', learningId })">
         <Spinner v-if="busy" /><domain.myPractice v-else aria-hidden="true" />{{ i18n.t('learningPractiseMistakes') }}
       </Button>
-    </PageHeader>
+    </template>
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
     <PagedRows v-slot="{ rows }" :list="mistakes" :empty="{ title: 'learningNoMistakes' }">
-      <ul class="divide-y rounded-xl border">
+      <RowList>
         <li v-for="mistake in rows" :key="`${mistake.source}:${mistake.lecture.id}:${mistake.question.id}`" class="grid gap-3 px-4 py-5">
           <RouterLink :to="{ name: 'lecture', params: { lectureId: mistake.lecture.id } }" class="flex w-fit items-start gap-1.5 text-sm text-muted-foreground underline-offset-2 hover:underline">
             <component :is="sources[mistake.source].icon" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -61,7 +60,7 @@ const solution = ({ key }: LearningMistake) => key && [solutionText(key), key.ex
             </template>
           </dl>
         </li>
-      </ul>
+      </RowList>
     </PagedRows>
-  </div>
+  </PageFrame>
 </template>

@@ -4,6 +4,7 @@ import { toast } from 'vue-sonner'
 import type { Assignment, ItemPage } from '@testready/shared'
 import { usePagedList } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
+import MovingList from '@/ui/MovingList.vue'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
@@ -44,7 +45,7 @@ const giveBack = (given: Assignment) => run(async signal => {
   <div class="grid gap-2">
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
     <p v-if="!rows?.length" class="text-sm text-muted-foreground">{{ empty }}</p>
-    <TransitionGroup v-else tag="ul" class="relative divide-y" enter-active-class="transition duration-200 ease-out-strong" enter-from-class="opacity-0" leave-active-class="absolute w-full transition duration-150" leave-to-class="opacity-0" move-class="transition duration-200 ease-out-strong">
+    <MovingList v-else>
       <li v-for="given in rows" :key="keyOf(given)" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
         <div class="grid min-w-0 flex-1 basis-48 gap-0.5">
           <p class="wrap-anywhere"><bdi class="font-medium">{{ nameOf(given.roleId, given.roleName) }}</bdi></p>
@@ -57,7 +58,7 @@ const giveBack = (given: Assignment) => run(async signal => {
         <Button v-if="given.removable && given.principal.id === holder" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :disabled="busy"
           :aria-label="i18n.t('roleTakeNamed', { role: nameOf(given.roleId, given.roleName) })" @click="take(given)">{{ i18n.t('roleTake') }}</Button>
       </li>
-    </TransitionGroup>
+    </MovingList>
     <Button v-if="cursor" type="button" variant="outline" size="sm" class="justify-self-start" @click="more">{{ i18n.t('savedMore') }}</Button>
   </div>
 </template>

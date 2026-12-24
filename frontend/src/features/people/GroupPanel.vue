@@ -6,10 +6,12 @@ import { peopleLimits, type GroupDetail, type GroupMember, type Member } from '@
 import { useOrganization } from '@/app/organization'
 import { usePagedList } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
+import ReadState from '@/app/ReadState.vue'
+import PageSection from '@/ui/PageSection.vue'
+import MovingList from '@/ui/MovingList.vue'
 import { useI18nStore } from '@/i18n/store'
 import BackLink from '@/ui/BackLink.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
-import LoadingState from '@/ui/LoadingState.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Input } from '@/ui/components/input'
@@ -74,44 +76,38 @@ const take = (person: GroupMember) => run(async signal => {
 <template>
   <div class="grid gap-6">
     <BackLink class="lg:hidden" :to="{ name: 'groups', params: { groupId: '' } }" :label="i18n.t('navGroups')" />
-    <WorkspaceNotice v-if="reading.message.value" tone="error" :text="i18n.t(reading.failure.value?.status === 404 ? 'groupUnavailable' : reading.message.value)"><Button variant="outline" size="sm" @click="load">{{ i18n.t('commonRetry') }}</Button></WorkspaceNotice>
-    <LoadingState v-else-if="!detail" />
-    <template v-if="detail">
+    <ReadState v-slot="{ value: read }" :value="detail" :message="reading.failure.value?.status === 404 ? 'groupUnavailable' : reading.message.value" @retry="load">
       <form v-if="may.has('groups.write')" class="flex flex-wrap items-end gap-2" @submit.prevent="name.trim() && rename()">
         <div class="grid min-w-0 flex-1 basis-48 gap-1.5">
           <label :for="`${id}-name`" class="text-sm font-medium">{{ i18n.t('managerGroupName') }}</label>
           <Input :id="`${id}-name`" v-model="name" dir="auto" :maxlength="peopleLimits.groupName" :disabled="busy" />
         </div>
-        <Button v-if="name.trim() !== detail.group.name" type="submit" :disabled="busy || !name.trim()">{{ i18n.t('managerRenameGroup') }}</Button>
-        <ConfirmAction v-else destructive :title="i18n.t('managerDeleteGroup')" :target="detail.group.name" :description="i18n.t('groupDeleteEffect')" :confirm-label="i18n.t('managerDeleteGroup')" :busy="busy" :error="message && i18n.t(message)" @confirm="remove">
+        <Button v-if="name.trim() !== read.group.name" type="submit" :disabled="busy || !name.trim()">{{ i18n.t('managerRenameGroup') }}</Button>
+        <ConfirmAction v-else destructive :title="i18n.t('managerDeleteGroup')" :target="read.group.name" :description="i18n.t('groupDeleteEffect')" :confirm-label="i18n.t('managerDeleteGroup')" :busy="busy" :error="message && i18n.t(message)" @confirm="remove">
           <Button type="button" variant="ghost" class="text-destructive" :disabled="busy">{{ i18n.t('managerDeleteGroup') }}</Button>
         </ConfirmAction>
       </form>
-      <h2 v-else class="text-xl font-semibold"><bdi>{{ detail.group.name }}</bdi></h2>
+      <h2 v-else class="text-xl font-semibold"><bdi>{{ read.group.name }}</bdi></h2>
       <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
 
-      <section v-if="detail.access" class="grid gap-2" aria-labelledby="group-roles">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="group-roles" class="font-semibold">{{ i18n.t('groupRoles') }}</h3>
-          <GiveRoleDialog v-if="organization.may('access.assign')" :to="{ id: groupId, kind: 'group', name: detail.group.name }" @given="roles?.load()" />
-        </div>
-        <HeldRoles ref="roles" :holder="groupId" :first="detail.access" :read="(cursor, signal) => peopleApi.groupAccess(groupId, cursor, signal)" :empty="i18n.t('groupRolesNone')" />
-      </section>
+      <PageSection v-if="read.access" panel :title="i18n.t('groupRoles')">
+        <template #actions><GiveRoleDialog v-if="organization.may('access.assign')" :to="{ id: groupId, kind: 'group', name: read.group.name }" @given="roles?.load()" /></template>
+        <HeldRoles ref="roles" :holder="groupId" :first="read.access" :read="(cursor, signal) => peopleApi.groupAccess(groupId, cursor, signal)" :empty="i18n.t('groupRolesNone')" />
+      </PageSection>
 
-      <section class="grid gap-3" aria-labelledby="group-members">
-        <h3 id="group-members" class="font-semibold">{{ i18n.t('managerGroupMembers') }}</h3>
-        <FindPerson v-if="detail.enrol && organization.may('members.read')" :label="i18n.t('groupAddPerson')" :without="members.rows.value?.map(person => person.id) ?? []" :disabled="busy" @pick="add" />
-        <p v-if="!detail.members" class="text-sm text-muted-foreground">{{ i18n.t('managerRosterHidden') }}</p>
+      <PageSection panel :title="i18n.t('managerGroupMembers')">
+        <FindPerson v-if="read.enrol && organization.may('members.read')" :label="i18n.t('groupAddPerson')" :without="members.rows.value?.map(person => person.id) ?? []" :disabled="busy" @pick="add" />
+        <p v-if="!read.members" class="text-sm text-muted-foreground">{{ i18n.t('managerRosterHidden') }}</p>
         <p v-else-if="!members.rows.value?.length" class="text-sm text-muted-foreground">{{ i18n.t('groupEmpty') }}</p>
-        <TransitionGroup v-else tag="ul" class="relative divide-y" enter-active-class="transition duration-200 ease-out-strong" enter-from-class="opacity-0" leave-active-class="absolute w-full transition duration-150" leave-to-class="opacity-0" move-class="transition duration-200 ease-out-strong">
+        <MovingList v-else>
           <li v-for="person in members.rows.value" :key="person.id" class="flex min-h-13 items-center gap-3 py-2">
             <span class="grid min-w-0 flex-1"><bdi class="font-medium wrap-anywhere">{{ person.name }}</bdi><span v-if="person.email" class="truncate text-sm text-muted-foreground" dir="ltr">{{ person.email }}</span></span>
             <StatusBadge v-if="person.status !== 'active'" :status="person.status" />
             <Button v-if="may.has('groups.members.write')" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: person.name })" @click="take(person)">{{ i18n.t('managerRemoveGroupMember') }}</Button>
           </li>
-        </TransitionGroup>
+        </MovingList>
         <Button v-if="members.cursor.value" type="button" variant="outline" size="sm" class="justify-self-start" @click="members.more">{{ i18n.t('savedMore') }}</Button>
-      </section>
-    </template>
+      </PageSection>
+    </ReadState>
   </div>
 </template>

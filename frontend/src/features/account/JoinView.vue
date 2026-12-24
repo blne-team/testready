@@ -8,14 +8,14 @@ import { usePasskeyTask } from '@/app/passkeys'
 import ProviderButtons from '@/app/ProviderButtons.vue'
 import { useSession } from '@/app/session'
 import { useRequestTask, type RequestMessage } from '@/app/useRequestTask'
+import ReadState from '@/app/ReadState.vue'
+import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
-import PageHeader from '@/ui/PageHeader.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
 import { FieldSeparator } from '@/ui/components/field'
 import { Spinner } from '@/ui/components/spinner'
-import LoadingState from '@/ui/LoadingState.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import { accountApi } from './api'
 
@@ -90,18 +90,13 @@ if (token) void load()
 </script>
 
 <template>
-  <section class="mx-auto w-full max-w-lg space-y-4">
-    <PageHeader :title="title" />
+  <PageFrame width="narrow" :title="title">
     <WorkspaceNotice v-if="invalid" tone="error" :text="i18n.t('joinLinkInvalid')" />
-    <WorkspaceNotice v-else-if="loading.message.value" tone="error" :text="i18n.t(loading.message.value)">
-      <Button variant="outline" size="sm" :disabled="loading.busy.value" @click="load">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
-    <LoadingState v-else-if="!link" :label="i18n.t('joinChecking')" />
-    <Card v-else>
+    <ReadState v-else v-slot="{ value: opened }" :value="link" :message="loading.message.value" :busy="loading.busy.value" :loading="i18n.t('joinChecking')" @retry="load"><Card>
       <CardContent>
         <form class="grid gap-5" @submit.prevent="create">
           <div class="grid gap-2 text-sm">
-            <p>{{ i18n.t(link.purpose === 'invitation' ? 'joinInvitationIntro' : 'joinRecoveryIntro', { name: link.name }) }}</p>
+            <p>{{ i18n.t(opened.purpose === 'invitation' ? 'joinInvitationIntro' : 'joinRecoveryIntro', { name: opened.name }) }}</p>
             <p class="text-muted-foreground">{{ i18n.t('joinPasskeyExplain') }}</p>
             <p class="text-muted-foreground">
               {{ i18n.t(session.providers.length ? 'joinSharedComputerProviders' : 'joinSharedComputer') }}
@@ -125,6 +120,6 @@ if (token) void load()
           </template>
         </form>
       </CardContent>
-    </Card>
-  </section>
+    </Card></ReadState>
+  </PageFrame>
 </template>

@@ -82,6 +82,11 @@
   :root { --site-header-height: 4rem; }
 }
 
+/* The column a page of the shell stands in, and what lines up with it: the header above, the footer below. */
+@utility page-column {
+  @apply mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8;
+}
+
 /* Motion says what happened: where something came from, what else changed, how far it got. What a key does happens at once. */
 @theme {
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);

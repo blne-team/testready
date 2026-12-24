@@ -1,18 +1,18 @@
 import {
-  dayMs, learnerLesson, learningLimits, lectureFeedbackLimits, lessonAnswer, lessonAnswerLimits, lessonQuestion, newId, pageLimits, reachableSteps, viewerPage, type Item, type ItemPage,
+  dayMs, homeLimits, joinLesson, learnerLesson, learningLimits, lectureFeedbackLimits, lessonAnswer, lessonAnswerLimits, lessonQuestion, lessonReachable, newId, pageLimits, reachableSteps, viewerPage, type Item, type ItemPage,
   type ItemResponse, type LearnerHome, type LearnerLessonPages, type LearningCollection, type LearningMaterial, type LearningOverview, type LectureAttempt, type LectureFeedback,
-  type LectureFeedbackInput, type LectureRead, type LectureSummary, type LessonAnswer, type LessonDocument, type LessonHeader, type LessonPosition, type MaterialFile, type StudiedLearning,
+  type LectureFeedbackInput, type LecturePicture, type LectureRead, type LectureSummary, type LessonAnswer, type LessonDocument, type LessonHeader, type LessonPage, type LessonPosition, type MaterialFile, type StudiedLearning, type StudyDay,
 } from '@testready/shared'
 import { collectionOpen, learnerMay, learningOpens, lectureOpens, moduleOpens, ownWorkPlace } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import { allowed, inPerson, personMay } from '../access/rule'
 import { siteMedia } from '../ai/capabilities'
-import { attemptItems, attemptProgress, itemAnswers } from '../catalog/attempts'
+import { attemptItems, attemptProgress, itemAnswers, kindWhere, learningMistakes, openMistakes, verdictsShown } from '../catalog/attempts'
 import { referencedSection, sectionRows } from '../catalog/citations'
 import { gradeResponse, type JudgeRefusal, type WrittenAnswerJudge } from '../catalog/grading'
 import { ownMaterialFields, ownMaterialOf } from '../catalog/materials'
-import { practisable } from '../catalog/releases'
-import { pageOf, type RequestContext } from '../platform/http'
+import { practisable, setOpens } from '../catalog/releases'
+import { bytePage, bytePageOf, pageOf, type RequestContext } from '../platform/http'
 import { lessonPagesOf, lessonPagesPage, lessonStepsOf, lessonStopsOf, onLessonPage, type LessonPageRow } from '../platform/lesson-pages'
 import { cursorOf, sortCursorOf, type KeysetCursor, type SortCursor } from '../platform/request'
 import { author, ofKind } from './authoring-store'
@@ -64,10 +64,37 @@ function citedMaterial({ file: fileJson, page, start, position, ...section }: Ma
 const resumeFields = `l.id AS lectureId, json_extract(l.publication, '$.title') AS lecture, g.id AS learningId, json_extract(g.publication, '$.title') AS learning,
   (SELECT COALESCE(SUM(json_array_length(page.page, '$.steps')), 0) FROM lecture_pages page WHERE ${onLessonPage('page', 'l.id', 'publication')}) AS steps`
 type ResumeRow = { lectureId: string; lecture: string; learningId: string; learning: string; steps: number; step: number; completed: number }
-const lectureAt = ({ lectureId, lecture, learningId, learning, steps, step }: ResumeRow) => ({ learning: { id: learningId, title: learning }, lecture: { id: lectureId, title: lecture }, step, steps })
+
+/** What a lecture's picture is made of (`LecturePicture`): the page it shows, and the member's step on that page. */
+type PictureRow = { lecture: string; position: number; title: string; lesson: string; page: string; solved: string; step: number; page_start: number }
+const pictureOrder = 'position, title COLLATE NOCASE, lecture'
+const pictureBounds = { count: pageLimits.lecturePictures, bytes: pageLimits.lecturePictureBytes }
+/**
+ * Reads the pictures of the lectures `l` that `where` selects, a page of them at a time. Only a lecture under way has
+ * its pages counted, to find the one the member is on; any other shows its first.
+ */
+const lecturePictures = (where: string) => {
+  const earlier = onLessonPage('earlier', 'at.lecture', 'publication')
+  return bytePage(`SELECT at.*, shown.page, shown.bytes AS size,
+      at.reached - (SELECT COALESCE(SUM(json_array_length(earlier.page, '$.steps')), 0) FROM lecture_pages earlier WHERE ${earlier} AND earlier.position < shown.position) AS step
+    FROM (SELECT ${lectureFields.replace('l.id,', 'l.id AS lecture,')}, json_extract(l.publication, '$.lesson') AS lesson, ${solvedAnswers} AS solved,
+        COALESCE((SELECT lp.step FROM ${progress} AND NOT lp.completed), 0) AS reached ${lectureFrom} WHERE ${where}) at
+    JOIN lecture_pages shown ON ${onLessonPage('shown', 'at.lecture', 'publication')} AND shown.position = CASE WHEN at.reached = 0
+      THEN (SELECT MIN(earlier.position) FROM lecture_pages earlier WHERE ${earlier})
+      ELSE (SELECT MIN(counted.position) FROM (SELECT earlier.position, SUM(json_array_length(earlier.page, '$.steps')) OVER (ORDER BY earlier.position) AS steps
+        FROM lecture_pages earlier WHERE ${earlier}) counted WHERE counted.steps >= at.reached) END
+    ORDER BY ${pictureOrder}`, pictureOrder, pictureBounds)
+}
+function pictureOf({ lecture, lesson: header, page, solved, step }: PictureRow): LecturePicture {
+  const lesson = joinLesson(JSON.parse(header) as LessonHeader, [JSON.parse(page) as LessonPage])
+  const answers = answeredStops(lesson, solved)
+  return { lecture, lesson: learnerLesson(lesson), position: { step: step > 0 ? step : lessonReachable(lesson, question => question in answers), answers } }
+}
 
 /** The order of a member's learnings: by collection, staff learnings before their own, then title. */
 const learningOrder = ['c.title COLLATE NOCASE', 'c.id', 'g.owner_id IS NOT NULL', "json_extract(g.publication, '$.title') COLLATE NOCASE", 'g.id']
+/** Attempt `a` is of practice, not of a lesson's own questions, which count with their lecture. */
+const practised = kindWhere('a', rules => rules.answers !== 'all_kept')
 type LearningRow = Omit<StudiedLearning, 'owned'> & { owned: number }
 /**
  * What a lesson's pages are read with: the published revision, its header (JSON), the clips its lecture claims and the
@@ -87,12 +114,45 @@ export class Study extends ScopedRepository {
     this.speech = async () => (await siteMedia(c)).speech
   }
 
-  /** What a member's home opens with: where to go on, what waits, and the first page of their learnings. */
-  async home(): Promise<LearnerHome> {
-    const [last, waiting, learnings, makes] = await Promise.all([this.lastLecture(), new Waiting(this.scope).all(), this.learnings(null), this.places(null)])
+  /** What a member's home opens with: where to go on, what waits, their week up to the day that began at `today`, and the first page of their learnings. */
+  async home(today: number): Promise<LearnerHome> {
+    const [last, waiting, week, learnings, makes] = await Promise.all([this.lastLecture(), new Waiting(this.scope).all(), this.week(today), this.learnings(null), this.places(null)])
     // Someone who has not begun starts at the first of their learnings.
-    const resume = last && !last.completed ? lectureAt(last) : await this.nextLecture(last?.learningId ?? learnings.items[0]?.id)
-    return { resume, waiting, learnings, makes: makes.items.length > 0 }
+    const next = last && !last.completed ? last : await this.nextLecture(last?.learningId ?? learnings.items[0]?.id)
+    return { resume: next && await this.resume(next), waiting, week, learnings, makes: makes.items.length > 0 }
+  }
+
+  private async resume({ lectureId, lecture, learningId, learning, steps, step }: ResumeRow): Promise<NonNullable<LearnerHome['resume']>> {
+    const picture = await this.prepare(`${withMe} ${lecturePictures(lectureRead)}`, lectureId, learningId).first<PictureRow>()
+    return { learning: { id: learningId, title: learning }, lecture: { id: lectureId, title: lecture }, step, steps, picture: picture && pictureOf(picture) }
+  }
+
+  /**
+   * The member's last days, the last of them beginning at `today`. It begins at the attempts they worked on since, so it
+   * reads what they did and not their whole history.
+   */
+  private async week(today: number): Promise<StudyDay[]> {
+    const since = today - (homeLimits.days - 1) * dayMs
+    const day = (time: string) => `MIN(CAST((${time} - ?3) / ${dayMs} AS INTEGER), ${homeLimits.days - 1})`
+    const [lectures, answers] = await this.db.batch([
+      this.prepare(`${withMe} SELECT ${day('lp.updated_at')} AS day, COUNT(*) AS lectures FROM lecture_progress lp
+        WHERE lp.organization_id = ?1 AND lp.member_id = ${me} AND lp.updated_at >= ?3 AND lp.step > 0 GROUP BY day`, since),
+      this.prepare(`${withMe} SELECT ${day('x.answered_at')} AS day, COUNT(*) AS answers, SUM(x.correct) AS correct
+        FROM attempts a JOIN attempt_answers x ON (x.organization_id, x.member_id, x.attempt_id) = (a.organization_id, a.member_id, a.id)
+        WHERE a.organization_id = ?1 AND a.member_id = ${me} AND a.updated_at >= ?3 AND x.answered_at >= ?3 AND ${practised} AND ${verdictsShown('a')} GROUP BY day`, since),
+    ])
+    const days = Array.from({ length: homeLimits.days }, (): StudyDay => ({ lectures: 0, answers: 0, correct: 0 }))
+    for (const { day: index, ...done } of [...lectures!.results, ...answers!.results] as (Partial<StudyDay> & { day: number })[]) Object.assign(days[index]!, done)
+    return days
+  }
+
+  /** A page of the pictures of a module's lectures that open for the member, after `cursor`. */
+  async pictures(learningId: string, module: string, cursor: SortCursor | null): Promise<ItemPage<LecturePicture>> {
+    const where = `l.organization_id = ?1 AND l.learning_id = ?3 AND l.published_module_id = ?4 AND ${lectureOpens('l', 'g')}
+      ${cursor ? "AND (json_extract(l.publication, '$.position'), json_extract(l.publication, '$.title') COLLATE NOCASE, l.id) > (?5, ?6, ?7)" : ''}`
+    const { results } = await this.prepare(`${withMe} ${lecturePictures(where)}`, learningId, module, ...cursor ?? []).all<PictureRow>()
+    const { page, last } = bytePageOf(results, pictureBounds)
+    return { items: page.map(pictureOf), nextCursor: last ? sortCursorOf(last.position, last.title, last.lecture) : null }
   }
 
   /** The lecture the member was last in, at their step; null before they start one. */
@@ -103,11 +163,11 @@ export class Study extends ScopedRepository {
   }
 
   /** The first lecture of a learning the member has not finished; null when nothing is left. */
-  private async nextLecture(learning: string | undefined): Promise<LearnerHome['resume']> {
+  private async nextLecture(learning: string | undefined): Promise<ResumeRow | null> {
     if (!learning) return null
     const next = await this.prepare(`${withMe} SELECT ${resumeFields}, COALESCE((SELECT lp.step FROM ${progress}), 0) AS step, 0 AS completed ${lectureFrom} ${shelved}
       WHERE l.organization_id = ?1 AND l.learning_id = ?3 AND ${lectureOpens('l', 'g')} AND NOT EXISTS (SELECT 1 FROM ${progress} AND lp.completed) ORDER BY ${syllabusOrder} LIMIT 1`, learning).first<ResumeRow>()
-    return next && lectureAt(next)
+    return next
   }
 
   /** A page of the learnings that open for the member, with how many lectures each has for them and how many they finished. */
@@ -140,7 +200,7 @@ export class Study extends ScopedRepository {
       ${ofKind.module.from} WHERE ${reads} AND m.published_revision IS NOT NULL AND ${shown} ORDER BY position, title COLLATE NOCASE, m.id`, id)
     /** Module `m` shows its titles to someone who cannot open it. */
     const discovered = (m: string) => `(g.owner_id IS NULL AND NOT ${moduleOpens(m, 'g')} AND ${allowed('content.discover', `${m}.id`)})`
-    const [details, open, closed, lectures, closedLectures, upcoming, sections, boards, materials, attempts] = await this.db.batch([
+    const [details, open, closed, lectures, closedLectures, upcoming, sections, boards, materials, attempts, missed] = await this.db.batch([
       this.prepare(`SELECT ${learningFields}, g.published_revision AS revision, c.paid_note AS paidNote, ${author('edit')} AS edits, ${ownWorkPlace('g.id')} AS keeps,
           ${learnerMay('learning.explain', 'g.id', 'g')} AS asks
         ${learningFrom} WHERE ${reads}`, id),
@@ -163,6 +223,7 @@ export class Study extends ScopedRepository {
       this.prepare(`${withMe} SELECT a.id, a.checkpoint_lecture_id AS lectureId, a.updated_at AS updatedAt, ${attemptProgress('a')}
         FROM attempts a JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = a.checkpoint_lecture_id JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
         WHERE ${reads} AND a.organization_id = ?1 AND a.member_id = ${me} AND ${inPerson} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`, id, learningLimits.checkpointAttempts),
+      this.prepare(`${withMe}, ${openMistakes}, ${learningMistakes(`g.id = ?3 AND ${lectureOpens('l', 'g')}`, (set, collection) => setOpens(set, collection))} SELECT COUNT(*) AS count FROM learning_mistakes WHERE ${inPerson}`, id),
     ])
     const found = details!.results[0] as (Omit<StudiedLearning, 'owned' | 'lectures' | 'completed'> & { owned: number; revision: number; paidNote: string; edits: number; keeps: number; asks: number }) | undefined
     if (!found) return null
@@ -174,6 +235,7 @@ export class Study extends ScopedRepository {
       paid: paid.length ? { note: paidNote, modules: paid, lectures: closedLectures!.results as LectureSummary[] } : null, upcoming: upcoming!.results as LectureSummary[],
       sections: (sections!.results as MaterialRow[]).map(citedMaterial), boards: boards!.results as LearningOverview['boards'],
       materials: (materials!.results as { id: string; title: string; file: string | null }[]).map(ownMaterialOf), attempts: attempts!.results as LectureAttempt[],
+      mistakes: (missed!.results[0] as { count: number }).count,
     }
   }
 

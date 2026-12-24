@@ -1,4 +1,4 @@
-import type { ItemPage, ItemResponse, LearnerLessonPages, LearningCollection, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LectureRead, LessonAnswer, LessonPosition, StudiedLearning } from '@testready/shared'
+import type { ItemPage, ItemResponse, LearnerLessonPages, LearnerHome, LearningCollection, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LecturePicture, LectureRead, LessonAnswer, LessonPosition } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgRequest, orgUrl } from '@/app/organization'
 import { readLesson } from './lesson/lessonPages'
@@ -15,10 +15,13 @@ export interface StudiedLecture { lecture: LearningLecture; position: LessonPosi
 
 /** What someone studying a learning reads and saves. */
 export const studyApi = {
-  learnings: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<StudiedLearning>>(withQuery('/learnings', { cursor }), signal),
+  /** Home, with the learner's week up to the day that began at `today` where they are. */
+  home: (today: number, signal: AbortSignal) => orgRequest<LearnerHome>(withQuery('/home', { today }), signal),
   /** The collections the member can make a learning of their own from. */
   places: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearningCollection>>(withQuery('/learning-places', { cursor }), signal),
   overview: (id: string, signal: AbortSignal) => orgRequest<{ learning: LearningOverview }>(learningPath(id), signal),
+  /** The boards of a module's lectures, a page at a time. */
+  pictures: (id: string, module: string, cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LecturePicture>>(withQuery(`${learningPath(id)}/pictures`, { module, cursor }), signal),
   mistakes: (id: string, cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearningMistake>>(withQuery(`${learningPath(id)}/mistakes`, { cursor }), signal),
   /** The lecture with its lesson read whole, a page of its pages at a time, at one revision (`readLesson`). */
   lecture: async (learning: string, id: string, signal: AbortSignal): Promise<StudiedLecture> => {

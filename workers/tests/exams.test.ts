@@ -40,7 +40,7 @@ describe('exams', () => {
     expect(attempt).toMatchObject({ answered: 1, correct: 0, currentQuestion: { response: choose('A'), feedback: null } })
     attempt = await alice.answer(attempt, 'B')
     attempt = await alice.answer(await alice.move(attempt, 3), 'A')
-    expect(attempt).toMatchObject({ answered: 2, correct: 0, answeredPositions: [0, 3], currentQuestion: { response: choose('A'), feedback: null } })
+    expect(attempt).toMatchObject({ answered: 2, correct: 0, answeredPositions: [0, 3], wrongPositions: [], currentQuestion: { response: choose('A'), feedback: null } })
     expect(await alice.history()).toEqual([expect.objectContaining({ id: attempt.id, correct: 0, status: 'in_progress' })])
     expect((await alice.sets()).map(set => set.mistakeCount)).toEqual([0])
     expect((await alice.exams())[0]!.latestAttempt).toMatchObject({ id: attempt.id, status: 'in_progress', correct: 0, passed: null })

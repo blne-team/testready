@@ -4,8 +4,8 @@ import { ArrowRight, Check } from '@lucide/vue'
 import type { ItemResponse, LearningLecture, LessonPosition } from '@testready/shared'
 import { useAttemptStart } from '@/app/attempts'
 import { useRequestTask } from '@/app/useRequestTask'
+import SurfaceHeader from '@/ui/SurfaceHeader.vue'
 import { useI18nStore } from '@/i18n/store'
-import BackLink from '@/ui/BackLink.vue'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -72,25 +72,26 @@ const stale = computed(() => tasks.some(({ failure }) => failure.value?.code ===
 
 <template>
   <div class="flex h-full min-h-0 flex-1 flex-col">
-    <header class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 sm:px-4">
-      <BackLink class="ms-0! self-center" :to="{ name: 'learning' }" :label="overview.title" />
-      <h1 class="min-w-0 flex-1 truncate font-medium"><ContentName>{{ lecture.title }}</ContentName></h1>
-      <span v-if="place.completed.value" class="flex items-center gap-1 text-sm text-primary"><Check class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('lectureCompleted') }}</span></span>
-      <Button v-if="!overview.owned" variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="i18n.t('lectureFeedback')" aria-haspopup="dialog" @click="openFeedback">
-        <domain.lectureFeedback aria-hidden="true" /><span class="max-md:hidden">{{ i18n.t('lectureFeedback') }}</span>
-      </Button>
-      <Button v-if="running" size="sm" class="pointer-coarse:h-11" as-child>
-        <RouterLink :to="{ name: 'attempt', params: { attemptId: running.id } }"><domain.checkpoint aria-hidden="true" />{{ i18n.t('lectureResumeCheckpoint') }}</RouterLink>
-      </Button>
-      <!-- Before the lesson is over a phone has better use for the room. -->
-      <Button v-else-if="lecture.practice" size="sm" class="pointer-coarse:h-11" :class="!place.completed.value && !taken.length && 'max-sm:hidden'" :variant="place.completed.value && !taken.length ? 'default' : 'outline'" :disabled="checkpoint.busy.value"
-        @click="checkpoint.start({ kind: 'checkpoint', lectureId })">
-        <domain.checkpoint aria-hidden="true" />{{ i18n.t(taken.length ? 'lectureRetakeCheckpoint' : 'lectureTakeCheckpoint') }}
-      </Button>
-      <Button v-if="next && place.completed.value" size="sm" class="pointer-coarse:h-11" :variant="lecture.practice && !taken.length ? 'outline' : 'default'" as-child>
-        <RouterLink :to="{ name: 'lecture', params: { lectureId: next.id } }">{{ i18n.t('lectureNext') }}<ArrowRight class="rtl:rotate-180" aria-hidden="true" /></RouterLink>
-      </Button>
-    </header>
+    <SurfaceHeader :trail="[{ to: { name: 'learnings' }, label: i18n.t('learningPlural') }, { to: { name: 'learning' }, label: overview.title }]">
+      <ContentName>{{ lecture.title }}</ContentName>
+      <template #actions>
+        <span v-if="place.completed.value" class="flex items-center gap-1 text-sm text-primary"><Check class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('lectureCompleted') }}</span></span>
+        <Button v-if="!overview.owned" variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="i18n.t('lectureFeedback')" aria-haspopup="dialog" @click="openFeedback">
+          <domain.lectureFeedback aria-hidden="true" /><span class="max-md:hidden">{{ i18n.t('lectureFeedback') }}</span>
+        </Button>
+        <Button v-if="running" size="sm" class="pointer-coarse:h-11" as-child>
+          <RouterLink :to="{ name: 'attempt', params: { attemptId: running.id } }"><domain.checkpoint aria-hidden="true" />{{ i18n.t('lectureResumeCheckpoint') }}</RouterLink>
+        </Button>
+        <!-- Before the lesson is over a phone has better use for the room. -->
+        <Button v-else-if="lecture.practice" size="sm" class="pointer-coarse:h-11" :class="!place.completed.value && !taken.length && 'max-sm:hidden'" :variant="place.completed.value && !taken.length ? 'default' : 'outline'" :disabled="checkpoint.busy.value"
+          @click="checkpoint.start({ kind: 'checkpoint', lectureId })">
+          <domain.checkpoint aria-hidden="true" />{{ i18n.t(taken.length ? 'lectureRetakeCheckpoint' : 'lectureTakeCheckpoint') }}
+        </Button>
+        <Button v-if="next && place.completed.value" size="sm" class="pointer-coarse:h-11" :variant="lecture.practice && !taken.length ? 'outline' : 'default'" as-child>
+          <RouterLink :to="{ name: 'lecture', params: { lectureId: next.id } }">{{ i18n.t('lectureNext') }}<ArrowRight class="rtl:rotate-180" aria-hidden="true" /></RouterLink>
+        </Button>
+      </template>
+    </SurfaceHeader>
     <WorkspaceNotice v-if="message" class="shrink-0 rounded-none border-x-0 border-t-0" :text="i18n.t(message)" tone="error">
       <Button v-if="stale" size="sm" variant="outline" @click="emit('changed')">{{ i18n.t('lectureReload') }}</Button>
     </WorkspaceNotice>

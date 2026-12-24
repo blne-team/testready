@@ -16,36 +16,45 @@ export const useOrganization = defineStore('organization', () => {
   const session = useSession()
   const i18n = useI18nStore()
   const current = shallowRef<OrganizationSession>()
-  let opening: { slug: string; result: Promise<OrganizationRefusal | null> } | undefined
+  let opening: { slug: string; controller: AbortController; result: Promise<OrganizationRefusal | null> } | undefined
 
-  async function read(slug: string): Promise<OrganizationRefusal | null> {
+  async function read(slug: string, signal: AbortSignal): Promise<OrganizationRefusal | null> {
     if (!await session.read()) return 'signed-out'
     const membership = session.memberships.find(({ organization }) => organization.slug === slug)
     if (!membership) return 'not-a-member'
     if (membership.status !== 'active') return 'suspended'
-    const opened = await hostedRequest<OrganizationSession>(`/orgs/${membership.organization.id}/session`, new AbortController().signal)
+    const opened = await hostedRequest<OrganizationSession>(`/orgs/${membership.organization.id}/session`, signal)
+    signal.throwIfAborted()
     i18n.applyLanguages(opened.languages)
     current.value = opened
     return null
+  }
+
+  /** Leaves the organization, or stops opening one. */
+  function leave() {
+    opening?.controller.abort()
+    opening = undefined
+    current.value = undefined
   }
 
   /** Opens the organization `slug` names, unless it is open; why it cannot be when it is not theirs. */
   function open(slug: string): Promise<OrganizationRefusal | null> {
     if (current.value?.organization.slug === slug) return Promise.resolve(null)
     if (opening?.slug === slug) return opening.result
-    current.value = undefined
-    const result = read(slug).finally(() => { opening = undefined })
-    opening = { slug, result }
+    leave()
+    const controller = new AbortController()
+    const result = read(slug, controller.signal).finally(() => { if (opening?.controller === controller) opening = undefined })
+    opening = { slug, controller, result }
     return result
   }
 
   function close() {
-    current.value = undefined
+    leave()
     i18n.applyLanguages()
   }
 
-  // What someone may do ends with their session.
-  watch(() => session.account?.id, close, { flush: 'sync' })
+  // What someone may do ends with their session, also what was still being asked for them. Learning who they are ends nothing.
+  watch(() => session.account?.id, (_now, before) => { if (before !== undefined) close() }, { flush: 'sync' })
 
   const somewhere = computed(() => new Set(current.value?.heldSomewhere))
   /** Whether the member holds `permission` anywhere here: enough to offer a page. What they may do with a record, the record says (`can`). */

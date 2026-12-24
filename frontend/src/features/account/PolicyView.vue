@@ -2,11 +2,10 @@
 import { shallowRef, watch } from 'vue'
 import { useRequestTask } from '@/app/useRequestTask'
 import { localeDirection, type Locale } from '@/i18n/messages'
+import ReadState from '@/app/ReadState.vue'
+import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
-import PageHeader from '@/ui/PageHeader.vue'
-import { Button } from '@/ui/components/button'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { policies, policyText, policyValues, type PolicyKind } from './policies'
 
 /**
@@ -32,11 +31,9 @@ watch([() => i18n.locale, () => props.kind], load, { immediate: true })
 </script>
 
 <template>
-  <article class="mx-auto max-w-3xl space-y-6">
-    <PageHeader :title="i18n.t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle')" />
-    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
-      <Button variant="outline" size="sm" type="button" :disabled="busy" @click="load">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
-    <MarkdownText v-else-if="policy" :text="policy.markdown" :lang="policy.locale" :dir="localeDirection(policy.locale)" />
-  </article>
+  <PageFrame width="reading" :title="i18n.t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle')">
+    <ReadState v-slot="{ value }" :value="policy" :message="message" :busy="busy" @retry="load">
+      <MarkdownText :text="value.markdown" :lang="value.locale" :dir="localeDirection(value.locale)" />
+    </ReadState>
+  </PageFrame>
 </template>

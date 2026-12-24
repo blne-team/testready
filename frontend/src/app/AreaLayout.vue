@@ -3,15 +3,16 @@ import { computed, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { cn } from 'cn'
 import { Separator } from '@/ui/components/separator'
-import { Sidebar, SidebarContent, SidebarRail } from '@/ui/components/sidebar'
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarRail } from '@/ui/components/sidebar'
 import { provideSidebarContext, SIDEBAR_KEYBOARD_SHORTCUT } from '@/ui/components/sidebar/utils'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import CloseSidebarOnNavigate from './CloseSidebarOnNavigate.vue'
 import SidebarToggle from './SidebarToggle.vue'
 
 /**
- * The frame of an area with its own sub-navigation (Learning, Practice, the manager workspace): the area's navigation in
- * a sidebar below the site header, collapsible to icons on wider screens and a sheet on phones, beside the page.
+ * A page beside its navigation: a sidebar below the site header, collapsible to icons on wider screens and a sheet on
+ * phones. The shell frames every page with it, and a page with no `sidebar` stands alone, so that a page never starts over
+ * when its navigation comes or goes. `header` and `footer` hold what is above and below the links.
  *
  * The sidebar remembers whether the learner left it open while the tab is open; nothing is stored on the device, so this
  * frame provides the sidebar state itself instead of the generated provider, which keeps it in a cookie. `collapsed`
@@ -58,10 +59,12 @@ const leftOpen = ref(true)
   <div data-slot="sidebar-wrapper" :class="cn('group/sidebar-wrapper flex w-full [--sidebar-width:16rem] [--sidebar-width-icon:3rem]',
     fill ? 'min-h-0 flex-1' : 'min-h-[calc(100svh-var(--site-header-height))]')">
     <CloseSidebarOnNavigate />
-    <Sidebar collapsible="icon" class="top-(--site-header-height) h-[calc(100svh-var(--site-header-height))]!">
+    <Sidebar v-if="$slots.sidebar" collapsible="icon" class="top-(--site-header-height) h-[calc(100svh-var(--site-header-height))]!">
+      <SidebarHeader v-if="$slots.header"><slot name="header" /></SidebarHeader>
       <SidebarContent>
         <nav :aria-label="label"><slot name="sidebar" /></nav>
       </SidebarContent>
+      <SidebarFooter v-if="$slots.footer"><slot name="footer" /></SidebarFooter>
       <SidebarRail />
     </Sidebar>
     <!-- The page's main landmark is the shell's; this column is a plain container. -->

@@ -6,12 +6,12 @@ import { useOrganization } from '@/app/organization'
 import { useSession } from '@/app/session'
 import SignInPrompt from '@/app/SignInPrompt.vue'
 import { useRequestTask } from '@/app/useRequestTask'
+import ReadState from '@/app/ReadState.vue'
+import PageFrame from '@/ui/PageFrame.vue'
+import ListRow from '@/ui/ListRow.vue'
+import RowList from '@/ui/RowList.vue'
 import { useI18nStore } from '@/i18n/store'
-import LoadingState from '@/ui/LoadingState.vue'
-import PageHeader from '@/ui/PageHeader.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Badge } from '@/ui/components/badge'
-import { Button } from '@/ui/components/button'
 
 /** The site's front door: signing in, then the organization the person belongs to, or which of them to open. */
 const i18n = useI18nStore()
@@ -32,23 +32,21 @@ watch(() => session.account && open.value, organizations => {
 </script>
 
 <template>
-  <section class="mx-auto grid w-full max-w-xl gap-5">
-    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)"><Button variant="outline" size="sm" @click="load">{{ i18n.t('commonRetry') }}</Button></WorkspaceNotice>
-    <LoadingState v-else-if="session.account === undefined" :label="i18n.t('workspaceCheckingSession')" />
-    <SignInPrompt v-else-if="session.account === null" prompt="startIntro" />
-    <template v-else>
-      <PageHeader :title="i18n.t('organizationsYours')" />
+  <PageFrame width="narrow" :title="session.account ? i18n.t('organizationsYours') : undefined">
+    <ReadState :value="session.account" :message="message" :loading="i18n.t('workspaceCheckingSession')" @retry="load">
       <p v-if="!session.memberships.length" class="text-muted-foreground">{{ i18n.t('organizationsNone') }}</p>
-      <ul v-else class="divide-y rounded-xl border">
+      <RowList v-else>
         <li v-for="{ organization, status } in session.memberships" :key="organization.id">
-          <RouterLink :to="{ name: 'home', params: { organization: organization.slug } }"
-            class="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-            <bdi class="min-w-0 flex-1 font-medium wrap-anywhere">{{ organization.name }}</bdi>
-            <Badge v-if="status === 'suspended'" variant="outline">{{ i18n.t('organizationSuspendedBadge') }}</Badge>
-            <ChevronRight class="size-5 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
-          </RouterLink>
+          <ListRow :to="{ name: 'home', params: { organization: organization.slug } }">
+            <bdi>{{ organization.name }}</bdi>
+            <template #end>
+              <Badge v-if="status === 'suspended'" variant="outline">{{ i18n.t('organizationSuspendedBadge') }}</Badge>
+              <ChevronRight class="size-5 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+            </template>
+          </ListRow>
         </li>
-      </ul>
-    </template>
-  </section>
+      </RowList>
+    </ReadState>
+    <SignInPrompt v-if="session.account === null" prompt="startIntro" />
+  </PageFrame>
 </template>

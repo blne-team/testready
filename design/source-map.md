@@ -25,13 +25,18 @@ frontend/src/
                 member may do, and `orgRequest`, which every call of its pages goes through), pageAccess.ts with AccessGate (the
                 one place that decides whether a page opens, from its route's `meta.for` and `meta.needs`).
                 Where to go: areas.ts (Learn, Teach and Manage: each area's pages and the permissions that open them),
-                useNavigation.ts, router.ts, SiteHeader, AreaLinks, PhoneNavigation, OrganizationMenu, AccountMenu.
+                useNavigation.ts, router.ts, AreaLayout (the sidebar every page stands beside), AreaLinks, CommandMenu (going
+                anywhere by name), and on phones SiteHeader and PhoneNavigation. OrganizationMenu, and AccountMenu, which also holds the interface
+                language (LanguageMenu has it for someone who has not signed in).
+                learnings.ts, the list both the library and the command menu read.
                 Shared by features: http.ts, useRequestTask (one request at a time with its outcome message), paging.ts with
                 PagedRows (a paged list in each of its states), attempts.ts (starting an attempt and handing it to its page),
-                useDraft, LearningRow, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts
+                useDraft, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts
   features/     Each owns its views, composables and api.ts, and never imports another.
-                home/ where a member goes on. practice/ sets, exams, records, and one page for every attempt (AttemptView with
-                useAttempt; attemptSource.ts, how each kind shows itself; examClock.ts). learning/ the library, a learning
+                practice/ sets, exams, records, and one page for every attempt (AttemptView with
+                useAttempt; attemptSource.ts, how each kind shows itself; answerStates.ts, how each question stands; examClock.ts).
+                learning/ home/ (where a member goes on), the library, path/ (a learning's modules and lectures with the
+                learner's place), LectureBoard (a lecture's own board as its picture, drawn by lesson/LessonPicture), a learning
                 (LearningView reads it once for its pages, `useLearning`), its mistakes, and lectures/ (LectureStudy, usePlace)
                 on lesson/LessonBoard, the one surface a lesson is played on, for learners and for authors who preview it.
                 account/ the front door (StartView), joining, sign-in methods and appearance, policies
