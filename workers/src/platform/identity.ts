@@ -41,17 +41,6 @@ export class IdentityRepository {
   constructor(private readonly db: D1Database) {}
 
   /**
-   * The statement that starts browser session `token` for account `account` while the account is active and `condition`
-   * holds (both SQL over the `?` arguments in `args`), to run in the batch that signs the person in.
-   */
-  async sessionStatement(token: string, account: string, args: readonly unknown[], condition = '1') {
-    return this.db.prepare(`
-      INSERT INTO sessions (token_digest, user_id, expires_at)
-      SELECT ?, u.id, ? FROM users u WHERE u.id = ${account} AND ${activeAccount('u')} AND ${condition}
-    `).bind(await digest(token), Date.now() + sessionLimits.browserMs, ...args)
-  }
-
-  /**
    * The read of the signed-in account of the session whose token digest is `tokenDigest`, which must be a browser's
    * session or, when `agent`, an agent's; an agent's account carries the access the person granted it.
    */
@@ -88,13 +77,14 @@ export class IdentityRepository {
     await this.db.prepare('DELETE FROM sessions WHERE token_digest = ?').bind(await digest(token)).run()
   }
 
+  /** Removes expired links, ceremonies and sessions. An agent whose session expired goes first, and takes its session with it. */
   async cleanup() {
     const now = Date.now()
     await this.db.batch([
-      this.db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').bind(now),
-      this.db.prepare('DELETE FROM account_links WHERE expires_at <= ?').bind(now),
-      this.db.prepare('DELETE FROM provider_sign_ins WHERE expires_at <= ?').bind(now),
-      this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
+      ...['login_challenges', 'invitation_links', 'recovery_links', 'provider_sign_ins'].map(table => this.db.prepare(`DELETE FROM ${table} WHERE expires_at <= ?`).bind(now)),
+      this.db.prepare(`DELETE FROM resources WHERE (organization_id, id) IN (SELECT agent.organization_id, agent.id FROM agent_connections agent
+        JOIN sessions ended ON ended.token_digest = agent.session_digest WHERE ended.expires_at <= ?)`).bind(now),
+      this.db.prepare('DELETE FROM sessions WHERE expires_at <= ? AND agent = 0').bind(now),
     ])
   }
 }

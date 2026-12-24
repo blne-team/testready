@@ -58,22 +58,23 @@ const cookieOptions = { secure: true, httpOnly: true, sameSite: 'Strict', path: 
 
 /**
  * Starts a ceremony in this browser: stores the options' challenge under a new sign-in cookie, replacing any ceremony the
- * browser had started, for registering a passkey of account `userId`, or for signing in when it is null.
+ * browser had started, for registering a passkey of account `accountId`, or, when it is null, for signing in or for a new
+ * account. A signature says whether it registers a passkey or signs in, so neither passes for the other.
  */
-async function begin(c: RequestContext, challenge: string, userId: string | null) {
+async function begin(c: RequestContext, challenge: string, accountId: string | null) {
   const browser = getCookie(c, LOGIN_COOKIE) ?? randomToken()
-  await c.env.DB.prepare(`INSERT OR REPLACE INTO login_challenges (browser_digest, challenge, user_id, expires_at) VALUES (?, ?, ?, ?)`)
-    .bind(await digest(browser), challenge, userId, Date.now() + sessionLimits.ceremonyMs).run()
+  await c.env.DB.prepare(`INSERT OR REPLACE INTO login_challenges (browser_digest, challenge, account_id, expires_at) VALUES (?, ?, ?, ?)`)
+    .bind(await digest(browser), challenge, accountId, Date.now() + sessionLimits.ceremonyMs).run()
   setCookie(c, LOGIN_COOKIE, browser, cookieOptions)
 }
 
-/** Ends this browser's ceremony for `userId` (null for a sign-in): its challenge once, or null when it has none in time. */
-async function consume(c: RequestContext, userId: string | null) {
+/** Ends this browser's ceremony for `accountId` (null for a sign-in or a new account): its challenge once, or null when it has none in time. */
+async function consume(c: RequestContext, accountId: string | null) {
   const browser = getCookie(c, LOGIN_COOKIE)
   setCookie(c, LOGIN_COOKIE, '', { ...cookieOptions, maxAge: 0 })
   if (!browser) return null
-  return c.env.DB.prepare(`DELETE FROM login_challenges WHERE browser_digest = ? AND user_id IS ? AND expires_at > ? RETURNING challenge`)
-    .bind(await digest(browser), userId, Date.now()).first<string>('challenge')
+  return c.env.DB.prepare(`DELETE FROM login_challenges WHERE browser_digest = ? AND account_id IS ? AND expires_at > ? RETURNING challenge`)
+    .bind(await digest(browser), accountId, Date.now()).first<string>('challenge')
 }
 
 /** Options to sign in with any passkey of this site, which the browser lets the person choose. */
@@ -84,7 +85,8 @@ export async function signInOptions(c: RequestContext) {
 }
 
 interface RegisteringAccount {
-  id: string
+  /** Null for an account the passkey will create. */
+  id: string | null
   name: string
   email: string | null
   webauthnUserId: string
@@ -95,7 +97,7 @@ interface RegisteringAccount {
  * authenticator does not register twice.
  */
 export async function registrationOptions(c: RequestContext, account: RegisteringAccount) {
-  const { results: existing } = await c.env.DB.prepare('SELECT credential_id AS id, transports FROM passkeys WHERE user_id = ?')
+  const { results: existing } = await c.env.DB.prepare('SELECT credential_id AS id, transports FROM passkeys WHERE account_id = ?')
     .bind(account.id).all<{ id: string; transports: string }>()
   const options = await generateRegistrationOptions({
     rpName: 'TestReady',
@@ -112,12 +114,13 @@ export async function registrationOptions(c: RequestContext, account: Registerin
 }
 
 /**
- * Verifies a new passkey for account `userId` against this browser's registration challenge, or null when it does not
- * verify. `store` is the statement that stores it under `id` while the account has room for another passkey, no account
- * holds the credential yet, and `condition` (SQL over the `?` arguments in `args`) holds.
+ * Verifies a new passkey against this browser's registration challenge for account `accountId` (null for a new account), or
+ * null when it does not verify. `store` is the statement that stores it under `id` for account `account` while the account
+ * has room for another passkey, no account holds the credential yet, and `condition` (SQL over `args`, from ?1) holds; it
+ * returns a row when it did.
  */
-export async function verifiedPasskey(c: RequestContext, userId: string, credential: RegistrationResponseJSON, name: string) {
-  const challenge = await consume(c, userId)
+export async function verifiedPasskey(c: RequestContext, accountId: string | null, credential: RegistrationResponseJSON, name: string) {
+  const challenge = await consume(c, accountId)
   if (!challenge) return null
   const verification = await verifyRegistrationResponse({
     response: credential, expectedChallenge: challenge, expectedOrigin: relyingParty(c).origin, expectedRPID: relyingParty(c).rpID,
@@ -129,17 +132,19 @@ export async function verifiedPasskey(c: RequestContext, userId: string, credent
   return {
     id,
     credentialId: verified.id,
-    store: (condition: string, args: readonly unknown[]) => c.env.DB.prepare(`
-      INSERT INTO passkeys (id, user_id, credential_id, public_key, counter, transports, backed_up, name, created_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) < ?
-        AND NOT EXISTS (SELECT 1 FROM passkeys WHERE credential_id = ?) AND ${condition}
-    `).bind(id, userId, verified.id, toBase64(verified.publicKey, 'base64url'), verified.counter,
-      JSON.stringify(verified.transports ?? []), Number(credentialBackedUp), name, Date.now(), userId, passkeyLimits.perAccount, verified.id, ...args),
+    store(account: string, condition: string, args: readonly unknown[]) {
+      const at = (index: number) => `?${args.length + index}`
+      return c.env.DB.prepare(`INSERT INTO passkeys (id, account_id, credential_id, public_key, counter, transports, backed_up, name, created_at)
+        SELECT ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(at).join(', ')} WHERE (SELECT COUNT(*) FROM passkeys WHERE account_id = ${at(2)}) < ${at(10)}
+          AND NOT EXISTS (SELECT 1 FROM passkeys WHERE credential_id = ${at(3)}) AND ${condition} RETURNING id`)
+        .bind(...args, id, account, verified.id, toBase64(verified.publicKey, 'base64url'), verified.counter, JSON.stringify(verified.transports ?? []),
+          Number(credentialBackedUp), name, Date.now(), passkeyLimits.perAccount)
+    },
   }
 }
 
 interface StoredPasskey {
-  userId: string
+  accountId: string
   credentialId: string
   publicKey: string
   counter: number
@@ -153,7 +158,7 @@ interface StoredPasskey {
 export async function verifiedSignIn(c: RequestContext, credential: AuthenticationResponseJSON) {
   const challenge = await consume(c, null)
   if (!challenge) return null
-  const stored = await c.env.DB.prepare(`SELECT user_id AS userId, credential_id AS credentialId, public_key AS publicKey, counter, transports
+  const stored = await c.env.DB.prepare(`SELECT account_id AS accountId, credential_id AS credentialId, public_key AS publicKey, counter, transports
     FROM passkeys WHERE credential_id = ?`).bind(credential.id).first<StoredPasskey>()
   if (!stored) return null
   const passkey: WebAuthnCredential = {

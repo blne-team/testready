@@ -1,10 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { expect } from 'vitest'
-import { newId } from '@testready/shared'
-import { issueLinkStatement } from '../../src/sign-in/account-links'
-import { digest, randomToken } from '../../src/platform/digest'
-import { IdentityRepository } from '../../src/platform/identity'
+import { newId, type ProviderSignInPurpose } from '@testready/shared'
+import { randomToken } from '../../src/platform/digest'
+import { sessionStatement } from '../../src/access/sessions'
 import { type IdentityClaims, identityProvider } from './identity-provider'
 import { type CeremonyFault, TestPasskey } from './passkeys'
 
@@ -147,28 +146,14 @@ export async function addPasskey(cookie: string, name = 'Laptop') {
 }
 
 /**
- * An invited account named `name` with an unclaimed invitation link, created in D1 as a deployment operator creates an
- * owner: its id and the link's token.
- */
-export async function invitedAccount(name: string, role: 'learner' | 'manager' | 'owner' = 'learner') {
-  const id = newId()
-  const token = randomToken()
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').bind(id, name, role),
-    issueLinkStatement(env.DB, await digest(token), 'u', 'users u', 'u.id = ?', [id]),
-  ])
-  return { id, token }
-}
-
-/**
  * Signs `subject` in at the test deployment's provider for `purpose`, from a browser holding session `cookie` if given:
  * starts the sign-in, approves it at the provider and follows the callback. The callback response, the result it reports
  * to the SPA, the page it returns to, and the session cookie it set, if any.
  */
-export async function providerSignIn(subject: string, { purpose = 'sign_in', token, cookie, claims, returnTo = '/my-practice' }: {
-  purpose?: 'sign_in' | 'claim' | 'link'; token?: string; cookie?: string; claims?: IdentityClaims; returnTo?: string
+export async function providerSignIn(subject: string, { purpose = 'sign_in', token, organization, cookie, claims, returnTo = '/my-practice' }: {
+  purpose?: ProviderSignInPurpose; token?: string; organization?: string; cookie?: string; claims?: IdentityClaims; returnTo?: string
 } = {}) {
-  const start = await call(`${api}/auth/provider/start`, { method: 'POST', cookie, body: { provider: identityProvider.id, purpose, ...token && { token }, returnTo } })
+  const start = await call(`${api}/auth/provider/start`, { method: 'POST', cookie, body: { provider: identityProvider.id, purpose, ...token && { token }, ...organization && { organization }, returnTo } })
   const { url } = await json(start)
   const callback = await identityProvider.authorize(url, subject, claims)
   const response = await call(`${callback.pathname}${callback.search}`, { cookie: cookies(cookieOf(start, providerCookieName), cookie) })
@@ -178,45 +163,21 @@ export async function providerSignIn(subject: string, { purpose = 'sign_in', tok
   return { response, callbackPath: `${callback.pathname}${callback.search}`, result: outcome.get('result'), to: outcome.get('to'), cookie: cookieOf(response, sessionCookieName) }
 }
 
-/** The passkey of each person a test signed in, by subject, so signing in again reaches the same account. */
-const people = new Map<string, TestPasskey>()
-/** The account of each person a test signed in without a ceremony, by subject, so signing in again reaches it. */
+/** The account of each person a test signed in, by subject, so signing in again reaches it. */
 const accounts = new Map<string, string>()
-export const forgetPeople = () => {
-  people.clear()
-  accounts.clear()
-}
+export const forgetPeople = () => accounts.clear()
 
 /**
- * Signs in `subject` and returns the session cookie: the first time, by inviting a new account named `subject` and
- * claiming the invitation with a passkey; after that, with that passkey.
- */
-export async function session(subject: string) {
-  const known = people.get(subject)
-  if (known) {
-    const { response, cookie } = await passkeySignIn(known)
-    await expectStatus(response, 204)
-    return cookie!
-  }
-  const { token } = await invitedAccount(subject)
-  const { response, passkey, cookie } = await claimLink(token)
-  await expectStatus(response, 204)
-  people.set(subject, passkey)
-  return cookie!
-}
-
-/**
- * Signs `subject` in without a sign-in ceremony, for tests that are not about signing in: an active account named
- * `subject` the first time, and a new browser session started by the platform's own session statement, as a sign-in batch
- * starts one. The account's id and session cookie. Tests of signing in use `session`, which runs the real ceremonies.
+ * Signs `subject` in without a ceremony: an account named `subject` the first time in a test, and a new browser session
+ * started by the statement every sign-in uses. The account's id and session cookie. The sign-in tests run the ceremonies.
  */
 export async function directSession(subject: string) {
   const known = accounts.get(subject)
   const id = known ?? newId()
   const token = randomToken()
   await env.DB.batch([
-    ...known ? [] : [env.DB.prepare(`INSERT INTO users (id, name, status) VALUES (?, ?, 'active')`).bind(id, subject)],
-    await new IdentityRepository(env.DB).sessionStatement(token, '?', [id]),
+    ...known ? [] : [env.DB.prepare('INSERT INTO accounts (id, name, created_at) VALUES (?, ?, ?)').bind(id, subject, Date.now())],
+    await sessionStatement(env.DB, token, '?1', [id]),
   ])
   accounts.set(subject, id)
   return { id, cookie: `${sessionCookieName}${token}` }
@@ -225,7 +186,7 @@ export async function directSession(subject: string) {
 export const sessionToken = (cookie: string) => cookie.slice(sessionCookieName.length)
 
 /** The signed-in account, as the client sees it. */
-export async function account(cookie: string) {
+export async function account(cookie: string | undefined) {
   return (await json(await call(`${api}/auth/session`, { cookie }))).account
 }
 

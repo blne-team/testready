@@ -1,6 +1,6 @@
 # Organizations and access
 
-**Status: being built in phase 1.** The permission catalogue ([permissions.ts](../../packages/shared/src/permissions.ts)) and the access rule ([rule.ts](../../workers/src/access/rule.ts)) are built and tested on the [target schema](schema.sql). No route uses them yet. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
+**Status: being built in phase 1.** Built and tested: the [permission catalogue](../../packages/shared/src/permissions.ts), the [access rule](../../workers/src/access/rule.ts), sessions and routes of an organization ([access/](../../workers/src/access/)), signing in and links ([sign-in/](../../workers/src/sign-in/)), and [members](../../workers/src/management/members.ts). Groups, giving roles and agents are next. Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
 
 ## Tables
 
@@ -113,11 +113,12 @@ classDiagram
     +unassign(principal, scope, role)
     +saveRole(role)
   }
-  class PeopleRepository {
-    +members(cursor)
+  class MemberRepository {
+    +page(query, cursor, status)
     +invite(name, email, groups)
-    +setStatus(member, status)
-    +issueRecovery(member)
+    +setSuspended(member, suspended)
+    +recover(member)
+    +endSessions(member)
     +remove(member)
   }
   class GroupRepository {
@@ -137,7 +138,7 @@ classDiagram
     +close(organization)
   }
   AccessRepository ..> AccessModule
-  PeopleRepository ..> AccessModule
+  MemberRepository ..> AccessModule
   GroupRepository ..> AccessModule
 ```
 

@@ -66,8 +66,8 @@ export const collectionLimits = { title: 150, audienceGroups: 50 } as const
 export const peopleLimits = { groupName: 100, accountSearch: 150, accountLookup: 254, accountName: 120, email: 254, invitationGroups: 50 } as const
 
 /**
- * The account an invitation creates: its name and an optional contact email. Staff invitations and the operator's owner
- * script (`workers/scripts/owner-link.mjs`) read them alike.
+ * The account an invitation creates: its name and an optional contact email. Invitations and the script that
+ * makes the first operator (`workers/scripts/operator-link.mjs`) read them alike.
  */
 export const invitedAccountFields = {
   name: z.string().trim().min(1).max(peopleLimits.accountName),

@@ -12,7 +12,7 @@ What we build for:
 
 The code is single-tenant until phase 1, organizations and access, lands. [design/README.md](design/README.md) says what is built and what comes next, and [design/platform-redesign.md](design/platform-redesign.md#build-order) numbers the phases.
 
-- **For phase 1,** read [organizations](design/platform/organizations.md), [access](design/platform/access.md), [what becomes of each table](design/platform/data-model.md) and the [models](design/models/README.md) with their `schema.sql`. Follow them. When the code shows a design to be wrong, say so and fix the design in the same change.
+- **For phase 1,** read [organizations](design/platform/organizations.md), [access](design/platform/access.md), [what becomes of each table](design/platform/data-model.md) and the [models](design/models/README.md) with [schema.sql](workers/schema.sql). Follow them. When the code shows a design to be wrong, say so and fix the design in the same change.
 - **Replace, never layer.** No data migration, compatibility shim, feature flag for the old way or second path. A phase starts from an empty database and deletes the code it replaces. The production database stays until the owner asks for it to go.
 - Build only the phase that was agreed. Ask before starting another.
 

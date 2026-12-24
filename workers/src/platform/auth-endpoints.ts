@@ -13,6 +13,7 @@ type ApiEndpoint = `${typeof apiBase}/${string}`
 export const authEndpoints = {
   session: '/api/v1/auth/session',
   logout: '/api/v1/auth/logout',
+  organizations: '/api/v1/auth/organizations',
   passkeyOptions: '/api/v1/auth/passkey/options',
   passkey: '/api/v1/auth/passkey',
   link: '/api/v1/auth/link',

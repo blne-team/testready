@@ -20,7 +20,10 @@ export const hostedErrorCodes = [
   'agent_request_invalid', 'agent_limit', 'invalid_token', 'agent_request_too_large', 'agent_file_too_large',
   'lesson_view_unavailable', 'lesson_view_failed',
   // Staff workspace
-  'management_conflict', 'already_member', 'cannot_delete_account', 'email_taken',
+  'management_conflict', 'already_member', 'email_taken',
+  // Organizations: an address another organization has; the last owner of an organization, who stays until someone else is one;
+  // a recovery only an operator of the platform may do
+  'slug_taken', 'last_owner', 'operator_required',
   // A sign-in provider whose issuer another provider of the site has, or whose OpenID Connect metadata could not be read
   'sign_in_provider_taken', 'sign_in_provider_unreachable',
   // Practice; `no_mistakes` when a learner practises their mistakes, or makes a Mistake board, with none open; `exam_changed` when an exam was

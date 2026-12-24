@@ -114,8 +114,7 @@ workers/
                 authors share), the site's limits and every account's quotas (quotas.ts) with the one rule for a setting
                 learner groups give (group-settings.ts: groupSetting, the AI assignment's and the quotas'), the sign-in endpoints
                 (auth-endpoints.ts: authEndpoints, signInLimits), agent endpoints and the agent session header (agent-endpoints.ts)
-  src/sign-in/  how people get in: one-time account links and their one claim batch (account-links.ts: claimLinkStatements;
-                account-link-sql.ts), passkeys, sign-in providers
+  src/sign-in/  how people get in: one-time links and joining an organization (links.ts, link-sql.ts, new-account.ts, organization-door.ts), passkeys, sign-in providers
                 and their settings (sign-in-providers.ts, site-sign-in.ts, provider-routes.ts), auth and account routes
                 (auth-routes.ts, account-routes.ts)
   src/ai/       model handles and the auth headers of the provider registry (model.ts), the AI configuration editors manage
@@ -181,8 +180,8 @@ workers/
                 null together, single-row settings, foreign keys); code lists and limits live in the shared contract and are checked
                 at the route; scripts/ catalog SQL (catalog-sql.mjs --course <dir>: a course
                 pack, shaped by catalog/learning-pack.ts),
-                export-learning.mjs (a site's learning into a pack), owner-link.mjs and account-link.mjs (the SQL and one-time link
-                that create or recover an owner, issued as the site issues links) and the local preview (preview-local.mjs,
+                export-learning.mjs (a site's learning into a pack), operator-link.mjs and account-link.mjs (the SQL and one-time link
+                that create or recover an operator, issued as the site issues links) and the local preview (preview-local.mjs,
                 which seeds the sample pack or `--course <dir>`, imports and enables the example tutor skills in `tutor-skills/`, and prints
                 the preview people's links);
                 tests/ two Vitest projects: `unit` (tests/unit/: pure functions in Node, without the Workers or D1) and `workers`, the

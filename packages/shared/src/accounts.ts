@@ -76,11 +76,8 @@ export interface AccountLink {
   expiresAt: number
 }
 
-/** Whom a one-time link is for, shown before the person claims it: an invitation, or recovery of an active account. */
-export interface AccountLinkPreview {
-  name: string
-  purpose: 'invitation' | 'recovery'
-}
+/** Whom a one-time link is for, shown before the person claims it: an invitation to an organization, or recovery of an account. */
+export type AccountLinkPreview = { name: string } & ({ purpose: 'invitation'; organization: string } | { purpose: 'recovery' })
 
 /**
  * One page of the signed-in account's own data, as the account export (`GET /account/export`) returns it: the account the
@@ -111,25 +108,27 @@ export interface Passkey {
 
 /**
  * Why a browser starts a provider sign-in: to sign in to the account its identity is linked to, to claim a one-time link
- * by linking the identity to that link's account, or to link the identity to the account signed in to this browser.
+ * with the identity, to link the identity to the account signed in to this browser, or to join an organization that lets
+ * people register.
  */
-export const providerSignInPurposes = ['sign_in', 'claim', 'link'] as const
+export const providerSignInPurposes = ['sign_in', 'claim', 'link', 'register'] as const
 export type ProviderSignInPurpose = typeof providerSignInPurposes[number]
 
-/** `POST /auth/provider/start`: the provider, the purpose (with the link's token to claim one), and the page to return to. */
+/** `POST /auth/provider/start`: the provider, the purpose (with the link's token to claim one, or the organization to register in), and the page to return to. */
 export interface ProviderSignInStart {
   provider: string
   purpose: ProviderSignInPurpose
   token?: string
+  organization?: string
   returnTo: string
 }
 
 /**
  * How a provider sign-in ended, as `/#/signed-in?result=…&to=…` reports it to the SPA: signed in, joined through a link,
- * registered a new account with no permissions, linked in Settings, or refused because the identity is linked to no account, is already linked to another, or the
+ * registered in an organization, linked in Settings, stopped because the person already belongs to the organization, or refused because the identity is linked to no account, is already linked to another, or the
  * one-time link could no longer be claimed. `failed` covers every other failure, such as a cancelled sign-in.
  */
-export const providerSignInResults = ['signed_in', 'joined', 'registered', 'linked', 'not_linked', 'already_linked', 'link_invalid', 'failed'] as const
+export const providerSignInResults = ['signed_in', 'joined', 'registered', 'linked', 'already_member', 'not_linked', 'already_linked', 'link_invalid', 'failed'] as const
 export type ProviderSignInResult = typeof providerSignInResults[number]
 
 /** The longest page path a provider sign-in returns to. */

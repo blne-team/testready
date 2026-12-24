@@ -9,6 +9,8 @@ import { catalogRoutes } from './catalog/routes'
 import { removeUnusedFiles } from './learning/stored-file-uses'
 import { dataRoutes } from './management/data-routes'
 import { contentRoutes } from './management/content-routes'
+import { memberRoutes } from './management/member-routes'
+import { platformRoutes } from './management/platform-routes'
 import { peopleRoutes } from './management/people-routes'
 import { workspaceRoutes } from './management/workspace'
 import { siteRoutes } from './management/site-routes'
@@ -61,7 +63,8 @@ async function cleanUp(env: Bindings) {
   if (failures.length) throw new AggregateError(failures.map(failure => failure.reason), 'TestReady cleanup failed')
 }
 
-const app = new Hono<App>().basePath(apiBase)
+/** @internal The tests read which routes it has. */
+export const app = new Hono<App>().basePath(apiBase)
 const route = hostedRoute(app)
 
 // Set on the response each route returns, including the stored objects routes serve as their own Response. The public
@@ -91,6 +94,8 @@ route('GET', '/health', 'public', c => c.json({ ok: true }))
 app.route('/', authRoutes)
 app.route('/', providerRoutes)
 app.route('/account', accountRoutes)
+app.route('/platform', platformRoutes)
+app.route('/', memberRoutes)
 app.route('/account', accountExportRoutes)
 app.route('/catalog', catalogRoutes)
 app.route('/', practiceRoutes)

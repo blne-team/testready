@@ -1,6 +1,6 @@
 # Models
 
-**Status: design, 23 December 2026. Only lesson timing is built.** These documents turn the agreed designs into tables, types and classes. They say *what the parts are*. The design documents say *why*.
+**Status: design, 23 December 2026. Lesson timing is built, and phase 1 has begun.** These documents turn the agreed designs into tables, types and classes. They say *what the parts are*. The design documents say *why*.
 
 | Document | Covers | Built in |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 | [Records and the tutor](records-and-tutor.md) | Attempts, progress, conversations, runs | Phases 1 and 3 |
 | [Boards](boards.md) | Rooms, operations, suggestions, tasks | Phases 3 and 4 |
 | [Settings and files](settings-and-files.md) | Limits, AI configuration, stored files, audit | Phase 1 |
-| [schema.sql](schema.sql) | Every D1 table, as it stands after phase 3 | |
+| [schema.sql](../../workers/schema.sql) | Every D1 table. The branch of phase 1 runs on it. It is as it will stand after phase 3, so the four tables that stay until then (`board_items`, `tutor_proposals`, `active_tutor_runs`, `tutor_steers`) come back with the tutor | |
 
 ## How the code is organized
 
@@ -70,7 +70,7 @@ classDiagram
     #args
     #prepare(sql)
   }
-  ScopedRepository <|-- PeopleRepository
+  ScopedRepository <|-- MemberRepository
   ScopedRepository <|-- AccessRepository
   ScopedRepository <|-- ContentRepository
   ScopedRepository <|-- LearningRepository

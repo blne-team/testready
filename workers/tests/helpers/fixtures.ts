@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { item, learnerQuotaDefaults, newId, practiceSetRequests, type AttemptReviewPage, type AuditEvent, type PracticeSetChanges, type SavedQuestion, type ItemInput, type ItemResponse, type LearnerQuotas, type Question } from '@testready/shared'
 import { digest } from '../../src/platform/digest'
 import type { AccountScope } from '../../src/platform/request'
-import { account, api, call, directSession, expectStatus, json, manage, session, sessionToken } from './api'
+import { api, call, directSession, expectStatus, json, manage, sessionToken } from './api'
 
 /** The learner grants of the Search tutor, and of practice. */
 export const searching = ['search.view', 'search.explain']
@@ -15,8 +15,6 @@ export interface AccountSetup {
   permissions?: string[]
   /** Account-wide staff permissions. */
   management?: string[]
-  /** Signs in through the real passkey ceremony, for tests about the account's sign-in methods. */
-  passkey?: boolean
 }
 
 export interface TestAccount {
@@ -30,8 +28,8 @@ export interface TestAccount {
  * Signs in an account for `subject` (a new one the first time in a test) and gives it the requested role and grants. It
  * skips the sign-in ceremonies, which the identity tests cover, since every other test only needs a signed-in session.
  */
-export async function signedIn(subject: string, { role, permissions = [], management = [], passkey }: AccountSetup = {}): Promise<TestAccount> {
-  const { id, cookie } = passkey ? await ceremonySession(subject) : await directSession(subject)
+export async function signedIn(subject: string, { role, permissions = [], management = [] }: AccountSetup = {}): Promise<TestAccount> {
+  const { id, cookie } = await directSession(subject)
   const statements = [
     env.DB.prepare('INSERT INTO account_permissions (user_id, permission) SELECT ?, value FROM json_each(?)').bind(id, JSON.stringify(permissions)),
     env.DB.prepare('INSERT INTO management_grants (user_id, permission) SELECT ?, value FROM json_each(?)').bind(id, JSON.stringify(management)),
@@ -42,11 +40,6 @@ export async function signedIn(subject: string, { role, permissions = [], manage
 }
 
 export const owner = (subject = 'owner', setup: Omit<AccountSetup, 'role'> = {}) => signedIn(subject, { ...setup, role: 'owner' })
-
-async function ceremonySession(subject: string) {
-  const cookie = await session(subject)
-  return { id: (await account(cookie)).id, cookie }
-}
 
 /** The scope a repository acts in for `account`'s session, as a request gives it, on database `db`. */
 export const scopeOf = (account: TestAccount, db: D1Database = env.DB): AccountScope =>

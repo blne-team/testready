@@ -137,3 +137,38 @@ export interface AuditLogPage {
   events: AuditEvent[]
   nextCursor: string | null
 }
+
+/** What an organization's audit log records of its members (`audit_log`); the target is the member. */
+export interface MemberAuditDetails {
+  /** Who was invited, since withdrawing the invitation deletes the membership. */
+  'member.invited': { name: string; email: string | null }
+  'member.invitation_revoked': { name: string; email: string | null }
+  /** A new link for the member: an invitation, or one to recover their account. */
+  'member.link_issued': { purpose: 'invitation' | 'recovery' }
+  /** The person joined with their link, or through a sign-in provider while the organization lets people register. */
+  'member.joined': null
+  'member.registered': { provider: string }
+  'member.suspended': null
+  'member.reactivated': null
+  /** Staff ended every session of the member's account, or removed its passkeys and linked identities. */
+  'member.sessions_ended': null
+  'member.sign_in_methods_removed': null
+  /** Who the member was, since nothing else keeps it. */
+  'member.deleted': { name: string; email: string | null }
+  'member.group_joined': { groupId: string }
+}
+
+/** What the platform's own audit log records (`platform_audit`): accounts, organizations and sign-in providers. */
+export interface PlatformAuditDetails {
+  'organization.created': { name: string; slug: string }
+  'account.link_issued': null
+  'account.recovered': null
+  'account.passkey_added': { name: string }
+  'account.passkey_removed': { name: string }
+  'account.identity_linked': { provider: string }
+  'account.identity_unlinked': { provider: string }
+  'account.sign_in_methods_removed': null
+  'account.deleted': { name: string }
+  'sign_in_provider.saved': { name: string; issuer: string }
+  'sign_in_provider.removed': { name: string; issuer: string }
+}

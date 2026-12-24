@@ -1,6 +1,6 @@
 # Organizations
 
-**Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md).
+**Status: being built in phase 1.** Accounts, memberships, signing in, joining, registering, recovery, creating an organization and managing its members are built in the Worker, on a branch. The pages, settings, suspending and closing are not. Part of the [platform redesign](../platform-redesign.md).
 
 An organization is a tenant: a school, a training company or a team. It has its own members, groups, content, AI setup, settings and audit history. Nothing crosses from one organization to another except the person who belongs to both.
 
@@ -100,7 +100,7 @@ Today, staff with the recovery permission can issue a link that adds a passkey t
 | The account has no membership left | An operator |
 | The account belongs to an operator, whatever its memberships | Another operator, or the deployment's owner-link procedure |
 
-The rule is checked when the link is issued and again when it is used, because the person may have joined another organization in between. When it refuses, staff are told only that an operator must do this. The same rule covers ending someone's sessions and removing their sign-in methods. An organization that only needs to stop someone suspends the membership, which takes effect at their next request.
+The rule is checked when the link is issued. Joining another organization ends an open recovery link, so staff of one cannot open an account that has since come to belong to two. When it refuses, staff are told only that an operator must do this. The same rule covers ending someone's sessions and removing their sign-in methods. An organization that only needs to stop someone suspends the membership, which takes effect at their next request.
 
 ## Settings
 

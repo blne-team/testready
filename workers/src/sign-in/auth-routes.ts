@@ -1,23 +1,21 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
-import { passkeyLimits, type HostedSession } from '@testready/shared'
+import { newId, passkeyLimits, type AccountSession, type PublicOrganization } from '@testready/shared'
 import { z } from 'zod'
-import { offeredCapabilitiesRead } from '../ai/capabilities'
-import { tutorModelRead } from '../ai/learner-model'
-import { claimableLink, claimLinkStatements, linkAdmits, linkOfToken, linkTokenField } from './account-links'
+import { platformAudit } from '../access/audit'
+import { platformRoute } from '../access/routes'
+import { sessionStatement, signedInAccount } from '../access/sessions'
 import { apiRoute, authEndpoints } from '../platform/auth-endpoints'
-import { hostedRoute } from '../platform/authorization'
 import { digest, randomToken } from '../platform/digest'
 import { fail, type App, type RequestContext } from '../platform/http'
-import { agentSession, IdentityRepository, SESSION_COOKIE, sessionCookie, sessionToken, startSession } from '../platform/identity'
-import { readBatch } from '../platform/reads'
-import { quotasRead, siteLimitsRead } from '../platform/quotas'
-import { authenticationCredential, passkeyName, registrationCredential, registrationOptions, signInOptions, verifiedPasskey, verifiedSignIn } from './passkeys'
+import { IdentityRepository, SESSION_COOKIE, sessionCookie, sessionDigest, startSession } from '../platform/identity'
 import { parsed } from '../platform/request'
-import { siteLanguagesRead } from '../platform/site-languages'
-import { traceRetentionRead } from '../platform/trace-retention'
+import { claimableLink, invitedHandle, joinStatements, linkOfToken, linkPreview, linkTokenField, recoveryOpen, type InvitationLink, type RecoveryLink } from './links'
+import { newAccountStatement } from './new-account'
+import { publicOrganization } from './organization-door'
+import { authenticationCredential, passkeyName, registrationCredential, registrationOptions, signInOptions, verifiedPasskey, verifiedSignIn } from './passkeys'
 import { signInProvidersRead } from './sign-in-providers'
-import { siteSignInRead } from './site-sign-in'
+import { readAlone } from '../platform/reads'
 
 const bodies = {
   signIn: z.strictObject({ credential: authenticationCredential }),
@@ -37,9 +35,9 @@ const linkInvalid = (c: RequestContext) => fail(c, 'link_invalid', 404)
 const passkeyFailed = (c: RequestContext) => fail(c, 'passkey_failed', 400)
 const passkeyLimit = (c: RequestContext) => fail(c, 'passkey_limit', 409)
 
-/** Sign-in with passkeys, the one-time links that admit people to their accounts, sign-out and the session. */
+/** Signing in with passkeys, the one-time links that admit people, signing out, and who is signed in. */
 export const authRoutes = new Hono<App>()
-const route = hostedRoute(authRoutes)
+const route = platformRoute(authRoutes)
 
 route('POST', apiRoute(authEndpoints.passkeyOptions), 'public', async c => c.json(await signInOptions(c)))
 
@@ -53,69 +51,96 @@ route('POST', apiRoute(authEndpoints.passkey), 'public', async c => {
   const [, issued] = await DB.batch([
     DB.prepare('UPDATE passkeys SET counter = MAX(counter, ?), backed_up = ?, last_used_at = ? WHERE credential_id = ?')
       .bind(passkey.newCounter, Number(passkey.backedUp), Date.now(), passkey.credentialId),
-    await new IdentityRepository(DB).sessionStatement(token, '?', [passkey.userId], 'changes() = 1'),
+    await sessionStatement(DB, token, '?1', [passkey.accountId], 'changes() = 1'),
   ])
-  return issued!.meta.changes === 1 ? signedIn(c, token) : signInFailed(c)
+  return issued!.results.length ? signedIn(c, token) : signInFailed(c)
 })
 
-/** Whom a link is for, and the options to register the passkey that claims it; the link stays unused. */
+/** Whom a link is for, and the options to create the passkey that claims it; the link stays unused. */
 route('POST', apiRoute(authEndpoints.link), 'public', async c => {
   const { token } = await parsed(c, bodies.link)
   const link = await linkOfToken(c.env.DB, token)
   if (!link) return linkInvalid(c)
-  const options = await registrationOptions(c, { id: link.userId, name: link.name, email: link.email, webauthnUserId: link.webauthnUserId })
-  return c.json({ link: { name: link.name, purpose: link.purpose }, options })
+  const options = await registrationOptions(c, link.purpose === 'invitation'
+    ? { id: null, name: link.name, email: link.email, webauthnUserId: await invitedHandle(link.tokenDigest) }
+    : { id: link.accountId, name: link.name, email: null, webauthnUserId: link.webauthnUserId })
+  return c.json({ link: linkPreview(link), options })
 })
 
 /**
- * Claims a link with a new passkey, in one batch: stores the passkey while the link is still claimable, then claims the
- * link (`claimLinkStatements`).
+ * Claims a link with a new passkey. An invitation creates the person's account and attaches it to their membership; a
+ * recovery link adds the passkey to the account. Each happens whole in one batch, or not at all.
  */
 route('POST', apiRoute(authEndpoints.linkClaim), 'public', async c => {
   const { token, name, credential } = await parsed(c, bodies.claim)
-  const { DB } = c.env
-  const link = await linkOfToken(DB, token)
+  const link = await linkOfToken(c.env.DB, token)
   if (!link) return linkInvalid(c)
-  if (link.passkeys >= passkeyLimits.perAccount) return passkeyLimit(c)
-  const passkey = await verifiedPasskey(c, link.userId, credential, name)
-  if (!passkey) return passkeyFailed(c)
-  const sessionToken = randomToken()
-  const [claimed] = await DB.batch([
-    passkey.store(linkAdmits('?', '?', '?'), [link.tokenDigest, link.userId, Date.now()]),
-    ...await claimLinkStatements(DB, link, sessionToken, { sql: 'EXISTS (SELECT 1 FROM passkeys WHERE id = ?)', args: [passkey.id] },
-      { action: 'account.passkey_added', detail: { name } }),
-  ])
-  if (claimed!.meta.changes === 1) return signedIn(c, sessionToken)
-  // Another claim used the link first, or registered the same credential, or filled the account's passkeys.
-  const current = await claimableLink(DB, link.tokenDigest)
-  if (!current) return linkInvalid(c)
-  return current.passkeys >= passkeyLimits.perAccount ? passkeyLimit(c) : passkeyFailed(c)
+  return link.purpose === 'invitation' ? joinWithPasskey(c, link, credential, name) : recoverWithPasskey(c, link, credential, name)
 })
 
-/**
- * The caller's account, if signed in, with the model its AI help runs on and its quotas, and the site settings every
- * visitor needs, such as the languages and the upload limit: read in one batch.
- */
+type Credential = z.infer<typeof registrationCredential>
+
+async function joinWithPasskey(c: RequestContext, link: InvitationLink, credential: Credential, name: string) {
+  const passkey = await verifiedPasskey(c, null, credential, name)
+  if (!passkey) return passkeyFailed(c)
+  const { DB } = c.env
+  const [account, token] = [newId(), randomToken()]
+  const created = 'EXISTS (SELECT 1 FROM accounts WHERE id = ?1)'
+  const results = await DB.batch([
+    newAccountStatement(DB, { id: account, name: link.name, handle: await invitedHandle(link.tokenDigest) }, link,
+      { sql: 'NOT EXISTS (SELECT 1 FROM passkeys WHERE credential_id = ?1)', args: [passkey.credentialId] }),
+    passkey.store(account, created, [account]),
+    ...joinStatements(DB, link, account, await digest(token)),
+    platformAudit(DB, account, { action: 'account.passkey_added', target: account, detail: { name } }, { sql: created, args: [account] }),
+    await sessionStatement(DB, token, '?1', [account]),
+  ])
+  if (results.at(-1)!.results.length) return signedIn(c, token)
+  // Another claim used the link first, or an account already holds the credential.
+  return await claimableLink(DB, link.tokenDigest) ? passkeyFailed(c) : linkInvalid(c)
+}
+
+async function recoverWithPasskey(c: RequestContext, link: RecoveryLink, credential: Credential, name: string) {
+  if (link.passkeys >= passkeyLimits.perAccount) return passkeyLimit(c)
+  const passkey = await verifiedPasskey(c, link.accountId, credential, name)
+  if (!passkey) return passkeyFailed(c)
+  const { DB } = c.env
+  const token = randomToken()
+  const stored = { sql: 'EXISTS (SELECT 1 FROM passkeys WHERE id = ?1)', args: [passkey.id] }
+  const results = await DB.batch([
+    passkey.store(link.accountId, recoveryOpen('?1', '?2', '?3'), [link.tokenDigest, link.accountId, Date.now()]),
+    DB.prepare(`DELETE FROM recovery_links WHERE token_digest = ?2 AND ${stored.sql}`).bind(passkey.id, link.tokenDigest),
+    platformAudit(DB, link.accountId, { action: 'account.passkey_added', target: link.accountId, detail: { name } }, stored),
+    platformAudit(DB, link.accountId, { action: 'account.recovered', target: link.accountId }, stored),
+    await sessionStatement(DB, token, '?1', [link.accountId, passkey.id], 'EXISTS (SELECT 1 FROM passkeys WHERE id = ?2)'),
+  ])
+  if (results.at(-1)!.results.length) return signedIn(c, token)
+  // Another claim used the link first, or registered the same credential, or filled the account's passkeys.
+  const current = await claimableLink(DB, link.tokenDigest)
+  if (current?.purpose !== 'recovery') return linkInvalid(c)
+  return current.passkeys >= passkeyLimits.perAccount ? passkeyLimit(c) : passkeyFailed(c)
+}
+
+/** The person signed in to this browser, the organizations they belong to, and how anyone may sign in. */
 route('GET', apiRoute(authEndpoints.session), 'public', async c => {
   const { DB } = c.env
-  const tokenDigest = await digest(sessionToken(c))
-  const sessionAccount = '(SELECT user_id FROM sessions WHERE token_digest = ?)'
-  const [actor, { enabled, defaultLocale, contentLocale }, { registration, allowedDomains }, providers, retention, tutorModel, capabilities, limits, quotas] = await readBatch(DB, [
-    new IdentityRepository(DB).actorRead(tokenDigest, agentSession(c)), siteLanguagesRead(DB), siteSignInRead(DB), signInProvidersRead(DB),
-    traceRetentionRead(DB), tutorModelRead(c.env, sessionAccount, [tokenDigest]), offeredCapabilitiesRead(c.env), siteLimitsRead(DB),
-    quotasRead(DB, sessionAccount, [tokenDigest]),
+  const session = await sessionDigest(c)
+  const [account, providers, { results }] = await Promise.all([
+    signedInAccount(DB, session), readAlone(signInProvidersRead(DB)),
+    DB.prepare(`SELECT organization.id, organization.slug, organization.name, member.status FROM memberships member
+      JOIN organizations organization ON organization.id = member.organization_id
+      JOIN sessions live ON live.token_digest = ?1 AND live.account_id = member.account_id ORDER BY organization.name, organization.id`)
+      .bind(session).all<{ id: string; slug: string; name: string; status: 'active' | 'suspended' }>(),
   ])
-  // Only a browser's own session is shown; an agent's session and its access stay inside the Worker.
-  const account = actor && !actor.agentAccess ? (({ agentAccess: _access, ...rest }) => rest)(actor) : null
   return c.json({
-    account: account && { ...account, tutorModel, quotas },
-    site: {
-      languages: { enabled, defaultLocale, contentLocale },
-      signIn: { registration, allowedDomains, providers: providers.map(({ id, name }) => ({ id, name })) },
-      ai: { capabilities, traceRetentionDays: retention.days },
-      limits: { uploadBytes: limits.limits.uploadBytes },
-    },
-  } satisfies HostedSession)
+    account,
+    memberships: account ? results.map(({ status, ...organization }) => ({ organization, status })) : [],
+    providers: providers.map(({ id, name }) => ({ id, name })),
+  } satisfies AccountSession)
+})
+
+route('GET', `${apiRoute(authEndpoints.organizations)}/:slug`, 'public', async c => {
+  const organization = await publicOrganization(c.env.DB, c.req.param('slug')!)
+  return organization ? c.json(organization satisfies PublicOrganization) : fail(c, 'not_found', 404)
 })
 
 route('POST', apiRoute(authEndpoints.logout), 'public', async c => {

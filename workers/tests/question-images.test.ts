@@ -97,4 +97,22 @@ describe('question images', () => {
       .toEqual({ error: 'file_too_large', maxBytes: siteLimitDefaults.uploadBytes })
     expect(await env.FILES.head(refused)).toBeNull()
   })
+
+  it('secures stored objects, whole, ranged and HEAD, like every API response', async () => {
+    const staff = await signedIn('owner', { role: 'owner' })
+    const collection = newId()
+    const image = newId()
+    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Images', audience: 'signed_in', groupIds: [], revision: null }), 200)
+    await expectStatus(upload(`${api}/manager/collections/${collection}/question-images/${image}`, staff.cookie, 'image/png', png, 'PUT'), 204)
+    const served = (headers: Record<string, string> = {}, method = 'GET') =>
+      call(`${api}/catalog/images/${image}`, { cookie: staff.cookie, headers, method })
+    for (const [response, status] of [[await served(), 200], [await served({ Range: 'bytes=0-3' }), 206], [await served({}, 'HEAD'), 200]] as const) {
+      await response.arrayBuffer()
+      expect(response.status).toBe(status)
+      expect(response.headers.get('Content-Security-Policy')).toMatch(/default-src 'none'.*frame-ancestors 'none'/)
+      expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
+    }
+  })
 })

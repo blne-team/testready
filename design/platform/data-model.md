@@ -1,6 +1,6 @@
 # Data model
 
-**Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md). It lists how each table of [today's schema](../../workers/schema.sql) changes, and how a new deployment starts. No existing data is carried over. The new tables themselves, with their types and classes, are in the [models](../models/README.md), and in full in [schema.sql](../models/schema.sql).
+**Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md). It lists how each table of the schema before it changes, and how a new deployment starts. No existing data is carried over. The new tables themselves, with their types and classes, are in the [models](../models/README.md), and in full in [schema.sql](../../workers/schema.sql).
 
 ## How each table changes
 

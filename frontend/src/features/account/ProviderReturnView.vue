@@ -23,6 +23,7 @@ const outcomes = {
   joined: { tone: 'success', message: 'providerJoined' },
   registered: { tone: 'success', message: 'providerRegistered' },
   linked: { tone: 'success', message: 'providerLinked' },
+  already_member: { tone: 'success', message: 'providerAlreadyMember' },
   not_linked: { tone: 'error', message: 'providerNotLinked' },
   already_linked: { tone: 'error', message: 'providerAlreadyLinked' },
   link_invalid: { tone: 'error', message: 'joinLinkInvalid' },

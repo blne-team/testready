@@ -686,8 +686,6 @@ describe('management writes recheck access atomically', () => {
     const people = new PeopleRepository(scopeOf(race.staff))
     const before = await race.snapshot()
     for (const operation of [
-      () => people.accountStatus(race.editor.id, true),
-      () => people.revokeSessions(race.editor.id),
       async () => await people.enrollMember(race.scoped, race.editor.id) === 'added',
     ]) expect(await committed(operation())).toBe(false)
     expect(await race.snapshot()).toEqual(before)

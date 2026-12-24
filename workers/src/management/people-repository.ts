@@ -1,10 +1,9 @@
-import { learnerPermissions, managerPermissions, newId, pageLimits, type AccountAccessChange, type AccountLink, type AccountPermission, type AccountRole, type AccountStatus, type AuditAction, type AuditEvent, type AuditLogPage, type CollectionDelegation, type GroupDelegation, type GroupPolicyChange, type Invitation, type InvitationInput, type LearnerPermission, type ManagedAccount, type ManagedGroupMember, type RecoveryRequest } from '@testready/shared'
+import { learnerPermissions, managerPermissions, newId, pageLimits, type AccountAccessChange, type AccountPermission, type AccountRole, type AccountStatus, type AuditAction, type AuditEvent, type AuditLogPage, type CollectionDelegation, type GroupDelegation, type GroupPolicyChange, type LearnerPermission, type ManagedAccount, type ManagedGroupMember } from '@testready/shared'
 import { collectionDelegations, grantColumns, groupDelegations, managerGrants } from '../platform/staff-grants'
 import { auditDetailSql, auditSql, type AuditChange } from '../platform/audit'
-import { issueLinkStatement, newLinkToken } from '../sign-in/account-links'
 import { pageOf } from '../platform/http'
-import { collectionStaffAccess, groupStaffAccess, ownerRole, siteStaffAccess } from '../platform/access-sql'
-import { groupsExist, StaffRepository, viewer } from './staff-repository'
+import { collectionStaffAccess, ownerRole, siteStaffAccess } from '../platform/access-sql'
+import { StaffRepository, viewer } from './staff-repository'
 import { accountAllowance, accountAllowanceOf } from '../ai/learner-model'
 import { claimWindowStart } from '../platform/stored-objects'
 import { accountQuotasOf, accountQuotasView } from './quotas'
@@ -86,81 +85,6 @@ export class PeopleRepository extends StaffRepository {
       AND (? IS NULL OR u.status = ?)`, [after, query, query, query, status, status], pageLimits.accounts + 1)
     const { page, last } = pageOf(rows, pageLimits.accounts)
     return { accounts: page, nextCursor: last?.id ?? null }
-  }
-
-  /**
-   * Invites a person: creates an invited account, puts it in the groups of the invitation, and issues its invitation link,
-   * with their audit entries, in one batch. Placing the account in a group needs the actor's enrollment authority there.
-   * The invitation, or null when the actor may not make it; `email_taken` when another account has the email.
-   */
-  async invite({ name, email, groupIds }: InvitationInput, origin: string): Promise<Invitation | null | 'email_taken'> {
-    const id = newId()
-    const groups = JSON.stringify(groupIds)
-    const enrollable = `${groupsExist} AND NOT EXISTS (SELECT 1 FROM json_each(?) g WHERE NOT ${groupStaffAccess('groups.members.write', 'g.value')})`
-    const access = await this.accessFor('accounts.invite', enrollable)
-    const created = 'EXISTS (SELECT 1 FROM users WHERE id = ?)'
-    const emailTaken = 'EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE)'
-    const { url, tokenDigest } = await newLinkToken(origin)
-    const [, , issued] = await this.db.batch<{ expiresAt: number }>([
-      this.db.prepare(`INSERT INTO users (id, name, email) SELECT ?, ?, ? WHERE NOT ${emailTaken} AND ${access.sql}`)
-        .bind(id, name, email, email, ...access.args, groups, groupIds.length, groups),
-      this.db.prepare(`INSERT INTO group_members (group_id, user_id) SELECT value, ? FROM json_each(?) WHERE ${created}`).bind(id, groups, id),
-      issueLinkStatement(this.db, tokenDigest, 'u', 'users u', 'u.id = ?', [id]),
-      await this.audit({ action: 'account.invited', target: id, detail: { name, email } }, { sql: created, args: [id] }),
-      await this.audit({ action: 'group.member_added', target: id, detail: auditDetailSql<'group.member_added'>({ groupId: 'g.value' }) },
-        { from: 'json_each(?1) g', sql: 'EXISTS (SELECT 1 FROM users WHERE id = ?2)', args: [groups, id] }),
-    ])
-    const link = issued!.results[0]
-    if (!link) return await this.db.prepare(`SELECT ${emailTaken} AS taken`).bind(email).first<number>('taken') ? 'email_taken' : null
-    const [account] = await this.directory('u.id = ?', [id], 1)
-    return { account: account!, link: { url, expiresAt: link.expiresAt } }
-  }
-
-  /** Issues invited account `id` a new invitation link, replacing its previous one; the link, or null when it may not. */
-  async renewInvitation(id: string, origin: string) {
-    const access = await this.accessFor('accounts.invite', `${manageableAccount} AND target.status = 'invited'`)
-    const { url, tokenDigest } = await newLinkToken(origin)
-    const [issued] = await this.db.batch<{ expiresAt: number }>([
-      issueLinkStatement(this.db, tokenDigest, 'target', 'users target', `target.id = ? AND ${access.sql}`, [id, ...access.args]),
-      await this.audit({ action: 'account.link_issued', target: id, detail: { purpose: 'invitation' } }),
-    ])
-    const link = issued!.results[0]
-    return link ? { url, expiresAt: link.expiresAt } satisfies AccountLink : null
-  }
-
-  /**
-   * Issues active account `id` a recovery link, replacing its previous one, after removing every passkey and linked
-   * identity of the account and ending its sessions when `removeSignInMethods`, all in one batch. The link, or null when
-   * the account is not active or the actor may not recover it.
-   */
-  async recover(id: string, { removeSignInMethods }: RecoveryRequest, origin: string) {
-    const access = await this.accessFor('accounts.recovery.write', `${manageableAccount} AND target.status = 'active'`)
-    const controlled = `EXISTS (SELECT 1 FROM users target WHERE target.id = ? AND ${access.sql})`
-    const removal = removeSignInMethods ? [
-      await this.audit({ action: 'account.sign_in_methods_removed', target: id }, { from: 'users target', sql: `target.id = ? AND ${access.sql}`, args: [id, ...access.args] }),
-      ...['passkeys', 'auth_identities', 'sessions'].map(table =>
-        this.db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND ${controlled}`).bind(id, id, ...access.args)),
-    ] : []
-    const { url, tokenDigest } = await newLinkToken(origin)
-    const results = await this.db.batch<{ expiresAt: number }>([
-      ...removal,
-      issueLinkStatement(this.db, tokenDigest, 'target', 'users target', `target.id = ? AND ${access.sql}`, [id, ...access.args]),
-      await this.audit({ action: 'account.link_issued', target: id, detail: { purpose: 'recovery' } }),
-    ])
-    const link = results[removal.length]!.results[0]
-    return link ? { url, expiresAt: link.expiresAt } satisfies AccountLink : null
-  }
-
-  /** Revokes the invitation of invited account `id` by deleting the account, which has nothing of its own yet. */
-  async revokeInvitation(id: string) {
-    const access = await this.accessFor('accounts.invite', `${manageableAccount} AND target.status = 'invited'`)
-    const [, deleted] = await this.db.batch([
-      await this.audit({ action: 'account.invitation_revoked', target: auditSql('target.id'),
-        detail: auditDetailSql<'account.invitation_revoked'>({ name: 'target.name', email: 'target.email' }) },
-      { from: 'users target', sql: `target.id = ? AND ${access.sql}`, args: [id, ...access.args] }),
-      this.db.prepare("DELETE FROM users WHERE id = ? AND status = 'invited' AND changes() = 1").bind(id),
-    ])
-    return deleted!.meta.changes > 0
   }
 
   /** A page of the audit entries the actor may read, newest first: those before entry `before`, or the latest when null. */
@@ -271,55 +195,6 @@ export class PeopleRepository extends StaffRepository {
     const member = await this.db.prepare(`${selection}
       SELECT 1 FROM group_members m JOIN selected ON selected.id = m.user_id WHERE m.group_id = ?`).bind(...args, groupId).first()
     return member ? 'member' : false
-  }
-
-  async canControlAccount(id: string, permission: 'accounts.status.write' | 'accounts.sessions.revoke') {
-    const access = await this.accessFor(permission, manageableAccount)
-    return !!await this.db.prepare(`SELECT 1 FROM users target WHERE target.id = ? AND ${access.sql}`)
-      .bind(id, ...access.args).first()
-  }
-
-  async accountStatus(id: string, suspended: boolean) {
-    const [from, to] = suspended ? ['active', 'suspended'] : ['suspended', 'active']
-    const access = await this.accessFor('accounts.status.write', manageableAccount)
-    const [updated] = await this.db.batch([
-      this.db.prepare(`UPDATE users AS target SET status = ? WHERE id = ? AND status = ? AND ${access.sql}`).bind(to, id, from, ...access.args),
-      await this.audit({ action: suspended ? 'account.suspended' : 'account.reactivated', target: id }),
-      // Suspending ends the account's sessions, browser and agent alike.
-      ...suspended ? [this.db.prepare(`DELETE FROM sessions WHERE user_id = ?1
-        AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND status = 'suspended')`).bind(id)] : [],
-    ])
-    return updated.meta.changes === 1
-  }
-
-  async revokeSessions(id: string) {
-    const access = await this.accessFor('accounts.sessions.revoke',
-      `EXISTS (SELECT 1 FROM users target WHERE target.id = sessions.user_id AND ${manageableAccount})`)
-    return this.write(this.db.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${access.sql}`)
-      .bind(id, ...access.args), { action: 'account.sessions_revoked', target: id })
-  }
-
-  /**
-   * Deletes a learner or manager account and, through the schema's cascades, everything it owns: sign-ins and sessions,
-   * grants and memberships, practice, learning, tutor records and saved conversations. Owners and the actor are kept.
-   */
-  async deleteAccount(id: string) {
-    const access = await this.accessFor('owner', "target.id <> actor.id AND target.role <> 'owner'")
-    // Authorize and record who the account was before the delete removes it.
-    const [, deleted] = await this.db.batch([
-      await this.audit({ action: 'account.deleted', target: auditSql('target.id'),
-        detail: auditDetailSql<'account.deleted'>({ name: 'target.name', email: 'target.email', role: 'target.role' }) },
-      { from: 'users target', sql: `target.id = ? AND ${access.sql}`, args: [id, ...access.args] }),
-      this.db.prepare('DELETE FROM users WHERE id = ? AND changes() = 1').bind(id),
-    ])
-    // D1 counts the rows the delete cascades to as well.
-    return deleted!.meta.changes > 0
-  }
-
-  /** Whether the owner can see the account, to tell a protected account from a missing one. */
-  async accountExists(id: string) {
-    const access = await this.accessFor('owner')
-    return !!await this.db.prepare(`SELECT 1 FROM users target WHERE target.id = ? AND ${access.sql}`).bind(id, ...access.args).first()
   }
 
   /** Makes an account a manager or a learner at access revision `revision`; its new access revision, or null. */

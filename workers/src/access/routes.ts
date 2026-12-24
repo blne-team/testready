@@ -1,0 +1,76 @@
+import type { Handler, Hono } from 'hono'
+import type { Permission } from '@testready/shared'
+import { defaultBodyLimit, fail, hasBodyLimit, type App, type RequestContext } from '../platform/http'
+import { agentSession, sessionDigest } from '../platform/identity'
+import { idParam } from '../platform/request'
+import { authorize, isMember, type Decision, type Scope } from './access'
+import { signedInAccount, type SignedInAccount } from './sessions'
+
+declare module 'hono' {
+  interface ContextVariableMap {
+    /** The person signed in, for a route of their own account or of operators. */
+    account: SignedInAccount
+    /** The organization and session a route acts in. */
+    scope: Scope
+    /** Asks again what admitted the route, for a guarded write that changed nothing. */
+    decide: () => Promise<Decision>
+  }
+}
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+const refusals = { 401: 'sign_in_required', 403: 'not_allowed', 404: 'not_found' } as const
+const refuse = (c: RequestContext, status: 401 | 403 | 404) => fail(c, refusals[status], status)
+
+function register(router: Hono<App>, method: Method, path: string, admit: Handler<App>, handlers: Handler<App>[]) {
+  // Every request that can carry a body is size-limited; a route that accepts more names its own limit.
+  const limit = method !== 'GET' && !handlers.some(hasBodyLimit) ? [defaultBodyLimit as Handler] : []
+  router.on(method, path, admit, ...limit, ...handlers)
+}
+
+/**
+ * Routes of the platform: open to anyone (`public`), to the person signed in to this browser for their own account
+ * (`account`), or to operators (`operator`). An agent's session is nobody here.
+ */
+export const platformRoute = (router: Hono<App>) => (method: Method, path: string, who: 'public' | 'account' | 'operator', ...handlers: Handler<App>[]) =>
+  register(router, method, path, async (c, next) => {
+    if (who !== 'public') {
+      const account = await signedInAccount(c.env.DB, await sessionDigest(c))
+      if (!account) return refuse(c, 401)
+      if (who === 'operator' && !account.operator) return refuse(c, 403)
+      c.set('account', account)
+    }
+    await next()
+  }, handlers)
+
+/** Where a route's permission is asked: at the organization, or at the resource its path parameter names. */
+type At = 'organization' | { param: string }
+
+/**
+ * Routes of an organization, at `/orgs/:organization`. Each names the permission it needs and where, or `member` for what
+ * every active member may do for themself, which no agent may. The organization always comes from the address.
+ */
+export const organizationRoute = (router: Hono<App>) => {
+  const at = (method: Method, path: string, needs: Permission | 'member', where: At, ...handlers: Handler<App>[]) =>
+    register(router, method, `/orgs/:organization${path}`, async (c, next) => {
+      const scope = { db: c.env.DB, organization: idParam(c, 'organization'), session: await sessionDigest(c) }
+      const decide = () => needs === 'member' ? isMember(scope) : authorize(scope, needs, where === 'organization' ? scope.organization : idParam(c, where.param))
+      if (needs === 'member' && agentSession(c)) return refuse(c, 403)
+      const decision = await decide()
+      if (!decision.allowed) return refuse(c, decision.status)
+      c.set('scope', scope)
+      c.set('decide', decide)
+      await next()
+    }, handlers)
+  return at
+}
+
+/**
+ * The answer to a guarded write that changed nothing: the refusal when access ended since the route admitted it; else 404
+ * when `there` says the record is not there or not the actor's to change, and 409 when it moved on.
+ */
+export async function unchanged(c: RequestContext, there?: () => Promise<boolean>) {
+  const decision = await c.get('decide')()
+  if (!decision.allowed) return refuse(c, decision.status)
+  return !there || await there() ? fail(c, 'management_conflict', 409) : refuse(c, 404)
+}

@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import { agentLimits, newId, type AgentAccess, type AgentConnection, dayMs } from '@testready/shared'
-import type { AccountSignInMethods } from '@testready/shared'
 import { hostedRoute } from '../platform/authorization'
 import type { App } from '../platform/http'
 import { revokeAgentGrants } from '../platform/agent-endpoints'
@@ -9,7 +8,6 @@ import { activeSession, browserAccount } from '../platform/access-sql'
 import { auditDetailSql, auditStatement } from '../platform/audit'
 import { digest, randomToken } from '../platform/digest'
 import { idParam, notFound } from '../platform/request'
-import { accountIdentities, accountPasskeys } from '../sign-in/account-routes'
 
 /** The live agent sessions of account `account`. */
 const liveAgents = (account: string) => `FROM sessions agent WHERE agent.user_id = ${account} AND agent.agent_id IS NOT NULL
@@ -76,17 +74,12 @@ export class AgentConnections {
 }
 
 /**
- * Mounted at `/account`: how Settings reads the account's sign-in methods (passkeys, linked identities and connected agents)
- * in one request, and disconnects an agent. Only a browser session of the account reaches them.
+ * Mounted at `/account`: how Settings lists the account's connected agents and disconnects one. Only a browser session of the account reaches them.
  */
 export const agentConnectionRoutes = new Hono<App>()
 const route = hostedRoute(agentConnectionRoutes)
 
-route('GET', '/sign-in-methods', 'session', async c => {
-  const [passkeys, identities, agents] = await Promise.all([accountPasskeys(c), accountIdentities(c),
-    new AgentConnections(c.env.DB).list(sessionToken(c))])
-  return c.json({ passkeys, identities, agents } satisfies AccountSignInMethods)
-})
+route('GET', '/agents', 'session', async c => c.json({ agents: await new AgentConnections(c.env.DB).list(sessionToken(c)) }))
 
 route('DELETE', '/agents/:id', 'session', async c => {
   const id = idParam(c, 'id')

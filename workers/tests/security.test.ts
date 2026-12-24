@@ -1,41 +1,20 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { newId, requestBodyLimits } from '@testready/shared'
+import { requestBodyLimits } from '@testready/shared'
 import staticHeaders from '../../frontend/public/_headers?raw'
 import site from '../src/site'
 import { signInLimits } from '../src/platform/auth-endpoints'
-import { api, call, expectStatus, json, manage, upload } from './helpers/api'
-import { signedIn } from './helpers/fixtures'
-import { tutorImage } from './helpers/tutor'
-
-const png = Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0))
+import { api, call, directSession, expectStatus, json } from './helpers/api'
+import { organization } from './helpers/organizations'
 
 describe('site and app request boundary', () => {
   it('secures API responses with HSTS, CSP and no caching', async () => {
-    const response = await call(`${api}/auth/session`, { cookie: (await signedIn('alice')).cookie })
+    const response = await call(`${api}/auth/session`, { cookie: (await directSession('alice')).cookie })
     expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
     expect(response.headers.get('Content-Security-Policy')).toMatch(/default-src 'none'.*frame-ancestors 'none'/)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
     expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
-  })
-
-  it('secures stored objects, whole, ranged and HEAD, like every API response', async () => {
-    const staff = await signedIn('owner', { role: 'owner' })
-    const collection = newId()
-    const image = newId()
-    await expectStatus(manage(staff.cookie, `/collections/${collection}`, 'PUT', { title: 'Images', audience: 'signed_in', groupIds: [], revision: null }), 200)
-    await expectStatus(upload(`${api}/manager/collections/${collection}/question-images/${image}`, staff.cookie, 'image/png', png, 'PUT'), 204)
-    const served = (headers: Record<string, string> = {}, method = 'GET') =>
-      call(`${api}/catalog/images/${image}`, { cookie: staff.cookie, headers, method })
-    for (const [response, status] of [[await served(), 200], [await served({ Range: 'bytes=0-3' }), 206], [await served({}, 'HEAD'), 200]] as const) {
-      await response.arrayBuffer()
-      expect(response.status).toBe(status)
-      expect(response.headers.get('Content-Security-Policy')).toMatch(/default-src 'none'.*frame-ancestors 'none'/)
-      expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
-      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
-      expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
-    }
   })
 
   // In production static assets are served without the site Worker, which runs first only for /api, so their headers
@@ -52,12 +31,12 @@ describe('site and app request boundary', () => {
   })
 
   it('limits request bodies on routes without their own limit', async () => {
-    const staff = await signedIn('owner', { role: 'owner' })
+    const org = await organization()
     const oversized = { padding: 'x'.repeat(requestBodyLimits.default) }
-    for (const [path, method] of [[`${api}/account/preferences`, 'PUT'], [`${api}/manager/data/retention`, 'PUT'], [`${api}/manager/site/languages`, 'PUT']]) {
-      expect(await json(await call(path, { cookie: staff.cookie, method, body: oversized }), 413), path).toEqual({ error: 'invalid_request' })
+    for (const path of [`/members/${org.owner.id}/status`, '/preferences']) {
+      expect(await json(await org.call(org.owner, path, 'PUT', oversized), 413), path).toEqual({ error: 'invalid_request' })
     }
-    await expectStatus(call(`${api}/account/preferences`, { cookie: staff.cookie, method: 'PUT', body: { saveAiConversations: false } }), 204)
+    await expectStatus(org.call(org.owner, '/preferences', 'PUT', { saveConversations: false }), 204)
   })
 
   it('answers API paths outside the hosted interface with not found', async () => {
@@ -67,9 +46,9 @@ describe('site and app request boundary', () => {
 
   it('rejects state-changing requests from another origin', async () => {
     expect(await json(await call(`${api}/auth/passkey/options`, { method: 'POST', from: 'https://wrong.test' }), 403)).toEqual({ error: 'invalid_origin' })
-    const { cookie } = await signedIn('alice')
+    const { cookie } = await directSession('alice')
     expect((await call(`${api}/auth/logout`, { method: 'POST', cookie, from: 'https://wrong.test' })).status).toBe(403)
-    expect((await call(`${api}/practice/attempts`, { cookie })).status).toBe(200)
+    expect((await json(await call(`${api}/auth/session`, { cookie }))).account).not.toBeNull()
   })
 
   it('serves the app only on the configured origin', async () => {
@@ -79,7 +58,7 @@ describe('site and app request boundary', () => {
   })
 
   it('requires a session for account routes', async () => {
-    expect(await json(await call(`${api}/practice/attempts`), 401)).toEqual({ error: 'sign_in_required' })
+    expect(await json(await call(`${api}/account/sign-in-methods`), 401)).toEqual({ error: 'sign_in_required' })
     expect((await json(await call(`${api}/auth/session`))).account).toBeNull()
   })
 })

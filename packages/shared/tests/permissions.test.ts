@@ -5,7 +5,7 @@ import { effectivePermissions, permissions, permissionsNeeded, type Permission }
 
 const all = Object.keys(permissions) as Permission[]
 /** The built-in roles, as the schema creates them. */
-const schema = readFileSync(new URL('../../../design/models/schema.sql', import.meta.url), 'utf8')
+const schema = readFileSync(new URL('../../../workers/schema.sql', import.meta.url), 'utf8')
 const roles = new Map([...schema.matchAll(/INSERT INTO role_permissions \(role_id, permission\) SELECT '([\w-]+)', value FROM json_each\('(\[.*?\])'\)/g)]
   .map(([, role, held]) => [role!, JSON.parse(held!) as Permission[]]))
 

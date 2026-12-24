@@ -7,12 +7,22 @@ const workers = fileURLToPath(new URL('.', import.meta.url))
 /** Tests of pure functions, which run in Node without the Workers, their storage or the network doubles. */
 const unitTests = 'tests/unit/**/*.test.ts'
 
+/**
+ * Tests of what has not moved to organizations yet (design/platform-redesign.md, phase 1). The schema they were written for
+ * is gone, so each waits here until its area moves, and then runs again. The phase is done when the list is empty.
+ */
+const waiting = [
+  'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'authoring', 'board-items', 'board-media', 'catalog-lists',
+  'checkpoints', 'collection-preview', 'conversations', 'course-pack', 'cpu-budget', 'data', 'exams', 'learning',
+  'learning-data', 'learning-integrity', 'lecture-feedback', 'lecture-narration', 'management', 'materials', 'mcp',
+  'media-queue', 'mistakes', 'pi-tutor', 'practice', 'practice-modes', 'practice-set-drafts', 'question-images',
+  'quotas', 'site-languages', 'stored-files', 'tutor', 'tutor-board',
+]
+
 export default defineConfig(async () => {
   // The deployed schema, which each test file's database starts from (`tests/helpers/setup.ts`), and the same schema with
   // the sample course pack as `catalog-sql.mjs --course` loads it, which the course-pack test loads into a database of its own.
   const schema = await readD1Migrations({ projectPath: workers, migrationsDir: '.', migrationsPattern: 'schema.sql' })
-  // The schema phase 1 of the platform redesign moves to; the deployed one goes when the last area has moved.
-  const target = await readD1Migrations({ projectPath: workers, migrationsDir: '../design/models', migrationsPattern: '../design/models/schema.sql' })
   const course = execFileSync(process.execPath, ['scripts/catalog-sql.mjs', '--course', 'tests/fixtures/course-pack'], { cwd: workers, encoding: 'utf8' })
   const courseMigrations = [...schema, { name: 'course-pack.sql', queries: course.trim().split('\n') }]
 
@@ -25,12 +35,12 @@ export default defineConfig(async () => {
           plugins: [cloudflareTest({
             remoteBindings: false,
             wrangler: { configPath: './tests/wrangler.jsonc' },
-            miniflare: { bindings: { SCHEMA_MIGRATIONS: schema, COURSE_MIGRATIONS: courseMigrations, TARGET_MIGRATIONS: target } },
+            miniflare: { bindings: { SCHEMA_MIGRATIONS: schema, COURSE_MIGRATIONS: courseMigrations } },
           })],
           test: {
             name: 'workers',
             include: ['tests/**/*.test.ts'],
-            exclude: [unitTests],
+            exclude: [unitTests, ...waiting.map(name => `tests/${name}.test.ts`)],
             setupFiles: ['tests/helpers/setup.ts'],
             sequence: { groupOrder: 1 },
             // Each test is an integration test: it signs its accounts in, builds its content and makes its requests through

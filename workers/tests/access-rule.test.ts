@@ -1,13 +1,11 @@
-import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { dayMs, newId, type Permission, type ResourceKind } from '@testready/shared'
 import { authorize, capabilities, type Scope } from '../src/access/access'
 import { allowed } from '../src/access/rule'
 
-const db = env.TARGET_DB
+const db = env.DB
 const run = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).run()
-beforeAll(() => applyD1Migrations(db, env.TARGET_MIGRATIONS))
 
 async function organization() {
   const id = newId()

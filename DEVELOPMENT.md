@@ -112,8 +112,8 @@ contracts needs both apps' type checks.
 | Source | Tests and checks |
 | --- | --- |
 | `workers/src/platform` | `access`, `security`, `identity`, `stored-files`, `site-languages`, `data`, `management`, `mcp`, `ai-profiles`, `ai-capabilities`, `conversations`; `quotas.ts` and `group-settings.ts` `quotas`, `ai-profiles`; `lesson-pages.ts` `learning`, `authoring`, `lecture-narration`, `cpu-budget`; `digest.ts` `cpu-budget`, `board-media`; `access-sql.ts`, `authorization.ts`, `http.ts` and `request.ts` serve every route: the whole suite; a new or removed error code also needs shared `hostedErrorCodes` |
-| `workers/src/sign-in` | `identity`, `security`, `data`, `mcp`, `site-languages`, `ai-capabilities` |
-| `workers/src/access`, `packages/shared/src/permissions.ts`, `design/models/schema.sql` | `access-rule`; shared `permissions` |
+| `workers/src/sign-in` | `sign-in`, `members`, `security`, `isolation` |
+| `workers/src/access`, `packages/shared/src/permissions.ts` | `access-rule`, `members`, `isolation`; shared `permissions` |
 | `workers/src/ai` | `ai-profiles`, `ai-capabilities`, [`media-queue`](workers/tests/media-queue.test.ts) (concurrency and failure in workerd), `ai-skills`, `pi-tutor`, `lecture-narration`, `materials`, `conversations` |
 | `workers/src/catalog` | `practice`, `practice-modes`, `practice-set-drafts`, `catalog-lists`, `exams`, `checkpoints`, `mistakes`, `learning` (lesson answers), `question-images`, `materials` (section reads and batch replays), `management` (question search), `tutor`, `course-pack`, `site-languages`, `data`, `collection-preview`, `ai-profiles`, `quotas`, `cpu-budget` (material text) |
 | `workers/src/tutor` | `tutor`, `pi-tutor`, `tutor-board`, `conversations`, `ai-skills`, `learning`, `board-media`, `mistakes`, `materials`, `ai-capabilities`, `data`, `unit/board-tools`, `unit/board-layout`, `unit/quotes` |
@@ -125,7 +125,7 @@ contracts needs both apps' type checks.
 | `workers/src/app.ts`, `workers/src/site.ts` | `security`, `data`; every integration test passes through both |
 | `workers/schema.sql` | the whole suite |
 | `workers/scripts/catalog-sql.mjs`, `workers/scripts/catalog` | `course-pack` (the Worker tests run `catalog-sql.mjs` as they start, so a broken script stops them all) |
-| `workers/scripts/owner-link.mjs`, `account-link.mjs`, `preview-local.mjs`, `export-learning.mjs`, `frontend/scripts/preview-dev.mjs` | run the script (`pnpm preview:local` or `pnpm dev:local` for the preview) |
+| `workers/scripts/operator-link.mjs`, `account-link.mjs`, `preview-local.mjs`, `export-learning.mjs`, `frontend/scripts/preview-dev.mjs` | run the script (`pnpm preview:local` or `pnpm dev:local` for the preview) |
 | `tutor-skills/` | Worker `ai-skills`, `learning`, `tutor` (the tests load every `SKILL.md`), the preview and [synthetic tutor cases](tutor-skills/README.md#evaluate-changes-in-the-repository) |
 | `frontend/src/app`, `tutor`, `ui` | frontend type check, design-system guard and frontend tests (`requests`, `place`, `speechOutput`, `readAloud`, `materialText`, `outlineSections`, `documentText`, `managerNavigation`, `slides`); for `app/router.ts`, `AccessGate.vue` or `pageAccess.ts`, open the gated pages signed out, as a learner and as staff in the preview |
 | `frontend/src/i18n` | frontend type check (every locale complete), frontend `plurals` |

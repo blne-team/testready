@@ -44,4 +44,14 @@ Integration tests run both Workers in workerd against real D1 (`tests/*.test.ts`
 
 ## Phase 1 of the redesign
 
-It has started. New code follows the new model where it differs from the above. `src/access/` holds the one rule: `allowed(permission, resource)` in SQL, and `authorize` before a route acts. Tests of what has moved run on `TARGET_DB`, which has the schema in `design/models/schema.sql`. Replace the old predicates one area at a time and delete them with their last use. Every tenant table and statement carries `organization_id`; only the `access` module reads the access tables, and every statement uses its one rule; repositories extend `ScopedRepository` and are given the session, never a member's id; and the cross-organization test covers every route. See [access](../design/platform/access.md) and [models](../design/models/README.md).
+It has started, on a branch. `schema.sql` is the new schema, so an area works only once it has moved. Its tests wait in `waiting` in `vitest.config.ts` until then, and the phase is done when that list is empty.
+
+To move an area, change it where it is:
+
+- Routes of an organization use `organizationRoute(method, path, permission, where, handler)` and those of an account or operators `platformRoute` (`access/routes.ts`). The organization comes from the address.
+- A repository extends `ScopedRepository`: every statement begins with the organization as `?1` and the session as `?2`, and is never told who the member is. Reads filter and writes guard with `allowed(permission, resource)`. Nothing but `access/` reads the access tables to decide.
+- Every tenant table and statement carries `organization_id`. `isolation.test.ts` checks every table and calls every route as another organization's owner.
+- Ask whether a write happened with `RETURNING` and its rows. D1's `meta.changes` also counts what triggers and cascades change.
+- Bring the area's tests off the waiting list, on `tests/helpers/organizations.ts`, and delete the old predicates with their last use.
+
+The design is in [access](../design/platform/access.md), [organizations](../design/platform/organizations.md) and [models](../design/models/README.md).
