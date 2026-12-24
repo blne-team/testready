@@ -288,11 +288,11 @@ describe('prepared lecture narration', () => {
     expect(long.length).toBeGreaterThan(2 * narrationLimits.clipChars)
     await expectStatus(author(`/lectures/${lecture}/lesson`, 'PUT', lessonSave(revision, saying(long, ownText()))), 200)
     const { narration } = await prepareAll(author, lecture)
-    const said = spokenTexts().slice(0, narration.s1.clips.length)
-    expect(narration.s1.clips.length).toBeGreaterThanOrEqual(3)
+    const said = spokenTexts().slice(0, narration!.s1!.clips.length)
+    expect(narration!.s1!.clips.length).toBeGreaterThanOrEqual(3)
     expect(said.every(text => text.length <= narrationLimits.clipChars && /\.$/.test(text))).toBe(true)
     expect(said.join(' ')).toBe(long)
-    expect(new Set(narration.s1.clips).size).toBe(narration.s1.clips.length)
+    expect(new Set(narration!.s1!.clips).size).toBe(narration!.s1!.clips.length)
   })
 
   it('stays missing while the speech provider fails', async () => {

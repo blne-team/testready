@@ -161,7 +161,7 @@ route('PUT', '/learnings/:id/guide', size, async c => {
 route('GET', '/learnings/:id/questions', async c => {
   const id = param(c, 'id')
   const store = authoring(c)
-  const page = await store.questions(id, { slug: parseValue(idField, c.req.query('slug')), version: numberParam(c.req.query('version'), 1) }, positionCursor(c.req.query('cursor')))
+  const page = await store.questions(id, { setId: parseValue(idField, c.req.query('set')), version: numberParam(c.req.query('version'), 1) }, positionCursor(c.req.query('cursor')))
   // An author who cannot read the learning learns nothing about its collection's sets, not even that a set is empty.
   return page.items.length || await store.learningOf('learning', id) ? c.json(page satisfies ReleaseQuestionPage) : notFound(c)
 })

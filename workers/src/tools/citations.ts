@@ -7,7 +7,7 @@ import { citedSection as citedRow, type CitationScope } from '../catalog/citatio
 import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
 import { idField } from '../platform/request'
-import { PracticeRepository } from '../practice/repository'
+import { ReviewedQuestions } from '../practice/unmoved'
 import { tutorScope } from '../tutor/materials'
 
 const citationPlace = z.discriminatedUnion('kind', [
@@ -38,9 +38,9 @@ async function placeScope(c: RequestContext, place: CitationPlace): Promise<Cita
       return teaching && tutorScope({ kind: 'learning', learningId: place.learningId, lectureId: place.lectureId, references: teaching.references })
     }
     case 'practice': {
-      const reviewed = await new PracticeRepository(c).reviewedQuestion(place.attemptId, place.questionId)
+      const reviewed = await new ReviewedQuestions(c).reviewedQuestion(place.attemptId, place.questionId)
       if (!reviewed) return null
-      const references = await learning.practiceReferences({ slug: reviewed.bankSlug, version: reviewed.bankVersion }, place.questionId, reviewed.lectureId)
+      const references = await learning.practiceReferences({ setId: reviewed.bankSlug, version: reviewed.bankVersion }, place.questionId, reviewed.lectureId)
       return tutorScope({ ...place, bankSlug: reviewed.bankSlug, references })
     }
     case 'lesson': {

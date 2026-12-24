@@ -31,7 +31,7 @@ describe('studying', () => {
     const { org, author, learning, lecture, addLecture, publish, publishAll } = fixture
     const [alice, stranger] = [await org.member('alice', 'learner'), await org.member('stranger')]
     const { home, overview, place, answer } = studying(fixture, alice)
-    expect(await home()).toEqual({ resume: null, learnings: { items: [], nextCursor: null }, makes: false })
+    expect(await home()).toEqual({ resume: null, waiting: { exam: null, exams: [], mistakes: [] }, learnings: { items: [], nextCursor: null }, makes: false })
     await publishAll()
     const second = await addLecture('The next one')
     await expectStatus(author(`/lectures/${second}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
@@ -188,7 +188,7 @@ describe('studying', () => {
     await expectStatus(place(3), 204)
     expect((await org.call(org.owner, `/learnings/${learning}`)).status).toBe(404)
     await org.open(collection, false)
-    expect(await home()).toEqual({ resume: null, learnings: { items: [], nextCursor: null }, makes: false })
+    expect(await home()).toEqual({ resume: null, waiting: { exam: null, exams: [], mistakes: [] }, learnings: { items: [], nextCursor: null }, makes: false })
   })
 })
 

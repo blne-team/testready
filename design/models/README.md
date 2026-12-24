@@ -76,7 +76,7 @@ classDiagram
   ScopedRepository <|-- LearningRepository
   ScopedRepository <|-- LectureAuthoring
   ScopedRepository <|-- Materials
-  ScopedRepository <|-- PracticeRepository
+  ScopedRepository <|-- Attempts
   ScopedRepository <|-- ConversationRepository
   ScopedRepository <|-- BoardIndex
   ScopedRepository <|-- SettingsRepository

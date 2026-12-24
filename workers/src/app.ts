@@ -5,7 +5,6 @@ import { learningRoutes } from './learning/routes'
 import { authoringRoutes } from './learning/authoring-routes'
 import { composingRoutes } from './learning/composing-routes'
 import { removeExpiredProposals } from './learning/board-proposals'
-import { catalogRoutes } from './catalog/routes'
 import { removeUnusedFiles } from './learning/stored-file-uses'
 import { dataRoutes } from './management/data-routes'
 import { contentRoutes } from './management/content-routes'
@@ -106,7 +105,6 @@ app.route('/', readingRoutes)
 app.route('/', ownMaterialRoutes)
 app.route('/', studyRoutes)
 app.route('/account', accountExportRoutes)
-app.route('/catalog', catalogRoutes)
 app.route('/', practiceRoutes)
 app.route('/manager', aiManagerRoutes)
 app.route('/manager', tutorSkillRoutes)

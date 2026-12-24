@@ -1,76 +1,52 @@
 import { attemptReceiptLimits, type AttemptAction, type AttemptCommand, type HostedErrorCode, type SavedAttempt } from '@testready/shared'
-import type { Item } from '@testready/shared'
-import { gradeResponse, judgeRefusalStatus, type JudgeRefusal, type WrittenAnswerJudge } from '../catalog/grading'
+import { attemptRules } from '../catalog/attempts'
+import { gradeResponse, judgeRefusalStatus, type WrittenAnswerJudge } from '../catalog/grading'
 import { digest } from '../platform/digest'
-import type { AttemptChange, PracticeRepository } from './repository'
+import type { AttemptChange, Attempts, AttemptState } from './repository'
 
-/**
- * The change `action` makes to an attempt in progress, a grading error, or null when the action is not allowed now. An
- * answer reads the item at the attempt's position with `gradingKey`, which is null when the question is not that item or
- * the learner may no longer practise it; the commit refuses any change once the attempt is over, as an exam is at its
- * deadline.
- *
- * Practice moves one question at a time and answers each question once, with its verdict. An exam moves to any question,
- * replaces an answer until it is over, and may be submitted at any time; unanswered questions then count as wrong.
- */
-async function transition(attempt: SavedAttempt, action: AttemptAction, gradingKey: (questionId: string) => Promise<Item | null>,
-  judge: WrittenAnswerJudge): Promise<AttemptChange | JudgeRefusal | null> {
-  const { position, status, currentQuestion, questionCount } = attempt
-  const exam = attempt.mode === 'exam'
-  if (!currentQuestion) return null
-  switch (action.type) {
-    case 'move': {
-      const next = action.position
-      const canMove = exam || next === position - 1 || (next === position + 1 && (currentQuestion.state === 'unavailable' || currentQuestion.response !== null))
-      return canMove && next >= 0 && next < questionCount ? { position: next, status } : null
-    }
-    // A learner may end a practice session once they have answered a question; a lecture checkpoint asks every one.
-    case 'finish':
-      return exam || attempt.answered === questionCount || (attempt.answered > 0 && !attempt.checkpoint)
-        ? { position, status: 'completed' } : null
-    case 'answer': {
-      if (currentQuestion.state !== 'available' || currentQuestion.question.id !== action.questionId || (currentQuestion.response !== null && !exam)) return null
-      const item = await gradingKey(action.questionId)
-      if (!item) return null
-      const graded = await gradeResponse(item, action.response, judge)
-      return !graded || typeof graded === 'string' ? graded : { position, status, answer: { response: action.response, ...graded } }
-    }
-  }
+/** A command that did not apply: its status and code, with the attempt as it is now when it has moved on. */
+const refused = <S extends 403 | 404 | 409 | 422 | (typeof judgeRefusalStatus)[keyof typeof judgeRefusalStatus]>(status: S, error: HostedErrorCode, current?: SavedAttempt) => ({ status, error, current })
+type Refused = ReturnType<typeof refused>
+
+const actions: { [Type in AttemptAction['type']]: (state: AttemptState, action: Extract<AttemptAction, { type: Type }>, judge: WrittenAnswerJudge) => Promise<AttemptChange | Refused> | AttemptChange | Refused } = {
+  move: ({ questionCount }, { position }) => position < questionCount ? { position, status: 'in_progress' } : refused(422, 'invalid_action'),
+  finish: ({ position }) => ({ position, status: 'completed' }),
+  /** The question must be the one the attempt is at. Where answers stand, a question is answered once: its verdict has been seen. */
+  async answer({ position, kind, answered, mayAnswer, questionId, item }, { questionId: asked, response }, judge) {
+    if (!mayAnswer) return refused(403, 'not_allowed')
+    if (questionId !== asked || !item || (answered && attemptRules[kind].answers === 'stand')) return refused(422, 'invalid_action')
+    const graded = await gradeResponse(item, response, judge)
+    if (graded === null) return refused(422, 'invalid_action')
+    return typeof graded === 'string' ? refused(judgeRefusalStatus[graded], graded) : { position, status: 'in_progress', answer: { response, ...graded } }
+  },
 }
-
-type PracticeStore = Pick<PracticeRepository, 'load' | 'receipt' | 'gradingKey' | 'commit'>
-
-/** A command that did not apply: its status and error code, with the attempt as it is now when it conflicts. */
-const refused = <S extends number>(status: S, error: HostedErrorCode, attempt?: SavedAttempt) => ({ status, error, attempt })
+const changeOf = <Type extends AttemptAction['type']>(state: AttemptState, action: Extract<AttemptAction, { type: Type }>, judge: WrittenAnswerJudge) => actions[action.type as Type](state, action, judge)
 
 /**
- * Applies a learner's command to an attempt once: a replayed command returns the attempt it produced, a stale or repeated
- * mutation id is a conflict, and the change commits only if the attempt is still at the expected revision.
+ * Applies a learner's command to an attempt once. A repeated command answers the attempt without changing it again; one
+ * for an earlier revision, or with a mutation id used for something else, is a conflict. Grading may take a while, so the
+ * write checks again that the attempt stands where it did and that the learner may still answer.
  */
-export async function applyCommand(store: PracticeStore, id: string, command: AttemptCommand, judge: WrittenAnswerJudge) {
-  const { expectedRevision, mutationId, action } = command
-  const [attempt, actionDigest, previous] = await Promise.all([
-    store.load(id), digest(JSON.stringify([expectedRevision, action])), store.receipt(id, mutationId),
-  ])
-  if (!attempt) return refused(404, 'attempt_not_found')
-  if (previous?.action_digest === actionDigest) {
-    return { status: 200 as const, attempt: attempt.revision >= previous.revision ? attempt : await store.load(id), appliedRevision: previous.revision }
+export async function applyCommand(attempts: Pick<Attempts, 'state' | 'commit' | 'load'>, id: string, { expectedRevision, mutationId, action }: AttemptCommand, judge: WrittenAnswerJudge) {
+  const actionDigest = await digest(JSON.stringify([expectedRevision, action]))
+  const now = async (or: (attempt: SavedAttempt) => { status: 200; attempt: SavedAttempt } | Refused) => {
+    const saved = await attempts.load(id)
+    return saved ? or(saved.attempt) : refused(404, 'not_found')
   }
-  if (previous || attempt.revision !== expectedRevision || attempt.status !== 'in_progress') {
-    return refused(409, 'attempt_conflict', attempt)
-  }
+  const applied = (attempt: SavedAttempt) => ({ status: 200 as const, attempt })
+  const conflict = (attempt: SavedAttempt) => refused(409, 'attempt_conflict', attempt)
 
-  const change = await transition(attempt, action, questionId => store.gradingKey(id, questionId), judge)
-  if (!change) return refused(422, 'invalid_action')
-  if (typeof change === 'string') return refused(judgeRefusalStatus[change], change)
-
-  const committed = await store.commit(id, expectedRevision, mutationId, actionDigest, change)
-  const receipt = committed ? { action_digest: actionDigest, revision: expectedRevision + 1 } : await store.receipt(id, mutationId)
-  const current = await store.load(id)
-  if (!current) return refused(404, 'attempt_not_found')
-  return receipt?.action_digest === actionDigest
-    ? { status: 200 as const, attempt: current, appliedRevision: receipt.revision }
-    : refused(409, 'attempt_conflict', current)
+  const state = await attempts.state(id, mutationId)
+  if (!state) return refused(404, 'not_found')
+  if (state.applied) return now(state.applied.digest === actionDigest ? applied : conflict)
+  if (state.over || state.revision !== expectedRevision) return now(conflict)
+  const change = await changeOf(state, action, judge)
+  if ('error' in change) return change
+  if (await attempts.commit(id, expectedRevision, mutationId, actionDigest, change)) return now(applied)
+  // Something changed since: the same command arrived twice, the learner may no longer answer, or the attempt moved on.
+  const after = await attempts.state(id, mutationId)
+  if (after?.applied?.digest === actionDigest) return now(applied)
+  return after && change.answer && !after.mayAnswer ? refused(403, 'not_allowed') : now(conflict)
 }
 
 /** Removes the receipts of attempt commands older than `attemptReceiptLimits.keptMs`. */

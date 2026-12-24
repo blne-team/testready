@@ -1,52 +1,63 @@
-import type { Authoring } from './authored.ts'
+import type { Authoring, ItemPage } from './authored.ts'
 import { dayMs, minuteMs } from './limits.ts'
 import type { Item, ItemResponse } from './item.ts'
 import type { LearnerQuestion } from './question.ts'
 import type { PaidContent } from './collection-preview.ts'
 
-/** A release of a practice set: its slug and version. */
-export interface CatalogVersion {
-  slug: string
+/** One release of a practice set. */
+export interface SetRelease {
+  setId: string
   version: number
 }
 
-/** A practice set the learner can practise, at its latest release. */
-export interface CatalogSet extends CatalogVersion {
-  requiresAiGrading: boolean
+/**
+ * A practice set as Practice offers it (`GET …/practice/sets`), at its newest release. `mistakeCount` is how many of its
+ * questions practising mistakes would ask. `running` is the attempt at it the learner has not finished.
+ */
+export interface LearnerSet {
+  id: string
   title: string
+  collection: { id: string; title: string }
   questionCount: number
-  collectionTitle: string
-  /** The learner's open mistakes among this set's questions (`openMistake`), which practising mistakes asks. */
+  /** Whether a question takes a written answer, which the learner's AI allowance grades. */
+  requiresAiGrading: boolean
   mistakeCount: number
-  /** Set when the learner sees the set through its collection's free preview but cannot practise it. */
+  running: { id: string; answered: number; questionCount: number } | null
+  can: { practise: boolean }
+  /** Set when the learner may know of the set but not open it. */
   paid: PaidContent | null
 }
 
-/** A page of the practice sets on offer (`GET /catalog/sets?cursor=`), with the cursor of the next, null on the last. */
-export interface CatalogSetPage {
-  sets: CatalogSet[]
-  nextCursor: string | null
-}
-
-/**
- * How a practice attempt picks and orders its questions: the whole set in set order, a random draw from it, or the
- * learner's open mistakes among them, in set order. A learning's mistakes are practised in the mode `mistakes` too.
- */
+/** How practising a set picks and orders its questions: all in the set's order, in random order, or the learner's open mistakes. */
 export const practiceModes = ['sequential', 'random', 'mistakes'] as const
 export type PracticeMode = typeof practiceModes[number]
 
 /**
- * A learner's mistakes: an item's mistake is open while their latest graded answer to it, in any attempt, is wrong; a
- * later right answer closes it. A practice set's list holds its questions' open mistakes; a learning's list those of its
- * lectures' question stops and checkpoint questions. A list, and an attempt practising it, holds at most `listed` of them.
- * A Mistake board's notes name where each mistake is from with a label of at most `sourceLabelChars`.
+ * What an attempt asks its questions from: a practice set, the checkpoint of a lecture, the learner's open mistakes in a
+ * learning, an exam, or a lesson as it is studied. Learning records a lesson's, and Practice never lists it.
  */
-export const mistakeLimits = { listed: 100, sourceLabelChars: 80 } as const
+export type AttemptKind = 'set' | 'checkpoint' | 'mistakes' | 'exam' | 'lesson'
+
+/**
+ * What `PUT …/practice/attempts/:id` starts: practising a set at its newest release, a lecture's checkpoint, the open
+ * mistakes of a learning, or an exam at the revision whose terms the learner read. `count` asks at most that many.
+ */
+export type AttemptStart =
+  | { kind: 'set'; setId: string; mode: PracticeMode; count?: number }
+  | { kind: 'checkpoint'; lectureId: string }
+  | { kind: 'mistakes'; learningId: string; count?: number }
+  | { kind: 'exam'; examId: string; revision: number }
+
+/**
+ * A learner's mistake on a question is open while their latest graded answer to it, in any attempt, is wrong; a later
+ * right answer closes it. A Mistake board's notes name where each is from with a label of at most `sourceLabelChars`.
+ */
+export const mistakeLimits = { sourceLabelChars: 80 } as const
 
 /** How long the receipt of an attempt command answers a retry with the same mutation ID; a later retry is a new command. */
 export const attemptReceiptLimits = { keptMs: 7 * dayMs } as const
 
-/** How many questions a random draw may take; a draw larger than the set takes all of it, shuffled. */
+/** The draw sizes a page offers; a draw larger than the set takes all of it. */
 export const practiceDrawSizes = [10, 25, 50, 100] as const
 
 /** A question image, a stored image (at most `wholeUploadBytes`): `descriptionChars` caps its text description. */
@@ -90,19 +101,21 @@ export interface ExamDraft extends ExamInput, Authoring {
 export type ExamSummary = Omit<ExamDraft, 'sections'>
 
 /**
- * A published exam the learner can take, at its published revision. `questionCount` is what an attempt asks now: each
- * section's count, or all of its set when the set has fewer. `latestAttempt` is the learner's newest attempt at it.
+ * A published exam as Exams offers it (`GET …/practice/exams`), at its published revision. `questionCount` is what an
+ * attempt asks now: each section's count, or all of its set when the set has fewer. `latestAttempt` is the learner's
+ * newest attempt at it.
  */
 export interface LearnerExam {
   id: string
   revision: number
   title: string
-  collectionTitle: string
+  collection: { id: string; title: string }
   minutes: number
   passPercent: number
   questionCount: number
   requiresAiGrading: boolean
-  /** Set when the learner sees the exam through its collection's free preview but cannot take it. */
+  can: { take: boolean }
+  /** Set when the learner may know of the exam but not open it. */
   paid: PaidContent | null
   latestAttempt: {
     id: string
@@ -117,18 +130,6 @@ export interface LearnerExam {
     updatedAt: number
   } | null
 }
-
-/** A page of the exams the learner can take (`GET /exams?cursor=`), with the cursor of the next, null on the last. */
-export interface LearnerExamPage {
-  exams: LearnerExam[]
-  nextCursor: string | null
-}
-
-/**
- * What an attempt runs: a practice mode, an exam's draw, or a lesson's question stops at one published revision, which
- * Learning records as the learner answers them and Practice never lists.
- */
-export type AttemptMode = PracticeMode | 'exam' | 'lesson'
 
 /** The exam an attempt takes, under the terms it started with. */
 export interface AttemptExam {
@@ -146,23 +147,20 @@ export interface AttemptExam {
   passed: boolean | null
 }
 
-/**
- * What an attempt asks from: a practice attempt pins one practice set release; practising a learning's mistakes asks its
- * open mistakes; an exam attempt draws from the sets of its exam's sections, with a deadline, and shows no verdicts until
- * it is over.
- */
-type AttemptSource =
-  | { mode: PracticeMode; set: CatalogVersion; learning: null; exam: null }
-  | { mode: 'mistakes'; set: null; learning: { id: string }; exam: null }
-  | { mode: 'exam'; set: null; learning: null; exam: AttemptExam }
+/** Where an attempt's questions come from, as its learner sees it. */
+export type AttemptSource =
+  | { kind: 'set'; set: SetRelease; mode: PracticeMode }
+  /** `lecture` is null once it no longer opens for the learner. */
+  | { kind: 'checkpoint'; set: SetRelease; lecture: { id: string; learningId: string; title: string } | null }
+  | { kind: 'mistakes'; learningId: string }
+  | { kind: 'exam'; exam: AttemptExam }
 
-interface AttemptFields {
+export interface AttemptSummary {
   id: string
-  /** The practice set's title, the learning's, or the exam's. */
+  /** The title of the practice set, the learning or the exam when the attempt started. */
   title: string
+  source: AttemptSource
   questionCount: number
-  /** Whether a lecture checkpoint started the attempt; a checkpoint finishes only once every question is answered. */
-  checkpoint: boolean
   /** An exam attempt is completed once submitted or once its deadline passes. */
   status: 'in_progress' | 'completed'
   position: number
@@ -170,12 +168,9 @@ interface AttemptFields {
   /** Correct answers; 0 while an exam is in progress, which shows no verdicts. */
   correct: number
   updatedAt: number
+  /** An attempt stays in its learner's history once its source no longer opens for them. */
   canOpen: boolean
-  /** The lecture whose checkpoint started the attempt, while the learner can still open it. */
-  lecture: { id: string; learningId: string; title: string } | null
 }
-
-export type AttemptSummary = AttemptFields & AttemptSource
 
 /**
  * The verdict on an answer. `key` is the item with its key (its correct options or accepted answers, its reference answer,
@@ -208,34 +203,26 @@ export type AttemptSlot = SavedQuestion | { state: 'unavailable'; position: numb
 export type SavedAttempt = AttemptSummary & {
   revision: number
   currentQuestion: AttemptSlot | null
-  /**
-   * The positions of an exam the learner has answered, for its question navigator (an exam asks at most
-   * `examLimits.questions`); empty for other attempts.
-   */
+  /** The positions the learner has answered, for its question navigator. */
   answeredPositions: number[]
+  /** Whether the learner may answer the question they are at. */
+  can: { answer: boolean }
 }
 
 /**
- * A page of a finished attempt's review (`GET /practice/attempts/:id/review?cursor=`), in order: every answered question of
- * a practice attempt, every question of an exam, with its verdict. At most `pageLimits.reviewQuestions` questions, fewer
- * once the page holds `pageLimits.reviewBytes` of them (at least one); `nextCursor` is null on the last page.
+ * A page of a finished attempt's review (`GET …/practice/attempts/:id/review?cursor=`), in order: every answered question
+ * of a practice attempt, every question of an exam, with its verdict. At most `pageLimits.reviewQuestions`, fewer once the
+ * page holds `pageLimits.reviewBytes` of them (at least one).
  */
-export interface AttemptReviewPage {
-  questions: AttemptSlot[]
-  nextCursor: string | null
-}
+export type AttemptReviewPage = ItemPage<AttemptSlot>
 
-export interface AttemptPage {
-  accountId: string
-  attempts: AttemptSummary[]
-  nextCursor: string | null
-}
-
+/** An attempt moves to any question. Practice answers a question once, with its verdict; an exam replaces an answer until it is over. */
 export type AttemptAction =
   | { type: 'answer'; questionId: string; response: ItemResponse }
   | { type: 'move'; position: number }
   | { type: 'finish' }
 
+/** `PATCH …/practice/attempts/:id`. A repeated `mutationId` is the same command, and changes nothing twice. */
 export interface AttemptCommand {
   expectedRevision: number
   mutationId: string

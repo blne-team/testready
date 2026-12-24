@@ -1,6 +1,6 @@
 # Access
 
-**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content, exams and boards come with those areas, and the pages and *Explain* are not built. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
+**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content and exams are built too; those on boards, and the pause of tutors and agents during an exam, come with those areas, and the pages and *Explain* are not built. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
 
 One question covers every check: **may this member do this, here?** One module answers it, from one kind of record, with one SQL rule.
 

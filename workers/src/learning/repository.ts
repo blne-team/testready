@@ -1,8 +1,8 @@
 import {
-  boardAfterSteps, lessonPageText, reachableSteps, reachedOnPage, type CatalogVersion, type ItemResponse, type LectureInput, type LessonObject, type LessonPage, type MaterialReference,
+  boardAfterSteps, lessonPageText, reachableSteps, reachedOnPage, type SetRelease, type ItemResponse, type LectureInput, type LessonObject, type LessonPage, type MaterialReference,
 } from '@testready/shared'
 import { checkpointReleaseMatches } from '../catalog/repository'
-import { slotAnswers } from '../catalog/attempts'
+import { slotAnswers } from '../catalog/unmoved-attempts'
 import { collectionAccess, collectionStaffAccess, contentAccess, learningAccess, liveAccount, materialAccess, previewItem, type ContentReach } from '../platform/access-sql'
 import { referencedSection, sectionRows } from '../catalog/citations'
 import { learningFrom, learningRead, lectureFrom, lectureRead, readableLearning, visibleLecture } from '../platform/learning-visibility'
@@ -217,7 +217,7 @@ export class LearningRepository extends AccountRepository {
    * (`origin`), then the earliest such lecture the learner can read; with its guide, its readable cited sections, and the
    * learner's place in its lesson and answered question stops.
    */
-  private async checkpointLecture(practice: CatalogVersion, questionId: string, origin: string | null) {
+  private async checkpointLecture(practice: SetRelease, questionId: string, origin: string | null) {
     const row = await this.db.prepare(`SELECT guide.publication AS instructions, guide.published_revision AS guideRevision,
       l.id, l.published_revision AS lectureRevision, ${readableReferences('l.publication')} AS referencesJson,
       (SELECT lp.step FROM ${publishedProgress}) AS step, ${solvedAnswers} AS solved
@@ -227,13 +227,13 @@ export class LearningRepository extends AccountRepository {
         AND ${visibleLecture()} AND ${readableLearning('g', 'c', '?1', 'audience')}
         AND ${liveAccount('?1', learningAccess('ai.practice_explain'), '?2')}
       ORDER BY l.id IS ?6 DESC, l.id LIMIT 1`)
-      .bind(...await this.args(), practice.slug, practice.version, questionId, origin)
+      .bind(...await this.args(), practice.setId, practice.version, questionId, origin)
       .first<{ instructions: string | null; guideRevision: number | null; id: string; lectureRevision: number; referencesJson: string; step: number | null; solved: string }>()
     return row && { ...row, references: JSON.parse(row.referencesJson) as MaterialReference[] }
   }
 
   /** The sections a Practice Tutor question may cite: those of its checkpoint's lecture (`checkpointLecture`), or none. */
-  async practiceReferences(practice: CatalogVersion, questionId: string, origin: string | null): Promise<MaterialReference[]> {
+  async practiceReferences(practice: SetRelease, questionId: string, origin: string | null): Promise<MaterialReference[]> {
     return (await this.checkpointLecture(practice, questionId, origin))?.references ?? []
   }
 
@@ -241,7 +241,7 @@ export class LearningRepository extends AccountRepository {
    * The teaching a Practice Tutor question gets from its checkpoint's lecture (`checkpointLecture`): its guide, its cited
    * sections, and the text of the page of its lesson the learner is at, as far as they can reach it.
    */
-  async practiceTeaching(practice: CatalogVersion, questionId: string, origin: string | null) {
+  async practiceTeaching(practice: SetRelease, questionId: string, origin: string | null) {
     const row = await this.checkpointLecture(practice, questionId, origin)
     // The lesson at the learner's place in it, at the revision the row read; the row decided their access.
     const step = row?.step ?? 0

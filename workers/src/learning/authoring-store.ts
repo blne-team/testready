@@ -78,7 +78,7 @@ export const lessonCitable = (pages: string, lectureId: string) => allCitable(pa
 export const checkpoint = (details: string, before = 'NULL') => `(json_type(${details}, '$.practice') = 'null' OR json_extract(${details}, '$.practice') IS json_extract(${before}, '$.practice')
   OR EXISTS (SELECT 1 FROM catalog_releases r JOIN practice_sets d ON d.organization_id = ?1 AND d.id = r.practice_set_id
     WHERE r.organization_id = ?1 AND d.collection_id = g.collection_id AND r.exam_only = 0
-      AND (r.practice_set_id, r.version) = (json_extract(${details}, '$.practice.slug'), json_extract(${details}, '$.practice.version'))
+      AND (r.practice_set_id, r.version) = (json_extract(${details}, '$.practice.setId'), json_extract(${details}, '$.practice.version'))
       AND NOT EXISTS (SELECT 1 FROM json_each(${details}, '$.practice.questionIds') choice WHERE NOT EXISTS (
         SELECT 1 FROM catalog_questions q WHERE (q.organization_id, q.practice_set_id, q.version, q.id) = (?1, r.practice_set_id, r.version, choice.value)))))`
 

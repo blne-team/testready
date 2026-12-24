@@ -3,7 +3,7 @@ import type { BoardItem } from './board.ts'
 import type { ItemResponse } from './item.ts'
 import type { LectureFeedbackInput, LectureInput } from './learning.ts'
 import type { LessonHeader, LessonPage } from './lesson.ts'
-import type { AttemptMode, AttemptSummary, CatalogVersion } from './practice.ts'
+import type { AttemptKind, AttemptSummary, PracticeMode, SetRelease } from './practice.ts'
 import type { MaterialFile, MaterialReference, MaterialTextFormat } from './material.ts'
 import type { TutorPlace, TutorReply } from './tutor.ts'
 
@@ -32,17 +32,17 @@ export type AccountExportRecord =
    * An attempt, with what it asks from: a practice set release, a learning's mistakes, an exam, or a lecture's lesson at
    * one published revision (`lesson`, whose answers are the learner's answers to its question stops).
    */
-  | ({ kind: 'attempt'; id: string; mode: AttemptMode; set: CatalogVersion | null; learningId: string | null; examId: string | null;
+  | ({ kind: 'attempt'; id: string; source: AttemptKind; mode: PracticeMode | null; set: SetRelease | null; learningId: string | null; examId: string | null;
     lesson: { lectureId: string; revision: number } | null; revision: number
-    /** The practice set's, the learning's, the exam's or the published lecture's title; null once that lecture is not published. */
-    title: string | null }
+    /** The title of what it asks from, when it started. */
+    title: string }
     & Pick<AttemptSummary, 'questionCount' | 'status' | 'position' | 'updatedAt'>)
   /**
    * A graded answer to an item of an attempt, at its place in the attempt (`position`): a practice set's question at a
    * release (`set`), or a question stop of a lecture's lesson at a published revision (`lesson`). `correct` is null while
    * an exam is in progress.
    */
-  | { kind: 'answer'; attemptId: string; position: number; questionId: string; set: CatalogVersion | null;
+  | { kind: 'answer'; attemptId: string; position: number; questionId: string; set: SetRelease | null;
     lesson: { lectureId: string; revision: number } | null; response: ItemResponse; correct: boolean | null; answeredAt: number }
   /** A tutor conversation of any kind, with what it is about. */
   | { kind: 'conversation'; id: string; place: TutorPlace; title: string; updatedAt: number }

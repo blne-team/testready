@@ -129,16 +129,16 @@ workers/
                 checks before offering its image tool, and runMediaQueue, which uses p-queue to bound concurrent narration and transcription
                 requests. It clears pending tasks at the first failure and waits for active tasks before returning it), speech and
                 transcription requests (audio.ts; fish-audio.ts, Fish Audio's; wav.ts, WAV around a provider's raw PCM speech)
-  src/catalog/  catalog repository with the latest-release predicate (repository.ts); the one store of graded answers that
-                tutor, learning and practice share (attempts.ts: attempts, their items by source and graded answers; the attempt
-                predicates, `answerKeyFor`, the one rule for showing an answer key, `openMistake`, the one rule for a mistake, and
-                `openMistakes`, the list projection with answers and eligible keys, with the lesson questions it lists, `lessonItems`);
+  src/catalog/  released practice sets and exams, and where they open (releases.ts); the one store of graded answers that learning and
+                practice share (attempts.ts: the rules of each kind of attempt, where an attempt and its questions open, `keyShown`, the
+                one rule for an answer key, and the tables of open mistakes, which begin at the learner's wrong answers); until the
+                tutor and boards move, the rules before organizations (repository.ts, unmoved-attempts.ts);
                 the one grading engine for every item (grading.ts), question search (search.ts), the one material store of
                 both scopes, a collection's and a learner's own, with its passages, the one citation rule and a material's read and
                 original (materials.ts: MaterialStore, the saves both scopes share, and Materials; citations.ts:
                 citableMaterial), originals uploaded (material-files.ts) and transcribed (material-transcripts.ts), the
                 full-text search text of passages and questions (material-text.ts), question images (question-images.ts), the
-                routes that read materials and images (reading-routes.ts) and list practice sets (routes.ts), and question
+                routes that read materials and images (reading-routes.ts), and question
                 generation (generation.ts)
   src/tutor/    agent loop and prompt (agent.ts), catalog and mistakes tools with their evidence (catalog-tools.ts), board
                 tools (board-tools.ts), streamed runs and traces (run.ts), the one conversation store (conversations.ts: the
@@ -156,7 +156,7 @@ workers/
                 `413 mistake_board_too_large` without creating the board), learner boards, a
                 lecture's among them (boards.ts: the one board access rule and the board scope; board-items.ts: a board's items
                 as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of a member's own materials (own-material-routes.ts), Mistake boards, studying (study.ts, study-routes.ts: home, a learning, a
-                lecture, places, answers and feedback), authoring for staff
+                lecture, places, answers and feedback; waiting.ts: what else waits on Home), authoring for staff
                 and owners (authoring-store.ts: roles and the one lecture readiness rule; authoring.ts: CRUD, syllabus order and
                 publishing; authoring-routes.ts; composing-routes.ts: the lesson's paged read and guarded saves, narration rounds and
                 section text; authoring-sources.ts: guarded lesson saves; authoring-input.ts: request schemas MCP tools reuse),
@@ -164,10 +164,10 @@ workers/
                 bytes of text an account keeps for its text quota (text-use.ts), a Mistake board laid out in cards (card-layout.ts), the learning tutor kind (tutor-kind.ts: a conversation's learning, lecture or
                 board, its teaching and readable turns), tutor proposals, the one record of each, applied to boards
                 (board-proposals.ts), board images (board-images.ts), every kind's use for the one sweep of stored files (stored-file-uses.ts)
-  src/practice/ practice routes, attempts (one engine for practice modes, a learning's mistakes and timed exams). Starts store a
-                digest of the normalized inputs and conflict if a retry changes them. An attempt carries its current slot
-                while in progress. Its finished review is paged at `GET /practice/attempts/:id/review`. Both reads give
-                unreachable slots an explicit `unavailable` state with their position. Exams, repository, the Practice tutor
+  src/practice/ practice, exams and mistakes (routes.ts). What a learner is offered (offers.ts). How an attempt starts, one class
+                for each kind of source behind one interface (origins.ts). The attempts themselves (repository.ts), the one way a
+                command changes one (attempts.ts), where an exam stands (exam-standing.ts), and a learning's mistakes
+                (mistakes.ts). A question that no longer opens keeps its place as `unavailable`. The Practice tutor
                 kind (tutor-kind.ts: an answered question's conversation and its teaching)
   src/tools/    search, the cited sections the citation sheet opens from a tutor reply, a lesson object or a board item (citations.ts) and generation routes, the Search tutor kind (search-tutor.ts), the registry of every
                 kind (tutor-conversations.ts), whose routes the app mounts and whose reports and shown replies the owner's tutor

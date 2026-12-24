@@ -42,7 +42,7 @@ const lectureFields = {
   objectives: optionalTrimmedField(learningLimits.objectives).describe('What the learner can do after the lecture, as observable actions'),
   references,
   practice: z.strictObject({
-    slug: idField, version: z.number().int().min(1),
+    setId: idField, version: z.number().int().min(1),
     questionIds: z.array(idField).min(1).max(learningLimits.questions).transform(questionIds => [...new Set(questionIds)]),
   }).nullable().describe('A checkpoint: questions of one release of a practice set in the learning\'s collection, or null'),
   announced: z.boolean().optional()

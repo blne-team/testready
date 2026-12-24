@@ -1,11 +1,11 @@
 import { rasterImageFits } from '@testready/shared'
-import { collectionOpen } from '../access/conditions'
-import { ScopedRepository } from '../access/repository'
-import { allowed } from '../access/rule'
+import { me, ScopedRepository, withMe } from '../access/repository'
+import { allowed, inPerson } from '../access/rule'
 import type { RequestContext } from '../platform/http'
 import { notFound } from '../platform/request'
 import { claimed, claimedOtherwise, refusedFile, storedFiles, uploadedFile } from '../platform/stored-objects'
-import { practisable } from './releases'
+import { attemptOpens, itemOpens } from './attempts'
+import { examOpens, setOpens } from './releases'
 
 /**
  * Practice question images, stored files under ids the importing browser chooses, each claimed for one collection
@@ -18,14 +18,23 @@ export const questionImageUse = `(EXISTS (SELECT 1 FROM catalog_questions q WHER
 const editable = `${allowed('content.write', '?4')} AND NOT EXISTS (SELECT 1 FROM question_images other WHERE other.organization_id = ?1 AND other.id = ?3 AND other.collection_id <> ?4)
   AND NOT ${claimedOtherwise('question_image', '?3')}`
 
-/**
- * A released question shows image `i` where the session practises: in a set it may practise, or one a published exam it may
- * take draws from. A set kept for exams is reached through its exams alone.
- */
-const shown = `EXISTS (SELECT 1 FROM catalog_questions q WHERE q.organization_id = ?1 AND q.image_id = i.id
-  AND ((${practisable('q.practice_set_id')} AND ${allowed('practice.view', 'q.practice_set_id')})
-    OR EXISTS (SELECT 1 FROM collection_exams e JOIN json_each(e.publication, '$.sections') section
-      WHERE e.organization_id = ?1 AND e.collection_id = i.collection_id AND json_extract(section.value, '$.setId') = q.practice_set_id AND ${allowed('practice.view', 'e.id')})))`
+const showing = 'catalog_questions q ON q.organization_id = ?1 AND q.image_id = image.id'
+/** The ways the session may come to see image ?3, any one of which is enough: each a query that finds the image where it may. */
+const seen = [
+  // They may read what its collection's staff work on.
+  `SELECT image.id AS key FROM question_images image WHERE image.organization_id = ?1 AND image.id = ?3 AND ${allowed('content.read', 'image.collection_id')}`,
+  // A released set they may practise shows it.
+  `SELECT image.id FROM question_images image JOIN ${showing} WHERE image.organization_id = ?1 AND image.id = ?3 AND ${setOpens('q.practice_set_id', 'image.collection_id')}`,
+  // A published exam they may open draws from a set that shows it.
+  `SELECT image.id FROM question_images image JOIN ${showing} JOIN collection_exams e ON e.organization_id = ?1 AND e.collection_id = image.collection_id
+    JOIN json_each(e.publication, '$.sections') section ON json_extract(section.value, '$.setId') = q.practice_set_id
+    WHERE image.organization_id = ?1 AND image.id = ?3 AND ${examOpens('e')}`,
+  // An attempt of the person's own shows it, whatever has been published since.
+  `SELECT q.image_id FROM catalog_questions q JOIN attempt_items i ON (i.organization_id, i.practice_set_id, i.version, i.question_id) = (?1, q.practice_set_id, q.version, q.id)
+    JOIN attempts a ON (a.organization_id, a.member_id, a.id) = (?1, i.member_id, i.attempt_id)
+    WHERE q.organization_id = ?1 AND q.image_id = ?3 AND i.member_id = ${me} AND ${inPerson} AND ${attemptOpens} AND ${itemOpens}`,
+]
+const seenBySession = `${withMe} ${seen.join(' UNION ALL ')} LIMIT 1`
 
 export class QuestionImages extends ScopedRepository {
   /**
@@ -43,10 +52,9 @@ export class QuestionImages extends ScopedRepository {
     return stored === 'stored' ? c.body(null, 204) : refusedFile(c, stored)
   }
 
-  /** Serves a question image to staff who may read its collection's content, and to learners who reach a question that shows it. */
-  async serve(c: RequestContext, image: string) {
-    const key = await this.prepare(`SELECT i.id AS key FROM question_images i WHERE i.organization_id = ?1 AND i.id = ?3
-      AND (${allowed('content.read', 'i.collection_id')} OR (${collectionOpen('i.collection_id')} AND ${shown}))`, image).first<string>('key')
+  /** Serves a question image to whoever has a reason to see it. */
+  async serve(c: RequestContext, id: string) {
+    const key = await this.prepare(seenBySession, id).first<string>('key')
     return key ? storedFiles(c).serve(c, key, { personal: false }) : notFound(c)
   }
 }

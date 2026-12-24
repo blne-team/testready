@@ -23,6 +23,12 @@ Each opens with one read. Lists longer than a page go on from there.
 | **Home** | Go on where they stopped | The lecture and step they left, what waits for them (mistakes to retry, an exam to take or finish, suggestions on their boards), and their learnings with progress | Continue, open one of these, make a learning of their own |
 | **A learning** | Choose what to study next | Its modules and lectures with where they are in each, their boards and materials in it, results | Start a lecture, make a board, ask the tutor |
 | **A lecture** | Learn it | The lesson's first pages, their place, their board | Answer, draw, ask, send feedback |
+| **Practice** | Choose what to practise | Each set with its size, how many mistakes wait in it and the attempt not finished | Continue, or start in order, at random or on mistakes |
+| **An attempt** | Answer, and learn from the answer | The question they are at, which they have answered, and what they may see of the key | Answer, go to any question, stop when they like |
+| **Exams** | See what to take, and how the last went | Each exam's time, size and pass mark, and their newest attempt | Take it, or go on with one under way |
+| **A review** of an attempt | See what to work on | Score, then the questions with their verdicts | Practise the mistakes, open the lecture |
+| **Mistakes** in a learning | Put right what went wrong | Each open mistake with the lecture it is from and their answer | Practise them all, open the lecture |
+| **Records** | Look back | Their attempts, last changed first, also those whose source has closed | Open one that still opens |
 | **Collections** | Find what they work on | Each collection's state, and how many reviews wait in it | Open, create |
 | **A collection** | See what needs work | State, how many learn here, reviews waiting, a count for each tab, and the open tab's first page | Add content, open it to learners, give access |
 | **A learning's editor** | Prepare lectures, alone or with an agent | The syllabus. Each lecture has its state, page count, and who changed it last and through which agent | Order, add, publish several changes at once |
@@ -67,7 +73,7 @@ export interface Problem { code: string; item: { kind: ResourceKind; id: string;
 
 ## Where the API stands
 
-The calls of settings, people, groups, roles, collections, practice sets, exams, materials and learnings, for their authors and for those who study them, keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
+The calls of settings, people, groups, roles, collections, practice sets, exams, materials and learnings, for their authors and for those who study them, and of practice, exams and mistakes keep these rules. Types: [authored.ts](../../packages/shared/src/authored.ts), and the rows, conflicts and publications in [access/authored.ts](../../workers/src/access/authored.ts), [access/routes.ts](../../workers/src/access/routes.ts) and [publications.ts](../../workers/src/management/publications.ts).
 
 | Error | Means | Carries |
 | --- | --- | --- |
@@ -80,8 +86,11 @@ The calls of settings, people, groups, roles, collections, practice sets, exams,
 
 - **Parts of a learning go live together or not at all** (`PUT …/authoring/learnings/:id/publication`). Only a lecture can be unready: without a lesson, or with narration missing.
 - **A save checks only the sources it adds.** A reference that went out of date when its material was republished no longer blocks the author.
-- **Home** (`GET …/home`) goes on at the lecture the learner was last in, or the next one once they finished it. Mistakes to retry, exams and suggestions join it when practice and boards move.
+- **Home** (`GET …/home`) goes on at the lecture the learner was last in, or the next one once they finished it. It names the exam under way, exams not yet taken and where the latest mistakes are. Suggestions join it when boards move.
 - **A learning says what one can do in it** (`can`): open its editor, keep work of one's own, ask the tutor.
+- **Every attempt starts the same way** (`PUT …/practice/attempts/:id`), from a set, a checkpoint, the mistakes of a learning or an exam. A set and a checkpoint need no version: the Worker knows it. An exam names the revision whose terms the learner read.
+- **An attempt stays its learner's.** It goes to any question and ends when they say. Once its source closes it stays in their records, and opens again if the source does.
+- **Practice, how someone did and their place in a lesson are closed to agents.**
 - **What the checks find in a lesson is advice.** It never stops a publication.
 
 ## On every page

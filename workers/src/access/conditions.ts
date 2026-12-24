@@ -1,3 +1,4 @@
+import type { Permission } from '@testready/shared'
 import { actingMember, allowed, personMay } from './rule'
 
 /**
@@ -35,3 +36,10 @@ export const learningOpens = (g: string) => `(${g}.published_revision IS NOT NUL
 export const lectureOpens = (l: string, g: string) => `(${l}.published_revision IS NOT NULL AND ${g}.published_revision IS NOT NULL
   AND EXISTS (SELECT 1 FROM learning_modules shelf WHERE shelf.organization_id = ?1 AND shelf.id = ${l}.published_module_id AND shelf.published_revision IS NOT NULL)
   AND CASE WHEN ${g}.owner_id IS NULL THEN ${allowed('learning.view', `${l}.id`)} AND ${collectionOpen(`${g}.collection_id`)} ELSE ${ownOpens(g)} END)`
+
+/**
+ * The session may use `permission` on `item`, a learning, module or lecture in learning `g` (a row alias). In a learning a
+ * member made, which holds no roles, it is what the person may do at the collection they made it from.
+ */
+export const learnerMay = (permission: Permission, item: string, g: string) =>
+  `CASE WHEN ${g}.owner_id IS NULL THEN ${allowed(permission, item)} ELSE ${personMay(permission, `${g}.collection_id`)} END`

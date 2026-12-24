@@ -80,6 +80,23 @@ describe('question images', () => {
     expect(await seen(guest, image)).toBe(200)
   })
 
+  it('stay in an attempt that showed them, while it opens for its learner alone', async () => {
+    const { org, collection, put, save, publish, seen } = await collectionWithImages()
+    const [alice, bob, set, image, exam] = [await org.member('alice', 'learner'), await org.member('bob', 'learner'), newId(), newId(), newId()]
+    await expectStatus(put(image), 204)
+    await expectStatus(save(set, [pictured(image)], null, true), 200)
+    await publish(set)
+    await org.open(collection)
+    await expectStatus(org.call(org.owner, `/exams/${exam}`, 'PUT', { collectionId: collection, title: 'Final', minutes: 60, passPercent: 70, sections: [{ setId: set, count: 1 }], revision: null }), 200)
+    await expectStatus(org.call(org.owner, `/exams/${exam}/publication`, 'PUT', { revision: 0 }), 200)
+    await expectStatus(org.call(alice, `/practice/attempts/${newId()}`, 'PUT', { kind: 'exam', examId: exam, revision: 0 }), 200)
+    // Withdrawn, the exam shows its questions to nobody new; Alice may still go over hers.
+    await expectStatus(org.call(org.owner, `/exams/${exam}/publication`, 'DELETE'), 200)
+    expect([await seen(alice, image), await seen(bob, image)]).toEqual([200, 404])
+    await org.open(collection, false)
+    expect(await seen(alice, image)).toBe(404)
+  })
+
   it('go when no draft or release names them', async () => {
     const { org, put, save } = await collectionWithImages()
     const [kept, unused] = [newId(), newId()]

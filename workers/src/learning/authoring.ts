@@ -1,5 +1,5 @@
 import {
-  newId, pageLimits, type CatalogVersion, type ItemPage, type LearningInput, type LearningWorkspace, type LectureChange, type LectureInput, type ManagedLearning, type MaterialFile,
+  newId, pageLimits, type SetRelease, type ItemPage, type LearningInput, type LearningWorkspace, type LectureChange, type LectureInput, type ManagedLearning, type MaterialFile,
   type MaterialSectionPage, type ModuleInput, type Problem, type PublishedLearning, type PublishedPart, type QuotaUse, type ReleaseQuestionPage, type SyllabusChange, type SyllabusOrder,
   type TutorGuideDraft,
 } from '@testready/shared'
@@ -85,7 +85,7 @@ export class LearningAuthoring extends AuthoringStore {
   async workspace(id: string): Promise<LearningWorkspace | null> {
     const readable = `g.organization_id = ?1 AND g.id = ?3 AND ${author('read')}`
     const can = (Object.keys(roles) as Role[]).filter(role => role !== 'read').map(role => `'${role}', json(CASE WHEN ${author(role)} THEN 'true' ELSE 'false' END)`)
-    const [learning, modules, lectures, guide, materials, cited, banks] = await this.db.batch([
+    const [learning, modules, lectures, guide, materials, cited, practiceSets] = await this.db.batch([
       this.prepare(`SELECT ${learningFields}, json_object(${can.join(', ')}) AS can FROM learnings g WHERE ${readable}`, id),
       this.syllabusOf('module', '?3', id), this.syllabusOf('lecture', '?3', id), this.guideStatement(id),
       this.prepare(`SELECT m.id, m.published_revision AS revision, json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition,
@@ -98,7 +98,7 @@ export class LearningAuthoring extends AuthoringStore {
             JOIN json_each(l.draft, '$.references') ref WHERE ${readable})
         SELECT m.id AS materialId, m.published_revision AS revision, section.id AS sectionId, section.locator
         FROM refs ref JOIN learnings g ON ${readable} JOIN materials m ON m.organization_id = ?1 AND m.collection_id = g.collection_id JOIN ${sectionRows} ON ${referencedSection('ref')}`, id),
-      this.prepare(`SELECT d.id AS slug, d.title, (SELECT MAX(version) FROM catalog_releases WHERE organization_id = ?1 AND practice_set_id = d.id) AS version
+      this.prepare(`SELECT d.id AS setId, d.title, (SELECT MAX(version) FROM catalog_releases WHERE organization_id = ?1 AND practice_set_id = d.id) AS version
         FROM learnings g JOIN practice_sets d ON d.organization_id = ?1 AND d.collection_id = g.collection_id
         WHERE ${readable} AND ${practisable('d.id')} AND ${sourceReadable('d.id', 'practice.view')} ORDER BY d.title COLLATE NOCASE, d.id`, id),
     ])
@@ -110,7 +110,7 @@ export class LearningAuthoring extends AuthoringStore {
       guide: guide!.results[0] ? guideDraft(guide!.results[0] as GuideRow) : null,
       materials: (materials!.results as (Omit<LearningWorkspace['materials'][number], 'file'> & { file: string | null })[])
         .map(material => ({ ...material, file: material.file ? JSON.parse(material.file) as MaterialFile : null })),
-      cited: cited!.results as LearningWorkspace['cited'], banks: banks!.results as LearningWorkspace['banks'], can: JSON.parse(permitted) as LearningWorkspace['can'],
+      cited: cited!.results as LearningWorkspace['cited'], practiceSets: practiceSets!.results as LearningWorkspace['practiceSets'], can: JSON.parse(permitted) as LearningWorkspace['can'],
     }
   }
 
@@ -348,14 +348,14 @@ export class LearningAuthoring extends AuthoringStore {
    * A page of the questions of a practice set release learners practise in the learning's collection after position
    * `after` (null for the first page), for picking a lecture checkpoint (`ReleaseQuestionPage`).
    */
-  async questions(learningId: string, { slug, version }: CatalogVersion, after: number | null): Promise<ReleaseQuestionPage> {
+  async questions(learningId: string, { setId, version }: SetRelease, after: number | null): Promise<ReleaseQuestionPage> {
     const bounds = { count: pageLimits.releaseQuestions, bytes: pageLimits.releaseQuestionBytes }
     const rows = `SELECT q.id, q.position, json_extract(q.item, '$.prompt') AS prompt, length(CAST(json_extract(q.item, '$.prompt') AS BLOB)) AS size
       FROM learnings g JOIN practice_sets d ON d.organization_id = ?1 AND d.collection_id = g.collection_id AND d.id = ?4
         JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id AND r.version = ?5 AND r.exam_only = 0
         JOIN catalog_questions q ON q.organization_id = ?1 AND q.practice_set_id = d.id AND q.version = r.version
       WHERE g.organization_id = ?1 AND g.id = ?3 AND ${author('read')} AND ${sourceReadable('d.id', 'practice.view')} AND q.position > ?6 ORDER BY q.position`
-    const { results } = await this.prepare(bytePage(rows, 'position', bounds), learningId, slug, version, after ?? -1).all<{ id: string; prompt: string; position: number; page_start: number }>()
+    const { results } = await this.prepare(bytePage(rows, 'position', bounds), learningId, setId, version, after ?? -1).all<{ id: string; prompt: string; position: number; page_start: number }>()
     const { page, last } = bytePageOf(results, bounds)
     return { items: page.map(({ id, prompt }) => ({ id, prompt })), nextCursor: last ? String(last.position) : null }
   }

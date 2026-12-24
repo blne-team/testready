@@ -1,11 +1,11 @@
 import equal from 'fast-deep-equal'
 import { z } from 'zod'
 import { canLearn, itemText, responseText, solutionText, type TutorPlace } from '@testready/shared'
-import { reviewableAnswer, slotAnswers } from '../catalog/attempts'
+import { reviewableAnswer, slotAnswers } from '../catalog/unmoved-attempts'
 import { idField } from '../platform/request'
 import { publishedEvidenceReadable, tutorKind } from '../tutor/conversations'
 import { LearningRepository, teachingUnchanged } from '../learning/repository'
-import { PracticeRepository } from './repository'
+import { ReviewedQuestions } from './unmoved'
 import { fail } from '../platform/http'
 
 /** What the Practice Tutor's first explanation answers, on the learner's behalf. */
@@ -30,7 +30,7 @@ export const practiceTutor = tutorKind({
   fields: {},
   async ask(c, { conversation }) {
     const { attemptId, questionId } = conversation.place as Extract<TutorPlace, { kind: 'practice' }>
-    const attempts = new PracticeRepository(c)
+    const attempts = new ReviewedQuestions(c)
     const reviewed = await attempts.reviewedQuestion(attemptId, questionId)
     if (!reviewed) return fail(c, 'attempt_not_found', 404)
     const { bankSlug, bankVersion, lectureId, view, key, response, correct, imageDescription } = reviewed
@@ -39,7 +39,7 @@ export const practiceTutor = tutorKind({
       correctAnswer: solutionText(key), ...(key.explanation && { explanation: key.explanation }),
     }
     const learning = new LearningRepository(c)
-    const teaching = () => learning.practiceTeaching({ slug: bankSlug, version: bankVersion }, questionId, lectureId)
+    const teaching = () => learning.practiceTeaching({ setId: bankSlug, version: bankVersion }, questionId, lectureId)
     const guide = await teaching()
     return {
       source: { kind: 'practice', attemptId, questionId, bankSlug, references: guide.references },

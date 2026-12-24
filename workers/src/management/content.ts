@@ -192,10 +192,11 @@ export class ContentRepository extends ScopedRepository {
     if (title === null) return null
     const released = 'FROM catalog_releases r JOIN practice_set_questions q ON q.organization_id = ?1 AND q.practice_set_id = r.practice_set_id WHERE r.organization_id = ?1 AND r.publication_id = ?3'
     const results = await this.db.batch([
-      this.prepare(`INSERT INTO catalog_releases (organization_id, practice_set_id, version, title, exam_only, publication_id)
-        SELECT ?1, d.id, COALESCE((SELECT MAX(version) FROM catalog_releases WHERE organization_id = ?1 AND practice_set_id = d.id), 0) + 1, d.title, d.exam_only, ?5
-        FROM practice_sets d WHERE d.organization_id = ?1 AND d.id = ?3 AND d.revision = ?4 AND d.published_revision IS NOT d.revision
-          AND EXISTS (SELECT 1 FROM practice_set_questions WHERE organization_id = ?1 AND practice_set_id = d.id) AND ${allowed('content.publish', '?3')}`, id, revision, token),
+      this.prepare(`INSERT INTO catalog_releases (organization_id, practice_set_id, version, title, exam_only, publication_id, question_count, judged)
+        SELECT ?1, d.id, COALESCE((SELECT MAX(version) FROM catalog_releases WHERE organization_id = ?1 AND practice_set_id = d.id), 0) + 1, d.title, d.exam_only, ?5, asked.questions, asked.judged
+        FROM practice_sets d JOIN (SELECT COUNT(*) AS questions, MAX(json_extract(item, '$.interaction.kind') = 'extendedText') AS judged
+            FROM practice_set_questions WHERE organization_id = ?1 AND practice_set_id = ?3) asked ON asked.questions > 0
+        WHERE d.organization_id = ?1 AND d.id = ?3 AND d.revision = ?4 AND d.published_revision IS NOT d.revision AND ${allowed('content.publish', '?3')}`, id, revision, token),
       this.audit({ action: 'practice_set.published', target: id, detail: { revision } }),
       this.prepare(`INSERT INTO catalog_questions (organization_id, practice_set_id, version, id, position, item, image_id, image_description, terms)
         SELECT ?1, r.practice_set_id, r.version, q.id, ROW_NUMBER() OVER (ORDER BY q.position, q.id) - 1, q.view, q.image_id, q.image_description, ${releasedTerms('?4', 'q.terms')} ${released}`,

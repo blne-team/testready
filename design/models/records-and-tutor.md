@@ -1,6 +1,6 @@
 # Records and the tutor
 
-**Status: design, not built.** Built in phase 1, with runs in phase 3. Part of the [models](README.md). Design: [Access](../platform/access.md), [Board rooms and tutor runs](../platform/board-rooms.md#tutor-runs).
+**Status: being built in phase 1.** [Attempts](../../workers/src/practice/repository.ts), progress and feedback are built and tested. Conversations follow, with runs in phase 3. Part of the [models](README.md). Design: [Access](../platform/access.md), [Board rooms and tutor runs](../platform/board-rooms.md#tutor-runs).
 
 ## Tables
 
@@ -16,20 +16,16 @@ erDiagram
   memberships ||--o{ tutor_runs : "traced in"
 ```
 
-These records are not resources. They carry `member_id`, every statement matches it to the session's member, and no role reaches them. Attempts name a practice set and version, an exam, a learning or a lesson, as today.
+These records are not resources. They carry `member_id`, every statement matches it to the session's member, and no role reaches them.
+
+**An attempt says what kind it is:** practising a set, a lecture's checkpoint, the mistakes of a learning, an exam, or a lesson as it is studied. Each kind has its own columns, which the table checks, and one entry in [`attemptRules`](../../workers/src/catalog/attempts.ts) for when verdicts show, whether an answer stands, and what a review goes over. A new kind is a new entry there and a class in [origins.ts](../../workers/src/practice/origins.ts), and nothing else branches.
 
 **Turns no longer hold drawings.** A turn that suggested something on a board says so. The suggestions stay in the board's room, under the turn's id. Deleting the conversation lists them for removal.
 
 ## Types
 
 ```ts
-import type { AttemptMode, Item, ItemResponse, MaterialReference, TutorKind, TutorPlace, TutorQuestion, TutorReply, TutorStreamEvent } from '@testready/shared'
-
-export type ItemSource =
-  | { set: string; version: number; question: string }
-  | { lecture: string; revision: number; question: string }
-export interface AttemptItem { position: number; source: ItemSource; item: Item; answers: { response: ItemResponse; correct: boolean; at: number }[] }
-export interface Attempt { id: string; mode: AttemptMode; status: 'in_progress' | 'completed'; position: number; revision: number; deadlineAt: number | null }
+import type { MaterialReference, TutorKind, TutorPlace, TutorQuestion, TutorReply, TutorStreamEvent } from '@testready/shared'
 
 /** What a run is started with. It is stored in the run before anything else happens. */
 export interface RunRequest {
@@ -97,11 +93,23 @@ classDiagram
     +report(turn)
     +recordTurn(run, turn)
   }
-  class PracticeRepository {
-    +start(id, choice)
-    +answer(attempt, command)
-    +review(attempt, cursor)
+  class Attempts {
+    +list(cursor)
+    +load(id)
+    +state(id, mutation)
+    +commit(id, revision, mutation, change)
+    +review(id, cursor)
   }
+  class Origin {
+    <<abstract>>
+    +begin(id, digest)
+    +refusal()
+  }
+  Origin <|-- SetOrigin
+  Origin <|-- CheckpointOrigin
+  Origin <|-- MistakesOrigin
+  Origin <|-- ExamOrigin
+  Origin ..> Attempts : starts
   class LearnerModel {
     +resolve() profile and allowance
     +charge(tokens)

@@ -3,10 +3,11 @@ import {
   type ItemResponse, type LearnerHome, type LearnerLessonPages, type LearningCollection, type LearningMaterial, type LearningOverview, type LectureAttempt, type LectureFeedback,
   type LectureFeedbackInput, type LectureRead, type LectureSummary, type LessonAnswer, type LessonDocument, type LessonHeader, type LessonPosition, type MaterialFile, type StudiedLearning,
 } from '@testready/shared'
-import { collectionOpen, learningOpens, lectureOpens, moduleOpens, ownWorkPlace } from '../access/conditions'
+import { collectionOpen, learnerMay, learningOpens, lectureOpens, moduleOpens, ownWorkPlace } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
-import { allowed, personMay } from '../access/rule'
+import { allowed, inPerson, personMay } from '../access/rule'
 import { siteMedia } from '../ai/capabilities'
+import { attemptItems, attemptProgress, itemAnswers } from '../catalog/attempts'
 import { referencedSection, sectionRows } from '../catalog/citations'
 import { gradeResponse, type JudgeRefusal, type WrittenAnswerJudge } from '../catalog/grading'
 import { ownMaterialFields, ownMaterialOf } from '../catalog/materials'
@@ -16,6 +17,7 @@ import { lessonPagesOf, lessonPagesPage, lessonStepsOf, lessonStopsOf, onLessonP
 import { cursorOf, sortCursorOf, type KeysetCursor, type SortCursor } from '../platform/request'
 import { author, ofKind } from './authoring-store'
 import { narrationColumn, narrationOf, type NarrationVoice } from './narration-clips'
+import { Waiting } from './waiting'
 
 const lectureFrom = ofKind.lecture.from
 /** Lecture ?3 of learning ?4, which opens for the session: a learner reaches a lecture only through its learning. */
@@ -37,9 +39,8 @@ const shelved = 'JOIN learning_modules shelf ON shelf.organization_id = l.organi
  * The member's lesson attempt `la` at lecture `l`'s published revision, with its question stops `i` and their answers `x`:
  * their answers to the lesson's question stops at that revision.
  */
-const lessonAnswers = `attempts la JOIN attempt_items i ON (i.organization_id, i.member_id, i.attempt_id) = (la.organization_id, la.member_id, la.id)
-    JOIN attempt_answers x ON (x.organization_id, x.member_id, x.attempt_id, x.position) = (i.organization_id, i.member_id, i.attempt_id, i.position)
-  WHERE (la.organization_id, la.member_id, la.lesson_lecture_id, la.lesson_revision) = (?1, ${me}, l.id, l.published_revision)`
+const lessonAnswers = `attempts la JOIN ${attemptItems('la')} JOIN ${itemAnswers()}
+  WHERE (la.organization_id, la.member_id, la.lesson_lecture_id, la.lesson_revision) = (?1, ${me}, l.id, l.published_revision) AND ${inPerson}`
 /** The member's first correct answer to each question stop of lecture `l` at its published revision, as a JSON array: the stops they answered. */
 const solvedAnswers = `(SELECT json_group_array(json_object('questionId', question_id, 'response', json(response), 'aiFeedback', ai_feedback))
   FROM (SELECT i.question_id, x.response, x.ai_feedback, MIN(x.submission_order) FROM ${lessonAnswers} AND x.correct = 1 GROUP BY i.question_id))`
@@ -81,10 +82,10 @@ export class Study extends ScopedRepository {
     this.speech = async () => (await siteMedia(c)).speech
   }
 
-  /** What a member's home opens with: where to go on, and the first page of their learnings. */
+  /** What a member's home opens with: where to go on, what waits, and the first page of their learnings. */
   async home(): Promise<LearnerHome> {
-    const [resume, learnings, makes] = await Promise.all([this.resume(), this.learnings(null), this.places(null)])
-    return { resume, learnings, makes: makes.items.length > 0 }
+    const [resume, waiting, learnings, makes] = await Promise.all([this.resume(), new Waiting(this.scope).all(), this.learnings(null), this.places(null)])
+    return { resume, waiting, learnings, makes: makes.items.length > 0 }
   }
 
   /**
@@ -138,7 +139,7 @@ export class Study extends ScopedRepository {
     const discovered = (m: string) => `(g.owner_id IS NULL AND NOT ${moduleOpens(m, 'g')} AND ${allowed('content.discover', `${m}.id`)})`
     const [details, open, closed, lectures, closedLectures, upcoming, sections, boards, materials, attempts] = await this.db.batch([
       this.prepare(`SELECT ${learningFields}, g.published_revision AS revision, c.paid_note AS paidNote, ${author('edit')} AS edits, ${ownWorkPlace('g.id')} AS keeps,
-          CASE WHEN g.owner_id IS NULL THEN ${allowed('learning.explain', 'g.id')} ELSE ${personMay('learning.explain', 'g.collection_id')} END AS asks
+          ${learnerMay('learning.explain', 'g.id', 'g')} AS asks
         ${learningFrom} WHERE ${reads}`, id),
       modules(moduleOpens('m', 'g')), modules(discovered('m')),
       this.prepare(`${withMe} SELECT ${lectureFields}, EXISTS (SELECT 1 FROM ${progress} AND lp.completed) AS completed, EXISTS (SELECT 1 FROM ${progress} AND lp.step > 0) AS started
@@ -156,12 +157,9 @@ export class Study extends ScopedRepository {
         WHERE ${reads} AND b.organization_id = ?1 AND b.member_id = ${me} AND b.lecture_id IS NULL ORDER BY b.id DESC`, id),
       this.prepare(`SELECT ${ownMaterialFields} FROM materials m JOIN learnings g ON g.organization_id = ?1 AND g.id = m.learning_id
         WHERE ${reads} AND m.organization_id = ?1 AND m.publication IS NOT NULL AND ${allowed('personal.view', 'm.id')} ORDER BY title COLLATE NOCASE, m.id`, id),
-      this.prepare(`${withMe} SELECT a.id, a.checkpoint_lecture_id AS lectureId, a.status, a.updated_at AS updatedAt,
-          (SELECT COUNT(*) FROM attempt_items n WHERE (n.organization_id, n.member_id, n.attempt_id) = (?1, a.member_id, a.id)) AS questionCount,
-          (SELECT COUNT(*) FROM attempt_answers n WHERE (n.organization_id, n.member_id, n.attempt_id) = (?1, a.member_id, a.id)) AS answered,
-          (SELECT COUNT(*) FROM attempt_answers n WHERE (n.organization_id, n.member_id, n.attempt_id) = (?1, a.member_id, a.id) AND n.correct = 1) AS correct
+      this.prepare(`${withMe} SELECT a.id, a.checkpoint_lecture_id AS lectureId, a.updated_at AS updatedAt, ${attemptProgress('a')}
         FROM attempts a JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = a.checkpoint_lecture_id JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id
-        WHERE ${reads} AND a.organization_id = ?1 AND a.member_id = ${me} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`, id, learningLimits.checkpointAttempts),
+        WHERE ${reads} AND a.organization_id = ?1 AND a.member_id = ${me} AND ${inPerson} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`, id, learningLimits.checkpointAttempts),
     ])
     const found = details!.results[0] as (Omit<StudiedLearning, 'owned' | 'lectures' | 'completed'> & { owned: number; revision: number; paidNote: string; edits: number; keeps: number; asks: number }) | undefined
     if (!found) return null
@@ -181,8 +179,8 @@ export class Study extends ScopedRepository {
    * its lesson at, at that revision; null when it does not open for them.
    */
   async lecture(learningId: string, id: string): Promise<LectureRead | null> {
-    const checkpoint = `(SELECT json_object('slug', d.id, 'version', r.version, 'title', r.title) FROM practice_sets d JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id
-      WHERE d.organization_id = ?1 AND d.id = json_extract(l.publication, '$.practice.slug') AND r.version = json_extract(l.publication, '$.practice.version')
+    const checkpoint = `(SELECT json_object('setId', d.id, 'version', r.version, 'title', r.title) FROM practice_sets d JOIN catalog_releases r ON r.organization_id = ?1 AND r.practice_set_id = d.id
+      WHERE d.organization_id = ?1 AND d.id = l.checkpoint_set_id AND r.version = json_extract(l.publication, '$.practice.version')
         AND ${practisable('d.id')} AND ${allowed('practice.submit', 'd.id')})`
     const [found, pages] = await this.db.batch([
       this.prepare(`${withMe} SELECT ${lectureFields}, json_extract(l.publication, '$.objectives') AS objectives, json_extract(l.publication, '$.lesson') AS lesson, ${checkpoint} AS practice,
@@ -288,8 +286,8 @@ export class Study extends ScopedRepository {
     const lesson = `(la.organization_id, la.member_id, la.lesson_lecture_id, la.lesson_revision) = (?1, ${me}, ?3, ?5)`
     const now = Date.now()
     const [, , answered] = await this.db.batch([
-      this.prepare(`${withMe} INSERT INTO attempts (organization_id, member_id, id, collection_id, mode, status, position, revision, updated_at, checkpoint, lesson_lecture_id, lesson_revision)
-        SELECT ?1, ${me}, ?6, g.collection_id, 'lesson', 'in_progress', 0, 0, ?7, 0, l.id, l.published_revision ${lectureFrom} WHERE ${lectureRead} AND l.published_revision = ?5
+      this.prepare(`${withMe} INSERT INTO attempts (organization_id, member_id, id, collection_id, kind, title, status, position, revision, updated_at, lesson_lecture_id, lesson_revision)
+        SELECT ?1, ${me}, ?6, g.collection_id, 'lesson', json_extract(l.publication, '$.title'), 'in_progress', 0, 0, ?7, l.id, l.published_revision ${lectureFrom} WHERE ${lectureRead} AND l.published_revision = ?5
         ON CONFLICT DO NOTHING`, id, learningId, revision, newId(), now),
       this.prepare(`${withMe} INSERT INTO attempt_items (organization_id, member_id, attempt_id, position, lecture_id, lecture_revision, question_id)
         SELECT ?1, la.member_id, la.id, (SELECT COUNT(*) FROM attempt_items n WHERE (n.organization_id, n.member_id, n.attempt_id) = (?1, la.member_id, la.id)), la.lesson_lecture_id, la.lesson_revision, ?6

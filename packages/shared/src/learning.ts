@@ -4,7 +4,7 @@ import type { BoardItemsPage } from './board.ts'
 import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonNarration } from './lesson.ts'
 import type { LessonProblem } from './lesson-checks.ts'
 import type { Item, ItemResponse } from './item.ts'
-import type { CatalogVersion } from './practice.ts'
+import type { SetRelease } from './practice.ts'
 import type { PaidContent } from './collection-preview.ts'
 import type { LearnerQuestion } from './question.ts'
 import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } from './material.ts'
@@ -87,7 +87,7 @@ export interface LectureInput {
   objectives: string
   references: MaterialReference[]
   /** Questions of one release of the collection's practice sets that check the lecture; the lecture keeps that release. */
-  practice: (CatalogVersion & { questionIds: string[] }) | null
+  practice: (SetRelease & { questionIds: string[] }) | null
   /**
    * Whether a staff learning lists the lecture before it is published: learners who see its module find its title in the
    * syllabus as coming soon and cannot open it. Absent means not listed; a save of the details replaces it like the rest.
@@ -137,10 +137,10 @@ export interface LectureAttempt {
 }
 
 /**
- * One of the learner's open mistakes in a learning (`GET /learning/learnings/:id/mistakes`, see `mistakeLimits`): a
- * question stop of a lecture's lesson or a question of its checkpoint, as the lecture asks it now, with the lecture it is
- * from and the learner's latest answer to it, which was wrong. `key` (the item with its key) and the tutor's judgement
- * of a written answer (`aiFeedback`) come only with `practice.answers`.
+ * One of the learner's open mistakes in a learning (`GET …/learnings/:id/mistakes`), in syllabus order: a question stop
+ * of a lecture's lesson or a question of its checkpoint, as the lecture asks it now, with the learner's latest answer to
+ * it. A question several checkpoints ask is listed once, at the first. `key` (the item with its key) and the tutor's
+ * judgement of a written answer (`aiFeedback`) come only with `practice.answers`.
  */
 export interface LearningMistake {
   lecture: { id: string; title: string }
@@ -180,7 +180,7 @@ export interface LearningOverview extends LearningSummary {
 }
 
 export interface LearningLecture extends Omit<LectureInput, 'references' | 'practice'>, LectureSummary {
-  practice: (CatalogVersion & { title: string }) | null
+  practice: (SetRelease & { title: string }) | null
   /** The published lesson the lecture teaches, as learners get it: its questions without their keys. */
   lesson: LearnerLesson
   /** The published lesson's prepared narration; null when the site has no speech provider or none is prepared. */
@@ -359,7 +359,7 @@ export interface LearningWorkspace {
   materials: { id: string; revision: number; title: string; edition: string; file: MaterialFile | null }[]
   /** The sections the learning and its lectures cite in their drafts, each with its locator, while its revision is published. */
   cited: (MaterialReference & { locator: string })[]
-  banks: (CatalogVersion & { title: string })[]
+  practiceSets: (SetRelease & { title: string })[]
   guide: TutorGuideDraft | null
   /**
    * What the author may do: edit drafts; publish and withdraw (staff with publishing rights; a learner's own learning is
@@ -378,7 +378,7 @@ export type MaterialSectionPage = ItemPage<Omit<MaterialSection, 'text' | 'forma
 
 /**
  * A page of the questions of a practice set release in a learning's collection, in order, as a lecture's checkpoint picker
- * lists them (`GET …/authoring/learnings/:id/questions?slug=&version=&cursor=`): at most
+ * lists them (`GET …/authoring/learnings/:id/questions?set=&version=&cursor=`): at most
  * `pageLimits.releaseQuestions`, fewer once the page holds `pageLimits.releaseQuestionBytes` of prompts (at least one);
  * `nextCursor` is null on the last page.
  */
@@ -393,13 +393,22 @@ export interface LearningCollection {
 /**
  * `GET …/home`: what a member's home opens with. `resume` is the lecture they were last in and how many of its steps are on
  * their board, or the next one when they finished it; null before they start one. `makes` is whether they can make a
- * learning of their own.
+ * learning of their own. `waiting` is what else there is to do: the exam under way, exams not yet taken, and where their
+ * most recent open mistakes are, each at most `homeLimits` long.
  */
 export interface LearnerHome {
   resume: { learning: { id: string; title: string }; lecture: { id: string; title: string }; step: number; steps: number } | null
   learnings: ItemPage<StudiedLearning>
   makes: boolean
+  waiting: {
+    exam: { id: string; title: string; attemptId: string; remainingMs: number } | null
+    exams: { id: string; title: string; minutes: number; questionCount: number }[]
+    /** Learnings and practice sets, by the most recent mistake, with how many practising them would ask. */
+    mistakes: { place: { kind: 'learning' | 'set'; id: string; title: string }; count: number }[]
+  }
 }
+/** The most of each kind that Home offers; the rest is on its own page. */
+export const homeLimits = { exams: 3, mistakes: 3 } as const
 
 /**
  * A published lecture as the browser plays it, made from its read (`LectureRead`) and the rest of its lesson's pages

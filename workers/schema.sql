@@ -549,6 +549,8 @@ CREATE INDEX practice_set_questions_image ON practice_set_questions(organization
 CREATE TABLE catalog_releases (
   organization_id TEXT NOT NULL, practice_set_id TEXT NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
   title TEXT NOT NULL, exam_only INTEGER NOT NULL DEFAULT 0 CHECK (exam_only IN (0, 1)), publication_id TEXT NOT NULL,
+  -- What lists show of its questions, which never change: how many, and whether one takes a written answer the tutor grades.
+  question_count INTEGER NOT NULL CHECK (question_count > 0), judged INTEGER NOT NULL CHECK (judged IN (0, 1)),
   PRIMARY KEY (organization_id, practice_set_id, version), UNIQUE (organization_id, publication_id),
   FOREIGN KEY (organization_id, practice_set_id) REFERENCES practice_sets(organization_id, id)
 ) STRICT, WITHOUT ROWID;
@@ -623,6 +625,8 @@ CREATE TABLE learning_lectures (
   -- The revision its author submitted for review; null while it is not submitted. A later save clears it.
   submitted_revision INTEGER,
   published_revision INTEGER, publication TEXT CHECK (publication IS NULL OR json_valid(publication)), published_module_id TEXT, write_token TEXT,
+  -- The practice set its published checkpoint asks.
+  checkpoint_set_id TEXT GENERATED ALWAYS AS (json_extract(publication, '$.practice.setId')) VIRTUAL,
   PRIMARY KEY (organization_id, id),
   CHECK ((published_revision IS NULL) = (publication IS NULL)), CHECK ((published_revision IS NULL) = (published_module_id IS NULL)),
   CHECK (published_revision IS NULL OR published_revision <= revision), CHECK (submitted_revision IS NULL OR submitted_revision = revision),
@@ -633,6 +637,7 @@ CREATE TABLE learning_lectures (
 CREATE INDEX learning_lectures_learning ON learning_lectures(organization_id, learning_id);
 CREATE INDEX learning_lectures_module ON learning_lectures(organization_id, module_id, learning_id);
 CREATE INDEX learning_lectures_published_module ON learning_lectures(organization_id, published_module_id);
+CREATE INDEX learning_lectures_checkpoint ON learning_lectures(organization_id, checkpoint_set_id) WHERE checkpoint_set_id IS NOT NULL;
 CREATE INDEX learning_lectures_submitted ON learning_lectures(organization_id, learning_id) WHERE submitted_revision IS NOT NULL;
 -- Readers find a lecture beneath the module it is published in; until then it sits beneath its learning.
 CREATE TRIGGER learning_lectures_placed AFTER UPDATE OF published_module_id ON learning_lectures WHEN new.published_module_id IS NOT old.published_module_id BEGIN
@@ -773,21 +778,25 @@ CREATE INDEX lecture_feedback_newest ON lecture_feedback(organization_id, create
 CREATE INDEX lecture_feedback_member ON lecture_feedback(organization_id, member_id, created_at);
 CREATE INDEX lecture_feedback_lecture ON lecture_feedback(organization_id, lecture_id);
 
+-- An attempt asks questions from one source, which `kind` names: a practice set (in a `mode`), a lecture's checkpoint, the
+-- mistakes of a learning, an exam, or a lesson as it is studied. Each kind has its own columns and no other's.
 CREATE TABLE attempts (
   organization_id TEXT NOT NULL, member_id TEXT NOT NULL, id TEXT NOT NULL, collection_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('set', 'checkpoint', 'mistakes', 'exam', 'lesson')),
+  mode TEXT CHECK (mode IN ('sequential', 'random', 'mistakes')),
   practice_set_id TEXT, version INTEGER, exam_id TEXT, learning_id TEXT, lesson_lecture_id TEXT, lesson_revision INTEGER CHECK (lesson_revision >= 0),
-  status TEXT NOT NULL, mode TEXT NOT NULL, position INTEGER NOT NULL CHECK (position >= 0), revision INTEGER NOT NULL CHECK (revision >= 0),
+  -- Cleared when that lecture goes.
+  checkpoint_lecture_id TEXT,
+  -- The title of its source when it started. A lesson's attempt grows as its questions are answered, so it has no count.
+  title TEXT NOT NULL, question_count INTEGER CHECK (question_count >= 0),
+  pass_percent INTEGER, started_at INTEGER, deadline_at INTEGER CHECK (deadline_at > started_at),
+  status TEXT NOT NULL CHECK (status IN ('in_progress', 'completed')), position INTEGER NOT NULL CHECK (position >= 0), revision INTEGER NOT NULL CHECK (revision >= 0),
   write_token TEXT, start_digest TEXT, updated_at INTEGER NOT NULL,
-  -- `checkpoint_lecture_id` is cleared when that lecture goes; `checkpoint` stays.
-  checkpoint INTEGER NOT NULL CHECK (checkpoint IN (0, 1)), checkpoint_lecture_id TEXT,
-  exam_title TEXT, pass_percent INTEGER, started_at INTEGER, deadline_at INTEGER CHECK (deadline_at > started_at),
   PRIMARY KEY (organization_id, member_id, id), UNIQUE (organization_id, member_id, lesson_lecture_id, lesson_revision),
-  CHECK ((practice_set_id IS NULL) = (version IS NULL)), CHECK ((lesson_lecture_id IS NULL) = (lesson_revision IS NULL)),
-  CHECK ((mode = 'exam') = (exam_id IS NOT NULL AND started_at IS NOT NULL AND deadline_at IS NOT NULL AND pass_percent IS NOT NULL AND exam_title IS NOT NULL)),
-  CHECK ((mode = 'lesson') = (lesson_lecture_id IS NOT NULL)),
-  CHECK (CASE WHEN mode IN ('exam', 'lesson') THEN practice_set_id IS NULL AND learning_id IS NULL
-    ELSE (practice_set_id IS NULL) = (learning_id IS NOT NULL) AND (learning_id IS NULL OR mode = 'mistakes') END),
-  CHECK (checkpoint = 0 OR practice_set_id IS NOT NULL), CHECK (checkpoint_lecture_id IS NULL OR checkpoint = 1),
+  CHECK ((kind = 'set') = (mode IS NOT NULL)), CHECK ((kind IN ('set', 'checkpoint')) = (practice_set_id IS NOT NULL)), CHECK ((practice_set_id IS NULL) = (version IS NULL)),
+  CHECK (kind = 'checkpoint' OR checkpoint_lecture_id IS NULL), CHECK ((kind = 'mistakes') = (learning_id IS NOT NULL)),
+  CHECK ((kind = 'exam') = (exam_id IS NOT NULL)), CHECK ((exam_id IS NULL) = (pass_percent IS NULL)), CHECK ((exam_id IS NULL) = (started_at IS NULL)), CHECK ((exam_id IS NULL) = (deadline_at IS NULL)),
+  CHECK ((kind = 'lesson') = (lesson_lecture_id IS NOT NULL)), CHECK ((lesson_lecture_id IS NULL) = (lesson_revision IS NULL)), CHECK ((kind = 'lesson') = (question_count IS NULL)),
   FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_id, collection_id) REFERENCES collections(organization_id, id),
   FOREIGN KEY (organization_id, practice_set_id, version) REFERENCES catalog_releases(organization_id, practice_set_id, version),
@@ -796,10 +805,11 @@ CREATE TABLE attempts (
   FOREIGN KEY (organization_id, lesson_lecture_id) REFERENCES learning_lectures(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX attempts_history ON attempts(organization_id, member_id, updated_at DESC, id DESC);
-CREATE INDEX attempts_running_exam ON attempts(organization_id, member_id, deadline_at) WHERE mode = 'exam' AND status = 'in_progress';
+CREATE INDEX attempts_running_exam ON attempts(organization_id, member_id, deadline_at) WHERE kind = 'exam' AND status = 'in_progress';
 CREATE INDEX attempts_collection ON attempts(organization_id, collection_id);
 CREATE INDEX attempts_release ON attempts(organization_id, practice_set_id, version);
-CREATE INDEX attempts_exam ON attempts(organization_id, exam_id);
+CREATE INDEX attempts_running_set ON attempts(organization_id, member_id, practice_set_id, updated_at) WHERE kind = 'set' AND status = 'in_progress';
+CREATE INDEX attempts_exam ON attempts(organization_id, exam_id, member_id, started_at);
 CREATE INDEX attempts_learning ON attempts(organization_id, learning_id);
 CREATE INDEX attempts_lesson ON attempts(organization_id, lesson_lecture_id);
 CREATE INDEX attempts_checkpoint ON attempts(organization_id, checkpoint_lecture_id);
@@ -813,7 +823,7 @@ CREATE TABLE attempt_items (
   FOREIGN KEY (organization_id, practice_set_id, version, question_id) REFERENCES catalog_questions(organization_id, practice_set_id, version, id),
   FOREIGN KEY (organization_id, lecture_id) REFERENCES learning_lectures(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX attempt_items_question ON attempt_items(organization_id, member_id, question_id);
+CREATE INDEX attempt_items_question ON attempt_items(organization_id, member_id, question_id, practice_set_id, lecture_id);
 CREATE INDEX attempt_items_release ON attempt_items(organization_id, practice_set_id, version, question_id);
 CREATE INDEX attempt_items_lecture ON attempt_items(organization_id, lecture_id);
 CREATE TABLE attempt_answers (
@@ -823,6 +833,8 @@ CREATE TABLE attempt_answers (
   UNIQUE (organization_id, member_id, attempt_id, position, response),
   FOREIGN KEY (organization_id, member_id, attempt_id, position) REFERENCES attempt_items(organization_id, member_id, attempt_id, position) ON DELETE CASCADE
 ) STRICT;
+-- A member's mistakes are found from their wrong answers.
+CREATE INDEX attempt_answers_wrong ON attempt_answers(organization_id, member_id, submission_order) WHERE correct = 0;
 CREATE TABLE attempt_mutations (
   organization_id TEXT NOT NULL, member_id TEXT NOT NULL, attempt_id TEXT NOT NULL, mutation_id TEXT NOT NULL,
   action_digest TEXT NOT NULL, revision INTEGER NOT NULL, created_at INTEGER NOT NULL,

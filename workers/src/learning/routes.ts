@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  boardChangesFields, changesEachItemOnce, learningLimits, mistakeLimits, requestBodyLimits, withinPlotBudget, type BoardItemsPage, type LearningMistake,
+  boardChangesFields, changesEachItemOnce, learningLimits, mistakeLimits, requestBodyLimits, withinPlotBudget, type BoardItemsPage,
 } from '@testready/shared'
 import { hostedRoute, reauthorize } from '../platform/authorization'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
@@ -10,7 +10,6 @@ import { BoardImages } from './board-images'
 import { fileUse } from './stored-file-uses'
 import { LearningBoardRepository, type BoardRef } from './boards'
 import { discardProposal, keepProposal } from './board-proposals'
-import { LearningMistakeRepository } from './mistakes'
 import { idCursor, idField, idParam as param, notFound, optionalTrimmedField, parsed, revisionField, trimmedField } from '../platform/request'
 
 export const learningRoutes = new Hono<App>()
@@ -34,12 +33,6 @@ const itemsBody = withinPlotBudget(body => body.put,
   z.strictObject({ revision: revisionField, ...boardChangesFields }).refine(changesEachItemOnce, { message: 'Each item is changed once' }))
 const boardDetailsBody = z.strictObject({
   title: trimmedField(learningLimits.title), goal: optionalTrimmedField(learningLimits.goal), detailsRevision: revisionField,
-})
-
-// The learner's open mistakes in the learning, which its Records page shows.
-route('GET', '/learnings/:id/mistakes', 'learning.read', async c => {
-  const mistakes = await new LearningMistakeRepository(c).list(param(c, 'id'))
-  return mistakes ? c.json({ mistakes } satisfies { mistakes: LearningMistake[] }) : notFound(c)
 })
 
 /**

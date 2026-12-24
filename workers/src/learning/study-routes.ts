@@ -10,10 +10,14 @@ import { badRequest, fail, requestBodyLimit, type App, type RequestContext } fro
 import { idField, idParam as param, keysetCursor, notFound, parsed, positionCursor, revisionField, sortCursor, trimmedField } from '../platform/request'
 import { Study } from './study'
 
-/** Learnings as the people who study them open them. Each statement decides what opens. */
+/**
+ * Learnings as the people who study them open them. Each statement decides what opens. An agent may read them for its
+ * person, but not see how they did, answer for them or move their place.
+ */
 export const studyRoutes = new Hono<App>()
 const at = organizationRoute(studyRoutes)
 const route = (method: Parameters<typeof at>[0], path: string, ...handlers: Parameters<typeof at>[4][]) => at(method, path, 'guarded', 'organization', ...handlers)
+const own = (method: Parameters<typeof at>[0], path: string, ...handlers: Parameters<typeof at>[4][]) => at(method, path, 'member', 'organization', ...handlers)
 const size = requestBodyLimit(requestBodyLimits.learning)
 const study = (c: RequestContext) => new Study(c)
 /** A learner reaches a lecture only through its learning, so a lecture of another learning is not found. */
@@ -29,7 +33,7 @@ const feedbackBody = z.strictObject({
   id: idField, kind: z.enum(lectureFeedbackKinds), message: trimmedField(lectureFeedbackLimits.messageChars), revision: revisionField, page: z.int().min(1), step: z.int().min(0),
 })
 
-route('GET', '/home', async c => c.json(await study(c).home() satisfies LearnerHome))
+own('GET', '/home', async c => c.json(await study(c).home() satisfies LearnerHome))
 route('GET', '/learnings', async c => c.json(await study(c).learnings(sortCursor(c.req.query('cursor'), 5))))
 /** The collections the member can make a learning of their own from. */
 route('GET', '/learning-places', async c => c.json(await study(c).places(sortCursor(c.req.query('cursor'), 2))))
@@ -46,7 +50,7 @@ route('GET', `${lecture}/lesson`, async c => {
   const pages = await study(c).lessonPages(...lectureOf(c), positionCursor(c.req.query('cursor')) ?? badRequest())
   return pages ? c.json(pages satisfies LearnerLessonPages) : notFound(c)
 })
-route('PUT', `${lecture}/progress`, size, async c => {
+own('PUT', `${lecture}/progress`, size, async c => {
   const { revision, step } = await parsed(c, placeBody)
   const saved = await study(c).savePlace(...lectureOf(c), revision, step)
   if (saved === 'saved') return c.body(null, 204)
@@ -54,7 +58,7 @@ route('PUT', `${lecture}/progress`, size, async c => {
   return saved === 'changed' ? fail(c, 'lecture_changed', 409) : notFound(c)
 })
 /** Grades an answer to a question stop and records it; answers what the lesson says to it. A written answer is judged by the learner's model. */
-route('POST', `${lecture}/answers`, requestBodyLimit(answerBodyBytes), async c => {
+own('POST', `${lecture}/answers`, requestBodyLimit(answerBodyBytes), async c => {
   const { revision, questionId, response } = await parsed(c, answerBody)
   const answer = await study(c).answer(...lectureOf(c), revision, questionId, response, writtenAnswerJudge(c.env, await memberOf(c.get('scope')) ?? ''))
   if (answer !== null && typeof answer === 'object') return c.json({ answer } satisfies { answer: LessonAnswer })
@@ -63,7 +67,7 @@ route('POST', `${lecture}/answers`, requestBodyLimit(answerBodyBytes), async c =
   if (answer === 'limit') return fail(c, 'answer_limit', 409)
   return answer === null ? notFound(c) : fail(c, answer, judgeRefusalStatus[answer])
 })
-route('POST', `${lecture}/feedback`, size, async c => {
+own('POST', `${lecture}/feedback`, size, async c => {
   const { id, ...feedback } = await parsed(c, feedbackBody)
   const sent = await study(c).sendFeedback(...lectureOf(c), id, feedback)
   if (sent === 'sent') return c.body(null, 204)

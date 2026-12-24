@@ -1,5 +1,5 @@
-import { itemText, mistakeLimits, pageLimits, responseText, type ItemResponse, type LearningMistake } from '@testready/shared'
-import { answerKeyFor, itemQuestion, itemQuestionFields, itemQuestionJoin, lessonItems, mistakeResponse, openMistakeOf, openMistakes, openRowMistake, type ItemQuestionRow, type OpenMistakeRow } from '../catalog/attempts'
+import { itemText, pageLimits, responseText, type ItemResponse, type LearningMistake } from '@testready/shared'
+import { itemQuestion, itemQuestionFields, itemQuestionJoin, lessonItems, mistakeResponse, openRowMistake, type ItemQuestionRow } from '../catalog/unmoved-attempts'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import { learningFrom, learningRead, lectureFrom, lectureRead } from '../platform/learning-visibility'
 import { bytePage, bytePageOf } from '../platform/http'
@@ -38,30 +38,6 @@ type BoardMistakeRow = ItemQuestionRow & {
  * Mistake board lays out.
  */
 export class LearningMistakeRepository extends AccountRepository {
-  /**
-   * The learner's open mistakes in learning `learningId`, in syllabus order, at most `mistakeLimits.listed`: each as
-   * the lecture asks it now, with their latest answer to it and, as `answerKeyFor` allows, its key and the tutor's
-   * judgement of a written answer. Null when the learning is out of their reach: the one read joins the learning, so a
-   * learning they read without open mistakes answers one empty row.
-   */
-  async list(learningId: string): Promise<LearningMistake[] | null> {
-    const { results } = await this.db.prepare(`${learningItems('?3')}, open_mistakes AS (${openMistakes('learning_items', answerKeyFor('?1', '?2', 'li'))})
-      SELECT li.* ${learningFrom} LEFT JOIN open_mistakes li ON TRUE
-      WHERE g.id = ?3 AND ${learningRead()} ORDER BY ${syllabusOrder} LIMIT ?4`)
-      .bind(...await this.args(), learningId, mistakeLimits.listed).all<OpenMistakeRow>()
-    if (!results.length) return null
-    return results.flatMap(({ in_lecture: lectureId, ...row }) => {
-      if (lectureId === null) return []
-      const mistake = openMistakeOf(row)
-      if (!mistake) return []
-      const { aiFeedback, ...shown } = mistake
-      return [{
-        lecture: { id: lectureId, title: row.title }, source: row.source as LearningMistake['source'], ...shown,
-        ...shown.key !== null && aiFeedback !== null && { aiFeedback },
-      }]
-    })
-  }
-
   /** One ordered page of board cards. The page brings back only the item and the learner's response. */
   async boardPage(learningId: string, sources: MistakeSourceLabels, after: BoardCursor | null) {
     const bounds = { count: pageLimits.mistakeBoardItems, bytes: pageLimits.mistakeBoardBytes }

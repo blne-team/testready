@@ -23,10 +23,10 @@ async function order(author: Author, learning: string, modules: [string, string[
 }
 /** A released practice set of `collection`. */
 async function releasedSet(org: Awaited<ReturnType<typeof organization>>, collectionId: string, examOnly = false) {
-  const [slug, asked] = [newId(), question('Asked')]
-  await expectStatus(org.call(org.owner, `/practice-sets/${slug}`, 'PUT', practiceSetSave({ collectionId, title: 'Bank', examOnly, questions: [asked], revision: null })), 200)
-  await expectStatus(org.call(org.owner, `/practice-sets/${slug}/publication`, 'PUT', { revision: 0 }), 200)
-  return { slug, version: 1, questionIds: [asked.id] }
+  const [setId, asked] = [newId(), question('Asked')]
+  await expectStatus(org.call(org.owner, `/practice-sets/${setId}`, 'PUT', practiceSetSave({ collectionId, title: 'Bank', examOnly, questions: [asked], revision: null })), 200)
+  await expectStatus(org.call(org.owner, `/practice-sets/${setId}/publication`, 'PUT', { revision: 0 }), 200)
+  return { setId, version: 1, questionIds: [asked.id] }
 }
 
 describe('staff learnings', () => {
@@ -139,7 +139,7 @@ describe('staff learnings', () => {
     for (const practice of [foreign, exam, { ...bank, questionIds: [newId()] }]) expect(await json(await author(`/lectures/${lecture}`, 'PUT', { ...lectureDetails, practice, revision: 2 }), 409)).toEqual(refused)
     await expectStatus(author(`/lectures/${lecture}`, 'PUT', { ...lectureDetails, practice: bank, revision: 2 }), 200)
     const workspace = await workspaceOf(author, learning)
-    expect([workspace.materials.map((entry: { id: string }) => entry.id), workspace.banks, workspace.cited]).toEqual([[mine[0]!.materialId], [{ slug: bank.slug, version: 1, title: 'Bank' }], [{ ...mine[0]!, locator: 'Page 1' }]])
+    expect([workspace.materials.map((entry: { id: string }) => entry.id), workspace.practiceSets, workspace.cited]).toEqual([[mine[0]!.materialId], [{ setId: bank.setId, version: 1, title: 'Bank' }], [{ ...mine[0]!, locator: 'Page 1' }]])
 
     // The material is republished, so what they cite is of a revision past. Their authors go on: only a new source must be there.
     await expectStatus(saveMaterial(org, org.owner, mine[0]!.materialId, { collectionId: physics, title: 'Reference', edition: 'Second', sourceUrl: '', practiceSetIds: [], file: null, sections: [] }, 0), 200)
