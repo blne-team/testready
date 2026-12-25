@@ -154,6 +154,23 @@ test('an EPUB book is read in spine order, its MathML as LaTeX, its tables as Ma
   ])
 })
 
+test('an EPUB book keeps every chapter, wherever it is in the file and however its elements are closed', async () => {
+  const book = (chapters, files) => zipped('book.epub', {
+    'META-INF/container.xml': '<container><rootfiles><rootfile full-path="OEBPS/package/book.opf"/></rootfiles></container>',
+    'OEBPS/package/book.opf': `<package><manifest>${chapters.map(([href, type = 'application/xhtml+xml'], index) => `<item id="c${index}" href="${href}" media-type="${type}"/>`).join('')}</manifest><spine>${chapters.map((_, index) => `<itemref idref="c${index}"/>`).join('')}</spine></package>`,
+    ...files,
+  })
+  const chapter = (head, body) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`
+  const files = {
+    'OEBPS/text/one 1.xhtml': chapter('<title/><script src="a > b.js"/>', '<h1>One</h1><p>First.<br/>Line &nbsp;two.</p><p><a id="x"/>After an anchor.</p>'),
+    'OEBPS/package/two.xml': chapter('<title>Two</title>', '<h1>Two</h1><p>Second.</p>'),
+  }
+  assert.deepEqual((await read(book([['cover.svg', 'image/svg+xml'], ['../text/one%201.xhtml#start'], ['two.xml']], files))).map(({ locator, text }) => [locator, text]),
+    [['One', 'First.\nLine two.\n\nAfter an anchor.'], ['Two', 'Second.']])
+  // Part of a book is not passed off as the whole.
+  await assert.rejects(read(book([['../text/one%201.xhtml'], ['gone.xhtml']], files)))
+})
+
 test('Markdown and HTML documents are Markdown sections by their headings, their tables as Markdown tables', async () => {
   assert.deepEqual(await read(new File(['# Ohm\n\nVoltage is $V = IR$.\n\n| Quantity | Unit |\n| --- | --- |\n| Voltage | V |\n'], 'ohm.md')),
     [{ locator: 'Ohm', text: 'Voltage is $V = IR$.\n\n| Quantity | Unit |\n| --- | --- |\n| Voltage | V |', format: 'markdown' }])

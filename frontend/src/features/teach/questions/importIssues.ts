@@ -8,6 +8,12 @@ type I18n = ReturnType<typeof useI18nStore>
 const optionName = (index: unknown) => typeof index === 'number' ? optionLetters[index] ?? String(index + 1) : ''
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
+/** A field the format does not have, by its name and where it is: the entry that holds it is otherwise as it should be. */
+const unknownField = (issue: SchemaIssue, i18n: I18n) => {
+  const message = schemaIssueText(issue, i18n)
+  return issue.path.length ? i18n.t('practiceSetImportFileIssue', { field: issue.path.map(String).join('.'), message }) : message
+}
+
 /** One issue of a question's choice options in words: the `options` path below the interaction. */
 function optionProblem(issue: SchemaIssue, options: unknown, i18n: I18n) {
   const { code, path, maximum } = issue
@@ -83,13 +89,14 @@ export function importProblems(file: unknown, issues: readonly SchemaIssue[], i1
   const raw = record(file).questions
   for (const issue of issues) {
     const [root, index, ...rest] = issue.path
+    const unknown = issue.code === 'unrecognized_keys'
     if (root !== 'questions' || typeof index !== 'number') {
-      lines.push(fileProblem(issue, i18n))
+      lines.push(unknown ? unknownField(issue, i18n) : fileProblem(issue, i18n))
       continue
     }
     const problems = questions.get(index) ?? new Set<string>()
     questions.set(index, problems)
-    problems.add(questionProblem({ ...issue, path: rest }, record(Array.isArray(raw) ? raw[index] : undefined), i18n))
+    problems.add(unknown ? unknownField({ ...issue, path: rest }, i18n) : questionProblem({ ...issue, path: rest }, record(Array.isArray(raw) ? raw[index] : undefined), i18n))
   }
   for (const [index, problems] of [...questions].sort(([a], [b]) => a - b)) {
     for (const problem of problems) lines.push(i18n.t('importQuestionProblem', { number: index + 1, problem }))

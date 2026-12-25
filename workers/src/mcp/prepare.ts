@@ -99,14 +99,19 @@ export const prepareTools: AgentTool[] = [
       })
       if (saved.status >= 400) return saved
       const made: { module: object; lectures: object[] }[] = []
+      /** A part that is refused takes the learning along, so that a second try makes no second one. */
+      const undone = async (refused: { status: number; body: unknown }) => {
+        const { status } = await calls.json({ method: 'DELETE', path: `/authoring/learnings/${it}` })
+        return status < 400 ? refused : { ...refused, body: { ...refused.body as object, learningId: it } }
+      }
       for (const { lectures, ...module } of modules) {
         const moduleId = newId()
         const added = await calls.json({ method: 'PUT', path: `/authoring/modules/${moduleId}`, body: { ...module, learningId: it, revision: null } })
-        if (added.status >= 400) return added
+        if (added.status >= 400) return undone(added)
         made.push({ module: slim((added.body as { module: object }).module), lectures: [] })
         for (const lecture of lectures) {
           const written = await calls.json({ method: 'PUT', path: `/authoring/lectures/${newId()}`, body: { ...lecture, learningId: it, moduleId, practice: null, revision: null } })
-          if (written.status >= 400) return written
+          if (written.status >= 400) return undone(written)
           made.at(-1)!.lectures.push(slim((written.body as { lecture: object }).lecture))
         }
       }

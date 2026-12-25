@@ -43,8 +43,9 @@ export async function transcribeOriginal(c: RequestContext, original: () => Prom
   const failure = await runMediaQueue([...audio.keys()], materialTranscriptLimits.concurrency, async index => {
     texts[index] = (await transcribeAudio(transcription, { audio: audio[index]!, locale, abortSignal: c.req.raw.signal })).trim()
   })
-  if (failure) throw failure.error
+  // What was transcribed was paid for, also in a round that failed.
   await allowance?.record(texts.reduce((sum, text, index) => sum + transcriptionTokens(durations[index]!, text), 0))
+  if (failure) throw failure.error
   return c.json({
     sections: starts.flatMap((start, index) => texts[index] ? [{ id: newId(), locator: clockText(start), text: texts[index], format: 'plain' as const, start }] : []),
   } satisfies MaterialTranscript)

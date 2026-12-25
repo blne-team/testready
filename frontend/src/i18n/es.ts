@@ -422,6 +422,7 @@ export const es: Messages = {
   workspaceAiAddLanguageVoice: 'Añadir un idioma',
   workspaceAiVoiceLanguage: 'Idioma',
   workspaceAiVoicePace: 'Ritmo de {language}',
+  workspaceAiPaceRange: 'Introduce un ritmo de {min} a {max}.',
   workspaceAiRemoveLanguageVoice: 'Quitar la voz de {language}',
   workspaceAiMediaTurnOn: 'Activar',
   workspaceAiMediaTurnOff: 'Desactivar',

@@ -43,10 +43,10 @@ const narrationRound = (clips: readonly string[], said: (clip: string) => string
   entryBytes: clip => new TextEncoder().encode(said(clip)).length,
 })[0] ?? []
 
-/** A step as its row reads it, its operations and cues as JSON. */
-type StepRow = Pick<SpokenStep, 'id' | 'say'> & { ops: string; cues: string | null }
-const spokenStep = ({ id, say, ops, cues }: StepRow): SpokenStep =>
-  ({ id, say, ops: JSON.parse(ops) as SpokenStep['ops'], ...cues && { cues: JSON.parse(cues) as SpokenStep['cues'] } })
+/** A step as its row reads it, with its operations, its cues and what it points at as JSON. */
+type StepRow = Pick<SpokenStep, 'id' | 'say'> & { ops: string; cues: string | null; focus: string | null }
+const spokenStep = ({ id, say, ops, cues, focus }: StepRow): SpokenStep =>
+  ({ id, say, ops: JSON.parse(ops) as SpokenStep['ops'], ...cues && { cues: JSON.parse(cues) as SpokenStep['cues'] }, ...focus && { focus: JSON.parse(focus) as SpokenStep['focus'] } })
 
 /** The prepared narration of one lecture's lesson: synthesizing its clips for authors in rounds, and serving them. */
 export class LectureNarration extends ScopedRepository {
@@ -64,7 +64,7 @@ export class LectureNarration extends ScopedRepository {
     const [lecture, steps] = await this.db.batch([
       this.prepare(`SELECT l.revision, json_extract(l.draft, '$.lesson.lang') AS lang, ${narrationColumn('l.id')} ${from} WHERE ${where}`, ...args),
       this.prepare(`SELECT json_extract(step.value, '$.id') AS id, json_extract(step.value, '$.say') AS say,
-          json_extract(step.value, '$.ops') AS ops, json_extract(step.value, '$.cues') AS cues
+          json_extract(step.value, '$.ops') AS ops, json_extract(step.value, '$.cues') AS cues, json_extract(step.value, '$.focus') AS focus
         ${from} JOIN ${lessonStepsOf('l.id', 'draft')} WHERE ${where} ORDER BY page.position, step.key`, ...args),
     ])
     const row = lecture!.results[0] as { revision: number; lang: string | null; clips: string } | undefined

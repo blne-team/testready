@@ -14,6 +14,17 @@ test('a founder sets the organization up, a setting at a time, and does not over
   await expect(row(words('settingsSubjects'))).toContainText(words('settingsSubjectsNone'))
   await founder.audit('the settings')
 
+  // What is no domain goes with the choice it was for, and keeps nothing else from being saved.
+  await founder.link(words('settingsJoining')).click()
+  const joining = page.getByRole('switch', { name: words('settingsJoiningLet') })
+  await joining.click()
+  await page.getByLabel(words('siteSignInDomains')).fill('example')
+  await founder.button(words('learningSave')).click()
+  await expect(page.getByText(words('siteSignInDomainInvalid', { domain: 'example' }))).toBeVisible()
+  await joining.click()
+  await expect(founder.button(words('learningSave'))).toBeDisabled()
+  await go()
+
   // What the courses are about: a name twice is refused with the reason, and the order is theirs.
   await founder.link(words('settingsSubjects')).click()
   await founder.button(words('settingsSubjectAdd')).click()

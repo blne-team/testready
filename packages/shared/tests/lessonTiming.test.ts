@@ -116,6 +116,13 @@ test('a timed step shows each object at its moment and ends as its finished boar
   assert.deepEqual(stepPhrases(doc.pages[0]!.steps[1]!).map(phrase => phrase.said), ['current flows', 'the lamp', 'the lamp', 'current flows'])
 })
 
+test('what a step points at waits for its words as they are timed, like all that names a phrase', () => {
+  const doc = lessonDocument.parse(lesson({ focus: [{ objects: ['circuit'], at: said('the lamp') }] }))
+  const step = doc.pages[0]!.steps[1]!
+  assert.ok(stepPhrases(step).some(phrase => phrase.said === 'the lamp'))
+  assert.equal(stepPhrases({ ops: [], focus: [{ objects: ['circuit'], at: .5 }] }).length, 0)
+})
+
 test('a movement starts and stops gently unless its speed says something', () => {
   const turned = (more: Change) => lessonScene(learnerLesson(lessonDocument.parse(lesson({ cues: [turn(0, 1, more)] })))).at(2, () => .25).presentation('circuit')!()
   assert.ok(turned({}).rotate! < 90 * .25)

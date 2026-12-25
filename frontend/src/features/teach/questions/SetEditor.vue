@@ -33,6 +33,7 @@ import QuestionFields from './QuestionFields.vue'
 import QuestionList from './QuestionList.vue'
 import RecordActions from '../RecordActions.vue'
 import RecordStanding from '../RecordStanding.vue'
+import { putBack } from '../putBack'
 import { useCourseTrail } from '../useCourseTrail'
 import { useQuestionImages } from './useQuestionImages'
 import { useActs } from '../useRecord'
@@ -131,7 +132,7 @@ function remove() {
   const [question] = questions.value.splice(index, 1)
   forget()
   undo = toast.success(i18n.t('questionRemoved', { position: i18n.n(index + 1) }), { action: { label: i18n.t('commonUndo'), onClick() {
-    questions.value.splice(index, 0, question!)
+    draft.value.questions = putBack(questions.value, index, question!)
     void show(question)
   } } })
   void show(questions.value[index] ?? questions.value[index - 1])

@@ -421,6 +421,7 @@ export const en = {
   workspaceAiAddLanguageVoice: 'Add a language',
   workspaceAiVoiceLanguage: 'Language',
   workspaceAiVoicePace: 'Pace for {language}',
+  workspaceAiPaceRange: 'Enter a pace from {min} to {max}.',
   workspaceAiRemoveLanguageVoice: 'Remove the voice for {language}',
   workspaceAiMediaTurnOn: 'Turn on',
   workspaceAiMediaTurnOff: 'Turn off',

@@ -422,6 +422,7 @@ export const ja: Messages = {
   workspaceAiAddLanguageVoice: '言語を追加',
   workspaceAiVoiceLanguage: '言語',
   workspaceAiVoicePace: '{language} の速さ',
+  workspaceAiPaceRange: '{min} から {max} までの速さを入力してください。',
   workspaceAiRemoveLanguageVoice: '{language} の音声を削除',
   workspaceAiMediaTurnOn: 'オンにする',
   workspaceAiMediaTurnOff: 'オフにする',

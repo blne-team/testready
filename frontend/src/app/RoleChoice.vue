@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, useId } from 'vue'
 import { permissionAreas, permissions, roleable, type Permission, type Role } from '@testready/shared'
 import { areaWords, permissionWords, useRoleNames } from '@/app/accessWords'
 import { useI18nStore } from '@/i18n/store'
@@ -26,11 +26,13 @@ const about = ({ permissions: held }: Pick<Role, 'permissions'>) => i18n.formatL
 const allows = computed(() => roleable.filter(name => role.value?.permissions.includes(name) && !props.without?.includes(name)))
 
 const today = new Date().toLocaleDateString('sv')
-const lastDay = ref('')
-watch(lastDay, chosenDay => {
-  const [year, month, day] = chosenDay.split('-').map(Number)
-  // It holds through that day, where the person giving it is.
-  expiresAt.value = chosenDay ? new Date(year!, month! - 1, day! + 1).getTime() - 1 : null
+/** The last day as its field has it. It holds through that day, where the person giving it is. */
+const lastDay = computed({
+  get: () => expiresAt.value === null ? '' : new Date(expiresAt.value).toLocaleDateString('sv'),
+  set(chosenDay) {
+    const [year, month, day] = chosenDay.split('-').map(Number)
+    expiresAt.value = chosenDay ? new Date(year!, month! - 1, day! + 1).getTime() - 1 : null
+  },
 })
 </script>
 

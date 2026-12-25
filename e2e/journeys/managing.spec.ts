@@ -111,9 +111,11 @@ test('a person is found, given a role until a day, and what is done to them can 
   await expect(page.getByText(words('personReachNothing'))).toBeVisible()
   await admin.button(words('giveRole')).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel(words('giveWhere')).selectOption({ label: course.title })
   await dialog.locator('label').filter({ has: page.getByText(words('roleLearner'), { exact: true }) }).click()
   await dialog.getByLabel(words('giveUntil')).fill('2099-06-30')
+  // Another place offers the role too, and says as before until when it is given.
+  await dialog.getByLabel(words('giveWhere')).selectOption({ label: course.title })
+  await expect(dialog.getByLabel(words('giveUntil'))).toHaveValue('2099-06-30')
   await dialog.getByRole('button', { name: words('giveRole') }).click()
   const take = admin.button(words('roleTakeNamed', { role: words('roleLearner') }))
   await expect(take).toBeVisible()

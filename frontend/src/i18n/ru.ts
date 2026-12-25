@@ -422,6 +422,7 @@ export const ru: Messages = {
   workspaceAiAddLanguageVoice: 'Добавить язык',
   workspaceAiVoiceLanguage: 'Язык',
   workspaceAiVoicePace: 'Темп для языка {language}',
+  workspaceAiPaceRange: 'Введите темп от {min} до {max}.',
   workspaceAiRemoveLanguageVoice: 'Удалить голос для языка {language}',
   workspaceAiMediaTurnOn: 'Включить',
   workspaceAiMediaTurnOff: 'Выключить',

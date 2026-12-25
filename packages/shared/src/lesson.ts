@@ -223,8 +223,8 @@ function lessonObjects(lesson: AnyLesson) {
   return lesson.pages.flatMap((current: { objects: (LessonObject | LearnerObject<'page'>)[] }) => current.objects)
 }
 
-/** The phrases of its narration a step times by, in its operations and cues. */
-export function stepPhrases({ ops, cues = [] }: Pick<LessonStep, 'ops' | 'cues'>): Phrase[] {
-  const moments = [...ops.map(op => op.at), ...cues.flatMap(cue => 'until' in cue ? [cue.at, cue.until] : [cue.at])]
+/** The phrases of its narration a step times by, in its operations, its cues and what it points at. */
+export function stepPhrases({ ops, cues = [], focus = [] }: Pick<LessonStep, 'ops' | 'cues' | 'focus'>): Phrase[] {
+  const moments = [...ops.map(op => op.at), ...focus.map(point => point.at), ...cues.flatMap(cue => 'until' in cue ? [cue.at, cue.until] : [cue.at])]
   return moments.filter((moment): moment is Phrase => typeof moment === 'object')
 }

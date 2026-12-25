@@ -199,6 +199,8 @@ export function useList<Row, Page extends ItemPage<Row> = ItemPage<Row>>(source:
   const nextFailed = ref(false)
   const next = async () => {
     if (first && !asked.value) asked.value = true
+    // The first of them was asked for and did not come.
+    else if (first && !query.data.value) await query.refetch()
     else nextFailed.value = !await query.loadNextPage()
   }
   const pages = computed(() => [...first?.() ? [first()!] : [], ...query.data.value?.pages ?? []])
@@ -210,7 +212,7 @@ export function useList<Row, Page extends ItemPage<Row> = ItemPage<Row>>(source:
     }),
     /** The first page as it was answered, for what it says besides its rows. */
     first: computed(() => query.data.value?.pages[0]),
-    more: computed(() => first && !asked.value ? from() !== null : query.hasNextPage.value),
+    more: computed(() => first && !query.data.value ? from() !== null : query.hasNextPage.value),
     busy: query.isLoading, message: computed(() => query.error.value ? failureMessage(query.error.value, fallback) : null),
     next, retry: () => nextFailed.value ? next() : query.refetch(),
   }

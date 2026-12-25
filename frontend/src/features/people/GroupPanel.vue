@@ -5,6 +5,7 @@ import { toast } from 'vue-sonner'
 import { peopleLimits, type GroupMember, type Member } from '@testready/shared'
 import { useKept, useList, useRead, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
+import MoreRows from '@/app/MoreRows.vue'
 import ReadState from '@/app/ReadState.vue'
 import PageSection from '@/ui/PageSection.vue'
 import MovingList from '@/ui/MovingList.vue'
@@ -85,7 +86,7 @@ const take = (person: GroupMember) => save({
             <Button v-if="may.has('groups.members.write')" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: person.name })" @click="take(person)">{{ i18n.t('managerRemoveGroupMember') }}</Button>
           </li>
         </MovingList>
-        <Button v-if="members.more.value" type="button" variant="outline" size="sm" class="justify-self-start" @click="members.next">{{ i18n.t('savedMore') }}</Button>
+        <MoreRows :list="members" />
       </PageSection>
     </ReadState>
   </div>

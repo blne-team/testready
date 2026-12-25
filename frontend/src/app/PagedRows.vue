@@ -1,11 +1,10 @@
 <script setup lang="ts" generic="Row">
 import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
-import { Button } from '@/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/ui/components/empty'
 import LoadingState from '@/ui/LoadingState.vue'
 import type { useList } from './data'
-import RetryNotice from './RetryNotice.vue'
+import MoreRows from './MoreRows.vue'
 
 /**
  * A list read a page at a time, in each of its states: loading, failed with a way to try again, empty with what to do
@@ -28,8 +27,7 @@ const i18n = useI18nStore()
         <slot name="empty" />
       </Empty>
     </template>
-    <RetryNotice v-if="list.message.value" :message="list.message.value" :busy="list.busy.value" @retry="list.retry" />
-    <LoadingState v-else-if="!list.rows.value" />
-    <Button v-else-if="list.more.value" variant="outline" class="justify-self-start pointer-coarse:h-11" :disabled="list.busy.value" @click="list.next">{{ i18n.t('savedMore') }}</Button>
+    <LoadingState v-if="!list.rows.value && !list.message.value" />
+    <MoreRows v-else :list="list" />
   </div>
 </template>

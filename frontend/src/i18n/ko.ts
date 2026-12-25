@@ -422,6 +422,7 @@ export const ko: Messages = {
   workspaceAiAddLanguageVoice: '언어 추가',
   workspaceAiVoiceLanguage: '언어',
   workspaceAiVoicePace: '{language} 속도',
+  workspaceAiPaceRange: '{min}에서 {max} 사이의 속도를 입력하세요.',
   workspaceAiRemoveLanguageVoice: '{language} 음성 삭제',
   workspaceAiMediaTurnOn: '켜기',
   workspaceAiMediaTurnOff: '끄기',

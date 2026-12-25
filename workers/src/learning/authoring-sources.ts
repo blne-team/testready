@@ -1,7 +1,7 @@
 import { newId, type LessonHeader, type LessonPage } from '@testready/shared'
 import { onLessonPage } from '../platform/lesson-pages'
 import { quotaUse, textStorageOf, textStorageRoom } from '../platform/quotas'
-import { author, AuthoringStore, lessonCitable, lessonMediaHeld, ofKind, unheldMedia } from './authoring-store'
+import { author, AuthoringStore, lessonCitable, lessonMediaHeld, ofKind, staffLearning, unheldMedia } from './authoring-store'
 import { textUse } from './text-use'
 
 /** A save of a lecture's draft lesson: its header, the ids of every page it is to hold in order, and the pages it writes. */
@@ -76,13 +76,17 @@ export class AuthoringSources extends AuthoringStore {
     return changed ? revision + 1 : null
   }
 
-  /** Takes the draft lesson away at `revision`, so the lecture has none, as before one was written; its new revision, or null when nothing changed. */
+  /** Takes the draft lesson away at `revision`, so the lecture has none, as before one was written, and in an own learning, where the draft is what is studied, is not open either; its new revision, or null when nothing changed. */
   async removeLesson(id: string, revision: number) {
     const token = newId()
     const { changed } = await this.write([this.prepare(`UPDATE learning_lectures AS l SET draft = json_remove(l.draft, '$.lesson'), revision = revision + 1, write_token = ?5
       WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND EXISTS (SELECT 1 FROM learnings g WHERE g.organization_id = ?1 AND g.id = l.learning_id AND ${author('edit')}) RETURNING id`, id, revision, token)],
-    { kind: 'lecture', id }, 'lecture.lesson_written', id, { then: [this.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
-      AND EXISTS (SELECT 1 FROM learning_lectures WHERE organization_id = ?1 AND id = ?3 AND write_token = ?4)`, id, token)] })
+    { kind: 'lecture', id }, 'lecture.lesson_written', id, { then: [
+      this.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
+        AND EXISTS (SELECT 1 FROM learning_lectures WHERE organization_id = ?1 AND id = ?3 AND write_token = ?4)`, id, token),
+      this.prepare(`UPDATE learning_lectures AS l SET publication = NULL, published_revision = NULL, published_module_id = NULL
+        WHERE l.organization_id = ?1 AND l.id = ?3 AND l.write_token = ?4 AND NOT ${staffLearning('l.learning_id')}`, id, token),
+    ] })
     return changed ? revision + 1 : null
   }
 

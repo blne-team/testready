@@ -14,18 +14,20 @@ export interface CallOptions {
   method?: string
   /** Sent as JSON. */
   body?: unknown
+  /** Sent as a form. */
+  form?: FormData
   /** The `Origin` header; browsers send the site's own origin, which is the default. */
   from?: string
   headers?: Record<string, string>
 }
 
 /** Sends a browser request to the public site Worker. */
-export function call(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
+export function call(path: string, { cookie, method = 'GET', body, form, from = origin, headers = {} }: CallOptions = {}) {
   return env.SITE.fetch(new Request(`${origin}${path}`, {
     method,
     redirect: 'manual',
     headers: { Origin: from, ...(cookie && { Cookie: cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
-    ...(body !== undefined && { body: JSON.stringify(body) }),
+    ...(body !== undefined && { body: JSON.stringify(body) }), ...(form && { body: form }),
   }))
 }
 

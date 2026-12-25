@@ -422,6 +422,7 @@ export const zh: Messages = {
   workspaceAiAddLanguageVoice: '添加语言',
   workspaceAiVoiceLanguage: '语言',
   workspaceAiVoicePace: '{language}的语速',
+  workspaceAiPaceRange: '请输入 {min} 到 {max} 之间的语速。',
   workspaceAiRemoveLanguageVoice: '移除{language}的音色',
   workspaceAiMediaTurnOn: '开启',
   workspaceAiMediaTurnOff: '关闭',

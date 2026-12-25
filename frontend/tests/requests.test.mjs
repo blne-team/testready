@@ -581,3 +581,58 @@ test('what was stopped, left or undone stays apart from what follows', async t =
   await before
   assert.deepEqual(assistant.turns, [])
 })
+
+test('the exam clock loses the time the device slept, and has the Worker say what is left', async t => {
+  const { useExamClock } = await load('/src/features/practice/examClock.ts')
+  let [page, device] = [1000, 5_000_000]
+  t.mock.method(performance, 'now', () => page)
+  t.mock.method(Date, 'now', () => device)
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  let asked = 0
+  const clock = onPage(t, () => useExamClock(() => { asked++ }))
+  const pass = async (ms, slept = 0) => {
+    page += ms
+    device += ms + slept
+    t.mock.timers.tick(250)
+    await nextTick()
+  }
+  const minutes = count => count * 60_000
+  clock.set(minutes(40))
+  await pass(minutes(1))
+  assert.deepEqual([clock.remaining.value, asked], [minutes(39), 0])
+  // The lid was closed for half an hour.
+  await pass(1000, minutes(30))
+  assert.deepEqual([clock.remaining.value, clock.level.value, asked], [minutes(9) - 1000, 'normal', 1])
+  await pass(1000)
+  assert.equal(asked, 1)
+  clock.set(minutes(8))
+  await pass(1000)
+  assert.deepEqual([clock.remaining.value, asked], [minutes(8) - 1000, 1])
+  // Longer than there was left, it is over.
+  await pass(1000, minutes(30))
+  assert.deepEqual([clock.remaining.value, clock.level.value, asked], [0, 'over', 2])
+})
+
+test('a file with a field the format lacks is told which, and not that all of it is wrong', async () => {
+  const { importProblems } = await load('/src/features/teach/questions/importIssues.ts')
+  const { practiceSetFileSchema } = await load('@testready/shared')
+  const file = { title: 'Set', description: 'x', questions: [{ points: 2, item: { prompt: 'Why?', interaction: { kind: 'choice', options: [{ text: 'A', correct: true, mark: 1 }, { text: 'B' }] } } }] }
+  const problems = importProblems(file, practiceSetFileSchema.safeParse(file).error.issues, i18n)
+  assert.equal(problems.length, 3)
+  for (const [index, field] of ['description', 'points', 'mark'].entries()) assert.ok(problems.some(line => line.includes(`not part of the format: ${field}`)), `${field}: ${problems[index]}`)
+  assert.ok(problems.every(line => !line.includes('not a question') && !line.includes('must be')), problems.join('; '))
+})
+
+test('what was taken out goes back to its place, once', async () => {
+  const { putBack } = await load('/src/features/teach/putBack.ts')
+  const [a, b, c] = ['a', 'b', 'c'].map(id => ({ id }))
+  assert.deepEqual(putBack([a, c], 1, b), [a, b, c])
+  assert.deepEqual(putBack([a, b, c], 1, b), [a, b, c])
+})
+
+test('a model option is sent only where the provider can take it', async () => {
+  const { optionsValid } = await load('/src/features/ai/ModelOptions.vue')
+  const { hostedAiProfileDefaults } = await load('@testready/shared')
+  const options = more => optionsValid({ ...hostedAiProfileDefaults, maxTokens: null, temperature: null, topP: null, reasoningEffort: null, ...more })
+  assert.deepEqual([{}, { temperature: 0.7 }, { temperature: 99 }, { maxTokens: 1.5 }, { timeoutSeconds: Number.NaN }, { retries: null }].map(options), [true, true, false, false, false, false])
+})

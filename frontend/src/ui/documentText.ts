@@ -324,21 +324,42 @@ async function odtBlocks(data: ArrayBuffer, labels: SectionLabels): Promise<Docu
   return blocks.filter(block => 'level' in block ? block.heading : block.text)
 }
 
-/** The blocks of an EPUB book: each chapter of its spine in reading order, read as HTML. */
+/** The path of `target` in an archive, as a part in `folder` names it: from there, or from the root when it begins with a slash. */
+function archivePath(folder: string, target: string) {
+  const path: string[] = []
+  for (const segment of (target.startsWith('/') ? target.slice(1) : folder + target).split('/')) {
+    if (segment === '..') path.pop()
+    else if (segment && segment !== '.') path.push(segment)
+  }
+  return path.join('/')
+}
+
+const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
+/** XHTML as HTML writes it: an element that is empty is closed, where HTML would read on inside it (`<title/>`). */
+const asHtml = (xhtml: string) => xhtml.replace(/<([a-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*?)\s*\/>/gi, (tag, name: string, attributes: string) =>
+  voidElements.has(name.toLowerCase()) ? tag : `<${name}${attributes}></${name}>`)
+
+/**
+ * The blocks of an EPUB book: each chapter of its spine in reading order, read as HTML. A chapter that is not in the file
+ * makes it one that does not parse, rather than a book with a chapter missing.
+ */
 async function epubBlocks(data: ArrayBuffer, labels: SectionLabels): Promise<DocumentBlock[]> {
-  const files = await unzipEntries(data, name => name === 'META-INF/container.xml' || /\.(opf|x?html?)$/i.test(name))
+  const files = await unzipEntries(data, name => name === 'META-INF/container.xml' || /\.(opf|x?html?|xml)$/i.test(name))
   const container = files['META-INF/container.xml']
   const opfPath = container && xmlDocument(container).getElementsByTagNameNS('*', 'rootfile')[0]?.getAttribute('full-path')
   const opf = opfPath ? files[opfPath] : undefined
   if (!opfPath || !opf) return []
   const book = xmlDocument(opf)
-  const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : ''
-  const manifest = new Map([...book.getElementsByTagNameNS('*', 'item')].map(item => [item.getAttribute('id'), item.getAttribute('href')]))
+  const base = opfPath.slice(0, opfPath.lastIndexOf('/') + 1)
+  const manifest = new Map([...book.getElementsByTagNameNS('*', 'item')].map(item => [item.getAttribute('id'), { href: item.getAttribute('href') ?? '', type: item.getAttribute('media-type') }]))
   const blocks: DocumentBlock[] = []
   for (const reference of book.getElementsByTagNameNS('*', 'itemref')) {
-    const href = manifest.get(reference.getAttribute('idref'))
-    const chapter = href ? files[decodeURIComponent(base + href)] : undefined
-    if (chapter) blocks.push(...await htmlBlocks(decode(chapter), labels))
+    const item = manifest.get(reference.getAttribute('idref'))
+    // A page that is a picture has no text.
+    if (item?.type?.startsWith('image/')) continue
+    const chapter = item && files[archivePath(base, decodeURIComponent(item.href.split('#')[0]!))]
+    if (!chapter) throw new Error('A chapter of the book is missing')
+    blocks.push(...await htmlBlocks(asHtml(decode(chapter)), labels))
   }
   return blocks
 }
@@ -355,16 +376,8 @@ const presentation = {
 function relationships(files: Record<string, Uint8Array>, part: string) {
   const folder = part.slice(0, part.lastIndexOf('/') + 1)
   const rels = files[`${folder}_rels/${part.slice(folder.length)}.rels`]
-  const resolve = (target: string) => {
-    const path: string[] = []
-    for (const segment of (target.startsWith('/') ? target.slice(1) : folder + target).split('/')) {
-      if (segment === '..') path.pop()
-      else if (segment && segment !== '.') path.push(segment)
-    }
-    return path.join('/')
-  }
   return (rels ? elements(xmlDocument(rels), presentation.relationships, 'Relationship') : []).map(relationship => ({
-    id: relationship.getAttribute('Id'), type: relationship.getAttribute('Type') ?? '', target: resolve(relationship.getAttribute('Target') ?? ''),
+    id: relationship.getAttribute('Id'), type: relationship.getAttribute('Type') ?? '', target: archivePath(folder, relationship.getAttribute('Target') ?? ''),
   }))
 }
 

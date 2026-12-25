@@ -422,6 +422,7 @@ export const ar: Messages = {
   workspaceAiAddLanguageVoice: 'إضافة لغة',
   workspaceAiVoiceLanguage: 'اللغة',
   workspaceAiVoicePace: 'سرعة {language}',
+  workspaceAiPaceRange: 'أدخل سرعة من {min} إلى {max}.',
   workspaceAiRemoveLanguageVoice: 'إزالة صوت {language}',
   workspaceAiMediaTurnOn: 'تفعيل',
   workspaceAiMediaTurnOff: 'إيقاف',

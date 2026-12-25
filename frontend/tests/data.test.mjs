@@ -184,6 +184,23 @@ test('a list whose first page came with its record asks only for the pages after
   assert.deepEqual([asked, list.rows.value.map(({ id }) => id), list.more.value], [['GET /groups/g/members?cursor=b'], ['a', 'b', 'c'], false])
 })
 
+test('a list whose first page came with its record says when the next did not come, and still has more', async () => {
+  answers['GET /groups/g/members?cursor=b'] = () => new Response('{}', { status: 500 })
+  const [list] = open(() => useList(() => about('people').list('/groups/g/members'), { first: () => ({ items: [{ id: 'a' }], nextCursor: 'b' }) }))
+  await list.next()
+  await settle()
+  assert.deepEqual([list.rows.value.length, list.more.value, list.message.value], [1, true, 'requestLoadFailed'])
+  for (const again of [list.next, list.retry]) {
+    await again()
+    await settle()
+  }
+  assert.deepEqual([asked.length, list.more.value], [3, true])
+  answers['GET /groups/g/members?cursor=b'] = () => ({ items: [{ id: 'b' }], nextCursor: null })
+  await list.retry()
+  await settle()
+  assert.deepEqual([list.rows.value.map(({ id }) => id), list.more.value, list.message.value], [['a', 'b'], false, null])
+})
+
 test('a page of a list that could not be read is asked for again, and the rows stay', async () => {
   answers = { 'GET /members': () => ({ items: [{ id: 'a' }], nextCursor: 'a' }), 'GET /members?cursor=a': () => new Response('{}', { status: 500 }) }
   const [list] = open(() => useList(() => about('people').list('/members')))

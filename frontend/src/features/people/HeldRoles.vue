@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { toast } from 'vue-sonner'
 import type { Assignment, ItemPage } from '@testready/shared'
 import { useList, useSave, type List } from '@/app/data'
+import MoreRows from '@/app/MoreRows.vue'
 import MovingList from '@/ui/MovingList.vue'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -18,7 +19,8 @@ const props = defineProps<{ holder: string; list: List<Assignment>; first: ItemP
 const i18n = useI18nStore()
 const { nameOf } = useRoleNames()
 const keyOf = ({ principal, scope, roleId }: Assignment) => [principal.id, scope.id, roleId].join()
-const { rows, more, next } = useList(() => props.list, { first: () => props.first, idOf: keyOf })
+const held = useList(() => props.list, { first: () => props.first, idOf: keyOf })
+const { rows } = held
 
 const through: { [Kind in Assignment['principal']['kind']]: (principal: Assignment['principal']) => string } = {
   organization: () => i18n.t('reachEveryone'), group: ({ name }) => i18n.t('reachThrough', { group: name }), space: () => '',
@@ -51,6 +53,6 @@ const message = computed(() => taking.message.value ?? givingBack.message.value)
           :aria-label="i18n.t('roleTakeNamed', { role: nameOf(given.roleId, given.roleName) })" @click="taking.save(given)">{{ i18n.t('roleTake') }}</Button>
       </li>
     </MovingList>
-    <Button v-if="more" type="button" variant="outline" size="sm" class="justify-self-start" @click="next">{{ i18n.t('savedMore') }}</Button>
+    <MoreRows :list="held" />
   </div>
 </template>

@@ -14,7 +14,7 @@ import { Input } from '@/ui/components/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { aiApi } from './api'
 import KeyChoice from './KeyChoice.vue'
-import LanguageVoices from './LanguageVoices.vue'
+import LanguageVoices, { paceValid } from './LanguageVoices.vue'
 import { mediaWords } from './mediaWords'
 import { providerName } from './names'
 import { useAiChange, useAiPart } from './useAi'
@@ -47,7 +47,7 @@ const send = (value: Setting, revision: number, signal: AbortSignal) => aiApi.sa
 const part = useAiPart(() => props.ai, settingOf, send)
 const { draft, busy } = part
 const paced = computed(() => hostedAiProviders[draft.value.provider].speechSpeed)
-const voicesValid = computed(() => draft.value.voices.every(({ voice, speed }) => !!voice.trim() && (!paced.value || (speed >= pace.min && speed <= pace.max))))
+const voicesValid = computed(() => draft.value.voices.every(({ voice, speed }) => !!voice.trim() && (!paced.value || paceValid(speed))))
 const valid = computed(() => !!draft.value.credentialId && !!draft.value.model.trim() && voicesValid.value)
 
 /** Turns it off (`to` null), or back `to` what it was. */

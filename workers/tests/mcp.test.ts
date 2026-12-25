@@ -623,6 +623,19 @@ describe('agents authoring through MCP', () => {
     expect((await asAgent(other.token, `/orgs/${org.id}/materials/${materialId}/revisions/0`)).status).toBe(404)
   })
 
+  it('leaves no half-made learning behind when a part of one is refused', async () => {
+    const { org, collection } = await staffed()
+    const { token } = await connectAgent(org, org.owner)
+    await initialize(token)
+    const elsewhere = { materialId: newId(), revision: 0, sectionId: newId() }
+    const make = (references: object[]) => callTool(token, 'save_learning', { courseId: collection, title: 'Whole or not', modules: [{ title: 'One', lectures: [{ title: 'Fine' }] }, { title: 'Two', lectures: [{ title: 'Cites', references }] }] })
+    expect(await make([elsewhere])).toMatchObject({ isError: true })
+    const named = async () => (await callTool(token, 'list', { to: 'prepare', what: 'learnings', courseId: collection })).body.items.filter(({ title }: { title: string }) => title === 'Whole or not')
+    expect(await named()).toEqual([])
+    expect((await make([])).isError).toBe(false)
+    expect(await named()).toHaveLength(1)
+  })
+
   it('acts within the person\'s own permissions: a learner proposes only their own learning', async () => {
     const { org, collection } = await staffed()
     const { token } = await connectAgent(org, await maker(org))

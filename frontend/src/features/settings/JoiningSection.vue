@@ -28,6 +28,8 @@ const domainsOf = (lines: string) => [...new Set(lines.split('\n').map(line => l
 watch(text, lines => { draft.value.domains = domainsOf(lines) })
 watch(() => draft.value.domains, domains => { if (domainsOf(text.value).join() !== domains.join()) text.value = domains.join('\n') })
 const wrong = computed(() => draft.value.domains.find(domain => !emailDomainPattern.test(domain)))
+// The domains go out of sight with joining, and what is no domain with them: it could not be put right there.
+watch(() => draft.value.open, open => { if (!open) draft.value.domains = draft.value.domains.filter(domain => emailDomainPattern.test(domain)) })
 </script>
 
 <template>

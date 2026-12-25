@@ -50,6 +50,16 @@ test('a founder connects a model and says how it is used and by whom', async ({ 
   await founder.audit('a model')
   await founder.button(words('workspaceAiTest')).click()
   await expect(page.getByText(words('workspaceAiTestOk'))).toBeVisible()
+  // A wrong option comes into view when it keeps the model from being saved.
+  const options = founder.button(words('configAdvancedAI'))
+  const temperature = page.getByLabel(words('configTemperature'))
+  await options.click()
+  await temperature.fill('99')
+  await options.click()
+  await expect(temperature).toBeHidden()
+  await founder.button(words('learningSave')).click()
+  await expect(temperature).toBeVisible()
+  await founder.button(words('commonDiscardChanges')).click()
 
   // The refused key was not kept, and the other one says what it is for.
   await go('/manage/ai/keys')

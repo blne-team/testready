@@ -74,7 +74,7 @@ const removing = useSave((_: () => void, signal) => change((revision, abort) => 
         <WorkspaceNotice v-if="listing.message.value" tone="error" :text="i18n.t(listing.message.value)" />
       </div>
       <KeyChoice v-model="draft.credentialId" :ai="ai" :provider="draft.provider" :submitted="submitted" :disabled="busy || locked" />
-      <ModelOptions v-model="draft" :disabled="busy || locked" />
+      <ModelOptions v-model="draft" :submitted="submitted" :disabled="busy || locked" />
     </FieldGroup>
     <template v-if="!locked">
       <div v-if="!dirty" class="flex flex-wrap items-center gap-2">

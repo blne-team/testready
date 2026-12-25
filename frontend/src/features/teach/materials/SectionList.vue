@@ -11,6 +11,7 @@ import RowList from '@/ui/RowList.vue'
 import { Button } from '@/ui/components/button'
 import { FieldError } from '@/ui/components/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/components/input-group'
+import { putBack } from '../putBack'
 import { newSection } from './api'
 import SectionEditor from './SectionEditor.vue'
 
@@ -68,7 +69,7 @@ function remove(section: MaterialSection, index: number) {
   change(index, 1)
   open.value = null
   toast.success(i18n.t('teachSectionRemoved', { name: nameOf(section, index) }), {
-    action: { label: i18n.t('commonUndo'), onClick: () => change(index, 0, section) },
+    action: { label: i18n.t('commonUndo'), onClick() { sections.value = putBack(sections.value, index, section) } },
   })
 }
 </script>

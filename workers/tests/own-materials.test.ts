@@ -1,12 +1,17 @@
+import { http } from 'msw'
 import { env } from 'cloudflare:workers'
-import { learnerQuotaDefaults, materialFileLimits, newId, storedFileLimits, type LearnerQuotas, type MaterialSection } from '@testready/shared'
+import { hostedAiProviders, learnerQuotaDefaults, materialFileLimits, newId, speechClipFormat, storedFileLimits, type LearnerQuotas, type MaterialSection } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { Materials } from '../src/catalog/materials'
 import { removeUnusedFiles } from '../src/learning/stored-file-uses'
 import { call, expectStatus, json, streamStatus } from './helpers/api'
 import { count, sql } from './helpers/fixtures'
-import { addOwnMaterial, afterWindow, docxFile, largePdf, longSections, partRequests, pdfFile, readAll, uploadInParts, uploadOriginal } from './helpers/materials'
+import { addOwnMaterial, afterWindow, audioFile, docxFile, largePdf, longSections, partRequests, pdfFile, readAll, uploadInParts, uploadOriginal } from './helpers/materials'
 import { organization, type TestMember } from './helpers/organizations'
+import { transcriptionProbe } from '../src/ai/transcription-probe'
+import { fishAudioKey } from './helpers/fish-audio'
+import { network } from './helpers/network'
+import { storeCredential, usedTokens } from './helpers/organization-ai'
 
 const section = (text: string): MaterialSection => ({ id: newId(), locator: 'Note', text, format: 'plain' })
 
@@ -25,6 +30,28 @@ async function place() {
 }
 
 describe('own materials', () => {
+  it('count what was transcribed of a recording, also when the round breaks off', async () => {
+    const { org, learning, alice, file } = await place()
+    await sql("INSERT INTO ai_media_settings (organization_id, capability, provider, credential_id, model) VALUES (?, 'transcription', 'fish-audio', ?, 'transcribe-1')", org.id, await storeCredential(org, fishAudioKey, hostedAiProviders['fish-audio'].baseURL))
+    const key = newId()
+    await json(await uploadOriginal(file(key), alice.cookie, audioFile), 201)
+    const transcribe = (clips: number) => {
+      const form = new FormData()
+      for (let clip = 0; clip < clips; clip++) {
+        form.append('clip', new File([transcriptionProbe()], 'clip.ogg', { type: speechClipFormat.type }))
+        form.append('start', String(clip * 1000))
+      }
+      return call(org.path(`/learnings/${learning}/material-files/${key}/transcript`), { method: 'POST', cookie: alice.cookie, form })
+    }
+    expect((await json(await transcribe(1))).sections).toHaveLength(1)
+    const one = (await usedTokens(org, alice.id))!
+    // The first is written down, and the provider refuses the other.
+    let asked = 0
+    network.use(http.post(`${hostedAiProviders['fish-audio'].baseURL}/asr`, () => asked++ ? new Response(null, { status: 503 }) : undefined))
+    expect(await json(await transcribe(2), 502)).toEqual({ error: 'ai_completion_failed' })
+    expect(await usedTokens(org, alice.id)).toBe(2 * one)
+  })
+
   it('are private to their member, with an original the browser never keeps', async () => {
     const { org, learning, alice, bob, file, read } = await place()
     const key = newId()

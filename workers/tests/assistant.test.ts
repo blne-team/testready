@@ -505,6 +505,72 @@ describe('changing things', () => {
     expect((await read(`/authoring/lectures/${lecture.id}`)).lecture).toMatchObject({ lesson: null, revision: 2 })
   })
 
+  it('puts a syllabus back in its order, whatever else it changed, and not once somebody moved its parts', async () => {
+    const fixture = await lectureFixture()
+    const { org, learning, module, lecture } = fixture
+    await giveModel(org)
+    const teacher = changing(org, org.owner)
+    const workspace = async () => (await json(await org.call(org.owner, `/authoring/learnings/${learning}`))).workspace
+    const places = async () => {
+      const { modules, lectures } = await workspace()
+      return modules.map((entry: { id: string }) => [entry.id, lectures.filter(({ moduleId }: { moduleId: string }) => moduleId === entry.id).map(({ id }: { id: string }) => id)])
+    }
+    const open = () => ['open', { kind: 'learning', id: learning }] as [string, object]
+    /** The syllabus as it was last read, with `lectures` of the second module first in it, and that module first. */
+    const turned = ({ modules, lectures }: { modules: { id: string; revision: number }[]; lectures: { id: string; revision: number; moduleId: string }[] }) => ({ learningId: learning, modules: [...modules].reverse()
+      .map(({ id, revision }, index) => ({ id, revision, lectures: index ? [] : lectures.map(entry => ({ id: entry.id, revision: entry.revision })) })) })
+    const before = await places()
+    expect(before).toEqual([[module, [lecture]]])
+    does(
+      () => ['save_module', { learningId: learning, title: 'Second' }],
+      () => ['save_lecture', { learningId: learning, moduleId: module, title: 'Added' }],
+      open,
+      answers => ['order_syllabus', turned(answers[2].workspace)],
+      () => ['save_learning', { learningId: learning, revision: 0, title: 'Renamed' }],
+    )
+    const { turn: { changes } } = await teacher.ask(newId())
+    const [second, added, whole] = changes
+    expect(changes).toMatchObject([{ act: 'created', item: { kind: 'module' } }, { act: 'created', item: { kind: 'lecture' } }, { act: 'changed', item: { kind: 'learning', id: learning }, undo: true }])
+    expect(await places()).toEqual([[second!.item!.id, [lecture, added!.item!.id]], [module, []]])
+    // What it made can be taken away though it was moved since, and the order put back though something is gone.
+    expect(await json(await teacher.does(added!.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect(await json(await teacher.does(whole!.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect(await places()).toEqual([[module, [lecture]], [second!.item!.id, []]])
+    expect((await workspace()).learning.title).not.toBe('Renamed')
+    expect(await json(await teacher.does(second!.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect(await places()).toEqual(before)
+
+    const third = (await json(await org.call(org.owner, `/authoring/modules/${newId()}`, 'PUT', { learningId: learning, title: 'Third', description: '', revision: null }))).module.id
+    does(open, answers => ['order_syllabus', turned(answers[0].workspace)])
+    const later = (await teacher.ask(newId())).turn.changes[0]!
+    expect(await places()).toEqual([[third, [lecture]], [module, []]])
+    await json(await org.call(org.owner, `/authoring/learnings/${learning}/syllabus`, 'PUT', { modules: turned(await workspace()).modules }))
+    expect(await json(await teacher.does(later.id, 'undo'), 409)).toEqual({ error: 'management_conflict' })
+  })
+
+  it('takes a first lesson away again from someone who studies what they write', async () => {
+    const fixture = await lectureFixture()
+    const { org, collection } = fixture
+    await fixture.publishAll()
+    await giveModel(org)
+    const maker = (await json(await org.call(org.owner, '/roles', 'POST', { name: 'Maker', permissions: ['learning.view', 'learning.boards', 'learning.create', 'learning.explain'] }), 201)).id as string
+    const alice = await org.member('alice')
+    await org.give(alice.id, maker)
+    const [own, module, lecture] = [newId(), newId(), newId()]
+    const put = async (path: string, body: object) => json(await org.call(alice, `/authoring/${path}`, 'PUT', { ...body, revision: null }))
+    await put(`learnings/${own}`, { title: 'Mine', description: '', references: [], collectionId: collection, owned: true })
+    await put(`modules/${module}`, { learningId: own, title: 'Part', description: '' })
+    await put(`lectures/${lecture}`, { learningId: own, moduleId: module, title: 'Empty', objectives: '', references: [], practice: null })
+    const studied = async () => (await org.call(alice, `/learnings/${own}/lectures/${lecture}`)).status
+    expect(await studied()).toBe(404)
+    does(() => ['write_lesson', { lectureId: lecture, ...lessonSave(0, sampleLesson()) }])
+    const mine = changing(org, alice)
+    const change = (await mine.ask(newId())).turn.changes[0]!
+    expect(await studied()).toBe(200)
+    expect(await json(await mine.does(change.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect(await studied()).toBe(404)
+  })
+
   it('only proposes what others would see, until the person carries it out', async () => {
     const { org, teacher, read } = await school()
     const course = await org.collection('First aid')

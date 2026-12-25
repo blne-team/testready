@@ -20,7 +20,7 @@ function clipOf(setting: NarrationVoice, language: string, text: string) {
 }
 
 /** A step of a lesson as its narration reads it: its id, what it says, and what it times by the phrases it says. */
-export type SpokenStep = Pick<LessonStep, 'id' | 'say' | 'ops' | 'cues'>
+export type SpokenStep = Pick<LessonStep, 'id' | 'say' | 'ops' | 'cues' | 'focus'>
 
 /** The steps of `lesson` in playing order, as their narration reads them. */
 const spokenSteps = (lesson: LessonDocument): SpokenStep[] => lessonSteps(lesson).map(({ step }) => step)

@@ -89,6 +89,13 @@ test('a teacher brings a material, writes questions and an exam from them, and l
   await teacher.audit('writing a question')
   await teacher.button(words('learningSave')).click()
   await expect(page.getByText(words('managerSaved'))).toBeVisible()
+  // Taken out and brought back by discarding, the question is there once, also when Undo is pressed as well.
+  await teacher.button(words('practiceRemoveQuestionNumber', { position: 1 })).click()
+  await teacher.button(words('commonDiscardChanges')).click()
+  await teacher.button(words('commonUndo')).click()
+  await expect(teacher.button(words('learningSave'))).toBeDisabled()
+  // Messages stay for as long as the pointer rests on them.
+  await page.mouse.move(0, 0)
   // On a phone the open question has the page to itself.
   const back = teacher.link(words('practiceSetBackToQuestions'))
   if (await back.isVisible()) await back.click()
