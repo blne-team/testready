@@ -14,7 +14,8 @@ pnpm preview:local
 ```
 
 The command prints a one-time link for each person of the sample organization: Olivia, who owns it and operates the
-platform, Theo, who writes its course, and Lea, who learns. Open a link to create that person's passkey (your device,
+platform, Amira, its administrator, and Lea, who learns. To see the site as anyone else does, such as an author, sign in as
+Amira, invite them under **Manage → People** and give them a role. Open a link to create that person's passkey (your device,
 browser or password manager stores it). After that, **Sign in** offers the passkeys and signs you in as the person you
 choose. Sign out to switch.
 
@@ -30,9 +31,9 @@ database schema changes. Both commands use port 8790, so stop one with Ctrl+C be
 ### Preview data
 
 Both commands run the preview Workers against an in-memory D1 database and set the site up through its own API, as its
-people would: the operator creates the organization, everyone accepts their invitation, and the owner loads the sample
-course ([workers/tests/fixtures/course-pack](workers/tests/fixtures/course-pack)): two practice sets, a study guide, an
-exam, and a learning of four lessons in different fields. Restarting clears your changes.
+people would: the operator creates the organization, invites its administrator and loads the sample course, and the
+administrator invites the learner. The course ([workers/tests/fixtures/course-pack](workers/tests/fixtures/course-pack))
+has two practice sets, a study guide, an exam, and a learning of four lessons in different fields. Restarting clears your changes.
 
 `--persist <dir>` keeps the database and stored files in `dir` between runs, and prints the one-time links again until
 each person has a passkey.

@@ -37,12 +37,13 @@ const standIn = option('--outbound') && (await import(pathToFileURL(resolve(root
 const port = Number(process.env.TESTREADY_PREVIEW_PORT ?? 8790)
 const host = '127.0.0.1'
 const origin = `http://localhost:${port}`
-// Who uses the preview, one for each way of using an organization. Each signs in with a passkey created through the link
-// the preview prints until they have one. The operator runs the platform and is the organization's first owner.
+// Who is there when the preview opens. Each signs in with a passkey created through the link the preview prints until they
+// have one. The owner runs the platform too, the administrator runs the organization and invites whoever else it needs,
+// such as authors, and the learner is one they invited.
 const people = {
-  owner: { name: 'Olivia Owner', role: null },
-  author: { name: 'Theo Author', role: 'author' },
-  learner: { name: 'Lea Learner', role: 'learner' },
+  owner: { name: 'Olivia Owner' },
+  admin: { name: 'Amira Admin' },
+  learner: { name: 'Lea Learner' },
 }
 const organization = { name: 'Northfield College', slug: 'northfield' }
 // Both Workers as deployed: the site's asset routing, so the preview sends exactly the same paths to the Worker before the
@@ -189,8 +190,8 @@ async function seeded(db) {
 }
 
 /**
- * Sets the site up as its people would, through its own API: the operator creates the organization, everyone joins it with
- * the invitation they are sent, and its owner loads the course and says who writes and who learns there. Only what no
+ * Sets the site up as its people would, through its own API: the operator creates the organization and owns it, invites its
+ * administrator and loads the course, and the administrator invites the learner to it. Only what no
  * request can do is written to the database: the schema, the accounts, and a session for each while the seed runs.
  */
 async function seed(db, request) {
@@ -215,18 +216,18 @@ async function seed(db, request) {
   const joinWith = (person, { url }) => as(person)('/account/memberships', 'POST', { token: url.slice(url.lastIndexOf('/') + 1) })
   const created = await owner('/platform/organizations', 'POST', { ...organization, owner: { name: people.owner.name, email: null } })
   await joinWith('owner', created.ownerLink)
-  const inside = (path, method, body) => owner(`/orgs/${created.organization.id}${path}`, method, body)
-  const invited = {}
-  for (const [person, { name, role }] of Object.entries(people)) {
-    if (!role) continue
-    const { member, link } = await inside('/members', 'POST', { name, email: null, groupIds: [] })
+  const inside = person => (path, method, body) => as(person)(`/orgs/${created.organization.id}${path}`, method, body)
+  /** `host` invites `person`, who joins, and gives them `role` at `place`. */
+  const invite = async (host, person, role, place) => {
+    const { member, link } = await inside(host)('/members', 'POST', { name: people[person].name, email: null, groupIds: [] })
     await joinWith(person, link)
-    invited[person] = member.id
+    await inside(host)(`/access/${place}/${member.id}/${role}`, 'PUT', { expiresAt: null })
   }
+  await invite('owner', 'admin', 'administrator', created.organization.id)
 
   const { coursePack } = await import(pathToFileURL(resolve(course, 'index.ts')).href)
-  const collection = await loadCourse(inside, coursePack, JSON.parse(await readFile(resolve(course, 'learning.json'), 'utf8')))
-  for (const [person, member] of Object.entries(invited)) await inside(`/access/${collection}/${member}/${people[person].role}`, 'PUT', { expiresAt: null })
+  const collection = await loadCourse(inside('owner'), coursePack, JSON.parse(await readFile(resolve(course, 'learning.json'), 'utf8')))
+  await invite('admin', 'learner', 'learner', collection)
   await db.prepare('DELETE FROM sessions').run()
 }
 

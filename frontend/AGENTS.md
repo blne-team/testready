@@ -64,4 +64,4 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 
 ## Checking
 
-Type check, `lint`, the tests and the browser journeys (`pnpm e2e`), then look at the page itself in `pnpm dev:local`, as the preview learner and as the owner.
+Type check, `lint`, the tests and the browser journeys (`pnpm e2e`), then look at the page itself in `pnpm dev:local`, as the preview learner and as the administrator.
