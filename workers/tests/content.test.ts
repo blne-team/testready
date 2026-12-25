@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import {
-  itemLimits, newId, optionLetters, pageLimits, practiceSetLimits, practiceSetRequests, type ManagedCollection, type PracticeSetRequest, type PracticeSetSummary, type Question,
+  itemLimits, newId, optionLetters, pageLimits, practiceSetLimits, practiceSetRequests, type ManagedCollection, type PracticeSetPage, type PracticeSetRequest, type PracticeSetSummary, type Question,
 } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { expectStatus, json, jsonBytes } from './helpers/api'
@@ -22,15 +22,18 @@ async function saveInBatches(org: TestOrganization, who: TestMember, set: string
 }
 /** Every question of a draft, read a page at a time. */
 async function draftQuestions(org: TestOrganization, set: string) {
-  const questions: Question[] = []
+  const [questions, positions]: [Question[], number[]] = [[], []]
   let [cursor, pages]: [string | null, number] = [null, 0]
   do {
-    const page: { items: Question[]; nextCursor: string | null } = await json(await org.call(org.owner, `/practice-sets/${set}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`))
+    const page: PracticeSetPage = await json(await org.call(org.owner, `/practice-sets/${set}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`))
     expect(page.items.length).toBeLessThanOrEqual(pageLimits.practiceSetQuestions)
-    questions.push(...page.items)
+    for (const { position, ...entry } of page.items) {
+      questions.push(entry)
+      positions.push(position)
+    }
     ;[cursor, pages] = [page.nextCursor, pages + 1]
   } while (cursor)
-  return { questions, pages }
+  return { questions, positions, pages }
 }
 const positioned = (questions: Question[]) => questions.map((entry, position) => ({ ...entry, position }))
 /** A practice set of `questions`, published in `collection`. */
@@ -153,9 +156,13 @@ describe('practice sets', () => {
     await expectStatus(publish(1), 200)
     expect((await env.DB.prepare('SELECT version, (SELECT COUNT(*) FROM catalog_questions q WHERE q.practice_set_id = r.practice_set_id AND q.version = r.version) AS questions FROM catalog_releases r WHERE practice_set_id = ? ORDER BY version').bind(set).all()).results)
       .toEqual([{ version: 1, questions: 3 }, { version: 2, questions: 3 }])
-    await expectStatus(put({ revision: 1, removed: [a.id, c.id, d.id] }), 200)
+    // A change that names no place leaves the question in its own, and a new question goes last, past the gap another left.
+    const [e, again] = [question('E'), { ...changed, item: { ...a.item, prompt: 'A, once more' } }]
+    await expectStatus(put({ revision: 1, removed: [d.id], questions: [e, again] }), 200)
+    expect(await draftQuestions(org, set)).toMatchObject({ questions: [c, again, e], positions: [0, 2, 3] })
+    await expectStatus(put({ revision: 2, removed: [a.id, c.id, e.id] }), 200)
     // Nothing to ask, nothing to publish.
-    expect(await json(await publish(2), 409)).toEqual({ error: 'not_ready', problems: [{ code: 'no_questions', item: { kind: 'set', id: set, title: 'Order' } }] })
+    expect(await json(await publish(3), 409)).toEqual({ error: 'not_ready', problems: [{ code: 'no_questions', item: { kind: 'set', id: set, title: 'Order' } }] })
   })
 
   it('take a question at its limits, and name the request size past one batch', async () => {

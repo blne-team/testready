@@ -1,3 +1,4 @@
+import { getPath } from 'hono/utils/url'
 import { dayMs, secondMs, type HostedErrorCode } from '@testready/shared'
 import { AGENT_SESSION_HEADER, agentEndpoints } from './platform/agent-endpoints'
 import { apiBase, signInLimits } from './platform/auth-endpoints'
@@ -23,7 +24,8 @@ const failure = (error: HostedErrorCode, status: number) => Response.json({ erro
  */
 export default {
   async fetch(request, env) {
-    const path = new URL(request.url).pathname
+    // As the application Worker reads it to find the route, so a path written another way is the same path here.
+    const path = getPath(request)
     const limited = request.method === 'POST' && Object.hasOwn(signInLimits, path) ? signInLimits[path] : undefined
     if (limited) {
       // Cloudflare sets the client's address on every request it delivers; without one, there is no address to limit.

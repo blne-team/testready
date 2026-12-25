@@ -67,7 +67,9 @@ export class AccessRepository extends ScopedRepository {
    * may change that setting.
    */
   async changeRole(id: string, { name, permissions }: RoleInput, revision: number): Promise<Role | 'name_taken' | null> {
-    const held = JSON.stringify(permissions)
+    const [held, token] = [JSON.stringify(permissions), newId()]
+    // This change was made, and not another that left the role at the same revision: ?3 the role and ?4 the token it wrote.
+    const written = 'EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND write_token = ?4)'
     const gained = `SELECT value FROM json_each(?6) WHERE value NOT IN (SELECT permission FROM role_permissions WHERE role_id = ?3)`
     const [, changed] = await this.db.batch([
       this.audit({ action: 'role.changed', target: id, detail: new AuditSql(`json_object('name', ?5, 'permissions', json(?6), 'before',
@@ -76,9 +78,9 @@ export class AccessRepository extends ScopedRepository {
           AND NOT EXISTS (SELECT 1 FROM role_assignments given CROSS JOIN (${gained}) more WHERE given.organization_id = ?1 AND given.role_id = ?3
             AND (NOT ${mayAdd('more.value', 'given.scope_id')} OR (${joinedByAnyone('given.principal_id')} AND ${staffPermission('more.value')})))
           AND (NOT ${limitsAgents('?3')} OR NOT EXISTS (${gained}) OR (${inPerson} AND ${allowed('settings.write', '?1')}))` }),
-      this.prepare('UPDATE roles SET name = ?4, revision = revision + 1 WHERE id = ?3 AND changes() = 1 RETURNING id', id, name),
-      this.prepare('DELETE FROM role_permissions WHERE role_id = ?3 AND EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND revision = ?4 AND changes() = 1)', id, revision + 1),
-      this.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission) SELECT ?3, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND revision = ?5)', id, held, revision + 1),
+      this.prepare('UPDATE roles SET name = ?4, revision = revision + 1, write_token = ?5 WHERE id = ?3 AND changes() = 1 RETURNING id', id, name, token),
+      this.prepare(`DELETE FROM role_permissions WHERE role_id = ?3 AND ${written}`, id, token),
+      this.prepare(`INSERT INTO role_permissions (role_id, permission) SELECT DISTINCT ?3, value FROM json_each(?5) WHERE ${written}`, id, token, held),
     ])
     if (changed!.results.length) return this.role(id)
     return await this.prepare(`SELECT ${nameTaken('?3', '?4')} AS taken`, name, id).first<number>('taken') ? 'name_taken' : null

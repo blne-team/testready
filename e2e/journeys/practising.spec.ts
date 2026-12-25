@@ -50,12 +50,22 @@ test('an exam keeps its clock through a reload and says nothing of the answers u
   await expect(page.getByRole('timer')).toBeVisible()
   await learner.audit('an exam under way')
   const first = await asked(learner)
+  // They change their mind while the first pick is still on its way.
+  const arrived = Promise.withResolvers<void>()
+  await page.route('**/practice/attempts/*', async route => {
+    await arrived.promise
+    await route.continue()
+  }, { times: 1 })
+  if (first.interaction.options) await answer(learner, first)
   await answer(learner, first, false)
+  arrived.resolve()
   await expect(page.getByRole('progressbar', { name: words('savedAnswered', { answered: 1, total: 2 }) })).toBeAttached()
+  await expect(learner.button(words('practiceNextBtn'))).toBeEnabled()
   await expect(page.getByText(words('practiceIncorrect'))).toBeHidden()
   await page.reload()
   await expect(page.getByRole('timer')).toBeVisible()
-  // The answer was kept, and may still be changed.
+  // The last answer was kept, and may still be changed.
+  if (first.interaction.options) await expect(page.locator('[data-state="on"]').filter({ hasText: first.interaction.options.find(option => !option.correct)!.text })).toBeVisible()
   await answer(learner, first)
   await learner.button(words('practiceNextBtn')).click()
   await expect(page.getByText(words('savedProgress', { position: 2, total: 2 }))).toBeVisible()

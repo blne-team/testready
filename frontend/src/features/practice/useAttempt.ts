@@ -18,6 +18,14 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
   /** What the learner typed and has not submitted, by question, kept while they look at others. */
   const drafts = ref<Record<number, ItemResponse | null>>({})
   const { busy, message, failure, run } = useRequestTask()
+  /** An answer is on its way. One given meanwhile in its place (`next`) shows at once, and is sent after it. */
+  const answering = computed(() => busy.value && pending.value?.action.type === 'answer')
+  let next: { position: number; given: ItemResponse } | undefined
+  /** Lets go of it: the question shows what was saved again. */
+  function dropNext() {
+    if (next) delete drafts.value[next.position]
+    next = undefined
+  }
   const review = useList(() => attempt.value?.status === 'completed' ? attemptsApi.review(id) : null, { idOf: question => String(question.position) })
 
   const active = computed(() => attempt.value?.status === 'in_progress')
@@ -27,26 +35,36 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
   function adopt(saved: SavedAttempt, receivedAt = performance.now()) {
     attempt.value = saved
     pending.value = undefined
-    if (saved.status === 'completed') drafts.value = {}
+    if (saved.status === 'completed') {
+      drafts.value = {}
+      next = undefined
+    }
     onAdopt(saved, receivedAt)
   }
 
-  const reload = () => run(async signal => {
-    const { attempt: saved } = await attemptsApi.attempt(id, signal)
-    if (!signal.aborted) adopt(saved)
-  }, 'savedLoadError')
+  async function reload() {
+    await run(async signal => {
+      const { attempt: saved } = await attemptsApi.attempt(id, signal)
+      if (!signal.aborted) adopt(saved)
+    }, 'savedLoadError')
+    await sendNext()
+  }
 
-  function send(command: AttemptCommand) {
+  async function send(command: AttemptCommand) {
     pending.value = command
-    return run(async signal => {
+    await run(async signal => {
       try {
         const { attempt: saved } = await attemptsApi.change(id, command, signal)
         if (signal.aborted) return
-        if (command.action.type === 'answer' && attempt.value) delete drafts.value[attempt.value.position]
+        // What was written since stays a draft.
+        if (command.action.type === 'answer' && attempt.value && equal(drafts.value[attempt.value.position], command.action.response)) delete drafts.value[attempt.value.position]
         adopt(saved)
       } catch (error) {
         if (signal.aborted) return
-        if (!mayHaveApplied(error)) pending.value = undefined
+        if (!mayHaveApplied(error)) {
+          pending.value = undefined
+          dropNext()
+        }
         if (!(error instanceof HostedRequestError) || error.code !== 'attempt_conflict') throw error
         const now = error.details.current as SavedAttempt
         adopt(now)
@@ -54,6 +72,15 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
         if (now.status === 'in_progress') message.value = 'savedConflict'
       }
     }, 'savedSaveError')
+    await sendNext()
+  }
+  /** Sends the answer given while another was being saved, once that is, unless they left the question instead. */
+  async function sendNext() {
+    if (!next || pending.value || message.value) return
+    if (next.position !== current.value?.position) return dropNext()
+    const { given } = next
+    next = undefined
+    await answer(given)
   }
 
   function act(action: AttemptAction) {
@@ -63,6 +90,13 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
 
   function answer(given: ItemResponse) {
     if (!current.value) return
+    if (answering.value) {
+      const { position } = current.value
+      drafts.value[position] = given
+      next = { position, given }
+      return
+    }
+    next = undefined
     if (equal(given, current.value.response)) delete drafts.value[current.value.position]
     else return act({ type: 'answer', questionId: current.value.question.id, response: given })
   }
@@ -77,7 +111,7 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
     else void reload()
   })
 
-  return { attempt, active, current, response, pending, review, busy, message, failure, act, answer, draft, retry, reload }
+  return { attempt, active, current, response, pending, review, busy, answering, message, failure, act, answer, draft, retry, reload }
 }
 
 /** The exam an attempt takes, or null when it is not one. */

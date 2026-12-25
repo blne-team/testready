@@ -218,6 +218,22 @@ describe('an organization\'s own roles', () => {
     await expectStatus(change(['members.read', 'members.suspend']), 200)
   })
 
+  it('stay as they are when a save is refused, also one made over the revision before', async () => {
+    const org = await organization()
+    const role = await custom(org, 'Desk', 'members.read')
+    const keeper = await org.member('keeper')
+    for (const id of [(await custom(org, 'Keeper', 'roles.manage', 'access.read')).id, role.id]) await org.give(keeper.id, id)
+    const change = (who: TestMember, permissions: Permission[], revision: number) => org.call(who, `/roles/${role.id}`, 'PUT', { name: 'Desk', permissions, revision })
+    await expectStatus(change(org.owner, ['members.read'], 0), 200)
+    const before = (await org.audited()).length
+    // It would give its keeper what they do not hold, and the owner what they no longer mean to.
+    expect((await change(keeper, ['members.read', 'members.delete'], 1)).status).toBe(403)
+    for (const who of [keeper, org.owner]) expect((await change(who, ['members.read', 'members.delete'], 0)).status).toBe(409)
+    expect((await json(await org.call(org.owner, '/roles'))).items.find(({ id }: Role) => id === role.id)).toMatchObject({ permissions: ['members.read'], revision: 1 })
+    expect((await session(org, keeper)).held).not.toContain('members.delete')
+    expect(await org.audited()).toHaveLength(before)
+  })
+
   it('are deleted once nobody holds them; the platform\'s are not theirs to change', async () => {
     const org = await organization()
     const role = await custom(org, 'Helper', 'members.read')

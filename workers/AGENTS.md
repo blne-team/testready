@@ -26,7 +26,7 @@ route('GET', '/groups/:id/members', 'groups.members.read', group, async c =>
 - Every tenant table and statement carries `organization_id`. `isolation.test.ts` checks every table and calls every route as another organization's owner.
 - To create something that can hold access, insert its row in `resources` first, under `allowed`, and its record `WHERE changes() = 1`.
 - Ask whether a write happened with `RETURNING` and its rows. D1's `meta.changes` also counts what triggers and cascades change.
-- Writes that belong together go in one D1 `batch()`, guarded by the revision the caller read. Audited changes add `this.audit(…)` to the same batch.
+- Writes that belong together go in one D1 `batch()`, guarded by the revision the caller read. A later statement follows the one that decided by `changes()`, or by the `write_token` that one wrote, and never by the revision it would have reached: another request may have reached it. Audited changes add `this.audit(…)` to the same batch.
 - Bound every read by a named limit. A list that can grow takes `cursor`, answers `nextCursor`, reads `size + 1` rows and splits them with `pageOf`. Only a short "latest few" goes without a cursor.
 - Content that grows is rows, not one JSON value.
 - Ids are UUIDv7 from `newId()`. Validate them with `uuidPattern`.

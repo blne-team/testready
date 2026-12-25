@@ -53,16 +53,16 @@ const kept = useKept()
 const keep = (now: WholeSet) => kept.put(questionsApi.set(setId), now)
 useAssistantPlace(() => ({ place: { kind: 'preparing', what: 'practice_set', id: setId }, label: set.value.title }))
 
-/** The revision the next request of a save is over: a save that failed midway reached a later one than was read. */
-let revision = set.value.revision
-watch(() => set.value.revision, now => { revision = now }, { flush: 'sync' })
 const contentOf = ({ practiceSet: { title, examOnly }, questions }: WholeSet): SetContent => ({ title, examOnly, questions })
 const part = useEditedPart(() => contentOf(props.whole), {
-  async save({ title, examOnly, questions }, saved, signal) {
+  async save({ title, examOnly, questions }, _saved, signal, reached) {
     // As the Worker keeps them, such as without the spaces around an option.
     const content = { title: title.trim(), examOnly, questions: questions.map(question => questionSchema.parse(trimmed(question))) }
     try {
-      return await questionsApi.saveSet(set.value, content, saved.questions, revision, signal, reached => { revision = reached })
+      return await questionsApi.saveSet(props.whole, content, signal, whole => {
+        reached(contentOf(whole))
+        keep(whole)
+      })
     } catch (error) {
       if (!(error instanceof HostedRequestError) || error.code !== 'management_conflict') throw error
       // The refusal names the set alone, and the draft is compared with its questions.
@@ -74,7 +74,6 @@ const part = useEditedPart(() => contentOf(props.whole), {
     const now = refusal.details.current as WholeSet | undefined
     if (!now) return null
     keep(now)
-    revision = now.practiceSet.revision
     return contentOf(now)
   },
   onSaved: (_content, whole) => keep(whole),

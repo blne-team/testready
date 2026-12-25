@@ -25,8 +25,8 @@ export interface PracticeSetSummary extends Authoring {
   publishedRevision: number | null
   questionCount: number
 }
-/** A page of a practice set's draft: the draft and its questions after the page whose `nextCursor` it was asked with. */
-export interface PracticeSetPage extends ItemPage<Question> {
+/** A page of a practice set's draft: the draft and its questions, each with its place, after the page whose `nextCursor` it was asked with. Places only order them: one taken out leaves a gap. */
+export interface PracticeSetPage extends ItemPage<Question & { position: number }> {
   practiceSet: PracticeSetSummary
 }
 
@@ -39,11 +39,16 @@ const questionId = z.string().regex(uuidPattern)
 /** A practice-set question as staff save it: its id, its item, and an optional image uploaded to the collection first. */
 export const questionSchema = z.strictObject({ id: questionId, item, image: questionImageSchema.optional() })
 const position = z.number().int().min(0)
+/**
+ * A question of a save. One the set has keeps what is not said: its place without a `position`, and its picture without an
+ * `image`, which null takes away. A new one without a position goes last.
+ */
+export const savedQuestion = questionSchema.extend({ image: questionImageSchema.nullish(), position: position.optional() })
 
 /**
  * One request of a practice set's save (`PUT …/practice-sets/:id`), at most `practiceSetLimits.batchBytes` of JSON
  * and `practiceSetLimits.batchQuestions` questions:
- * the title, whether the set is for exams only, and changes to the draft's question rows, each at its position in the set: `questions` added or changed,
+ * the title, whether the set is for exams only, and changes to the draft's question rows: `questions` added or changed (`savedQuestion`),
  * `moved` to another position, `removed`. `revision` is null for the request that creates the draft, else the revision the
  * request before it answered, so a save of several requests applies them in order. Each change is to its own question.
  */
@@ -52,7 +57,7 @@ export const practiceSetBatch = z.strictObject({
   title: z.string().trim().min(1).max(practiceSetLimits.title),
   examOnly: z.boolean(),
   revision: z.number().int().min(0).nullable(),
-  questions: z.array(questionSchema.extend({ position }))
+  questions: z.array(savedQuestion)
     .refine(questions => questions.length <= practiceSetLimits.batchQuestions, refusedAs('practice_set_batch_too_large')),
   moved: z.array(z.strictObject({ id: questionId, position })),
   removed: z.array(questionId),

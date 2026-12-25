@@ -1,4 +1,4 @@
-import { newId, type AssistantChange, type AssistantItemKind, type DraftLessonPages, type LearningWorkspace, type LectureDraftRead, type PracticeSetPage, type Question } from '@testready/shared'
+import { newId, type AssistantChange, type AssistantItemKind, type DraftLessonPages, type LearningWorkspace, type LectureDraftRead, type PracticeSetPage, type PracticeSetRequest } from '@testready/shared'
 import { kindOf, resourceName } from '../access/names'
 import { ScopedRepository } from '../access/repository'
 import { actingMember } from '../access/rule'
@@ -37,7 +37,7 @@ const authoring = (kind: string) => (id: string) => `/authoring/${kind}/${id}`
 
 type Made = { id: string; title: string; revision: number }
 type LessonBody = { lang: string; macros?: Record<string, string>; order: string[]; pages: { id: string }[] }
-type SetBody = { collectionId: string; title: string; examOnly: boolean; questions: (Question & { position: number })[]; moved: []; removed: string[] }
+type SetBody = PracticeSetRequest
 
 /** The draft lesson of a lecture whole; null when it has none. */
 async function wholeLesson(calls: AgentCalls, id: string) {
@@ -87,16 +87,12 @@ const drafts: Record<string, Draft> = {
     async before(calls, id, { questions, remove }) {
       const touched = new Set([...(questions as { id?: string }[]).flatMap(question => question.id ?? []), ...remove as string[]])
       const kept: SetBody['questions'] = []
-      let position = 0
       let set: PracticeSetPage['practiceSet'] | undefined
       for (let after: string | null = ''; after !== null;) {
         const page: PracticeSetPage | null = await read(calls, `/practice-sets/${id}${after && `?cursor=${encodeURIComponent(after)}`}`)
         if (!page) return null
         set = page.practiceSet
-        for (const question of page.items) {
-          if (touched.has(question.id)) kept.push({ ...question, position })
-          position++
-        }
+        kept.push(...page.items.filter(question => touched.has(question.id)).map(question => ({ ...question, image: question.image ?? null })))
         after = page.nextCursor
       }
       return put(`/practice-sets/${id}`, { ...pick(set!, 'collectionId', 'title', 'examOnly'), questions: kept, moved: [], removed: [] } satisfies SetBody)

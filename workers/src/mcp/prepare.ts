@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
-  agentRequestLimits, collectionLimits, examDefaults, examLimits, item, kibibyte, learningLimits, lectureImageLimits, lottieMediaType, materialLimits, materialSectionBatch, materialSectionLimits, minuteMs,
-  narrationLimits, newId, practiceSetLimits, rasterImageTypes, readAnimation, requestBodyLimits, storedFileLimits, type Permission, type PublishedPart,
+  agentRequestLimits, collectionLimits, examDefaults, examLimits, kibibyte, learningLimits, lectureImageLimits, lottieMediaType, materialLimits, materialSectionBatch, materialSectionLimits, minuteMs,
+  narrationLimits, newId, practiceSetLimits, rasterImageTypes, readAnimation, requestBodyLimits, savedQuestion, storedFileLimits, type Permission, type PublishedPart,
 } from '@testready/shared'
 import { fromBase64 } from '../platform/digest'
 import { idField as id, optionalTrimmedField, revisionField, trimmedField } from '../platform/request'
@@ -194,13 +194,13 @@ export const prepareTools: AgentTool[] = [
   }),
   tool({
     name: 'save_practice_set', needs: staff, changes: 'drafts',
-    description: `Creates a practice set in a course, or changes its title and questions, at most ${practiceSetLimits.batchQuestions} questions a call. \`questions\` are written one after another from place \`from\` (0 is the first), each new, or in place of the one whose id it has; the rest stay. For a new set leave out setId and revision: the answer has them, with the ids of the questions. Read the guide's topic practice first.`,
+    description: `Creates a practice set in a course, or changes its title and questions, at most ${practiceSetLimits.batchQuestions} questions a call. Each of \`questions\` is new, or changes the one whose id it has; the rest stay. One to change keeps its \`position\` and its \`image\` when you leave them out, and loses the picture with \`image\` null. A new one goes last, or to the \`position\` you give. For a new set leave out setId and revision: the answer has them, with the ids of the questions. Read the guide's topic practice first.`,
     input: z.strictObject({
       setId: id.optional(), revision, courseId: id, title: trimmedField(practiceSetLimits.title), examOnly: z.boolean().default(false).describe('Kept for exams, and never practised'),
-      from: z.int().min(0).default(0), questions: z.array(z.object({ id: id.optional(), item })).default([]), remove: z.array(id).default([]).describe('Ids of questions to take out'),
+      questions: z.array(savedQuestion.extend({ id: id.optional() })).default([]), remove: z.array(id).default([]).describe('Ids of questions to take out'),
     }),
-    request({ setId, revision: at, courseId, title, examOnly, from, questions, remove }, created) {
-      const written = questions.map((question, index) => ({ ...question, id: question.id ?? newId(), position: from + index }))
+    request({ setId, revision: at, courseId, title, examOnly, questions, remove }, created) {
+      const written = questions.map(question => ({ ...question, id: question.id ?? newId() }))
       if ((setId === undefined) !== (at === undefined)) return wrong('To change a set, name both its id and its revision. A new one has neither')
       return {
         method: 'PUT', path: `/practice-sets/${setId ?? created}`, body: { collectionId: courseId, title, examOnly, revision: at ?? null, questions: written, moved: [], removed: remove },

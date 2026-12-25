@@ -147,7 +147,8 @@ CREATE TABLE roles (
   name TEXT NOT NULL,
   -- 'general' roles are given on the access pages, and to agents by their person. The others come with a space, or by sharing a board.
   kind TEXT NOT NULL DEFAULT 'general' CHECK (kind IN ('general', 'personal', 'board')),
-  revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+  -- `write_token` is of the change that last wrote it, whose permissions follow only where that change was made.
+  revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0), write_token TEXT,
   CHECK (organization_id IS NULL OR kind = 'general')
 ) STRICT;
 CREATE INDEX roles_organization ON roles(organization_id);
@@ -408,8 +409,8 @@ CREATE TABLE agent_connections (
   redirect_host TEXT NOT NULL,
   -- It may do everything its person may, and holds no roles of its own.
   unlimited INTEGER NOT NULL DEFAULT 0 CHECK (unlimited IN (0, 1)),
-  -- Moves on with each change of its roles, which so applies as a whole or not at all.
-  revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+  -- Of the change that last gave it roles, which so applies as a whole or not at all.
+  write_token TEXT,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (organization_id, id),
   FOREIGN KEY (organization_id, id) REFERENCES resources(organization_id, id) ON DELETE CASCADE,

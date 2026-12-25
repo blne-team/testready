@@ -77,6 +77,17 @@ describe('sign-in rate limits', () => {
       .map(key => `${key}:203.0.113.9`))
   })
 
+  it('limit a path however it is written, as the application Worker reads it', async () => {
+    let asked = 0
+    const limited = { ...env, LOGIN_LIMIT: { limit: async () => { asked++; return { success: false } } } }
+    for (const path of limitedPaths) {
+      const written = path.replace(/[a-z](?=[a-z]*$)/, letter => `%${letter.charCodeAt(0).toString(16)}`)
+      const response = await site.fetch(new Request(`${env.APP_ORIGIN}${api}${written}?again`, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.9' } }), limited)
+      expect(await json(response, 429), written).toEqual({ error: 'rate_limited' })
+    }
+    expect(asked).toBe(limitedPaths.length)
+  })
+
   // A limit on a path no route answers protects nothing: each limited path is one the application Worker serves, so renaming
   // a route without its limit fails here.
   it('limit only paths the application Worker serves', async () => {

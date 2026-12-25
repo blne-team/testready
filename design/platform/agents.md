@@ -78,7 +78,7 @@ Adding a tool for each call of the API would make more than 60. Anthropic's advi
 | `check_lesson`, `view_page` | What the checks find, and a picture of a page |
 | **Prepare** (drafts) | |
 | `save_course`, `save_learning`, `save_module`, `save_lecture`, `save_exam` | Create one, or save it at the revision read |
-| `save_practice_set` | The same, with its questions a batch at a time |
+| `save_practice_set` | The same, with its questions a batch at a time. A question that is changed keeps its place and its picture unless the call names others |
 | `order_syllabus`, `write_lesson`, `prepare_narration` | The order of a learning, the pages of a lesson, and its voice |
 | `save_material`, `write_material_sections`, `add_lesson_media` | A material with its text, and an image, animation or drawing for a lesson |
 | **Manage** (what others notice) | |

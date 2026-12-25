@@ -1,6 +1,6 @@
 import {
   itemView, newId, pageLimits, type CollectionDetail, type CollectionList, type ContentState, type ExamDraft, type ExamInput, type ExamSummary, type ItemPage, type ManagedCollection, type Permission,
-  type PracticeSetBatch, type PracticeSetPage, type PracticeSetSummary, type Problem, type Question, type Subject,
+  type PracticeSetBatch, type PracticeSetPage, type PracticeSetSummary, type Problem, type Subject,
 } from '@testready/shared'
 import { authored, lastChange, stateOf } from '../access/authored'
 import { ScopedRepository } from '../access/repository'
@@ -139,7 +139,7 @@ export class ContentRepository extends ScopedRepository {
     const last = page.length && page[0]!.total > page.length ? page.at(-1) : undefined
     return {
       practiceSet: (await this.setsOf([row]))[0]!,
-      items: page.map(({ id: question, item, imageId, imageDescription }): Question => ({ id: question, item: JSON.parse(item), ...imageId !== null && { image: { id: imageId, description: imageDescription! } } })),
+      items: page.map(({ id: question, position, item, imageId, imageDescription }) => ({ id: question, position, item: JSON.parse(item), ...imageId !== null && { image: { id: imageId, description: imageDescription! } } })),
       nextCursor: last ? cursorOf(last.position, last.id) : null,
     }
   }
@@ -147,16 +147,13 @@ export class ContentRepository extends ScopedRepository {
   /**
    * Saves one request of a practice set's save (`PracticeSetBatch`): creates the draft (`revision` null) or advances it
    * from `revision`, with its title and whether it is for exams only, and applies the request's changes to its question
-   * rows, keeping each question's view. Every image a question names must be uploaded to the collection.
+   * rows (`savedQuestion`), keeping each question's view. Every image a question names must be uploaded to the collection.
    */
   async savePracticeSet(id: string, { collectionId, title, examOnly, revision, questions, moved, removed }: PracticeSetBatch): Promise<PracticeSetSummary | null> {
     const token = newId()
-    const rows = JSON.stringify(questions.map(({ id: question, position, item, image }) => {
-      const view = itemView(item)
-      return { id: question, position, item, view, imageId: image?.id ?? null, imageDescription: image?.description ?? null }
-    }))
-    const imagesUploaded = (from: string) => `NOT EXISTS (SELECT 1 FROM json_each(${from}) j WHERE json_extract(j.value, '$.imageId') IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM question_images i WHERE i.organization_id = ?1 AND i.id = json_extract(j.value, '$.imageId') AND i.collection_id = ?4))`
+    const rows = JSON.stringify(questions.map(question => ({ ...question, view: itemView(question.item) })))
+    const imagesUploaded = (from: string) => `NOT EXISTS (SELECT 1 FROM json_each(${from}) j WHERE json_extract(j.value, '$.image.id') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM question_images i WHERE i.organization_id = ?1 AND i.id = json_extract(j.value, '$.image.id') AND i.collection_id = ?4))`
     const write = revision === null ? [
       this.prepare(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, ?3, 'set', c.id FROM collections c WHERE c.organization_id = ?1 AND c.id = ?4
         AND ${allowed('content.write', '?4')} AND ${imagesUploaded('?5')} AND NOT EXISTS (SELECT 1 FROM resources WHERE organization_id = ?1 AND id = ?3)`, id, collectionId, rows),
@@ -168,11 +165,15 @@ export class ContentRepository extends ScopedRepository {
     // This request's own write succeeded: ?3 the set and ?4 the token it wrote.
     const written = 'EXISTS (SELECT 1 FROM practice_sets WHERE organization_id = ?1 AND id = ?3 AND write_token = ?4)'
     const field = (name: string) => `json_extract(j.value, '$.${name}')`
+    // What a question does not say stays as the set has it (`kept`); one it does not have yet goes last.
+    const place = `COALESCE(${field('position')}, kept.position, (SELECT IFNULL(MAX(position), -1) + 1 FROM practice_set_questions WHERE organization_id = ?1 AND practice_set_id = ?3) + j.key)`
+    const picture = (part: 'id' | 'description') => `CASE WHEN json_type(j.value, '$.image') IS NULL THEN kept.image_${part} ELSE ${field(`image.${part}`)} END`
     const results = await this.db.batch([
       ...write,
       this.audit({ action: revision === null ? 'practice_set.created' : 'practice_set.updated', target: id }, { sql: written, args: [id, token] }),
       this.prepare(`INSERT INTO practice_set_questions (organization_id, practice_set_id, id, position, item, view, image_id, image_description)
-        SELECT ?1, ?3, ${['id', 'position', 'item', 'view', 'imageId', 'imageDescription'].map(field).join(', ')} FROM json_each(?5) j WHERE ${written}
+        SELECT ?1, ?3, ${field('id')}, ${place}, ${field('item')}, ${field('view')}, ${picture('id')}, ${picture('description')} FROM json_each(?5) j
+          LEFT JOIN practice_set_questions kept ON kept.organization_id = ?1 AND kept.practice_set_id = ?3 AND kept.id = ${field('id')} WHERE ${written}
         ON CONFLICT (organization_id, practice_set_id, id) DO UPDATE SET position = excluded.position, item = excluded.item, view = excluded.view,
           image_id = excluded.image_id, image_description = excluded.image_description`, id, token, rows),
       this.prepare(`UPDATE practice_set_questions SET position = ${field('position')} FROM json_each(?5) j

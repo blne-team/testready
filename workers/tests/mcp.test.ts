@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { agentLimits, agentRequestLimits, agentScope, newId, sectionBatches, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
 import { mcpHandler } from '../src/mcp/server'
-import { account, api, call, expectStatus, json, origin, sessionToken, streamStatus } from './helpers/api'
+import { account, api, call, expectStatus, json, origin, sessionToken, streamStatus, upload } from './helpers/api'
 import { citedMaterial, draftLecture, lectureFixture, offerMedia } from './helpers/authoring'
 import { browserDouble } from './helpers/browser'
 import { count, sql } from './helpers/fixtures'
@@ -213,6 +213,11 @@ describe('what an agent may do', () => {
     await expectStatus(setRoles(writer, org, agent.id, [role(physics, 'publisher')]), 404)
     await expectStatus(setRoles(org.owner, org, agent.id, null), 404)
     expect(await collections(token)).toEqual([physics])
+    // Of changes made at once, each applies whole, and one that is refused adds nothing to the others.
+    const outcomes = await Promise.all([role(algebra, 'author'), role(physics, 'publisher'), role(physics, 'author')].map(async wanted => (await setRoles(writer, org, agent.id, [wanted])).status))
+    expect(outcomes).toEqual([204, 404, 204])
+    expect((await connectedAgents(writer.cookie))[0].roles).toEqual([expect.objectContaining({ roleId: 'author' })])
+    expect((await agentAudits(org)).map(({ detail }) => JSON.parse(detail!).roles.length)).toEqual([1, 1, 1, 1])
     await expectStatus(setRoles(writer, org, agent.id, null), 204)
     expect((await collections(token)).sort()).toEqual([algebra, physics].sort())
     await sql("DELETE FROM role_assignments WHERE principal_id = ? AND role_id = 'author'", writer.id)
@@ -654,13 +659,22 @@ describe('an agent that runs a course from beginning to end', () => {
     const ask = (prompt: string) => ({ item: { prompt, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'Press', correct: true }, { id: 'b', text: 'Wait', correct: false }] } } })
     const begun = await does('save_practice_set', { courseId, title: 'Wounds', questions: [ask('A deep cut?')] })
     const setId = begun.practiceSet.id
-    const more = await does('save_practice_set', { courseId, title: 'Wounds', setId, revision: begun.practiceSet.revision, from: 1, questions: [ask('A graze?')] })
-    const changed = await does('save_practice_set', { courseId, title: 'Wounds', setId, revision: more.practiceSet.revision, questions: [{ ...ask('A very deep cut?'), id: begun.questionIds[0] }] })
-    expect((await does('open', { kind: 'practice_set', id: setId })).items.map((entry: { item: { prompt: string } }) => entry.item.prompt)).toEqual(['A very deep cut?', 'A graze?'])
+    const more = await does('save_practice_set', { courseId, title: 'Wounds', setId, revision: begun.practiceSet.revision, questions: [ask('A graze?')] })
+    const image = { id: newId(), description: 'A bandaged arm' }
+    await expectStatus(upload(org.path(`/collections/${courseId}/question-images/${image.id}`), org.owner.cookie, 'image/png', Uint8Array.from(atob(pixel.split(',')[1]!), character => character.charCodeAt(0)), 'PUT'), 204)
+    const edit = async (revision: number, question: object) => (await does('save_practice_set', { courseId, title: 'Wounds', setId, revision, questions: [question] })).practiceSet.revision
+    const held = async () => (await does('open', { kind: 'practice_set', id: setId })).items.map((entry: { item: { prompt: string }; image?: object }) => [entry.item.prompt, entry.image])
+    // What an edit does not name stays: the question's place, and its picture until it is taken away.
+    const pictured = await edit(more.practiceSet.revision, { ...ask('A long graze?'), id: more.questionIds[0], image })
+    const reworded = await edit(pictured, { ...ask('A dirty graze?'), id: more.questionIds[0] })
+    expect(await held()).toEqual([['A deep cut?', undefined], ['A dirty graze?', image]])
+    const plain = await edit(reworded, { ...ask('A dirty graze?'), id: more.questionIds[0], image: null })
+    const revision = await edit(plain, { ...ask('A very deep cut?'), id: begun.questionIds[0] })
+    expect(await held()).toEqual([['A very deep cut?', undefined], ['A dirty graze?', undefined]])
     const { exam } = await does('save_exam', { courseId, title: 'Final', minutes: 10, passPercent: 50, sections: [{ setId, count: 2 }] })
     // What is missing is said, with what to do about it.
     expect(await callTool(token, 'publish', { kind: 'exam', id: exam.id, revision: 0 })).toMatchObject({ isError: true, body: { error: 'not_ready', problems: [{ code: 'set_not_released' }], next: expect.any(String) } })
-    await does('publish', { kind: 'practice_set', id: setId, revision: changed.practiceSet.revision })
+    await does('publish', { kind: 'practice_set', id: setId, revision })
     await does('publish', { kind: 'exam', id: exam.id, revision: 0 })
     await does('publish', { kind: 'course', id: courseId })
     expect((await search())[0].url).toContain(materialId)

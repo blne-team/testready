@@ -91,7 +91,7 @@ export class AgentConnections {
    * person's session or membership ended, they may not give it those roles, or they have as many agents as they may.
    */
   async connect(organization: string, session: string, client: { name: string; redirectHost: string }, roles: AgentRolesInput) {
-    const [agentId, token, now, wanted] = [newId(), randomToken(), Date.now(), wantedJson(roles)]
+    const [agentId, token, now, wanted, written] = [newId(), randomToken(), Date.now(), wantedJson(roles), newId()]
     const acting = await digest(token)
     const run = (sql: string, ...args: unknown[]) => this.db.prepare(sql).bind(organization, ...args)
     const [started] = await this.db.batch([
@@ -100,20 +100,20 @@ export class AgentConnections {
           AND (SELECT agents FROM organization_settings WHERE organization_id = ?1) = 1 AND ${lendable('?6')}
           AND (SELECT COUNT(*) ${liveAgents('member.account_id')}) < ?5 RETURNING token_digest`, session, acting, now + agentLimits.sessionDays * dayMs, agentLimits.connections, wanted),
       run(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?1, ?3, 'agent', ${actingMember} WHERE changes() = 1`, session, agentId),
-      run(`INSERT INTO agent_connections (organization_id, id, member_id, session_digest, client_name, redirect_host, created_at, unlimited)
-        SELECT organization_id, id, parent_id, ?3, ?4, ?5, ?6, ?7 FROM resources WHERE organization_id = ?1 AND id = ?2`, agentId, acting, client.name, client.redirectHost, now, Number(!roles)),
-      this.givenStatement(organization, agentId, wanted, now),
+      run(`INSERT INTO agent_connections (organization_id, id, member_id, session_digest, client_name, redirect_host, created_at, unlimited, write_token)
+        SELECT organization_id, id, parent_id, ?3, ?4, ?5, ?6, ?7, ?8 FROM resources WHERE organization_id = ?1 AND id = ?2`, agentId, acting, client.name, client.redirectHost, now, Number(!roles), written),
+      this.givenStatement(organization, agentId, wanted, now, written),
       organizationAudit(this.db, { organization, session }, { action: 'agent.connected', target: agentId, detail: new AuditSql(`json_object(${audited('agent')}, 'roles', json(${auditedRoles('agent')}))`) },
         { from: 'agent_connections agent', sql: 'agent.organization_id = ?1 AND agent.id = ?3', args: [agentId] }),
     ])
     return started!.results.length ? { agentId, token } : null
   }
 
-  /** Gives agent `id` the roles of `wanted`, while it is at `revision`, in the batch that found that it may have them. */
-  private givenStatement(organization: string, id: string, wanted: string | null, now: number, revision = 0) {
+  /** Gives agent `id` the roles of `wanted`, in the batch that found that it may have them and wrote `token` on it. */
+  private givenStatement(organization: string, id: string, wanted: string | null, now: number, token: string) {
     return this.db.prepare(`INSERT INTO role_assignments (organization_id, principal_id, scope_id, role_id, expires_at, created_at)
       SELECT agent.organization_id, agent.id, one.value ->> 'scope', one.value ->> 'role', one.value ->> 'expiresAt', ?3
-      FROM agent_connections agent, json_each(?4) one WHERE agent.organization_id = ?1 AND agent.id = ?2 AND agent.revision = ?5`).bind(organization, id, now, wanted ?? '[]', revision)
+      FROM agent_connections agent, json_each(?4) one WHERE agent.organization_id = ?1 AND agent.id = ?2 AND agent.write_token = ?5`).bind(organization, id, now, wanted ?? '[]', token)
   }
 
   /** The person's agents in every organization, newest first. */
@@ -126,17 +126,15 @@ export class AgentConnections {
 
   /** Gives the person's agent `id` in `organization` the roles of `roles` in place of those it has; whether it did. */
   async setRoles(organization: string, session: string, id: string, roles: AgentRolesInput) {
-    const wanted = wantedJson(roles)
-    const before = await this.db.prepare('SELECT revision FROM agent_connections WHERE organization_id = ? AND id = ?').bind(organization, id).first<number>('revision')
-    if (before === null) return false
-    // The first statement decides, once; the others follow it.
+    const [wanted, token] = [wantedJson(roles), newId()]
+    // The first statement decides, once; the others follow where it wrote its token.
     const [changed] = await this.db.batch([
-      this.db.prepare(`UPDATE agent_connections SET unlimited = ?5, revision = revision + 1 WHERE organization_id = ?1 AND id = ?3 AND revision = ?6 AND member_id = ${actingMember} AND ${lendable('?4')} RETURNING id`)
-        .bind(organization, session, id, wanted, Number(!roles), before),
+      this.db.prepare(`UPDATE agent_connections SET unlimited = ?5, write_token = ?6 WHERE organization_id = ?1 AND id = ?3 AND member_id = ${actingMember} AND ${lendable('?4')} RETURNING id`)
+        .bind(organization, session, id, wanted, Number(!roles), token),
       this.db.prepare(`DELETE FROM role_assignments WHERE organization_id = ?1 AND principal_id = ?2 AND changes() = 1`).bind(organization, id),
-      this.givenStatement(organization, id, wanted, Date.now(), before + 1),
+      this.givenStatement(organization, id, wanted, Date.now(), token),
       organizationAudit(this.db, { organization, session }, { action: 'agent.roles_changed', target: id, detail: new AuditSql(`json_object(${audited('agent')}, 'roles', json(${auditedRoles('agent')}))`) },
-        { from: 'agent_connections agent', sql: 'agent.organization_id = ?1 AND agent.id = ?3 AND agent.revision = ?4', args: [id, before + 1] }),
+        { from: 'agent_connections agent', sql: 'agent.organization_id = ?1 AND agent.id = ?3 AND agent.write_token = ?4', args: [id, token] }),
     ])
     return changed!.results.length > 0
   }

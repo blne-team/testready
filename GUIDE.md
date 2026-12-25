@@ -104,7 +104,7 @@ questions inside lessons): a `prompt` in Markdown, an `interaction`, and an opti
   reads when they choose it. With `multiple` unset the learner chooses one, and any correct option is right; with
   `"multiple": true` they choose several, and must choose exactly the correct ones. True or false is a choice of two.
 - `textEntry` lists, for each blank of the prompt, the answers it `accepted`; a typed answer matches regardless of case,
-  full-width letters, spacing and trailing punctuation.
+  full-width letters, spacing and trailing punctuation. A `!` or `?` that ends the accepted answer counts, as in `n!`.
 - `extendedText` gives a `reference` answer; the learner's assigned model judges a written answer against it.
 - The browser checks every question before anything is saved and names the question number of each problem; it lists
   the first 10 problems and how many more there are.

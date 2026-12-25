@@ -55,6 +55,17 @@ test('blanks match their accepted answers whatever the presentation, and a writt
   assert.equal(scoreResponse(one(['3.14']), { kind: 'textEntry', values: ['3.14。'] }), true)
 })
 
+test('punctuation after an answer is ignored, but for a mark that is part of the accepted one', () => {
+  const right = (accepted: string, value: string) => scoreResponse(item.parse({ prompt: 'Fill ___', interaction: { kind: 'textEntry', blanks: [{ accepted: [accepted] }] } }), { kind: 'textEntry', values: [value] })
+  for (const value of ['n!', 'N！', 'n!.', ' n! ']) assert.equal(right('n!', value), true, value)
+  for (const value of ['n', 'n.', 'n?', '!']) assert.equal(right('n!', value), false, value)
+  for (const mark of ['!', '?', ':', '.', '。']) {
+    assert.equal(right(mark, mark), true, mark)
+    assert.equal(right(mark, 'n'), false, mark)
+  }
+  for (const value of ['ohm', 'ohm.', 'ohm!', 'Ohm？', 'ohm。']) for (const accepted of ['ohm', 'ohm.']) assert.equal(right(accepted, value), true, `${accepted} ${value}`)
+})
+
 test('a learner sees no key, and responses keep to the limits', () => {
   assert.deepEqual(itemView(choice()), {
     prompt: 'Which are prime?', hint: 'A prime has exactly two divisors.',

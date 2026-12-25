@@ -166,18 +166,24 @@ const halfWidth = (text: string) => text
   .replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
   .replace(/　/g, ' ')
 
-const trailingPunctuation = /[。．.,，;；、:：!！?？]+$/
+/** What only ends a sentence, and what may also be part of an answer, as in `n!`. Both as `halfWidth` leaves them. */
+const [sentenceEnd, anyEnd] = [/[。.,;、:]+$/, /[。.,;、:!?]+$/]
+
+/** A typed answer without its presentation: width, case and repeated spaces. Empty means no answer. */
+const typed = (text: string) => halfWidth(text).trim().toLowerCase().replace(/\s+/g, ' ')
 
 /**
- * A typed answer without its presentation: width, case, repeated spaces and trailing punctuation, so a learner who typed
- * the right word with a trailing 。 or in full-width letters is right. Empty means no answer.
+ * Whether a typed `value` is one of the `accepted` answers, ignoring presentation and the punctuation after it, so a
+ * learner who typed the right word with a trailing 。 or in full-width letters is right. A `!` or `?` that ends the
+ * accepted answer is part of it: `n` is not `n!`. An empty value never matches.
  */
-const typed = (text: string) => halfWidth(text).trim().toLowerCase().replace(/\s+/g, ' ').replace(trailingPunctuation, '').trim()
-
-/** Whether a typed `value` is one of the `accepted` answers, ignoring presentation; an empty value never is. */
 function matchesAccepted(value: string, accepted: readonly string[]) {
   const answer = typed(value)
-  return answer !== '' && accepted.some(form => typed(form) === answer)
+  const without = (text: string, end: RegExp) => text.replace(end, '').trim()
+  return answer !== '' && accepted.map(typed).some(form => {
+    const right = without(form, sentenceEnd)
+    return answer === form || (right !== '' && (without(answer, sentenceEnd) === right || without(answer, anyEnd) === right))
+  })
 }
 
 /**

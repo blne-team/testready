@@ -31,13 +31,14 @@ import ContentName from '@/ui/ContentName.vue'
 const props = defineProps<{ attemptId: string }>()
 const i18n = useI18nStore()
 const clock = useExamClock(() => void reload())
-const { attempt, active, current, response, pending, review, busy, message, act, answer, draft, retry, reload } = useAttempt(props.attemptId, (saved, receivedAt) =>
+const { attempt, active, current, response, pending, review, busy, answering, message, act, answer, draft, retry, reload } = useAttempt(props.attemptId, (saved, receivedAt) =>
   clock.set(saved.status === 'in_progress' ? examOf(saved.source)?.remainingMs ?? null : null, receivedAt))
 const { remaining, level } = clock
 const trail = computed(() => attempt.value ? placesAbove(attempt.value.source, attempt.value.title, i18n.t): [])
 const exam = computed(() => attempt.value ? examOf(attempt.value.source) : null)
 const over = computed(() => level.value === 'over')
-const locked = computed(() => busy.value || !!pending.value || over.value || !attempt.value?.can.answer)
+/** An exam's answer can be changed while the one before it is being saved. Anything else waits for what is under way. */
+const locked = computed(() => over.value || !attempt.value?.can.answer || (!(exam.value && answering.value) && (busy.value || !!pending.value)))
 const unanswered = computed(() => attempt.value ? attempt.value.questionCount - attempt.value.answered : 0)
 
 /** Ending says what it means for the questions left: an exam counts them as wrong, and practice leaves them out. */

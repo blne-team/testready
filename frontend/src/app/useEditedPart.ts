@@ -9,11 +9,12 @@ import { useDraft } from './useDraft'
 /**
  * Part of a record staff share, as its editor works on it, for `DraftForm`: a draft of what `read` answers, and saving it
  * over that. When someone else changed the part meanwhile, `current` finds what they saved in the refusal: it becomes what
- * the draft is compared with and saved over, the draft stays, and `overtaken` says so. `onSaved` puts the answer in place of
- * what was read.
+ * the draft is compared with and saved over, the draft stays, and `overtaken` says so. A save of several requests tells
+ * `reached` what is stored after each, so that one that fails midway is compared with that and goes on from there. `onSaved`
+ * puts the answer in place of what was read.
  */
 export function useEditedPart<Part, Answer>(read: () => Part, { save, part, current, onSaved }: {
-  save: (value: Part, saved: Part, signal: AbortSignal) => Promise<Answer>
+  save: (value: Part, saved: Part, signal: AbortSignal, reached: (stored: Part) => void) => Promise<Answer>
   /** The part in what a save answered. */
   part: (answer: Answer) => Part
   current: (refusal: HostedRequestError) => Part | null | undefined
@@ -31,7 +32,7 @@ export function useEditedPart<Part, Answer>(read: () => Part, { save, part, curr
   let here = true
   onScopeDispose(() => { here = false })
 
-  const saving = useSave((value: Part, signal) => save(value, saved.value, signal), {
+  const saving = useSave((value: Part, signal) => save(value, saved.value, signal, stored => { saved.value = stored }), {
     takes(answer) {
       const value = part(answer)
       toast.success(i18n.t('managerSaved'))

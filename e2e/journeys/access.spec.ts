@@ -60,6 +60,26 @@ test('a page opened signed out asks to sign in, and is there afterwards', async 
   await expect(person.link(new RegExp(course.set))).toBeVisible()
 })
 
+test('someone signed in opens an invitation to another organization, which knows them and still holds its link', async ({ arrive, staff }) => {
+  const person = await arrive('learner')
+  const { page, words } = person
+  const { link } = await staff.found('Elsewhere')
+  // Who is signed in is known only once the invitation is there.
+  const asked = Promise.withResolvers<void>()
+  await page.goto('about:blank')
+  await page.route('**/api/v1/auth/session', async route => {
+    await asked.promise
+    await route.continue()
+  })
+  await page.goto(link)
+  await expect(person.button(words('joinCreatePasskey'))).toBeVisible()
+  asked.resolve()
+  await expect(page.getByText(words('joinSignedInAs', { name: person.name }))).toBeVisible()
+  await expect(person.button(words('joinCreatePasskey'))).toBeEnabled()
+  await expect(page.getByText(words('joinLinkInvalid'))).toBeHidden()
+  await person.audit('an invitation for someone signed in')
+})
+
 test('a stranger with a spent link, or another organization’s address, learns nothing', async ({ stranger, arrive, staff, expected }) => {
   for (const status of [400, 404, 409]) expected.add(status)
   const { page, words } = await stranger()

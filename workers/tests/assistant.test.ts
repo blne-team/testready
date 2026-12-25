@@ -412,11 +412,11 @@ describe('changing things', () => {
     const { collection } = await json(await org.call(org.owner, '/collections', 'POST', { title: 'First aid' }), 201)
     const save = (id: string, body: object) => org.call(org.owner, `/practice-sets/${id}`, 'PUT', { collectionId: collection.id, title: 'Drill', examOnly: false, moved: [], removed: [], ...body })
     const [setId, first, second] = [newId(), newId(), newId()]
-    await json(await save(setId, { revision: null, questions: [{ id: first, position: 0, ...choice('One?') }, { id: second, position: 1, ...choice('Two?') }] }))
+    await json(await save(setId, { revision: null, questions: [{ id: first, position: 0, ...choice('One?') }, { id: second, position: 4, ...choice('Two?') }] }))
     const prompts = async () => (await read(`/practice-sets/${setId}`)).items.map((question: { item: { prompt: string } }) => question.item.prompt)
     const rewrite = () => does(
       () => ['save_practice_set', { setId, revision: 0, courseId: collection.id, title: 'Renamed', questions: [{ id: first, ...choice('One, better?') }] }],
-      () => ['save_practice_set', { setId, revision: 1, courseId: collection.id, title: 'Renamed', from: 2, questions: [choice('Three?')], remove: [second] }],
+      () => ['save_practice_set', { setId, revision: 1, courseId: collection.id, title: 'Renamed', questions: [choice('Three?')], remove: [second] }],
     )
     rewrite()
     const { turn: { changes } } = await teacher.ask(newId())
@@ -424,6 +424,7 @@ describe('changing things', () => {
     expect(await prompts()).toEqual(['One, better?', 'Three?'])
     expect(await json(await teacher.does(changes[0]!.id, 'undo'))).toMatchObject({ state: 'undone' })
     expect(await prompts()).toEqual(['One?', 'Two?'])
+    expect((await read(`/practice-sets/${setId}`)).items.map((question: { position: number }) => question.position)).toEqual([0, 4])
     expect((await read(`/practice-sets/${setId}`)).practiceSet.title).toBe('Drill')
 
     does(() => ['save_course', { courseId: collection.id, revision: 0, title: 'First aid at sea', summary: '', subjectId: null }])

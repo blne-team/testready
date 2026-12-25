@@ -16,14 +16,15 @@ import SignInPrompt from './SignInPrompt.vue'
 /**
  * Shows the current page once it is open to the person, and until then the session check, the ways to sign in, or why
  * they cannot use it with a way on: in one place for every page. Another person, another organization and another record
- * (`meta.viewKey`) each start a page over.
+ * (`meta.viewKey`) each start a page over. A page for anyone goes on as it learns who is there: an invitation holds its
+ * link in memory alone.
  */
 const route = useRoute()
 const i18n = useI18nStore()
 const session = useSession()
 const organization = useOrganization()
 const { state, message, retry } = usePageAccess()
-const viewKey = computed(() => [session.account?.id, route.meta.for === 'member' ? organization.current?.organization.id : '', route.meta.viewKey?.(route)].join(':'))
+const viewKey = computed(() => [route.meta.for ? session.account?.id : '', route.meta.for === 'member' ? organization.current?.organization.id : '', route.meta.viewKey?.(route)].join(':'))
 const refusals = { denied: 'pageDenied', 'not-a-member': 'organizationNotMember', suspended: 'organizationSuspended' } as const satisfies Partial<Record<PageAccessState, TextKey>>
 const refusal = computed(() => state.value in refusals ? refusals[state.value as keyof typeof refusals] : null)
 </script>

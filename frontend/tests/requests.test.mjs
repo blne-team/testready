@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { createSSRApp, effectScope, h, nextTick } from 'vue'
+import { createSSRApp, effectScope, h, nextTick, ref } from 'vue'
 import { PiniaColada } from '@pinia/colada'
 import { routerKey } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
@@ -35,7 +35,7 @@ const { requestMessage } = await load('/src/app/useRequestTask.ts')
 const { schemaIssueText } = await load('/src/app/schemaIssues.ts')
 const { readWhole } = await load('/src/app/paging.ts')
 const { useI18nStore } = await load('/src/i18n/store.ts')
-const { item, lessonDocument, lessonSchemaVersion } = await load('@testready/shared')
+const { autosaveDelayMs, item, lessonDocument, lessonSchemaVersion, newId, practiceSetLimits } = await load('@testready/shared')
 const i18n = useI18nStore()
 await i18n.ready
 
@@ -271,4 +271,179 @@ test('only the save sent as the page goes away outlives it', async t => {
   await studyApi.savePlace('l', 'x', 1, 2, false, signal)
   await studyApi.savePlace('l', 'x', 1, 3, true, signal)
   assert.deepEqual(sent, [false, true])
+})
+
+/** Runs `setup` as a page that stays open does. */
+function onPage(t, setup) {
+  const page = effectScope()
+  t.after(() => page.stop())
+  // Without the timers that drop what is not used, which would keep this process waiting.
+  return createSSRApp({}).use(pinia).use(PiniaColada, { queryOptions: { gcTime: Infinity }, mutationOptions: { gcTime: Infinity } }).runWithContext(() => page.run(setup))
+}
+/** Requests that wait until the test answers them. */
+function heldRequests(t) {
+  const sent = []
+  t.mock.method(globalThis, 'fetch', (url, { body, keepalive }) => new Promise((answer, fail) => { sent.push({ url, body: body && JSON.parse(body), keepalive, answer, fail }) }))
+  return sent
+}
+const settled = () => new Promise(resolve => setImmediate(resolve))
+
+test('an exam answer changed while the one before is being saved shows at once and is saved after it, the last one only', async t => {
+  const { organization } = await inOrganization(t)
+  await organization.open('acme')
+  const { useAttempt } = await load('/src/features/practice/useAttempt.ts')
+  const sent = heldRequests(t)
+  const attempt = onPage(t, () => useAttempt('one', () => {}))
+  const pick = (...selected) => ({ kind: 'choice', selected })
+  const at = (revision, response, position = 0) => Response.json({ attempt: { id: 'one', revision, status: 'in_progress', position, source: { kind: 'exam', exam: {} }, currentQuestion: { state: 'available', position, question: { id: `q${position}` }, response } } })
+  const read = attempt.reload()
+  await settled()
+  sent[0].answer(at(0, null))
+  await read
+
+  const saving = attempt.answer(pick('a'))
+  assert.equal(attempt.answering.value, true)
+  void attempt.answer(pick('a', 'c'))
+  void attempt.answer(pick('a', 'c', 'd'))
+  assert.deepEqual(attempt.response.value, pick('a', 'c', 'd'))
+  await settled()
+  assert.equal(sent.length, 2)
+  sent[1].answer(at(1, pick('a')))
+  await settled()
+  assert.deepEqual(attempt.response.value, pick('a', 'c', 'd'))
+  assert.deepEqual([sent.length, sent[2].body.action.response, sent[2].body.expectedRevision], [3, pick('a', 'c', 'd'), 1])
+  sent[2].answer(at(2, pick('a', 'c', 'd')))
+  await saving
+  assert.deepEqual([attempt.busy.value, attempt.attempt.value.revision, attempt.response.value], [false, 2, pick('a', 'c', 'd')])
+
+  // A lost save is put right first, and what was picked since follows it.
+  const lost = attempt.answer(pick('b'))
+  void attempt.answer(pick('c'))
+  await settled()
+  sent[3].fail(new Error('lost'))
+  await lost
+  assert.deepEqual([sent.length, attempt.message.value !== null, attempt.response.value], [4, true, pick('c')])
+  const again = attempt.retry()
+  await settled()
+  assert.deepEqual(sent[4].body, sent[3].body)
+  sent[4].answer(at(3, pick('b')))
+  await settled()
+  assert.deepEqual(sent[5].body.action.response, pick('c'))
+  sent[5].answer(at(4, pick('c')))
+  await again
+  assert.equal(sent.length, 6)
+
+  // One that is refused takes what followed it along, and one they walk away from never reaches another question.
+  const refused = attempt.answer(pick('a'))
+  void attempt.answer(pick('b'))
+  await settled()
+  sent[6].answer(Response.json({ error: 'invalid_request' }, { status: 400 }))
+  await refused
+  assert.deepEqual([sent.length, attempt.response.value], [7, pick('c')])
+  const left = attempt.answer(pick('a'))
+  void attempt.answer(pick('b'))
+  await settled()
+  sent[7].fail(new Error('lost'))
+  await left
+  const moved = attempt.act({ type: 'move', position: 1 })
+  await settled()
+  sent[8].answer(at(6, null, 1))
+  await moved
+  assert.deepEqual([sent.length, attempt.response.value], [9, null])
+})
+
+test('a lecture that ends with a question is completed by its answer, also by one who looks away at once', async t => {
+  const { usePlace } = await load('/src/features/learning/lectures/usePlace.ts')
+  // Before the session sets the timer that ends it, which is cleared with the same clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { organization } = await inOrganization(t)
+  await organization.open('acme')
+  const sent = heldRequests(t)
+  const look = async state => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new window.Event('visibilitychange'))
+    await settled()
+  }
+  const saved = async (index = sent.length - 1) => {
+    sent[index].answer(new Response(null, { status: 204 }))
+    await settled()
+  }
+  const wait = async () => {
+    await nextTick()
+    t.mock.timers.tick(autosaveDelayMs)
+    await settled()
+  }
+  const lesson = { pages: [{ id: 'p', objects: [], steps: [{ id: 'one', ops: [] }, { id: 'two', ops: [], ask: 'q' }] }] }
+  const open = () => {
+    const playback = { applied: ref(1), total: ref(2), solved: ref([]) }
+    return { ...playback, place: onPage(t, () => usePlace({ learningId: 'l', id: 'x', revision: 3, lesson }, { step: 1 }, playback, false)) }
+  }
+
+  const first = open()
+  first.applied.value = 2
+  await wait()
+  await saved()
+  assert.deepEqual([sent.length, first.place.completed.value], [1, false])
+  first.solved.value = ['q']
+  await wait()
+  assert.equal(sent.length, 2)
+  await saved()
+  assert.equal(first.place.completed.value, true)
+  await look('hidden')
+  await look('visible')
+  assert.equal(sent.length, 2)
+
+  const second = open()
+  Object.assign(second.applied, { value: 2 })
+  Object.assign(second.solved, { value: ['q'] })
+  await look('hidden')
+  window.dispatchEvent(new window.Event('pagehide'))
+  assert.deepEqual([sent.length, sent[2].keepalive], [3, true])
+  // What was lost as they left is saved when they are back.
+  sent[2].fail(new Error('lost'))
+  await settled()
+  await look('visible')
+  assert.deepEqual([sent.length, sent[3].keepalive], [4, false])
+  await saved()
+  assert.equal(second.place.completed.value, true)
+})
+
+test('a set whose save failed midway is compared with what was stored, so discarding takes that back', async t => {
+  const { organization } = await inOrganization(t)
+  await organization.open('acme')
+  const { questionsApi } = await load('/src/features/teach/questions/api.ts')
+  const { useEditedPart } = await load('/src/app/useEditedPart.ts')
+  const ask = prompt => ({ id: newId(), item: { prompt, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'Yes', correct: true }, { id: 'b', text: 'No', correct: false }] } } })
+  const [old, ...imported] = ['old', ...Array.from({ length: practiceSetLimits.batchQuestions + 10 }, (_, index) => `${index}`)].map(ask)
+  const summary = revision => ({ id: 'set', collectionId: 'course', title: 'Drill', examOnly: false, revision })
+  // Its only question stands past a gap that others left.
+  const read = { practiceSet: summary(4), questions: [old], positions: [7] }
+  const contentOf = ({ practiceSet: { title, examOnly }, questions }) => ({ title, examOnly, questions })
+  let whole = read
+  const part = onPage(t, () => useEditedPart(() => contentOf(read), {
+    save: (content, _saved, signal, reached) => questionsApi.saveSet(whole, content, signal, now => { reached(contentOf(whole = now)) }),
+    part: contentOf, current: () => null,
+  }))
+  const sent = heldRequests(t)
+  part.draft.value.questions = [old, ...imported]
+  part.save()
+  await settled()
+  sent[0].answer(Response.json({ practiceSet: summary(5) }))
+  await settled()
+  sent[1].answer(Response.json({ error: 'internal_error' }, { status: 500 }))
+  await t.waitFor(() => assert.ok(part.message.value))
+  assert.deepEqual([part.dirty.value, part.overtaken.value, part.draft.value.questions.length], [true, false, imported.length + 1])
+
+  part.discard()
+  const stored = part.draft.value.questions
+  assert.deepEqual([part.dirty.value, stored.length], [false, sent[0].body.questions.length + 1])
+  // Taking them out again reaches every question the first request stored.
+  part.draft.value.questions = [old]
+  part.save()
+  await settled()
+  const taken = sent.slice(2).flatMap(({ body }) => body.removed)
+  assert.deepEqual([sent[2].body.revision, taken.length, taken.includes(old.id)], [5, stored.length - 1, false])
+  sent[2].answer(Response.json({ practiceSet: summary(6) }))
+  await t.waitFor(() => assert.equal(part.busy.value, false))
+  assert.deepEqual([whole.questions, whole.positions, part.dirty.value], [[old], [0], false])
 })
