@@ -1,6 +1,6 @@
 # 3D models in a lesson
 
-**Status: proposal, 25 December 2026. Step 1 of the [order of work](#order-of-work) is built, and is not about 3D. Nothing else here is.** How a lesson shows something the learner can turn around and look inside. It adds one kind of object to the board of [Teaching components](board-components.md), and replaces the order of work in [Showing real equipment](lesson-equipment-assets.md#if-rotation-earns-its-place), whose notes on model files still hold.
+**Status: proposal, 25 December 2026. Steps 1 and 2 of the [order of work](#order-of-work) are built, and are not about 3D. Nothing else here is.** How a lesson shows something the learner can turn around and look inside. It adds one kind of object to the board of [Teaching components](board-components.md), and replaces the order of work in [Showing real equipment](lesson-equipment-assets.md#if-rotation-earns-its-place), whose notes on model files still hold.
 
 **The board stays as it is.** Text, formulas, drawings and the learner's own layer keep their renderers. A 3D model is one object in a figure region, beside them. [Why](#why-not-the-whole-board) is at the end.
 
@@ -104,14 +104,14 @@ The prototype feels alive for three reasons, and only one is 3D. The others help
 
 - **Computed numbers** (built). A control changes things in proportion. The voltage follows a sine, and depends on the angle and the distance together, so a page works it out from named quantities, and a `readout` shows it.
 - **Dragging the thing itself** (built). Pulling a drawing or a plot's point sets the control that moves it.
-- **`focus`,** so the rest of the page steps back.
+- **`focus`** (built), so the rest of the page steps back.
 
 ## Order of work
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | **1. Quantities and dragging** (built) | Named quantities, `readout`, and pulling a drawing or a plot's point by hand | The generator lesson works in the product without its 3D part: it is in the sample course |
-| **2. `focus`** | One thing at a time | The same lesson, on a phone |
+| **2. `focus`** (built) | One thing at a time | The same lesson, on a phone |
 | **3. Models** | First the test on a phone, which decides about WebGL. Then this page, for lesson authors and their agents | The whole prototype is an ordinary lesson. An agent writes a second one, in another subject, from the guide alone |
 | **4. The tutor** | `model` on pages the tutor teaches | The tutor answers "what is behind the magnet?" with a view of it |
 | **5. Files** | Models from a 3D program, by the [rules already written](lesson-equipment-assets.md#if-rotation-earns-its-place) | A teacher names a lesson simple shapes cannot show |

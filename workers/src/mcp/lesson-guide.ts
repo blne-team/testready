@@ -77,6 +77,7 @@ On an illustration or an image, a cue or a binding with \`part\` moves that part
 ## Use them to teach
 - Name the thing, and let it appear on its name: {"op": "add", "id": "current", "at": {"said": "current flows"}}.
 - Mark the term of a formula, or the part of a figure, as the voice says it.
+- On a full page, let the rest step back (focus) while you explain one part of it.
 - Move what the sentence says moves, for as long as the sentence says it.
 - After you have shown a relation, give the learner a control over it, and say what to try. Let them take hold of the thing itself (drag) where it is a thing one would move.
 - Show one relation in several ways at once: the thing, its number (a readout) and its curve with a moving point, all from the same quantities. Then ask what they must change to reach a value.

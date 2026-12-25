@@ -58,6 +58,8 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration
   /** What the step's operations have done so far. */
   const stage = computed(() => frame.value.stage(happened.value))
   const unfinished = computed(() => frame.value.unfinished())
+  /** What the step points at. Once the learner moves things themself, the whole page counts again. */
+  const focus = computed(() => overrides.size ? undefined : frame.value.focus())
   const total = computed(() => steps.value.length)
   const reachable = computed(() => lessonReachable(lesson.value, id => solved.value.includes(id)))
   const canGoOn = computed(() => applied.value < reachable.value || unfinished.value)
@@ -197,7 +199,7 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration
   }
 
   return {
-    applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, canGoOn, board, stage, current, step, pages, pageStarts,
+    applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, canGoOn, board, stage, focus, current, step, pages, pageStarts,
     frame, interact, setQuantity, exploring: computed(() => overrides.size > 0),
     resetControl: (id: string) => overrides.delete(id), hasOverride: (id: string) => overrides.has(id),
     still: still !== undefined, rate, captions, play, pause, settle, next, previous, seek, answer, setRate, replay: () => voice(),

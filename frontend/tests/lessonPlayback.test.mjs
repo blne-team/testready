@@ -157,6 +157,20 @@ test('a quantity set by hand moves its control, within its range, and what the p
   assert.equal(lesson.exploring.value, true)
 })
 
+test('the page steps back from what a step points at, and comes forward once the learner moves something', () => {
+  const control = { kind: 'control', id: 'turn', input: 'slider', initial: 0, bindings: [{ object: 'arm', track: 'rotate', from: 0, to: 90 }] }
+  const lesson = player(() => ['clip'], [{ ...step, ops: [{ op: 'add', id: 'arm' }, { op: 'add', id: 'turn' }], cues: undefined, focus: [{ objects: ['arm'], at: 0.5 }] }], undefined, [control, arm])
+  lesson.play()
+  assert.equal(lesson.focus.value, undefined)
+  audio.currentTime = 6
+  paint()
+  assert.deepEqual(lesson.focus.value, ['arm'])
+  lesson.interact('turn', 1)
+  assert.equal(lesson.focus.value, undefined)
+  lesson.resetControl('turn')
+  assert.deepEqual(lesson.focus.value, ['arm'])
+})
+
 test('releasing START after a fault changes the result, and reset returns to the narrated state', () => {
   const file = new URL('../../packages/shared/tests/fixtures/holding-circuit.lesson.json', import.meta.url)
   const page = JSON.parse(readFileSync(file, 'utf8')).pages[0]

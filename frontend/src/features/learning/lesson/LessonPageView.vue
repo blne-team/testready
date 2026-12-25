@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { useActiveLesson } from './useLessonPlayback'
-import { boxedKind, lessonPageRatio, type LearnerLesson, type LessonBoardState } from '@testready/shared'
+import { boardComponents, boxedKind, lessonPageRatio, type LearnerLesson, type LessonBoardState } from '@testready/shared'
 import BoardObjectView from '../objects/BoardObjectView.vue'
 import { objectLabel } from '../objects/objectLabel'
 import LessonGrip from './LessonGrip.vue'
@@ -32,10 +32,15 @@ const emit = defineEmits<{ select: [id: string, multiple: boolean] }>()
 const [markOutline, markGlow, markGlowOpacity] = [`${drawing.width}px`, `${drawing.mark.glow}px`, drawing.mark.glowOpacity]
 const root = useTemplateRef<HTMLElement>('root')
 
-const { frame, stage, still, setQuantity } = useActiveLesson()
+const { frame, stage, focus, still, setQuantity } = useActiveLesson()
 /** What the page holds: the board as the step leaves it, and what the step has yet to take off it. */
 const visible = computed(() => new Set([...props.board.visible, ...stage.value.staying]))
 const fresh = computed(() => new Set(props.board.fresh))
+/** The objects of this page that its step points at, while it does: the others step back. */
+const pointed = computed(() => {
+  const ids = focus.value?.filter(id => props.page.objects.some(item => item.id === id))
+  return ids?.length ? new Set(ids) : undefined
+})
 const pageRatio = String(lessonPageRatio)
 /** No marks on an object or its parts: one value, so an unmarked object keeps its props from step to step. */
 const unmarked: readonly string[] = []
@@ -65,6 +70,9 @@ const regions = computed(() => props.page.regions.map(region => ({
       contained: !!item.box && !boxedKind(item.kind),
       marks: marks.some(mark => !mark.part) ? marks.filter(mark => !mark.part).map(mark => `lesson-mark-${mark.mark}`) : unmarked,
       waiting: stage.value.waiting.has(item.id), parts: partClasses(marks), present: frame.value.presentation(item.id), grips: still ? [] : frame.value.grips(item.id),
+      /** Steps back while the step points elsewhere: words as far as they can still be read, and what is drawn further. */
+      back: !pointed.value || pointed.value.has(item.id) ? undefined
+        : ['content', 'activity'].includes(boardComponents[item.kind].family) ? 'lesson-back lesson-back-words' : 'lesson-back',
     }
   }),
 })))
@@ -79,6 +87,13 @@ watch([() => props.board, added], ([board, shown], [boardBefore, before]) => nex
   }
 }))
 
+// What a step points at comes into view where its region or, on a phone, its page scrolls.
+watch(pointed, ids => ids && nextTick(() => {
+  const [first] = ids
+  const element = root.value?.querySelector(`[data-object-id="${CSS.escape(first!)}"]`)
+  if (element) revealOnPage(element)
+}))
+
 /** Selects an object the learner clicks, unless they clicked one of its controls. */
 function pick(event: MouseEvent, id: string) {
   if ((event.target as Element).closest('button, a, input, textarea, select, label')) return
@@ -91,8 +106,8 @@ function pick(event: MouseEvent, id: string) {
     <div class="lesson-regions">
       <div v-for="region in regions" :key="region.id" class="lesson-region" :class="`lesson-region-${region.kind}`" :style="region.style"
         :data-scrolls="region.kind === 'flow' || undefined">
-        <div v-for="{ item, style, contained, waiting, marks, parts, present, grips } in region.objects" :key="item.id" :data-object-id="item.id"
-          class="lesson-object" :data-motion="present ? true : undefined" :class="[{ 'lesson-held': grips.length }, style ? 'lesson-placed' : 'relative', marks, { 'lesson-waiting': waiting, 'lesson-fresh': !present && !waiting && fresh.has(item.id), 'lesson-selected': selected.includes(item.id) }]"
+        <div v-for="{ item, style, contained, waiting, marks, parts, present, grips, back } in region.objects" :key="item.id" :data-object-id="item.id"
+          class="lesson-object" :data-motion="present ? true : undefined" :class="[{ 'lesson-held': grips.length }, back, style ? 'lesson-placed' : 'relative', marks, { 'lesson-waiting': waiting, 'lesson-fresh': !present && !waiting && fresh.has(item.id), 'lesson-selected': selected.includes(item.id) }]"
           :style="style" @click="pick($event, item.id)">
           <BoardObjectView :class="{ 'size-full': style, 'lesson-contained': contained }" :data-scrolls="contained || undefined" :item="item" :parts="parts" :present="present"
             :media-url="mediaUrl" :quantities="frame.quantities" :set-quantity="still ? undefined : setQuantity" />
@@ -156,10 +171,14 @@ function pick(event: MouseEvent, id: string) {
 /* A boxed object's words stay in its box and scroll there when they outgrow it. */
 .lesson-contained { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
-.lesson-object { border-radius: 0.375rem; outline-offset: 0.25rem; }
+.lesson-object { border-radius: 0.375rem; outline-offset: 0.25rem; transition: opacity 0.3s ease-out, filter 0.3s ease-out; }
 .lesson-object:has(> button:focus-visible), .lesson-selected { outline: 2px solid var(--board-blue); }
 /* What the learner can take hold of has a soft light around it. */
 .lesson-held { filter: drop-shadow(0 0 0.3rem color-mix(in srgb, var(--board-blue) 75%, transparent)); }
+/* What a step does not point at steps back, and its words can still be read. */
+.lesson-back { opacity: 0.45; filter: saturate(0.4); }
+.lesson-back-words { opacity: 0.78; }
+@media (prefers-contrast: more) { .lesson-back { opacity: 0.8; } }
 /* An object the step has yet to add holds its place, out of sight and of the reading order. */
 .lesson-waiting { visibility: hidden; }
 .lesson-fresh { animation: lesson-write 0.8s ease-out backwards; }
@@ -186,5 +205,6 @@ function pick(event: MouseEvent, id: string) {
 .lesson-object :deep(.illustration-outline), .lesson-object :deep(.illustration-outline *) { stroke-width: v-bind(markOutline); }
 @media (prefers-reduced-motion: reduce) {
   .lesson-fresh, .lesson-mark-underline, .lesson-mark-circle::after { animation: none; }
+  .lesson-object { transition: none; }
 }
 </style>

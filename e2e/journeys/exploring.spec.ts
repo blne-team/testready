@@ -52,14 +52,21 @@ test('someone finds out how a generator works by moving its parts', async ({ arr
 
   // The dot on the wave and the coil are one: pulled to a quarter of the turn, both stand there.
   const dot = shown('wave').locator('.board-plot-handle')
+  const behind = page.locator('.lesson-back')
   await expect(dot).toBeVisible()
   await expect.poll(turned, { timeout: sentenceMs }).toBeGreaterThan(355)
+  // As the voice turns to the two of them the rest steps back, and can still be read.
+  await expect(behind.first()).toBeVisible({ timeout: sentenceMs })
+  await expect(shown('wave')).not.toHaveClass(/lesson-back/)
+  await expect(shown('volts')).toHaveClass(/lesson-back/)
+  await learner.audit('a figure with one thing in front')
   await dot.scrollIntoViewIfNeeded()
   const [from, plane] = [(await dot.boundingBox())!, (await shown('wave').boundingBox())!]
   const share = (x: number, y: number): [number, number] => [(x - plane.x) / plane.width, (y - plane.y) / plane.height]
   const start = share(from.x + from.width / 2, from.y + from.height / 2)
   await pull(learner, shown('wave'), start, [start[0] * 0.33, start[1]])
   await expect.poll(turned).toBeLessThan(180)
+  await expect(behind).toHaveCount(0)
   // The keyboard does the same, by the control.
   await angle.focus()
   for (let presses = 0; presses < 200 && await turned() !== 90; presses++) await page.keyboard.press(await turned() > 90 ? 'ArrowDown' : 'ArrowUp')

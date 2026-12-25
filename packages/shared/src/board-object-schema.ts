@@ -186,6 +186,11 @@ const step = z.strictObject({
   ops: z.array(op),
   cues: z.array(motionCue).min(1).max(motionLimits.cuesPerStep).optional(),
   /**
+   * What the step points at: from its moment on, everything else on the page steps back, until the next entry or the end
+   * of the step. An entry without objects brings the whole page forward again. A question the step asks never steps back.
+   */
+  focus: z.array(z.strictObject({ objects: z.array(lessonId), ...when })).min(1).optional(),
+  /**
    * A question of this page the step asks; the lesson waits until it is answered correctly. The question is added in this
    * step or an earlier one.
    */
@@ -278,6 +283,16 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
     })
     const timing = stepTiming(item, inFlow, problem => issue({ ...problem, path: at('steps', s, ...problem.path) }))
     validateMotion(item, s, added, timing)
+    /** When each object the step adds appears. */
+    const appears = new Map(item.ops.flatMap(action => action.op === 'add' && action.at !== undefined ? [[action.id, timing(action.at) ?? 0] as const] : []))
+    item.focus?.forEach((point, f) => point.objects.forEach((id, o) => {
+      const path = at('steps', s, 'focus', f, 'objects', o)
+      if (!objects.has(id)) issue({ path, message: `This page has no object "${id}"`, params: issueParams('object_missing', { id }) })
+      else if (!added.has(id)) issue({ path, message: `"${id}" is not on the board yet`, params: issueParams('not_added', { id }) })
+      else if ((appears.get(id) ?? 0) > (point.at === undefined ? 0 : timing(point.at) ?? 0)) {
+        issue({ path, message: `"${id}" is not on the board yet at this moment`, params: issueParams('moment_order') })
+      }
+    }))
     validateQuantities(s, added)
     if (item.ask) {
       const target = objects.get(item.ask)
@@ -298,7 +313,7 @@ type StepOrder = (moment: Moment) => number | undefined
  * in the order they happen; a timed erase leaves a gap only where nothing moves up to fill it; and an object is erased for
  * good. Everything follows from the text alone, so a lesson is the same with and without its audio.
  */
-function stepTiming({ say, ops, cues = [] }: z.output<typeof step>, inFlow: (id: string) => boolean, issue: PageIssue): StepOrder {
+function stepTiming({ say, ops, cues = [], focus = [] }: z.output<typeof step>, inFlow: (id: string) => boolean, issue: PageIssue): StepOrder {
   const phrases: { phrase: Phrase; path: (string | number)[] }[] = []
   const shares: (string | number)[][] = []
   const read = (value: Moment | undefined, ...path: (string | number)[]) => {
@@ -311,6 +326,7 @@ function stepTiming({ say, ops, cues = [] }: z.output<typeof step>, inFlow: (id:
     read(cue.at, 'cues', c, 'at')
     if ('until' in cue) read(cue.until, 'cues', c, 'until')
   })
+  focus.forEach((point, f) => read(point.at, 'focus', f, 'at'))
   const [first] = shares
   if (phrases.length && first) issue({ path: first, message: 'Time a step by phrases of its narration or by shares of it, not both', params: issueParams('moment_mixed') })
   for (const { phrase, path } of phrases) {
@@ -331,6 +347,13 @@ function stepTiming({ say, ops, cues = [] }: z.output<typeof step>, inFlow: (id:
     const place = phrasePlace(say, value)
     return 'problem' in place ? undefined : value.edge === 'end' ? place.to : place.from
   }
+  let pointed = 0
+  focus.forEach((point, f) => {
+    const place = point.at === undefined ? 0 : order(point.at)
+    if (place === undefined) return
+    if (place < pointed) issue({ path: ['focus', f, 'at'], message: 'List what the step points at in the order it happens', params: issueParams('moment_order') })
+    pointed = Math.max(pointed, place)
+  })
   const timed = phrases.length > 0 || shares.length > 0
   const erased = new Set<string>()
   let latest = 0

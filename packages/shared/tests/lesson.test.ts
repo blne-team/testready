@@ -292,6 +292,26 @@ test('a control owns its targets while visible and can share a step with their a
   assert.equal(lessonDocument.safeParse(doc).success, false)
 })
 
+test('a step points at objects on the board from a moment to its end, and never away from the question it asks', () => {
+  const pointing = (focus: object[], more: object = {}) => {
+    const doc = lessonDocument.parse(lesson())
+    Object.assign(doc.pages[0]!.steps[0]!, { focus, ...more })
+    return doc
+  }
+  const refused = (focus: object[], more?: object) => lessonDocument.safeParse(pointing(focus, more)).error?.issues.map(issue => (issue as { params?: { reason?: string } }).params?.reason)
+  const doc = pointing([{ objects: ['line'], at: 0.5 }, { objects: [], at: 0.8 }])
+  const scene = lessonScene(learnerLesson(lessonDocument.parse(doc)))
+  assert.equal(scene.at(1, () => 0.4).focus(), undefined)
+  assert.deepEqual(scene.at(1, () => 0.5).focus(), ['line'])
+  assert.equal(scene.at(1, () => 0.9).focus(), undefined)
+  assert.equal(scene.at(1, () => 0.4).unfinished(), true)
+  // It goes with its step.
+  assert.equal(scene.at(2, () => 0.5).focus(), undefined)
+  assert.deepEqual(refused([{ objects: ['nowhere'] }]), ['object_missing'])
+  assert.deepEqual(refused([{ objects: ['line'], at: 0.5 }, { objects: [], at: 0.2 }]), ['moment_order'])
+  assert.deepEqual(refused([{ objects: ['line'], at: { said: 'never said' } }])?.includes('phrase_missing'), true)
+})
+
 test('scenario cues follow available actions, hold between steps and seek to the same state', () => {
   const source = readFileSync(new URL('fixtures/holding-circuit.lesson.json', import.meta.url), 'utf8')
   const doc = lessonDocument.parse(JSON.parse(source))

@@ -555,6 +555,28 @@
             "id": "term-condensation",
             "mark": "highlight"
            }
+          ],
+          "focus": [
+           {
+            "objects": [
+             "evaporation",
+             "evaporation-label",
+             "term-evaporation"
+            ],
+            "at": {
+             "said": "Evaporation takes"
+            }
+           },
+           {
+            "objects": [
+             "cloud",
+             "condensation-label",
+             "term-condensation"
+            ],
+            "at": {
+             "said": "condensation gives"
+            }
+           }
           ]
          }
         ]
@@ -986,6 +1008,16 @@
             "op": "emphasize",
             "id": "event-rule",
             "mark": "circle"
+           }
+          ],
+          "focus": [
+           {
+            "objects": [
+             "event-rule"
+            ],
+            "at": {
+             "said": "Events take"
+            }
            }
           ]
          }
@@ -1921,6 +1953,26 @@
             "from": 0,
             "to": 0.25
            }
+          ],
+          "focus": [
+           {
+            "objects": [
+             "coil",
+             "cut-one",
+             "cut-two"
+            ],
+            "at": {
+             "said": "As the coil"
+            }
+           },
+           {
+            "objects": [
+             "volts"
+            ],
+            "at": {
+             "said": "the voltage is"
+            }
+           }
           ]
          },
          {
@@ -1946,6 +1998,17 @@
             "from": 0.25,
             "to": 1
            }
+          ],
+          "focus": [
+           {
+            "objects": [
+             "wave",
+             "coil"
+            ],
+            "at": {
+             "said": "The dot"
+            }
+           }
           ]
          },
          {
@@ -1967,6 +2030,14 @@
             "op": "emphasize",
             "id": "volts",
             "mark": "circle"
+           }
+          ],
+          "focus": [
+           {
+            "objects": [
+             "volts",
+             "wave"
+            ]
            }
           ]
          }

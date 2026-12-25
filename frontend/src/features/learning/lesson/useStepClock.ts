@@ -100,7 +100,7 @@ export function useStepClock(audio: StepAudio, rate: Ref<number>, events: {
         if (cursor.clip < sources.length) speak(cursor.clip, cursor.seconds)
         else speak(0)
       }
-      if ((step.cues?.length || step.ops.some(op => op.at)) && animated()) tick()
+      if ((step.cues?.length || step.ops.some(op => op.at) || step.focus?.some(point => point.at)) && animated()) tick()
     }
     const sources = audio(step, controller.signal)
     if (sources instanceof Promise) sources.then(begin, fail)

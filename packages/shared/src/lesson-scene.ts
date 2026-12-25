@@ -48,6 +48,8 @@ export interface LessonMoment {
   positionFor: (id: string, quantity: number) => number | undefined
   grips: (object: string) => LessonGrip[]
   accepts: (id: string, input: LessonInput) => boolean
+  /** What the step points at now, while the rest of its page steps back; undefined when all of it counts alike. */
+  focus: () => readonly string[] | undefined
   stage: (count: number) => LessonStage
   happened: () => number
   unfinished: () => boolean
@@ -116,6 +118,11 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
 
   for (const history of tracks.values()) history.reverse()
 
+  /** What each step points at, in its order, with the question it asks, and the positions in the step where each begins. */
+  const pointing = steps.map(({ step }) => step.focus?.map(({ objects: ids, at: moment }) => ({
+    from: moment === undefined ? 0 : momentPosition(step.say, moment, narration?.[step.id]?.phrases), ids: ids.length && step.ask ? [...new Set([...ids, step.ask])] : ids,
+  })) ?? [])
+
   /** When each operation of the step before `applied` happens, for a step that gives any a moment of its own. */
   function timedOperations(applied: number) {
     const entry = steps[applied - 1]
@@ -129,7 +136,8 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
     const board = boardAfterSteps(operations, applied, lesson.pages[0]!.id)
     const moments = timedOperations(applied)
     /** When the last of what the step times is done. */
-    const over = Math.max(0, ...moments, ...movementEnds[applied - 1] ?? [])
+    const points = pointing[applied - 1] ?? []
+    const over = Math.max(0, ...moments, ...movementEnds[applied - 1] ?? [], ...points.map(({ from }) => from))
     const active = new Map<string, Keyframe>()
     const sources = new Map<string, Source>()
     const targets = new Map<string, Setting[]>()
@@ -234,9 +242,15 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
       const there = new Set(so.visible)
       return { waiting: new Set(board.visible.filter(id => !there.has(id))), staying: so.visible.filter(id => !board.visible.includes(id)), marks: so.marks }
     }
+    function focus() {
+      if (!points.length) return
+      const now = time()
+      const ids = points.filter(({ from }) => from <= now).at(-1)?.ids
+      return ids?.length ? ids : undefined
+    }
     /** Whether something the step times is still to happen or under way. */
     const unfinished = () => time() < over
-    return { board, presentation, control, quantities, positionFor, grips, accepts, stage, happened, unfinished }
+    return { board, presentation, control, quantities, positionFor, grips, focus, accepts, stage, happened, unfinished }
   }
 
   return { steps, at }

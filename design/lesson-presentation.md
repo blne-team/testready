@@ -1,6 +1,6 @@
 # Controlling the presentation of a lesson
 
-**Status: research and proposal, 23 December 2026. Step 1, timing, is built, most of step 2, and of step 3 readouts and dragging (25 December). The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
+**Status: research and proposal, 23 December 2026. Step 1, timing, is built, most of step 2, and of step 3 focus, readouts and dragging (25 December). The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
 
 Tools that let AI agents write videos as code have worked hard on one problem we share: making pictures, words and movement land together. We read the source of two of them, [givemotion](https://github.com/givemotion/givemotion) (version 0.1.9) and [showtime](https://github.com/FavioVazquez/showtime) (commit `2efdb11`), and looked at [OpenPresent](https://github.com/vamgan/openpresent) for its checks. We read the code and guides and did not run the tools.
 
@@ -102,7 +102,7 @@ flowchart LR
 
 ## 3. Point at one thing at a time
 
-**A `focus` operation.** A step names one or more objects. Everything else on the page fades back until the next focus, an empty focus or the end of the page. On a phone, the page also scrolls to the focus. The page keeps its place on a wide screen: the camera belongs to the learner.
+**`focus` on a step (built).** A step names one or more objects, at a moment of its narration. Everything else on the page fades back until the next focus, an empty focus or the end of the step. It lasts no longer than its step, so that nobody has to remember to end it, and nothing new appears faded. On a phone, the page also scrolls to the focus. The page keeps its place on a wide screen: the camera belongs to the learner. A question the step asks stays in front, and once the learner moves something themself, the whole page does.
 
 **Natural movement by default.** A cue that moves, turns or scales something starts and stops gently. A trace or a value keeps a steady speed, because there the speed can carry meaning. An author can choose `gentle` or `steady`, and nothing more elaborate.
 
@@ -125,7 +125,7 @@ A [taught page](tutor-pages.md) uses the same lesson format, so it gains phrase 
 | --- | --- | --- |
 | **1. Timing** | Phrase moments for cues and operations, word times stored with clips, gentle movement | In a lesson in English and one in Mandarin, reveals land on their words after a change of voice |
 | **2. Seeing** (built, except the checks marked planned and the trial at right) | The checks and the storyboard | An agent fixes a deliberately flawed lesson from the warnings alone |
-| **3. Focus** (`readout` is built) | `focus`, `readout`, and checks over control and scenario states | Three sample lessons in different fields use them on desktop and phone |
+| **3. Focus** (built, but for the checks) | `focus`, `readout`, and checks over control and scenario states | Three sample lessons in different fields use them on desktop and phone |
 
 Existing lessons are not preserved. The format can change wherever that makes it better, and lessons are written again.
 

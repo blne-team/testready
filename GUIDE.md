@@ -217,6 +217,10 @@ can appear, or be marked, as it is named: `{ "op": "add", "id": "lamp", "at": { 
 - A number from 0 to 1 also works, as a share of the step. Use one way or the other in a step.
 - List a step's operations in the order they happen.
 
+To point at one thing on a full page, give the step a `focus`. Everything else steps back from that moment to the end of
+the step, and comes forward when the learner moves something:
+`"focus": [{ "objects": ["lamp"], "at": { "said": "the lamp" } }]`. An entry with no objects ends it earlier.
+
 Moves, turns and growth start and stop gently. Add `"ease": "steady"` for one speed. The **Narration** card says when some
 moments are estimated, because the site's speech provider gives no word times for the language. Silent steps use reading time.
 Keep intervals on each track in order without overlap. The figure holds its final pose until another cue changes it
