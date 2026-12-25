@@ -803,7 +803,7 @@ export const ar: Messages = {
   passkeyNameHint: 'اسم يدلّك على مكان حفظ مفتاح المرور هذا، مثل الجهاز أو مدير كلمات المرور.',
   passkeyDefaultName: 'مفتاح المرور الخاص بي',
   joinTitle: 'رابط تسجيل الدخول',
-  joinInvitationTitle: "أنت مدعو إلى @:{'appName'}",
+  joinInvitationTitle: 'أنت مدعو إلى {organization}',
   joinRecoveryTitle: 'استرداد الوصول',
   joinInvitationIntro: 'هذه الدعوة موجّهة إلى {name}. أنشئ مفتاح مرور لتفعيل الحساب وتسجيل الدخول.',
   joinRecoveryIntro: 'رابط الاسترداد هذا موجّه إلى {name}. أنشئ مفتاح مرور جديدًا لتسجيل الدخول مجددًا.',

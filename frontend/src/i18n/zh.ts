@@ -800,7 +800,7 @@ export const zh: Messages = {
   passkeyNameHint: '用一个名称标明此通行密钥保存在哪里，例如设备或密码管理器。',
   passkeyDefaultName: '我的通行密钥',
   joinTitle: '你的登录链接',
-  joinInvitationTitle: "欢迎加入 @:{'appName'}",
+  joinInvitationTitle: '欢迎加入 {organization}',
   joinRecoveryTitle: '恢复访问',
   joinInvitationIntro: '此邀请发给 {name}。创建通行密钥即可激活账号并登录。',
   joinRecoveryIntro: '此恢复链接发给 {name}。创建新的通行密钥即可重新登录。',

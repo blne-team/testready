@@ -104,6 +104,7 @@ The calls of settings, people, groups, roles, collections, practice sets, exams,
 The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../frontend/src/app/areas.ts) lists each area's pages with the permissions that open them, and one gate ([pageAccess.ts](../../frontend/src/app/pageAccess.ts)) decides for all of them.
 
 - **One frame holds every page** ([AreaLayout.vue](../../frontend/src/app/AreaLayout.vue)): the sidebar, which folds to icons while a lesson or an attempt needs the room and is a sheet on phones, where the area's pages are also in the bar at the bottom, the last place of which opens the sheet when there are more than five. Ctrl or ⌘ with K goes to any page, learning or organization by name.
+- **The organization is always named:** at the head of the sidebar or the header, with a menu for someone who belongs to several, in the browser's tab, and in an invitation before it is accepted. Where the sidebar is folded its initials stand for it.
 - **Pages share their templates** ([frontend/AGENTS.md](../../frontend/AGENTS.md#building-a-page)): one header, three widths, one kind of list and one way to load or fail, so that a page only says what it holds.
 - **A learning is a path** through its modules. A long one opens at the module the learner is in.
 - **Practice is chosen, then checked,** so a slip of the finger is not an answer. The verdict says why, the focus moves on to the next question, and the last one leads to the results without asking.

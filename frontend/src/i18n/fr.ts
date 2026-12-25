@@ -800,7 +800,7 @@ export const fr: Messages = {
   passkeyNameHint: 'Un nom qui indique où se trouve cette clé d’accès, comme l’appareil ou le gestionnaire de mots de passe.',
   passkeyDefaultName: 'Ma clé d’accès',
   joinTitle: 'Votre lien de connexion',
-  joinInvitationTitle: "Vous êtes invité sur @:{'appName'}",
+  joinInvitationTitle: 'Vous êtes invité à rejoindre {organization}',
   joinRecoveryTitle: 'Récupérer l’accès',
   joinInvitationIntro: 'Cette invitation est destinée à {name}. Créez une clé d’accès pour activer le compte et vous connecter.',
   joinRecoveryIntro: 'Ce lien de récupération est destiné à {name}. Créez une nouvelle clé d’accès pour vous reconnecter.',

@@ -800,7 +800,7 @@ export const ru: Messages = {
   passkeyNameHint: 'Название, по которому видно, где хранится ключ доступа, например устройство или менеджер паролей.',
   passkeyDefaultName: 'Мой ключ доступа',
   joinTitle: 'Ваша ссылка для входа',
-  joinInvitationTitle: "Вас приглашают в @:{'appName'}",
+  joinInvitationTitle: 'Вас приглашают в {organization}',
   joinRecoveryTitle: 'Восстановление доступа',
   joinInvitationIntro: 'Это приглашение для пользователя {name}. Создайте ключ доступа, чтобы активировать аккаунт и войти.',
   joinRecoveryIntro: 'Эта ссылка для восстановления предназначена для пользователя {name}. Создайте новый ключ доступа, чтобы снова войти.',

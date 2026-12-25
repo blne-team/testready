@@ -804,7 +804,7 @@ export const en = {
   passkeyNameHint: 'A name that tells you where this passkey lives, such as the device or password manager.',
   passkeyDefaultName: 'My passkey',
   joinTitle: 'Your sign-in link',
-  joinInvitationTitle: "You’re invited to @:{'appName'}",
+  joinInvitationTitle: 'You’re invited to {organization}',
   joinRecoveryTitle: 'Recover access',
   joinInvitationIntro: 'This invitation is for {name}. Create a passkey to activate the account and sign in.',
   joinRecoveryIntro: 'This recovery link is for {name}. Create a new passkey to sign in again.',

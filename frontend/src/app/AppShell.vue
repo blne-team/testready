@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { useTitle } from '@vueuse/core'
 import { cn } from 'cn'
 import { Search } from '@lucide/vue'
 import 'vue-sonner/style.css'
@@ -19,6 +20,7 @@ import AreaLayout from './AreaLayout.vue'
 import AreaLinks from './AreaLinks.vue'
 import { commandMenuOpen } from './commandMenu'
 import CommandMenu from './CommandMenu.vue'
+import { useOrganization } from './organization'
 import OrganizationMenu from './OrganizationMenu.vue'
 import { usePageAccess } from './pageAccess'
 import PhoneNavigation from './PhoneNavigation.vue'
@@ -31,6 +33,9 @@ const route = useRoute()
 const access = usePageAccess()
 const assistant = useAssistant()
 useTheme()
+// Tabs may show different organizations, so each says which it is in.
+const organization = useOrganization()
+useTitle(computed(() => organization.current ? `${organization.current.organization.name} · ${i18n.t('appName')}` : `${i18n.t('appName')} · ${i18n.t('appSubtitle')}`))
 /** A page the gate holds back (the session check, sign-in, a denial) is framed as a reading column whatever its own layout. */
 const layout = computed(() => access.state.value === 'open' ? route.meta.layout ?? 'page' : 'page')
 

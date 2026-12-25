@@ -25,7 +25,7 @@ test('someone finds a course in Explore, keeps it on their Home, and changes the
   // Pages that were read are there at once when they go back to them, and ask for nothing.
   await learner.link(course.title).click()
   await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeVisible()
-  await page.waitForLoadState('networkidle')
+  await learner.settled()
   const requests: string[] = []
   page.on('request', request => { if (request.url().includes('/api/')) requests.push(`${request.method()} ${request.url()}`) })
   await page.goBack()

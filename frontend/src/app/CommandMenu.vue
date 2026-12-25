@@ -6,6 +6,7 @@ import { Building2, Search } from '@lucide/vue'
 import { ListboxContent, ListboxFilter, ListboxGroup, ListboxGroupLabel, ListboxItem, ListboxRoot, useFilter } from 'reka-ui'
 import { courseLimits } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
+import { Badge } from '@/ui/components/badge'
 import DialogContent from '@/ui/DialogContent.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import { Dialog, DialogDescription, DialogTitle } from '@/ui/components/dialog'
@@ -34,17 +35,17 @@ watch(open, isOpen => { if (isOpen) query.value = '' })
 
 const here = computed(() => ({ organization: organization.current?.organization.slug }))
 const explores = computed(() => areas.value.some(area => area.pages.some(page => page.route === 'explore')))
-interface Entry { key: string; label: string; icon: Component; to: RouteLocationRaw }
+interface Entry { key: string; label: string; icon: Component; to: RouteLocationRaw; suspended?: boolean }
 const groups = computed(() => {
   const all: { id: string; label: string; entries: Entry[] }[] = [
     ...areas.value.map(area => ({ id: area.id, label: i18n.t(area.label), entries: area.pages.map(page => ({ key: page.route, label: i18n.t(page.label), icon: page.icon, to: to(page) })) })),
     { id: 'courses', label: i18n.t('homeCourses'), entries: (courses.value ?? []).map(({ id: courseId, title }) => ({ key: courseId, label: title, icon: domain.collection, to: { name: 'course', params: { ...here.value, courseId } } })) },
     { id: 'organizations', label: i18n.t('organizationsYours'), entries: session.memberships.filter(membership => membership.organization.id !== id.value)
-      .map(membership => ({ key: membership.organization.id, label: membership.organization.name, icon: Building2, to: { name: 'home', params: { organization: membership.organization.slug } } })) },
+      .map(membership => ({ key: membership.organization.id, label: membership.organization.name, icon: Building2, to: { name: 'home', params: { organization: membership.organization.slug } }, suspended: membership.status === 'suspended' })) },
   ]
   const q = query.value.trim()
   const named = all.map(group => ({ ...group, entries: group.entries.filter(({ label }) => contains(label, q)) }))
-  const beyond = { id: 'beyond', label: i18n.t('navExplore'), entries: q && explores.value ? [{ key: 'beyond', label: i18n.t('navFindIn', { words: q }), icon: domain.explore, to: { name: 'explore', params: here.value, query: { q } } }] : [] }
+  const beyond: (typeof all)[number] = { id: 'beyond', label: i18n.t('navExplore'), entries: q && explores.value ? [{ key: 'beyond', label: i18n.t('navFindIn', { words: q }), icon: domain.explore, to: { name: 'explore', params: here.value, query: { q } } }] : [] }
   return [...named, beyond].filter(({ entries }) => entries.length)
 })
 
@@ -79,6 +80,7 @@ useEventListener('keydown', (event: KeyboardEvent) => {
               class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground">
               <component :is="entry.icon" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <bdi class="min-w-0 truncate">{{ entry.label }}</bdi>
+              <Badge v-if="entry.suspended" variant="outline" class="ms-auto">{{ i18n.t('organizationSuspendedBadge') }}</Badge>
             </ListboxItem>
           </ListboxGroup>
         </ListboxContent>

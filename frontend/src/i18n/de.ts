@@ -800,7 +800,7 @@ export const de: Messages = {
   passkeyNameHint: 'Ein Name, der zeigt, wo dieser Passkey gespeichert ist, etwa das Gerät oder der Passwortmanager.',
   passkeyDefaultName: 'Mein Passkey',
   joinTitle: 'Ihr Anmeldelink',
-  joinInvitationTitle: "Sie sind zu @:{'appName'} eingeladen",
+  joinInvitationTitle: 'Sie sind zu {organization} eingeladen',
   joinRecoveryTitle: 'Zugang wiederherstellen',
   joinInvitationIntro: 'Diese Einladung ist für {name}. Erstellen Sie einen Passkey, um das Konto zu aktivieren und sich anzumelden.',
   joinRecoveryIntro: 'Dieser Wiederherstellungslink ist für {name}. Erstellen Sie einen neuen Passkey, um sich wieder anzumelden.',

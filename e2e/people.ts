@@ -1,4 +1,4 @@
-import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
+import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page, type Request } from '@playwright/test'
 import { hostedAiProfileDefaults, type AiProvider, newId, practiceSetRequests, type AiConfiguration, type CollectionDetail, type CreatedOrganization, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
 import { course, setQuestions } from './course.ts'
 import { createHash } from 'node:crypto'
@@ -53,6 +53,19 @@ export class Person {
   link = (name: string | RegExp) => this.page.getByRole('link', { name })
   /** An answer of this status is part of what the journey is about. */
   expects = (...statuses: number[]) => { for (const status of statuses) this.expected.add(status) }
+  /**
+   * Waits until the page has asked for all it shows: half a second without a request to the API, and none unanswered. The browser's
+   * own `networkidle` is reached once for a document, so it says nothing of a page the site itself went on to.
+   */
+  async settled() {
+    const under = new Set<Request>()
+    let last = Date.now()
+    const began = (request: Request) => { if (request.url().includes('/api/')) { under.add(request); last = Date.now() } }
+    const ended = (request: Request) => { if (under.delete(request)) last = Date.now() }
+    this.page.on('request', began).on('requestfinished', ended).on('requestfailed', ended)
+    await expect.poll(() => !under.size && Date.now() - last >= 500, { intervals: [100] }).toBe(true)
+    this.page.off('request', began).off('requestfinished', ended).off('requestfailed', ended)
+  }
   /** The same person at another device, which has their passkeys, as those of an account that syncs them do. */
   async elsewhere() {
     return new Person(this.name, this.member, await this.device(await this.passkeys()), this.words, this.passkeys, this.device, this.expected)

@@ -12,6 +12,7 @@ import { useI18nStore } from '@/i18n/store'
 import ListDetail from '@/ui/ListDetail.vue'
 import { Avatar, AvatarFallback } from '@/ui/components/avatar'
 import { Input } from '@/ui/components/input'
+import { initials } from '@/ui/initials'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
 import { peopleApi } from './api'
 import InviteDialog from './InviteDialog.vue'
@@ -28,7 +29,6 @@ const query = ref('')
 const search = refDebounced(computed(() => query.value.trim()), searchPauseMs)
 const status = ref<MembershipStatus | 'all'>('all')
 const people = useList(() => peopleApi.members(search.value, status.value === 'all' ? null : status.value))
-const initial = (name: string) => name.trim().charAt(0).toLocaleUpperCase(i18n.locale)
 </script>
 
 <template>
@@ -47,7 +47,7 @@ const initial = (name: string) => name.trim().charAt(0).toLocaleUpperCase(i18n.l
           <RowList>
             <li v-for="person in rows" :key="person.id">
               <ListRow :to="{ name: 'people', params: { memberId: person.id } }" :current="person.id === memberId">
-                <template #media><Avatar class="size-9" aria-hidden="true"><AvatarFallback class="bg-muted text-sm font-semibold text-foreground">{{ initial(person.name) }}</AvatarFallback></Avatar></template>
+                <template #media><Avatar class="size-9" aria-hidden="true"><AvatarFallback class="bg-muted text-sm font-semibold text-foreground">{{ initials(person.name, i18n.locale) }}</AvatarFallback></Avatar></template>
                 <bdi>{{ person.name }}</bdi>
                 <template v-if="person.email" #detail><bdi dir="ltr">{{ person.email }}</bdi></template>
                 <template v-if="person.status !== 'active'" #end><StatusBadge :status="person.status" /></template>

@@ -800,7 +800,7 @@ export const ko: Messages = {
   passkeyNameHint: '기기나 비밀번호 관리자 등 이 패스키가 어디에 있는지 알 수 있는 이름을 지정하세요.',
   passkeyDefaultName: '내 패스키',
   joinTitle: '로그인 링크',
-  joinInvitationTitle: "@:{'appName'}에 초대되었습니다",
+  joinInvitationTitle: '{organization}에 초대되었습니다',
   joinRecoveryTitle: '접근 복구',
   joinInvitationIntro: '이 초대는 {name} 님을 위한 것입니다. 패스키를 만들면 계정이 활성화되고 로그인됩니다.',
   joinRecoveryIntro: '이 복구 링크는 {name} 님을 위한 것입니다. 새 패스키를 만들면 다시 로그인할 수 있습니다.',

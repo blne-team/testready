@@ -21,7 +21,7 @@ import { accountApi } from './api'
 
 /**
  * An invitation or recovery link (`/#/join/<token>`). The token leaves the address bar and history as the page opens and
- * stays only in memory, so reloading the page or going back cannot reuse it. The person sees whom the link is for and
+ * stays only in memory, so reloading the page or going back cannot reuse it. The person sees whom the link is for, an invitation also to which organization, and
  * creates a passkey, which claims the link and signs this browser in to the account. When the site offers external
  * providers, the person can instead link a provider account, which claims the link in the same way.
  */
@@ -44,7 +44,7 @@ const invalid = computed(() => !token || providerFailure.value?.code === 'link_i
   || [loading, claim].some(task => task.failure.value?.code === 'link_invalid'))
 const title = computed(() => {
   if (!link.value) return i18n.t('joinTitle')
-  return link.value.purpose === 'invitation' ? i18n.t('joinInvitationTitle') : i18n.t('joinRecoveryTitle')
+  return link.value.purpose === 'invitation' ? i18n.t('joinInvitationTitle', { organization: link.value.organization }) : i18n.t('joinRecoveryTitle')
 })
 
 async function preview(signal: AbortSignal) {

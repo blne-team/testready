@@ -10,6 +10,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/ui/components/dropdown-menu'
 import { SidebarMenuButton } from '@/ui/components/sidebar'
+import { initials } from '@/ui/initials'
 import LanguageOptions from './LanguageOptions.vue'
 import { useRequestTask } from './useRequestTask'
 import { useSession } from './session'
@@ -22,7 +23,7 @@ const session = useSession()
 const { busy, message, run } = useRequestTask()
 watch(message, key => key && toast.error(i18n.t(key)))
 
-const initial = computed(() => session.account?.name.trim().charAt(0).toLocaleUpperCase(i18n.locale))
+const initial = computed(() => session.account && initials(session.account.name, i18n.locale))
 
 function signOut() {
   return run(async signal => {

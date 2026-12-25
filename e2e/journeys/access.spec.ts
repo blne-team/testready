@@ -35,7 +35,7 @@ test('a suspended member is told so, and comes back to what they had', async ({ 
   const { page, words } = person
   await expect(person.link(words('homeBegin'))).toBeVisible()
   // Home has all it asks for, down to its pictures, which it would be refused from then on.
-  await page.waitForLoadState('networkidle')
+  await person.settled()
   await staff.suspend(person.member, true)
   await page.reload()
   await expect(page.getByText(words('organizationSuspended'))).toBeVisible()
@@ -73,11 +73,35 @@ test('someone signed in opens an invitation to another organization, which knows
   })
   await page.goto(link)
   await expect(person.button(words('joinCreatePasskey'))).toBeVisible()
+  await expect(page.getByRole('heading', { name: words('joinInvitationTitle', { organization: 'Elsewhere' }) })).toBeVisible()
   asked.resolve()
   await expect(page.getByText(words('joinSignedInAs', { name: person.name }))).toBeVisible()
   await expect(person.button(words('joinCreatePasskey'))).toBeEnabled()
   await expect(page.getByText(words('joinLinkInvalid'))).toBeHidden()
   await person.audit('an invitation for someone signed in')
+})
+
+test('someone in two organizations sees which one they are in, and that the other is closed to them', async ({ arrive }) => {
+  const person = await arrive('learner')
+  const { page, words } = person
+  let name = ''
+  await page.route('**/api/v1/auth/session', async route => {
+    const response = await route.fetch()
+    const session = await response.json()
+    name = session.memberships[0].organization.name
+    session.memberships.push({ organization: { id: crypto.randomUUID(), slug: 'evening-school', name: 'Evening School' }, status: 'suspended' })
+    await route.fulfill({ response, json: session })
+  })
+  await page.reload()
+  await expect(person.link(words('homeBegin'))).toBeVisible()
+  await expect(page).toHaveTitle(`${name} · ${words('appName')}`)
+  await person.audit('home of someone in two organizations')
+  await person.button(name).click()
+  const other = page.getByRole('menuitem', { name: 'Evening School' })
+  await expect(other).toContainText(words('organizationSuspendedBadge'))
+  await other.click()
+  await expect(page.getByText(words('organizationSuspended'))).toBeVisible()
+  await expect(page).toHaveTitle(new RegExp(`^${words('appName')}`))
 })
 
 test('a stranger with a spent link, or another organization’s address, learns nothing', async ({ stranger, arrive, staff, expected }) => {

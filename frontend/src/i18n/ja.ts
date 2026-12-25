@@ -800,7 +800,7 @@ export const ja: Messages = {
   passkeyNameHint: 'デバイスやパスワードマネージャーなど、このパスキーの保存場所がわかる名前を付けてください。',
   passkeyDefaultName: 'マイパスキー',
   joinTitle: 'ログイン用リンク',
-  joinInvitationTitle: "@:{'appName'} に招待されています",
+  joinInvitationTitle: '{organization} に招待されています',
   joinRecoveryTitle: 'アクセスを復旧',
   joinInvitationIntro: 'この招待は {name} さん宛てです。パスキーを作成すると、アカウントが有効になりログインできます。',
   joinRecoveryIntro: 'この復旧リンクは {name} さん宛てです。新しいパスキーを作成すると、再びログインできます。',

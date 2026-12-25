@@ -112,7 +112,6 @@ export const useI18nStore = defineStore('i18n', () => {
     global.locale.value = next
     document.documentElement.dir = localeDirection(next)
     document.documentElement.lang = next
-    document.title = `${t('appName')} · ${t('appSubtitle')}`
     document.querySelector('meta[name="description"]')?.setAttribute('content', t('appDescription'))
   }
 
