@@ -142,6 +142,8 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       name: 'app', modules: true, script: app,
       compatibilityDate: appConfig.compatibility_date, compatibilityFlags: appConfig.compatibility_flags, outboundService: outbound,
       d1Databases: localStorage(appConfig.d1_databases), r2Buckets: localStorage(appConfig.r2_buckets), kvNamespaces: localStorage(appConfig.kv_namespaces),
+      // Draws the pictures agents see their pages in. The first one downloads the browser it uses.
+      browserRendering: appConfig.browser,
       bindings: {
         APP_ORIGIN: origin, AI_ALLOWED_ENDPOINTS: aiEndpoints,
         CONFIG_ENCRYPTION_KEY: await configKey(),
@@ -163,7 +165,7 @@ try {
 
   if (watch) {
     const { startPreviewFrontend } = await import('../../frontend/scripts/preview-dev.mjs')
-    closeFrontend = await startPreviewFrontend({ host, port, workerUrl: await preview.ready })
+    closeFrontend = await startPreviewFrontend({ host, port, workerUrl: await preview.ready, workerPaths: siteAssets.run_worker_first })
   }
   console.log(`TestReady local ${watch ? 'development' : 'preview'}: ${origin}/#/o/${organization.slug}`)
   await stopped

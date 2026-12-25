@@ -45,6 +45,14 @@ endpoint under **API keys**, then a model profile that uses it, and turn on spee
 a model. AI is unavailable until a model profile is saved as the site default or assigned to the learner's group. The
 preview seals the keys with a key of its own, kept with `--persist` so a persisted site's keys still open.
 
+### An agent in the preview
+
+Both commands accept agents. For Claude Code, run
+`claude mcp add --transport http testready-local http://localhost:8790/api/v1/mcp`, then `/mcp` to sign in. The page that
+opens needs someone with a passkey, so open one of the printed links first. The agent's `view_page` draws with a browser
+that the Workers runtime downloads the first time. In a container, Chrome's sandbox usually cannot start: set `CI=1` for the
+command, which runs that browser without it. It only opens the preview's own pages.
+
 ### Sign-in providers in the preview
 
 Until you add a provider, the preview offers passkeys only. To try Google or Microsoft sign-in, register a client with

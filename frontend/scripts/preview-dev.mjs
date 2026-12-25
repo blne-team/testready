@@ -3,7 +3,11 @@ import { createServer as createHttpServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { createServer as createViteServer } from 'vite'
 
-export async function startPreviewFrontend({ host, port, workerUrl }) {
+/** The paths a Worker's `run_worker_first` names, where a final `*` stands for anything, as one pattern of Vite's proxy. */
+const pathPattern = paths => `^(?:${paths.map(path => RegExp.escape(path.replace(/\*$/, '')) + (path.endsWith('*') ? '.*' : '')).join('|')})(?:\\?.*)?$`
+
+/** Serves the frontend with live reload, and sends the Worker `workerPaths`, the paths it answers before the assets once deployed. */
+export async function startPreviewFrontend({ host, port, workerUrl, workerPaths }) {
   // Match the frontend CLI's working directory for Tailwind's content paths.
   process.chdir(fileURLToPath(new URL('..', import.meta.url)))
   const httpServer = createHttpServer({ maxHeaderSize: 262144 })
@@ -13,7 +17,7 @@ export async function startPreviewFrontend({ host, port, workerUrl }) {
       port,
       middlewareMode: { server: httpServer },
       ws: { server: httpServer },
-      proxy: { '^/api(?:/|$)': workerProxy },
+      proxy: { [pathPattern(workerPaths)]: workerProxy },
     },
   })
 
