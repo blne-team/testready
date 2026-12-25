@@ -59,9 +59,9 @@ export const lessonPageRatio = 16 / 10
 
 /**
  * How the lesson player paces the lesson: a step without a narration clip stays on screen for its reading time
- * (`msPerWord` of its narration, at least `minStepMs`), and the learner plays it at one of `rates`.
+ * (`msPerLetter` of its narration's `spokenLength`, which is as long for a script without spaces, and at least `minStepMs`), and the learner plays it at one of `rates`.
  */
-export const lessonPlaybackPace = { msPerWord: 380, minStepMs: 2400, rates: [0.75, 1, 1.25, 1.5, 1.75] } as const
+export const lessonPlaybackPace = { msPerLetter: 55, minStepMs: 2400, rates: [0.75, 1, 1.25, 1.5, 1.75] } as const
 
 /** An object on a lesson page: a board object placed in one of its page's regions. */
 const lessonObject = boardObject('page')

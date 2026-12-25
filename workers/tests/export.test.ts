@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { newId, type AssistantEvent, type MemberExportPage, type MemberExportRecord } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { agentSession, asAgent } from './helpers/agents'
-import { json } from './helpers/api'
+import { expectStatus, json } from './helpers/api'
 import { lectureFixture } from './helpers/authoring'
 import { modelProvider } from './helpers/model-provider'
 import { giveModel } from './helpers/organization-ai'
@@ -51,6 +51,21 @@ describe('a member\'s own data', () => {
     expect((await exported(org, bob)).records).toEqual([])
     // It is the person's to take away, never an agent's.
     expect((await asAgent((await agentSession(org, alice)).token, `/orgs/${org.id}/export`)).status).toBe(403)
+  })
+
+  it('stays theirs to take away while they are suspended, and nothing else does', async () => {
+    const org = await organization()
+    const [alice, elsewhere] = [await org.member('alice', 'learner'), await (await organization()).member('elsewhere')]
+    await env.DB.prepare('INSERT INTO conversations (organization_id, id, member_id, title, updated_at) VALUES (?, ?, ?, ?, 0)').bind(org.id, newId(), alice.id, 'Kept').run()
+    const agent = await agentSession(org, alice)
+    await expectStatus(org.call(org.owner, `/members/${alice.id}/status`, 'PUT', { suspended: true }), 204)
+    expect((await exported(org, alice)).of('conversation')).toMatchObject([{ title: 'Kept' }])
+    expect((await org.call(alice, '/assistant/conversations')).status).toBe(404)
+    expect((await asAgent(agent.token, `/orgs/${org.id}/export`)).status).toBe(403)
+    expect((await org.call(elsewhere, '/export')).status).toBe(404)
+    expect((await org.call({}, '/export')).status).toBe(401)
+    await expectStatus(org.call(org.owner, `/members/${alice.id}`, 'DELETE'), 204)
+    expect((await org.call(alice, '/export')).status).not.toBe(200)
   })
 
   it('comes in pages, whole and once, and keeps an exam\'s verdicts until it is over', async () => {

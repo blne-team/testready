@@ -13,7 +13,7 @@ route('GET', '/groups/:id/members', 'groups.members.read', group, async c =>
   c.json(await groups(c).members(idParam(c, 'id'), idCursor(c.req.query('cursor')) ?? '') satisfies ItemPage<GroupMember>))
 ```
 
-- Declare access where the route is made: `organizationRoute(method, path, permission, where, handler)` for an organization, whose address names it, and `platformRoute` for accounts and operators (`access/routes.ts`). An organization's route admits an agent as far as its roles and its person's both go, and never where it needs `member` or what stays with people (`peoplesAlone`).
+- Declare access where the route is made: `organizationRoute(method, path, permission, where, handler)` for an organization, whose address names it, and `platformRoute` for accounts and operators (`access/routes.ts`). An organization's route admits an agent as far as its roles and its person's both go, and never where it needs `member`, `records` (a person's own, theirs to take away even while suspended) or what stays with people (`peoplesAlone`).
 - A route whose resource is only known from its body, such as a new record's collection, is `guarded`: the statement decides, and `unsaved(c, permission, resource)` says why nothing was saved.
 - Read input once, at the route: a strict zod schema through `parsed`, and `idParam`, `numberParam` or `keysetCursor` for the rest. Do not check it again below.
 - Type the answer with `satisfies` and a shared contract.

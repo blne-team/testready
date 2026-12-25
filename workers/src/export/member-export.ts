@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { pageLimits, type MemberExportPage, type MemberExportRecord } from '@testready/shared'
-import { me, ScopedRepository, withMe } from '../access/repository'
+import { me, ScopedRepository } from '../access/repository'
 import { organizationRoute } from '../access/routes'
+import { recordsOf } from '../access/sessions'
 import { readable } from '../assistant/conversations'
 import { attemptItems, attemptOver, itemAnswers, verdictsShown } from '../catalog/attempts'
 import { badRequest, bytePage, type App } from '../platform/http'
@@ -26,6 +27,8 @@ interface ExportKind {
   data: string
 }
 
+/** Begins a statement with the member whose records these are as `me`, also while they are suspended. */
+const withOwner = `WITH acting AS (SELECT ${recordsOf} AS id)`
 const mine = (table: string, alias: string, column = 'member_id') => `${table} ${alias} WHERE ${alias}.organization_id = ?1 AND ${alias}.${column} = ${me}`
 /** Learning `g` is the member's own. */
 const ownLearning = `learnings g ON g.organization_id = ?1 AND g.owner_id = ${me}`
@@ -154,7 +157,7 @@ class MemberExport extends ScopedRepository {
       const candidates = `SELECT ${keys.map((key, index) => `${key} AS ${aliases[index]}`).join(', ')}, ${data} AS data
         FROM ${from} AND (${keys.join(', ')}) > (${keys.map((_, index) => `?${index + 3}`).join(', ')}) ORDER BY ${order}`
       const bounded = bytePage(`SELECT *, length(CAST(data AS BLOB)) AS size FROM candidates ORDER BY ${order}`, order, { count, bytes: Math.max(1, remainingBytes) })
-      const { results } = await this.prepare(`${withMe}, candidates AS (${candidates} LIMIT ${count + 1})
+      const { results } = await this.prepare(`${withOwner}, candidates AS (${candidates} LIMIT ${count + 1})
         SELECT ${order}, size, CASE WHEN ROW_NUMBER() OVER (ORDER BY ${order}) <= ${count}
           AND (${records.length === 0 ? 'page_start = 0 OR' : ''} page_start + size <= ${remainingBytes}) THEN data END AS data FROM (${bounded}) ORDER BY ${order}`, ...after).all<ExportRow>()
       for (const row of results) {
@@ -169,4 +172,4 @@ class MemberExport extends ScopedRepository {
 }
 
 export const exportRoutes = new Hono<App>()
-organizationRoute(exportRoutes)('GET', '/export', 'member', 'organization', async c => c.json(await new MemberExport(c.get('scope')).page(readCursor(c.req.query('cursor')))))
+organizationRoute(exportRoutes)('GET', '/export', 'records', 'organization', async c => c.json(await new MemberExport(c.get('scope')).page(readCursor(c.req.query('cursor')))))

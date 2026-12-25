@@ -94,9 +94,10 @@ export function inOneClip(say: string, { from, to }: TextRange) {
   return clipAt(clips, from, false) === clipAt(clips, to, true)
 }
 
-/** How long a voice takes over a character, against a letter: a Han character is a syllable, and punctuation a pause. */
+/** How long a voice takes over a character, against a letter: a Han character or a Hangul block is a syllable, a kana a shorter one, and punctuation a pause. */
 function spokenWeight(character: string) {
-  if (/\p{Script=Han}/u.test(character)) return 2.6
+  if (/[\p{Script=Han}\p{Script=Hangul}]/u.test(character)) return 2.6
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(character)) return 2
   if (/[.。!?！？]/.test(character)) return 10
   return /[,，;；:：、،]/.test(character) ? 6 : 1
 }

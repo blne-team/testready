@@ -7,6 +7,9 @@ import { cursorOf, type KeysetCursor } from '../platform/request'
 import { changeFields, changeOf } from './changes'
 import type { RunTrace } from './run'
 
+/** The status of a run its member stopped, and of one whose conversation they deleted. */
+const [stopped, conversationGone] = [499, 410]
+
 const summary = 'c.id, c.title, c.updated_at AS updatedAt'
 /** Conversation `c` is the member's own. */
 const mine = `c.organization_id = ?1 AND c.member_id = ${me}`
@@ -55,9 +58,14 @@ export class Conversations extends ScopedRepository {
     return { conversation, turns: page.reverse().map(turnOf), before: last?.index ?? null }
   }
 
-  /** Deletes a conversation, with what its runs keep of the changes made in it and the pictures shown in it, whose keys it answers; null when it is not theirs. */
+  /**
+   * Deletes a conversation, with what its runs keep of the changes made in it and the pictures shown in it, whose keys it
+   * answers; null when it is not theirs. A run that still answers in it ends, and keeps nothing.
+   */
   async remove(id: string) {
-    const [, pictures, gone] = await this.db.batch([
+    const [, , pictures, gone] = await this.db.batch([
+      this.prepare(`UPDATE assistant_runs SET status = ${conversationGone} WHERE organization_id = ?1 AND conversation_id = ?3 AND member_id = ${actingMember} AND (status IS NULL OR status = ${stopped})
+        AND EXISTS (SELECT 1 FROM conversations WHERE organization_id = ?1 AND id = ?3)`, id),
       this.prepare(`DELETE FROM assistant_changes WHERE organization_id = ?1 AND run_id IN (SELECT id FROM assistant_runs WHERE organization_id = ?1 AND conversation_id = ?3 AND member_id = ${actingMember})`, id),
       this.prepare(`${withMe} DELETE FROM stored_files WHERE organization_id = ?1 AND kind = 'conversation_picture'
         AND key IN (SELECT t.picture_id FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id WHERE ${mine} AND c.id = ?3)
@@ -116,17 +124,17 @@ export class Conversations extends ScopedRepository {
 
   /** Stops the member's run; whether it was still going. */
   async stop(run: string) {
-    return (await this.prepare(`UPDATE assistant_runs SET status = 499 WHERE organization_id = ?1 AND id = ?3 AND status IS NULL AND member_id = ${actingMember} RETURNING id`, run).all()).results.length > 0
+    return (await this.prepare(`UPDATE assistant_runs SET status = ${stopped} WHERE organization_id = ?1 AND id = ?3 AND status IS NULL AND member_id = ${actingMember} RETURNING id`, run).all()).results.length > 0
   }
 
   /**
-   * Keeps the turn, its conversation with the first one, and what the run did; null when it was stopped or access ended
+   * Keeps the turn, its conversation with the first one, and what the run did; null when it was stopped, its conversation deleted or access ended
    * meanwhile. A turn that changed something is kept however it ended, so that its changes can be seen and undone.
    */
   async keep(id: string, asked: AssistantQuestion, name: string | undefined, reply: string, sources: string[], trace: RunTrace): Promise<Extract<AssistantEvent, { turn: unknown }> | null> {
     const { id: turn, previous, place, question, about, picture, locale } = asked
     const now = Date.now()
-    const running = `EXISTS (SELECT 1 FROM assistant_runs run WHERE run.organization_id = ?1 AND run.id = ?4 AND run.member_id = ${actingMember} AND (run.status IS NULL OR EXISTS (SELECT 1 FROM assistant_changes WHERE organization_id = ?1 AND run_id = ?4)))`
+    const running = `EXISTS (SELECT 1 FROM assistant_runs run WHERE run.organization_id = ?1 AND run.id = ?4 AND run.member_id = ${actingMember} AND (run.status IS NULL OR (run.status <> ${conversationGone} AND EXISTS (SELECT 1 FROM assistant_changes WHERE organization_id = ?1 AND run_id = ?4))))`
     const title = titleOf(asked, name)
     const [, kept] = await this.db.batch([
       this.prepare(`INSERT INTO conversations (organization_id, id, member_id, title, updated_at) SELECT ?1, ?3, ${actingMember}, ?5, ?6 WHERE ${running}

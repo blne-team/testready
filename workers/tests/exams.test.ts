@@ -84,12 +84,13 @@ describe('exams', () => {
     attempt = (await json(await alice.read(attempt.id))).attempt
     expect(attempt).toMatchObject({ title: 'Mock exam', source: { exam: { passPercent: 60 } } })
     const deadline = Date.now() - 1
-    await sql('UPDATE attempts SET started_at = ?, deadline_at = ? WHERE id = ?', deadline - minuteMs, deadline, attempt.id)
+    await sql('UPDATE attempts SET started_at = ?, deadline_at = ?, updated_at = ? WHERE id = ?', deadline - minuteMs, deadline, deadline - minuteMs / 2, attempt.id)
     expect(await json(await alice.send(attempt.id, attempt.revision, { type: 'answer', questionId: shown(attempt.currentQuestion).question.id, response: choose('A') }), 409))
       .toMatchObject({ error: 'attempt_conflict', current: { status: 'completed' } })
     const over = (await json(await alice.read(attempt.id))).attempt
     expect(over).toMatchObject({ status: 'completed', answered: 1, correct: 1, currentQuestion: null })
-    expect(over.source.exam).toMatchObject({ remainingMs: 0, passed: false })
+    // It took all its time, whenever its last answer was.
+    expect(over.source.exam).toMatchObject({ remainingMs: 0, passed: false, finishedAt: deadline })
     expect(await alice.review(attempt.id)).toHaveLength(5)
   })
 

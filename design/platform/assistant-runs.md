@@ -1,6 +1,6 @@
 # Answers that outlive the page
 
-**Status: proposed on 25 December 2026. Nothing here is built.** It takes one part of [tutor runs](board-rooms.md#tutor-runs), planned with live boards, and builds it for [the assistant](assistant.md) now. Part of the [platform redesign](../platform-redesign.md).
+**Status: proposed on 25 December 2026, and [measured](#what-step-1-showed) the same day. Nothing here is built.** It takes one part of [tutor runs](board-rooms.md#tutor-runs), planned with live boards, and builds it for [the assistant](assistant.md) now. Part of the [platform redesign](../platform-redesign.md).
 
 ## The problem
 
@@ -64,15 +64,24 @@ From the measurements of phase 0, on the Free plan's day of 13,000 GB-seconds: a
 
 | Step | Done when |
 | --- | --- |
-| **1. Measure.** A throwaway object on the real plan, whose caller leaves after a minute | It finishes ten minutes of waiting and streaming with nobody connected |
+| **1. Measure** (done). A throwaway object on the real plan, whose caller leaves after a minute | It finishes ten minutes of waiting and streaming with nobody connected |
 | **2. Move the run.** The object, its alarm and Stop | The tab closes during an answer of several minutes, and its turn is there with Undo |
 | **3. Come back.** The unfinished run in a conversation, and its events | A reloaded page goes on showing the answer as it is written |
 
-Step 1 decides: the documentation promises this, but we have measured only runs that an alarm began. If it fails, the alarm has to begin the run, and the token has to be sealed and stored for its length.
+## What step 1 showed
+
+Measured on 25 December 2026 with a throwaway Worker on the Free plan, since deleted. Each caller listened for 60 seconds and then went away.
+
+| Work | Without its caller |
+| --- | --- |
+| **In an object,** a step every second | Went on to its end at ten minutes, in the same object throughout |
+| **In an object,** a step every minute, as when a model is slow | The same |
+| **In the Worker request,** as today | Its last step came about 25 seconds after the caller left. It was cancelled without a word |
+
+So a run can begin in the request that asks for it, and needs no stored token. **Not measured:** a real AI provider, the way through the site Worker, and many runs at once.
 
 Each deployed site needs the object's binding and its first migration in its Wrangler configuration.
 
 ## To decide
 
 - **Whether to build it now.** It brings the first Durable Object into the application, which the plan has in phase 3.
-- **Step 1 deploys a throwaway Worker** to the Cloudflare account, and deletes it afterwards.

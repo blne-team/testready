@@ -252,6 +252,26 @@ test('asking about a step shows it as it ends, and Play says the rest without ta
   assert.deepEqual(waits(lesson), ['arm'])
 })
 
+test('a step without a voice stays for as long as its words take, whatever script they are in', t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  /** The share of the step that has passed after `seconds`. */
+  const passed = (say, seconds) => {
+    now = 0
+    const lesson = player(() => undefined, [{ ...step, say }])
+    lesson.play()
+    now = seconds * 1000
+    paint()
+    return turned(lesson)
+  }
+  // The same sentence, about a dozen words long, is far from said after the shortest time a step stays.
+  for (const say of ['The current through a resistor grows with the voltage and falls with resistance.', '通过电阻的电流随电压增大而增大，随电阻增大而减小。', '抵抗を流れる電流は、電圧が大きいほど大きく、抵抗が大きいほど小さくなります。', '저항에 흐르는 전류는 전압이 클수록 커지고 저항이 클수록 작아집니다.']) {
+    const share = passed(say, 2.4)
+    assert.ok(share > .3 && share < .7, `${say}: ${share}`)
+  }
+  assert.equal(passed('Turn', 2.4), 1)
+})
+
 test('a step without known times shows its objects by estimate, in its reading time', t => {
   let now = 0
   t.mock.method(performance, 'now', () => now)

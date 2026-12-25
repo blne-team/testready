@@ -3,7 +3,7 @@ import { peoplesAlone, type Permission } from '@testready/shared'
 import { defaultBodyLimit, fail, hasBodyLimit, type App, type RequestContext } from '../platform/http'
 import { agentSession, sessionDigest } from '../platform/identity'
 import { idParam } from '../platform/request'
-import { authorize, isMember, takingExam, type Decision, type Scope } from './access'
+import { admits, authorize, isAdmitted, takingExam, type Admitted, type Decision, type Scope } from './access'
 import { signedInAccount, type SignedInAccount } from './sessions'
 
 declare module 'hono' {
@@ -45,10 +45,10 @@ export const platformRoute = (router: Hono<App>) => (method: Method, path: strin
 
 /**
  * What admits a session to a route: a permission; `member`, for what every active member may do for themself, which no
- * agent may; or `guarded`, any live session of the organization, where the statement itself decides on a resource the
+ * agent may; `records`, for their own records, which stay theirs to take away while they are suspended; or `guarded`, any live session of the organization, where the statement itself decides on a resource the
  * route learns from its body or its rows.
  */
-export type Needs = Permission | 'member' | 'guarded'
+export type Needs = Permission | Admitted
 
 /** Where a route's permission is asked: at the organization, or at the resource its path parameter names. */
 export type At = 'organization' | { param: string }
@@ -62,8 +62,8 @@ export const organizationRoute = (router: Hono<App>) => {
   const at = (method: Method, path: string, needs: Needs, where: At, ...handlers: Handler<App>[]) =>
     register(router, method, `/orgs/:organization${path}`, async (c, next) => {
       const scope = { db: c.env.DB, organization: idParam(c, 'organization'), session: await sessionDigest(c) }
-      const decide = () => needs === 'member' || needs === 'guarded' ? isMember(scope, needs === 'guarded') : authorize(scope, needs, where === 'organization' ? scope.organization : idParam(c, where.param))
-      if ((needs === 'member' || peoplesAlone.includes(needs as Permission)) && agentSession(c)) return refuse(c, 403)
+      const decide = () => isAdmitted(needs) ? admits(scope, needs) : authorize(scope, needs, where === 'organization' ? scope.organization : idParam(c, where.param))
+      if ((needs === 'member' || needs === 'records' || peoplesAlone.includes(needs as Permission)) && agentSession(c)) return refuse(c, 403)
       const decision = await decide()
       if (!decision.allowed) return refuse(c, decision.status)
       if (agentSession(c) && await takingExam(scope)) return fail(c, 'agents_paused', 403)

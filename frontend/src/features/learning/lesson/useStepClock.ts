@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue'
-import { lessonPlaybackPace, type LessonPlayStep } from '@testready/shared'
+import { lessonPlaybackPace, spokenLength, type LessonPlayStep } from '@testready/shared'
 import { claimSpeech } from '@/ui/speechOutput'
 
 type Sources = readonly string[] | undefined
@@ -67,8 +67,7 @@ export function useStepClock(audio: StepAudio, rate: Ref<number>, events: {
       frame = requestAnimationFrame(tick)
     }
     function read() {
-      const words = step.say.split(/\s+/).filter(Boolean).length
-      const duration = Math.max(lessonPlaybackPace.minStepMs, words * lessonPlaybackPace.msPerWord)
+      const duration = Math.max(lessonPlaybackPace.minStepMs, spokenLength(step.say) * lessonPlaybackPace.msPerLetter)
       // Integrate elapsed time at the previous rate before starting the next interval.
       changeRate = () => {
         clearTimeout(timer)

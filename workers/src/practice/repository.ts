@@ -16,6 +16,8 @@ interface SummaryRow {
   id: string; title: string; kind: AskedKind; questionCount: number; status: AttemptSummary['status']; position: number; answered: number; correct: number; updatedAt: number; canOpen: number
   mode: PracticeMode | null; setId: string | null; version: number | null; learning: string | null; lecture: string | null
   examId: string | null; passPercent: number | null; startedAt: number | null; deadlineAt: number | null
+  /** 1 once the learner submitted it; an exam is over (`status`) at its deadline too. */
+  submitted: number
 }
 /** The source of an attempt of each kind, from the columns the schema gives that kind. */
 const sources: { [Kind in AskedKind]: (row: SummaryRow, now: number) => Extract<AttemptSource, { kind: Kind }> } = {
@@ -24,8 +26,8 @@ const sources: { [Kind in AskedKind]: (row: SummaryRow, now: number) => Extract<
   mistakes: row => ({ kind: 'mistakes', learning: row.learning === null ? null : placeOf(row.learning) }),
   exam: (row, now) => {
     const terms = { passPercent: row.passPercent!, deadlineAt: row.deadlineAt! }
-    // An attempt changes for the last time when it is submitted, so one still open at its deadline ended there.
-    return { kind: 'exam', exam: { id: row.examId!, startedAt: row.startedAt!, ...terms, finishedAt: row.status === 'completed' ? Math.min(row.updatedAt, terms.deadlineAt) : null, ...examStanding({ ...row, ...terms }, now) } }
+    // An attempt changes for the last time when it is submitted. One that never was ended at its deadline.
+    return { kind: 'exam', exam: { id: row.examId!, startedAt: row.startedAt!, ...terms, finishedAt: row.status !== 'completed' ? null : row.submitted ? row.updatedAt : terms.deadlineAt, ...examStanding({ ...row, ...terms }, now) } }
   },
 }
 const summary = (row: SummaryRow, now: number): AttemptSummary => ({
@@ -33,7 +35,7 @@ const summary = (row: SummaryRow, now: number): AttemptSummary => ({
   answered: row.answered, correct: row.correct, updatedAt: row.updatedAt, canOpen: row.canOpen === 1,
 })
 const summaryColumns = `a.id, a.title, a.kind, a.mode, a.position, a.updated_at AS updatedAt, a.practice_set_id AS setId, a.version, a.exam_id AS examId,
-  a.pass_percent AS passPercent, a.started_at AS startedAt, a.deadline_at AS deadlineAt, ${attemptProgress('a')},
+  a.pass_percent AS passPercent, a.started_at AS startedAt, a.deadline_at AS deadlineAt, a.status = 'completed' AS submitted, ${attemptProgress('a')},
   (SELECT json_object('id', l.id, 'title', json_extract(l.publication, '$.title'), 'learning', ${learningPlace('g', 'c')}) FROM learning_lectures l JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id JOIN collections c ON c.organization_id = ?1 AND c.id = g.collection_id
     WHERE l.organization_id = ?1 AND l.id = a.checkpoint_lecture_id AND ${lectureOpens('l', 'g')}) AS lecture,
   (SELECT ${learningPlace('g', 'c')} FROM learnings g JOIN collections c ON c.organization_id = ?1 AND c.id = g.collection_id WHERE g.organization_id = ?1 AND g.id = a.learning_id AND ${learningOpens('g')}) AS learning`

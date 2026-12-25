@@ -40,6 +40,13 @@ test('a suspended member is told so, and comes back to what they had', async ({ 
   await page.reload()
   await expect(page.getByText(words('organizationSuspended'))).toBeVisible()
   await person.audit('a suspended membership')
+  // Their own data stays theirs to take away.
+  await page.goto('/#/account')
+  const taken = page.waitForEvent('download')
+  await person.button(new RegExp(words('accountExport'))).first().click()
+  expect((await taken).suggestedFilename()).toMatch(/\.json$/)
+  await person.open()
+  await expect(page.getByText(words('organizationSuspended'))).toBeVisible()
   await staff.suspend(person.member, false)
   await page.reload()
   await expect(person.link(words('homeBegin'))).toBeVisible()

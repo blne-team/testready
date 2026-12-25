@@ -558,6 +558,25 @@ describe('a run', () => {
     expect(await alice.ask(conversation)).toMatchObject({ turn: { index: 1, reply: 'Now.' } })
   })
 
+  it('ends with its conversation, which stays deleted, also after it changed something', async () => {
+    const org = await organization()
+    await giveModel(org)
+    const [teacher, conversation] = [talking(org, org.owner), newId()]
+    says('Hello.')
+    await teacher.ask(conversation)
+    says(request => toolResults(request.messages).size ? { content: 'Too late.' } : { tool_calls: [toolCall('1', 'save_course', { title: 'First aid', summary: '', subjectId: null })] })
+    // The first request answers with the change. The conversation goes while the next is under way.
+    modelProvider.duringNextInference(async () => {})
+    modelProvider.duringNextInference(async () => expectStatus(org.call(org.owner, `/assistant/conversations/${conversation}`, 'DELETE'), 204))
+    expect(await teacher.ask(conversation, { previous: 1 })).toMatchObject({ error: 'assistant_stopped' })
+    expect((await teacher.read(conversation)).status).toBe(404)
+    expect((await json(await org.call(org.owner, '/assistant/conversations'))).items).toEqual([])
+    // What it had drafted is there, as if made by hand.
+    expect((await json(await org.call(org.owner, '/collections'))).items).toMatchObject([{ title: 'First aid' }])
+    says('Now.')
+    expect(await teacher.ask(newId())).toMatchObject({ turn: { index: 1, reply: 'Now.' } })
+  })
+
   it('counts what it used, is bounded, and records its words only for who allows it', async () => {
     const org = await organization()
     await giveModel(org)

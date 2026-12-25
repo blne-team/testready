@@ -11,6 +11,12 @@ export const browserAccount = (session: string) => `(SELECT own.account_id FROM 
 /** SQL that is true while browser session `session` is an operator's. */
 export const byOperator = (session: string) => `EXISTS (SELECT 1 FROM accounts operator WHERE operator.id = ${browserAccount(session)} AND operator.operator = 1)`
 
+/**
+ * SQL for the member of organization ?1 whose own records the person behind browser session ?2 may take away: also while
+ * their membership is suspended, or the organization is, for as long as they are its member.
+ */
+export const recordsOf = `(SELECT owner.id FROM memberships owner WHERE owner.organization_id = ?1 AND owner.account_id = ${browserAccount('?2')} AND owner.status IN ('active', 'suspended'))`
+
 export async function signedInAccount(db: D1Database, session: string): Promise<SignedInAccount | null> {
   const row = await db.prepare(`SELECT account.id, account.name, account.operator, live.expires_at AS expiresAt
     FROM accounts account JOIN sessions live ON live.token_digest = ?1 WHERE account.id = ${browserAccount('?1')}`)
