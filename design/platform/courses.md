@@ -65,7 +65,7 @@ So the database stores **only what someone chose**. Everything else follows from
 - **A connected agent** has it as a tool, beside those that list materials and read one ([access.md](access.md#agents)).
 - **During a timed exam** no agent of that person can use it, or anything else ([access.md](access.md#conditions)).
 
-**The tutor will use the same search** (plan, with its move to organizations), in place of its own query. A question asked anywhere in a course may then use every material of that course that opens for the person, the ones its lecture or learning cites first. Today a question in a learning sees only the sections the learning cites. Every answer cites the sections it used.
+**The assistant uses the same search.** A question asked anywhere may use every material that opens for the person, and the answer links to the sections it used.
 
 ## Data
 

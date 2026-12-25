@@ -201,9 +201,7 @@ export class MemberRepository extends ScopedRepository {
     const optedOut = `EXISTS (SELECT 1 FROM memberships WHERE organization_id = ?1 AND id = ${actingMember} AND save_conversations = 0)`
     await this.db.batch([
       this.prepare(`UPDATE memberships SET save_conversations = ?3 WHERE organization_id = ?1 AND id = ${actingMember}`, save ? 1 : 0),
-      this.prepare(`UPDATE tutor_runs SET content = NULL WHERE organization_id = ?1 AND ${mine} AND content IS NOT NULL AND ${optedOut}`),
-      this.prepare(`UPDATE tutor_turns SET steers = NULL WHERE organization_id = ?1 AND steers IS NOT NULL AND ${optedOut}
-        AND conversation_id IN (SELECT id FROM tutor_conversations WHERE organization_id = ?1 AND ${mine})`),
+      this.prepare(`UPDATE assistant_runs SET content = NULL WHERE organization_id = ?1 AND ${mine} AND content IS NOT NULL AND ${optedOut}`),
     ])
   }
 }

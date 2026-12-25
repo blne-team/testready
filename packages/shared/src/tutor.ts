@@ -1,17 +1,12 @@
 import { z } from 'zod'
 import type { HostedErrorCode } from './errors.ts'
 import { boardBox, boardView, lessonId, measuredBox, type DocumentPageRef } from './board-object.ts'
-import type { ItemResponse, ItemView } from './item.ts'
 import type { BoardProposal } from './board.ts'
 import { uuidPattern } from './ids.ts'
-import { boardLimits, minuteMs, textBodyBytes } from './limits.ts'
-import { aiSystemPromptLimits } from './hosted-ai.ts'
-import { learningLimits } from './learning.ts'
-import { tutorSkillLimits } from './tutor-skills.ts'
+import { boardLimits, minuteMs } from './limits.ts'
 import { speechClipBytes } from './speech-clip.ts'
 import { rasterDataUrlPattern, rasterImageType } from './raster-image.ts'
 import type { Locale } from './locales.ts'
-import type { QuestionMatch } from './search.ts'
 import type { TutorCitation } from './material.ts'
 
 /**
@@ -202,19 +197,10 @@ export type TutorQuestion = TutorQuestionFields & (
   }
 )
 
-/** A recorded turn; the first turn also returns the conversation it created, and a Search turn its related questions. */
+/** A recorded turn; the first turn also returns the conversation it created. */
 export interface TutorTurnResult {
   turn: TutorConversationTurn
   conversation?: TutorConversationSummary
-  matches?: QuestionMatch[]
-}
-
-/**
- * `GET /tutor/conversations/recent?kind=`: the learner's latest conversations of a kind across its places, each with what
- * it is about by name, as a reported turn's context names it.
- */
-export interface RecentTutorConversations {
-  conversations: (TutorConversationSummary & { context: TutorReportContext })[]
 }
 
 /**
@@ -224,59 +210,6 @@ export interface RecentTutorConversations {
 export interface TutorTranscription {
   text: string
 }
-
-/**
- * `POST /tutor/trials`: staff try a draft tutor configuration on a sample question, as the tutor answers learners: a draft
- * skill among the enabled skills (editors of AI configuration), or a learning's draft guide (its guide previewers), or
- * both. Nothing of the trial is stored but the model's token use.
- */
-export interface TutorTrialRequest {
-  question: string
-  locale: Locale
-  /** A draft skill as its `SKILL.md`, which takes the place of an enabled skill of the same name. */
-  skill?: string
-  /** A learning's draft guide, which the trial teaches with in that learning as its tutor does. */
-  guide?: { learningId: string; instructions: string }
-  /** A draft of the site's system prompt, in place of the saved one; empty tries the tutor without one. */
-  systemPrompt?: string
-}
-/** The largest `TutorTrialRequest` body: its question with every draft it may try at its longest. */
-export const tutorTrialBodyBytes = textBodyBytes(tutorLimits.questionChars + tutorSkillLimits.markdown + learningLimits.guide + aiSystemPromptLimits.chars)
-
-export interface TutorTrial {
-  explanation: string
-}
-
-/** A tutor turn a learner shared with the site owner, as the owner's list shows it. */
-export interface TutorReportSummary {
-  id: string
-  kind: TutorKind
-  /** The conversation's title. */
-  title: string
-  /** The interface language the learner asked in, which the reply is written in. */
-  locale: string
-  reportedAt: number
-}
-
-/** What a reported turn's conversation is about: the practice question and answers, or the learning and its place. */
-export type TutorReportContext =
-  | { kind: 'search' }
-  /** The question as the learner saw it, and their answer. */
-  | { kind: 'practice'; item: ItemView; response: ItemResponse }
-  | { kind: 'learning'; learning: string; lecture: string | null; board: string | null }
-
-export interface TutorReport extends TutorReportSummary {
-  question: string | null
-  context: TutorReportContext
-  reply: {
-    explanation: string
-    citations?: Omit<TutorCitation, 'source'>[]
-  }
-  /** The run's trace and status, until the owner's trace retention removes the run; the turn itself stays. */
-  trace: object | null
-  status: number | null
-}
-
 
 /**
  * The media type and base64 data of a raster image `data:` URL: padded base64 whose bytes start with the raster format

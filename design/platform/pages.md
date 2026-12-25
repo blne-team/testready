@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups, roles, AI and settings in Manage. The tutor, Teach and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups, roles, AI and settings in Manage. [The assistant](assistant.md) is on every page. Teach and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -8,7 +8,7 @@ People come with one of three intentions, and roles already separate them. The s
 
 | Area | For | Holds |
 | --- | --- | --- |
-| **Learn** | Learners | Home, Explore, practice, exams, records, search |
+| **Learn** | Learners | Home, Explore, practice, exams, records |
 | **Teach** | Authors and reviewers | Collections with everything in them, and what waits for review |
 | **Manage** | Administrators | People, groups, roles, AI, records and the organization's settings |
 
@@ -23,7 +23,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | **Home** | Go on where they stopped | The board they left at the step they left it, their last seven days, what waits for them (mistakes to retry, an exam to take or finish, suggestions on their boards), and their courses with progress ([courses.md](courses.md)) | Continue, open one of these, take one off |
 | **Requests** (Manage) | Let people in | [opening-content.md](opening-content.md) says | Give a role, decline |
 | **Explore**, **a course** | Find something to study, and see all of it | [courses.md](courses.md) says | Search, choose a subject, add to Home, go on |
-| **A learning** | Choose what to study next | Its modules and lectures with where they are in each, how many mistakes are open, their boards and materials in it, results | Start a lecture, make a board, ask the tutor |
+| **A learning** | Choose what to study next | Its modules and lectures with where they are in each, how many mistakes are open, their boards and materials in it, results | Start a lecture, make a board, ask the assistant |
 | **A lecture** | Learn it | The lesson's first pages, their place, their board | Answer, draw, ask, send feedback |
 | **Practice** | Choose what to practise | Each set with its size, how many mistakes wait in it and the attempt not finished | Continue, or start in order, at random or on mistakes |
 | **An attempt** | Answer, and learn from the answer | The question they are at, which they have answered, and what they may see of the key | Answer, go to any question, stop when they like |
@@ -93,7 +93,7 @@ The calls of settings, people, groups, roles, collections, practice sets, exams,
 - **A lecture's picture is its own board** (`LecturePicture`): one page of its lesson and what the learner has on it, without a key. Home's answer holds the one they go on with. A path reads those of a module as they come near the window (`GET …/lecture-pictures?of=`), the one read a page adds after it opens, as an image would be.
 - **Home is asked for with `today`,** when the learner's day began where they are, since only their browser knows. Their week counts lectures they were in and questions practised, from the attempts worked on since, so it needs no table of its own.
 - **An attempt names what was answered wrongly** (`wrongPositions`), which in an exam is nothing until it is over.
-- **A learning says what one can do in it** (`can`): open its editor, keep work of one's own, ask the tutor.
+- **A learning says what one can do in it** (`can`): open its editor, keep work of one's own, ask the assistant.
 - **Every attempt starts the same way** (`PUT …/practice/attempts/:id`), from a set, a checkpoint, the mistakes of a learning or an exam. A set and a checkpoint need no version: the Worker knows it. An exam names the revision whose terms the learner read.
 - **An attempt stays its learner's.** It goes to any question and ends when they say. Once its source closes it stays in their records, and opens again if the source does.
 - **Practice, how someone did and their place in a lesson are closed to agents.**
@@ -108,9 +108,9 @@ The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../fronten
 - **A learning is a path** through its modules. A long one opens at the module the learner is in.
 - **Practice is chosen, then checked,** so a slip of the finger is not an answer. The verdict says why, the focus moves on to the next question, and the last one leads to the results without asking.
 - **Every attempt has one page,** whatever it asks from. An exam adds a clock and keeps its verdicts to itself.
-- **The lesson has a surface of its own.** Boards and the tutor will lie over it when they move, so a lecture never waits for them.
+- **The lesson has a surface of its own.** Boards will lie over it when they move, and the assistant stands beside it, so a lecture never waits for them.
 - **Not there yet from the prototype:** a tile for every question met in a learning, and all of Teach (a collection's overview, ordering by dragging, publishing in steps).
-- **Not there yet in Learn:** boards, own materials and learnings, the tutor and search.
+- **Not there yet in Learn:** boards, own materials and learnings.
 
 ## How pages behave
 

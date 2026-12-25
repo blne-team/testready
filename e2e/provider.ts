@@ -1,4 +1,4 @@
-import { completion, messageText, toolCall, type ChatRequest } from '../workers/tests/helpers/completion.ts'
+import { completion, messageText, toolCall, toolResults, type ChatRequest } from '../workers/tests/helpers/completion.ts'
 
 /** A provider of models for the journeys, at an address the network does not have: the local site asks it here (`--outbound`). */
 export const provider = {
@@ -16,6 +16,17 @@ export default async function answer(request: Request): Promise<Response | undef
   const asked = await request.json() as ChatRequest
   const system = messageText(asked.messages[0])
   if (system.startsWith('This is a connection test.')) return completion(asked, { tool_calls: [toolCall('ready', 'submit_result', { status: 'READY' })] })
+  // The assistant, in each of its jobs: it says what it was told of the page, so that a journey can check it.
+  const told = messageText(asked.messages.findLast(message => message.role === 'user'))
+  const page = /<page>\n(.*)\n<\/page>/.exec(told)?.[1]
+  if (page) {
+    const looked = toolResults(asked.messages).size > 0
+    if (system.includes('find their way') && !looked) return completion(asked, { content: 'One moment.', tool_calls: [toolCall('look', 'my_learning')] })
+    const { lecture, question, right, step } = JSON.parse(page) as { lecture?: string; question?: string; right?: boolean; step?: number }
+    const pointed = /<points_at>\n(.*)\n<\/points_at>/.exec(told)?.[1]
+
+    return completion(asked, { content: lecture ? `You are at step ${step} of **${lecture}**${pointed ? `, and point at “${pointed}”` : ''}.` : question ? right === false ? 'A guess is a start. What does each choice claim?' : 'Here is a hint, and no answer.' : 'Go on with your lecture first.' })
+  }
   const { studentAnswer } = JSON.parse(messageText(asked.messages[1])) as { studentAnswer: string }
   const correct = studentAnswer.includes(wanted)
   return completion(asked, { tool_calls: [toolCall('verdict', 'submit_result', { correct, feedback: correct ? 'You said why current needs a way back.' : `It does not mention a ${wanted}.` })] })

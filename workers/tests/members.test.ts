@@ -156,13 +156,12 @@ describe('members', () => {
     const alice = await here.member('alice', 'learner')
     const elsewhere = await there.member('alice', 'learner')
     await here.agent(alice)
-    await sql(`INSERT INTO tutor_conversations (organization_id, id, member_id, kind, session_digest, title, updated_at, expires_at)
-      SELECT ?, ?, ?, 'search', token_digest, 'Mine', 0, 1 FROM sessions WHERE account_id = ? AND agent = 0 LIMIT 1`, here.id, newId(), alice.id, alice.account)
+    await sql("INSERT INTO conversations (organization_id, id, member_id, title, updated_at) VALUES (?, ?, ?, 'Mine', 0)", here.id, newId(), alice.id)
     const administrator = await here.member('administrator', 'administrator')
     expect((await here.call(administrator, `/members/${alice.id}`, 'DELETE')).status).toBe(403)
     expect((await there.call(there.owner, `/members/${alice.id}`, 'DELETE')).status).toBe(404)
     await expectStatus(here.call(here.owner, `/members/${alice.id}`, 'DELETE'), 204)
-    for (const [table, column] of [['memberships', 'id'], ['tutor_conversations', 'member_id'], ['agent_connections', 'member_id'], ['resource_scopes', 'scope_id'], ['role_assignments', 'principal_id']]) {
+    for (const [table, column] of [['memberships', 'id'], ['conversations', 'member_id'], ['agent_connections', 'member_id'], ['resource_scopes', 'scope_id'], ['role_assignments', 'principal_id']]) {
       expect(await count(`SELECT COUNT(*) AS count FROM ${table} WHERE ${column} = ?`, alice.id), table).toBe(0)
     }
     expect(await count('SELECT COUNT(*) AS count FROM sessions WHERE account_id = ? AND agent = 1', alice.account)).toBe(0)
@@ -249,9 +248,9 @@ describe('a member\'s own settings', () => {
     const [here, there] = [await organization(), await organization()]
     const [alice, elsewhere] = [await here.member('alice', 'learner'), await there.member('alice', 'learner')]
     for (const [org, member] of [[here, alice], [there, elsewhere]] as const) {
-      await sql(`INSERT INTO tutor_runs (organization_id, id, member_id, kind, locale, conversation_id, submission_id, started_at, content) VALUES (?, ?, ?, 'search', 'en', ?, ?, 0, '{}')`, org.id, newId(), member.id, newId(), newId())
+      await sql(`INSERT INTO assistant_runs (organization_id, id, member_id, job, conversation_id, started_at, content) VALUES (?, ?, ?, 'guide', ?, 0, '{}')`, org.id, newId(), member.id, newId())
     }
-    const kept = (member: TestMember) => count('SELECT COUNT(*) AS count FROM tutor_runs WHERE member_id = ? AND content IS NOT NULL', member.id)
+    const kept = (member: TestMember) => count('SELECT COUNT(*) AS count FROM assistant_runs WHERE member_id = ? AND content IS NOT NULL', member.id)
     await expectStatus(here.call(alice, '/preferences', 'PUT', { saveConversations: false }), 204)
     expect((await json(await here.call(alice, '/session'))).member.saveConversations).toBe(false)
     expect([await kept(alice), await kept(elsewhere)]).toEqual([0, 1])

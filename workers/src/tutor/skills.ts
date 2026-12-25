@@ -18,10 +18,10 @@ export interface TutorSkillEntry {
   instructions: string
 }
 
-/** The enabled skills, read once per tutor run. */
-export async function enabledTutorSkills(db: D1Database) {
-  const { results } = await db.prepare(`SELECT id, name, markdown FROM tutor_skills WHERE enabled = 1
-    ORDER BY name LIMIT ?`).bind(tutorSkillLimits.enabled).all<{ id: string; name: string; markdown: string }>()
+/** An organization's enabled skills, read once per run. */
+export async function enabledSkills({ db, organization }: { db: D1Database; organization: string }) {
+  const { results } = await db.prepare(`SELECT id, name, markdown FROM tutor_skills WHERE organization_id = ? AND enabled = 1
+    ORDER BY name LIMIT ?`).bind(organization, tutorSkillLimits.enabled).all<{ id: string; name: string; markdown: string }>()
   return results.map(({ id, name, markdown }) => {
     const { description, instructions } = decodeSkill(markdown)
     return { id, name, description: description as string, instructions }

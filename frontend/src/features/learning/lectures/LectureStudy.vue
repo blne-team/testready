@@ -11,6 +11,7 @@ import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
+import { useAssistantPlace } from '@/assistant/place'
 import { useLearning } from '../learningContext'
 import LessonBoard from '../lesson/LessonBoard.vue'
 import { useLessonPlayback } from '../lesson/useLessonPlayback'
@@ -64,6 +65,11 @@ const where = computed(() => {
   const at = playback.current.value
   return { revision, page: at ? playback.pages.value.indexOf(at.page) + 1 : 1, step: playback.applied.value && at ? at.number : 0 }
 })
+
+useAssistantPlace(() => ({
+  place: { kind: 'lecture', learningId, lectureId, step: playback.applied.value },
+  label: i18n.t('assistantStep', { n: i18n.n(Math.max(1, playback.applied.value)), title: props.lecture.title }),
+}))
 
 const tasks = [checkpoint, answers, place]
 const message = computed(() => tasks.map(task => task.message.value).find(Boolean))

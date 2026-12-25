@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { agentLimits, agentRequestLimits, agentScope, newId, sectionBatches, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
 import { mcpHandler } from '../src/mcp/server'
-import { account, api, call, expectStatus, json, origin, rawCall, sessionToken, streamStatus } from './helpers/api'
+import { account, api, call, expectStatus, json, origin, sessionToken, streamStatus } from './helpers/api'
 import { citedMaterial, draftLecture, lectureFixture, offerMedia } from './helpers/authoring'
 import { browserDouble } from './helpers/browser'
 import { count, sql } from './helpers/fixtures'
@@ -71,14 +71,14 @@ async function expectInvalidToken(token: string) {
 
 describe('agent discovery', () => {
   it('publishes the authorization server and the MCP resource, and challenges a request without a token', async () => {
-    const server = await json(await rawCall('/.well-known/oauth-authorization-server'))
+    const server = await json(await call('/.well-known/oauth-authorization-server'))
     expect(server).toMatchObject({
       issuer: origin, authorization_endpoint: `${origin}${api}/oauth/authorize`, token_endpoint: `${origin}${api}/oauth/token`,
       registration_endpoint: `${origin}${api}/oauth/register`, code_challenge_methods_supported: ['S256'],
     })
     expect(server.scopes_supported).toEqual([agentScope])
     // The person picks the access on the consent page, so the resource requires no narrower scope up front.
-    const resource = await json(await rawCall(`/.well-known/oauth-protected-resource${api}/mcp`))
+    const resource = await json(await call(`/.well-known/oauth-protected-resource${api}/mcp`))
     expect(resource).toMatchObject({ resource: `${origin}${api}/mcp`, authorization_servers: [origin] })
     expect(resource.scopes_supported ?? []).not.toEqual([agentScope])
     const anonymous = await mcp(undefined, 'initialize')
@@ -99,7 +99,7 @@ describe('connecting an agent', () => {
 
     // The authorization endpoint hands the request to the app's connect page, which signs the person in first.
     expect(await connectRequest(path)).toBe(path.split('?')[1])
-    expect(await json(await rawCall(`${api}/oauth/consent?${path.split('?')[1]}`), 401)).toEqual({ error: 'sign_in_required' })
+    expect(await json(await call(`${api}/oauth/consent?${path.split('?')[1]}`), 401)).toEqual({ error: 'sign_in_required' })
 
     const { consent, response, cookie, handle } = await openConsent(cookie0, path)
     expect(consent).toEqual({ handle: expect.any(String), client: { name: 'Study Agent', redirectHost: 'agent.example', loopback: false },
@@ -154,9 +154,9 @@ describe('connecting an agent', () => {
     expect(await listedTools(token)).toEqual(['add_own_material', 'list_learnings', 'list_materials', 'read_material', 'search_materials', 'write_material_sections'])
 
     const unknownClient = authorizePath('no-such-client', challenge)
-    expect(await json(await rawCall(`${api}/oauth/consent?${unknownClient.split('?')[1]}`, { cookie: me.cookie }), 400)).toEqual({ error: 'agent_request_invalid' })
+    expect(await json(await call(`${api}/oauth/consent?${unknownClient.split('?')[1]}`, { cookie: me.cookie }), 400)).toEqual({ error: 'agent_request_invalid' })
     const again = await openConsent(me.cookie, authorizePath(await registerClient('Second'), challenge))
-    expect((await rawCall(`${api}/oauth/consent`, { cookie: again.cookie, method: 'POST', body: { handle: again.handle, decision: 'allow', organization: org.id, access: 'learning:read' } })).status).toBe(400)
+    expect((await call(`${api}/oauth/consent`, { cookie: again.cookie, method: 'POST', body: { handle: again.handle, decision: 'allow', organization: org.id, access: 'learning:read' } })).status).toBe(400)
     // Agents cannot connect agents.
     const agent = await agentSession(org, me)
     expect((await asAgent(agent.token, `/oauth/consent?${unknownClient.split('?')[1]}`)).status).toBe(401)
@@ -740,7 +740,7 @@ describe('a lesson an agent looks at', () => {
     const { isError, content: [said, picture] } = data.result as { isError?: boolean; content: { type: string; text: string; data: string; mimeType: string }[] }
     return { isError: !!isError, body: JSON.parse(said!.text), picture }
   }
-  const lessonView = (cookie?: string, path = '') => rawCall(`${api}/lesson-view${path}`, { cookie })
+  const lessonView = (cookie?: string, path = '') => call(`${api}/lesson-view${path}`, { cookie })
 
   it('is one page of the draft, drawn by the site\'s own browser with a ticket that opens nothing else', async () => {
     const { org, staff, author: staffAuthor, lecture: lectureId, revision } = await staffed()
@@ -770,7 +770,7 @@ describe('a lesson an agent looks at', () => {
     expect(read.lesson).toEqual({ ...lesson, pages: [lesson.pages[0]] })
     expect((await lessonView(ticket, `/media/${media}`)).headers.get('Content-Type')).toMatch(/^image\//)
     expect(await streamStatus(lessonView(ticket, `/media/${newId()}`))).toBe(404)
-    expect((await rawCall(org.path(`/authoring/lectures/${lectureId}`), { cookie: ticket })).status).toBe(401)
+    expect((await call(org.path(`/authoring/lectures/${lectureId}`), { cookie: ticket })).status).toBe(401)
     // Without it, or with one this Worker did not seal, there is nothing to read.
     for (const cookie of [undefined, `${carried!.name}=AAAA.AAAA`]) expect((await lessonView(cookie)).status).toBe(404)
 
@@ -923,7 +923,7 @@ describe('agent session trust', () => {
     // It is nobody in another organization of its person.
     expect((await asAgent(token, `/orgs/${other.id}/learnings`)).status).toBe(404)
     // From outside, the site strips the header: the request is anonymous.
-    expect((await rawCall(org.path('/learnings'), { headers: { [AGENT_SESSION_HEADER]: token } })).status).toBe(401)
+    expect((await call(org.path('/learnings'), { headers: { [AGENT_SESSION_HEADER]: token } })).status).toBe(401)
     // An agent's token is not a browser session: it opens nothing of its person's own, even as a cookie.
     const cookie = `${me.cookie.split('=')[0]}=${token}`
     expect((await call(org.path('/practice/attempts'), { cookie })).status).toBe(404)

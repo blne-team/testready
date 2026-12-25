@@ -1,5 +1,4 @@
 import { env } from 'cloudflare:workers'
-import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { expect } from 'vitest'
 import { newId, type ProviderSignInPurpose } from '@testready/shared'
 import { randomToken } from '../../src/platform/digest'
@@ -20,34 +19,14 @@ export interface CallOptions {
   headers?: Record<string, string>
 }
 
-/**
- * Sends a browser request to the public site Worker. A streamed tutor reply is read to its end and returned as the
- * JSON response it settles to: the `reply` event with 200, or the `error` event with its status.
- */
-export async function call(path: string, options?: CallOptions) {
-  const response = await rawCall(path, options)
-  return response.headers.get('Content-Type')?.startsWith('text/event-stream') ? settledTutorReply(response) : response
-}
-
-export function rawCall(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
+/** Sends a browser request to the public site Worker. */
+export function call(path: string, { cookie, method = 'GET', body, from = origin, headers = {} }: CallOptions = {}) {
   return env.SITE.fetch(new Request(`${origin}${path}`, {
     method,
     redirect: 'manual',
     headers: { Origin: from, ...(cookie && { Cookie: cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   }))
-}
-
-export async function settledTutorReply(response: Response) {
-  const events = response.body!.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream())
-  for await (const { event, data } of events) {
-    if (event === 'reply') return Response.json(JSON.parse(data))
-    if (event === 'error') {
-      const { status, ...error } = JSON.parse(data)
-      return Response.json(error, { status })
-    }
-  }
-  throw new Error('The tutor stream ended without a reply or an error')
 }
 
 /** Sends a non-JSON request body, such as an upload or a recording. */
@@ -61,11 +40,6 @@ export async function upload(path: string, cookie: string, type: string, body: B
 /** Calls a staff route under `/api/v1/manager`. */
 export function manage(cookie: string, path: string, method = 'GET', body?: unknown) {
   return call(`${api}/manager${path}`, { cookie, method, body })
-}
-
-/** Opens the section a tutor reply's citation names, from its `source`, as the browser's citation sheet does. */
-export function openCitation(cookie: string, source: unknown) {
-  return call(`${api}/tools/citations`, { cookie, method: 'POST', body: source })
 }
 
 /** Reads a JSON response body after checking its status, so a failure shows the response. */

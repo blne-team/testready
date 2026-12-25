@@ -3,7 +3,7 @@ import { expect } from 'vitest'
 import { accountPages, agentScope, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest, type AgentRolesInput } from '@testready/shared'
 import { AgentConnections } from '../../src/access/agents'
 import { AGENT_SESSION_HEADER } from '../../src/platform/agent-endpoints'
-import { api, cookieOf, cookies, origin, rawCall } from './api'
+import { api, call, cookieOf, cookies, origin } from './api'
 import { sessionDigestOf, type TestMember } from './organizations'
 
 export const redirectUri = 'https://agent.example/callback'
@@ -19,7 +19,7 @@ export async function pkce() {
 
 /** Registers an MCP client the way agents do, by dynamic client registration. */
 export async function registerClient(name = 'Study Agent') {
-  const response = await rawCall(`${api}/oauth/register`, {
+  const response = await call(`${api}/oauth/register`, {
     method: 'POST', body: { client_name: name, redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] },
   })
   expect(response.status).toBe(201)
@@ -36,7 +36,7 @@ export function authorizePath(clientId: string, challenge: string, scope: string
 
 /** The agent's authorization request the app's connect page receives, from where the authorization endpoint sends the person. */
 export async function connectRequest(path: string) {
-  const response = await rawCall(path)
+  const response = await call(path)
   expect(response.status).toBe(302)
   const location = new URL(response.headers.get('Location')!, origin)
   expect(location.pathname + location.hash.split('?')[0]).toBe(`/#${accountPages.connect}`)
@@ -48,7 +48,7 @@ export async function connectRequest(path: string) {
  * the person is asked, the response, and the cookies with the one that binds the handle to this browser.
  */
 export async function openConsent(cookie: string, path: string) {
-  const response = await rawCall(`${api}/oauth/consent?${await connectRequest(path)}`, { cookie })
+  const response = await call(`${api}/oauth/consent?${await connectRequest(path)}`, { cookie })
   const text = await response.clone().text()
   expect(response.status, text).toBe(200)
   const consent = JSON.parse(text) as AgentConsentRequest
@@ -57,7 +57,7 @@ export async function openConsent(cookie: string, path: string) {
 
 /** Answers consent as the connect page posts it: denied, or allowed in the organization at the access the person chose. */
 export function answerConsent(cookie: string, handle: string, allowed: { organization: string; roles: AgentRolesInput } | null) {
-  return rawCall(`${api}/oauth/consent`, { cookie, method: 'POST', body: (allowed ? { handle, decision: 'allow', ...allowed } : { handle, decision: 'deny' }) satisfies AgentConsentDecision })
+  return call(`${api}/oauth/consent`, { cookie, method: 'POST', body: (allowed ? { handle, decision: 'allow', ...allowed } : { handle, decision: 'deny' }) satisfies AgentConsentDecision })
 }
 
 /** Exchanges an authorization code for tokens, as the client does. */

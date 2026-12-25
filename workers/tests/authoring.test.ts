@@ -175,8 +175,6 @@ describe('staff learnings', () => {
     const board = newId()
     await sql(`INSERT INTO resources (organization_id, id, kind, parent_id) VALUES (?, ?, 'board', ?)`, org.id, board, alice.id)
     await sql('INSERT INTO boards (organization_id, id, member_id, learning_id, lecture_id, updated_at) VALUES (?, ?, ?, ?, ?, 0)', org.id, board, alice.id, learning, lecture)
-    const chat = newId()
-    await sql(`INSERT INTO tutor_conversations (organization_id, id, member_id, kind, learning_id, lecture_id, title, updated_at) VALUES (?, ?, ?, 'learning', ?, ?, 'About it', 1)`, org.id, chat, alice.id, learning, lecture)
     const paths = [`/lectures/${lecture}`, `/modules/${module}`, `/learnings/${learning}`]
     for (const path of paths) expect((await author(path, 'DELETE')).status, path).toBe(409)
     for (const path of paths) expect((await authorOf(org, alice)(path, 'DELETE')).status, path).toBe(404)
@@ -189,7 +187,6 @@ describe('staff learnings', () => {
     await expectStatus(author(`/lectures/${lecture}`, 'DELETE'), 204)
     expect((await author(`/lectures/${lecture}`, 'DELETE')).status).toBe(404)
     expect(await count('SELECT COUNT(*) AS count FROM boards WHERE id = ?', board)).toBe(0)
-    expect(await env.DB.prepare('SELECT learning_id AS learning, lecture_id AS lecture FROM tutor_conversations WHERE id = ?').bind(chat).first()).toEqual({ learning, lecture: null })
     await expectStatus(author(`/learnings/${learning}/publication`, 'DELETE'), 200)
     // A withdrawn learning still holds a published module, which goes with it.
     await expectStatus(author(`/learnings/${learning}`, 'DELETE'), 204)

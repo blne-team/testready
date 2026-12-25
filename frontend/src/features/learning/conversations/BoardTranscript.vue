@@ -107,7 +107,7 @@ function close() {
   <div ref="root" data-board-thread data-own-keys class="pointer-events-auto min-h-0 min-w-0 select-text"
     :class="camera ? 'absolute top-0' : 'flex-1'"
     :style="placement" @focusin="focusControl" @keydown="pageKey">
-    <TutorConversation :conversation="conversation" :can-ask="canAsk" canvas :camera="navigation" reportable
+    <TutorConversation :conversation="conversation" :can-ask="canAsk" canvas :camera="navigation"
       :save-to-board="canAsk ? saveToBoard : undefined" :discard-drawing="discardDrawing" @close="close">
       <template #drawing="{ drawing, turn, proposed }">
         <div class="min-w-0">

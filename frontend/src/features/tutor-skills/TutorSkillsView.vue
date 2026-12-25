@@ -21,7 +21,7 @@ import { tutorSkillsApi } from './api'
 
 /**
  * Tutor skills under AI configuration: the ways of teaching the tutor may choose, with how often it used each and how many
- * of those replies learners reported. Editors turn skills on or off, change them and try them on a sample question.
+ * of those replies learners reported. Editors turn skills on or off, and change them.
  */
 const account = useSignedInAccount()
 const i18n = useI18nStore()

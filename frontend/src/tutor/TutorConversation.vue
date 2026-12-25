@@ -15,7 +15,6 @@ import TutorInput from './TutorInput.vue'
 import TutorExchange from './TutorExchange.vue'
 import TutorPanel from './TutorPanel.vue'
 import TutorActivity from './TutorActivity.vue'
-import TutorTurnReport from './TutorTurnReport.vue'
 import type { TranscriptCamera } from './layout'
 import type { BoardProposal } from '@testready/shared'
 import type { Conversation } from './useConversation'
@@ -38,7 +37,6 @@ const props = defineProps<{
   /** What the tutor offers, shown while the conversation is empty. */
   intro?: TextKey
   firstRequest?: boolean
-  reportable?: boolean
   suggestions?: readonly TextKey[]
   saveToBoard?: (proposal: string) => Promise<boolean>
   discardDrawing?: (proposal: string) => Promise<boolean>
@@ -126,7 +124,6 @@ function startNew() {
         <template v-if="turn.reply?.proposal || turn.reply?.drawing" #drawing>
           <slot name="drawing" :turn="turn.index" :proposed="!!turn.reply.proposal" :drawing="(turn.reply.proposal ?? turn.reply.drawing)!" />
         </template>
-        <TutorTurnReport v-if="reportable && turn.reply" :turn="turn" :busy="conversation.busy.value" :run="conversation.run" :report="conversation.report" />
       </TutorExchange>
       <div v-if="showHistory" class="grid gap-1">
         <TutorThreads :conversation="conversation" />

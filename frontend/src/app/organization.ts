@@ -3,7 +3,7 @@ import { computed, shallowRef, watch } from 'vue'
 import { useQueryCache } from '@pinia/colada'
 import type { OrganizationLanguages, OrganizationSession, Permission } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import { apiUrl, hostedRequest, putStoredFile } from './http'
+import { apiUrl, followEvents, hostedRequest, putStoredFile } from './http'
 import { useSession } from './session'
 
 /** Why an organization is not open: nobody is signed in, or the person is not an active member of it. */
@@ -77,7 +77,12 @@ export const useOrganization = defineStore('organization', () => {
     i18n.applyLanguages(languages)
   }
 
-  return { current, open, close, may, countRequests, setLanguages }
+  /** The member turned keeping copies of their conversations for review on or off. */
+  function setSaveConversations(saveConversations: boolean) {
+    if (current.value) current.value = { ...current.value, member: { ...current.value.member, saveConversations } }
+  }
+
+  return { current, open, close, may, countRequests, setLanguages, setSaveConversations }
 })
 
 /** The path of `path` in the open organization. Only its pages call this, and they are shown once it is open. */
@@ -90,4 +95,5 @@ function inOrganization(path: string) {
 /** The calls of an organization's pages, each as its counterpart in `http.ts` makes it. */
 export const orgUrl = (path: string) => apiUrl(inOrganization(path))
 export const orgRequest = <T>(path: string, ...rest: Parameters<typeof hostedRequest> extends [string, ...infer Rest] ? Rest : never) => hostedRequest<T>(inOrganization(path), ...rest)
+export const orgEvents = <Event>(path: string, signal: AbortSignal, payload: unknown, on: (event: Event) => void) => followEvents<Event>(inOrganization(path), signal, payload, on)
 export const orgFile = <T>(path: string, file: Blob, signal: AbortSignal) => putStoredFile<T>(inOrganization(path), file, signal)

@@ -9,6 +9,10 @@ import { useI18nStore } from '@/i18n/store'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/ui/components/sidebar'
 import { Toaster } from '@/ui/components/sonner'
 import { useTheme } from '@/ui/theme'
+import AskAboutThis from '@/assistant/AskAboutThis.vue'
+import AssistantButton from '@/assistant/AssistantButton.vue'
+import AssistantPanel from '@/assistant/AssistantPanel.vue'
+import { useAssistant } from '@/assistant/useAssistant'
 import AccessGate from './AccessGate.vue'
 import AccountMenu from './AccountMenu.vue'
 import AreaLayout from './AreaLayout.vue'
@@ -25,6 +29,7 @@ import { useNavigation } from './useNavigation'
 const i18n = useI18nStore()
 const route = useRoute()
 const access = usePageAccess()
+const assistant = useAssistant()
 useTheme()
 /** A page the gate holds back (the session check, sign-in, a denial) is framed as a reading column whatever its own layout. */
 const layout = computed(() => access.state.value === 'open' ? route.meta.layout ?? 'page' : 'page')
@@ -68,7 +73,8 @@ const beside = computed(() => layout.value !== 'bare' && (!!area.value || (route
       <div v-if="i18n.unavailableLocale" class="page-column pt-4">
         <RetryNotice :message="{ key: 'localeUnavailable', named: { language: i18n.languageName(i18n.unavailableLocale) } }" @retry="i18n.retry()" />
       </div>
-      <main :class="cn('w-full flex-1', mainLayout[layout])">
+      <!-- On a phone the page keeps to the room above the assistant's sheet: a lecture's board fits in it, and the end of a page scrolls there. -->
+      <main :class="cn('w-full flex-1', mainLayout[layout], assistant.shown && 'max-lg:pb-[62dvh]')">
         <AccessGate />
       </main>
       <footer v-if="framed" class="page-column flex flex-wrap items-center gap-x-5 gap-y-2 py-5 text-sm text-muted-foreground">
@@ -77,7 +83,10 @@ const beside = computed(() => layout.value !== 'bare' && (!!area.value || (route
         <RouterLink class="inline-flex min-h-6 items-center hover:text-foreground hover:underline" :to="{ name: 'terms' }">{{ i18n.t('termsTitle') }}</RouterLink>
       </footer>
       <PhoneNavigation v-if="framed" />
+      <template #beside><AssistantPanel v-if="assistant.shown" /></template>
     </AreaLayout>
+    <AssistantButton />
+    <AskAboutThis />
     <CommandMenu v-if="beside" />
     <Toaster position="top-center" :offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }"
       :mobile-offset="{ top: 'calc(var(--site-header-height) + 0.5rem)' }" :dir="localeDirection(i18n.locale)" />

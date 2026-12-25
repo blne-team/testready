@@ -10,7 +10,7 @@
 | [Records and the tutor](records-and-tutor.md) | Attempts, progress, conversations, runs | Phases 1 and 3 |
 | [Boards](boards.md) | Rooms, operations, suggestions, tasks | Phases 3 and 4 |
 | [Settings and files](settings-and-files.md) | Limits, AI configuration, stored files, audit | Phase 1 |
-| [schema.sql](../../workers/schema.sql) | Every D1 table. The branch of phase 1 runs on it. It is as it will stand after phase 3, so the four tables that stay until then (`board_items`, `tutor_proposals`, `active_tutor_runs`, `tutor_steers`) come back with the tutor | |
+| [schema.sql](../../workers/schema.sql) | Every D1 table. The branch of phase 1 runs on it. It is as it will stand after phase 3, so `board_items` and `tutor_proposals` are not in it | |
 
 ## How the code is organized
 
@@ -29,9 +29,10 @@ flowchart BT
   tools --> practice
   management --> tools
   mcp --> management
+  assistant --> mcp
 ```
 
-Two modules are new: `access`, which alone reads the access tables, and `boards`, which holds the rooms and sits beneath the tutor, because a tutor run changes boards. Whether a timed exam is running is a condition of the access rule's module, so the tutor need not reach up to practice. Each module may use only those beneath it, as today. The browser's features stay separate from each other, as today.
+Three modules are new: `access`, which alone reads the access tables, `assistant`, which answers people with the tools of `mcp`, and `boards`, which holds the rooms and sits beneath the tutor, because a tutor run changes boards. Whether a timed exam is running is a condition of the access rule's module, so the tutor need not reach up to practice. Each module may use only those beneath it, as today. The browser's features stay separate from each other, as today.
 
 | Kind of class | Role | Example |
 | --- | --- | --- |

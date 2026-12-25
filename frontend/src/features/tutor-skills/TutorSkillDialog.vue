@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { ref, useId, watch } from 'vue'
 import { newId, tutorSkillLimits, type TutorSkill } from '@testready/shared'
 import { useDraft } from '@/app/useDraft'
 import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import TutorTrial from '@/tutor/TutorTrial.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
 import FilePicker from '@/ui/FilePicker.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -31,7 +30,6 @@ const submitted = ref(false)
 const saving = useRequestTask()
 const busy = saving.busy
 /** The draft to try: the skill as edited, once it has any text. */
-const trial = computed(() => draft.value.markdown.trim() ? { skill: draft.value.markdown } : null)
 async function importFile(file: File) {
   fileError.value = false
   try {
@@ -88,7 +86,6 @@ function save() {
       </form>
 
       <FieldSeparator />
-      <TutorTrial :draft="trial" :hint="i18n.t('tutorSkillTryHint')" />
 
       <DialogFooter>
         <Button variant="outline" type="button" :disabled="busy" @click="emit('close')">{{ i18n.t('commonCancel') }}</Button>

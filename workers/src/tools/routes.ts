@@ -1,16 +1,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { difficulties, itemFormats, learningToolLimits, materialLimits, newId, requestBodyLimits, searchLimits, type Question } from '@testready/shared'
+import { difficulties, itemFormats, learningToolLimits, materialLimits, newId, requestBodyLimits, type Question } from '@testready/shared'
 import { generateQuestions } from '../catalog/generation'
 import { fail, requestBodyLimit, type App } from '../platform/http'
 import { hostedRoute, reauthorize } from '../platform/authorization'
-import { findQuestions } from '../catalog/search'
 import { routeCompletion } from '../ai/learner-model'
 import { speakText } from '../tutor/speech'
-import { toolsRequestLimit } from '../tutor/run'
 import { contentLanguage } from '../platform/languages'
-import { citationSourceBody, citedSection } from './citations'
-import { notFound, optionalTrimmedField, parsed, parseValue, trimmedField } from '../platform/request'
+import { optionalTrimmedField, parsed, trimmedField } from '../platform/request'
 
 const speechRequestLimit = requestBodyLimit(requestBodyLimits.speech)
 
@@ -29,22 +26,10 @@ const generateBody = z.strictObject({
   difficulty: z.enum(difficulties),
 })
 
-route('GET', '/search', 'catalog.search', async c => {
-  const query = parseValue(trimmedField(learningToolLimits.queryChars), c.req.query('q'))
-  if (!(await c.env.SEARCH_LIMIT.limit({ key: c.get('actor').id })).success) return fail(c, 'rate_limited', 429)
-  return c.json({ matches: await findQuestions(c, query, searchLimits.catalogMatches, 'catalog.search') })
-})
-
-/** A section a tutor reply cited (`CitationSource`), when the learner may still read it where it was cited. */
-route('POST', '/citations', 'session', async c => {
-  const section = await citedSection(c, await parsed(c, citationSourceBody))
-  return section ? c.json({ section }) : notFound(c)
-})
-
 route('POST', '/speech', 'ai.speech', speechRequestLimit, c => speakText(c))
 
 /** Generates practice questions from a document with the learner's model; the tokens count toward the daily allowance. */
-route('POST', '/generate', 'ai.generate', toolsRequestLimit, async c => {
+route('POST', '/generate', 'ai.generate', requestBodyLimit(requestBodyLimits.tools), async c => {
   const { source, sourceName, typeCounts, difficulty } = await parsed(c, generateBody)
   const model = await routeCompletion(c)
   if ('response' in model) return model.response

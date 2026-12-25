@@ -174,6 +174,7 @@ function submitTyped() {
       <p v-if="verdict.correct !== null" role="status" :class="cn('flex items-center gap-2 text-base font-semibold', verdict.correct ? 'text-primary' : 'text-destructive')">
         <component :is="verdict.correct ? CircleCheck : CircleX" class="size-5" aria-hidden="true" />{{ i18n.t(verdict.correct ? 'practiceCorrect' : 'practiceIncorrect') }}
       </p>
+      <slot name="after-verdict" />
       <dl class="space-y-3 empty:hidden">
         <div v-if="exam || interaction.kind !== 'choice'">
           <dt class="text-xs font-medium text-foreground/80">{{ i18n.t('practiceReviewYourAnswer') }}</dt>

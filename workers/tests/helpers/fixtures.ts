@@ -5,7 +5,6 @@ import type { AccountScope } from '../../src/platform/request'
 import { api, call, directSession, expectStatus, json, manage, sessionToken } from './api'
 
 /** The learner grants of the Search tutor, and of practice. */
-export const searching = ['search.view', 'search.explain']
 export const practising = ['practice.view', 'practice.submit', 'practice.answers']
 
 /** Account roles and grants set up directly in D1, so a test can start from the access it is about. */

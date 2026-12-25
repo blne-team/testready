@@ -1,6 +1,6 @@
 # One assistant on every page
 
-**Status: agreed on 25 December 2026. Step 1 of the [order of work](#order-of-work) is under way; nothing is built yet.** It changes an earlier decision, that our own agent only teaches. Part of the [platform redesign](../platform-redesign.md).
+**Status: agreed on 25 December 2026. Step 1 of the [order of work](#order-of-work) is built on the branch; the rest is a plan.** It changes an earlier decision, that our own agent only teaches. Part of the [platform redesign](../platform-redesign.md).
 
 TestReady is a learning system built around an agent. A button floats on every page, and whoever is signed in can ask it for anything they could do there themself: explain this step, find me something to practise, make a course from these files, let the evening class into lectures 1 to 10.
 
@@ -24,7 +24,16 @@ TestReady is a learning system built around an agent. A button floats on every p
 
 **One conversation can cross jobs.** A teacher who studies someone else's course has a tutor there, and their assistant back in their own. The job sets how it speaks and which tools come first. What it may do is always the person's own access, never the job.
 
-**This is how the tutor is built already.** Each kind of conversation registers its rules, context and tools (`tutorKind`), with one for learning and one for practice. Preparing and managing join as two more, and searching becomes a tool of them all.
+**Built in** [assistant](../../workers/src/assistant). A question names the place it is asked from (`assistantPlace` in [assistant.ts](../../packages/shared/src/assistant.ts)), and the place gives the job.
+
+| Part | Is |
+| --- | --- |
+| `context.ts` | What the page shows, read through the person's own API. The browser sends only where they are, never what is there |
+| `instructions.ts` | How each job is done. Preparing and managing join as two more |
+| `tools.ts` | The tools of connected agents that only read, and the person's own learning, mistakes and searches |
+| `waiting.ts` | Keeps the answer of a question that waits ([below](#what-does-not-change)) |
+| `links.ts` | Keeps a reply's links to pages it was told of |
+| `run.ts`, `conversations.ts` | The run, and what is kept of it |
 
 ## How it works
 
@@ -45,26 +54,54 @@ TestReady is a learning system built around an agent. A button floats on every p
 
 ## What does not change
 
-- **It never answers for the learner.** In practice, exams and lesson questions it hints, and it gets no key it may not show. It sleeps during a timed exam.
+- **It never answers for the learner.** In practice, exams and lesson questions it hints. It sleeps during a timed exam.
+  - **The Worker keeps this, not the model.** Told that a question waits, a small model still gave its answer now and then. So the model is told neither the options nor the key, and its reply is compared with the solution before the person sees any of it. One that gives it away is asked for again as a hint, and after that refused.
+  - The comparison finds the right words or number. It does not find an answer said in other words, and a written answer has no one form to look for.
 - **A course's guide, the skills and the organization's instructions** still decide how it teaches.
 - **pi stays the only agent loop,** and there is one store of conversations.
 - **It costs tokens.** The [daily allowance](organizations.md#which-model-and-allowance-a-learner-gets) covers everything it does. Where there is no model, there is no button.
 
-## On the page
+## Where it sits
 
-- **A button at the bottom corner,** above the bar on phones, and a key to open it. It moves aside for a lesson's controls.
-- **On wide screens a panel beside the page,** which stays open from page to page, so they can look at both. On phones, a sheet.
-- **It opens with a few things people do on this page,** not with an empty box.
-- **One list of conversations.** One begun in a lecture still opens there, and keeps its place in the learning.
+Tried out in a clickable prototype first, on five pages and on a phone, and built in [assistant](../../frontend/src/assistant). A page says what is open on it with `useAssistantPlace`.
+
+**What others have learned.** We looked at how learning sites and work tools place theirs in December 2026.
+
+| Who | Does | What we take |
+| --- | --- | --- |
+| **Khan Academy** | A chat icon and a *Tutor Me* button at the lower right. In a two-year trial in 18 schools, [96% of students tried it, but the median student messaged it in only 17% of the sessions in which they made a mistake](https://doi.org/10.26300/kner-hv33). Gains were like those of the same practice without AI. It now sits [inside the practice problems and asks students to explain their thinking](https://blog.khanacademy.org/khanmigos-first-chapter-changed-how-i-think-about-ai-a-note-from-sal-khan/) | A button is not enough. Help comes to where the mistake is, and speaks first |
+| **ClassroomIO** (open source) | [A panel that the page makes room for, which can pop out into a window](https://github.com/classroomio/classroomio/pull/1521). On phones the panel only | The panel beside the page. No window: it covers what it explains, and brings dragging and resizing |
+| **Notion** | [A round button in the lower corner; the chat beside the page or over it](https://www.notion.com/help/notion-agent) | One place for the button on every page |
+| **Moodle's assistants** | A button and a drawer that know the page. [One is off, by the server's own check, during a quiz](https://github.com/saylordotorg/moodle-local_ai_course_assistant) | The same during a timed exam, which [the access rule](access.md#agents) already has |
+
+**So there are three ways in:**
+
+1. **The button,** in the lower corner of every page, with a key to open it. It says which job it has: *Ask your tutor*. On phones it is an icon above the bar.
+2. **At the thing itself.** A line on the board, a passage or a question offers *Ask about this*, and the question starts from it.
+3. **After a mistake, it speaks first,** inside the question and not in the panel: *Not quite. How did you get 12 Ω?* with one or two likely ways, *I guessed* and *Just show me why*. Any of them goes on in the panel. Going on to the next question is as easy as ever.
+
+Elsewhere it does not speak first. A greeting on every page is noise.
+
+**The panel is beside the page, never over it.** On wide screens the page makes room and it stays open from page to page. On phones it is a sheet over the lower two thirds, so what it explains is still in view, and it does not raise the keyboard until the person taps the field. It shows what a question is about (*About: Step 7, Ohm's law*), which can be taken off. It opens with a few things people do on this page, not with an empty box.
+
+**One list of conversations,** in the panel's heading, with the switch that says whether the organization may look at copies of them. One begun in a lecture still opens there.
+
+**We keep our own chat view.** [assistant-ui](https://www.assistant-ui.com/docs/vue) for Vue is at 0.0.9, CopilotKit needs its own server runtime, and Ant Design X needs Ant Design. The panel is built from our own kit. pi runs the loop, as before.
+
+**How we will know it helps:** how often a wrong answer is talked through, and whether that question is later answered right without help.
 
 ## Order of work
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| **1. The button** | The tutor and its conversations move to organizations as this one assistant: the panel on every page, where the person is, as tutor, coach and guide. It replaces the separate tutor panels and the Search page | A learner asks about a lecture step, gets a hint in practice and help with the mistake after it, then on Home asks what to do next |
+| **1. The button** | The tutor and its conversations move to organizations as this one assistant: the button and panel on every page, *Ask about this*, and the first word after a mistake, as tutor, coach and guide. It replaces the separate tutor panels and the Search page | A learner asks about a lecture step, gets a hint in practice and help with the mistake after it, then on Home asks what to do next |
 | **2. The teacher's assistant** | One set of tools: steps 3 and 4 of [agents](agents.md#order-of-work), used by both: courses, lectures, questions, drafts with Undo | An author has it draft a lecture from a PDF, and Claude does the same over MCP |
 | **3. The office's assistant** | Suggestions of changes others see, with the button that carries them out | "Open lectures 1 to 10 to the evening class" is one request and one press |
 | **4. Boards** | The learner's board as [a place they work on together](learning-with-agents.md) | As described there |
+
+**Not there yet,** though the released tutor has it: sending an image, asking by voice, reading a reply aloud, adding to a question while it is answered, sharing a reply with the staff, and trying a skill or a guide before it is used. Drawing comes with boards. A lesson's own question does not speak first after a mistake yet; its *Ask about this* does the same with one press.
+
+**Nor is there a page for staff to look at kept replies,** nor one that counts how much it helps.
 
 ## To settle
 

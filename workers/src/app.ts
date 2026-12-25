@@ -6,7 +6,6 @@ import { authoringRoutes } from './learning/authoring-routes'
 import { composingRoutes } from './learning/composing-routes'
 import { removeExpiredProposals } from './learning/board-proposals'
 import { removeUnusedFiles } from './learning/stored-file-uses'
-import { dataRoutes } from './management/data-routes'
 import { contentRoutes } from './management/content-routes'
 import { materialRoutes } from './management/material-routes'
 import { readingRoutes } from './catalog/reading-routes'
@@ -26,11 +25,10 @@ import { IdentityRepository } from './platform/identity'
 import { removeExpiredReceipts } from './practice/attempts'
 import { removeUnfinishedSaves } from './catalog/materials'
 import { practiceRoutes } from './practice/routes'
-import { removeExpiredTutorRecords } from './tutor/conversations'
+import { removeOldRuns } from './assistant/conversations'
+import { assistantRoutes } from './assistant/routes'
 import { tutorSkillRoutes } from './tutor/skill-routes'
 import { learningToolRoutes } from './tools/routes'
-import { tutorConversationRoutes } from './tools/tutor-conversations'
-import { tutorTrialRoutes } from './tools/tutor-trials'
 import { accountExportRoutes } from './tools/account-export'
 import OAuthProvider from '@cloudflare/workers-oauth-provider'
 import { agentLimits, agentScope, dayMs, minuteMs, secondMs } from '@testready/shared'
@@ -51,7 +49,7 @@ async function cleanUp(env: Bindings) {
     attemptReceipts: () => removeExpiredReceipts(env.DB),
     storedFiles: () => removeUnusedFiles(env),
     materialSaves: () => removeUnfinishedSaves(env.DB),
-    tutorRecords: () => removeExpiredTutorRecords(env.DB),
+    assistantRuns: () => removeOldRuns(env.DB),
     proposals: () => removeExpiredProposals(env.DB),
   }
   const results = await Promise.allSettled(Object.values(tasks).map(task => task()))
@@ -107,15 +105,13 @@ app.route('/account', accountExportRoutes)
 app.route('/', practiceRoutes)
 app.route('/', aiRoutes)
 app.route('/manager', tutorSkillRoutes)
-app.route('/manager', dataRoutes)
 app.route('/tools', learningToolRoutes)
 app.route('/', authoringRoutes)
 app.route('/', composingRoutes)
 app.route('/learning', learningRoutes)
-app.route('/', tutorConversationRoutes)
-app.route('/', tutorTrialRoutes)
 app.route('/', consentRoutes)
 app.route('/', lessonViewRoutes(app.fetch))
+app.route('/', assistantRoutes(app.fetch))
 
 /**
  * Agents connect through OAuth: the library serves discovery, client registration, tokens and revocation, and admits

@@ -19,7 +19,7 @@ This is about the design of the tables, not their contents. Every table of today
 | `collections` | Keyed. `audience` becomes an assignment |
 | `practice_set_drafts` | `practice_sets`, keyed. One id for the set across its releases, in place of a slug |
 | `practice_set_questions`, `catalog_releases`, `catalog_questions`, `catalog_answer_keys`, `question_images`, `collection_exams` | Keyed. A release is named by its set and version |
-| `catalog_question_search`, `material_search` | Rebuilt, with the organization as a search term |
+| `catalog_question_search`, `material_search` | `material_search` is rebuilt, with the organization as a search term. The search of questions is gone with its page: people and the assistant find practice sets by title |
 | `materials`, `material_files`, `material_sections`, `material_passages` | Keyed |
 | `learning_lectures` | Keyed. Gains the revision submitted for review |
 | `learnings`, `learning_modules`, `lecture_pages`, `lecture_media`, `lecture_narration`, `learning_guides` | Keyed |
@@ -30,8 +30,8 @@ This is about the design of the tables, not their contents. Every table of today
 | `learning_boards` | `boards`, keyed. Keeps title, goal, place and size. Its revision and write token go in phase 3 |
 | `board_items`, `tutor_proposals` | Replaced by board rooms in phase 3 |
 | `board_images` | Keyed. From phase 3 it also records whether its board still uses the image, as the room reports |
-| `tutor_conversations`, `tutor_turns`, `tutor_runs` | Keyed |
-| `active_tutor_runs`, `tutor_steers` | Removed in phase 3. The run holds this |
+| `tutor_conversations`, `tutor_turns`, `tutor_runs` | Replaced by `conversations`, `conversation_turns` and `assistant_runs`, one kind for [every page](assistant.md) |
+| `active_tutor_runs`, `tutor_steers` | Removed. A conversation has one running row in `assistant_runs` |
 | `ai_credentials`, `hosted_ai_profiles`, `ai_media_settings`, `ai_speech_voices`, `tutor_skills`, `hosted_ai_group_routes` | Keyed. `hosted_ai_profiles` becomes `ai_profiles`, and `hosted_ai_group_routes` becomes `ai_group_assignments`. The platform's optional default profile and key live in platform settings |
 | `hosted_ai_settings`, `ai_trace_settings`, `site_language_settings`, `site_sign_in_settings`, `site_limits` | `organization_settings` and `ai_settings`, one row per organization |
 | `ai_account_allowances`, `account_quotas`, `group_quotas`, `ai_daily_usage` | Keyed. The first two become `ai_member_allowances` and `member_quotas` |

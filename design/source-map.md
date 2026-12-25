@@ -20,7 +20,7 @@ frontend/src/
   features/settings/  an organization's settings: sections.ts lists each with how it stands, useSettings.ts reads them once and saves one
   features/ai/  an organization's AI: parts.ts lists each part with how it stands, useAi.ts reads it once and sends each change at its revision, ConnectModelDialog connects a model
   app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here
-                is moved, and features/ manage, site-settings, tutor-skills, data-privacy, search and generate, a
+                is moved, and features/ manage, site-settings, tutor-skills, data-privacy and generate, a
                 learning's boards, conversations, own materials and editor, and tutor/ wait for their turn, unreachable until then.
                 Who and where: session.ts (the person and their organizations), organization.ts (the open organization, what its
                 member may do, and `orgRequest`, which every call of its pages goes through), pageAccess.ts with AccessGate (the
@@ -45,17 +45,10 @@ frontend/src/
                 (LearningView reads it once for its pages, `useLearning`), its mistakes, and lectures/ (LectureStudy, usePlace)
                 on lesson/LessonBoard, the one surface a lesson is played on, for learners and for authors who preview it.
                 account/ the front door (StartView), joining, sign-in methods and appearance, policies
-  tutor/        the one conversation view (TutorConversation: switcher, new and delete, the full conversation's "start
-                another", an optional first request and suggestions) used by Search, Practice and Learning, inside TutorDock
-                (a side panel on wide screens, a bottom sheet otherwise, at `tutorDock` of `useLayoutBreakpoints` in ui/breakpoints.ts; a page makes room
-                for the panel with one rule, `has-[.tutor-dock]`, as the shell's framed layouts do); the panel,
-                TutorInput, TutorActivity and TutorReply (also used directly on lectures and personal boards by BoardTutor,
-                where BoardTranscript lays out the active thread in world coordinates or the phone reading column), exchange rendering and CitationSheet (a cited section beside the conversation and the board, one per page: Search,
-                Practice and Learning provide it); the conversation API
-                client (conversations.ts: list, open, ask, steer, stop, delete, report, and citations.ts) and the one
-                composable for a place's conversations (useConversation: list, open, drafts, streamed text, steer and stop,
-                retries, delete, report); TutorTurnReport (sharing a turn with the owner); TutorTrial (the one staff trial form:
-                a sample question answered with a draft skill, guide or system prompt)
+  assistant/    the assistant on every page: AssistantButton and AssistantPanel, which the shell shows beside the page or, on
+                phones, over its lower part; useAssistant (the open conversation and the run in progress), place.ts (a page says
+                what is open on it), AskAboutThis (on selected words), AfterMistake (after a wrong answer), AssistantPast
+  tutor/        the released tutor's view, which boards wait with (BoardTutor, BoardTranscript)
   ui/           shared presentation: MarkdownText, question rendering, publication actions, domain icons, document text extraction
                 (documentText.ts, pdfText.ts, outlineSections.ts, with on-device text recognition of scanned pages in ocr.ts and the
                 trained data the build copies in ocrFiles.ts; materialLanguage.ts), an SVG figure written in the illustration vocabulary with SVGO (svgFigure.ts), a presentation's slides drawn and sanitized (slides.ts), a Lottie animation checked before it is stored (animation.ts), Mermaid (mermaid.ts), list order (listOrder.ts), a file saved from the browser (download.ts),
@@ -90,8 +83,8 @@ packages/shared/src/   API contracts, one file per domain, with no import cycles
                        lesson-checks.ts (what a valid lesson can still do better, found from its data), storyboard.ts (a lesson as pictures: each step as it ends, and halfway through what it moves),
                        lesson-motion.ts (timed tracks by motion family: transforms, traces, a shown value such as an animation's playhead, scenario states, a model's view; bindings), lesson-scene.ts (keyframes, active bindings
                        and sampled object and part poses), lesson.ts (the lesson format, its checks and replay, its
-                       narration by step), tutor.ts (tutor limits, replies, images, stream events, voice, conversation kinds, places, turns
-                       and reports), ...
+                       narration by step), tutor.ts (tutor limits, replies, images, stream events, voice, conversation kinds, places and
+                       turns, until boards move), assistant.ts (the assistant's places, jobs, limits and events), ...
 workers/
   src/site.ts   public Worker: assets, rate limits on passkey sign-in, one-time links, provider sign-in and agent OAuth (`signInLimits`), HSTS, strips the agent
                 session header, forwards /api/v1/* and the OAuth discovery paths to the application Worker
@@ -128,21 +121,16 @@ workers/
                 practice share (attempts.ts: the rules of each kind of attempt, where an attempt and its questions open, `keyShown`, the
                 one rule for an answer key, and the tables of open mistakes, which begin at the learner's wrong answers); until the
                 tutor and boards move, the rules before organizations (repository.ts, unmoved-attempts.ts);
-                the one grading engine for every item (grading.ts), question search (search.ts), the one material store of
+                the one grading engine for every item (grading.ts), the one material store of
                 both scopes, a collection's and a learner's own, with its passages, the one citation rule and a material's read and
                 original (materials.ts: MaterialStore, the saves both scopes share, and Materials; citations.ts:
                 citableMaterial), originals uploaded (material-files.ts) and transcribed (material-transcripts.ts), the
                 full-text search text of passages and questions (material-text.ts), question images (question-images.ts), the
                 routes that read materials and images (reading-routes.ts), and question
                 generation (generation.ts)
-  src/tutor/    agent loop and prompt (agent.ts), catalog and mistakes tools with their evidence (catalog-tools.ts), board
-                tools (board-tools.ts), streamed runs and traces (run.ts), the one conversation store (conversations.ts: the
-                conversation and turn routes, replay, retention cleanup, reports, steer and stop routes; kinds register their
-                place rules with `tutorKind`; recent conversations and the one voice route), active run controls (control.ts:
-                activeTutorRun), retrieval and citations (materials.ts, quotes.ts: a quotation kept only when its passage says
-                it), collisions on the board (board-layout.ts), the tools' JSON Schemas from Zod (tool.ts), skills (skills.ts;
-                skill-file.ts, how every path reads a `SKILL.md`; skill-routes.ts, the Tutor skills routes), the staff trial
-                (trial.ts), speech
+  src/tutor/    how the assistant teaches, as its organization sets it: skills (skills.ts; skill-file.ts, how every path reads a
+                `SKILL.md`; skill-routes.ts), and speech (speech.ts). Waiting for boards: their tools (board-tools.ts), what they
+                may cover (board-layout.ts), the tools' JSON Schemas from Zod (tool.ts) and lesson-instructions.ts
   src/learning/ learnings for learners (repository.ts: overview, lectures with their lessons, question
                 stops graded and recorded as the learner's lesson attempt, progress), a learning's mistakes (mistakes.ts: its
                 items and the open mistakes list. A Mistake board uses the same open-mistake predicate and projects question and response
@@ -156,29 +144,28 @@ workers/
                 publishing; authoring-routes.ts; composing-routes.ts: the lesson's paged read and guarded saves, narration rounds and
                 section text; authoring-sources.ts: guarded lesson saves; authoring-input.ts: request schemas MCP tools reuse),
                 learners' feedback on lectures, read by the owner (feedback.ts), a lesson's files, images and animations each for objects of its kind (lecture-media.ts), narration prepared in rounds (narration-clips.ts, lecture-narration.ts), the
-                bytes of text an account keeps for its text quota (text-use.ts), a Mistake board laid out in cards (card-layout.ts), the learning tutor kind (tutor-kind.ts: a conversation's learning, lecture or
-                board, its teaching and readable turns), tutor proposals, the one record of each, applied to boards
+                bytes of text an account keeps for its text quota (text-use.ts), a Mistake board laid out in cards (card-layout.ts), tutor proposals, the one record of each, applied to boards
                 (board-proposals.ts), board images (board-images.ts), every kind's use for the one sweep of stored files (stored-file-uses.ts)
   src/practice/ practice, exams and mistakes (routes.ts). What a learner is offered (offers.ts). How an attempt starts, one class
                 for each kind of source behind one interface (origins.ts). The attempts themselves (repository.ts), the one way a
                 command changes one (attempts.ts), where an exam stands (exam-standing.ts), and a learning's mistakes
-                (mistakes.ts). A question that no longer opens keeps its place as `unavailable`. The Practice tutor
-                kind (tutor-kind.ts: an answered question's conversation and its teaching)
-  src/tools/    search, the cited sections the citation sheet opens from a tutor reply, a lesson object or a board item (citations.ts) and generation routes, the Search tutor kind (search-tutor.ts), the registry of every
-                kind (tutor-conversations.ts), whose routes the app mounts and whose reports and shown replies the owner's tutor
-                reports and the account export read, the staff tutor trial route (tutor-trials.ts), and the account's data export
-                of every record kind (account-export.ts, `GET /account/export`). Each tutor reply passes the live conversation read's
-                access and evidence checks. D1 applies the page's byte budget to record JSON, with an exception for the
-                first record. The cursor uses the shared sort codec (sortCursor, sortCursorOf). The routers mount in app.ts
+                (mistakes.ts). A question that no longer opens keeps its place as `unavailable`.
+  src/tools/    generating questions and reading aloud (routes.ts), and the account's data export of every record kind
+                (account-export.ts, `GET /account/export`). D1 applies the page's byte budget to record JSON, with an exception
+                for the first record. The cursor uses the shared sort codec (sortCursor, sortCursorOf)
   src/management/ the manager workspace: people (people-repository.ts, people-routes.ts: accounts, invitations and recovery
                 links, status, sessions and deletion, roles, permissions and delegations, learner groups, the audit log), content
                 (content-repository.ts, content-routes.ts: collections and their previews, practice-set drafts, materials and
                 their documents, exams), the workspace directories (workspace.ts), the staff access both share (staff-repository.ts),
                 the site's limits and every account's and group's quotas, owner-only (quota-routes.ts; quotas.ts: an account's
                 quotas and use as Users shows them),
-                the site's language and sign-in routes (site-routes.ts), and data retention and tutor report routes (data-routes.ts)
-  src/mcp/      MCP server and tools (server.ts; app-call.ts, the app's API called in-process with the agent's session; lesson-guide.ts;
+                the site's language and sign-in routes (site-routes.ts)
+  src/mcp/      MCP server (server.ts) and the tools of agents (tools.ts), which the assistant uses too; app-call.ts, the app's API called
+                in-process in the session of an agent or a person; lesson-guide.ts;
                 lesson-view.ts, a picture of a draft page taken by Browser Run with a sealed ticket), OAuth consent API (consent.ts). The connections themselves are access/agents.ts
+  src/assistant/ the assistant (design/platform/assistant.md): asking and conversations (routes.ts, conversations.ts), what the page
+                shows (context.ts), how each job is done (instructions.ts), what it can look up (tools.ts), the one agent loop
+                (run.ts), questions that wait for their answer (waiting.ts), and the links of a reply (links.ts)
   schema.sql    D1 schema, all a new deployment starts from (it has no content), with structural checks only (JSON shape, columns
                 null together, single-row settings, foreign keys); code lists and limits live in the shared contract and are checked
                 at the route; scripts/ operator-link.mjs and account-link.mjs (the SQL and one-time link that create or recover an
@@ -193,7 +180,7 @@ tutor-skills/   example tutor skills, one folder per skill with its SKILL.md; a 
                 local preview imports them all
 ```
 
-Worker modules depend only downward: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` (dependency-cruiser, `.dependency-cruiser.cjs`) enforces this order, the separation of frontend features, and the absence of import cycles. Platform imports nothing above it: the AI layer adds `aiMedia` (the site's media capabilities, read once a route needs them) to Hono's context variables, and the session route in sign-in reads the tutor model and the offered capabilities from the AI layer below it. Tools reads an attempt's reviewed question from Practice to authorize a Practice Tutor citation. Practice reads a lecture's guide and cited sections for the Practice Tutor and checks a checkpoint's lecture through the platform visibility predicates. Learning records lesson answers and reads checkpoint attempts and mistakes through the attempt store in `catalog/attempts.ts`; nothing in Learning imports Practice.
+Worker modules depend only downward: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → assistant → app`. `pnpm boundaries` (dependency-cruiser, `.dependency-cruiser.cjs`) enforces this order, the separation of frontend features, and the absence of import cycles. Platform imports nothing above it: the AI layer adds `aiMedia` (the site's media capabilities, read once a route needs them) to Hono's context variables, and the session route in sign-in reads the tutor model and the offered capabilities from the AI layer below it. Practice checks a checkpoint's lecture through the platform visibility predicates. Learning records lesson answers and reads checkpoint attempts and mistakes through the attempt store in `catalog/attempts.ts`; nothing in Learning imports Practice.
 
 ## Where features and settings belong
 

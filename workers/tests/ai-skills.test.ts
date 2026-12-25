@@ -6,7 +6,7 @@ import { api, call, expectStatus, json, manage } from './helpers/api'
 import { skillMarkdownField } from '../src/tutor/skill-file'
 import { requestTokens, systemPrompt, userInput } from './helpers/completion'
 import {
-  auditEvents, command, mixedQuestions, owner, publishedPractice, searching, signedIn, sql, startAttempt, unique, choose,
+  auditEvents, command, mixedQuestions, owner, publishedPractice, signedIn, sql, startAttempt, unique, choose,
 } from './helpers/fixtures'
 import { modelProvider } from './helpers/model-provider'
 import { askPracticeTutor, askSearchTutor, reportTurn, scriptTool } from './helpers/tutor'
@@ -34,7 +34,7 @@ async function staffAccounts() {
   const staff = await owner()
   const reader = await signedIn('skill-reader', { role: 'manager', management: ['ai.config.read'] })
   const editor = await signedIn('skill-editor', { role: 'manager', management: ['ai.config.read', 'ai.config.write'] })
-  const learner = await signedIn('alice', { permissions: searching })
+  const learner = await signedIn('alice', { permissions: ['practice.view'] })
   return { staff, reader, editor, learner }
 }
 

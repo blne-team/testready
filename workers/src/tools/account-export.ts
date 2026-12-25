@@ -9,7 +9,6 @@ import { hostedRoute, reauthorize } from '../platform/authorization'
 import { badRequest, bytePage, type App, type RequestContext } from '../platform/http'
 import { sortCursor, sortCursorOf } from '../platform/request'
 import { sessionDigest } from '../platform/identity'
-import { shownTutorReply } from './tutor-conversations'
 
 /** A column that orders a kind's records, with a value that sorts before every value it holds. */
 interface ExportKey {
@@ -35,7 +34,7 @@ const progress = attemptProgress('a')
 /**
  * Every kind of the account's records, in the order of the export and of `AccountExportRecord`. Learnings the account
  * created are exported whole, as their drafts with their syllabus, lessons and tutor guide; of staff learnings, only what
- * the learner added. A turn's reply is exported as the learner sees it (`shownTutorReply`).
+ * the learner added.
  */
 const kinds = {
   learning: {
@@ -113,17 +112,12 @@ const kinds = {
       'answeredAt', x.answered_at)`,
   },
   conversation: {
-    keys: [text('c.id')], from: 'tutor_conversations c ON c.user_id = owned.id',
-    data: `json_object('kind', 'conversation', 'id', c.id, 'place', json(CASE c.kind
-        WHEN 'practice' THEN json_object('kind', c.kind, 'attemptId', c.attempt_id, 'questionId', c.question_id)
-        WHEN 'learning' THEN json_object('kind', c.kind, 'learningId', c.learning_id, 'lectureId', c.lecture_id, 'boardId', c.board_id)
-        ELSE json_object('kind', c.kind) END),
-      'title', c.title, 'updatedAt', c.updated_at)`,
+    keys: [text('c.id')], from: 'conversations c ON c.member_id = owned.id',
+    data: `json_object('kind', 'conversation', 'id', c.id, 'title', c.title, 'updatedAt', c.updated_at)`,
   },
   turn: {
-    keys: [text('c.id'), counter('t.turn_index')], from: 'tutor_conversations c ON c.user_id = owned.id JOIN tutor_turns t ON t.conversation_id = c.id',
-    data: `json_object('kind', 'turn', 'conversationId', c.id, 'index', t.turn_index, 'question', t.question,
-      'steers', json(COALESCE(t.steers, '[]')), 'reply', json(${shownTutorReply()}))`,
+    keys: [text('c.id'), counter('t.turn_index')], from: 'conversations c ON c.member_id = owned.id JOIN conversation_turns t ON t.conversation_id = c.id',
+    data: `json_object('kind', 'turn', 'conversationId', c.id, 'index', t.turn_index, 'place', json(t.place), 'question', t.question, 'about', t.about, 'reply', t.reply)`,
   },
   lectureFeedback: {
     keys: [text('f.id')], from: 'lecture_feedback f ON f.user_id = owned.id',

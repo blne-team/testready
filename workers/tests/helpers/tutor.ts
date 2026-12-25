@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { newId, tutorImageDataLimit, type TutorBoardState, type TutorKind } from '@testready/shared'
-import { api, call, type CallOptions, json, rawCall } from './api'
+import { api, call, type CallOptions, json } from './api'
 import { type ChatRequest, historyTurns, latestUserMessage, type Reply, toolCall, toolResults, userInput } from './completion'
 import { modelProvider } from './model-provider'
 
@@ -44,7 +44,7 @@ const conversationPlace = (id: string) => env.DB.prepare(`SELECT learning_id AS 
 export const askTutor = async (cookie: string, body: TurnBody, at?: TurnRef | string) => call(...await turnRequest(cookie, body, at))
 
 /** Asks as {@link askTutor} does, and answers the tutor's event stream as the Worker sends it. */
-export const streamTutor = async (cookie: string, body: TurnBody, at?: TurnRef | string) => rawCall(...await turnRequest(cookie, body, at))
+export const streamTutor = async (cookie: string, body: TurnBody, at?: TurnRef | string) => call(...await turnRequest(cookie, body, at))
 
 type TurnBody = { kind: TutorKind; place?: object; previous?: number; [field: string]: unknown }
 

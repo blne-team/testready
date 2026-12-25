@@ -34,7 +34,7 @@ describe('account deletion', () => {
     const { staff, reader, peer, readers, practice, lecturePath, learningPath, learningId } = fixture
     // Another learner of the learning, whose records stay.
     await sql('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', readers, peer.id)
-    await grant(reader.id, 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'learning.boards', 'learning.create', 'search.view', 'search.explain')
+    await grant(reader.id, 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'learning.boards', 'learning.create')
 
     const { path, attempt } = await startAttempt(reader.cookie, { slug: practice.slug, version: 1 })
     const questionId = attempt.currentQuestion.question.id

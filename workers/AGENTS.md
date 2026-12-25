@@ -4,7 +4,7 @@
 
 ## Modules
 
-A module imports only those before it: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` enforces it. When a lower module needs something from a higher one, the higher one registers it (`tutorKind`), or the shared part moves down.
+A module imports only those before it: `platform → access → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → assistant → app`. `pnpm boundaries` enforces it. When a lower module needs something from a higher one, the shared part moves down.
 
 ## A route
 

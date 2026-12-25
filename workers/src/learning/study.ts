@@ -318,6 +318,14 @@ export class Study extends ScopedRepository {
     return saved ? 'saved' : 'changed'
   }
 
+  /** The item of question stop `questionId` of the published lesson with its key, for the Worker's own use; null when there is none that opens. */
+  async stop(learningId: string, id: string, questionId: string): Promise<Item | null> {
+    const item = await this.prepare(`${withMe} SELECT (SELECT json_extract(stop.value, '$.item') FROM (SELECT l.id AS lecture) sl JOIN ${lessonStopsOf('sl.lecture', 'publication')}
+        WHERE json_extract(stop.value, '$.kind') = 'question' AND json_extract(stop.value, '$.id') = ?5 LIMIT 1) AS item
+      ${lectureFrom} WHERE ${lectureRead}`, id, learningId, questionId).first<string | null>('item')
+    return item === null ? null : JSON.parse(item) as Item
+  }
+
   /**
    * Grades and records the member's answer to question stop `questionId` of published lecture revision `revision` with
    * the grading engine, as an answer of their lesson attempt at that revision, which the first answer starts; the stop

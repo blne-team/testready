@@ -12,9 +12,9 @@ const unitTests = 'tests/unit/**/*.test.ts'
  */
 const waiting = [
   'access', 'ai-skills', 'ai-unmoved', 'board-items', 'board-media', 'catalog-lists',
-  'collection-preview', 'conversations', 'cpu-budget', 'data', 'learning', 'learning-data',
-  'learning-integrity', 'material-uses', 'media-queue', 'pi-tutor', 'practice-unmoved', 'quotas',
-  'tutor', 'tutor-board',
+  'collection-preview', 'cpu-budget', 'data', 'learning', 'learning-data',
+  'learning-integrity', 'material-uses', 'media-queue', 'practice-unmoved', 'quotas',
+  'tutor-board',
 ]
 
 export default defineConfig(async () => {

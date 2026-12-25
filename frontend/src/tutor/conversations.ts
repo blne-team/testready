@@ -1,6 +1,5 @@
 import type {
-  Locale, RecentTutorConversations, TutorConversationList, TutorConversationPage, TutorKind, TutorQuestion, TutorTranscription,
-  TutorTrial, TutorTrialRequest, TutorTurnResult,
+  Locale, TutorConversationList, TutorConversationPage, TutorKind, TutorQuestion, TutorTranscription, TutorTurnResult,
 } from '@testready/shared'
 import { hostedRequest, hostedStream, type TutorStreamUpdate } from '@/app/http'
 
@@ -20,9 +19,6 @@ export const tutorConversations = {
   /** One place's conversations, newest first, or the page after `cursor`. */
   list: (kind: TutorKind, place: ConversationPlace, cursor: string | undefined, signal: AbortSignal) =>
     hostedRequest<TutorConversationList>(`/tutor/conversations?${placeQuery(kind, place, cursor ? [['cursor', cursor]] : [])}`, signal),
-  /** The learner's latest conversations of `kind` across its places, each named by what it is about. */
-  recent: (kind: TutorKind, signal: AbortSignal) =>
-    hostedRequest<RecentTutorConversations>(`/tutor/conversations/recent?${new URLSearchParams({ kind })}`, signal),
   /** A spoken question for a conversation at the place, as text in `locale`. */
   transcribe: (kind: TutorKind, place: ConversationPlace, locale: Locale, audio: Blob, signal: AbortSignal) =>
     hostedRequest<TutorTranscription>(`/tutor/transcriptions?${placeQuery(kind, place, [['locale', locale]])}`, signal, 'POST', audio),
@@ -38,11 +34,4 @@ export const tutorConversations = {
     hostedRequest<void>(`/tutor/runs/${encodeURIComponent(runId)}/steers`, signal, 'POST', { text }),
   /** Stops the run in progress. */
   stop: (runId: string, signal: AbortSignal) => hostedRequest<void>(`/tutor/runs/${encodeURIComponent(runId)}/stop`, signal, 'POST'),
-  /** Shares one turn with the site owner. */
-  report: (turnId: string, signal: AbortSignal) =>
-    hostedRequest<void>(`/tutor/turns/${encodeURIComponent(turnId)}/report`, signal, 'POST', { share: true }),
 }
-
-/** Staff try a draft tutor configuration, a skill or a learning's guide, on a sample question. */
-export const tryTutor = (request: TutorTrialRequest, signal: AbortSignal) =>
-  hostedRequest<TutorTrial>('/tutor/trials', signal, 'POST', request)

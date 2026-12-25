@@ -169,19 +169,19 @@ CREATE TABLE role_opens (
   state INTEGER NOT NULL,
   PRIMARY KEY (role_id, permission, state)
 ) STRICT, WITHOUT ROWID;
-CREATE TRIGGER role_permissions_added AFTER INSERT ON role_permissions WHEN new.permission IN ('content.read', 'content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate') BEGIN
+CREATE TRIGGER role_permissions_added AFTER INSERT ON role_permissions WHEN new.permission IN ('content.read', 'content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'generate.run', 'speech.use', 'images.generate') BEGIN
   INSERT OR IGNORE INTO role_opens (role_id, permission, state)
     SELECT held.role_id, held.permission, state.value FROM role_permissions held JOIN json_each('[0,1,2,3]') state
-    WHERE held.role_id = new.role_id AND held.permission IN ('content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate')
+    WHERE held.role_id = new.role_id AND held.permission IN ('content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'generate.run', 'speech.use', 'images.generate')
       AND (state.value < 2 OR held.permission = 'content.discover' OR EXISTS (SELECT 1 FROM role_permissions drafts WHERE drafts.role_id = new.role_id AND drafts.permission = 'content.read'))
     UNION SELECT held.role_id, free.value, state.value FROM role_permissions held JOIN json_each('["learning.view","practice.view","practice.submit"]') free JOIN json_each('[1,3]') state
     WHERE held.role_id = new.role_id AND held.permission = 'content.discover';
 END;
-CREATE TRIGGER role_permissions_removed AFTER DELETE ON role_permissions WHEN old.permission IN ('content.read', 'content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate') BEGIN
+CREATE TRIGGER role_permissions_removed AFTER DELETE ON role_permissions WHEN old.permission IN ('content.read', 'content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'generate.run', 'speech.use', 'images.generate') BEGIN
   DELETE FROM role_opens WHERE role_id = old.role_id;
   INSERT INTO role_opens (role_id, permission, state) SELECT * FROM (
     SELECT held.role_id, held.permission, state.value FROM role_permissions held JOIN json_each('[0,1,2,3]') state
-    WHERE held.role_id = old.role_id AND held.permission IN ('content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'search.view', 'search.explain', 'generate.run', 'speech.use', 'images.generate')
+    WHERE held.role_id = old.role_id AND held.permission IN ('content.discover', 'learning.view', 'learning.boards', 'learning.create', 'learning.explain', 'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'generate.run', 'speech.use', 'images.generate')
       AND (state.value < 2 OR held.permission = 'content.discover' OR EXISTS (SELECT 1 FROM role_permissions drafts WHERE drafts.role_id = old.role_id AND drafts.permission = 'content.read'))
     UNION SELECT held.role_id, free.value, state.value FROM role_permissions held JOIN json_each('["learning.view","practice.view","practice.submit"]') free JOIN json_each('[1,3]') state
     WHERE held.role_id = old.role_id AND held.permission = 'content.discover') WHERE EXISTS (SELECT 1 FROM roles WHERE id = old.role_id);
@@ -205,8 +205,8 @@ INSERT INTO roles (id, name, kind) VALUES
   ('personal', 'Personal', 'personal'),
   ('board-editor', 'Board editor', 'board'),
   ('board-viewer', 'Board viewer', 'board');
-INSERT INTO role_permissions (role_id, permission) SELECT 'owner', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","search.view","search.explain","generate.run","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","members.delete","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view","privacy.manage","reports.read","organization.close"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'administrator', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","search.view","search.explain","generate.run","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view"]');
+INSERT INTO role_permissions (role_id, permission) SELECT 'owner', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","generate.run","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","members.delete","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view","privacy.manage","reports.read","organization.close"]');
+INSERT INTO role_permissions (role_id, permission) SELECT 'administrator', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","generate.run","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'people-manager', value FROM json_each('["members.read","members.invite","members.suspend","access.read","groups.read","groups.members.read","groups.members.write"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'account-recovery', value FROM json_each('["members.read","members.recover","members.sessions.revoke"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'ai-manager', value FROM json_each('["ai.config.read","ai.config.write","groups.read","members.read"]');
@@ -968,54 +968,32 @@ CREATE TABLE room_cleanup (
   PRIMARY KEY (organization_id, board_id, conversation_id)
 ) STRICT, WITHOUT ROWID;
 
-CREATE TABLE tutor_conversations (
-  organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL, kind TEXT NOT NULL,
-  session_digest TEXT REFERENCES sessions(token_digest) ON DELETE CASCADE,
-  attempt_id TEXT, question_id TEXT, learning_id TEXT, lecture_id TEXT, board_id TEXT,
-  title TEXT NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER,
+-- What members asked the assistant. A conversation goes with its member from page to page: each turn says where it was asked.
+CREATE TABLE conversations (
+  organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL, title TEXT NOT NULL, updated_at INTEGER NOT NULL,
   PRIMARY KEY (organization_id, id),
-  CHECK (CASE kind
-    WHEN 'search' THEN session_digest IS NOT NULL AND expires_at IS NOT NULL AND attempt_id IS NULL AND question_id IS NULL AND learning_id IS NULL AND lecture_id IS NULL AND board_id IS NULL
-    WHEN 'practice' THEN attempt_id IS NOT NULL AND question_id IS NOT NULL AND session_digest IS NULL AND expires_at IS NULL AND learning_id IS NULL AND lecture_id IS NULL AND board_id IS NULL
-    ELSE learning_id IS NOT NULL AND session_digest IS NULL AND expires_at IS NULL AND attempt_id IS NULL AND question_id IS NULL
-      AND (lecture_id IS NULL OR board_id IS NULL) END),
-  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (organization_id, member_id, attempt_id) REFERENCES attempts(organization_id, member_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (organization_id, learning_id) REFERENCES learnings(organization_id, id) ON DELETE CASCADE
+  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX tutor_conversations_place ON tutor_conversations(organization_id, member_id, kind, updated_at DESC, id DESC);
-CREATE INDEX tutor_conversations_practice ON tutor_conversations(organization_id, member_id, attempt_id, question_id);
-CREATE INDEX tutor_conversations_learning ON tutor_conversations(organization_id, learning_id);
-CREATE INDEX tutor_conversations_lecture ON tutor_conversations(organization_id, lecture_id);
-CREATE INDEX tutor_conversations_board ON tutor_conversations(organization_id, board_id);
-CREATE INDEX tutor_conversations_session ON tutor_conversations(session_digest);
-CREATE INDEX tutor_conversations_expiry ON tutor_conversations(expires_at) WHERE expires_at IS NOT NULL;
-CREATE TABLE tutor_turns (
+CREATE INDEX conversations_latest ON conversations(organization_id, member_id, updated_at DESC, id DESC);
+CREATE TABLE conversation_turns (
   organization_id TEXT NOT NULL, id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_index INTEGER NOT NULL CHECK (turn_index >= 1),
-  submission_id TEXT NOT NULL, request_digest TEXT NOT NULL, locale TEXT NOT NULL, question TEXT,
-  -- A turn that suggested something on a board says so; the suggestions stay in the room, under this turn's id.
-  reply TEXT NOT NULL CHECK (json_valid(reply)),
-  steers TEXT CHECK (steers IS NULL OR (json_valid(steers) AND json_type(steers) = 'array')),
-  evidence TEXT NOT NULL CHECK (json_valid(evidence) AND json_type(evidence) = 'array'),
-  catalog TEXT NOT NULL CHECK (json_valid(catalog) AND json_type(catalog) = 'array'),
-  revisions TEXT NOT NULL CHECK (json_valid(revisions) AND json_type(revisions) = 'object'), reported_at INTEGER,
-  PRIMARY KEY (organization_id, id), UNIQUE (organization_id, conversation_id, turn_index), UNIQUE (organization_id, conversation_id, submission_id),
-  FOREIGN KEY (organization_id, conversation_id) REFERENCES tutor_conversations(organization_id, id) ON DELETE CASCADE
+  place TEXT NOT NULL CHECK (json_valid(place)), locale TEXT NOT NULL, question TEXT NOT NULL, about TEXT, reply TEXT NOT NULL,
+  -- The ids of what the reply rests on, all of which the member must still be able to open to be shown it.
+  sources TEXT NOT NULL CHECK (json_valid(sources) AND json_type(sources) = 'array'),
+  PRIMARY KEY (organization_id, id), UNIQUE (organization_id, conversation_id, turn_index),
+  FOREIGN KEY (organization_id, conversation_id) REFERENCES conversations(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX tutor_turns_reports ON tutor_turns(organization_id, reported_at DESC, id DESC) WHERE reported_at IS NOT NULL;
-CREATE TABLE tutor_runs (
-  organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL, kind TEXT NOT NULL, locale TEXT NOT NULL,
-  -- The conversation it answers in, which its first turn may still have to create, and the request it answers.
-  conversation_id TEXT NOT NULL, submission_id TEXT NOT NULL,
+CREATE TABLE assistant_runs (
+  -- A run has the id of the turn it answers. The conversation may still have to be made with it.
+  organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL, conversation_id TEXT NOT NULL, job TEXT NOT NULL,
   -- `status` is null while it runs.
   started_at INTEGER NOT NULL, status INTEGER, trace TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(trace)), content TEXT CHECK (content IS NULL OR json_valid(content)),
   PRIMARY KEY (organization_id, id),
   FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX tutor_runs_started ON tutor_runs(organization_id, started_at);
-CREATE INDEX tutor_runs_member ON tutor_runs(organization_id, member_id);
-CREATE UNIQUE INDEX tutor_runs_one_at_a_time ON tutor_runs(organization_id, conversation_id) WHERE status IS NULL;
-CREATE UNIQUE INDEX tutor_runs_submission ON tutor_runs(organization_id, conversation_id, submission_id) WHERE status IS NULL OR status = 200;
+CREATE INDEX assistant_runs_started ON assistant_runs(started_at);
+CREATE INDEX assistant_runs_member ON assistant_runs(organization_id, member_id);
+CREATE UNIQUE INDEX assistant_runs_one_at_a_time ON assistant_runs(organization_id, conversation_id) WHERE status IS NULL;
 
 -- ───────────────────────────── A record and its resource ─────────────────────────────
 
@@ -1042,15 +1020,7 @@ CREATE TRIGGER boards_stay BEFORE UPDATE OF member_id ON boards WHEN new.member_
 
 CREATE TRIGGER lectures_deleted AFTER DELETE ON learning_lectures BEGIN
   UPDATE attempts SET checkpoint_lecture_id = NULL WHERE organization_id = old.organization_id AND checkpoint_lecture_id = old.id;
-  UPDATE tutor_conversations SET lecture_id = NULL WHERE organization_id = old.organization_id AND lecture_id = old.id;
 END;
 CREATE TRIGGER boards_deleted AFTER DELETE ON boards BEGIN
   INSERT OR IGNORE INTO room_cleanup (organization_id, board_id, created_at) VALUES (old.organization_id, old.id, CAST(unixepoch('subsec') * 1000 AS INTEGER));
-  UPDATE tutor_conversations SET board_id = NULL WHERE organization_id = old.organization_id AND board_id = old.id;
-END;
--- A conversation's suggestions are in the room of its board, or of the member's board on its lecture.
-CREATE TRIGGER conversations_deleted AFTER DELETE ON tutor_conversations WHEN old.board_id IS NOT NULL OR old.lecture_id IS NOT NULL BEGIN
-  INSERT OR IGNORE INTO room_cleanup (organization_id, board_id, conversation_id, created_at)
-    SELECT organization_id, id, old.id, CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM boards
-    WHERE organization_id = old.organization_id AND (id = old.board_id OR (member_id = old.member_id AND lecture_id = old.lecture_id));
 END;

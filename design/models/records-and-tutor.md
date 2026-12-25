@@ -1,6 +1,6 @@
 # Records and the tutor
 
-**Status: being built in phase 1.** [Attempts](../../workers/src/practice/repository.ts), progress and feedback are built and tested. Conversations follow, with runs in phase 3. Part of the [models](README.md). Design: [Access](../platform/access.md), [Board rooms and tutor runs](../platform/board-rooms.md#tutor-runs).
+**Status: being built in phase 1.** [Attempts](../../workers/src/practice/repository.ts), progress, feedback and [conversations](../../workers/src/assistant/conversations.ts) are built and tested. A run is [part of its request](#today) until boards, and what follows under [A run](#a-run) is the plan for them. Part of the [models](README.md). Design: [Access](../platform/access.md), [Board rooms and tutor runs](../platform/board-rooms.md#tutor-runs).
 
 ## Tables
 
@@ -11,16 +11,18 @@ erDiagram
   attempt_items ||--o{ attempt_answers : answered
   memberships ||--o{ lecture_progress : keeps
   memberships ||--o{ lecture_feedback : sends
-  memberships ||--o{ tutor_conversations : has
-  tutor_conversations ||--o{ tutor_turns : has
-  memberships ||--o{ tutor_runs : "traced in"
+  memberships ||--o{ conversations : has
+  conversations ||--o{ conversation_turns : has
+  memberships ||--o{ assistant_runs : "traced in"
 ```
 
 These records are not resources. They carry `member_id`, every statement matches it to the session's member, and no role reaches them.
 
 **An attempt says what kind it is:** practising a set, a lecture's checkpoint, the mistakes of a learning, an exam, or a lesson as it is studied. Each kind has its own columns, which the table checks, and one entry in [`attemptRules`](../../workers/src/catalog/attempts.ts) for when verdicts show, whether an answer stands, and what a review goes over. A new kind is a new entry there and a class in [origins.ts](../../workers/src/practice/origins.ts), and nothing else branches.
 
-**Turns no longer hold drawings.** A turn that suggested something on a board says so. The suggestions stay in the board's room, under the turn's id. Deleting the conversation lists them for removal.
+**A conversation is not of a kind or a place.** It is with [the assistant](../platform/assistant.md), and goes on from page to page. Each turn says where it was asked (`place`), the words it was about (`about`), and what the reply rests on (`sources`), all of which the member must still be able to open to be shown the reply.
+
+**Turns will not hold drawings** (plan). A turn that suggested something on a board says so. The suggestions stay in the board's room, under the turn's id. Deleting the conversation lists them for removal.
 
 ## Types
 
@@ -48,6 +50,14 @@ export type RunEvent = { id: number } & (
 /** What an answered turn rests on. It is shown only while its member can still read all of it. */
 export interface TurnBasis { evidence: MaterialReference[]; catalog: { query: string; references: unknown[] }[]; lecture: { id: string; revision: number } | null; guideRevision: number | null }
 ```
+
+## Today
+
+A run is the request that asks, answered as Server-Sent Events. Its row in `assistant_runs` has the id of the turn it answers, so a repeated request finds the answer it had.
+
+- **When the page goes away** the run goes on, so the answer is there on return, unless the person had stopped it.
+- **Each time it asks the model or uses a tool,** it checks that nobody stopped it and that no timed exam has begun.
+- **The trace** has the model, rounds, tools and times. What was said is kept beside it (`content`) only while the member lets the organization look at copies.
 
 ## A run
 
@@ -137,9 +147,9 @@ Storage inside a run: `request`, `steps`, `events` and `steers`. It holds a lear
 | Rule | Kept by |
 | --- | --- |
 | A record belongs to one member | `member_id` in its key, matched to the session |
-| One run at a time in a conversation, and one answer to a request | Two unique indexes on `tutor_runs`. `ask` inserts the row before it starts the run |
-| A page that is reloaded finds its run | `tutor_runs` names the conversation, which `open` answers with its unfinished run |
+| One run at a time in a conversation, and one answer to a request | The key and a unique index of `assistant_runs`. `begin` inserts the row before the run starts |
+| A page that is reloaded finds its run (plan) | `assistant_runs` names the conversation, which `open` answers with its unfinished run |
 | A run that died does not block its conversation | `ask` and the daily job close runs older than a run may last, as failed |
 | Nothing answers while a timed exam runs | `examRunning()` in the access module, one indexed lookup, before a run starts and before each model request |
 | A repeated step changes nothing twice | Batch ids made from the run and the tool call |
-| A turn is shown only while its basis can be read | `readable` in the kind's rules, as today |
+| A turn is shown only while its basis can be read | `sources`, matched against the access rule as the conversation is read |

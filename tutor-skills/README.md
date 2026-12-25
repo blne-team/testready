@@ -36,9 +36,7 @@ Update the four unchanged names in place and add `explain-concept` and `guided-p
 Keep site-wide rules in the system prompt and course-specific methods in the learning's teaching guide.
 A skill cannot grant access to tools, records or answer keys.
 
-The staff trial uses the staff member's model and allowance for one question. A draft replaces an enabled skill
-of the same name in that trial. Use a learner account to check follow-ups, graded work, private sources and boards.
-For instance, ask for a plot of two functions on a personal board, inspect the axes and then ask for an explanation
+To try a skill, enable it and ask as a learner: check follow-ups, a question that waits for its answer, and a reply
 in words only. Check the result with the models and interface languages your learners use.
 
 ## Evaluate changes in the repository
@@ -52,14 +50,13 @@ to its model ID and `TUTOR_EVAL_KEY` to a test credential in the environment. Li
 synthetic cases to that provider and can incur charges. They bypass site allowances. Start with a subset.
 
 ```sh
-pnpm --dir workers run eval:tutor --live --case hint --case plot > /tmp/tutor-results.jsonl
+pnpm --dir workers run eval:tutor --live --case waiting --case wrong > /tmp/tutor-results.jsonl
 ```
 
-Omit the case flags to run the full set. Each line records the review criteria, answer or error, tool calls,
-token usage, time and any successful board proposal. Compare each answer and drawing against its criteria.
-Some cases also record structural checks, such as whether requested coordinates actually appear in a plot.
-Check whether the model loaded a skill, whether a tool succeeded and whether the figure teaches the right relationship. Repeat variable cases before
-drawing conclusions. A successful request alone says little about teaching quality.
+Omit the case flags to run the full set. Each line records the review criteria, answer or error, tool calls and time.
+Compare each answer against its criteria, and repeat variable cases before drawing conclusions. A successful request
+alone says little about teaching quality.
 
-The runner uses the tutor loop and board validation with fixed example data, material lookups and page placement.
-It does not read a site's database or exercise retrieval, permissions, playback, citation filtering or rendering.
+The runner uses the assistant's instructions and loop with fixed pages, and only the tools for arithmetic and skills.
+It reads no database, and does not exercise retrieval, permissions, links, or the check that holds back a reply that gives
+an answer away.

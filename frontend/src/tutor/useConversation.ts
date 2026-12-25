@@ -323,13 +323,6 @@ export function useConversation(options: ConversationOptions) {
     }, 'tutorConversationDeleteError')
   }
 
-  /** Shares turn `id` with the site owner. */
-  async function report(id: string, signal: AbortSignal) {
-    await tutorConversations.report(id, signal)
-    const turn = turns.value.find(entry => entry.id === id)
-    if (turn && !signal.aborted) turn.reported = true
-  }
-
   /** Adds the learner's message to the run in progress. */
   async function steer(text: string) {
     const id = runId.value
@@ -436,7 +429,7 @@ export function useConversation(options: ConversationOptions) {
         })
       } catch (cause) {
         if (signal.aborted) return
-        if (cause instanceof HostedRequestError && cause.code === 'tutor_stopped') {
+        if (cause instanceof HostedRequestError && cause.code === 'assistant_stopped') {
           result = 'restored'
           if (!draft.value.trim()) restoreDraft(prompt)
           controlError.value = 'workspaceTutorStopped'
@@ -525,7 +518,7 @@ export function useConversation(options: ConversationOptions) {
     composer, view, openId, summary, turns, before, available, full, previews, conversations, moreConversations, listTask,
     draft, attachment, pending, streaming, runId, steers, steering, stopping, controlError, failed, unavailable,
     busy, message, failure, run,
-    readDraft, focus, fillDraft, editFailed, retry, open, readEarlier, listConversations, changePlace, startNew, remove, report,
+    readDraft, focus, fillDraft, editFailed, retry, open, readEarlier, listConversations, changePlace, startNew, remove,
     steer, stop, ask, resume, askNew, transcribe,
   }
 }

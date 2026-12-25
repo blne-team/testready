@@ -3,7 +3,7 @@
  */
 
 /** Worker modules, lowest first: each may import only modules below it. `app.ts` and `site.ts` sit on top. */
-const workerLayers = ['platform', 'access', 'ai', 'sign-in', 'catalog', 'tutor', 'learning', 'practice', 'tools', 'management', 'mcp']
+const workerLayers = ['platform', 'access', 'ai', 'sign-in', 'catalog', 'tutor', 'learning', 'practice', 'tools', 'management', 'mcp', 'assistant']
 
 const layerRules = workerLayers.map((layer, index) => ({
   name: `worker-layer-${layer}`,
@@ -34,7 +34,7 @@ module.exports = {
       name: 'shared-frontend-code-without-features',
       comment: 'app/, tutor/, ui/ and i18n/ serve every feature, so they import none (the router alone wires features in).',
       severity: 'error',
-      from: { path: '^frontend/src/(app|tutor|ui|i18n)/', pathNot: '^frontend/src/app/router\\.ts$' },
+      from: { path: '^frontend/src/(app|assistant|tutor|ui|i18n)/', pathNot: '^frontend/src/app/router\\.ts$' },
       to: { path: '^frontend/src/features/' },
     },
     {

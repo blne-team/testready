@@ -80,5 +80,7 @@ const leftOpen = ref(true)
         <slot />
       </div>
     </div>
+    <!-- What stands beside the page and takes room from it. -->
+    <slot name="beside" />
   </div>
 </template>

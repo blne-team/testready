@@ -1,6 +1,6 @@
 # Access
 
-**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content and exams are built too; those on boards come with them. Agents connect to an organization and pause during an exam; the tutor's pause comes with its move. The pages of people, groups and roles are built, and a place's own Access page and *Explain* are not. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
+**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content and exams are built too; those on boards come with them. Agents connect to an organization, and they and the assistant pause during an exam. The pages of people, groups and roles are built, and a place's own Access page and *Explain* are not. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
 
 One question covers every check: **may this member do this, here?** One module answers it, from one kind of record, with one SQL rule.
 
@@ -66,12 +66,10 @@ Learner permissions keep today's names. They now apply at a scope instead of the
 | `learning.view` | Open learnings, lectures and their materials | Organization, collection, item |
 | `learning.boards` | Keep boards and own materials in a learning | Organization, collection, learning |
 | `learning.create` | Make own learnings from a collection | Organization, collection |
-| `learning.explain` | The tutor in learnings and on boards | Organization, collection, learning |
+| `learning.explain` | [The assistant](assistant.md) as tutor, in learnings and on boards | Organization, collection, learning |
 | `practice.view`, `practice.submit` | See practice sets and exams, and answer them | Organization, collection, item |
 | `practice.answers` | See answers and explanations | Organization, collection, item |
-| `practice.explain` | The tutor on an answered question | Organization, collection, item |
-| `search.view` | Find questions of these practice sets in Search | Organization, collection, item |
-| `search.explain` | The tutor in Search, over these collections | Organization, collection |
+| `practice.explain` | The assistant as coach, at a question of these | Organization, collection, item |
 | `generate.run`, `speech.use`, `images.generate` | Generate questions, use voice, create images | Organization |
 | **Content staff** | | |
 | `content.read`, `content.write`, `content.publish` | Read drafts and keys, edit, publish and archive. Creating a collection needs `content.write` at the organization | Organization, collection, learning |
@@ -121,7 +119,7 @@ Prerequisites stay as today: for example, `practice.submit` works only together 
 | **Personal** | The member's own space | Everything under *Personal space* above |
 | **Board editor**, **Board viewer** | Board | `board.view`, `board.edit` and `board.agents`, or `board.view` alone |
 
-Search, voice, images, generating questions and own learnings are not in a built-in learner role. An organization adds them with a role of its own. The *Personal* role is created with the membership and cannot be removed. Board roles are given only by sharing a board, never on the access pages.
+Voice, images, generating questions and own learnings are not in a built-in learner role. An organization adds them with a role of its own. The *Personal* role is created with the membership and cannot be removed. Board roles are given only by sharing a board, never on the access pages.
 
 ### How today's arrangements look
 
@@ -157,7 +155,7 @@ These are the only attributes the module reads. Each is typed code. Organization
 | Place | A lecture's board opens while the person can open that lecture. Any other board, and own materials, need the learning to open for them and `learning.boards` there. A member can remove their own at any time. An own learning opens while its member has `learning.view` at its collection |
 | Sharing | A board in someone else's space opens only while the organization allows [shared boards](learning-with-agents.md#several-people-on-one-board) |
 | Agent ceiling | A connected agent needs the permission being checked both from the person and from its own roles, unless it may do everything they may, and the organization may keep agents from some of staff's. The other conditions here are checked for the person only |
-| Assessment | While a member has a timed exam running, every tutor and connected agent is paused for them in that organization. At an unanswered question stop, the tutor gets the question without its choices or answer |
+| Assessment | While a member has a timed exam running, the [assistant](assistant.md) and every connected agent are paused for them in that organization. At a question that waits for its answer, the assistant gets it without its choices or key, and the Worker holds back a reply that gives the answer away |
 
 ## How a check runs
 
@@ -274,7 +272,7 @@ Every check needs both the agent and its person, so it never reaches more than t
 
 Its tools are the organization's own calls, and it is offered those its roles can use.
 
-The built-in tutor needs no assignment. It acts only while the person holds the tutor permission for that place, and its tools are fixed in code.
+The [assistant](assistant.md) needs no assignment. It acts in the person's own session, so it reaches what they reach, and only where they hold the permission its job needs.
 
 ## The module
 
@@ -302,8 +300,8 @@ All three are built from the one rule. The TypeScript copy of the decision disap
 | Learnings, lectures, progress, mistakes | `learning.view` on the learning or a module in it. An own learning: `personal.view`, and `learning.view` at its collection |
 | Boards and own materials | `board.*` on the board, or `personal.*` on the material, with the *Place* condition |
 | Material text and files | `learning.view` on the material, or `personal.view` for an own one |
-| Search, generate, speech | `search.view`, `generate.run`, `speech.use` |
-| Tutor conversations | To ask: the place's tutor permission, which is `learning.explain`, `practice.explain` or `search.explain`, and on a board `board.agents`. To read: permission to open the place. To stop a run or delete a conversation: it is one's own |
+| Generate, speech | `generate.run`, `speech.use` |
+| The assistant's conversations | To ask: what its job there needs (`assistantNeeds`), which is `learning.explain`, `practice.explain`, or elsewhere either of them or `content.read`, and on a board `board.agents`. What the place shows is read by the person's own request. To read, stop or delete: it is one's own |
 | Learning authoring | `content.read` or `content.write` on the learning. An own learning needs `personal.manage`, and `learning.create` at its collection |
 | Collections, practice-set drafts, exams, materials in the manager workspace | `content.read`, `content.write`, `content.publish` |
 | Collection audience and preview | `content.audience.write` |

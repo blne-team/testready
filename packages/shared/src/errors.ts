@@ -31,7 +31,7 @@ export const hostedErrorCodes = [
   'sign_in_provider_taken', 'sign_in_provider_unreachable',
   // Practice; `no_mistakes` when a learner practises their mistakes, or makes a Mistake board, with none open; `exam_changed` when an exam was
   // withdrawn or republished since the learner opened it
-  'attempt_not_found', 'attempt_conflict', 'invalid_action', 'no_mistakes', 'mistake_board_too_large', 'exam_changed',
+  'attempt_conflict', 'invalid_action', 'no_mistakes', 'mistake_board_too_large', 'exam_changed',
   // Learning; `answer_limit` when a learner gave a question stop as many answers as one revision of a lesson takes;
   // `board_save_too_large` when one save of a board's changes exceeds `requestBodyLimits.board`, and
   // `plot_expressions_too_long` when the plot expressions of one save or one lesson page exceed
@@ -47,16 +47,18 @@ export const hostedErrorCodes = [
   // lesson (`ids`), or orders a page it neither writes nor has (`pages`); one larger than a lesson save's body (`maxBytes`,
   // `requestBodyLimits.lesson`)
   'lesson_media_unknown', 'lesson_id_taken', 'lesson_page_unknown', 'lesson_too_large',
-  // Tutor conversations: a question that does not follow the last turn, or a retried submission that differs from the
+  // Conversations with the assistant: a question that does not follow the last turn, or a retried submission that differs from the
   // recorded one; a conversation at its turn limit; an account at its conversation limit
   'conversation_changed', 'conversation_full', 'conversation_limit',
+  // The assistant: while the person has a timed exam running, while it answers them already, once they stop it, and when
+  // all it had to say gave away a question they have yet to answer
+  'assistant_paused', 'assistant_busy', 'assistant_stopped', 'assistant_gave_away',
   // AI and the tutor; `ai_credential_in_use` when a key to delete is still named by a profile or media capability, and
-  // `ai_profile_in_use` when a profile to delete is the site default or assigned to a group; `tutor_context_changed` when
-  // what a conversation rests on changed; `tutor_reply_limit` when a tutor run used its steps or its reply's output budget
-  // before answering
+  // `ai_profile_in_use` when a profile to delete is the site default or assigned to a group; `tutor_reply_limit` when
+  // a run used its steps or its reply's output budget before answering
   'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_endpoint_unavailable', 'ai_endpoint_mismatch',
   'ai_credential_name_taken', 'ai_credential_in_use', 'ai_profile_name_taken', 'ai_profile_in_use', 'ai_provider_auth', 'ai_provider_settings',
-  'ai_provider_failed', 'tutor_context_changed', 'tutor_stopped', 'tutor_steer_limit', 'tutor_reply_limit', 'tutor_request_too_large',
+  'ai_provider_failed', 'tutor_reply_limit',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',
   // A lecture's narration could not be prepared: the speech provider failed, or a clip could not be claimed yet
   'narration_failed',

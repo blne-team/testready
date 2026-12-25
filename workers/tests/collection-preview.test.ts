@@ -12,8 +12,8 @@ import { askTutor, conversationPath, explainPractice, explainSearch, requestText
 
 beforeAll(() => seedModelProfile('openai/gpt-4o', 'openrouter'))
 
-const learning = ['learning.view', 'practice.view', 'practice.submit', 'search.view']
-const tutors = ['learning.explain', 'practice.answers', 'practice.explain', 'search.explain']
+const learning = ['learning.view', 'practice.view', 'practice.submit']
+const tutors = ['learning.explain', 'practice.answers', 'practice.explain']
 
 /** The collection's revision, as the workspace lists it to `cookie`. */
 async function collectionRevision(cookie: string, collection: string): Promise<number> {

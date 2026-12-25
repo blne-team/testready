@@ -18,6 +18,8 @@ import AttemptNavigator from './AttemptNavigator.vue'
 import AttemptResults from './AttemptResults.vue'
 import { namedItself, placesAbove, sourceLabel } from './attemptSource'
 import { useExamClock } from './examClock'
+import AfterMistake from '@/assistant/AfterMistake.vue'
+import { useAssistantPlace } from '@/assistant/place'
 import { examOf, useAttempt } from './useAttempt'
 import ContentName from '@/ui/ContentName.vue'
 
@@ -45,6 +47,16 @@ const ending = computed(() => exam.value
 const confirmingEnd = ref(false)
 const sheetOpen = ref(false)
 
+useAssistantPlace(() => {
+  const [saved, slot] = [attempt.value, current.value]
+  if (!saved) return null
+  return {
+    place: { kind: 'attempt', attemptId: props.attemptId }, asleep: !!exam.value && active.value,
+    ...slot && { label: i18n.t('assistantQuestion', { n: i18n.n(slot.position + 1) }) },
+    ...slot && !slot.response ? { question: 'waits' as const } : slot?.feedback && !slot.feedback.correct && { question: 'wrong' as const },
+  }
+})
+
 function end() {
   confirmingEnd.value = false
   void act({ type: 'finish' })
@@ -70,10 +82,15 @@ const following = computed(() => {
 // Another question, and the results, begin at the top, and say where the learner is.
 const scrollArea = useTemplateRef<HTMLElement>('scrollArea')
 const place = useTemplateRef<HTMLElement>('place')
+/** Saving takes a moment. Someone who went on meanwhile to write to the assistant beside the page is not taken from it. */
+function focusOn(element?: { focus: (options: FocusOptions) => void } | null) {
+  const at = document.activeElement
+  if (!at || at === document.body || scrollArea.value?.contains(at)) element?.focus({ preventScroll: true })
+}
 watch(() => [attempt.value?.position, attempt.value?.status], (_now, [before]) => {
   if (before === undefined) return
   scrollArea.value?.scrollTo({ top: 0 })
-  place.value?.focus({ preventScroll: true })
+  focusOn(place.value)
 }, { flush: 'post' })
 // Once an answer is checked its button is gone, and going on is what is left to do.
 const onward = useTemplateRef<ComponentPublicInstance>('onward')
@@ -81,7 +98,7 @@ const checked = ref(false)
 watch(busy, working => {
   if (working || !checked.value) return
   checked.value = false
-  if (current.value?.feedback) unrefElement(onward)?.focus({ preventScroll: true })
+  if (current.value?.feedback) focusOn(unrefElement(onward))
 }, { flush: 'post' })
 function check(response: ItemResponse) {
   checked.value = !exam.value
@@ -136,8 +153,11 @@ function check(response: ItemResponse) {
       <div v-if="attempt && active" class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <div class="grid min-w-0 gap-4">
           <QuestionCard v-if="current" :key="current.position" :exam="!!exam" :question="current.question" :question-number="current.position + 1" :response="response"
-            :verdict="current.feedback" :locked="locked" :image-src="current.question.image && questionImageUrl(current.question.image.id)" @draft="draft" @submit="check" />
+            :verdict="current.feedback" :locked="locked" :image-src="current.question.image && questionImageUrl(current.question.image.id)" @draft="draft" @submit="check">
+            <template v-if="current.feedback && !current.feedback.correct && !exam" #after-verdict><AfterMistake :question="current.question.item.prompt" /></template>
+          </QuestionCard>
           <WorkspaceNotice v-else :text="i18n.t('attemptQuestionUnavailable')" />
+
           <nav class="flex justify-between gap-2" :aria-label="i18n.t('examNavigator')">
             <Button variant="outline" type="button" :disabled="busy || attempt.position === 0" @click="move(attempt.position - 1)">
               <ArrowLeft class="rtl:rotate-180" aria-hidden="true" />{{ i18n.t('practicePrevBtn') }}

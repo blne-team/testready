@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { useId } from 'vue'
 import { toast } from 'vue-sonner'
 import { learningLimits, type TutorGuideDraft } from '@testready/shared'
 import { useDraft } from '@/app/useDraft'
@@ -13,7 +13,6 @@ import { Textarea } from '@/ui/components/textarea'
 import FilePicker from '@/ui/FilePicker.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { authoring } from './api'
-import TutorTrial from '@/tutor/TutorTrial.vue'
 import PublicationActions from '@/ui/PublicationActions.vue'
 import PublicationBadge from '@/ui/PublicationBadge.vue'
 import DiscardChangesGuard from '@/ui/DiscardChangesGuard.vue'
@@ -29,7 +28,6 @@ const utf8BytesPerChar = 3
 const guideFileBytes = learningLimits.guide * utf8BytesPerChar
 const { draft: instructions, dirty, commit } = useDraft(() => guide.value?.instructions ?? '')
 /** The draft to try: the guide as edited, once it has any text. */
-const trial = computed(() => instructions.value.trim() ? { guide: { learningId: props.learningId, instructions: instructions.value } } : null)
 
 function save() {
   if (!props.canWrite || !dirty.value || !instructions.value.trim()) return
@@ -105,7 +103,6 @@ function importGuide(file: File) {
         <CardDescription>{{ i18n.t('tutorGuideTestHint') }}</CardDescription>
       </CardHeader>
       <CardContent>
-        <TutorTrial :draft="trial" />
       </CardContent>
     </Card>
   </div>

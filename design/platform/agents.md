@@ -13,7 +13,7 @@
 | **When connecting** | *Read* or *Read and draft*, everywhere the person may | Everything I may do, or only the roles and places I choose |
 | **Roles** | Two made for agents, which hold no publishing and nothing about people | The organization's own: *Author* at one course, *Group manager* of one group, or a role it made itself |
 | **Afterwards** | Disconnect | Also change its roles or their last day, at any time |
-| **Our own tutor** | Teaches learners | The same. Agents that people connect do not work on learners' boards |
+| **Our own agent** | Teaches learners | [One assistant on every page](assistant.md), which teaches learners and helps staff with these same tools. Agents that people connect do not work on learners' boards |
 
 ### Who controls it
 
