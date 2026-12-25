@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
-import type { OrganizationSession, Permission } from '@testready/shared'
+import { useQueryCache } from '@pinia/colada'
+import type { OrganizationLanguages, OrganizationSession, Permission } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { apiUrl, hostedRequest, putStoredFile } from './http'
 import { useSession } from './session'
@@ -15,6 +16,7 @@ export type OrganizationRefusal = 'signed-out' | 'not-a-member' | 'suspended'
 export const useOrganization = defineStore('organization', () => {
   const session = useSession()
   const i18n = useI18nStore()
+  const queries = useQueryCache()
   const current = shallowRef<OrganizationSession>()
   let opening: { slug: string; controller: AbortController; result: Promise<OrganizationRefusal | null> } | undefined
 
@@ -30,8 +32,12 @@ export const useOrganization = defineStore('organization', () => {
     return null
   }
 
-  /** Leaves the organization, or stops opening one. */
+  /** Leaves the organization, or stops opening one. What its pages read goes too. */
   function leave() {
+    for (const entry of queries.getEntries({ key: ['organization'] })) {
+      queries.cancel(entry)
+      queries.remove(entry)
+    }
     opening?.controller.abort()
     opening = undefined
     current.value = undefined
@@ -65,7 +71,13 @@ export const useOrganization = defineStore('organization', () => {
     if (current.value) current.value = { ...current.value, accessRequests: all ? waiting : Math.max(waiting, current.value.accessRequests) }
   }
 
-  return { current, open, close, may, countRequests }
+  /** Its staff changed the languages it offers. */
+  function setLanguages(languages: OrganizationLanguages) {
+    if (current.value) current.value = { ...current.value, languages }
+    i18n.applyLanguages(languages)
+  }
+
+  return { current, open, close, may, countRequests, setLanguages }
 })
 
 /** The path of `path` in the open organization. Only its pages call this, and they are shown once it is open. */

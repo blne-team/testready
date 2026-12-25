@@ -1,4 +1,4 @@
-import { learnerQuotaKeys, type GroupQuotas, type LearnerQuotas, type MemberStorage, type Locale, type OrganizationAuditDetails, type OrganizationSettings, type Permission, type SettingsSection } from '@testready/shared'
+import { learnerQuotaKeys, settingsPermissions, type GroupQuotas, type LearnerQuotas, type MemberStorage, type Locale, type OrganizationAuditDetails, type OrganizationSettings, type SettingsSection } from '@testready/shared'
 import { ScopedRepository } from '../access/repository'
 import { allowed, inPerson, learnerRole } from '../access/rule'
 import { AuditSql } from '../platform/audit'
@@ -14,20 +14,20 @@ const columns = { ...limitColumns, ...quotaColumns }
 /** Quotas as the columns of their tables. */
 const quotaValues = (quotas: LearnerQuotas) => Object.fromEntries(learnerQuotaKeys.map(key => [quotaColumns[key], quotas[key]]))
 
-/** Who may change each section, and how it lies in the row. */
-const sections: { [S in SettingsSection]: { permission: Permission; action: `settings.${S}_changed`; values: (section: OrganizationSettings[S]) => Record<string, string | number | null> } } = {
-  languages: { permission: 'settings.write', action: 'settings.languages_changed',
+/** How each section lies in the row. */
+const sections: { [S in SettingsSection]: { action: `settings.${S}_changed`; values: (section: OrganizationSettings[S]) => Record<string, string | number | null> } } = {
+  languages: { action: 'settings.languages_changed',
     values: value => ({ enabled_locales: JSON.stringify(value.enabled), default_locale: value.default, content_locale: value.content }) },
-  registration: { permission: 'settings.write', action: 'settings.registration_changed',
+  registration: { action: 'settings.registration_changed',
     values: value => ({ registration: Number(value.open), allowed_domains: JSON.stringify(value.domains), registration_group_id: value.groupId }) },
-  limits: { permission: 'limits.write', action: 'settings.limits_changed',
+  limits: { action: 'settings.limits_changed',
     values: ({ limits, quotas }) => ({ ...Object.fromEntries(Object.entries(limitColumns).map(([key, column]) => [column, limits[key as keyof typeof limits]])), ...quotaValues(quotas) }) },
-  retention: { permission: 'privacy.manage', action: 'settings.retention_changed', values: value => ({ trace_days: value.days }) },
-  agents: { permission: 'settings.write', action: 'settings.agents_changed', values: value => ({ agents: Number(value.allowed), agent_role_id: value.roleId }) },
-  subjects: { permission: 'settings.write', action: 'settings.subjects_changed', values: value => ({ subjects: JSON.stringify(value) }) },
+  retention: { action: 'settings.retention_changed', values: value => ({ trace_days: value.days }) },
+  agents: { action: 'settings.agents_changed', values: value => ({ agents: Number(value.allowed), agent_role_id: value.roleId }) },
+  subjects: { action: 'settings.subjects_changed', values: value => ({ subjects: JSON.stringify(value) }) },
 }
-export const settingsPermissions = [...new Set(Object.values(sections).map(section => section.permission))]
-export const sectionPermission = (section: SettingsSection) => sections[section].permission
+/** What changes any section, which reads them all. */
+export const settingsReaders = [...new Set(Object.values(settingsPermissions))]
 
 /** The table of members or groups, and who may see row ?3 of it. */
 const holders = {
@@ -41,7 +41,7 @@ export class SettingsRepository extends ScopedRepository {
   async read(): Promise<OrganizationSettings | null> {
     const row = await this.prepare(`SELECT enabled_locales AS enabled, default_locale AS defaultLocale, content_locale AS contentLocale, registration,
         allowed_domains AS domains, registration_group_id AS groupId, trace_days AS days, subjects, agents, agent_role_id AS agentRoleId, ${Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')}
-      FROM organization_settings WHERE organization_id = ?1 AND (${settingsPermissions.map(permission => allowed(permission, '?1')).join(' OR ')})`).first<SettingsRow>()
+      FROM organization_settings WHERE organization_id = ?1 AND (${settingsReaders.map(permission => allowed(permission, '?1')).join(' OR ')})`).first<SettingsRow>()
     if (!row) return null
     const { fileBytes, textBytes, learnings, boards, answerChars, uploadBytes, tutorBoardTokens, tutorObjectChars } = row
     return {
@@ -60,14 +60,14 @@ export class SettingsRepository extends ScopedRepository {
    * a person says it.
    */
   async save<S extends SettingsSection>(section: S, value: OrganizationSettings[S], expected: OrganizationSettings[S]) {
-    const { permission, action, values } = sections[section]
+    const { action, values } = sections[section]
     const [set, was] = [Object.entries(values(value)), Object.entries(values(expected))]
     const group = section === 'registration' ? (value as OrganizationSettings['registration']).groupId : null
     const role = section === 'agents' ? (value as OrganizationSettings['agents']).roleId : null
     const roleAt = 4 + set.length + was.length
     const [saved] = await this.db.batch([
       this.prepare(`UPDATE organization_settings SET ${set.map(([column], index) => `${column} = ?${index + 4}`).join(', ')}
-        WHERE organization_id = ?1 AND ${allowed(permission, '?1')} ${section === 'agents' ? `AND ${inPerson}` : ''} AND ${was.map(([column], index) => `${column} IS ?${index + 4 + set.length}`).join(' AND ')}
+        WHERE organization_id = ?1 AND ${allowed(settingsPermissions[section], '?1')} ${section === 'agents' ? `AND ${inPerson}` : ''} AND ${was.map(([column], index) => `${column} IS ?${index + 4 + set.length}`).join(' AND ')}
           AND (?3 IS NULL OR (EXISTS (SELECT 1 FROM groups WHERE organization_id = ?1 AND id = ?3)
             AND NOT EXISTS (SELECT 1 FROM role_assignments given WHERE given.organization_id = ?1 AND given.principal_id = ?3 AND NOT ${learnerRole('given.role_id')})))
           AND (?${roleAt} IS NULL OR EXISTS (SELECT 1 FROM roles WHERE id = ?${roleAt} AND kind = 'general' AND (organization_id IS NULL OR organization_id = ?1)))

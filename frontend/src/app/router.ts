@@ -67,6 +67,7 @@ export const router = createRouter({
         { path: 'manage/groups/:groupId?', name: 'groups', component: () => import('@/features/people/GroupsView.vue'), props: true, meta: { needs: pageNeeds('groups') } },
         { path: 'manage/roles/:roleId?', name: 'roles', component: () => import('@/features/people/RolesView.vue'), props: route => ({ roleId: route.params.roleId, from: route.query.from }), meta: { needs: pageNeeds('roles') } },
         { path: 'manage/requests', name: 'requests', component: () => import('@/features/people/RequestsView.vue'), meta: { needs: pageNeeds('requests') } },
+        { path: 'manage/settings/:section?', name: 'organization-settings', component: () => import('@/features/settings/SettingsView.vue'), props: true, meta: { needs: pageNeeds('organization-settings') } },
         { path: 'explore', name: 'explore', component: () => import('@/features/learning/explore/ExploreView.vue'), meta: { needs: pageNeeds('explore') } },
         { path: 'courses/:courseId', name: 'course', component: () => import('@/features/learning/course/CourseView.vue'), props: true,
           meta: { needs: pageNeeds('explore'), partOf: 'explore', viewKey: recordKey('courseId') } },

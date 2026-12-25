@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { Bot } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import type { MemberAction, MemberDetail } from '@testready/shared'
 import { useOrganization } from '@/app/organization'
@@ -13,6 +12,7 @@ import MovingList from '@/ui/MovingList.vue'
 import PageSection from '@/ui/PageSection.vue'
 import { useI18nStore } from '@/i18n/store'
 import BackLink from '@/ui/BackLink.vue'
+import { domainIcons as domain } from '@/ui/domainIcons'
 import ProgressBar from '@/ui/ProgressBar.vue'
 import { Badge } from '@/ui/components/badge'
 import { Button } from '@/ui/components/button'
@@ -95,7 +95,7 @@ const givable = computed(() => person.value?.access && organization.may('access.
         <MovingList>
           <li v-for="agent in read.agents" :key="agent.id" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
             <div class="grid min-w-0 flex-1 basis-48 gap-1 text-sm">
-              <p class="flex flex-wrap items-center gap-2 text-muted-foreground"><Badge variant="secondary"><Bot aria-hidden="true" /><bdi>{{ agent.name }}</bdi></Badge>{{ i18n.d(agent.connectedAt, 'date') }}</p>
+              <p class="flex flex-wrap items-center gap-2 text-muted-foreground"><Badge variant="secondary"><domain.agent aria-hidden="true" /><bdi>{{ agent.name }}</bdi></Badge>{{ i18n.d(agent.connectedAt, 'date') }}</p>
               <p v-if="agent.roles === null">{{ i18n.t('personAgentAll') }}</p>
               <AgentRoleWords v-for="role in agent.roles ?? []" :key="`${role.scope.id} ${role.roleId}`" :role="role" />
             </div>

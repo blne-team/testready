@@ -1,10 +1,10 @@
 import equal from 'fast-deep-equal'
 import { Hono } from 'hono'
-import { groupQuotasInput, memberQuotasInput, settingsInputs, type SettingsSection } from '@testready/shared'
+import { groupQuotasInput, memberQuotasInput, settingsInputs, settingsPermissions, type SettingsSection } from '@testready/shared'
 import { organizationRoute, unchanged } from '../access/routes'
 import { fail, type App, type RequestContext } from '../platform/http'
 import { idParam, parsed } from '../platform/request'
-import { sectionPermission, SettingsRepository } from './settings'
+import { SettingsRepository } from './settings'
 
 /** An organization's settings, a section at a time, and the quotas of its members and groups. */
 export const settingsRoutes = new Hono<App>()
@@ -17,7 +17,7 @@ route('GET', '/settings', 'member', 'organization', async c => {
 })
 
 for (const section of Object.keys(settingsInputs) as SettingsSection[]) {
-  route('PUT', `/settings/${section}`, sectionPermission(section), 'organization', async c => {
+  route('PUT', `/settings/${section}`, settingsPermissions[section], 'organization', async c => {
     const { value, expected } = await parsed(c, settingsInputs[section])
     if (await store(c).save(section, value, expected)) return c.json(await store(c).read())
     const now = (await store(c).read())?.[section] ?? null

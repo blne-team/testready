@@ -4,7 +4,7 @@ Where each part of TestReady lives today, and what it reuses. Search the code fi
 
 ## Tech stack
 
-- **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), vue-i18n (Composition API, messages compiled at run time without `eval`), TypeScript, Tailwind CSS 4, and shadcn-vue components (reka-ui, lucide icons) themed by `ui/theme.css`, whose tokens resolve to the Material You colour roles (`--md-*`, with the dark theme and accent palettes) in `assets/main.css`. Uploads are read in the browser: pdf.js, mammoth and the other importers into sections, tesseract.js for scanned pages, @jvmr/pptx-to-html to draw a presentation's slides (as HTML, sanitized by DOMPurify), SVGO to write an SVG figure in the lesson's illustration vocabulary, lottie-web (its light SVG build, which runs no expressions) to play Lottie animations, three for the shapes and views of a lesson's 3D models (drawn on a plain canvas, loaded with the first model), mediabunny to decode audio and video into speech clips, and hash-wasm for the SHA-256 of a streamed upload.
+- **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), Pinia Colada for what pages read and save, vue-i18n (Composition API, messages compiled at run time without `eval`), TypeScript, Tailwind CSS 4, and shadcn-vue components (reka-ui, lucide icons) themed by `ui/theme.css`, whose tokens resolve to the Material You colour roles (`--md-*`, with the dark theme and accent palettes) in `assets/main.css`. Uploads are read in the browser: pdf.js, mammoth and the other importers into sections, tesseract.js for scanned pages, @jvmr/pptx-to-html to draw a presentation's slides (as HTML, sanitized by DOMPurify), SVGO to write an SVG figure in the lesson's illustration vocabulary, lottie-web (its light SVG build, which runs no expressions) to play Lottie animations, three for the shapes and views of a lesson's 3D models (drawn on a plain canvas, loaded with the first model), mediabunny to decode audio and video into speech clips, and hash-wasm for the SHA-256 of a streamed upload.
 - **Workers:** Hono on Cloudflare Workers, D1 (SQLite), one private R2 bucket (`FILES`) for every stored file (lecture narration clips, materials' original files, board and lesson images, practice question images), KV for agent OAuth state (`OAUTH_KV`), rate-limit bindings. TestReady admits people itself: staff-issued one-time links and passkeys through `@simplewebauthn/server` and `@simplewebauthn/browser`, and optional Google, Microsoft or other OpenID Connect sign-in through `openid-client`, with providers the owner manages under Site → Sign-in; it sends no email. `@11ty/gray-matter` parses `SKILL.md`, and `stopword` builds passage search terms.
 - **Agents (MCP):** `@modelcontextprotocol/sdk` mounted with `@hono/mcp` serves the MCP server; `@cloudflare/workers-oauth-provider` serves OAuth discovery, client registration, tokens and refresh.
 - **AI:** `@earendil-works/pi-ai` and `@earendil-works/pi-agent-core` pinned to 1.8.x. The provider registry uses pi's text adapters and model catalogue. Tutor tools use Zod-derived JSON Schemas. Image generation uses pi-image and voice uses guarded HTTP.
@@ -16,8 +16,8 @@ Where each part of TestReady lives today, and what it reuses. Search the code fi
 ```text
 frontend/src/
   main.ts, App.vue
-  features/people/  Manage's people, groups and roles: words.ts names the permission catalogue, the built-in roles and the places
-                they apply; memberActions.ts says what may be done to a member; GiveRoleDialog gives a person or a group a role.
+  features/people/  Manage's people, groups and roles: memberActions.ts says what may be done to a member; GiveRoleDialog gives a person or a group a role.
+  features/settings/  an organization's settings: sections.ts lists each with how it stands, useSettings.ts reads them once and saves one
   app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here
                 is moved, and features/ manage, ai-settings, site-settings, tutor-skills, data-privacy, search and generate, a
                 learning's boards, conversations, own materials and editor, and tutor/ wait for their turn, unreachable until then.
@@ -31,7 +31,9 @@ frontend/src/
                 courses.ts, every list of courses and of what is in them, with one filter; SetRows and ExamRows, how sets and exams
                 are listed; homeChoice.ts, putting a course on Home and taking it off;
                 AskForAccess, LockedNotice and LockedContentDialog, asking for what is closed.
-                Shared by features: http.ts, useRequestTask (one request at a time with its outcome message), paging.ts with
+                accessWords.ts names the permission catalogue, the built-in roles and the places they apply; RoleChoice chooses a
+                role to give, and AgentRoleWords says one an agent holds.
+                Shared by features: http.ts, queries.ts (what an organization's pages read and save, over Pinia Colada), useRequestTask (one request at a time with its outcome message), paging.ts with
                 PagedRows (a paged list in each of its states), attempts.ts (starting an attempt and handing it to its page),
                 useDraft, sign-in (SignInOptions, ProviderButtons, passkeys.ts), place.ts, product.ts
   features/     Each owns its views, composables and api.ts, and never imports another.

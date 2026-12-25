@@ -1,5 +1,5 @@
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
-import { newId, practiceSetRequests, type CollectionDetail, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
+import { newId, practiceSetRequests, type CollectionDetail, type CreatedOrganization, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
 import { course, setQuestions } from './course.ts'
 import { createHash } from 'node:crypto'
 import { audit } from './audit.ts'
@@ -106,6 +106,14 @@ class Staff {
     await this.send('PUT', `/materials/${id}/sections`, { save, from: 0, sections, last: true })
     await this.send('PUT', `/materials/${id}/publication`, { revision: 0 })
     return id
+  }
+  /** An organization of its own, for a journey that changes how one is set up: its part of the address, and the link its first owner joins with. */
+  async found(name: string) {
+    const slug = `e2e-${newId().slice(-12)}`
+    const response = await this.request.post('/api/v1/platform/organizations', { data: { name, slug, owner: { name: 'Fay Founder', email: null } }, headers: { Origin: origin } })
+    expect(response.status(), `founding ${name}`).toBe(201)
+    const { ownerLink } = await response.json() as CreatedOrganization
+    return { slug, link: ownerLink.url }
   }
   /** Says who can open an item that had nothing of its own to say. */
   open = (item: string, opening: Opening) => this.send('PUT', `/access/${item}/opening`, { opening, expected: null })

@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { permissionsOfStaffPages, type Permission } from '@testready/shared'
+import { permissionsOfStaffPages, settingsPermissions, type Permission } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
 import { domainIcons } from '@/ui/domainIcons'
 
@@ -41,6 +41,7 @@ const manage = {
     { route: 'groups', label: 'navGroups', icon: domainIcons.group, needs: ['groups.read'] },
     { route: 'roles', label: 'navRoles', icon: domainIcons.role, needs: ['access.read', 'roles.manage'] },
     { route: 'requests', label: 'navRequests', icon: domainIcons.request, needs: permissionsOfStaffPages.requests, waiting: 'accessRequests' },
+    { route: 'organization-settings', label: 'settingsTitle', icon: domainIcons.organizationSettings, needs: [...new Set(Object.values(settingsPermissions))] },
   ],
 } as const satisfies Area
 

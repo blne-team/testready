@@ -1,6 +1,6 @@
 # Organizations
 
-**Status: being built in phase 1.** Accounts, memberships, signing in, joining, registering, recovery, creating an organization, its members, groups, roles and settings are built in the Worker, on a branch. The pages, suspending and closing are not. Part of the [platform redesign](../platform-redesign.md).
+**Status: being built in phase 1.** Accounts, memberships, signing in, joining, registering, recovery, creating an organization, its members, groups, roles and settings are built, with their pages, on a branch. The platform's pages, suspending and closing are not. Part of the [platform redesign](../platform-redesign.md).
 
 An organization is a tenant: a school, a training company or a team. It has its own members, groups, content, AI setup, settings and audit history. Nothing crosses from one organization to another except the person who belongs to both.
 
@@ -115,6 +115,7 @@ The rule is checked when the link is issued. Joining another organization ends a
 | Upload size, tutor's board budget, learner quotas | An upper bound | ✓ within the bound |
 | Trace retention | An upper bound | ✓ within the bound |
 | Shared boards | | ✓ off at first |
+| Whether members may connect agents, and the most of staff's work one may do | | ✓ on at first, without a limit ([agents](access.md#agents)) |
 | Total files, stored text, members, tokens on the platform's key | ✓ per organization | Sees its use |
 
 ### Which model and allowance a learner gets

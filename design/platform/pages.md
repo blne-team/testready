@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups and roles in Manage. Settings, Teach and Platform follow. 24 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups, roles and settings in Manage. AI, Teach and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -41,7 +41,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | **A person** | Understand and help one person | What may be done to them now, what they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, disconnect an agent, suspend |
 | **A group** | Run a class or a team | Members, the group's roles, its quotas | Add and remove members, give roles |
 | **Roles** | Decide what people may do | Every role, what it allows, and how often it is given | Make one, start from a built-in one, change or delete their own |
-| **Settings** | Set the organization up | Every section the person may change | Save one section |
+| **Settings** | Set the organization up | Every section, of which they see those they may change, each with how it stands now | Save one section. One that someone else changed meanwhile keeps what they typed, and says so |
 | **Platform** | Run the installation | Organizations with their state, owners and use | Create, suspend, invite an owner |
 
 The clickable screens for six of these were drawn first, and the counts, reasons and choices above come from them.
@@ -114,7 +114,7 @@ The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../fronten
 
 ## How pages behave
 
-**The rule for every page. Learn, people, groups and roles keep it; it is the plan for the rest.** The first Learn pages were lists of links with a badge: correct, and saying almost nothing. These are the decisions that came from looking at products that do this well, tried out in a clickable prototype first.
+**The rule for every page. Learn, people, groups, roles and settings keep it; it is the plan for the rest.** The first Learn pages were lists of links with a badge: correct, and saying almost nothing. These are the decisions that came from looking at products that do this well, tried out in a clickable prototype first.
 
 | What others found | What we do |
 | --- | --- |

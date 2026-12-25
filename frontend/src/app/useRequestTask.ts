@@ -160,6 +160,12 @@ export function requestMessage(error: unknown, fallback: TextKey): RequestMessag
   return (error.code && codeMessage(error.code, error.details, error.status)) || statusMessages[error.status] || fallback
 }
 
+/** `requestMessage`, and that a session ended or an action was refused. */
+export function failureMessage(error: unknown, fallback: TextKey): RequestMessage {
+  const status = error instanceof HostedRequestError ? error.status : 0
+  return status === 401 ? 'savedExpired' : status === 403 ? 'workspaceActionDenied' : requestMessage(error, fallback)
+}
+
 /**
  * Runs one request at a time for a view and keeps the message to show for its outcome. A denied or expired session goes
  * to `onDenied` with the message for an ended session or a refused action; other failures become the message for their
@@ -180,7 +186,7 @@ export function useRequestTask(onDenied?: (error: HostedRequestError) => void) {
       failure.value = { status: error.status, code: error.code }
       if (error.status === 401 || error.status === 403) {
         session.handleDenied(error)
-        message.value = error.status === 401 ? 'savedExpired' : 'workspaceActionDenied'
+        message.value = failureMessage(error, fallback)
         onDenied?.(error)
         return
       }

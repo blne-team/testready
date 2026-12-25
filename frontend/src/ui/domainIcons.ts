@@ -1,6 +1,6 @@
 import {
-  AudioLines, BookMarked, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, Dumbbell, FileText, GalleryHorizontalEnd, Inbox,
-  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search, ShieldCheck,
+  AudioLines, BookMarked, Bot, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, DoorOpen, Dumbbell, FileText, GalleryHorizontalEnd, Gauge, History, Inbox,
+  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search, Settings2, ShieldCheck, Tags,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
 
@@ -38,6 +38,14 @@ export const domainIcons = {
   role: ShieldCheck,
   request: Inbox,
   passkey: KeyRound,
+  agent: Bot,
+  // An organization's settings
+  organizationSettings: Settings2,
+  languages: Languages,
+  joining: DoorOpen,
+  subject: Tags,
+  limit: Gauge,
+  retention: History,
   linkedIdentity: IdCard,
   // AI
   modelProfile: Cpu,

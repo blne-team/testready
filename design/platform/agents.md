@@ -21,7 +21,7 @@
 | --- | --- |
 | **The person** | Choose its roles as it connects, and change them in Settings, in the dialog that gives a person a role. It offers only what they hold themself |
 | **Whoever manages that person** | See their agents on the person's page with what each may do, and disconnect one. They cannot give one more |
-| **The organization** | Decide in its settings whether people may connect agents at all, and the most of staff's work one may do, as a role. *Author*, say, keeps every agent from publishing. The API has it; its page comes with the other settings |
+| **The organization** | Decide in its settings whether people may connect agents at all, and the most of staff's work one may do, as a role. *Author*, say, keeps every agent from publishing. Set under *Settings* |
 
 Three examples:
 

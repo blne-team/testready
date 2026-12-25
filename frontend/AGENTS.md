@@ -46,6 +46,7 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 ## State and requests
 
 - An organization's pages call the Worker through `orgRequest` (`app/organization.ts`), typed with the shared contract, in the feature's `api.ts`, or in `app/` when several features make the call. Only signing in and the platform use `hostedRequest`.
+- **New pages of an organization read with `useOrganizationQuery` and save with `useSave`** (`app/queries.ts`, over Pinia Colada). What was read is kept in memory, shared between pages and changed by a save, so going back costs no request. A key begins with what it holds, and a save puts its answer in the cache (`setQueryData`) or invalidates the key. Older pages move to it one area at a time; until then they use the two helpers below.
 - `useRequestTask` runs one request at a time and holds its message. `useDraft` holds an editor's draft. `usePagedList` and `readWhole` read pages, and `PagedRows` shows a paged list in each of its states. Do not write another.
 - Requests cost money. Keep interface state in the browser, combine reads, and never poll.
 - A page declares whom it is for (`meta.for`) and the permissions that open it (`meta.needs`), and its area lists it in `app/areas.ts`. `AccessGate` enforces it; pages do not check again. What a person may do with a record, the record says (`can`).

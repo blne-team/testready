@@ -3,6 +3,7 @@ import { aiTraceRetentionLimits } from './hosted-ai.ts'
 import { groupPriority } from './limits.ts'
 import { courseLimits } from './course.ts'
 import { isLocale, supportedLocales, type Locale } from './locales.ts'
+import type { Permission } from './permissions.ts'
 import { learnerQuotaRanges, siteLimitRanges, type LearnerQuotas, type SiteLimitValues } from './quotas.ts'
 import { emailDomainPattern } from './site.ts'
 
@@ -59,6 +60,10 @@ const subjects = z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().
 const section = <T extends z.ZodType>(schema: T) => z.strictObject({ value: schema, expected: schema })
 export const settingsInputs = { languages: section(languages), registration: section(registration), limits: section(limits), retention: section(retention), subjects: section(subjects), agents: section(agents) }
 export type SettingsSection = keyof typeof settingsInputs
+/** What changes each section, held for the whole organization. */
+export const settingsPermissions = {
+  languages: 'settings.write', registration: 'settings.write', limits: 'limits.write', retention: 'privacy.manage', subjects: 'settings.write', agents: 'settings.write',
+} as const satisfies Record<SettingsSection, Permission>
 export type OrganizationSettings = { [S in SettingsSection]: z.output<typeof settingsInputs[S]>['value'] }
 
 /** `PUT …/quotas/members/:id` and `…/quotas/groups/:id`: quotas of their own, or null for none, guarded by those staff read. */

@@ -152,7 +152,8 @@ contracts needs both apps' type checks.
 | `frontend/src/features/manage` | frontend checks, frontend `requests` (directory lookups and preview choices); Worker `quotas`, `collection-preview`, `question-images`, `materials`, `exams`, `identity` |
 | `frontend/src/features/ai-settings`, `tutor-skills` | frontend checks; Worker `ai-profiles`, `ai-capabilities`, `ai-skills` |
 | `frontend/src/features/data-privacy` | frontend checks; Worker `data`, `ai-capabilities`, `conversations`, `tutor`, `study` |
-| `frontend/src/features/site-settings` | frontend checks; Worker `site-languages`, `identity`, `quotas` |
+| `frontend/src/features/settings` | frontend checks; Worker `settings`; the journey `setting-up` |
+| `frontend/src/features/site-settings` | frontend checks; Worker `sign-in` |
 | `frontend/src/features/account` | frontend checks, frontend `policies`; browser journeys `access`, `connecting`; Worker `sign-in`, `mcp` |
 | `packages/shared/src/board-object.ts`, `board-object-schema.ts`, `board-model.ts`, `board.ts`, `lesson.ts`, `lesson-moments.ts`, `lesson-motion.ts`, `lesson-scene.ts`, `illustration.ts`, `lottie.ts`, `lesson-media.ts`, `raster-image.ts`, `plot.ts`, `plot-expression.ts` | shared `boardObject`, `lesson`, `lessonMoments`, `lessonTiming`, `illustration`, `imageParts`, `animation`, `model`; frontend `lessonPlayback`; Worker `authoring`, `unit/board-tools`, `unit/board-layout`, `tutor-board`, `learning`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
 | `packages/shared/src/material.ts`, `speech-clip.ts`, `frontend/src/ui/documentText.ts`, `ui/pdfText.ts`, `ui/ocr.ts`, `ui/ocrFiles.ts`, `ui/outlineSections.ts`, `ui/speech.ts`, `ui/svgFigure.ts`, `app/materials.ts` | shared `material`, frontend `outlineSections`, `figurePages`, `documentText`, `materialText` and `requests`; Worker `materials`, `tutor`, `learning`; a DOCX, PDF and audio upload in the preview |
