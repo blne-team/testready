@@ -2,10 +2,14 @@
 import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { Bot } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import type { MemberAction, MemberDetail } from '@testready/shared'
 import { useOrganization } from '@/app/organization'
 import { useRequestTask } from '@/app/useRequestTask'
+import AgentRoleWords from '@/app/AgentRoleWords.vue'
 import ReadState from '@/app/ReadState.vue'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
+import MovingList from '@/ui/MovingList.vue'
 import PageSection from '@/ui/PageSection.vue'
 import { useI18nStore } from '@/i18n/store'
 import BackLink from '@/ui/BackLink.vue'
@@ -40,6 +44,14 @@ async function done(ended: boolean) {
   if (ended) await router.replace({ name: 'people', params: { memberId: '' } })
   else await load()
 }
+const ending = useRequestTask()
+const disconnect = (agent: string, closed: () => void) => ending.run(async signal => {
+  await peopleApi.endAgent(props.memberId, agent, signal)
+  if (signal.aborted) return
+  closed()
+  toast.success(i18n.t('settingsAgentDisconnected'))
+  await load()
+}, 'settingsAgentDisconnectError')
 /** A person does not give themself a role. */
 const givable = computed(() => person.value?.access && organization.may('access.assign') && props.memberId !== organization.current?.member.id)
 </script>
@@ -80,7 +92,20 @@ const givable = computed(() => person.value?.access && organization.may('access.
       </PageSection>
 
       <PageSection v-if="read.agents.length" panel :title="i18n.t('personAgents')">
-        <ul class="grid gap-1.5"><li v-for="agent in read.agents" :key="agent.name + agent.connectedAt" class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge variant="secondary"><Bot aria-hidden="true" /><bdi>{{ agent.name }}</bdi></Badge>{{ i18n.d(agent.connectedAt, 'date') }}</li></ul>
+        <MovingList>
+          <li v-for="agent in read.agents" :key="agent.id" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
+            <div class="grid min-w-0 flex-1 basis-48 gap-1 text-sm">
+              <p class="flex flex-wrap items-center gap-2 text-muted-foreground"><Badge variant="secondary"><Bot aria-hidden="true" /><bdi>{{ agent.name }}</bdi></Badge>{{ i18n.d(agent.connectedAt, 'date') }}</p>
+              <p v-if="agent.roles === null">{{ i18n.t('personAgentAll') }}</p>
+              <AgentRoleWords v-for="role in agent.roles ?? []" :key="`${role.scope.id} ${role.roleId}`" :role="role" />
+            </div>
+            <ConfirmAction v-if="read.endsAgents" :title="i18n.t('settingsAgentDisconnectTitle', { name: agent.name })" :description="i18n.t('personAgentDisconnect', { name: read.member.name })"
+              :confirm-label="i18n.t('settingsAgentDisconnect')" :busy="ending.busy.value" :error="ending.message.value && i18n.t(ending.message.value)" destructive
+              @confirm="closed => disconnect(agent.id, closed)" @update:open="ending.message.value = null">
+              <Button type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="`${i18n.t('settingsAgentDisconnect')} · ${agent.name}`">{{ i18n.t('settingsAgentDisconnect') }}</Button>
+            </ConfirmAction>
+          </li>
+        </MovingList>
       </PageSection>
       <MemberActionDialog v-model="asking" :member="read.member" @done="done" />
     </ReadState>

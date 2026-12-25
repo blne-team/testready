@@ -4,7 +4,6 @@ import type { TextKey } from '@/i18n/messages'
 import type { Translate } from '@/i18n/store'
 import { permissionLabels } from './permissionLabels'
 import { mediaLabels } from '@/app/mediaLabels'
-import { agentAccessLabels } from '@/app/agentAccess'
 
 /** What audit entries are worded with: the interface language's messages, numbers and language names. */
 export interface AuditWords {
@@ -223,7 +222,7 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
         return { target: event.targetName ?? t('auditCollectionUnavailable'), details: [] }
       case 'agent.connected': case 'agent.disconnected':
         return { target: event.detail.clientName, details: [
-          fact('auditAgentRedirect', event.detail.redirectHost), fact('agentAccess', t(agentAccessLabels[event.detail.access])),
+          fact('auditAgentRedirect', event.detail.redirectHost),
         ] }
       case 'site.languages_updated':
         return { target: null, details: [

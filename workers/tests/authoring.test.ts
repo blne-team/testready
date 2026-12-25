@@ -374,7 +374,7 @@ describe('lesson saves', () => {
     const { lang, version, pages } = lesson
     const save = { header: { lang, version }, order: pages.map(page => page.id), pages }
     expect(await agent.saveLesson(lecture, revision, save)).toBeNull()
-    await org.give((await env.DB.prepare('SELECT id FROM agent_connections WHERE member_id = ?').bind(writer.id).first<string>('id'))!, 'agent-author')
+    await org.give((await env.DB.prepare('SELECT id FROM agent_connections WHERE member_id = ?').bind(writer.id).first<string>('id'))!, 'author')
     expect(await agent.saveLesson(lecture, revision, save)).toBe(revision + 1)
     expect((await workspaceOf(author, learning)).lectures[0].changed).toMatchObject({ by: { name: 'writer' }, agent: 'Agent' })
     expect((await call(org.path(`/authoring/lectures/${lecture}`), {})).status).toBe(401)

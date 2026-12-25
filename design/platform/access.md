@@ -156,7 +156,7 @@ These are the only attributes the module reads. Each is typed code. Organization
 | Collection state | Archived collections are closed to learners |
 | Place | A lecture's board opens while the person can open that lecture. Any other board, and own materials, need the learning to open for them and `learning.boards` there. A member can remove their own at any time. An own learning opens while its member has `learning.view` at its collection |
 | Sharing | A board in someone else's space opens only while the organization allows [shared boards](learning-with-agents.md#several-people-on-one-board) |
-| Agent ceiling | A connected agent needs the permission being checked both from the person and from its own assignment. The other conditions here are checked for the person only |
+| Agent ceiling | A connected agent needs the permission being checked both from the person and from its own roles, unless it may do everything they may, and the organization may keep agents from some of staff's. The other conditions here are checked for the person only |
 | Assessment | While a member has a timed exam running, every tutor and connected agent is paused for them in that organization. At an unanswered question stop, the tutor gets the question without its choices or answer |
 
 ## How a check runs
@@ -214,10 +214,10 @@ There are four ways to give someone access. The write checks each limit in SQL:
 
 | Through | May give |
 | --- | --- |
-| `access.assign` | A general role whose every permission they hold themselves at that scope, to a member, a group or everyone. Never to an agent |
+| `access.assign` | A general role whose every permission they hold themselves at that scope, to a member, a group or everyone. Never to an agent, whose roles are its person's to give |
 | `content.audience.write` | A role made only of learner permissions, at that content or inside it |
 | `board.share` | *Board editor* or *Board viewer* on that board, to a member of the organization |
-| The consent page | One of the three agent roles, to one's own agent |
+| The consent page, and Settings | To one's own agent, everything one may do, or roles one holds in full at the place |
 
 **Joining a group gives its roles**, so adding a member is also giving access. Someone with `groups.members.write` can add members only to groups whose roles contain nothing but learner permissions. To add someone to a group with a staff role, they must be able to assign that role. The same holds for inviting someone into a group. The group that newly registered people join may hold learner roles only.
 
@@ -257,19 +257,22 @@ sequenceDiagram
 
 ## Agents
 
-A person allows an agent at the consent page, for one organization they choose. The connection then holds its own assignments, and every check needs both. Someone in two organizations connects it twice, so that what an agent knows of one is never at hand in the other. The person sees all their agents in Settings, with the organization of each, and ends one there, also while an organization suspends them.
+**An agent is given roles as people are,** and [agents.md](agents.md) says why and what comes next. A person allows one at the consent page, for one organization they choose, and gives it either
 
-| Choice at consent | Role given to the connection |
-| --- | --- |
-| Read my learnings (today's `learning:read`) | *Agent reader*, at the organization and the personal space: `content.discover`, `learning.view`, `content.read`, `personal.view` |
-| Write drafts (today's `learning:author`) | *Agent author*, at the same places: as reader, plus `content.write`, `learning.boards`, `learning.create`, `images.generate`, `speech.use`, `personal.manage` |
-| Work on my boards (new, asked separately) | *Agent board partner*: `board.view`, `board.edit`, at the personal space or at chosen boards |
+- **everything they may do themself,** which follows them as their roles change, or
+- **roles at places:** any role staff can give, where the person holds all of it, or the *Personal* role at their own space, each with a last day if they like. *Personal* covers their own learnings and materials in every course they keep them in, so the agent sees which courses those are.
 
-An agent can never publish, assign roles, change settings or read attempts, whatever the person may do. Its tools do not include those actions, and its roles do not contain their permissions. A role at the personal space covers boards made later. A role at one board covers only that board.
+Every check needs both the agent and its person, so it never reaches more than they do. The person sees all their agents in Settings, with the organization and the roles of each, changes those roles, and ends one there, also while an organization suspends them. Someone in two organizations connects it twice, so that what an agent knows of one is never at hand in the other.
+
+**Who else controls it.** Staff who may end a person's sessions see that person's agents, with their roles if they may see roles, and may disconnect one. The organization's settings say whether members may connect agents at all, and the most of staff's work one may do, as a role: with *Author*, no agent publishes. A person changes that setting, never an agent, and only someone who may change it can add to the role it names. What an agent does as a learner, or in its person's own space, is not limited by it.
+
+**What stays with people** has no tool, and the Worker refuses an agent's session there: answering practice, exams and lesson questions, a person's records and account, inviting, recovering or deleting a member, and closing the organization.
+
+**An agent's roles are its person's affair.** They are not in the lists of who has access, where the person is, and do not keep a role from being deleted. A role gains a permission only by someone who could give that permission everywhere the role is held, by agents too.
 
 **An agent waits while its person has a timed exam running** in that organization: every call answers `403 agents_paused`. This is asked once for each call, before its route does anything.
 
-Its tools are the organization's own calls. A reader finds passages, lists and reads study materials, and reads learnings; an author also writes drafts.
+Its tools are the organization's own calls, and it is offered those its roles can use.
 
 The built-in tutor needs no assignment. It acts only while the person holds the tutor permission for that place, and its tools are fixed in code.
 

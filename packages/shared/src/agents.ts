@@ -1,19 +1,21 @@
+import { z } from 'zod'
 import type { LinkedIdentity, Passkey } from './accounts.ts'
+import type { ItemPage } from './authored.ts'
 import { requestBodyLimits } from './limits.ts'
 import { materialBatchBodyBytes } from './material.ts'
+import type { Permission } from './permissions.ts'
+import type { NamedResource } from './roles.ts'
 
 /**
- * How much an agent connected through the MCP server may do for its person, within what they may do themself, from least to
- * most: `learning:author` includes `learning:read`. Agents read and propose drafts; only people publish. The levels are also
- * the OAuth scopes agents request, and the person connecting the agent picks one.
+ * The one OAuth scope an agent asks for. What it may do is not in its token: the person gives it roles as they connect it
+ * and may change them at any time (`AgentRole`), and the access rule reads them on every request.
  */
-export const agentAccessLevels = ['learning:read', 'learning:author'] as const
-export type AgentAccess = typeof agentAccessLevels[number]
+export const agentScope = 'organization'
 /**
  * Agent access: `sessionDays` keeps an agent connected without a new sign-in, `connections` caps an account's connected
- * agents, and `accessTokenMinutes` is how long one OAuth access token lasts before the agent refreshes it.
+ * agents, `roles` how many roles one is given, and `accessTokenMinutes` is how long one OAuth access token lasts before the agent refreshes it.
  */
-export const agentLimits = { sessionDays: 30, connections: 20, accessTokenMinutes: 60 } as const
+export const agentLimits = { sessionDays: 30, connections: 20, roles: 20, accessTokenMinutes: 60 } as const
 
 /** The base64 characters that carry `bytes` bytes, padded. */
 const base64Chars = (bytes: number) => Math.ceil(bytes / 3) * 4
@@ -36,13 +38,35 @@ export const agentRequestLimits = {
   requestBytes: Math.max(requestBodyLimits.lesson, materialBatchBodyBytes, base64Chars(agentImageBytes), agentAnimationBytes) + requestBodyLimits.default,
 } as const
 
+/**
+ * What stays with people, whatever roles their agent holds (design/platform/agents.md): answering, which is the learner's own
+ * work, links that let someone in, and what cannot be undone. So does saying what agents may do (`OrganizationSettings`).
+ */
+export const peoplesAlone: readonly Permission[] = ['practice.submit', 'members.invite', 'members.recover', 'members.delete', 'organization.close']
+
+/** The role that covers a member's own space, their private learnings and materials, which they may give an agent there. */
+export const personalRole = 'personal'
+/**
+ * A role an agent holds, where, and until when (null for no end). It holds the roles people hold, and reaches nothing its
+ * person does not: when they lose a permission, so does their agent.
+ */
+export interface AgentRole { scope: NamedResource; roleId: string; roleName: string; expiresAt: number | null }
+/** The roles a person gives an agent, by the ids of role and place, or null to let it do everything they may do themself. */
+export const agentRolesInput = z.array(z.strictObject({ scope: z.uuid(), role: z.string().min(1).max(64), expiresAt: z.number().int().positive().nullable() })).min(1).max(agentLimits.roles)
+  .refine(roles => new Set(roles.map(({ scope, role }) => `${scope} ${role}`)).size === roles.length).nullable()
+export type AgentRolesInput = z.infer<typeof agentRolesInput>
+
+/** `GET /account/agent-places/:organization`: where the person may let an agent work, a page at a time, their own space among them on the first. */
+export type AgentPlaces = ItemPage<NamedResource>
+
 /** An agent the person connected to one of their organizations, as Settings lists it. `id` names the connection, not its session. */
 export interface AgentConnection {
   id: string
   organization: { id: string; name: string }
   clientName: string
   redirectHost: string
-  access: AgentAccess
+  /** The roles it was given, or null when it may do everything the person may. */
+  roles: AgentRole[] | null
   createdAt: number
 }
 
@@ -65,12 +89,11 @@ export interface AccountSignInMethods {
 export interface AgentConsentRequest {
   handle: string
   client: { name: string; redirectHost: string; loopback: boolean }
-  requested: AgentAccess
   organizations: { id: string; name: string }[]
 }
 
-/** `POST /oauth/consent`: the person's answer, with the organization and the access they chose when they allow it. */
-export type AgentConsentDecision = { handle: string; decision: 'deny' } | { handle: string; decision: 'allow'; organization: string; access: AgentAccess }
+/** `POST /oauth/consent`: the person's answer, with the organization and the roles they give the agent there when they allow it. */
+export type AgentConsentDecision = { handle: string; decision: 'deny' } | { handle: string; decision: 'allow'; organization: string; roles: AgentRolesInput }
 
 /** The answer to a consent decision: where to send the browser, back to the agent. */
 export interface AgentConsentOutcome {

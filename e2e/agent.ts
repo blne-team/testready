@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { agentScope } from '@testready/shared'
 import { origin } from './site.ts'
 
 const api = `${origin}/api/v1`
@@ -22,7 +23,7 @@ export class Agent {
   /** The address it sends its person to, to ask for access. */
   get link() {
     return `${api}/oauth/authorize?${new URLSearchParams({
-      response_type: 'code', client_id: this.client, redirect_uri: callback, scope: 'learning:read', state: 'e2e', resource: `${api}/mcp`,
+      response_type: 'code', client_id: this.client, redirect_uri: callback, scope: agentScope, state: 'e2e', resource: `${api}/mcp`,
       code_challenge: createHash('sha256').update(this.verifier).digest('base64url'), code_challenge_method: 'S256',
     })}`
   }

@@ -27,7 +27,7 @@ Each earlier constraint was a tradeoff that capped what the system could do.
 | The only interaction is a quiz slide drawing one question from a bank | Activities of many kinds, written in the lesson or drawn from banks, each with feedback per response (§6) |
 | A learning uses only its own collection's materials and banks | A course uses any resource its author can read, pinned at a revision (§9) |
 | One content language per site | A content language per course; an object can mark its own language, as language courses need (§9) |
-| Agents draft but never publish | Publishing is a grant. A person may let an agent use it (§10; planned) |
+| Agents draft but never publish | Publishing is a permission. An agent holds it when its person gives it a role with it (§10) |
 | Practice and exams are frozen apart from learning, with separate records pages | One item and attempt model for activities, practice and exams; one progress view per course (§6, §12) |
 | Separate tutors and histories for Search, Practice and Learning chats | One tutor, one conversation model, context from what is on screen (§7) |
 | Two board engines: the lesson view and the learners' endless board, each with its own tools, notes and tutor code | One board: an endless surface with a full set of drawing tools, where a lesson's pages are frames (§5) |
@@ -259,7 +259,7 @@ TestReady's own product for authors is a set of interfaces:
    - see a page of the lesson as learners do, step by step (built: `view_page`)
    - read the lesson back as its lesson file
 4. **Imports.** Lesson files, practice-set files into banks, and documents into materials.
-5. **Publishing** checks the lesson and that its narration is prepared, and publishes the revision with its pages. Planned: a person can give a connected agent publishing at consent time, as a level above *author*; it is off by default and audited like any other publish. Today agents connect at `learning:read` or `learning:author` and never publish.
+5. **Publishing** checks the lesson and that its narration is prepared, and publishes the revision with its pages. In an organization a connected agent publishes when its roles and its person's allow it ([agents](platform/agents.md)); its tool for that is planned.
 
 Validation runs in one place, the shared schema plus the lesson checks (`lesson-checks.ts`), which are advice. Every object validates through `boardObject`; each container adds its own rules: `lessonDocument` its pages, regions and steps (drawings only in figure regions, words on every object, alt text or a `decorative` mark on every image, each object within its kind's own bounds), and a board save (`boardChangesFields`) each item once. The editor, MCP `write_lesson`, imports, board saves and the tutor's board tools all call it, so every route to a board meets the same rules.
 

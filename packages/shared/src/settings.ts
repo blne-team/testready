@@ -45,13 +45,19 @@ const limits = z.strictObject({
 /** How many days tutor traces, and the copies of conversations members let staff review, are kept. */
 const retention = z.strictObject({ days: z.int().min(aiTraceRetentionLimits.minDays).max(aiTraceRetentionLimits.maxDays) })
 
+/**
+ * Whether members may connect agents, and what one may do at most of what staff do, as a role (null for no such limit).
+ * What an agent does as a learner, or in its person's own space, is not limited by it.
+ */
+const agents = z.strictObject({ allowed: z.boolean(), roleId: z.string().min(1).max(64).nullable() })
+
 /** What the organization's courses are about: a short list in its own words and order, which a course names one of. */
 const subjects = z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(courseLimits.subjectName) })).max(courseLimits.subjects)
   .refine(list => new Set(list.map(({ id }) => id)).size === list.length && new Set(list.map(({ name }) => name.toLowerCase())).size === list.length)
 
 /** `PUT …/settings/:section`: the section, and what it was when staff read it. */
 const section = <T extends z.ZodType>(schema: T) => z.strictObject({ value: schema, expected: schema })
-export const settingsInputs = { languages: section(languages), registration: section(registration), limits: section(limits), retention: section(retention), subjects: section(subjects) }
+export const settingsInputs = { languages: section(languages), registration: section(registration), limits: section(limits), retention: section(retention), subjects: section(subjects), agents: section(agents) }
 export type SettingsSection = keyof typeof settingsInputs
 export type OrganizationSettings = { [S in SettingsSection]: z.output<typeof settingsInputs[S]>['value'] }
 

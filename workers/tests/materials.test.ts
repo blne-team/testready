@@ -124,12 +124,12 @@ describe('collection materials', () => {
     await expectStatus(saveMaterial(org, org.owner, id, details(collection), null), 200)
     const session = await org.agent(author)
     const agent = (await env.DB.prepare('SELECT id FROM agent_connections WHERE member_id = ?').bind(author.id).first<string>('id'))!
-    await org.give(agent, 'agent-author')
+    await org.give(agent, 'author')
     const { sections: _sections, file, ...input } = details(collection, { title: 'By an agent' })
     const { collectionId: _collection, ...draft } = input
     const saved = await new MaterialRepository({ db: env.DB, organization: org.id, session }).saveDetails(id, collection, draft, file, 0)
-    // An agent reads and writes, and is offered no more, whatever its person may do.
-    expect(saved).toMatchObject({ state: 'draft', changed: { by: { id: author.id, name: 'author' }, agent: 'Agent' }, can: ['content.read', 'content.write'] })
+    // The agent may do what both it and its person may.
+    expect(saved).toMatchObject({ state: 'draft', changed: { by: { id: author.id, name: 'author' }, agent: 'Agent' }, can: ['content.read', 'content.write', 'content.tutor.preview'] })
     expect((await json(await org.call(org.owner, `/collections/${collection}/materials`))).items[0].changed).toMatchObject({ by: { name: 'author' }, agent: 'Agent' })
   })
 

@@ -31,8 +31,6 @@ const policyLabels = {
   lectureFeedback: 'lectureFeedback',
   readAloud: 'tutorVoiceRead',
   disconnect: 'settingsAgentDisconnect',
-  agentRead: 'agentAccessRead',
-  agentAuthor: 'agentAccessAuthor',
   search: 'navSearch',
   practice: 'savedPracticeTitle',
   learning: 'learningTitle',

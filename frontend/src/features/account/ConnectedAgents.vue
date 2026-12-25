@@ -3,17 +3,19 @@ import type { AgentConnection } from '@testready/shared'
 import { toast } from 'vue-sonner'
 import { apiUrl } from '@/app/http'
 import { useRequestTask } from '@/app/useRequestTask'
-import { agentAccessLabels } from '@/app/agentAccess'
+import AgentRoleWords from '@/app/AgentRoleWords.vue'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
 import { Button } from '@/ui/components/button'
 import { Card, CardContent } from '@/ui/components/card'
 import CopyButton from '@/ui/CopyButton.vue'
 import PageSection from '@/ui/PageSection.vue'
+import AgentAccessDialog from './AgentAccessDialog.vue'
 import { accountApi } from './api'
 
 /**
- * The MCP server's address to give an agent, and the agents the person connected, each with the organization it works in and Disconnect. A disconnect
+ * The MCP server's address to give an agent, and the agents the person connected, each with the
+ * organization it works in, what it may do there, and Disconnect. A disconnect
  * that fails says so in its dialog, until the dialog opens or closes again.
  */
 const agents = defineModel<AgentConnection[]>('agents', { required: true })
@@ -58,9 +60,13 @@ function disconnect(agent: AgentConnection, done: () => void) {
                 <dt class="text-muted-foreground">{{ i18n.t('settingsAgentConnectedAt') }}</dt>
                 <dd><time :datetime="new Date(agent.createdAt).toISOString()">{{ i18n.d(agent.createdAt, 'dateTime') }}</time></dd>
                 <dt class="text-muted-foreground">{{ i18n.t('agentAccess') }}</dt>
-                <dd>{{ i18n.t(agentAccessLabels[agent.access]) }}</dd>
+                <dd v-if="!agent.roles">{{ i18n.t('agentAccessAll') }}</dd>
+                <dd v-else-if="!agent.roles.length">{{ i18n.t('agentAccessEnded') }}</dd>
+                <dd v-else class="grid gap-1"><AgentRoleWords v-for="role in agent.roles" :key="`${role.scope.id} ${role.roleId}`" :role="role" /></dd>
               </dl>
             </div>
+            <div class="flex flex-wrap gap-2">
+            <AgentAccessDialog :agent="agent" @changed="roles => { agents = agents.map(entry => entry.id === agent.id ? { ...entry, roles } : entry) }" />
             <ConfirmAction :title="i18n.t('settingsAgentDisconnectTitle', { name: agent.clientName })"
               :description="i18n.t('settingsAgentDisconnectDescription')" :confirm-label="i18n.t('settingsAgentDisconnect')"
               :busy="busy" :error="message && i18n.t(message)" destructive @confirm="done => disconnect(agent, done)" @update:open="message = null">
@@ -68,6 +74,7 @@ function disconnect(agent: AgentConnection, done: () => void) {
                 {{ i18n.t('settingsAgentDisconnect') }}
               </Button>
             </ConfirmAction>
+            </div>
           </CardContent>
         </li>
       </ul>

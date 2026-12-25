@@ -85,7 +85,7 @@ describe('own materials', () => {
     const agent = new Materials({ db: env.DB, organization: org.id, session: await org.agent(alice) })
     expect(await agent.beginOwn(learning, newId(), 'Notes', null)).toBeNull()
     const id = (await env.DB.prepare('SELECT id FROM agent_connections WHERE member_id = ?').bind(alice.id).first<string>('id'))!
-    await org.give(id, 'agent-author', alice.id)
+    await org.give(id, 'personal', alice.id)
     expect(await agent.beginOwn(learning, newId(), 'Notes', null)).toMatchObject({ revision: 0 })
   })
 

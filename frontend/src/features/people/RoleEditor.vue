@@ -16,7 +16,7 @@ import { Input } from '@/ui/components/input'
 import { Spinner } from '@/ui/components/spinner'
 import { peopleApi } from './api'
 import PermissionList from './PermissionList.vue'
-import { placeWords, useRoleNames } from './words'
+import { placeWords, useRoleNames } from '@/app/accessWords'
 
 /**
  * One role: what it is called and what it allows. The organization's own are its to change; one the platform builds in is

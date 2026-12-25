@@ -3,7 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { permissionAreas, permissions, permissionsNeeded, roleable, withPermission, type Permission, type RoleablePermission } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Switch } from '@/ui/components/switch'
-import { areaWords, permissionWords } from './words'
+import { areaWords, permissionWords } from '@/app/accessWords'
 
 /**
  * Every permission a role can hold, from the catalogue: by what it is about, with what it needs. Turning one on turns on

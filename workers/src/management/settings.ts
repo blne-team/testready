@@ -1,6 +1,6 @@
 import { learnerQuotaKeys, type GroupQuotas, type LearnerQuotas, type MemberStorage, type Locale, type OrganizationAuditDetails, type OrganizationSettings, type Permission, type SettingsSection } from '@testready/shared'
 import { ScopedRepository } from '../access/repository'
-import { allowed, learnerRole } from '../access/rule'
+import { allowed, inPerson, learnerRole } from '../access/rule'
 import { AuditSql } from '../platform/audit'
 import { fileUse } from '../learning/stored-file-uses'
 import { textUse } from '../learning/text-use'
@@ -9,7 +9,7 @@ import { limitColumns, quotaColumns, quotaOf } from '../platform/quotas'
 import { claimWindowStart } from '../platform/stored-objects'
 
 type SettingsRow = Record<keyof LearnerQuotas | keyof OrganizationSettings['limits']['limits'], number> &
-  { subjects: string; enabled: string; defaultLocale: Locale; contentLocale: Locale; registration: number; domains: string; groupId: string | null; days: number }
+  { subjects: string; agents: number; agentRoleId: string | null; enabled: string; defaultLocale: Locale; contentLocale: Locale; registration: number; domains: string; groupId: string | null; days: number }
 const columns = { ...limitColumns, ...quotaColumns }
 /** Quotas as the columns of their tables. */
 const quotaValues = (quotas: LearnerQuotas) => Object.fromEntries(learnerQuotaKeys.map(key => [quotaColumns[key], quotas[key]]))
@@ -23,6 +23,7 @@ const sections: { [S in SettingsSection]: { permission: Permission; action: `set
   limits: { permission: 'limits.write', action: 'settings.limits_changed',
     values: ({ limits, quotas }) => ({ ...Object.fromEntries(Object.entries(limitColumns).map(([key, column]) => [column, limits[key as keyof typeof limits]])), ...quotaValues(quotas) }) },
   retention: { permission: 'privacy.manage', action: 'settings.retention_changed', values: value => ({ trace_days: value.days }) },
+  agents: { permission: 'settings.write', action: 'settings.agents_changed', values: value => ({ agents: Number(value.allowed), agent_role_id: value.roleId }) },
   subjects: { permission: 'settings.write', action: 'settings.subjects_changed', values: value => ({ subjects: JSON.stringify(value) }) },
 }
 export const settingsPermissions = [...new Set(Object.values(sections).map(section => section.permission))]
@@ -39,7 +40,7 @@ export class SettingsRepository extends ScopedRepository {
   /** Every section, for staff who may change any of them. */
   async read(): Promise<OrganizationSettings | null> {
     const row = await this.prepare(`SELECT enabled_locales AS enabled, default_locale AS defaultLocale, content_locale AS contentLocale, registration,
-        allowed_domains AS domains, registration_group_id AS groupId, trace_days AS days, subjects, ${Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')}
+        allowed_domains AS domains, registration_group_id AS groupId, trace_days AS days, subjects, agents, agent_role_id AS agentRoleId, ${Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')}
       FROM organization_settings WHERE organization_id = ?1 AND (${settingsPermissions.map(permission => allowed(permission, '?1')).join(' OR ')})`).first<SettingsRow>()
     if (!row) return null
     const { fileBytes, textBytes, learnings, boards, answerChars, uploadBytes, tutorBoardTokens, tutorObjectChars } = row
@@ -49,23 +50,28 @@ export class SettingsRepository extends ScopedRepository {
       limits: { limits: { uploadBytes, tutorBoardTokens, tutorObjectChars }, quotas: { fileBytes, textBytes, learnings, boards, answerChars } },
       retention: { days: row.days },
       subjects: JSON.parse(row.subjects),
+      agents: { allowed: row.agents === 1, roleId: row.agentRoleId },
     }
   }
 
   /**
    * Saves section `section` while it still is `expected`; whether it did. People who register join a group of the
-   * organization that holds nothing but learner roles.
+   * organization that holds nothing but learner roles. What agents may do at most is a role staff can give, and
+   * a person says it.
    */
   async save<S extends SettingsSection>(section: S, value: OrganizationSettings[S], expected: OrganizationSettings[S]) {
     const { permission, action, values } = sections[section]
     const [set, was] = [Object.entries(values(value)), Object.entries(values(expected))]
     const group = section === 'registration' ? (value as OrganizationSettings['registration']).groupId : null
+    const role = section === 'agents' ? (value as OrganizationSettings['agents']).roleId : null
+    const roleAt = 4 + set.length + was.length
     const [saved] = await this.db.batch([
       this.prepare(`UPDATE organization_settings SET ${set.map(([column], index) => `${column} = ?${index + 4}`).join(', ')}
-        WHERE organization_id = ?1 AND ${allowed(permission, '?1')} AND ${was.map(([column], index) => `${column} IS ?${index + 4 + set.length}`).join(' AND ')}
+        WHERE organization_id = ?1 AND ${allowed(permission, '?1')} ${section === 'agents' ? `AND ${inPerson}` : ''} AND ${was.map(([column], index) => `${column} IS ?${index + 4 + set.length}`).join(' AND ')}
           AND (?3 IS NULL OR (EXISTS (SELECT 1 FROM groups WHERE organization_id = ?1 AND id = ?3)
             AND NOT EXISTS (SELECT 1 FROM role_assignments given WHERE given.organization_id = ?1 AND given.principal_id = ?3 AND NOT ${learnerRole('given.role_id')})))
-        RETURNING organization_id`, group, ...set.map(([, entry]) => entry), ...was.map(([, entry]) => entry)),
+          AND (?${roleAt} IS NULL OR EXISTS (SELECT 1 FROM roles WHERE id = ?${roleAt} AND kind = 'general' AND (organization_id IS NULL OR organization_id = ?1)))
+        RETURNING organization_id`, group, ...set.map(([, entry]) => entry), ...was.map(([, entry]) => entry), role),
       this.audit({ action, target: this.scope.organization, detail: new AuditSql<OrganizationAuditDetails[typeof action]>('json(?3)') } as never, { sql: 'changes() > 0', args: [JSON.stringify(value)] }),
     ])
     return saved!.results.length > 0

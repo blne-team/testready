@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { expect } from 'vitest'
-import { accountPages, type AgentAccess, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
+import { accountPages, agentScope, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest, type AgentRolesInput } from '@testready/shared'
 import { AgentConnections } from '../../src/access/agents'
 import { AGENT_SESSION_HEADER } from '../../src/platform/agent-endpoints'
 import { api, cookieOf, cookies, origin, rawCall } from './api'
@@ -27,7 +27,7 @@ export async function registerClient(name = 'Study Agent') {
 }
 
 /** The authorize URL path a client sends the person to. */
-export function authorizePath(clientId: string, challenge: string, scope: string, state = 'agent-state') {
+export function authorizePath(clientId: string, challenge: string, scope: string = agentScope, state = 'agent-state') {
   return `${api}/oauth/authorize?${new URLSearchParams({
     response_type: 'code', client_id: clientId, redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256',
     resource: `${origin}${api}/mcp`,
@@ -56,7 +56,7 @@ export async function openConsent(cookie: string, path: string) {
 }
 
 /** Answers consent as the connect page posts it: denied, or allowed in the organization at the access the person chose. */
-export function answerConsent(cookie: string, handle: string, allowed: { organization: string; access: AgentAccess } | null) {
+export function answerConsent(cookie: string, handle: string, allowed: { organization: string; roles: AgentRolesInput } | null) {
   return rawCall(`${api}/oauth/consent`, { cookie, method: 'POST', body: (allowed ? { handle, decision: 'allow', ...allowed } : { handle, decision: 'deny' }) satisfies AgentConsentDecision })
 }
 
@@ -80,12 +80,12 @@ export function refreshTokens(clientId: string, refreshToken: string) {
   }))
 }
 
-/** Connects an agent of `who` to `organization` at `access`, end to end, and returns its access token. */
-export async function connectAgent(organization: { id: string }, { cookie }: { cookie: string }, access: AgentAccess, name = 'Study Agent') {
+/** Connects an agent of `who` to `organization` with `roles` (null: all its person may do), end to end, and returns its access token. */
+export async function connectAgent(organization: { id: string }, { cookie }: { cookie: string }, roles: AgentRolesInput = null, name = 'Study Agent') {
   const clientId = await registerClient(name)
   const { verifier, challenge } = await pkce()
-  const consent = await openConsent(cookie, authorizePath(clientId, challenge, access))
-  const approved = await answerConsent(consent.cookie, consent.handle, { organization: organization.id, access })
+  const consent = await openConsent(cookie, authorizePath(clientId, challenge))
+  const approved = await answerConsent(consent.cookie, consent.handle, { organization: organization.id, roles })
   const text = await approved.text()
   expect(approved.status, text).toBe(200)
   const location = new URL((JSON.parse(text) as AgentConsentOutcome).redirectTo)
@@ -125,8 +125,8 @@ export const initialize = (token: string) => mcp(token, 'initialize', {
  * Connects an agent of `who` without the OAuth ceremony, and answers its id and the token of its session. Agents only ever
  * get this token inside the OAuth library's encrypted props, so a test uses it to call the API as the MCP server does.
  */
-export async function agentSession(organization: { id: string }, who: TestMember, access: AgentAccess) {
-  return (await new AgentConnections(env.DB).connect(organization.id, await sessionDigestOf(who), { name: 'Direct agent', redirectHost: 'agent.example' }, access))!
+export async function agentSession(organization: { id: string }, who: TestMember, roles: AgentRolesInput = null) {
+  return (await new AgentConnections(env.DB).connect(organization.id, await sessionDigestOf(who), { name: 'Direct agent', redirectHost: 'agent.example' }, roles))!
 }
 
 /** A request to the application Worker as the MCP server makes it, carrying `token` in the agent session header. */

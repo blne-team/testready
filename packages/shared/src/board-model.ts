@@ -21,7 +21,6 @@ export type ModelColor = typeof modelColors[number]
 const coordinate = z.number().min(-modelLimits.coordinate).max(modelLimits.coordinate)
 const length = z.number().positive().max(modelLimits.coordinate)
 const point = z.tuple([coordinate, coordinate, coordinate])
-export type ModelPoint = z.infer<typeof point>
 const axis = z.enum(['x', 'y', 'z'])
 export type ModelAxis = z.infer<typeof axis>
 const color = { color: z.enum(modelColors) }
@@ -55,7 +54,6 @@ export const modelPartMotion = ({ turns, slides }: Pick<ModelPart, 'turns' | 'sl
 const viewpoint = { yaw: z.number().min(-360).max(360), tilt: z.number().min(-90).max(90) }
 export type ModelViewpoint = z.infer<z.ZodObject<typeof viewpoint>>
 const view = z.strictObject({ id: lessonId, text: wordsField(boardObjectLimits.labelChars), ...viewpoint })
-export type ModelView = z.infer<typeof view>
 /** Where a model without views of its own is looked at from. */
 export const modelViewpoint: ModelViewpoint = { yaw: 35, tilt: 20 }
 

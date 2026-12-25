@@ -120,6 +120,14 @@ route('DELETE', '/members/:id/sessions', 'members.sessions.revoke', 'organizatio
   return c.body(null, 204)
 })
 
+route('DELETE', '/members/:id/agents/:agent', 'members.sessions.revoke', 'organization', async c => {
+  const [id, agent] = [idParam(c, 'id'), idParam(c, 'agent')]
+  const connected = await store(c).agentsOf(id)
+  if (!await store(c).endAgent(id, agent)) return notFound(c)
+  if (connected) await revokeAgentGrants(c.env.OAUTH_PROVIDER, connected.account, [agent])
+  return c.body(null, 204)
+})
+
 /** An agent's OAuth grant ends with its session, so no refresh token outlives it. */
 async function endAgents(c: RequestContext, member: string) {
   const connected = await store(c).agentsOf(member)

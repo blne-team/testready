@@ -40,6 +40,8 @@ export interface OrganizationSettings {
   /** The largest upload, how much of a board the tutor reads with a question, and the quotas members start with. */
   limits: { limits: { uploadBytes: number; tutorBoardTokens: number; tutorObjectChars: number }; quotas: LearnerQuotas }
   retention: { days: number }
+  /** Whether members may connect agents, and the most of staff's work one may do, as a role. */
+  agents: { allowed: boolean; roleId: string | null }
   /** Planned: they come with shared boards and with the MCP tools. */
   sharedBoards: boolean; lessonGuide: string
 }

@@ -18,6 +18,7 @@ export const peopleApi = {
   suspend: (id: string, suspended: boolean, signal: AbortSignal) => orgRequest<void>(`${at('members', id)}/status`, signal, 'PUT', { suspended }),
   recover: (id: string, removeSignInMethods: boolean, signal: AbortSignal) => orgRequest<AccountLink>(`${at('members', id)}/recovery`, signal, 'POST', { removeSignInMethods }),
   endSessions: (id: string, signal: AbortSignal) => orgRequest<void>(`${at('members', id)}/sessions`, signal, 'DELETE'),
+  endAgent: (id: string, agent: string, signal: AbortSignal) => orgRequest<void>(`${at('members', id)}${at('agents', agent)}`, signal, 'DELETE'),
   remove: (id: string, signal: AbortSignal) => orgRequest<void>(at('members', id), signal, 'DELETE'),
 
   groups: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<MemberGroup>>(withQuery('/groups', { cursor }), signal),

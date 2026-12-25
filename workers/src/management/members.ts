@@ -1,4 +1,5 @@
-import { newId, pageLimits, type AccountLink, type ItemPage, type Member, type MemberAction, type MemberInvitation, type MemberInvitationInput, type MembershipStatus } from '@testready/shared'
+import { newId, pageLimits, type AccountLink, type ItemPage, type Member, type MemberAction, type MemberDetail, type MemberInvitation, type MemberInvitationInput, type MembershipStatus } from '@testready/shared'
+import { AgentConnections, agentRoles } from '../access/agents'
 import { ScopedRepository } from '../access/repository'
 import { personalRoleStatement, removeSpaces } from '../access/resources'
 import { actingMember, allowed, lastOwner, mayEnrol, mayManage } from '../access/rule'
@@ -46,14 +47,16 @@ export class MemberRepository extends ScopedRepository {
         ${flag(allowed('members.sessions.revoke', '?1'))} sessions, ${flag(allowed('members.delete', '?1'))} remove,
         CASE WHEN ${allowed('groups.members.read', '?1')} THEN (SELECT json_group_array(json_object('id', g.id, 'name', g.name) ORDER BY g.name) FROM group_members joined
           JOIN groups g ON g.organization_id = ?1 AND g.id = joined.group_id WHERE joined.organization_id = ?1 AND joined.member_id = member.id) END AS groups,
-        (SELECT json_group_array(json_object('name', client_name, 'connectedAt', created_at) ORDER BY created_at DESC) FROM agent_connections WHERE organization_id = ?1 AND member_id = member.id) AS agents
-      FROM memberships member WHERE ${memberId}`, id).first<Record<'joinedAt' | 'manageable' | 'ours' | 'notLast' | 'invite' | 'suspend' | 'recover' | 'sessions' | 'remove', number> & { groups: string | null; agents: string }>())!
+        ${flag(allowed('access.read', '?1'))} seesRoles,
+        (SELECT json_group_array(json_object('id', agent.id, 'name', agent.client_name, 'connectedAt', agent.created_at, 'roles', json(${agentRoles('agent')})) ORDER BY agent.created_at DESC) FROM agent_connections agent WHERE agent.organization_id = ?1 AND agent.member_id = member.id) AS agents
+      FROM memberships member WHERE ${memberId}`, id).first<Record<'joinedAt' | 'manageable' | 'ours' | 'notLast' | 'invite' | 'suspend' | 'recover' | 'sessions' | 'remove' | 'seesRoles', number> & { groups: string | null; agents: string }>())!
     const can: [MemberAction, unknown][] = member.status === 'invited'
       ? [['renew_invitation', row.invite], ['withdraw_invitation', row.invite], ['delete', row.remove]]
       : [[member.status === 'active' ? 'suspend' : 'reactivate', row.suspend && row.notLast], ['recover', row.recover && row.ours], ['end_sessions', row.sessions && row.ours], ['delete', row.remove && row.notLast]]
     return {
       member, joinedAt: row.joinedAt, actions: row.manageable ? can.filter(([, may]) => may).map(([action]) => action) : [],
-      groups: row.groups === null ? null : JSON.parse(row.groups) as { id: string; name: string }[], agents: JSON.parse(row.agents) as { name: string; connectedAt: number }[],
+      groups: row.groups === null ? null : JSON.parse(row.groups) as { id: string; name: string }[], agents: (JSON.parse(row.agents) as MemberDetail['agents']).map(({ roles, ...agent }) => ({ ...agent, ...row.seesRoles && { roles } })),
+      endsAgents: !!(row.manageable && row.sessions),
     }
   }
 
@@ -178,6 +181,11 @@ export class MemberRepository extends ScopedRepository {
     if (!row.manageable) return 'not_found'
     if (action === 'account' && row.status !== 'invited' && !row.ours) return 'operator_required'
     return 'changed'
+  }
+
+  /** Disconnects agent `agent` of member `id`; whether the staff member may. */
+  endAgent(id: string, agent: string) {
+    return new AgentConnections(this.db).end(this.scope, agent, { sql: `agent.member_id = ?4 AND ${allowed('members.sessions.revoke', '?1')} AND ${mayManage('agent.member_id')}`, args: [id] })
   }
 
   /** The account of member `id`, which the OAuth grants of its agents are kept by, and the agents they connected here. */

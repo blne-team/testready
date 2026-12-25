@@ -33,7 +33,7 @@ import { tutorConversationRoutes } from './tools/tutor-conversations'
 import { tutorTrialRoutes } from './tools/tutor-trials'
 import { accountExportRoutes } from './tools/account-export'
 import OAuthProvider from '@cloudflare/workers-oauth-provider'
-import { agentAccessLevels, agentLimits, dayMs, minuteMs, secondMs } from '@testready/shared'
+import { agentLimits, agentScope, dayMs, minuteMs, secondMs } from '@testready/shared'
 
 import { consentRoutes } from './mcp/consent'
 import { lessonViewRoutes } from './mcp/lesson-view'
@@ -131,8 +131,7 @@ function oauthProvider(env: Bindings) {
     authorizeEndpoint: agentEndpoints.authorize,
     tokenEndpoint: agentEndpoints.token,
     clientRegistrationEndpoint: agentEndpoints.register,
-    // The person connecting the agent picks its access on the consent page, so no scope is required up front.
-    scopesSupported: [...agentAccessLevels],
+    scopesSupported: [agentScope],
     // The library counts in seconds; a refresh token lasts as long as the agent's session.
     accessTokenTTL: agentLimits.accessTokenMinutes * minuteMs / secondMs,
     refreshTokenTTL: agentLimits.sessionDays * dayMs / secondMs,

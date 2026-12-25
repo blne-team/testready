@@ -17,7 +17,7 @@ import { peopleApi } from './api'
 import InviteDialog from './InviteDialog.vue'
 import PersonPanel from './PersonPanel.vue'
 import StatusBadge from './StatusBadge.vue'
-import { statusWords } from './words'
+import { statusWords } from '@/app/accessWords'
 
 /** Everyone in the organization, found by name, email or status, with the person chosen beside the list. */
 defineProps<{ memberId?: string }>()

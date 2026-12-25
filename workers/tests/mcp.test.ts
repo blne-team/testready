@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
-import { agentLimits, agentRequestLimits, newId, sectionBatches, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
+import { agentLimits, agentRequestLimits, agentScope, newId, sectionBatches, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
 import { mcpHandler } from '../src/mcp/server'
 import { account, api, call, expectStatus, json, origin, rawCall, sessionToken, streamStatus } from './helpers/api'
@@ -76,11 +76,11 @@ describe('agent discovery', () => {
       issuer: origin, authorization_endpoint: `${origin}${api}/oauth/authorize`, token_endpoint: `${origin}${api}/oauth/token`,
       registration_endpoint: `${origin}${api}/oauth/register`, code_challenge_methods_supported: ['S256'],
     })
-    expect(server.scopes_supported).toEqual(['learning:read', 'learning:author'])
+    expect(server.scopes_supported).toEqual([agentScope])
     // The person picks the access on the consent page, so the resource requires no narrower scope up front.
     const resource = await json(await rawCall(`/.well-known/oauth-protected-resource${api}/mcp`))
     expect(resource).toMatchObject({ resource: `${origin}${api}/mcp`, authorization_servers: [origin] })
-    expect(resource.scopes_supported ?? []).not.toEqual(['learning:read'])
+    expect(resource.scopes_supported ?? []).not.toEqual([agentScope])
     const anonymous = await mcp(undefined, 'initialize')
     expect(anonymous.status).toBe(401)
     expect(anonymous.headers.get('WWW-Authenticate')).toContain(`resource_metadata="${origin}/.well-known/oauth-protected-resource${api}/mcp"`)
@@ -95,19 +95,19 @@ describe('connecting an agent', () => {
     const cookie0 = other.cookie
     const clientId = await registerClient()
     const { verifier, challenge } = await pkce()
-    const path = authorizePath(clientId, challenge, 'learning:read learning:author')
+    const path = authorizePath(clientId, challenge)
 
     // The authorization endpoint hands the request to the app's connect page, which signs the person in first.
     expect(await connectRequest(path)).toBe(path.split('?')[1])
     expect(await json(await rawCall(`${api}/oauth/consent?${path.split('?')[1]}`), 401)).toEqual({ error: 'sign_in_required' })
 
     const { consent, response, cookie, handle } = await openConsent(cookie0, path)
-    expect(consent).toEqual({ handle: expect.any(String), client: { name: 'Study Agent', redirectHost: 'agent.example', loopback: false }, requested: 'learning:author',
+    expect(consent).toEqual({ handle: expect.any(String), client: { name: 'Study Agent', redirectHost: 'agent.example', loopback: false },
       organizations: [{ id: here.id, name: 'Here' }, { id: there.id, name: 'There' }] })
     expect(response.headers.get('Cache-Control')).toBe('no-store')
 
     // The handle works only in the browser that opened consent, and only for an organization they are in, which does not use it up.
-    const allowed = { organization: here.id, access: 'learning:author' } as const
+    const allowed = { organization: here.id, roles: null }
     expect(await json(await answerConsent(cookie0, handle, allowed), 400)).toEqual({ error: 'agent_request_invalid' })
     expect(await json(await answerConsent(cookie, handle, { ...allowed, organization: elsewhere.id }), 404)).toEqual({ error: 'not_found' })
     const approved = await json(await answerConsent(cookie, handle, allowed))
@@ -123,45 +123,208 @@ describe('connecting an agent', () => {
       body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: clientId, code_verifier: 'a'.repeat(43) }),
     }))).status).toBe(400)
     const tokens = await exchangeCode(clientId, code, verifier)
-    expect(tokens.scope).toBe('learning:read learning:author')
+    expect(tokens.scope).toBe(agentScope)
 
     const [agent] = (await env.DB.prepare(`SELECT agent.id, agent.member_id AS member, session.expires_at AS until FROM agent_connections agent JOIN sessions session ON session.token_digest = agent.session_digest
       WHERE agent.organization_id = ? AND session.agent = 1`).bind(here.id).all<{ id: string; member: string; until: number }>()).results
     expect(agent!.member).toBe(me.id)
     expect(agent!.until).toBeGreaterThan(Date.now() + (agentLimits.sessionDays - 1) * dayMs)
-    // Its role holds in the organization and in the person's own space.
+    // It may do everything they may, so it holds no roles of its own.
     expect((await env.DB.prepare('SELECT scope_id AS scope, role_id AS role FROM role_assignments WHERE principal_id = ?').bind(agent!.id).all()).results)
-      .toEqual(expect.arrayContaining([{ scope: here.id, role: 'agent-author' }, { scope: me.id, role: 'agent-author' }]))
+      .toEqual([])
     expect(await agentAudits(here)).toEqual([{ action: 'agent.connected', actor: me.id, target: agent!.id,
-      detail: JSON.stringify({ clientName: 'Study Agent', redirectHost: 'agent.example', access: 'learning:author' }) }])
+      detail: JSON.stringify({ clientName: 'Study Agent', redirectHost: 'agent.example', roles: null }) }])
     expect(await agentAudits(there)).toEqual([])
     expect((await initialize(tokens.access_token)).status).toBe(200)
   })
 
-  it('returns a denial to the agent, lets the person choose the access, and refuses requests it cannot trust', async () => {
+  it('returns a denial to the agent, and refuses requests it cannot trust', async () => {
     const org = await organization()
     const me = await org.member('wary-owner', 'learner')
     const { challenge } = await pkce()
-    const page = await openConsent(me.cookie, authorizePath(await registerClient(), challenge, 'learning:read'))
-    expect(page.consent.requested).toBe('learning:read')
+    const page = await openConsent(me.cookie, authorizePath(await registerClient(), challenge))
     const denied = new URL((await json(await answerConsent(page.cookie, page.handle, null))).redirectTo)
     expect(denied.searchParams.get('error')).toBe('access_denied')
     expect(denied.searchParams.get('state')).toBe('agent-state')
     expect(await connectedAgents(me.cookie)).toEqual([])
 
-    // An agent asking to author gets only reading when that is what the person allows.
-    const { token, tokens } = await connectAgent(org, me, 'learning:read')
-    expect(tokens.scope).toBe('learning:read')
+    // A learner's agent has the tools a learner can use, and none for writing courses.
+    const { token } = await connectAgent(org, me)
     await initialize(token)
-    expect(await listedTools(token)).toEqual([...readTools].sort())
+    expect(await listedTools(token)).toEqual(['add_own_material', 'list_learnings', 'list_materials', 'read_material', 'search_materials', 'write_material_sections'])
 
-    const unknownClient = authorizePath('no-such-client', challenge, 'learning:read')
+    const unknownClient = authorizePath('no-such-client', challenge)
     expect(await json(await rawCall(`${api}/oauth/consent?${unknownClient.split('?')[1]}`, { cookie: me.cookie }), 400)).toEqual({ error: 'agent_request_invalid' })
-    const again = await openConsent(me.cookie, authorizePath(await registerClient('Second'), challenge, 'learning:read'))
-    expect((await rawCall(`${api}/oauth/consent`, { cookie: again.cookie, method: 'POST', body: { handle: again.handle, decision: 'allow', organization: org.id, access: 'everything' } })).status).toBe(400)
+    const again = await openConsent(me.cookie, authorizePath(await registerClient('Second'), challenge))
+    expect((await rawCall(`${api}/oauth/consent`, { cookie: again.cookie, method: 'POST', body: { handle: again.handle, decision: 'allow', organization: org.id, access: 'learning:read' } })).status).toBe(400)
     // Agents cannot connect agents.
-    const agent = await agentSession(org, me, 'learning:author')
+    const agent = await agentSession(org, me)
     expect((await asAgent(agent.token, `/oauth/consent?${unknownClient.split('?')[1]}`)).status).toBe(401)
+  })
+})
+
+describe('what an agent may do', () => {
+  const agentPlaces = (who: { cookie: string }, org: { id: string }, place = '') => call(`${api}/account/agent-places/${org.id}${place && `/${place}`}`, { cookie: who.cookie })
+  const setRoles = (who: { cookie: string }, org: { id: string }, agent: string, roles: unknown) => call(`${api}/account/agents/${org.id}/${agent}/roles`, { cookie: who.cookie, method: 'PUT', body: { roles } })
+  const role = (scope: string, name: string, expiresAt: number | null = null) => ({ scope, role: name, expiresAt })
+  const collections = async (token: string) => (await callTool(token, 'list_collections', {})).body.items.map((item: { id: string }) => item.id)
+
+  it('is chosen by its person, a role at a place, among what they hold themself', async () => {
+    const org = await organization()
+    const [algebra, physics] = [await org.collection('Algebra'), await org.collection('Physics')]
+    const writer = await org.member('writer')
+    await org.give(writer.id, 'content-manager', algebra)
+    await org.give(writer.id, 'author', physics)
+    expect((await json(await agentPlaces(writer, org))).items).toEqual([
+      { id: writer.id, kind: 'space', name: '' }, { id: org.id, kind: 'organization', name: expect.any(String) }, { id: algebra, kind: 'collection', name: 'Algebra' }, { id: physics, kind: 'collection', name: 'Physics' },
+    ])
+    const offered = async (place: string) => (await json(await agentPlaces(writer, org, place))).roles.map((offer: { id: string }) => offer.id)
+    expect(await offered(algebra)).toEqual(['content-manager', 'author', 'publisher'])
+    expect(await offered(physics)).toEqual(['author'])
+    expect(await offered(writer.id)).toEqual(['personal'])
+    expect(await offered(org.id)).toEqual([])
+
+    // It writes where it may, and does not know of the other course.
+    const { token } = await connectAgent(org, writer, [role(algebra, 'author')])
+    await initialize(token)
+    expect(await collections(token)).toEqual([algebra])
+    expect((await callTool(token, 'create_learning', { collectionId: algebra, title: 'Lines', description: '', references: [], owned: false })).isError).toBe(false)
+    expect((await callTool(token, 'create_learning', { collectionId: physics, title: 'Forces', description: '', references: [], owned: false })).isError).toBe(true)
+    // What they do not hold there, or have no place for, connects nothing.
+    for (const refused of [role(physics, 'publisher'), role(org.id, 'author'), role(newId(), 'author'), role(algebra, 'owner'), role(org.owner.id, 'personal'), role(algebra, 'author', Date.now() - 1)]) {
+      expect(await agentSession(org, writer, [refused]), JSON.stringify(refused)).toBeNull()
+    }
+  })
+
+  it('changes when its person changes it, or loses a role themself', async () => {
+    const org = await organization()
+    const [algebra, physics] = [await org.collection('Algebra'), await org.collection('Physics')]
+    const writer = await org.member('changing', 'author')
+    const { token } = await connectAgent(org, writer, [role(algebra, 'author')], 'Helper')
+    await initialize(token)
+    const [agent] = await connectedAgents(writer.cookie)
+    expect(agent.roles).toEqual([{ scope: { id: algebra, kind: 'collection', name: 'Algebra' }, roleId: 'author', roleName: 'Author', expiresAt: null }])
+    const until = Date.now() + dayMs
+    await expectStatus(setRoles(writer, org, agent.id, [role(physics, 'author', until)]), 204)
+    expect(await collections(token)).toEqual([physics])
+    expect((await agentAudits(org)).at(-1)).toEqual({ action: 'agent.roles_changed', actor: writer.id, target: agent.id,
+      detail: JSON.stringify({ clientName: 'Helper', redirectHost: 'agent.example', roles: [{ role: 'author', roleName: 'Author', scope: physics, scopeName: 'Physics', expiresAt: until }] }) })
+    // A refused change leaves it as it was, and nobody changes another's.
+    await expectStatus(setRoles(writer, org, agent.id, [role(physics, 'publisher')]), 404)
+    await expectStatus(setRoles(org.owner, org, agent.id, null), 404)
+    expect(await collections(token)).toEqual([physics])
+    await expectStatus(setRoles(writer, org, agent.id, null), 204)
+    expect((await collections(token)).sort()).toEqual([algebra, physics].sort())
+    await sql("DELETE FROM role_assignments WHERE principal_id = ? AND role_id = 'author'", writer.id)
+    expect((await listedTools(token)).includes('list_collections')).toBe(false)
+  })
+
+  it('shows a learner\'s agent only the courses it was let into', async () => {
+    const org = await organization()
+    const [open, kept] = [await org.collection('Open'), await org.collection('Kept')]
+    for (const collection of [open, kept]) {
+      await org.learning(collection)
+      await org.open(collection)
+    }
+    const inside = (course: string) => env.DB.prepare('SELECT id FROM learnings WHERE collection_id = ?').bind(course).first<string>('id')
+    const learner = await org.member('narrow', 'learner')
+    const learnings = async (roles: Parameters<typeof agentSession>[2]) => {
+      const agent = (await agentSession(org, learner, roles))!
+      return (await json(await asAgent(agent.token, `/orgs/${org.id}/learnings`))).items.map((item: { id: string }) => item.id)
+    }
+    expect(await learnings([role(open, 'learner')])).toEqual([await inside(open)])
+    expect((await learnings(null)).sort()).toEqual([await inside(open), await inside(kept)].sort())
+  })
+
+  it('is limited by the organization, which can keep agents out, and ended by whoever manages its person', async () => {
+    const org = await organization()
+    await org.collection()
+    const writer = await org.member('managed', 'content-manager')
+    const { token } = await connectAgent(org, writer, null, 'Managed')
+    await initialize(token)
+    const can = async () => (await callTool(token, 'list_collections', {})).body.items[0].can
+    expect(await can()).toContain('content.publish')
+    const save = (value: object, expected: object) => org.call(org.owner, '/settings/agents', 'PUT', { value, expected })
+    const [anything, drafts, none] = [{ allowed: true, roleId: null }, { allowed: true, roleId: 'author' }, { allowed: false, roleId: null }]
+    await expectStatus(save({ allowed: true, roleId: 'personal' }, anything), 409)
+    await expectStatus(save(drafts, anything), 200)
+    expect(await can()).toEqual(['content.read', 'content.write', 'content.tutor.preview'])
+    await expectStatus(save(none, drafts), 200)
+    expect((await mcp(token, 'tools/list')).status).toBe(401)
+    expect(await agentSession(org, writer)).toBeNull()
+    await expectStatus(save(anything, none), 200)
+
+    const detail = await json(await org.call(org.owner, `/members/${writer.id}`))
+    expect(detail).toMatchObject({ endsAgents: true, agents: [{ name: 'Managed', roles: null }] })
+    const peer = await org.member('peer', 'learner')
+    await expectStatus(org.call(peer, `/members/${writer.id}/agents/${detail.agents[0].id}`, 'DELETE'), 403)
+    await expectStatus(org.call(org.owner, `/members/${peer.id}/agents/${detail.agents[0].id}`, 'DELETE'), 404)
+    await expectStatus(org.call(org.owner, `/members/${writer.id}/agents/${detail.agents[0].id}`, 'DELETE'), 204)
+    await expectInvalidToken(token)
+    expect((await agentAudits(org)).at(-1)).toMatchObject({ action: 'agent.disconnected', actor: org.owner.id })
+  })
+})
+
+describe('what nobody can do to an agent, nor it to itself', () => {
+  const role = (scope: string, name: string) => ({ scope, role: name, expiresAt: null })
+  const publishes = async (token: string, org: { id: string }, collection: string) => (await json(await asAgent(token, `/orgs/${org.id}/collections`))).items.find((item: { id: string }) => item.id === collection).can.includes('content.publish')
+
+  it('gains nothing by an edit of its role that the editor could not give there', async () => {
+    const org = await organization()
+    const algebra = await org.collection('Algebra')
+    const helper = (await json(await org.call(org.owner, '/roles', 'POST', { name: 'Helper', permissions: ['content.read'] }), 201)).id as string
+    const keeper = (await json(await org.call(org.owner, '/roles', 'POST', { name: 'Keeper', permissions: ['roles.manage', 'access.read', 'access.assign'] }), 201)).id as string
+    const [writer, editor] = [await org.member('lender', 'content-manager'), await org.member('role-editor', keeper)]
+    const agent = (await agentSession(org, writer, [role(algebra, helper)]))!
+    const widened = { name: 'Helper', permissions: ['content.read', 'content.publish'], revision: 0 }
+    expect((await org.call(editor, `/roles/${helper}`, 'PUT', widened)).status).toBeGreaterThanOrEqual(403)
+    expect(await publishes(agent.token, org, algebra)).toBe(false)
+
+    // The most agents may do is a setting too: who may not change that may not widen its role.
+    const saved = { allowed: true, roleId: helper }
+    await expectStatus(org.call(org.owner, '/settings/agents', 'PUT', { value: saved, expected: { allowed: true, roleId: null } }), 200)
+    const whole = (await agentSession(org, writer))!
+    expect((await org.call(editor, `/roles/${helper}`, 'PUT', widened)).status).toBeGreaterThanOrEqual(403)
+    // Nor does an agent, whatever its person may.
+    const owners = (await agentSession(org, org.owner))!
+    expect((await asAgent(owners.token, `/orgs/${org.id}/roles/${helper}`, 'PUT', widened)).status).toBeGreaterThanOrEqual(403)
+    await expectStatus(org.call(org.owner, '/settings/agents', 'PUT', { value: { allowed: true, roleId: 'administrator' }, expected: saved }), 200)
+    expect((await asAgent(owners.token, `/orgs/${org.id}/settings/agents`, 'PUT', { value: { allowed: true, roleId: null }, expected: { allowed: true, roleId: 'administrator' } })).status).toBeGreaterThanOrEqual(403)
+    await expectStatus(org.call(org.owner, '/settings/agents', 'PUT', { value: saved, expected: { allowed: true, roleId: 'administrator' } }), 200)
+    expect(await publishes(whole.token, org, algebra)).toBe(false)
+    await expectStatus(org.call(org.owner, `/roles/${helper}`, 'PUT', widened), 200)
+    expect(await publishes(whole.token, org, algebra)).toBe(true)
+    // A role that limits agents stays; one that only agents hold may go, and takes nothing else along.
+    await expectStatus(org.call(org.owner, `/roles/${helper}`, 'DELETE'), 409)
+    await expectStatus(org.call(org.owner, '/settings/agents', 'PUT', { value: { allowed: true, roleId: null }, expected: saved }), 200)
+    await expectStatus(org.call(org.owner, `/roles/${helper}`, 'DELETE'), 204)
+    expect((await json(await asAgent(agent.token, `/orgs/${org.id}/collections`))).items).toEqual([])
+  })
+
+  it('is not told of courses that are not open, by the choice of places either, and gets no invitation link', async () => {
+    const org = await organization()
+    const [open] = [await org.collection('Open'), await org.collection('Unannounced')]
+    await org.open(open)
+    const learner = await org.member('curious', 'learner')
+    const places = await json(await call(`${api}/account/agent-places/${org.id}`, { cookie: learner.cookie }))
+    expect(places.items.filter((place: { kind: string }) => place.kind === 'collection').map((place: { name: string }) => place.name)).toEqual(['Open'])
+    const { token } = (await agentSession(org, org.owner))!
+    expect((await asAgent(token, `/orgs/${org.id}/members`, 'POST', { name: 'Mallory', email: null, groupIds: [] })).status).toBe(403)
+  })
+
+  it('works in its person\'s own space alone when that is all it was given', async () => {
+    const org = await organization()
+    const course = await org.collection('Course')
+    await org.open(course)
+    const makes = (await json(await org.call(org.owner, '/roles', 'POST', { name: 'Maker', permissions: ['content.discover', 'learning.view', 'learning.boards', 'learning.create'] }), 201)).id as string
+    const maker = await org.member('own-maker', makes)
+    const { token } = await connectAgent(org, maker, [role(maker.id, 'personal')])
+    await initialize(token)
+    expect(await listedTools(token)).toEqual(expect.arrayContaining(['create_learning', 'write_lesson', 'add_own_material']))
+    const made = await callTool(token, 'create_learning', { collectionId: course, title: 'Mine', description: '', references: [], owned: true })
+    expect(made.isError, JSON.stringify(made.body)).toBe(false)
+    // It does not see the course itself.
+    expect((await callTool(token, 'list_collections', {})).body.items).toEqual([])
   })
 })
 
@@ -172,7 +335,7 @@ describe('the study materials as an agent\'s source', () => {
     await org.open(course)
     const [reference] = await citedMaterial(org, course, 'A resistor limits the current.', 'A capacitor stores charge.')
     const me = await org.member('reader', 'learner')
-    const { token } = await connectAgent(org, me, 'learning:read')
+    const { token } = await connectAgent(org, me)
     await initialize(token)
     const listed = (await callTool(token, 'list_materials', {})).body
     expect(listed.items).toEqual([expect.objectContaining({ id: reference!.materialId, revision: 0, title: 'Reference', collection: { id: course, title: 'Circuits' }, locked: null })])
@@ -195,7 +358,7 @@ describe('the study materials as an agent\'s source', () => {
     const [day, evening] = [await org.member('day', 'learner'), await org.member('evening', 'learner')]
     await org.give(await org.group('Evening', evening.id), 'learner', handout!.materialId)
     const seen = async (who: TestMember) => {
-      const { token } = await agentSession(org, who, 'learning:read')
+      const { token } = await agentSession(org, who)
       const found = (await json(await asAgent(token, `/orgs/${org.id}/material-passages?question=Ohm`))).passages.length
       return [found, (await asAgent(token, `/orgs/${org.id}/materials/${handout!.materialId}/revisions/0`)).status]
     }
@@ -212,7 +375,7 @@ describe('the study materials as an agent\'s source', () => {
     await citedMaterial(org, course, 'A resistor limits the current.')
     const [me, peer] = [await org.member('examinee', 'learner'), await org.member('peer', 'learner')]
     const elsewhere = await other.member('examinee', 'learner')
-    const [mine, theirs, there] = [await agentSession(org, me, 'learning:author'), await agentSession(org, peer, 'learning:read'), await agentSession(other, elsewhere, 'learning:read')]
+    const [mine, theirs, there] = [await agentSession(org, me), await agentSession(org, peer), await agentSession(other, elsewhere)]
     const search = (agent: { token: string }, place = org) => asAgent(agent.token, `/orgs/${place.id}/material-passages?question=resistor`)
     expect((await json(await search(mine))).passages).toHaveLength(1)
 
@@ -255,14 +418,16 @@ describe('agents authoring through MCP', () => {
   it('reads the person\'s learnings and sources, and proposes drafts with the person\'s own permissions', async () => {
     const { org, staff, collection, set, learning: learningId, lecture: lectureId, reference } = await staffed()
     await artist(org, staff)
-    const { token } = await connectAgent(org, staff, 'learning:author')
+    const { token } = await connectAgent(org, staff)
     const init = await initialize(token)
     expect(init.data.result.serverInfo.name).toBe('TestReady')
     const tools = (await mcp(token, 'tools/list')).data.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[]
-    expect(tools.map(tool => tool.name).sort()).toEqual([...readTools, ...authorTools].sort())
+    // Only who may make learnings of their own is offered the places for them.
+    const offered = readTools.filter(name => name !== 'list_learning_places')
+    expect(tools.map(tool => tool.name).sort()).toEqual([...offered, ...authorTools].sort())
     // The tools that replace a lecture's lesson or a material's draft say so.
     expect(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort()).toEqual(['save_material', 'write_lesson'])
-    expect(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort()).toEqual([...readTools].sort())
+    expect(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort()).toEqual([...offered].sort())
 
     expect((await callTool(token, 'list_learnings', {})).body).toMatchObject({ items: [], nextCursor: null })
     expect((await callTool(token, 'list_collections', {})).body.items).toEqual([expect.objectContaining({ id: collection, title: 'Physics' })])
@@ -340,7 +505,7 @@ describe('agents authoring through MCP', () => {
   it('prepares a lecture\'s narration for an authoring agent', async () => {
     const { org, staff, lecture: lectureId, revision } = await staffed()
     await offerMedia(org)
-    const { token } = await connectAgent(org, staff, 'learning:author')
+    const { token } = await connectAgent(org, staff)
     await initialize(token)
     const prepared = await callTool(token, 'prepare_narration', { lectureId })
     expect(prepared.isError).toBe(false)
@@ -352,7 +517,7 @@ describe('agents authoring through MCP', () => {
 
   it('keeps a lecture\'s lesson when an agent saves its details', async () => {
     const { org, staff, lecture: lectureId, lectureDetails, lesson, author: staffAuthor } = await staffed()
-    const { token } = await connectAgent(org, staff, 'learning:author')
+    const { token } = await connectAgent(org, staff)
     await initialize(token)
     const { lecture: draft } = (await callTool(token, 'get_lecture', { lectureId })).body
     const saved = await callTool(token, 'save_lecture', { ...lectureDetails, lectureId, title: 'Renamed by an agent', revision: draft.revision })
@@ -362,7 +527,7 @@ describe('agents authoring through MCP', () => {
 
   it('brings a collection\'s material in batches, reads it back, and uploads an author\'s own image', async () => {
     const { org, staff, collection, set, lecture: lectureId, revision } = await staffed()
-    const { token } = await connectAgent(org, staff, 'learning:author')
+    const { token } = await connectAgent(org, staff)
     await initialize(token)
 
     // A material too long for one request: its details, then its sections in three batches, as the editor saves it.
@@ -432,7 +597,7 @@ describe('agents authoring through MCP', () => {
   it('adds a material of the person\'s own to their learning, which no one else reads, and leaves a collection\'s to its staff', async () => {
     const { org, collection } = await staffed()
     const [creator, peer] = [await maker(org), await org.member('peer', 'learner')]
-    const { token } = await connectAgent(org, creator, 'learning:author')
+    const { token } = await connectAgent(org, creator)
     expect((await callTool(token, 'list_learning_places', {})).body.items).toEqual([expect.objectContaining({ id: collection })])
     await initialize(token)
     const own = (await callTool(token, 'create_learning', { collectionId: collection, title: 'My plan', description: '', owned: true, references: [] })).body.learning
@@ -455,13 +620,13 @@ describe('agents authoring through MCP', () => {
     expect(await callTool(token, 'add_own_material', { learningId: own.id, materialId, title: 'Renamed' }))
       .toEqual({ isError: true, body: { error: 'material_save_changed' } })
     // Another person's agent reads none of it.
-    const other = await agentSession(org, peer, 'learning:author')
+    const other = await agentSession(org, peer)
     expect((await asAgent(other.token, `/orgs/${org.id}/materials/${materialId}/revisions/0`)).status).toBe(404)
   })
 
   it('acts within the person\'s own permissions: a learner proposes only their own learning', async () => {
     const { org, collection } = await staffed()
-    const { token } = await connectAgent(org, await maker(org), 'learning:author')
+    const { token } = await connectAgent(org, await maker(org))
     await initialize(token)
     const own = await callTool(token, 'create_learning', { collectionId: collection, title: 'My plan', description: '', owned: true, references: [] })
     expect(own).toMatchObject({ isError: false })
@@ -471,19 +636,15 @@ describe('agents authoring through MCP', () => {
   })
 })
 
-describe('agents propose, people publish', () => {
-  it('keeps from agents what only people do, and from reading ones every write', async () => {
-    const { org, learning, module, lecture, collection, set, reference: { materialId } } = await staffed()
-    const { token } = await agentSession(org, org.owner, 'learning:author')
+describe('what stays with people', () => {
+  it('is their own study and account, whatever roles the agent holds, and one that only reads writes nothing', async () => {
+    const { org, learning, lecture, collection, reference: { materialId } } = await staffed()
+    const { token } = await agentSession(org, org.owner)
     const at = (path: string) => `/orgs/${org.id}${path}`
     expect((await asAgent(token, at(`/authoring/learnings/${learning}`))).status).toBe(200)
     const closed: [string, string, unknown?][] = [
-      [`/authoring/learnings/${learning}/publication`, 'PUT', { items: [{ kind: 'module', id: module, revision: 0 }] }],
-      [`/materials/${materialId}/publication`, 'PUT', { revision: 0 }], [`/materials/${materialId}/publication`, 'DELETE'],
-      [`/practice-sets/${set}/publication`, 'PUT', { revision: 0 }], [`/collections/${collection}/publication`, 'DELETE'],
-      [`/access/${collection}/opening`, 'PUT', { opening: 'free', expected: null }], [`/access/${collection}/${org.owner.id}/author`, 'PUT', { expiresAt: null }],
       ['/session', 'GET'], ['/home', 'GET'], ['/courses', 'GET'], [`/courses/${collection}/home`, 'PUT', { shown: true }], ['/practice/attempts', 'GET'], ['/practice/sets', 'GET'],
-      ['/members', 'GET'], ['/groups', 'POST', { name: 'Mine' }], ['/audit', 'GET'], ['/settings', 'GET'], ['/lecture-feedback', 'GET'], ['/requests', 'GET'],
+      [`/members/${org.owner.id}`, 'DELETE'], [`/members/${org.owner.id}/recovery`, 'POST', { removeSignInMethods: false }],
       [`/learnings/${learning}/mistakes`, 'GET'], [`/learnings/${learning}/lectures/${lecture}/progress`, 'PUT', { revision: 0, step: 1 }],
     ]
     for (const [path, method, body] of closed) expect([path, method, (await asAgent(token, at(path), method, body)).status]).toEqual([path, method, 403])
@@ -493,8 +654,7 @@ describe('agents propose, people publish', () => {
     for (const path of ['/account/sign-in-methods', '/platform/organizations']) expect((await asAgent(token, path)).status).toBe(401)
     expect((await json(await asAgent(token, '/auth/session'))).account).toBeNull()
 
-    // Reading access reads and writes nothing.
-    const reader = await agentSession(org, org.owner, 'learning:read')
+    const reader = await agentSession(org, org.owner, [{ scope: collection, role: 'publisher', expiresAt: null }])
     const writes: [string, string, unknown?][] = [
       [`/authoring/lectures/${lecture}/lesson`, 'PUT', lessonSave(1, sampleLesson())], [`/authoring/lectures/${lecture}/media`, 'POST', { prompt: 'A diagram' }],
       [`/materials/${newId()}`, 'PUT', { collectionId: collection, revision: null, title: 'Notes', edition: '', sourceUrl: '', practiceSetIds: [], file: null }],
@@ -509,7 +669,7 @@ describe('agents propose, people publish', () => {
 
   it('sends every tool\'s request to a route the application Worker serves', async () => {
     const org = await organization()
-    const { token } = await agentSession(org, org.owner, 'learning:author')
+    const { token } = await agentSession(org, org.owner)
     // The MCP server in front of a stand-in application that records each request a tool makes.
     const requests: { method: string; url: string }[] = []
     const handler = mcpHandler(request => {
@@ -585,7 +745,7 @@ describe('a lesson an agent looks at', () => {
   it('is one page of the draft, drawn by the site\'s own browser with a ticket that opens nothing else', async () => {
     const { org, staff, author: staffAuthor, lecture: lectureId, revision } = await staffed()
     await artist(org, staff)
-    const { token } = await connectAgent(org, staff, 'learning:author')
+    const { token } = await connectAgent(org, staff)
     await initialize(token)
     const media = (await callTool(token, 'generate_lesson_image', { lectureId, prompt: 'One winding.' })).body.id as string
     const lesson = sampleLesson(lessonImage(media))
@@ -632,7 +792,7 @@ describe('a lesson an agent looks at', () => {
 
   it('answers why there is no picture', async () => {
     const { org, staff, lecture: lectureId } = await staffed()
-    const { token } = await connectAgent(org, staff, 'learning:author')
+    const { token } = await connectAgent(org, staff)
     await initialize(token)
     browserDouble.answerNext(429)
     expect(await view(token, { lectureId, page: 1 })).toMatchObject({ isError: true, body: { error: 'rate_limited' } })
@@ -642,7 +802,7 @@ describe('a lesson an agent looks at', () => {
 
   it('comes with a guide in topics, the first of which says how to work', async () => {
     const org = await organization()
-    const { token } = await connectAgent(org, org.owner, 'learning:read')
+    const { token } = await connectAgent(org, org.owner)
     await initialize(token)
     const guide = async (args: object) => (await mcp(token, 'tools/call', { name: 'lesson_guide', arguments: args })).data.result.content[0].text as string
     expect(await guide({})).toMatch(/^# Writing a lesson/)
@@ -655,15 +815,15 @@ describe('agent connections over time', () => {
     const [org, second] = [await organization('First'), await organization('Second')]
     await org.member('connected', 'learner')
     const me = await second.member('connected', 'learner')
-    const { token } = await connectAgent(org, me, 'learning:read', 'Revocable Agent')
-    const kept = await connectAgent(second, me, 'learning:author', 'Kept Agent')
+    const { token } = await connectAgent(org, me, null, 'Revocable Agent')
+    const kept = await connectAgent(second, me, null, 'Kept Agent')
     await initialize(token)
     expect((await callTool(token, 'list_learnings', {})).isError).toBe(false)
 
     const agents = await connectedAgents(me.cookie)
     expect(agents).toEqual([
-      { id: expect.any(String), organization: { id: second.id, name: 'Second' }, clientName: 'Kept Agent', redirectHost: 'agent.example', access: 'learning:author', createdAt: expect.any(Number) },
-      { id: expect.any(String), organization: { id: org.id, name: 'First' }, clientName: 'Revocable Agent', redirectHost: 'agent.example', access: 'learning:read', createdAt: expect.any(Number) },
+      { id: expect.any(String), organization: { id: second.id, name: 'Second' }, clientName: 'Kept Agent', redirectHost: 'agent.example', roles: null, createdAt: expect.any(Number) },
+      { id: expect.any(String), organization: { id: org.id, name: 'First' }, clientName: 'Revocable Agent', redirectHost: 'agent.example', roles: null, createdAt: expect.any(Number) },
     ])
     const disconnect = (cookie: string, organizationId: string) => call(`${api}/account/agents/${organizationId}/${agents[1].id}`, { cookie, method: 'DELETE' })
     // Only its own person ends it, where it is, also while the organization suspends them.
@@ -681,14 +841,14 @@ describe('agent connections over time', () => {
   it('ends an agent\'s connection with its session, however the session ends', async () => {
     const org = await organization()
     const expiring = await org.member('expiring', 'learner')
-    const expired = await connectAgent(org, expiring, 'learning:read')
+    const expired = await connectAgent(org, expiring)
     await initialize(expired.token)
     await sql('UPDATE sessions SET expires_at = ? WHERE account_id = ? AND agent = 1', Date.now() - 1, expiring.account)
     await expectInvalidToken(expired.token)
     expect(await connectedAgents(expiring.cookie)).toEqual([])
 
     const suspended = await org.member('suspended', 'learner')
-    const agent = await connectAgent(org, suspended, 'learning:read')
+    const agent = await connectAgent(org, suspended)
     await expectStatus(org.call(org.owner, `/members/${suspended.id}/status`, 'PUT', { suspended: true }), 204)
     await expectInvalidToken(agent.token)
   })
@@ -704,7 +864,7 @@ describe('agent connections over time', () => {
 
     // Disconnecting one agent revokes its grant alone.
     const me = await org.member('grant-owner', 'learner')
-    const [kept, disconnected] = [await connectAgent(org, me, 'learning:read', 'Kept Agent'), await connectAgent(org, me, 'learning:read', 'Gone Agent')]
+    const [kept, disconnected] = [await connectAgent(org, me, null, 'Kept Agent'), await connectAgent(org, me, null, 'Gone Agent')]
     const gone = (await connectedAgents(me.cookie)).find((agent: { clientName: string }) => agent.clientName === 'Gone Agent')
     await expectStatus(call(`${api}/account/agents/${org.id}/${gone.id}`, { cookie: me.cookie, method: 'DELETE' }), 204)
     expect(await refreshed(disconnected)).toEqual(revoked)
@@ -719,7 +879,7 @@ describe('agent connections over time', () => {
     ]
     for (const [index, end] of ends.entries()) {
       const person = await org.member(`grant-account-${index}`, 'learner')
-      const agent = await connectAgent(org, person, 'learning:read')
+      const agent = await connectAgent(org, person)
       const response = await end(person.id, person.cookie)
       expect(response.status, String(index)).toBeLessThan(300)
       await response.arrayBuffer()
@@ -731,7 +891,7 @@ describe('agent connections over time', () => {
     const [here, there] = [await organization(), await organization()]
     const leaving = await here.member('leaving', 'learner')
     const me = await there.member('leaving', 'learner')
-    const [ended, kept] = [await connectAgent(here, me, 'learning:read'), await connectAgent(there, me, 'learning:read')]
+    const [ended, kept] = [await connectAgent(here, me), await connectAgent(there, me)]
     await expectStatus(here.call(here.owner, `/members/${leaving.id}`, 'DELETE'), 204)
     await expectInvalidToken(ended.token)
     expect((await refreshTokens(kept.clientId, kept.tokens.refresh_token!)).status).toBe(200)
@@ -740,13 +900,13 @@ describe('agent connections over time', () => {
   it('limits the agents one person connects, counting only live ones', async () => {
     const org = await organization()
     const busy = await org.member('busy', 'learner')
-    for (let index = 0; index < agentLimits.connections; index++) await agentSession(org, busy, 'learning:read')
-    expect(await agentSession(org, busy, 'learning:read')).toBeNull()
+    for (let index = 0; index < agentLimits.connections; index++) await agentSession(org, busy)
+    expect(await agentSession(org, busy)).toBeNull()
     await sql('UPDATE sessions SET expires_at = 1 WHERE token_digest = (SELECT session_digest FROM agent_connections WHERE member_id = ? LIMIT 1)', busy.id)
-    await connectAgent(org, busy, 'learning:read', 'The last one')
+    await connectAgent(org, busy, null, 'The last one')
     const { challenge } = await pkce()
-    const page = await openConsent(busy.cookie, authorizePath(await registerClient('One too many'), challenge, 'learning:read'))
-    expect(await json(await answerConsent(page.cookie, page.handle, { organization: org.id, access: 'learning:read' }), 409)).toEqual({ error: 'agent_limit' })
+    const page = await openConsent(busy.cookie, authorizePath(await registerClient('One too many'), challenge))
+    expect(await json(await answerConsent(page.cookie, page.handle, { organization: org.id, roles: null }), 409)).toEqual({ error: 'agent_limit' })
     // The refusal leaves the request open: denying it then tells the agent.
     const denied = new URL((await json(await answerConsent(page.cookie, page.handle, null))).redirectTo)
     expect([denied.searchParams.get('error'), denied.searchParams.get('state')]).toEqual(['access_denied', 'agent-state'])
@@ -758,7 +918,7 @@ describe('agent session trust', () => {
     const [org, other] = [await organization(), await organization()]
     const me = await org.member('trusting', 'learner')
     await other.member('trusting', 'learner')
-    const { token } = await agentSession(org, me, 'learning:read')
+    const { token } = await agentSession(org, me)
     expect((await asAgent(token, `/orgs/${org.id}/learnings`)).status).toBe(200)
     // It is nobody in another organization of its person.
     expect((await asAgent(token, `/orgs/${other.id}/learnings`)).status).toBe(404)

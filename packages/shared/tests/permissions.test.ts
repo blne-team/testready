@@ -29,7 +29,8 @@ test('a permission without what it needs counts for nothing', () => {
 })
 
 test('every built-in role holds known permissions, all of which count', () => {
-  assert.ok(roles.size >= 20)
+  // The schema has every role staff can give, and those that come with a space or a board.
+  assert.deepEqual([...roles.keys()].sort(), [...builtInRoles, 'personal', 'board-editor', 'board-viewer'].sort())
   for (const [role, held] of roles) {
     assert.deepEqual(held.filter(name => !(name in permissions)), [], role)
     assert.deepEqual(effectivePermissions(new Set(held)).sort(), [...held].sort(), role)

@@ -9,7 +9,7 @@ import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { peopleApi } from './api'
-import { placeWords, useRoleNames, type RolePlace } from './words'
+import { placeWords, useRoleNames, type RolePlace } from '@/app/accessWords'
 
 /**
  * The roles a person or a group holds: where, through whom, and until when. One given to them here can be taken away, and

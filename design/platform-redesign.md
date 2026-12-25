@@ -17,7 +17,8 @@ The rest stays: Vue, Hono, D1, R2, the Konva board, the board object model, the 
 | [Organizations](platform/organizations.md) | Tenants, membership, joining, recovery, settings and isolation |
 | [Access](platform/access.md) | Roles, scopes, conditions, the SQL rule and delegation |
 | [Pages](platform/pages.md) | What each page is for, and so what the API answers |
-| [Learning with agents](platform/learning-with-agents.md) | What learners and agents do together on a board, with screens |
+| [Agents that prepare and manage](platform/agents.md) | What agents that people connect may do, and their tools |
+| [Learning with agents](platform/learning-with-agents.md) | What learners and the tutor do together on a board, with screens |
 | [Board rooms and tutor runs](platform/board-rooms.md) | How live boards and agent runs work underneath |
 | [Data model](platform/data-model.md) | How each current table changes, and how a new deployment starts |
 | [Models](models/README.md) | Every table, type and class, and how the code is organized |
@@ -94,7 +95,7 @@ flowchart LR
 - **An organization is a tenant.** An account can belong to several. Its membership, not the account, holds its roles, groups and records.
 - **A role applies where it is assigned,** and to everything beneath that point. Grants only add, so access is always explained by listing assignments.
 - **Learners' work is private by structure.** Boards and own learnings live in a personal space outside the organization's scope. Attempts and conversations belong to the member. No staff role reaches either, except a tutor turn the learner chooses to report, as today.
-- **A board has one write path.** The browser, the tutor and connected agents send the same operations.
+- **A board has one write path.** The browser and the tutor send the same operations.
 - **The learner stays in charge.** Agents suggest by default, never directly change what a learner made, and hand the work back.
 
 ## Decisions
@@ -135,7 +136,7 @@ flowchart LR
 | **1. Organizations and access** | The new schema, the access module, every query moved to it, the access pages for giving roles, and a first organization made by an operator | The cross-organization test passes on every route, and each arrangement in [the access table](platform/access.md#how-todays-arrangements-look) can be set up and works |
 | **2. Running many organizations** | Creating, switching and configuring organizations, custom roles and the operator area | Two organizations with overlapping members cannot see each other |
 | **3. Board rooms** | Live boards with attribution and undo, and tutor runs that survive a closed tab. The tutor suggests through operations | The old save, merge, proposal and steering code is deleted |
-| **4. Working together** | Tasks, *Work with me*, the three workflows and board tools for connected agents | A learner and an agent complete each workflow on desktop and phone |
+| **4. Working together** | Tasks, *Work with me*, and the three workflows | A learner and an agent complete each workflow on desktop and phone |
 | **5. Shared boards** | Several people on one board, switched on per organization | Each person's access is respected on a shared board |
 
 Organizations and access go together because both change every query. Phase 0 confirmed the board design on the Free plan.

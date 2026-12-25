@@ -6,7 +6,7 @@ What we build for:
 
 - **Active learning.** The learner predicts, answers, draws and asks. The tutor suggests and explains; the learner stays in charge of their work.
 - **Many organizations on one platform,** each with its own people, content, roles and AI keys. We are redesigning toward this now.
-- **Agents as colleagues.** An author's agent prepares content through MCP, under the author's own permissions. People publish.
+- **Agents as colleagues.** An agent someone connects through MCP prepares courses and helps run the organization, in the roles its person gives it and never beyond their own. Teaching learners is our own tutor's.
 
 ## The redesign
 
@@ -79,7 +79,7 @@ Commit messages are a plain sentence in the imperative ("Keep a practice set for
 - commit secrets or local files: `.env`, `workers/*.local.toml`, `.kb/`
 - name a customer, a private course or a production address in code, tests, docs or commits. This repository is public
 - edit `frontend/src/ui/components/` by hand, or `THIRD_PARTY_LICENSES.csv` (`pnpm licenses:report` writes it)
-- open publishing, deleting, Practice or account settings to agent sessions. (A lecture in a person's own private learning is live as it is saved, by them or their agent.)
+- give agents a way to answer practice, exams or lesson questions, to delete a member, or to reach secrets, sign-in or account settings (`peoplesAlone`, [agents.md](design/platform/agents.md)). Everything else follows their roles
 - copy content or answer keys from a course into the repository. Tests use `workers/tests/fixtures/course-pack`
 
 ## Where to read more

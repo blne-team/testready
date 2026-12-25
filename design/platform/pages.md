@@ -38,7 +38,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | **A review** | Decide on what was sent | The version sent, the author's note, and what changed since it was last published or sent back | Publish exactly that version, or send it back with a note |
 | **Who has access** | Let the right people in | Everyone with a role here, where it was given and when it ends, and the roles this person may give here | Give, change the end, remove |
 | **People** | Find someone | Name, status and groups | Invite, open |
-| **A person** | Understand and help one person | What may be done to them now, what they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, suspend |
+| **A person** | Understand and help one person | What may be done to them now, what they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, disconnect an agent, suspend |
 | **A group** | Run a class or a team | Members, the group's roles, its quotas | Add and remove members, give roles |
 | **Roles** | Decide what people may do | Every role, what it allows, and how often it is given | Make one, start from a built-in one, change or delete their own |
 | **Settings** | Set the organization up | Every section the person may change | Save one section |

@@ -1,5 +1,5 @@
 import type { Handler, Hono } from 'hono'
-import type { Permission } from '@testready/shared'
+import { peoplesAlone, type Permission } from '@testready/shared'
 import { defaultBodyLimit, fail, hasBodyLimit, type App, type RequestContext } from '../platform/http'
 import { agentSession, sessionDigest } from '../platform/identity'
 import { idParam } from '../platform/request'
@@ -55,14 +55,15 @@ export type At = 'organization' | { param: string }
 
 /**
  * Routes of an organization, at `/orgs/:organization`. Each names what it needs (`Needs`) and where a permission is asked.
- * The organization always comes from the address. An agent waits while its person has a timed exam running.
+ * The organization always comes from the address. What stays with people
+ * (`peoplesAlone`) refuses their agents. An agent waits while its person has a timed exam running.
  */
 export const organizationRoute = (router: Hono<App>) => {
   const at = (method: Method, path: string, needs: Needs, where: At, ...handlers: Handler<App>[]) =>
     register(router, method, `/orgs/:organization${path}`, async (c, next) => {
       const scope = { db: c.env.DB, organization: idParam(c, 'organization'), session: await sessionDigest(c) }
       const decide = () => needs === 'member' || needs === 'guarded' ? isMember(scope, needs === 'guarded') : authorize(scope, needs, where === 'organization' ? scope.organization : idParam(c, where.param))
-      if (needs === 'member' && agentSession(c)) return refuse(c, 403)
+      if ((needs === 'member' || peoplesAlone.includes(needs as Permission)) && agentSession(c)) return refuse(c, 403)
       const decision = await decide()
       if (!decision.allowed) return refuse(c, decision.status)
       if (agentSession(c) && await takingExam(scope)) return fail(c, 'agents_paused', 403)

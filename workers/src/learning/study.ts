@@ -222,7 +222,7 @@ export class Study extends ScopedRepository {
         FROM learnings g JOIN json_each(g.publication, '$.references') ref JOIN materials m ON m.organization_id = ?1 AND m.collection_id = g.collection_id JOIN ${sectionRows} ON ${referencedSection('ref')}
         WHERE ${reads} AND ${allowed('learning.view', 'm.id')} ORDER BY ref.key`, id),
       this.prepare(`${withMe} SELECT b.id, b.title, b.goal, b.details_revision AS detailsRevision FROM boards b JOIN learnings g ON g.organization_id = ?1 AND g.id = b.learning_id
-        WHERE ${reads} AND b.organization_id = ?1 AND b.member_id = ${me} AND b.lecture_id IS NULL ORDER BY b.id DESC`, id),
+        WHERE ${reads} AND b.organization_id = ?1 AND b.member_id = ${me} AND b.lecture_id IS NULL AND ${allowed('board.view', 'b.id')} ORDER BY b.id DESC`, id),
       this.prepare(`SELECT ${ownMaterialFields} FROM materials m JOIN learnings g ON g.organization_id = ?1 AND g.id = m.learning_id
         WHERE ${reads} AND m.organization_id = ?1 AND m.publication IS NOT NULL AND ${allowed('personal.view', 'm.id')} ORDER BY title COLLATE NOCASE, m.id`, id),
       this.prepare(`${withMe} SELECT a.id, a.checkpoint_lecture_id AS lectureId, a.updated_at AS updatedAt, ${attemptProgress('a')}

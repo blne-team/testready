@@ -15,7 +15,7 @@ route('GET', '/lectures/:id/checks', 'learning.author', read, async c => {
 })
 ```
 
-- Declare access through `hostedRoute`: a manager permission, a learner operation, or `public`, `session`, `owner`, `workspace`, `learning.author`. Those are routes not moved yet, which admit no agent. A route of an organization (`organizationRoute`) admits one as far as its role goes, and never where it needs `member`.
+- Declare access through `hostedRoute`: a manager permission, a learner operation, or `public`, `session`, `owner`, `workspace`, `learning.author`. Those are routes not moved yet, which admit no agent. A route of an organization (`organizationRoute`) admits one as far as its roles and its person's both go, and never where it needs `member` or what stays with people (`peoplesAlone`).
 - Read input once, at the route: a strict zod schema through `parsed`, and `idParam`, `numberParam` or `keysetCursor` for the rest. Do not check it again below.
 - Type the answer with `satisfies` and a shared contract.
 - Answer errors with `fail(c, code, status)`. A new code goes in `hostedErrorCodes`, with its message in `codeMessages` (`frontend/src/app/useRequestTask.ts`).

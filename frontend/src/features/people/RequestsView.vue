@@ -19,7 +19,7 @@ import { Spinner } from '@/ui/components/spinner'
 import { Textarea } from '@/ui/components/textarea'
 import { peopleApi } from './api'
 import GiveRoleDialog from './GiveRoleDialog.vue'
-import { placeWords, type RolePlace } from './words'
+import { placeWords, type RolePlace } from '@/app/accessWords'
 
 /** Who asks for what, for the staff who may give it: they let someone in with a role, or decline and say why. */
 const i18n = useI18nStore()

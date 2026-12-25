@@ -36,7 +36,7 @@ CREATE TABLE modes (agent TEXT PRIMARY KEY, mode TEXT NOT NULL) STRICT;
 ```ts
 import type { BoardItem, MaterialReference } from '@testready/shared'
 
-export type Actor = { kind: 'member'; id: string } | { kind: 'tutor' | 'agent'; id: string; for: string; run?: string }
+export type Actor = { kind: 'member'; id: string } | { kind: 'tutor'; for: string; run: string }
 export type AgentMode = 'suggest' | 'work_with_me'
 
 export type Operation =
@@ -57,7 +57,7 @@ export interface Suggestion {
 export interface TaskObject {
   kind: 'task'; id: string; box: { x: number; y: number; width: number; height: number }
   purpose: 'check' | 'retry' | 'explain' | 'free'; title: string
-  assignee: 'learner' | 'tutor' | { agent: string }; about: string[]
+  assignee: 'learner' | 'tutor'; about: string[]
   state: 'open' | 'working' | 'submitted' | 'done' | 'dismissed'
   /** The missed question a `retry` task is about. */
   question?: { set: string; question: string } | { lecture: string; question: string }

@@ -10,6 +10,8 @@ const run = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).r
 async function organization() {
   const id = newId()
   await run('INSERT INTO organizations (id, slug, name, created_at) VALUES (?, ?, ?, 0)', id, id, 'Organization')
+  await run(`INSERT INTO organization_settings (organization_id, enabled_locales, default_locale, content_locale, trace_days, upload_bytes, tutor_board_tokens, tutor_object_chars, file_bytes, text_bytes, learnings, boards, answer_chars)
+    VALUES (?, '["en"]', 'en', 'en', 30, 1, 1, 1, 1, 1, 1, 1, 1)`, id)
   const resource = async (kind: ResourceKind, parent: string | null = id) => {
     const created = newId()
     await run('INSERT INTO resources (organization_id, id, kind, parent_id) VALUES (?, ?, ?, ?)', id, created, kind, parent)
@@ -118,20 +120,20 @@ describe('the access rule', () => {
     await org.give(owner!.space, org.id, 'owner')
     await org.give(author!.space, course, 'author')
     const agent = await org.agent(both!)
-    await org.give(agent.id, org.id, 'agent-reader')
+    await org.give(agent.id, org.id, 'learner')
     const people = { visitor, everywhere, day, evening, both, part, ended, owner, author, nobody, agent }
     /** What each person may study and practise, by the names of the items. */
     const opens = async () => Object.fromEntries(await Promise.all(Object.entries(people).map(async ([name, person]) => [name, (await Promise.all(Object.entries(items).map(async ([item, id]) =>
       await may(person!.scope, item === 'set' ? 'practice.view' : 'learning.view', id) === true ? [item] : []))).flat().join(' ')])))
     const shut = { ended: '', author: '', nobody: '' }
     const all = 'first second set'
-    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: all, day: all, evening: 'second', both: all, part: 'second', owner: all, agent: 'first second' })
+    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: all, day: all, evening: 'second', both: all, part: 'second', owner: all, agent: all })
     // The course is for those given it: a role in the whole organization no longer reaches it, but its staff are not shut out.
     await open(course, 'given')
-    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: '', day: all, evening: 'second', both: all, part: 'second', owner: all, agent: 'first second' })
+    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: '', day: all, evening: 'second', both: all, part: 'second', owner: all, agent: '' })
     // A free module in it opens to whoever may know of it, and to nobody else.
     await open(basics, 'free')
-    expect(await opens()).toEqual({ ...shut, visitor: 'first', everywhere: 'first', day: all, evening: 'first second', both: all, part: 'second', owner: all, agent: 'first second' })
+    expect(await opens()).toEqual({ ...shut, visitor: 'first', everywhere: 'first', day: all, evening: 'first second', both: all, part: 'second', owner: all, agent: 'first' })
     expect(await may(visitor!.scope, 'practice.submit', first)).toBe(true)
     // What is free gives no more than studying and practising: boards, the tutor and answers take a role.
     for (const permission of ['learning.boards', 'learning.explain', 'practice.answers', 'content.write'] as const) expect(await may(visitor!.scope, permission, first), permission).toBe(403)
@@ -151,7 +153,7 @@ describe('the access rule', () => {
     expect(await may(visitor!.scope, 'learning.view', second)).toBe(403)
     expect(await may(nobody!.scope, 'learning.view', first)).toBe(404)
     for (const item of [rest, basics, course]) await open(item, null)
-    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: all, day: all, evening: 'second', both: all, part: 'second', owner: all, agent: 'first second' })
+    expect(await opens()).toEqual({ ...shut, visitor: '', everywhere: all, day: all, evening: 'second', both: all, part: 'second', owner: all, agent: all })
     expect((await db.prepare('SELECT COUNT(*) AS odd FROM resource_scopes WHERE organization_id = ? AND (closed <> 0 OR settled <> 0 OR free <> 0)').bind(org.id).first())).toEqual({ odd: 0 })
   })
 
@@ -240,13 +242,47 @@ describe('the access rule', () => {
     await org.give(person.space, collection, 'content-manager')
     const agent = await org.agent(person)
     expect(await may(agent.scope, 'content.read', collection)).toBe(404)
-    await org.give(agent.id, org.id, 'agent-author')
+    await org.give(agent.id, org.id, 'author')
     expect(await may(agent.scope, 'content.write', collection)).toBe(true)
     expect(await may(agent.scope, 'content.publish', collection)).toBe(403)
     // The agent's role reaches the whole organization; its person's does not.
     expect(await may(agent.scope, 'content.read', await org.resource('collection'))).toBe(404)
     await run('DELETE FROM role_assignments WHERE organization_id = ? AND principal_id = ? AND scope_id = ?', org.id, person.space, collection)
     expect(await may(agent.scope, 'content.read', collection)).toBe(404)
+  })
+
+  it('lets an agent do everything its person may, once they say so, and never more', async () => {
+    const org = await organization()
+    const person = await org.member()
+    const collection = await org.resource('collection')
+    await org.give(person.space, collection, 'content-manager')
+    const agent = await org.agent(person)
+    await run('UPDATE agent_connections SET unlimited = 1 WHERE id = ?', agent.id)
+    expect(await may(agent.scope, 'content.publish', collection)).toBe(true)
+    expect(await may(agent.scope, 'personal.manage', person.space)).toBe(true)
+    expect(await may(agent.scope, 'access.assign', collection)).toBe(403)
+    await run('DELETE FROM role_assignments WHERE organization_id = ? AND principal_id = ? AND scope_id = ?', org.id, person.space, collection)
+    expect(await may(agent.scope, 'content.publish', collection)).toBe(404)
+  })
+
+  it('keeps agents to what the organization lets them do of staff\'s work, or out', async () => {
+    const org = await organization()
+    const person = await org.member()
+    const collection = await org.resource('collection')
+    await org.give(person.space, org.id, 'owner')
+    const agent = await org.agent(person)
+    await run('UPDATE agent_connections SET unlimited = 1 WHERE id = ?', agent.id)
+    const limit = (role: string | null, agents = 1) => run('UPDATE organization_settings SET agent_role_id = ?, agents = ? WHERE organization_id = ?', role, agents, org.id)
+    const does = async (scope: Scope) => Promise.all((['content.write', 'content.publish', 'groups.create', 'learning.view'] as const).map(permission => may(scope, permission, permission === 'groups.create' ? org.id : collection)))
+    expect(await does(agent.scope)).toEqual([true, true, true, true])
+    await limit('author')
+    expect(await does(agent.scope)).toEqual([true, 403, 403, true])
+    expect((await capabilities(agent.scope, [collection])).get(collection)).toEqual(expect.not.arrayContaining(['content.publish']))
+    await limit(null, 0)
+    expect(await does(agent.scope)).toEqual([404, 404, 404, 404])
+    // Its person is not an agent.
+    await limit('author')
+    expect(await does(person.scope)).toEqual([true, true, true, true])
   })
 
   it('gives an agent nothing in another organization of its person', async () => {
@@ -256,7 +292,7 @@ describe('the access rule', () => {
     const collection = await there.resource('collection')
     await there.give(elsewhere.space, collection, 'learner')
     const agent = await here.agent(person)
-    await here.give(agent.id, here.id, 'agent-reader')
+    await here.give(agent.id, here.id, 'learner')
     expect(await may({ ...agent.scope, organization: there.id }, 'learning.view', collection)).toBe(404)
   })
 
@@ -304,7 +340,8 @@ describe('the access rule', () => {
     await org.give(person.space, mine, 'preview-visitor')
     expect(await capabilities(person.scope, [mine, hidden])).toEqual(new Map([[mine, ['content.discover', 'content.read', 'content.write', 'content.tutor.preview']]]))
     const agent = await org.agent(person)
-    await org.give(agent.id, org.id, 'agent-reader')
+    await org.give(agent.id, org.id, 'preview-visitor')
+    await org.give(agent.id, org.id, 'publisher')
     expect(await capabilities(agent.scope, [mine])).toEqual(new Map([[mine, ['content.discover', 'content.read']]]))
   })
 })

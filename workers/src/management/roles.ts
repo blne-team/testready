@@ -1,22 +1,26 @@
 import {
   newId, openedKinds, pageLimits, roleFits, type Assignment, type ItemOpening, type ItemPage, type Opening, type OrganizationAuditEvent, type PlaceAccess, type Permission, type ResourceKind, type Role, type RoleInput,
 } from '@testready/shared'
+import { kindOf, resourceName } from '../access/names'
 import { ScopedRepository } from '../access/repository'
-import { actingMember, allowed, holdersOf, lastOwner, learnerRole, mayAdd, mayGive, staffPermission } from '../access/rule'
+import { actingMember, allowed, holdersOf, inPerson, lastOwner, learnerRole, mayAdd, mayGive, staffPermission } from '../access/rule'
 import { sqlNow } from '../platform/access-sql'
 import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
-import { kindOf, resourceName } from './names'
 import { answeredRequests } from './requests'
 
 type RoleRow = Omit<Role, 'builtIn' | 'permissions'> & { builtIn: number; permissions: string }
 const roleFields = `role.id, role.name, role.organization_id IS NULL AS builtIn, role.revision, (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id) AS permissions,
-  (SELECT COUNT(*) FROM role_assignments held WHERE held.role_id = role.id AND held.organization_id = ?1 AND (held.expires_at IS NULL OR held.expires_at > ${sqlNow})) AS given`
+  (SELECT COUNT(*) FROM role_assignments held WHERE held.role_id = role.id AND held.organization_id = ?1 AND held.principal_id NOT IN (SELECT id FROM agent_connections WHERE organization_id = ?1) AND (held.expires_at IS NULL OR held.expires_at > ${sqlNow})) AS given`
 const roleOf = (row: RoleRow): Role => ({ ...row, builtIn: row.builtIn === 1, permissions: JSON.parse(row.permissions) as Permission[] })
 /** The roles staff can give in this organization. */
 const givable = `role.kind = 'general' AND (role.organization_id IS NULL OR role.organization_id = ?1)`
 const own = (role: string) => `EXISTS (SELECT 1 FROM roles WHERE id = ${role} AND organization_id = ?1)`
+/** SQL that is true while role `role` is the most of staff's work that agents may do here. */
+const limitsAgents = (role: string) => `EXISTS (SELECT 1 FROM organization_settings WHERE organization_id = ?1 AND agent_role_id = ${role})`
+/** SQL that is true while `principal` is an agent, whose roles are its person's to give and take. */
+const agents = (principal: string) => `(${kindOf(principal)} IS 'agent')`
 const nameTaken = (name: string, except: string) => `EXISTS (SELECT 1 FROM roles WHERE organization_id = ?1 AND name = ${name} COLLATE NOCASE AND id <> ${except})`
 /** The group that people who register join may hold learner roles only. */
 const joinedByAnyone = (principal: string) => `EXISTS (SELECT 1 FROM organization_settings WHERE organization_id = ?1 AND registration_group_id = ${principal})`
@@ -59,7 +63,8 @@ export class AccessRepository extends ScopedRepository {
   /**
    * Changes a role of the organization's own at the revision staff read, for everyone who holds it: so whatever it gains,
    * the staff member must hold and be able to give everywhere the role is given, and it gains no staff permission while
-   * the group that registering people join holds it.
+   * the group that registering people join holds it. Where the role is the most agents may do, it gains only by a person who
+   * may change that setting.
    */
   async changeRole(id: string, { name, permissions }: RoleInput, revision: number): Promise<Role | 'name_taken' | null> {
     const held = JSON.stringify(permissions)
@@ -69,7 +74,8 @@ export class AccessRepository extends ScopedRepository {
           json_object('name', role.name, 'permissions', (SELECT json_group_array(permission) FROM role_permissions WHERE role_id = role.id)))`) },
       { from: 'roles role', args: [id, revision, name, held], sql: `role.id = ?3 AND role.organization_id = ?1 AND role.revision = ?4 AND ${allowed('roles.manage', '?1')} AND NOT ${nameTaken('?5', '?3')}
           AND NOT EXISTS (SELECT 1 FROM role_assignments given CROSS JOIN (${gained}) more WHERE given.organization_id = ?1 AND given.role_id = ?3
-            AND (NOT ${mayAdd('more.value', 'given.scope_id')} OR (${joinedByAnyone('given.principal_id')} AND ${staffPermission('more.value')})))` }),
+            AND (NOT ${mayAdd('more.value', 'given.scope_id')} OR (${joinedByAnyone('given.principal_id')} AND ${staffPermission('more.value')})))
+          AND (NOT ${limitsAgents('?3')} OR NOT EXISTS (${gained}) OR (${inPerson} AND ${allowed('settings.write', '?1')}))` }),
       this.prepare('UPDATE roles SET name = ?4, revision = revision + 1 WHERE id = ?3 AND changes() = 1 RETURNING id', id, name),
       this.prepare('DELETE FROM role_permissions WHERE role_id = ?3 AND EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND revision = ?4 AND changes() = 1)', id, revision + 1),
       this.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission) SELECT ?3, value FROM json_each(?4) WHERE EXISTS (SELECT 1 FROM roles WHERE id = ?3 AND organization_id = ?1 AND revision = ?5)', id, held, revision + 1),
@@ -78,15 +84,20 @@ export class AccessRepository extends ScopedRepository {
     return await this.prepare(`SELECT ${nameTaken('?3', '?4')} AS taken`, name, id).first<number>('taken') ? 'name_taken' : null
   }
 
-  /** Deletes a role of the organization's own that nobody holds. */
+  /**
+   * Deletes a role of the organization's own that no person or group holds now, and that is not the most its agents may do.
+   * Agents lose it, as they do whatever their person has no more.
+   */
   async deleteRole(id: string): Promise<true | 'role_in_use' | null> {
-    const [, deleted] = await this.db.batch([
-      this.audit({ action: 'role.deleted', target: id, detail: new AuditSql("json_object('name', role.name)") },
-        { from: 'roles role', sql: `role.id = ?3 AND role.organization_id = ?1 AND ${allowed('roles.manage', '?1')} AND NOT EXISTS (SELECT 1 FROM role_assignments WHERE role_id = ?3)`, args: [id] }),
-      this.prepare('DELETE FROM roles WHERE id = ?3 AND organization_id = ?1 AND changes() = 1 RETURNING id', id),
+    const used = `(EXISTS (SELECT 1 FROM role_assignments given WHERE given.role_id = ?3 AND (given.expires_at IS NULL OR given.expires_at > ${sqlNow}) AND NOT ${agents('given.principal_id')}) OR ${limitsAgents('?3')})`
+    const may = `${own('?3')} AND ${allowed('roles.manage', '?1')} AND NOT ${used}`
+    const [, , deleted] = await this.db.batch([
+      this.audit({ action: 'role.deleted', target: id, detail: new AuditSql("json_object('name', role.name)") }, { from: 'roles role', sql: `role.id = ?3 AND ${may}`, args: [id] }),
+      this.prepare(`DELETE FROM role_assignments WHERE organization_id = ?1 AND role_id = ?3 AND ${may}`, id),
+      this.prepare(`DELETE FROM roles WHERE id = ?3 AND ${may} RETURNING id`, id),
     ])
     if (deleted!.results.length) return true
-    return await this.prepare(`SELECT ${own('?3')} AND EXISTS (SELECT 1 FROM role_assignments WHERE role_id = ?3) AS used`, id).first<number>('used') ? 'role_in_use' : null
+    return await this.prepare(`SELECT ${own('?3')} AND ${used} AS used`, id).first<number>('used') ? 'role_in_use' : null
   }
 
   private async assignments(where: string, args: readonly unknown[], cursor: SortCursor | null): Promise<ItemPage<Assignment>> {
@@ -138,7 +149,8 @@ export class AccessRepository extends ScopedRepository {
   }
 
   private assignedAt(resource: string, cursor: SortCursor | null) {
-    return this.assignments(`given.scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = ?1 AND resource_id = ?3)
+    // An agent reaches no more than its person, who is listed.
+    return this.assignments(`given.scope_id IN (SELECT scope_id FROM resource_scopes WHERE organization_id = ?1 AND resource_id = ?3) AND NOT ${agents('given.principal_id')}
       AND (${allowed('access.read', '?3')} OR (${allowed('content.audience.write', '?3')} AND ${learnerRole('given.role_id')}))`, [resource], cursor)
   }
 
@@ -185,7 +197,7 @@ export class AccessRepository extends ScopedRepository {
     const last = `(?5 = 'owner' AND ${lastOwner('?1', '?3')})`
     const [taken] = await this.db.batch([
       this.prepare(`DELETE FROM role_assignments WHERE organization_id = ?1 AND principal_id = ?3 AND scope_id = ?4 AND role_id = ?5
-        AND role_id IN (SELECT id FROM roles WHERE kind = 'general') AND NOT ${last} AND (?3 = ${actingMember} OR ${mayGive('?5', '?4')}) RETURNING role_id`, principal, scope, role),
+        AND role_id IN (SELECT id FROM roles WHERE kind = 'general') AND NOT ${last} AND NOT ${agents('?3')} AND (?3 = ${actingMember} OR ${mayGive('?5', '?4')}) RETURNING role_id`, principal, scope, role),
       this.audit({ action: 'access.removed', target: principal, detail: new AuditSql(`json_object('role', role.id, 'roleName', role.name, 'scope', ?4, 'scopeName', ${resourceName('?4', kindOf('?4'))})`) },
         { from: 'roles role', sql: 'role.id = ?3 AND changes() > 0', args: [role, scope] }),
     ])

@@ -2,7 +2,7 @@
 import type { MembershipStatus } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Badge } from '@/ui/components/badge'
-import { statusWords } from './words'
+import { statusWords } from '@/app/accessWords'
 
 defineProps<{ status: MembershipStatus }>()
 const i18n = useI18nStore()

@@ -32,9 +32,9 @@ erDiagram
 | `resource_scopes` | A resource with itself or an ancestor, and what the [openings](../platform/opening-content.md) between them mean | Written only by triggers |
 | `role_opens` | What a role gives a learner, by whether an item is free or only for people given it | Written only by triggers |
 | `access_requests` | What a member asks to be given | Waits until it is declined, and goes once the item opens for them |
-| `roles`, `role_permissions` | A role and what it contains | Built-in roles belong to no organization, and the schema creates them. A role's kind says who may hold it: general, personal, board or agent |
+| `roles`, `role_permissions` | A role and what it contains | Built-in roles belong to no organization, and the schema creates them. A role's kind says how it is given: general roles by staff, and by a person to their agent, a personal one with a space, and a board's by sharing it |
 | `role_assignments` | A role given to a principal at a scope | A trigger refuses another organization's role, and a role whose kind does not fit the principal and scope |
-| `agent_connections` | A connected agent | A resource beneath its person's space. Its session goes with it |
+| `agent_connections` | A connected agent | A resource beneath its person's space. Its session goes with it. `unlimited` when it may do all its person may; otherwise it holds roles |
 
 ## Types
 
@@ -59,7 +59,7 @@ export type Permission = keyof typeof permissions
 
 export type MembershipStatus = 'invited' | 'active' | 'suspended'
 export interface Member { id: string; name: string; email: string | null; status: MembershipStatus; revision: number }
-export type RoleKind = 'general' | 'personal' | 'board' | 'agent'
+export type RoleKind = 'general' | 'personal' | 'board'
 export interface Role { id: string; name: string; kind: RoleKind; builtIn: boolean; permissions: Permission[]; revision: number }
 export interface Assignment { principal: { id: string; kind: PrincipalKind; name: string }; scope: { id: string; kind: ResourceKind; name: string }; roleId: string; expiresAt: number | null }
 
@@ -85,7 +85,7 @@ export interface OrganizationSession {
 ```sql
 EXISTS (SELECT 1 FROM resource_scopes reached WHERE reached.organization_id = ?1 AND reached.resource_id = <resource>
   AND reached.scope_id IN (<scopes where the member, everyone or one of their groups holds the permission now>))
-AND (<the session is not an agent's>
+AND (<the session is not an agent's, or the agent may do all its person may>
   OR EXISTS (<the same for the scopes where the agent holds it>))
 ```
 
@@ -180,7 +180,7 @@ export declare const examUnderWay: string
 | The group new members join by registering holds learner roles only | The statements that choose that group and that give a group a role |
 | Owner is given to a person, directly, at the organization and without an end | A trigger |
 | The last Owner stays | The `take`, `setSuspended` and `remove` statements, and deleting an account, which count active members with that role |
-| An agent holds only agent roles, and nobody else does | A trigger |
+| An agent is given only what its person holds in full, and *Personal* only at their space | `mayLend`, and a trigger |
 | A record sits where its resource says | Triggers on each record, and on `resources` |
 | An invited membership has no account | A check on the table |
 | One membership for each account and organization | A unique key |

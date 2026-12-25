@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { passkeyLimits, type AccountSignInMethods, type LinkedIdentity, type Passkey } from '@testready/shared'
+import { agentRolesInput, passkeyLimits, type AccountSignInMethods, type AgentPlaces, type LinkedIdentity, type Passkey } from '@testready/shared'
 import { z } from 'zod'
 import { AgentConnections } from '../access/agents'
 import { platformAudit, type PlatformEntry } from '../access/audit'
@@ -11,7 +11,7 @@ import { revokeAgentGrants } from '../platform/agent-endpoints'
 import { AuditSql, auditSql } from '../platform/audit'
 import { fail, type App, type RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
-import { idParam, notFound, parsed } from '../platform/request'
+import { idParam, notFound, parsed, sortCursor } from '../platform/request'
 import { joinStatements, linkOfToken, linkTokenField } from './links'
 import { passkeyName, registrationCredential, registrationOptions, verifiedPasskey } from './passkeys'
 
@@ -24,6 +24,7 @@ const ownAccount = `?1 = ${browserAccount('?2')}`
 const own = async (c: RequestContext) => [c.get('account').id, await sessionDigest(c)] as const
 
 const bodies = {
+  agentRoles: z.strictObject({ roles: agentRolesInput }),
   add: z.strictObject({ name: passkeyName, credential: registrationCredential }),
   rename: z.strictObject({ name: passkeyName }),
   join: z.strictObject({ token: linkTokenField }),
@@ -49,6 +50,16 @@ route('GET', '/sign-in-methods', 'account', async c => {
   return c.json({ passkeys: (passkeys!.results as PasskeyRow[]).map(passkeyOf), identities: identities!.results as LinkedIdentity[], agents } satisfies AccountSignInMethods)
 })
 
+/** Where the person may let an agent work, and the roles they may give it at one of these places. */
+route('GET', '/agent-places/:organization', 'account', async c =>
+  c.json(await new AgentConnections(c.env.DB).spots(idParam(c, 'organization'), await sessionDigest(c), sortCursor(c.req.query('cursor'), 3)) satisfies AgentPlaces))
+route('GET', '/agent-places/:organization/:place', 'account', async c =>
+  c.json({ roles: await new AgentConnections(c.env.DB).lent(idParam(c, 'organization'), await sessionDigest(c), idParam(c, 'place')) }))
+/** The roles the person's agent holds, in place of those it had. */
+route('PUT', '/agents/:organization/:id/roles', 'account', async c => {
+  const { roles } = await parsed(c, bodies.agentRoles)
+  return await new AgentConnections(c.env.DB).setRoles(idParam(c, 'organization'), await sessionDigest(c), idParam(c, 'id'), roles) ? c.body(null, 204) : notFound(c)
+})
 route('DELETE', '/agents/:organization/:id', 'account', async c => {
   const id = idParam(c, 'id')
   const [account, session] = await own(c)

@@ -2,7 +2,7 @@
 
 **Status: agreed direction, not built.** Part of the [platform redesign](../platform-redesign.md). It extends the tutor in [Learning §7](../learning.md#7-the-tutor) and the [board conversation](../board-conversation.md). Lessons, practice and grading stay as they are.
 
-A board becomes a place where a learner and an agent work on the same thing. The learner does the learning. The agent looks, marks, asks and explains, then hands the work back.
+A board becomes a place where a learner and our tutor work on the same thing. "Agent" here is that tutor. The learner does the learning. The agent looks, marks, asks and explains, then hands the work back.
 
 ## What the evidence says
 
@@ -35,7 +35,7 @@ flowchart LR
 | A task for the learner | Adds, starts, submits or dismisses it | Adds it directly | Adds it directly |
 | A lesson page | Draws around it | Marks around it | Marks around it |
 
-The learner chooses the mode for each board, and the choice is kept with the board. *Suggest* is the default. Connected agents always work in *Suggest* until the learner turns on *Work with me* for that agent and board.
+The learner chooses the mode for each board, and the choice is kept with the board. *Suggest* is the default.
 
 **Suggestions come in small named sets,** such as "Marked step 3" or "Two example forces". Each can be accepted or rejected alone, or all at once. Today's single proposal per turn becomes one or more sets.
 
@@ -60,7 +60,7 @@ A task is a board object. It says who does what next, so the board itself shows 
 | Part | Content |
 | --- | --- |
 | Title | "Fix the sign in step 3" |
-| Assignee | The learner, the tutor or a connected agent |
+| Assignee | The learner or the tutor |
 | About | The items it concerns, outlined on the board when the task is selected |
 | Kind | `check`, `retry` or `explain` for the three workflows below, or `free` for anything else |
 | State | As below |
@@ -128,26 +128,11 @@ The tutor stops at the first mistake that changes the result. It does not write 
 - How a lesson itself is presented, with its timing, checks and focus, has [its own proposal](../lesson-presentation.md).
 - The learner's layer and the lesson pages stay separate. Agents never change an author's page.
 - **At an unanswered question stop,** the tutor receives the question but not its choices or answer, as today. It can hint and set a smaller task. It cannot complete the stop.
-- **During a timed exam,** every tutor and connected agent is paused for the learner in that organization until they submit or time runs out. This is new: today only the exam's own questions are withheld. A run already under way stops before its next model request. A connected agent already on an open board may take up to 60 seconds to be stopped.
-
-## Connected agents
-
-A learner's own agent, such as Claude or Codex, can work on their boards once they allow *Work on my boards* ([consent](access.md#agents)).
-
-| Tool | Does |
-| --- | --- |
-| `list_boards` | Lists boards the agent may use |
-| `read_board` | Reads items and tasks, whole or near a place |
-| `read_board_changes` | Reads what changed since a point |
-| `suggest_board_changes` | Suggests a named set of operations |
-| `apply_board_changes` | Changes the board directly. Refused unless *Work with me* is on for this agent |
-| `update_task` | Starts or submits a task assigned to it |
-
-It sees the same board as the tutor and follows the same rules. TestReady cannot limit what someone else's agent says outside the board, so it also receives no answer keys and no unanswered question's choices.
+- **During a timed exam,** every tutor and connected agent is paused for the learner in that organization until they submit or time runs out. This is new: today only the exam's own questions are withheld. A run already under way stops before its next model request.
 
 ## One tutor, several skills
 
-Checking, coaching, quizzing and explaining are skills of one tutor. We do not run a team of agents that talk to each other: it would multiply cost, and the learner would have several voices to follow. A connected agent is separate because the learner brought it.
+Checking, coaching, quizzing and explaining are skills of one tutor. We do not run a team of agents that talk to each other: it would multiply cost, and the learner would have several voices to follow. Agents that people connect themselves [prepare and manage](agents.md), and do not work on boards.
 
 ## The screens
 

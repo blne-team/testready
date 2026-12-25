@@ -145,8 +145,8 @@ CREATE TABLE roles (
   id TEXT PRIMARY KEY,
   organization_id TEXT REFERENCES organizations(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  -- 'general' roles are given on the access pages. The others come with a space, by sharing a board, or at an agent's consent.
-  kind TEXT NOT NULL DEFAULT 'general' CHECK (kind IN ('general', 'personal', 'board', 'agent')),
+  -- 'general' roles are given on the access pages, and to agents by their person. The others come with a space, or by sharing a board.
+  kind TEXT NOT NULL DEFAULT 'general' CHECK (kind IN ('general', 'personal', 'board')),
   revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
   CHECK (organization_id IS NULL OR kind = 'general')
 ) STRICT;
@@ -204,10 +204,7 @@ INSERT INTO roles (id, name, kind) VALUES
   ('preview-visitor', 'Preview visitor', 'general'),
   ('personal', 'Personal', 'personal'),
   ('board-editor', 'Board editor', 'board'),
-  ('board-viewer', 'Board viewer', 'board'),
-  ('agent-reader', 'Agent reader', 'agent'),
-  ('agent-author', 'Agent author', 'agent'),
-  ('agent-board-partner', 'Agent board partner', 'agent');
+  ('board-viewer', 'Board viewer', 'board');
 INSERT INTO role_permissions (role_id, permission) SELECT 'owner', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","search.view","search.explain","generate.run","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","members.delete","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view","privacy.manage","reports.read","organization.close"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'administrator', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","search.view","search.explain","generate.run","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'people-manager', value FROM json_each('["members.read","members.invite","members.suspend","access.read","groups.read","groups.members.read","groups.members.write"]');
@@ -225,9 +222,6 @@ INSERT INTO role_permissions (role_id, permission) SELECT 'preview-visitor', val
 INSERT INTO role_permissions (role_id, permission) SELECT 'personal', value FROM json_each('["personal.view","personal.manage","board.view","board.edit","board.agents","board.share"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'board-editor', value FROM json_each('["board.view","board.edit","board.agents"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'board-viewer', value FROM json_each('["board.view"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'agent-reader', value FROM json_each('["content.discover","learning.view","content.read","personal.view"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'agent-author', value FROM json_each('["content.discover","learning.view","content.read","personal.view","content.write","learning.boards","learning.create","images.generate","speech.use","personal.manage"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'agent-board-partner', value FROM json_each('["board.view","board.edit"]');
 
 -- ───────────────────────────── Organizations and access ─────────────────────────────
 
@@ -395,10 +389,10 @@ CREATE TRIGGER role_assignments_checked BEFORE INSERT ON role_assignments BEGIN
     JOIN resources principal ON principal.organization_id = new.organization_id AND principal.id = new.principal_id
     JOIN resources scope ON scope.organization_id = new.organization_id AND scope.id = new.scope_id
     WHERE role.id = new.role_id AND CASE role.kind
-      WHEN 'general' THEN principal.kind IN ('organization', 'group', 'space') AND scope.kind NOT IN ('space', 'board', 'agent')
-      WHEN 'personal' THEN principal.kind = 'space' AND scope.id = principal.id
-      WHEN 'board' THEN principal.kind = 'space' AND scope.kind = 'board'
-      ELSE principal.kind = 'agent' AND scope.kind NOT IN ('agent', 'group') AND (scope.kind <> 'space' OR scope.id = principal.parent_id) END);
+      WHEN 'general' THEN principal.kind IN ('organization', 'group', 'space', 'agent') AND scope.kind NOT IN ('space', 'board', 'agent')
+      -- An agent may be let into its person's own space.
+      WHEN 'personal' THEN (principal.kind = 'space' AND scope.id = principal.id) OR (principal.kind = 'agent' AND scope.id = principal.parent_id)
+      ELSE principal.kind = 'space' AND scope.kind = 'board' END);
   -- Owner is given to a person directly and for good, so counting Owners is counting these rows.
   SELECT RAISE(ABORT, 'owner_is_direct') WHERE new.role_id = 'owner' AND (new.expires_at IS NOT NULL OR new.scope_id <> new.organization_id
     OR NOT EXISTS (SELECT 1 FROM resources WHERE organization_id = new.organization_id AND id = new.principal_id AND kind = 'space'));
@@ -412,6 +406,10 @@ CREATE TABLE agent_connections (
   session_digest TEXT NOT NULL UNIQUE REFERENCES sessions(token_digest),
   client_name TEXT NOT NULL,
   redirect_host TEXT NOT NULL,
+  -- It may do everything its person may, and holds no roles of its own.
+  unlimited INTEGER NOT NULL DEFAULT 0 CHECK (unlimited IN (0, 1)),
+  -- Moves on with each change of its roles, which so applies as a whole or not at all.
+  revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (organization_id, id),
   FOREIGN KEY (organization_id, id) REFERENCES resources(organization_id, id) ON DELETE CASCADE,
@@ -461,6 +459,9 @@ CREATE TABLE organization_settings (
   -- What its courses are about, in order: a course names one by its id.
   subjects TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(subjects) AND json_type(subjects) = 'array'),
   shared_boards INTEGER NOT NULL DEFAULT 0 CHECK (shared_boards IN (0, 1)),
+  -- Whether members may connect agents, and the role that holds the most of what staff do that an agent may.
+  agents INTEGER NOT NULL DEFAULT 1 CHECK (agents IN (0, 1)),
+  agent_role_id TEXT REFERENCES roles(id),
   trace_days INTEGER NOT NULL,
   upload_bytes INTEGER NOT NULL, tutor_board_tokens INTEGER NOT NULL, tutor_object_chars INTEGER NOT NULL,
   -- The default quotas of a member with none of their own and none from a group.

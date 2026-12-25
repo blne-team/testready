@@ -15,7 +15,7 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { peopleApi } from './api'
 import RoleEditor from './RoleEditor.vue'
-import { useRoleNames } from './words'
+import { useRoleNames } from '@/app/accessWords'
 
 /** The roles there are, the organization's own first, and the one open beside them. `new` starts one, from the role `from` names. */
 const props = defineProps<{ roleId?: string; from?: string }>()

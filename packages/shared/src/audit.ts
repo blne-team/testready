@@ -1,7 +1,6 @@
 import type { PreviewItem } from './collection-preview.ts'
 import type { SiteLanguages } from './locales.ts'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
-import type { AgentAccess } from './agents.ts'
 import type { AiCapability, AiMediaSetting, HostedAiSettings } from './hosted-ai.ts'
 import type { Opening } from './roles.ts'
 import type { SiteRegistration } from './site.ts'
@@ -20,8 +19,10 @@ type ContentChanges = {
     | `${'learning' | 'module' | 'lecture'}.deleted` | 'learning.syllabus_ordered'
     | 'lecture.lesson_written']: null
 }
-/** The connected agent an `agent.*` entry is about, as it was when the person connected or disconnected it. */
-interface AuditedAgent { clientName: string; redirectHost: string; access: AgentAccess }
+/** The connected agent an `agent.*` entry is about, as it was then. */
+interface AuditedAgent { clientName: string; redirectHost: string }
+/** The roles an agent was given, with the names they had then, or null for everything its person may do. */
+interface AuditedAgentRoles { roles: { role: string; roleName: string; scope: string; scopeName: string; expiresAt: number | null }[] | null }
 
 /**
  * What each audited action records beside its target (`AuditEvent.targetId`): an object of named facts, or null when the
@@ -165,7 +166,8 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'role.created': { name: string; permissions: string[] }
   'role.changed': { name: string; permissions: string[]; before: { name: string; permissions: string[] } }
   'role.deleted': { name: string }
-  'agent.connected': AuditedAgent
+  'agent.connected': AuditedAgent & AuditedAgentRoles
+  'agent.roles_changed': AuditedAgent & AuditedAgentRoles
   'agent.disconnected': AuditedAgent
   'lecture.narration_prepared': AuditedRevision
   'lecture.image_generated': { mediaId: string }
@@ -180,6 +182,7 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'settings.registration_changed': OrganizationSettings['registration']
   'settings.limits_changed': OrganizationSettings['limits']
   'settings.retention_changed': OrganizationSettings['retention']
+  'settings.agents_changed': OrganizationSettings['agents']
   'settings.subjects_changed': OrganizationSettings['subjects']
   /** The target is the member or group; null when the quotas of its own were taken away. */
   'quotas.changed': { quotas: LearnerQuotas | GroupQuotas | null }

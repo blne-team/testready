@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { agentAccessLevels, type AgentAccess, type AgentConsentRequest } from '@testready/shared'
+import type { AgentConsentRequest, AgentRole } from '@testready/shared'
 import { useRequestTask } from '@/app/useRequestTask'
 import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
@@ -11,18 +11,20 @@ import { Card, CardContent } from '@/ui/components/card'
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
 import LoadingState from '@/ui/LoadingState.vue'
-import { accountApi } from './api'
-import { agentAccessLabels } from '@/app/agentAccess'
+import AgentAccess from './AgentAccess.vue'
+import { accountApi, rolesInput } from './api'
 
 /**
  * What an agent asks of the person who opened its connection link: they see who asks, choose the one organization it may
- * work in and how much it may do there, and allow or deny it. Either way the browser goes back to the agent.
+ * work in and what it may do there, and allow or deny it. Either way the browser goes back to the agent.
  */
 const route = useRoute()
 const i18n = useI18nStore()
 const request = computed(() => typeof route.query.request === 'string' ? route.query.request : '')
 const consent = shallowRef<AgentConsentRequest>()
-const access = ref<AgentAccess>('learning:read')
+/** What it may do there: nothing is chosen for the person. */
+const roles = shallowRef<AgentRole[] | null>()
+const ready = computed(() => !!organization.value && (roles.value === null || !!roles.value?.length))
 /** Where the agent is to work: chosen by the person, unless they are in one organization alone. */
 const organization = ref<string>()
 const redirecting = ref(false)
@@ -36,7 +38,6 @@ function load() {
     consent.value = undefined
     const current = await accountApi.consent(request.value, signal)
     if (signal.aborted) return
-    access.value = current.requested
     organization.value = current.organizations.length === 1 ? current.organizations[0]!.id : undefined
     consent.value = current
   }, 'agentConnectLoadError')
@@ -46,11 +47,14 @@ watch(request, query => {
   if (query) void load()
 }, { immediate: true })
 
+// The roles are those of one organization.
+watch(organization, () => { roles.value = undefined })
+
 function decide(decision: 'allow' | 'deny') {
-  const [current, place] = [consent.value, organization.value]
-  if (!current || redirecting.value || (decision === 'allow' && !place)) return
+  const [current, place, chosen] = [consent.value, organization.value, roles.value]
+  if (!current || redirecting.value || (decision === 'allow' && !ready.value)) return
   void run(async signal => {
-    const { redirectTo } = await accountApi.decideConsent(decision === 'allow' ? { handle: current.handle, decision, organization: place!, access: access.value } : { handle: current.handle, decision }, signal)
+    const { redirectTo } = await accountApi.decideConsent(decision === 'allow' ? { handle: current.handle, decision, organization: place!, roles: rolesInput(chosen!) } : { handle: current.handle, decision }, signal)
     if (signal.aborted || consent.value !== current) return
     window.location.assign(redirectTo)
     redirecting.value = true
@@ -88,7 +92,7 @@ function decide(decision: 'allow' | 'deny') {
             </div>
           </dl>
           <WorkspaceNotice v-if="consent.client.loopback" :text="i18n.t('agentConnectLoopback')" />
-          <WorkspaceNotice v-if="!consent.organizations.length" :text="i18n.t('organizationsNone')" />
+          <WorkspaceNotice v-if="!consent.organizations.length" :text="i18n.t('agentConnectNowhere')" />
           <fieldset v-if="consent.organizations.length > 1" class="grid gap-2" :disabled="busy || redirecting">
             <legend class="mb-2 text-sm font-medium">{{ i18n.t('agentConnectWhere') }}</legend>
             <RadioGroup v-model="organization" :aria-label="i18n.t('agentConnectWhere')">
@@ -98,21 +102,14 @@ function decide(decision: 'allow' | 'deny') {
               </label>
             </RadioGroup>
           </fieldset>
-          <fieldset class="grid gap-2" :disabled="busy || redirecting">
+          <fieldset v-if="organization" class="grid gap-2" :disabled="busy || redirecting">
             <legend class="mb-2 text-sm font-medium">{{ i18n.t('agentAccess') }}</legend>
-            <RadioGroup v-model="access" :aria-label="i18n.t('agentAccess')">
-              <label v-for="level in agentAccessLevels" :key="level" class="flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm">
-                <RadioGroupItem class="mt-0.5" :value="level" />
-                <span class="grid gap-1">
-                  <span class="font-medium">{{ i18n.t(agentAccessLabels[level]) }}</span>
-                  <span class="text-muted-foreground">{{ i18n.t(level === 'learning:read' ? 'agentAccessReadDetail' : 'agentAccessAuthorDetail') }}</span>
-                </span>
-              </label>
-            </RadioGroup>
+            <AgentAccess :key="organization" v-model="roles" :organization="organization" :disabled="busy || redirecting" />
           </fieldset>
+          <p v-if="consent.organizations.length" class="text-sm text-muted-foreground">{{ i18n.t('agentConnectShares') }}</p>
           <div class="flex flex-wrap justify-end gap-2">
             <Button variant="outline" :disabled="busy || redirecting" @click="decide('deny')">{{ i18n.t('agentConnectDeny') }}</Button>
-            <Button :disabled="busy || redirecting || !organization" @click="decide('allow')"><Spinner v-if="busy || redirecting" />{{ i18n.t('agentConnectAllow') }}</Button>
+            <Button :disabled="busy || redirecting || !ready" @click="decide('allow')"><Spinner v-if="busy || redirecting" />{{ i18n.t('agentConnectAllow') }}</Button>
           </div>
         </CardContent>
       </Card>

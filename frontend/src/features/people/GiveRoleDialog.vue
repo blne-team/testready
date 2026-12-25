@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { permissionAreas, permissions, roleable, type Assignment, type NamedResource, type PlaceAccess, type Role } from '@testready/shared'
+import type { Assignment, NamedResource, PlaceAccess } from '@testready/shared'
+import RoleChoice from '@/app/RoleChoice.vue'
 import { useOrganization } from '@/app/organization'
 import { readWhole } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
@@ -11,13 +12,10 @@ import LoadingState from '@/ui/LoadingState.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/components/dialog'
-import { Field, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
-import { Input } from '@/ui/components/input'
+import { Field, FieldLabel } from '@/ui/components/field'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/components/native-select'
-import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
 import { peopleApi } from './api'
-import { areaWords, permissionWords, useRoleNames } from './words'
 
 /**
  * Gives a person or a group a role: where, which, and until when. The places are those this person sees, and the roles
@@ -29,7 +27,6 @@ const emit = defineEmits<{ given: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const organization = useOrganization()
-const { roleName } = useRoleNames()
 const open = ref(false)
 const places = useRequestTask()
 const offer = useRequestTask()
@@ -38,11 +35,12 @@ const listed = shallowRef<{ label: 'navGroups' | 'exploreCourses'; places: { id:
 const place = ref('')
 const access = shallowRef<PlaceAccess>()
 const chosen = ref('')
-const lastDay = ref('')
+const expiresAt = ref<number | null>(null)
 
 watch(open, shown => {
   if (!shown) return
-  chosen.value = lastDay.value = ''
+  chosen.value = ''
+  expiresAt.value = null
   giving.message.value = null
   place.value = props.at?.id ?? organization.current!.organization.id
   if (!props.at) void places.run(async signal => {
@@ -68,21 +66,12 @@ watch([open, place], ([shown, id]) => {
 })
 
 const role = computed(() => access.value?.roles.find(entry => entry.id === chosen.value))
-/** What a role is about, in a few words: the areas of the catalogue it reaches. */
-const about = ({ permissions: held }: Role) => i18n.formatList(permissionAreas.flatMap(area => area !== 'space' && held.some(name => permissions[name].area === area) ? [i18n.t(areaWords[area])] : []), 'conjunction')
-const allows = computed(() => roleable.filter(name => role.value?.permissions.includes(name)))
 /** The courses there are, when the chosen role would open all of them. */
-const widens = computed(() => allows.value.some(name => name === 'learning.view' || name === 'practice.view') ? access.value?.courses : null)
-const today = new Date().toLocaleDateString('sv')
+const widens = computed(() => role.value?.permissions.some(name => name === 'learning.view' || name === 'practice.view') ? access.value?.courses : null)
 
 function give() {
   if (!role.value || !access.value) return
-  const given = { principal: props.to, scope: access.value.place, roleId: role.value.id, expiresAt: null as number | null }
-  if (lastDay.value) {
-    const [year, month, day] = lastDay.value.split('-').map(Number) as [number, number, number]
-    // It holds through that day, where the person giving it is.
-    given.expiresAt = new Date(year, month - 1, day + 1).getTime() - 1
-  }
+  const given = { principal: props.to, scope: access.value.place, roleId: role.value.id, expiresAt: expiresAt.value }
   return giving.run(async signal => {
     await peopleApi.give(given, signal)
     if (signal.aborted) return
@@ -115,27 +104,12 @@ function give() {
         <WorkspaceNotice v-if="offer.message.value ?? places.message.value" tone="error" :text="i18n.t((offer.message.value ?? places.message.value)!)" />
         <LoadingState v-else-if="!access" />
         <WorkspaceNotice v-else-if="!access.roles.length" :text="i18n.t('giveNone')" />
-        <FieldSet v-else>
-          <FieldLegend variant="label">{{ i18n.t('giveChoose') }}</FieldLegend>
-          <RadioGroup v-model="chosen" class="grid gap-2 sm:grid-cols-2" :disabled="giving.busy.value">
-            <label v-for="entry in access.roles" :key="entry.id" class="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors has-data-[state=checked]:border-primary has-data-[state=checked]:bg-secondary has-data-[state=checked]:text-secondary-foreground">
-              <RadioGroupItem :value="entry.id" class="mt-0.5" />
-              <span class="grid min-w-0 gap-0.5"><bdi class="font-medium wrap-anywhere">{{ roleName(entry) }}</bdi><span class="text-xs">{{ about(entry) }}</span></span>
-            </label>
-          </RadioGroup>
-        </FieldSet>
-        <div v-if="role" class="grid gap-1.5 rounded-lg bg-muted px-4 py-3 text-sm" role="status">
-          <p class="font-medium">{{ i18n.t('giveAllows') }}</p>
-          <ul class="list-disc ps-5"><li v-for="name in allows" :key="name">{{ i18n.t(permissionWords[name]) }}</li></ul>
+        <RoleChoice v-else v-model="chosen" v-model:expires-at="expiresAt" :roles="access.roles" :disabled="giving.busy.value">
           <template v-if="widens">
             <p class="font-medium">{{ i18n.t('giveOpensAll', { courses: i18n.n(widens.published - widens.given) }) }}</p>
             <p v-if="widens.given">{{ i18n.t('giveKeepsClosed', { courses: i18n.n(widens.given) }) }}</p>
           </template>
-        </div>
-        <Field v-if="role">
-          <FieldLabel :for="`${id}-until`">{{ i18n.t('giveUntil') }}</FieldLabel>
-          <Input :id="`${id}-until`" v-model="lastDay" type="date" :min="today" :disabled="giving.busy.value" class="w-fit" />
-        </Field>
+        </RoleChoice>
         <WorkspaceNotice v-if="giving.message.value" tone="error" :text="i18n.t(giving.message.value)" />
         <DialogFooter>
           <DialogClose as-child><Button type="button" variant="outline" :disabled="giving.busy.value">{{ i18n.t('commonCancel') }}</Button></DialogClose>

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { AuthorizationError, authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider'
-import { accountPages, agentAccessLevels, type AgentAccess, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
+import { accountPages, agentRolesInput, agentScope, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
 import { AgentConnections } from '../access/agents'
 import { platformRoute } from '../access/routes'
 import { signedInAccount } from '../access/sessions'
@@ -9,14 +9,6 @@ import { agentEndpoints } from '../platform/agent-endpoints'
 import { fail, type App, type RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
 import { idField, notFound, parsed } from '../platform/request'
-
-/** The most access a request asks for: `learning:author` includes reading. */
-function requestedAccess(scopes: string[]): AgentAccess {
-  return [...agentAccessLevels].reverse().find(level => scopes.includes(level)) ?? agentAccessLevels[0]
-}
-
-/** The OAuth scopes a token granted at `access` carries: that level and every level it includes. */
-const grantedScopes = (access: AgentAccess) => agentAccessLevels.slice(0, agentAccessLevels.indexOf(access) + 1)
 
 /** Sends the cookies the OAuth library binds the consent to this browser with. */
 function sendCookies(c: RequestContext, headers: Headers) {
@@ -36,7 +28,7 @@ async function validRequest<T>(c: RequestContext, run: () => Promise<T>) {
 /**
  * OAuth consent for agents connecting through the MCP server, asked in the app. The authorization endpoint sends the
  * person to the app's connect page with the agent's request; the page signs them in if needed, reads what the agent asks
- * for here, and posts the person's answer back, with the one organization the agent is to work in. Allowing creates the
+ * for here, and posts the person's answer back, with the one organization the agent is to work in and its roles there. Allowing creates the
  * agent's session, which the agent then acts in.
  */
 export const consentRoutes = new Hono<App>()
@@ -57,14 +49,14 @@ route('GET', '/oauth/consent', 'account', c => validRequest(c, async () => {
   return c.json({
     handle: consent.handle,
     client: { name: details.clientName, redirectHost: details.redirectHost, loopback: details.redirectIsLoopback },
-    requested: requestedAccess(details.scope), organizations,
+    organizations,
   } satisfies AgentConsentRequest)
 }))
 
-/** The person's answer to a consent request: its one-use `handle`, and whether they allow the agent, where and at what access. */
+/** The person's answer to a consent request: its one-use `handle`, and whether they allow the agent, where and in which roles. */
 const consentBody = z.discriminatedUnion('decision', [
   z.strictObject({ handle: z.string(), decision: z.literal('deny') }),
-  z.strictObject({ handle: z.string(), decision: z.literal('allow'), organization: idField, access: z.enum(agentAccessLevels) }),
+  z.strictObject({ handle: z.string(), decision: z.literal('allow'), organization: idField, roles: agentRolesInput }),
 ]) satisfies z.ZodType<AgentConsentDecision>
 
 route('POST', '/oauth/consent', 'account', async c => {
@@ -79,15 +71,15 @@ route('POST', '/oauth/consent', 'account', async c => {
     }
     // Checked before the one-use handle is spent, so the person can still allow the agent after disconnecting another,
     // or deny it, which tells the agent.
-    const { organization, access: level } = answer
+    const { organization, roles } = answer
     const [connections, session] = [new AgentConnections(c.env.DB), await sessionDigest(c)]
-    const refusal = await connections.refusal(organization, session)
+    const refusal = await connections.refusal(organization, session, roles)
     if (refusal === 'not_found') return await signedInAccount(c.env.DB, session) ? notFound(c) : fail(c, 'sign_in_required', 401)
     if (refusal === 'limit') return fail(c, 'agent_limit', 409)
-    const approved = await oauth.approveConsent(c.req.raw, handle, { scope: grantedScopes(level) })
+    const approved = await oauth.approveConsent(c.req.raw, handle, { scope: [agentScope] })
     sendCookies(c, approved.headers)
     const details = await oauth.describeConsent(approved.request)
-    const connection = await connections.connect(organization, session, { name: details.clientName, redirectHost: details.redirectHost }, level)
+    const connection = await connections.connect(organization, session, { name: details.clientName, redirectHost: details.redirectHost }, roles)
     if (!connection) {
       // The session ended or another agent took the last place since the check: the agent is told it was not allowed.
       const redirectTo = authorizationErrorRedirect(approved.request, 'access_denied', 'The agent could not be connected.')

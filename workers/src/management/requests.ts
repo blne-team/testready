@@ -5,7 +5,7 @@ import { publishedItem } from '../catalog/courses'
 import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'
-import { kindOf, resourceName } from './names'
+import { kindOf, resourceName } from '../access/names'
 
 /** What studying an item of kind `kind` (a SQL expression) takes, as `may` says it of a permission. */
 const studies = (kind: string, may: (permission: 'learning.view' | 'practice.view') => string) =>
