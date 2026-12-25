@@ -16,6 +16,7 @@ Each fact lives in one place. This page says which.
 | [board-components.md](board-components.md) | The kinds of objects on a page, and how to add one |
 | [board-conversation.md](board-conversation.md), [tutor-pages.md](tutor-pages.md) | Asking on the board, and pages the tutor teaches |
 | [lesson-visuals.md](lesson-visuals.md), [lesson-visuals-research.md](lesson-visuals-research.md), [lesson-equipment-assets.md](lesson-equipment-assets.md) | Animation, simulation and equipment in lessons |
+| [lesson-3d.md](lesson-3d.md) | 3D models in lessons (a proposal) |
 
 ## What comes next
 
