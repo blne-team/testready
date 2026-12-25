@@ -75,7 +75,7 @@ const remove = (done: () => void) => run(async signal => {
       </p>
     </div>
     <PermissionList v-model="draft.permissions" :readonly="!editable || busy" />
-    <div v-if="editable" class="sticky bottom-0 grid gap-3 border-t bg-background py-4 max-md:bottom-16">
+    <div v-if="editable" class="sticky bottom-0 grid gap-3 border-t bg-background py-4 max-md:bottom-(--phone-navigation-height)">
       <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)">
         <Button v-if="failure?.code === 'management_conflict'" type="button" variant="outline" size="sm" @click="emit('changed')">{{ i18n.t('commonReload') }}</Button>
       </WorkspaceNotice>

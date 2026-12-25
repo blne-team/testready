@@ -207,8 +207,8 @@ export class AccessRepository extends ScopedRepository {
 
   /** A page of the organization's audit log, newest first: the entries before `before`, or the latest. */
   async audited(before: number | null): Promise<ItemPage<OrganizationAuditEvent>> {
-    const gone = (id: string) => `(SELECT json_extract(ended.detail, '$.name') FROM audit_log ended WHERE ended.organization_id = ?1 AND ended.target_id = ${id}
-      AND ended.action IN ('member.deleted', 'member.invitation_revoked', 'group.deleted', 'role.deleted') ORDER BY ended.id DESC LIMIT 1)`
+    const gone = (id: string) => `(SELECT COALESCE(json_extract(ended.detail, '$.name'), json_extract(ended.detail, '$.title')) FROM audit_log ended WHERE ended.organization_id = ?1 AND ended.target_id = ${id}
+      AND ended.action IN ('member.deleted', 'member.invitation_revoked', 'group.deleted', 'role.deleted', 'collection.deleted', 'practice_set.deleted', 'exam.deleted', 'material.deleted') ORDER BY ended.id DESC LIMIT 1)`
     const named = (id: string) => `COALESCE(${resourceName(id, kindOf(id))}, (SELECT name FROM roles WHERE id = ${id} AND organization_id = ?1), ${gone(id)})`
     const { results } = await this.prepare(`SELECT entry.id, entry.actor_id AS actorId, ${named('entry.actor_id')} AS actorName, entry.agent_name AS agentName, entry.action,
         entry.target_id AS targetId, ${named('entry.target_id')} AS targetName, entry.detail, entry.created_at AS createdAt

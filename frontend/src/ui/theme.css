@@ -5,6 +5,8 @@
 :root {
   /* Height of the sticky site header; layouts below it (such as the staff sidebar) offset by this. */
   --site-header-height: 3.5rem;
+  /* The bar of an area's pages at the bottom of a phone, where there is one (`AppShell`). */
+  --phone-navigation-height: 0px;
   --radius: 0.75rem;
   --background: rgb(var(--md-surface));
   --foreground: rgb(var(--md-on-surface));

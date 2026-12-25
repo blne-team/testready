@@ -1,6 +1,6 @@
 # One assistant on every page
 
-**Status: agreed on 25 December 2026. Step 1 of the [order of work](#order-of-work) is built on the branch; the rest is a plan.** It changes an earlier decision, that our own agent only teaches. Part of the [platform redesign](../platform-redesign.md).
+**Status: agreed on 25 December 2026. Steps 1 to 3 of the [order of work](#order-of-work) are built on the branch; boards are a plan.** It changes an earlier decision, that our own agent only teaches. Part of the [platform redesign](../platform-redesign.md).
 
 TestReady is a learning system built around an agent. A button floats on every page, and whoever is signed in can ask it for anything they could do there themself: explain this step, find me something to practise, make a course from these files, let the evening class into lectures 1 to 10.
 
@@ -29,8 +29,9 @@ TestReady is a learning system built around an agent. A button floats on every p
 | Part | Is |
 | --- | --- |
 | `context.ts` | What the page shows, read through the person's own API. The browser sends only where they are, never what is there |
-| `instructions.ts` | How each job is done. Preparing and managing join as two more |
-| `tools.ts` | The tools of connected agents that only read, and the person's own learning, mistakes and searches |
+| `instructions.ts` | How each job is done |
+| `tools.ts` | [The tools of connected agents](agents.md#the-tools), and the person's own learning and mistakes |
+| `changes.ts` | What it changed and how that is undone, and what it proposes |
 | `waiting.ts` | Keeps the answer of a question that waits ([below](#what-does-not-change)) |
 | `links.ts` | Keeps a reply's links to pages it was told of |
 | `run.ts`, `conversations.ts` | The run, and what is kept of it |
@@ -41,14 +42,18 @@ TestReady is a learning system built around an agent. A button floats on every p
 
 **The page tells it where they are,** and so which job it has. It receives the page's address and what is open or selected on it. "Explain this" works in a lecture, and "add her to the class" on someone's page. It reads the rest with its tools.
 
-**It shows, rather than tells.** It can open the page something is on, point at a part of it, and draw on a board. What it changed is a card in the conversation, with a link and Undo.
+**It shows, rather than tells.** What it changed is a card in the conversation, with a link and Undo, and the page beside it reads itself again. Pointing at a part of a page and drawing on a board come with boards.
 
 | What it does | How |
 | --- | --- |
 | Reading, searching, explaining, opening a page | At once |
-| Drafts, the person's own boards, notes and materials | At once, with Undo |
+| Drafts | At once, with Undo |
 | What others see or can reach: publishing, roles, groups, settings | It shows exactly what will change, and the person presses the button |
 | Deleting, inviting, recovering accounts, AI keys | It opens the right page, and the person does it |
+
+**Undo puts back what was there before its first change of a thing in that answer.** It is refused once somebody else has touched the thing since, and a course, learning or module is only taken away while nothing else was put in it. So undoing never costs anyone work.
+
+**A longer allowance for work.** An answer that may change something can make 40 model requests, one that only talks 8 (`assistantLimits`). If it stops half way, what it changed stays in sight with its Undo.
 
 **Confirming is the Worker's rule, not the model's.** A document it reads could tell it to publish something. A change of the third kind is stored as a suggestion, and only the person's own press carries it out.
 
@@ -95,11 +100,11 @@ Elsewhere it does not speak first. A greeting on every page is noise.
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | **1. The button** | The tutor and its conversations move to organizations as this one assistant: the button and panel on every page, *Ask about this*, and the first word after a mistake, as tutor, coach and guide. It replaces the separate tutor panels and the Search page | A learner asks about a lecture step, gets a hint in practice and help with the mistake after it, then on Home asks what to do next |
-| **2. The teacher's assistant** | One set of tools: steps 3 and 4 of [agents](agents.md#order-of-work), used by both: courses, lectures, questions, drafts with Undo | An author has it draft a lecture from a PDF, and Claude does the same over MCP |
+| **2. The teacher's assistant** | The pages of Teach, and [one set of tools](agents.md#the-tools) for it and for connected agents: courses, lectures, questions, drafts with Undo | An author has it draft a lecture from a PDF, and Claude does the same over MCP |
 | **3. The office's assistant** | Suggestions of changes others see, with the button that carries them out | "Open lectures 1 to 10 to the evening class" is one request and one press |
 | **4. Boards** | The learner's board as [a place they work on together](learning-with-agents.md) | As described there |
 
-**Not there yet,** though the released tutor has it: sending an image, asking by voice, reading a reply aloud, adding to a question while it is answered, sharing a reply with the staff, and trying a skill or a guide before it is used. Drawing comes with boards. A lesson's own question does not speak first after a mistake yet; its *Ask about this* does the same with one press.
+**Not there yet,** though the released site has it: sending an image or a file, asking by voice, reading a reply aloud, adding to a question while it is answered, sharing a reply with the staff, and trying a skill or a guide before it is used. Drawing comes with boards. A lesson's own question does not speak first after a mistake yet; its *Ask about this* does the same with one press.
 
 **Nor is there a page for staff to look at kept replies,** nor one that counts how much it helps.
 

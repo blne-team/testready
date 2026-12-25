@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import { assistantJob, assistantLimits as limits, assistantNeeds, assistantQuestion, findLocale, requestBodyLimits, type AssistantEvent, type AssistantQuestion } from '@testready/shared'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import { assistantJob, assistantLimits as limits, assistantNeeds, assistantQuestion, findLocale, requestBodyLimits, type AssistantChange, type AssistantEvent, type AssistantQuestion } from '@testready/shared'
 import { heldSomewhere, takingExam } from '../access/access'
 import { organizationRoute } from '../access/routes'
 import { routeCompletion } from '../ai/learner-model'
@@ -10,10 +11,11 @@ import { idParam, keysetCursor, notFound, numberParam, parsed } from '../platfor
 import { enabledSkills } from '../tutor/skills'
 import { readPlace, type PlaceContext } from './context'
 import { Conversations, type AskRefusal } from './conversations'
+import { AssistantChanges } from './changes'
 import { assistantInstructions } from './instructions'
-import { idsIn, knownLinks } from './links'
+import { idsIn, knownLinks, withoutIds } from './links'
 import { answer, type RunTrace } from './run'
-import { assistantTools, skillTool } from './tools'
+import { assistantTools, changesSomething, runShared, skillTool } from './tools'
 import { givesAway, questionsWaiting } from './waiting'
 
 const refusalStatus = { not_found: 404, conversation_changed: 409, conversation_full: 409, conversation_limit: 409, assistant_busy: 409 } as const satisfies Record<AskRefusal, number>
@@ -27,6 +29,11 @@ const conversations = (c: RequestContext) => new Conversations(c.get('scope'))
 export function assistantRoutes(app: AppFetch) {
   const routes = new Hono<App>()
   const route = organizationRoute(routes)
+  /** What a tool acts with: the person's own session, in the organization of the address. */
+  function context(c: RequestContext, pages = '') {
+    const place = { organization: c.get('scope').organization, session: sessionToken(c), person: true } as const
+    return { env: c.env, calls: agentCalls(app, c.env, c.executionCtx as ExecutionContext, place), place, pages }
+  }
 
   route('GET', '/assistant/conversations', 'member', 'organization', async c => c.json(await conversations(c).page(keysetCursor(c.req.query('cursor')))))
   route('GET', '/assistant/conversations/:id', 'member', 'organization', async c => {
@@ -38,6 +45,27 @@ export function assistantRoutes(app: AppFetch) {
   route('POST', '/assistant/runs/:id/stop', 'member', 'organization', async c => {
     await conversations(c).stop(idParam(c, 'id'))
     return c.body(null, 204)
+  })
+
+  /** The person carries out what the assistant proposed. It is their own act, as if they had done it on its page. */
+  route('POST', '/assistant/changes/:id/press', 'member', 'organization', async c => {
+    const [id, changes] = [idParam(c, 'id'), new AssistantChanges(c.get('scope'))]
+    const waiting = await changes.waiting(id)
+    // Taken before it is carried out, so that two presses do it once.
+    const taken = waiting && await changes.move(id, 'waiting', 'done')
+    if (!taken) return fail(c, 'management_conflict', 409)
+    const { status, body } = await runShared(context(c), waiting.tool, waiting.input)
+    if (status < 400) return c.json(taken)
+    await changes.move(id, 'done', 'waiting')
+    return c.json(body as object, status as ContentfulStatusCode)
+  })
+  route('POST', '/assistant/changes/:id/decline', 'member', 'organization', async c => {
+    const declined = await new AssistantChanges(c.get('scope')).move(idParam(c, 'id'), 'waiting', 'declined')
+    return declined ? c.json(declined) : fail(c, 'management_conflict', 409)
+  })
+  route('POST', '/assistant/changes/:id/undo', 'member', 'organization', async c => {
+    const undone = await new AssistantChanges(c.get('scope')).undo(idParam(c, 'id'), context(c).calls)
+    return undone && undone !== 'moved' ? c.json(undone) : fail(c, 'management_conflict', 409)
   })
 
   route('POST', '/assistant/conversations/:id/turns', 'member', 'organization', requestBodyLimit(requestBodyLimits.tools), async c => {
@@ -54,9 +82,8 @@ export function assistantRoutes(app: AppFetch) {
       || (place.kind === 'lecture' && !await store.explains(place.lectureId))) return fail(c, 'not_allowed', 403)
 
     const pages = `#/o/${slug}`
-    const session = { organization: scope.organization, session: sessionToken(c), person: true } as const
-    const calls = agentCalls(app, c.env, c.executionCtx as ExecutionContext, session)
-    const here = await readPlace(calls, place)
+    const acting = context(c, pages)
+    const here = await readPlace(acting.calls, place)
     if (!here) return notFound(c)
     const learner = await routeCompletion(c)
     if ('response' in learner) return learner.response
@@ -66,18 +93,26 @@ export function assistantRoutes(app: AppFetch) {
     return stream(c, question.id, async (tell, stopped) => {
       const [history, guide, skills] = await Promise.all([store.history(id), here.learningId ? store.guide(here.learningId) : null, enabledSkills(scope)])
       const known = new Set(idsIn(JSON.stringify(place) + JSON.stringify(here.page)))
+      for (const turn of history) for (const found of idsIn(turn.reply)) known.add(found)
       const sources = new Set(here.sources)
-      const tools = [
-        ...assistantTools({ env: c.env, calls, place: session, pages }, held, { read: text => idsIn(text).forEach(found => known.add(found)), opened: found => sources.add(found) }),
+      const made = new Map<string, AssistantChange>()
+      const changed = (change: AssistantChange) => {
+        made.set(change.id, change)
+        if (change.item) known.add(change.item.id)
+        tell({ change })
+      }
+      const offered = [
+        ...assistantTools(acting, held, { run: question.id, changes: new AssistantChanges(scope), changed, read: text => idsIn(text).forEach(found => known.add(found)), opened: found => sources.add(found) }),
         ...skills.length ? [skillTool(skills)] : [],
       ]
-      const instructions = assistantInstructions({ systemPrompt: learner.systemPrompt, job, language: locale.name, pages, guide, skills })
+      const changes = changesSomething(held)
+      const instructions = assistantInstructions({ systemPrompt: learner.systemPrompt, job, language: locale.name, changes, pages, guide, skills })
       const trace: RunTrace = { model: learner.trace, rounds: [], tools: [], content: { instructions, page: here.page, question: question.question, steps: [] } }
       try {
         const waiting = await questionsWaiting(c, place, here.stops ?? [])
         /** While a question waits, what is said is held back until it is known to give nothing away. */
         const quietly = (event: AssistantEvent) => { if ('tool' in event) tell(event) }
-        const run = { instructions, tools, tell: waiting.length ? quietly : tell, signal: stopped.signal, async mayGoOn() { if (!await store.goesOn(question.id)) stopped.abort() } }
+        const run = { instructions, tools: offered, bounds: changes ? limits.work : limits.talk, tell: waiting.length ? quietly : tell, signal: stopped.signal, async mayGoOn() { if (!await store.goesOn(question.id)) stopped.abort() } }
         let reply = await answer(learner, { ...run, history, question: asked(question, here) }, trace)
         if (waiting.some(item => givesAway(reply, item))) {
           trace.withheld = 1
@@ -87,9 +122,14 @@ export function assistantRoutes(app: AppFetch) {
             return { error: { error: 'assistant_gave_away', status: 409 } }
           }
         }
-        const kept = await store.keep(id, question, here.name, knownLinks(reply, known, pages), [...sources].slice(0, limits.sources), trace)
+        const kept = await store.keep(id, question, here.name, withoutIds(knownLinks(reply, known, pages)), [...sources].slice(0, limits.sources), trace)
         return kept ? { event: kept } : { error: { error: 'assistant_stopped', status: 409 } }
       } catch (error) {
+        // What it changed stays in sight, with a turn that says no more.
+        if (made.size) {
+          const kept = await store.keep(id, question, here.name, '', [...sources].slice(0, limits.sources), trace)
+          if (kept) return { event: kept }
+        }
         const failed = stopped.signal.aborted ? { error: 'assistant_stopped' as const, status: 409 as const } : errorBody(c, error)
         await store.finish(question.id, failed.status, trace)
         return { error: failed }

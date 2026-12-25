@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Quote } from '@lucide/vue'
+import type { AssistantChange } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
+import TurnChanges from './TurnChanges.vue'
 
-/** A question and its answer, which may still be on its way. */
-defineProps<{ question: string; about: string | null; reply: string | null; writing?: boolean }>()
+/** A question, what was changed for it, and its answer, which may still be on its way. */
+defineProps<{ question: string; about: string | null; reply: string | null; changes?: readonly AssistantChange[]; writing?: boolean }>()
 const i18n = useI18nStore()
 </script>
 
@@ -15,7 +17,8 @@ const i18n = useI18nStore()
       <p class="rounded-2xl rounded-ee-sm bg-secondary px-3.5 py-2 text-secondary-foreground wrap-anywhere whitespace-pre-line" dir="auto">{{ question }}</p>
     </div>
     <MarkdownText v-if="reply" :text="reply" :streaming="writing" tutor class="wrap-anywhere" dir="auto" />
-    <p v-else-if="!writing" class="text-sm text-muted-foreground">{{ i18n.t('assistantHidden') }}</p>
+    <p v-else-if="!writing" class="text-sm text-muted-foreground">{{ i18n.t(reply === '' ? 'assistantUnfinished' : 'assistantHidden') }}</p>
+    <TurnChanges v-if="changes?.length" :changes="changes" :writing="writing" />
     <slot />
   </div>
 </template>

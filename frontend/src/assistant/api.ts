@@ -1,4 +1,4 @@
-import type { AssistantConversation, AssistantConversationPage, AssistantEvent, AssistantQuestion, ItemPage } from '@testready/shared'
+import type { AssistantChange, AssistantConversation, AssistantConversationPage, AssistantEvent, AssistantQuestion, ItemPage } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgEvents, orgRequest } from '@/app/organization'
 
@@ -10,6 +10,8 @@ export const assistantApi = {
   /** Whether their organization may look at copies of them. */
   keep: (saveConversations: boolean, signal: AbortSignal) => orgRequest<void>('/preferences', signal, 'PUT', { saveConversations }),
   ask: (conversation: string, question: AssistantQuestion, signal: AbortSignal, on: (event: AssistantEvent) => void) => orgEvents(`/assistant/conversations/${conversation}/turns`, signal, question, on),
+  /** Takes a draft's change back, carries out what was proposed, or turns it down. */
+  settle: (change: string, how: 'undo' | 'press' | 'decline', signal: AbortSignal) => orgRequest<AssistantChange>(`/assistant/changes/${change}/${how}`, signal, 'POST'),
   /** Sent even as the page goes away. */
   stop: (run: string) => orgRequest<void>(`/assistant/runs/${run}/stop`, new AbortController().signal, 'POST', undefined, { keepalive: true }),
 }

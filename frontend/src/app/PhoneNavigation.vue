@@ -20,7 +20,7 @@ const mark = 'grid h-7 w-12 place-items-center rounded-full transition-colors gr
 </script>
 
 <template>
-  <nav v-if="area && area.pages.length > 1" class="sticky bottom-0 z-30 shrink-0 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden"
+  <nav v-if="area && area.pages.length > 1" class="phone-navigation sticky bottom-0 z-30 shrink-0 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden"
     :aria-label="i18n.t('navPrimary')">
     <ul class="mx-auto flex max-w-lg items-stretch">
       <li v-for="item in shown" :key="item.route" class="min-w-0 flex-1">

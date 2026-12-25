@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { learnerLesson, lessonAnswer, lessonQuestion, scoreResponse, type ItemResponse, type LessonDocument, type LessonNarration } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
+import { useLayoutBreakpoints } from '@/ui/breakpoints'
 import { authorPosition } from './authorPosition'
 import LessonBoard from './LessonBoard.vue'
 import { useLessonPlayback } from './useLessonPlayback'
@@ -24,6 +25,7 @@ const props = defineProps<{
   start?: number
 }>()
 const i18n = useI18nStore()
+const { boardWide } = useLayoutBreakpoints()
 const shown = computed(() => learnerLesson(props.lesson))
 async function check(id: string, response: ItemResponse) {
   const { item } = lessonQuestion(props.lesson, id)!
@@ -35,7 +37,5 @@ const playback = useLessonPlayback(shown, {
 </script>
 
 <template>
-  <div class="flex min-h-[min(36rem,70dvh)] flex-1 flex-col">
-    <LessonBoard :label="i18n.t('lessonPreview')" :document="shown" :playback="playback" :media-url="mediaUrl" :title="title" :objectives="objectives" />
-  </div>
+  <LessonBoard :label="i18n.t('lessonPreview')" :document="shown" :playback="playback" :media-url="mediaUrl" :title="title" :objectives="objectives" :column="!boardWide" />
 </template>

@@ -17,3 +17,9 @@ export function knownLinks(text: string, known: ReadonlySet<string>, pages: stri
     return path && idsIn(path).every(id => known.has(id)) ? `[${words}](${pages}/${path})` : words
   })
 }
+
+// Some models write an id with hyphens that do not break.
+const written = '[0-9a-f]{8}(?:[-\\u2011][0-9a-f]{4}){3}[-\\u2011][0-9a-f]{12}'
+const [aside, bare] = [new RegExp(`\\s*(?<!\\])\\([^()\\n]*${written}[^()\\n]*\\)`, 'gi'), new RegExp(`(?<![/=])[\`'"]?${written}[\`'"]?`, 'gi')]
+/** `text` without the ids it names beside its links, which say nothing to a person. */
+export const withoutIds = (text: string) => text.replace(aside, '').replace(bare, '…')

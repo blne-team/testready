@@ -87,13 +87,13 @@ Use 3D when the learner needs to turn an assembly, see behind a panel or inspect
 
 ## One renderer across delivery formats
 
-The [editor's lesson download](../frontend/src/features/learning/authoring/LectureEditor.vue) serializes a draft to `.lesson.json`. Keep it as the editable source. For playable exports, isolate the existing Vue player from its hosted inputs. It needs a learner lesson, media resolution and a way to handle questions. A preview, a hosted lecture and a portable build can supply those differently while sharing every drawing and timing decision.
+The editor's lesson download serializes a draft to `.lesson.json`. Keep it as the editable source. For playable exports, isolate the existing Vue player from its hosted inputs. It needs a learner lesson, media resolution and a way to handle questions. A preview, a hosted lecture and a portable build can supply those differently while sharing every drawing and timing decision.
 
 | Destination | What it receives |
 | --- | --- |
 | Author preview | Draft pages and draft assets. Exercise the same controls, clock and figure. Keep preview answers local. |
 | Hosted lesson | Published learner projection, authorized assets and existing Worker-graded questions. Only recorded answers and existing progress rules count toward completion. |
-| Course transfer | [The current exporter](../workers/scripts/export-learning.mjs) writes editable data, omits narration and refuses stored images. Extend the authorized transfer format with a manifest of referenced files, types and hashes. Import through the destination's file claims, remap image IDs and verify references before saving. Keep author transfers separate from learner delivery. |
+| Course transfer | The current exporter writes editable data, omits narration and refuses stored images. Extend the authorized transfer format with a manifest of referenced files, types and hashes. Import through the destination's file claims, remap image IDs and verify references before saving. Keep author transfers separate from learner delivery. |
 | Portable review | Package a build of the same Vue lesson player with approved pages, illustrations and recordings, resolved locally. Include engine and lesson versions. For a learner copy, omit protected assessment content and provide a link to the hosted question. Never simulate a passing grade or bundle keys. |
 | PDF or video | Render selected settled states or sample the same player at fixed times with scripted inputs. Explain the comparison in stills or captions. Only the browser version offers controls. |
 

@@ -127,6 +127,8 @@ export interface PageRecognition {
   offerRecognition: (pages: number) => Promise<boolean>
   /** Starts text recognition in the site's content language. */
   recognizer: () => Promise<TextRecognizer>
+  /** Hears each page read, `page` of `pages`; a scan's again as its text is `recognized`. */
+  onPage?: (page: number, pages: number, recognized: boolean) => void
 }
 
 /**
@@ -152,7 +154,7 @@ export async function extractPdfPages(file: File, reading: PageRecognition, sign
  * asked once, for all of them, and the recognizer started only then, and stopped when the pages are read.
  */
 async function documentPages(count: number, text: (page: number) => Promise<string>, image: (page: number) => Promise<HTMLCanvasElement>,
-  { offerRecognition, recognizer }: PageRecognition, signal: AbortSignal) {
+  { offerRecognition, recognizer, onPage }: PageRecognition, signal: AbortSignal) {
   const pages: { number: number; text: string }[] = []
   const scanned: number[] = []
   for (let number = 1; number <= count; number++) {
@@ -160,17 +162,19 @@ async function documentPages(count: number, text: (page: number) => Promise<stri
     const read = await text(number)
     if (read) pages.push({ number, text: read })
     else scanned.push(number)
+    onPage?.(number, count, false)
   }
   if (!scanned.length || !await offerRecognition(scanned.length)) return pages
   signal.throwIfAborted()
   const recognition = await recognizer()
   try {
-    for (const number of scanned) {
+    for (const [index, number] of scanned.entries()) {
       signal.throwIfAborted()
       const canvas = await image(number)
       const read = (await recognition.recognize(canvas)).replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
       canvas.width = canvas.height = 0
       if (read) pages.push({ number, text: read })
+      onPage?.(index + 1, scanned.length, true)
     }
   } finally {
     await recognition.terminate()

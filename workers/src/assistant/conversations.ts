@@ -4,6 +4,7 @@ import { examUnderWay, learnerMay } from '../access/conditions'
 import { actingMember, allowed } from '../access/rule'
 import { pageOf } from '../platform/http'
 import { cursorOf, type KeysetCursor } from '../platform/request'
+import { changeFields, changeOf } from './changes'
 import type { RunTrace } from './run'
 
 const summary = 'c.id, c.title, c.updated_at AS updatedAt'
@@ -13,8 +14,11 @@ const mine = `c.organization_id = ?1 AND c.member_id = ${me}`
 const opens = `NOT EXISTS (SELECT 1 FROM json_each(t.sources) source WHERE NOT (${allowed('content.read', 'source.value')} OR ${allowed('personal.view', 'source.value')}
   OR (${allowed('learning.view', 'source.value')} AND NOT EXISTS (SELECT 1 FROM resource_scopes above JOIN collections shut ON shut.organization_id = ?1 AND shut.id = above.scope_id
     WHERE above.organization_id = ?1 AND above.resource_id = source.value AND (shut.published_at IS NULL OR shut.archived_at IS NOT NULL)))))`
-const turnFields = `t.id, t.turn_index AS "index", t.place, t.question, t.about, CASE WHEN ${opens} THEN t.reply END AS reply`
-const turnOf = ({ place, ...row }: Omit<AssistantTurn, 'place'> & { place: string }): AssistantTurn => ({ ...row, place: JSON.parse(place) as AssistantPlace })
+const turnFields = `t.id, t.turn_index AS "index", t.place, t.question, t.about, CASE WHEN ${opens} THEN t.reply END AS reply,
+  (SELECT json_group_array(json_object('id', id, 'act', act, 'state', state, 'itemKind', itemKind, 'itemId', itemId, 'names', names, 'undoable', undoable))
+    FROM (SELECT ${changeFields} FROM assistant_changes change WHERE change.organization_id = ?1 AND change.run_id = t.id ORDER BY change.position)) AS changes`
+const turnOf = ({ place, changes, ...row }: Omit<AssistantTurn, 'place' | 'changes'> & { place: string; changes: string }): AssistantTurn =>
+  ({ ...row, place: JSON.parse(place) as AssistantPlace, changes: (JSON.parse(changes) as Parameters<typeof changeOf>[0][]).map(changeOf) })
 
 /** A conversation is named by where it began, if that has a name, and by what the first question pointed at or asked, on one line cut between words. */
 function titleOf({ question, about }: AssistantQuestion, name?: string) {
@@ -51,8 +55,13 @@ export class Conversations extends ScopedRepository {
     return { conversation, turns: page.reverse().map(turnOf), before: last?.index ?? null }
   }
 
+  /** Deletes a conversation, with what its runs keep of the changes made in it. */
   async remove(id: string) {
-    return (await this.prepare(`${withMe} DELETE FROM conversations AS c WHERE ${mine} AND c.id = ?3 RETURNING id`, id).all()).results.length > 0
+    const [, gone] = await this.db.batch([
+      this.prepare(`DELETE FROM assistant_changes WHERE organization_id = ?1 AND run_id IN (SELECT id FROM assistant_runs WHERE organization_id = ?1 AND conversation_id = ?3 AND member_id = ${actingMember})`, id),
+      this.prepare(`${withMe} DELETE FROM conversations AS c WHERE ${mine} AND c.id = ?3 RETURNING id`, id),
+    ])
+    return gone!.results.length > 0
   }
 
   /** The turn a question was answered with before, when it is sent again. */
@@ -89,9 +98,10 @@ export class Conversations extends ScopedRepository {
     return !turns && !free ? 'conversation_limit' : 'assistant_busy'
   }
 
-  /** The latest turns before a question, oldest first, that still open for the member. */
+  /** The latest turns before a question, oldest first, that still open for the member, each with what became of its changes. */
   async history(id: string): Promise<{ question: string; reply: string }[]> {
-    const { results } = await this.prepare(`${withMe} SELECT t.question, substr(t.reply, 1, ${limits.historyChars}) AS reply FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id
+    const { results } = await this.prepare(`${withMe} SELECT t.question, substr(t.reply, 1, ${limits.historyChars}) || IFNULL((SELECT char(10) || '[changes: ' || group_concat(json_object('act', act, 'state', state, 'kind', item_kind, 'id', item_id, 'name', json_extract(names, '$.item')), ', ') || ']'
+        FROM assistant_changes WHERE organization_id = ?1 AND run_id = t.id), '') AS reply FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id
       WHERE ${mine} AND c.id = ?3 AND ${opens} ORDER BY t.turn_index DESC LIMIT ${limits.historyTurns}`, id).all<{ question: string; reply: string }>()
     return results.reverse()
   }
@@ -106,11 +116,14 @@ export class Conversations extends ScopedRepository {
     return (await this.prepare(`UPDATE assistant_runs SET status = 499 WHERE organization_id = ?1 AND id = ?3 AND status IS NULL AND member_id = ${actingMember} RETURNING id`, run).all()).results.length > 0
   }
 
-  /** Keeps the turn, its conversation with the first one, and what the run did; null when it was stopped or access ended meanwhile. */
+  /**
+   * Keeps the turn, its conversation with the first one, and what the run did; null when it was stopped or access ended
+   * meanwhile. A turn that changed something is kept however it ended, so that its changes can be seen and undone.
+   */
   async keep(id: string, asked: AssistantQuestion, name: string | undefined, reply: string, sources: string[], trace: RunTrace): Promise<Extract<AssistantEvent, { turn: unknown }> | null> {
     const { id: turn, previous, place, question, about, locale } = asked
     const now = Date.now()
-    const running = `EXISTS (SELECT 1 FROM assistant_runs run WHERE run.organization_id = ?1 AND run.id = ?4 AND run.status IS NULL AND run.member_id = ${actingMember})`
+    const running = `EXISTS (SELECT 1 FROM assistant_runs run WHERE run.organization_id = ?1 AND run.id = ?4 AND run.member_id = ${actingMember} AND (run.status IS NULL OR EXISTS (SELECT 1 FROM assistant_changes WHERE organization_id = ?1 AND run_id = ?4)))`
     const title = titleOf(asked, name)
     const [, kept] = await this.db.batch([
       this.prepare(`INSERT INTO conversations (organization_id, id, member_id, title, updated_at) SELECT ?1, ?3, ${actingMember}, ?5, ?6 WHERE ${running}

@@ -1,6 +1,4 @@
-import { newId, type LessonHeader, type LessonPage, type MaterialReference, type MaterialTextFormat } from '@testready/shared'
-import { allowed } from '../access/rule'
-import { referencedSection, sectionRows } from '../catalog/citations'
+import { newId, type LessonHeader, type LessonPage } from '@testready/shared'
 import { onLessonPage } from '../platform/lesson-pages'
 import { quotaUse, textStorageOf, textStorageRoom } from '../platform/quotas'
 import { author, AuthoringStore, lessonCitable, lessonMediaHeld, ofKind, unheldMedia } from './authoring-store'
@@ -42,30 +40,8 @@ const unknownPages = `SELECT want.value AS want FROM json_each(?7) want
   WHERE want.value NOT IN (SELECT json_extract(value, '$.id') FROM json_each(?8))
     AND NOT EXISTS (SELECT 1 FROM lecture_pages page WHERE ${onLessonPage('page', '?3', 'draft')} AND page.id = want.value)`
 
-/** A section of a published material of a learning's collection, with its text, as an author reads it to write a lesson. */
-interface SectionText {
-  materialId: string
-  revision: number
-  sectionId: string
-  title: string
-  locator: string
-  text: string
-  format: MaterialTextFormat
-  /** The page of the material's original PDF the section's text comes from, when it has one. */
-  page: number | null
-}
-
-/** What authors write from and the lesson writes that use it: section text, guide trials and lesson saves. */
+/** What authors write lessons with: the draft's pages, and saves of them. */
 export class AuthoringSources extends AuthoringStore {
-  /**
-   * What the tutor knows of a learning it is tried in with a draft guide, its draft title and description, while the
-   * author may try its guide: staff with preview rights on its collection; null otherwise.
-   */
-  async guideTrial(learningId: string) {
-    return this.prepare(`SELECT json_extract(g.draft, '$.title') AS learning, json_extract(g.draft, '$.description') AS description
-      FROM learnings g WHERE g.organization_id = ?1 AND g.id = ?3 AND ${author('previewGuide')}`, learningId).first<{ learning: string; description: string }>()
-  }
-
   /**
    * Saves the draft lesson at the expected revision: its header, the order of its pages (`order`, every page it is to
    * hold), and the pages `pages` writes, new or replacing the page of their id; a page `order` leaves out goes. The save
@@ -100,6 +76,16 @@ export class AuthoringSources extends AuthoringStore {
     return changed ? revision + 1 : null
   }
 
+  /** Takes the draft lesson away at `revision`, so the lecture has none, as before one was written; its new revision, or null when nothing changed. */
+  async removeLesson(id: string, revision: number) {
+    const token = newId()
+    const { changed } = await this.write([this.prepare(`UPDATE learning_lectures AS l SET draft = json_remove(l.draft, '$.lesson'), revision = revision + 1, write_token = ?5
+      WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND EXISTS (SELECT 1 FROM learnings g WHERE g.organization_id = ?1 AND g.id = l.learning_id AND ${author('edit')}) RETURNING id`, id, revision, token)],
+    { kind: 'lecture', id }, 'lecture.lesson_written', id, { then: [this.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
+      AND EXISTS (SELECT 1 FROM learning_lectures WHERE organization_id = ?1 AND id = ?3 AND write_token = ?4)`, id, token)] })
+    return changed ? revision + 1 : null
+  }
+
   /**
    * Why a lesson save the author may read was refused, beyond a stale revision: the files its pages show that the lecture
    * does not hold for objects of their kind, the ids its pages repeat (within the lesson as the save would leave it), the pages its order names
@@ -120,16 +106,5 @@ export class AuthoringSources extends AuthoringStore {
       media: JSON.parse(row.media) as string[], ids: JSON.parse(row.ids) as string[], pages: JSON.parse(row.pages) as string[],
       text: row.text ? quotaUse(JSON.parse(row.text) as { used: number; quota: number }) : null,
     }
-  }
-
-  /** The text of published material sections of learning ?3's collection, for writing its lessons. */
-  async sectionTexts(learningId: string, references: MaterialReference[]) {
-    const { results } = await this.prepare(`SELECT m.id AS materialId, m.published_revision AS revision,
-        section.id AS sectionId, json_extract(m.publication, '$.title') AS title, section.locator, section.text, section.format, section.page
-      FROM learnings g JOIN json_each(?4) ref JOIN materials m ON m.organization_id = ?1 AND m.collection_id = g.collection_id AND (${allowed('content.read', 'm.id')} OR ${allowed('learning.view', 'm.id')})
-      JOIN ${sectionRows} ON ${referencedSection('ref')}
-      WHERE g.organization_id = ?1 AND g.id = ?3 AND ${author('read')}
-      ORDER BY ref.key`, learningId, JSON.stringify(references)).all<SectionText>()
-    return results
   }
 }

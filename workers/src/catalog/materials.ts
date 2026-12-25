@@ -250,8 +250,8 @@ export class Materials extends MaterialStore {
   }
 
   /**
-   * The passages that best match the words of `question`, of the published materials that open for the session, best first.
-   * What is closed to it is never searched. Each match is checked against the materials that open, found once, and only
+   * The passages that best match the words of `question`, of the materials that open for the session or that it prepares,
+   * best first: a published one as it is published, else its draft. What is closed to it is never searched. Each match is checked against the materials that open, found once, and only
    * the best are looked up. The one search of study materials, for whoever asks: people, their agents and
    * the tutor.
    */
@@ -259,19 +259,22 @@ export class Materials extends MaterialStore {
     const language = (await this.prepare('SELECT content_locale FROM organization_settings WHERE organization_id = ?1 AND ?2 IS NOT NULL').first<Locale>('content_locale'))!
     const terms = materialQuery(question, language)
     if (!terms) return []
-    const only = within(filter, 'c.id', publishedTitle, 5)
-    const { results } = await this.prepare(`WITH open AS MATERIALIZED (SELECT m.id, m.published_revision AS revision, ${publishedTitle} AS title, json_extract(m.publication, '$.edition') AS edition, c.id AS courseId, c.title AS courseTitle
+    const searched = 'COALESCE(m.publication, m.draft)'
+    const searchedTitle = `json_extract(${searched}, '$.title')`
+    const opens = `(m.published_revision IS NOT NULL AND ${collectionOpen('c.id')} AND ${allowed('learning.view', 'm.id')})`
+    const only = within(filter, 'c.id', searchedTitle, 5)
+    const { results } = await this.prepare(`WITH open AS MATERIALIZED (SELECT m.id, COALESCE(m.published_revision, m.revision) AS revision, ${searchedTitle} AS title, json_extract(${searched}, '$.edition') AS edition, c.id AS courseId, c.title AS courseTitle, ${opens} AS opens
         FROM materials m INDEXED BY materials_collection JOIN collections c ON c.organization_id = ?1 AND c.id = m.collection_id
-        WHERE m.organization_id = ?1 AND m.published_revision IS NOT NULL AND ${collectionOpen('c.id')} AND ${allowed('learning.view', 'm.id')} AND ${only.sql}),
+        WHERE m.organization_id = ?1 AND (${opens} OR ${allowed('content.read', 'm.id')}) AND ${only.sql}),
       best AS MATERIALIZED (SELECT s.material_id, s.revision, s.section_id, s.position, s.body, bm25(material_search) AS rank FROM material_search CROSS JOIN material_passages s ON s.rowid = material_search.rowid
         WHERE material_search MATCH ?3 AND s.organization_id = ?1 AND (s.material_id, s.revision) IN (SELECT id, revision FROM open) ORDER BY rank, s.material_id, s.position LIMIT ?4)
-      SELECT open.id, open.revision, open.title, open.edition, open.courseId, open.courseTitle, section.id AS sectionId, section.locator, section.position, best.body AS text
+      SELECT open.id, open.revision, open.title, open.edition, open.courseId, open.courseTitle, open.opens, section.id AS sectionId, section.locator, section.position, best.body AS text
       FROM best CROSS JOIN open ON open.id = best.material_id CROSS JOIN material_sections section ON section.organization_id = ?1 AND section.material_id = best.material_id AND section.revision = best.revision AND section.id = best.section_id
       ORDER BY best.rank, best.material_id, best.position`,
     `${organizationTerm(this.scope.organization)} AND (${terms})`, searchLimits.materialPassages, ...only.args)
-      .all<Pick<LearnerMaterial, 'id' | 'revision' | 'title' | 'edition'> & { courseId: string; courseTitle: string; sectionId: string; locator: string; position: number; text: string }>()
-    return results.map(({ id, revision, title, edition, courseId, courseTitle, sectionId, locator, position, text }) =>
-      ({ material: { id, revision, title, edition }, collection: { id: courseId, title: courseTitle }, section: { id: sectionId, locator, position }, text }))
+      .all<Pick<LearnerMaterial, 'id' | 'revision' | 'title' | 'edition'> & { courseId: string; courseTitle: string; opens: number; sectionId: string; locator: string; position: number; text: string }>()
+    return results.map(({ id, revision, title, edition, courseId, courseTitle, opens: open, sectionId, locator, position, text }) =>
+      ({ material: { id, revision, title, edition }, collection: { id: courseId, title: courseTitle }, section: { id: sectionId, locator, position }, text, opens: open === 1 }))
   }
 
   /** The details a reader reads at `revision`: a publication, or a collection material's draft for its staff. */
@@ -281,14 +284,14 @@ export class Materials extends MaterialStore {
 
   /**
    * Material `id` at `revision`, as its reader may read it: its details, and its sections from position `from` up to a
-   * batch of text, with the position the next page starts at (`MaterialRead`).
+   * batch of text, with the position the next page starts at (`MaterialRead`); of its sections only `named`, if given.
    */
-  async read(id: string, revision: number, from: number): Promise<MaterialRead | null> {
+  async read(id: string, revision: number, from: number, named: readonly string[] | null = null): Promise<MaterialRead | null> {
     const bounds = { count: pageLimits.materialSections, bytes: pageLimits.materialBytes }
     const rows = `SELECT s.id, s.locator, s.text, s.format, s.page, s.start, s.position, s.bytes + length(CAST(s.locator AS BLOB)) AS size
       FROM materials m JOIN material_sections s ON (s.organization_id, s.material_id, s.revision) = (?1, m.id, ?4)
-      WHERE m.organization_id = ?1 AND m.id = ?3 AND (${revisionContent}) IS NOT NULL AND s.position >= ?5 ORDER BY s.position`
-    const [details, sections] = await this.db.batch([this.content(id, revision), this.prepare(bytePage(rows, 'position', bounds), id, revision, from)])
+      WHERE m.organization_id = ?1 AND m.id = ?3 AND (${revisionContent}) IS NOT NULL AND s.position >= ?5 AND (?6 IS NULL OR s.id IN (SELECT value FROM json_each(?6))) ORDER BY s.position`
+    const [details, sections] = await this.db.batch([this.content(id, revision), this.prepare(bytePage(rows, 'position', bounds), id, revision, from, named && JSON.stringify(named))])
     const row = details!.results[0] as { own: number; content: string | null } | undefined
     if (!row?.content) return null
     const { page, last } = bytePageOf(sections!.results as (SectionRow & { position: number; page_start: number })[], bounds)

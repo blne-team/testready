@@ -51,7 +51,7 @@ const beside = computed(() => layout.value !== 'bare' && (!!area.value || (route
 
 <template>
   <!-- What sticks below the header asks for its height, which is none where there is no header. -->
-  <div :class="cn('flex flex-col bg-background text-foreground', layout === 'study' ? 'h-dvh overflow-hidden' : 'min-h-dvh', framed ? beside && 'md:[--site-header-height:0px]' : '[--site-header-height:0px]')">
+  <div :class="cn('flex flex-col bg-background text-foreground max-md:has-[.phone-navigation]:[--phone-navigation-height:4rem]', layout === 'study' ? 'h-dvh overflow-hidden' : 'min-h-dvh', framed ? beside && 'md:[--site-header-height:0px]' : '[--site-header-height:0px]')">
     <AreaLayout :label="i18n.t('navPrimary')" :collapsed="route.meta.layout === 'study'" fill>
       <template v-if="beside" #header>
         <SidebarMenu>

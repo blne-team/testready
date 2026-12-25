@@ -1,6 +1,6 @@
 import { Agent, type AgentTool, type AgentTurnDecision } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, Message, UserMessage } from '@earendil-works/pi-ai'
-import { assistantLimits as limits, type AssistantEvent } from '@testready/shared'
+import type { AssistantEvent } from '@testready/shared'
 import type { LearnerModel } from '../ai/learner-model'
 import { failedStop, modelTokenUsage } from '../ai/model'
 import { AiLimitError, AiProviderError } from '../platform/http'
@@ -25,6 +25,7 @@ export interface RunInput {
   /** Asked before each model request; throws to end the run. */
   mayGoOn: () => Promise<void>
   tell: (event: AssistantEvent) => void
+  bounds: { steps: number; toolCalls: number; tokens: number }
 }
 
 const says = (text: string): UserMessage => ({ role: 'user', content: text, timestamp: Date.now() })
@@ -34,13 +35,13 @@ const textOf = (message: AssistantMessage) => message.content.flatMap(part => pa
  * Answers one question. pi owns the conversation with the model and the tools; this bounds it: each request's tokens count
  * toward the person's allowance as it ends, the last request may call no tool, and a run without a reply throws why.
  */
-export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' | 'record'>, { instructions, history, question, tools, signal, mayGoOn, tell }: RunInput, trace: RunTrace): Promise<string> {
+export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' | 'record'>, { instructions, history, question, tools, signal, mayGoOn, tell, bounds }: RunInput, trace: RunTrace): Promise<string> {
   const { hosted } = learner
   const messages: Message[] = history.flatMap(turn => [says(turn.question), {
     role: 'assistant', content: [{ type: 'text', text: turn.reply }], stopReason: 'stop', timestamp: Date.now(), api: hosted.model.api, provider: hosted.model.provider, model: hosted.model.id,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
   }])
-  let left = { output: Math.min(limits.replyTokens, hosted.limit), today: learner.remaining }
+  let left = { output: bounds.tokens, today: learner.remaining }
   let [requests, calls] = [0, 0]
   let status: number | undefined
   let request: { began: number; budget: number; inputChars: () => number } | undefined
@@ -50,7 +51,7 @@ export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' 
   let failure: unknown
   let ended: Error | undefined
 
-  const spent = () => requests >= limits.steps || left.output <= 0 || left.today <= 0
+  const spent = () => requests >= bounds.steps || left.output <= 0 || left.today <= 0
   const limitReached = () => new AiLimitError(left.today <= 0 ? 'ai_daily_limit' : 'tutor_reply_limit')
   const kept = <A extends unknown[], R>(run: (...args: A) => Promise<R>) => async (...args: A) => {
     try {
@@ -68,13 +69,13 @@ export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' 
       status = undefined
       const budget = Math.min(hosted.limit, left.output, left.today)
       request = { began: Date.now(), budget, inputChars: () => JSON.stringify(context.messages).length }
-      return hosted.stream(context, budget, { ...options, onResponse: response => { status = response.status } }, requests === limits.steps || calls >= limits.toolCalls ? 'none' : 'auto')
+      return hosted.stream(context, budget, { ...options, onResponse: response => { status = response.status } }, requests === bounds.steps || calls >= bounds.toolCalls ? 'none' : 'auto')
     },
     prepareRequest: kept(async () => {
       await mayGoOn()
       signal.throwIfAborted()
     }),
-    beforeToolCall: async () => spent() || ++calls > limits.toolCalls ? { block: true, reason: 'No more tools for this answer. Answer with what you have.' } : undefined,
+    beforeToolCall: async () => spent() || ++calls > bounds.toolCalls ? { block: true, reason: 'No more tools for this answer. Answer with what you have.' } : undefined,
     finishTurn: kept(async ({ message, toolResults }): Promise<AgentTurnDecision | undefined> => {
       const text = textOf(message)
       trace.content?.steps.push({ text, calls: message.content.flatMap(part => part.type === 'toolCall' ? [{ name: part.name, input: part.arguments }] : []) })

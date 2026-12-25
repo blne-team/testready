@@ -32,6 +32,13 @@ export function useHere() {
       case 'learning': case 'learning-mistakes': return { place: { kind: 'learning', learningId: param('learningId') } }
       case 'course': return { place: { kind: 'course', courseId: param('courseId') } }
       case 'material': return { place: { kind: 'material', materialId: param('materialId') } }
+      case 'teaching': return { place: { kind: 'preparing', what: 'course', id: null } }
+      case 'people': return { place: { kind: 'managing', what: 'person', id: route.params.memberId ? param('memberId') : null } }
+      case 'groups': return { place: { kind: 'managing', what: 'group', id: route.params.groupId ? param('groupId') : null } }
+      case 'roles': return { place: { kind: 'managing', what: 'role', id: null } }
+      case 'requests': return { place: { kind: 'managing', what: 'request', id: null } }
+      case 'organization-settings': return { place: { kind: 'managing', what: 'settings', id: null } }
+      case 'ai': return { place: { kind: 'managing', what: 'ai', id: null } }
       default: return { place: { kind: 'page', page: String(route.name ?? 'home') } }
     }
   })

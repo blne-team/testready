@@ -994,6 +994,17 @@ CREATE TABLE assistant_runs (
 CREATE INDEX assistant_runs_started ON assistant_runs(started_at);
 CREATE INDEX assistant_runs_member ON assistant_runs(organization_id, member_id);
 CREATE UNIQUE INDEX assistant_runs_one_at_a_time ON assistant_runs(organization_id, conversation_id) WHERE status IS NULL;
+-- What a run changed, or proposes to change. It goes with the conversation, and at the latest with its run.
+CREATE TABLE assistant_changes (
+  organization_id TEXT NOT NULL, id TEXT NOT NULL, run_id TEXT NOT NULL, position INTEGER NOT NULL,
+  act TEXT NOT NULL, item_kind TEXT, item_id TEXT, names TEXT NOT NULL CHECK (json_valid(names)),
+  state TEXT NOT NULL CHECK (state IN ('done', 'undone', 'waiting', 'declined')),
+  -- A done change keeps what puts back how it was, when something can. A waiting one keeps the tool and what it was called with.
+  undo TEXT CHECK (undo IS NULL OR json_valid(undo)), proposal TEXT CHECK (proposal IS NULL OR json_valid(proposal)),
+  PRIMARY KEY (organization_id, id), CHECK ((state IN ('waiting', 'declined')) <= (proposal IS NOT NULL)),
+  FOREIGN KEY (organization_id, run_id) REFERENCES assistant_runs(organization_id, id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE INDEX assistant_changes_run ON assistant_changes(organization_id, run_id, position);
 
 -- ───────────────────────────── A record and its resource ─────────────────────────────
 

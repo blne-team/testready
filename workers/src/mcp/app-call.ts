@@ -10,7 +10,7 @@ export type AppFetch = (request: Request, env: Bindings, ctx: ExecutionContext) 
 
 /** A request to an organization's API (`path` follows its address) made for an agent or the assistant: with a JSON `body`, or with a `file`'s bytes and media type as the browser uploads them. */
 export interface ApiCall {
-  method: 'GET' | 'POST' | 'PUT'
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   path: string
   body?: unknown
   file?: { bytes: Uint8Array<ArrayBuffer>; type: string }

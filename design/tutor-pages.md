@@ -61,7 +61,7 @@ The model makes the choice in its existing tool call. The learner can select **N
 
 The camera follows a growing reply until the learner moves it. **Back to previous view** returns from the drawing to its turn. On a phone the same player works in a reading column. Playing a tutor page leaves the lecture’s progress unchanged.
 
-For a page in the [board conversation](board-conversation.md), **Ask about this step** sends `taughtTurn` and `taughtStep`. The Worker reads the original page in this thread, before or after Keep. For a single selected page on the learner's board, the selection identifies the editable copy and the browser sends `taughtStep`. [The Worker](../workers/src/learning/tutor-kind.ts) validates the reference, checks the step range and replays the page to recover the narration, visible objects and marks. The existing [permissions](authorization.md#learning-and-practice-access), captions, speech access and [proposal evidence](saas.md#hosted-ai-rollout) apply.
+For a page in the [board conversation](board-conversation.md), **Ask about this step** sends `taughtTurn` and `taughtStep`. The Worker reads the original page in this thread, before or after Keep. For a single selected page on the learner's board, the selection identifies the editable copy and the browser sends `taughtStep`. The Worker validates the reference, checks the step range and replays the page to recover the narration, visible objects and marks. The existing [permissions](authorization.md#learning-and-practice-access), captions, speech access and [proposal evidence](saas.md#hosted-ai-rollout) apply.
 
 ## How to decide whether to ship
 

@@ -1,17 +1,18 @@
 import type { AgentTool as PiTool } from '@earendil-works/pi-agent-core'
-import { assistantLimits, type Permission } from '@testready/shared'
+import { assistantLimits, type AssistantChange, type Permission } from '@testready/shared'
 import { z } from 'zod'
-import { tools as agentTools, tool, withQuery, type AgentTool, type ToolContext } from '../mcp/tools'
-import { idField } from '../platform/request'
+import { tool, type AgentTool, type ToolContext } from '../mcp/tool'
+import { tools as sharedTools } from '../mcp/tools'
+import { idField, validationMessages } from '../platform/request'
+import type { AssistantChanges } from './changes'
 
 /**
  * What the assistant can do: the tools connected agents have (`mcp/tools.ts`), called in the person's own session, and
- * those below, which are about the person's own learning. Step 1 only reads (design/platform/assistant.md#order-of-work).
+ * those below, which are about the person's own learning. A draft is changed at once and can be undone; what others would see
+ * is only proposed (`changes.ts`).
  */
 
 const schemaOf = (input: z.ZodType) => z.toJSONSchema(input, { target: 'draft-7', io: 'input' })
-const course = idField.optional().describe('Only this course')
-const words = z.string().trim().min(1).max(100).optional().describe('Words in the title')
 const operations = {
   add: (a: number, b: number) => a + b, subtract: (a: number, b: number) => a - b, multiply: (a: number, b: number) => a * b,
   divide: (a: number, b: number) => a / b, power: (a: number, b: number) => a ** b,
@@ -36,54 +37,54 @@ export const skillTool = (skills: readonly { name: string; instructions: string 
   },
 })
 
-/** Pictures and the lesson format are for writing lessons. */
-const forAuthors = new Set(['view_page', 'lesson_guide'])
-
 const own: AgentTool[] = [
   tool({
-    name: 'my_learning', readOnly: true,
+    name: 'my_learning',
     description: 'How the person stands: the lectures they have under way and can go on with, their exams, and the learnings where they have mistakes to retry.',
     input: z.object({}),
     // The week it also counts begins when the person's day did, which nothing here needs to know exactly.
     request: () => ({ method: 'GET', path: `/home?today=${Date.now()}` }),
   }),
   tool({
-    name: 'my_mistakes', readOnly: true,
+    name: 'my_mistakes',
     description: 'The questions of a learning the person last answered wrongly, latest first, with their answer and, where they may see it, the solution.',
     input: z.object({ learningId: idField }), request: ({ learningId }) => ({ method: 'GET', path: `/learnings/${learningId}/mistakes` }),
   }),
-  tool({
-    name: 'find_lectures', readOnly: true, description: 'Lectures the person can open, by title.',
-    input: z.object({ courseId: course, title: words }), request: ({ courseId, title }) => ({ method: 'GET', path: withQuery('/lectures', { course: courseId, q: title }) }),
-  }),
-  tool({
-    name: 'find_practice', readOnly: true, description: 'Practice sets the person can practise, by title.',
-    input: z.object({ courseId: course, title: words }), request: ({ courseId, title }) => ({ method: 'GET', path: withQuery('/practice/sets', { course: courseId, q: title }) }),
-  }),
-  tool({
-    name: 'find_courses', readOnly: true, description: 'Courses the person can reach, by title.',
-    input: z.object({ title: words }), request: ({ title }) => ({ method: 'GET', path: withQuery('/courses', { q: title }) }),
-  }),
 ]
+
+const offeredTo = (held: readonly Permission[]) => (entry: AgentTool) => !entry.outside && (!entry.needs || entry.needs.some(permission => held.includes(permission)))
+/** Whether someone who holds `held` can have it change anything. */
+export const changesSomething = (held: readonly Permission[]) => sharedTools(true).some(entry => entry.changes && offeredTo(held)(entry))
+/** Carries out what was proposed with tool `name`. */
+export const runShared = (context: ToolContext, name: string, input: Record<string, unknown>) => sharedTools(true).find(entry => entry.name === name)!.run(input, context)
 
 /**
  * The tools of one run, for someone who holds `held` somewhere. `read` hears each answer as the model gets it, and
  * `opened` what it opened, which the reply then rests on.
  */
-export function assistantTools(context: ToolContext, held: readonly Permission[], { read, opened }: { read: (text: string) => void; opened: (id: string) => void }): PiTool[] {
-  const offered = [...own, ...agentTools.filter(entry => entry.readOnly && !forAuthors.has(entry.name) && (!entry.needs || entry.needs.some(permission => held.includes(permission))))]
+export function assistantTools(context: ToolContext, held: readonly Permission[], { run, changes, changed, read, opened }: {
+  run: string; changes: AssistantChanges; changed: (change: AssistantChange) => void; read: (text: string) => void; opened: (id: string) => void
+}): PiTool[] {
+  const offered = [...own, ...sharedTools(true).filter(offeredTo(held))]
   return [
     ...offered.map((entry): PiTool => ({
       name: entry.name, label: entry.name, description: entry.description, parameters: schemaOf(entry.input),
       async execute(_id, args) {
         // pi has checked the call against the tool's form; its own rules, such as those of an id, are checked here.
         const input = entry.input.safeParse(args)
-        if (!input.success) return answer(JSON.stringify({ error: 'invalid_request' }), true)
-        const { status, body } = await entry.run(input.data, context)
+        if (!input.success) return answer(JSON.stringify({ error: 'invalid_request', issues: validationMessages(input.error) }), true)
+        if (entry.changes === 'shared') {
+          changed(await changes.proposed(run, entry.name, input.data))
+          return answer(JSON.stringify({ waits: 'It is not done. The person sees it under your answer, and carries it out or turns it down there.' }))
+        }
+        const call = () => entry.run(input.data, context)
+        const { answer: { status, body }, changes: made } = entry.changes ? await changes.drafted(run, entry.name, input.data, context.calls, call) : { answer: await call(), changes: [] }
+        made.forEach(changed)
         const text = (typeof body === 'string' ? body : JSON.stringify(body)).slice(0, assistantLimits.toolChars)
         if (status < 400) {
           read(text)
-          for (const [key, value] of Object.entries(input.data)) if (['materialId', 'learningId', 'lectureId'].includes(key)) opened(value as string)
+          if (!entry.changes) for (const [key, value] of Object.entries(input.data)) if (['materialId', 'learningId', 'lectureId'].includes(key)) opened(value as string)
+          if (entry.name === 'open' && !['group', 'person', 'access'].includes(input.data.kind as string)) opened(input.data.id as string)
           if (entry.name === 'search_materials') for (const { material } of (body as { passages: { material: { id: string } }[] }).passages) opened(material.id)
         }
         return answer(text, status >= 400)

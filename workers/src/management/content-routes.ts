@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { collectionLimits, examLimits, practiceSetBatch, publicationInput, requestBodyLimits } from '@testready/shared'
 import { organizationRoute, unsaved } from '../access/routes'
 import { publicationAnswer } from './publications'
-import { requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { idField, idParam, keysetCursor, notFound, optionalTrimmedField, parsed, parseValue, revisionField, sortCursor, trimmedField } from '../platform/request'
 import { ContentRepository } from './content'
 
@@ -102,3 +102,8 @@ route('DELETE', '/exams/:id/publication', 'content.publish', here, async c => {
   const exam = await store(c).withdrawExam(idParam(c, 'id'))
   return exam ? c.json({ exam }) : notFound(c)
 })
+
+/** What was never published can be deleted. `content_in_use` says that it was, or that something still needs it. */
+for (const [path, kind] of [['collections', 'collection'], ['practice-sets', 'set'], ['exams', 'exam'], ['materials', 'material']] as const) {
+  route('DELETE', `/${path}/:id`, 'content.write', here, async c => await store(c).remove(kind, idParam(c, 'id')) ? c.body(null, 204) : fail(c, 'content_in_use', 409))
+}

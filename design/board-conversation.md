@@ -32,7 +32,7 @@ The camera follows the streamed answer until the learner moves it. On completion
 
 **Ask about this step** captures a turn index and step number, including on a page the learner has yet to keep. A learner can clear that choice in the input. A single selected page on the editable board uses its item ID and step instead.
 
-The [conversation store](../workers/src/tutor/conversations.ts) resolves the turn within the current account and thread. A focused turn outside recent history displaces an older unfocused turn within the same history and evidence limits. The [learning tutor](../workers/src/learning/tutor-kind.ts) reconstructs visible objects, marks and narration by replaying the authorized page. It rejects mixed selections, document pages, missing drawings and invalid steps. Playing a page in the conversation leaves lecture progress alone.
+The conversation store resolves the turn within the current account and thread. A focused turn outside recent history displaces an older unfocused turn within the same history and evidence limits. The learning tutor reconstructs visible objects, marks and narration by replaying the authorized page. It rejects mixed selections, document pages, missing drawings and invalid steps. Playing a page in the conversation leaves lecture progress alone.
 
 ## Verification
 

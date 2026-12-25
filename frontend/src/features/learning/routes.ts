@@ -12,12 +12,6 @@ export const boardRoute = (learningId: string, boardId: string, chatId?: string)
 export const materialRoute = (learningId: string, { materialId, revision }: DocumentRef, sectionId?: string) =>
   ({ name: 'learning-material', params: { learningId, materialId, revision: String(revision), ...(sectionId && { sectionId }) } })
 
-export const managerCollectionRoute = (id: string) => ({ name: 'manager-collection', params: { id, tab: 'learnings' } })
-export const editorRoute = (learningId: string, staff = false) =>
-  ({ name: staff ? 'manager-learning-edit' : 'learning-edit', params: { learningId } })
-export const lectureEditorRoute = (learningId: string, lectureId: string, staff = false) =>
-  ({ name: staff ? 'manager-lecture-edit' : 'learning-lecture-edit', params: { learningId, lectureId } })
-
 /** Where a learning conversation opens: on its lecture or board, or on its learning's overview. */
 export function conversationRoute({ id, place }: TutorConversationSummary) {
   if (place.kind !== 'learning') throw new Error('Not a learning conversation')

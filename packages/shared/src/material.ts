@@ -283,6 +283,8 @@ export interface MaterialPassage {
   collection: LearnerMaterial['collection']
   section: { id: string; locator: string; position: number }
   text: string
+  /** Whether learners can open it, or only those who prepare it. */
+  opens: boolean
 }
 
 /**

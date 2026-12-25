@@ -59,7 +59,7 @@ route('DELETE', '/groups/:id/members/:member', 'groups.members.write', group, as
   await groups(c).take(idParam(c, 'id'), idParam(c, 'member')) ? c.body(null, 204) : unchanged(c))
 
 /** What roles contain is for whoever gives them, sees who holds them or defines them. */
-route('GET', '/roles', 'member', 'organization', async c => {
+route('GET', '/roles', 'guarded', 'organization', async c => {
   const held = await heldSomewhere(c.get('scope'))
   return permissionsOfStaffPages.roles.some(permission => held.includes(permission)) ? c.json({ items: await access(c).roles(), nextCursor: null } satisfies ItemPage<Role>) : fail(c, 'not_allowed', 403)
 })
@@ -90,7 +90,7 @@ async function notGiven(c: RequestContext, resource: string) {
   return !decision.allowed && decision.status === 404 ? notFound(c) : fail(c, 'not_allowed', 403)
 }
 
-route('GET', '/access/:resource', 'member', 'organization', async c => {
+route('GET', '/access/:resource', 'guarded', 'organization', async c => {
   const resource = idParam(c, 'resource')
   const scope = c.get('scope')
   const decisions = await Promise.all([authorize(scope, 'access.read', resource), authorize(scope, 'content.audience.write', resource)])
@@ -108,7 +108,7 @@ route('PUT', '/access/:resource/opening', 'content.audience.write', { param: 're
 })
 /** A role's id in an address: a built-in role's name, or a UUID. */
 const roleParam = (c: RequestContext) => c.req.param('role')!
-route('PUT', '/access/:resource/:principal/:role', 'member', 'organization', bodySize, async c => {
+route('PUT', '/access/:resource/:principal/:role', 'guarded', 'organization', bodySize, async c => {
   const [resource, principal, role] = [idParam(c, 'resource'), idParam(c, 'principal'), roleParam(c)]
   const { expiresAt } = await parsed(c, assignmentInput)
   const place = await access(c).place(principal, resource, role)
@@ -118,7 +118,7 @@ route('PUT', '/access/:resource/:principal/:role', 'member', 'organization', bod
   }
   return await access(c).give(principal, resource, role, expiresAt) ? c.body(null, 204) : notGiven(c, resource)
 })
-route('DELETE', '/access/:resource/:principal/:role', 'member', 'organization', async c => {
+route('DELETE', '/access/:resource/:principal/:role', 'guarded', 'organization', async c => {
   const resource = idParam(c, 'resource')
   const taken = await access(c).take(idParam(c, 'principal'), resource, roleParam(c))
   if (taken === 'last_owner') return fail(c, taken, 409)
@@ -128,7 +128,7 @@ route('DELETE', '/access/:resource/:principal/:role', 'member', 'organization', 
 route('GET', '/members/:id/access', 'member', 'organization', async c => c.json(await access(c).of(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 3))))
 
 /** The requests for access that wait for this person, who gives learner roles somewhere. */
-route('GET', '/requests', 'member', 'organization', async c => {
+route('GET', '/requests', 'guarded', 'organization', async c => {
   const held = await heldSomewhere(c.get('scope'))
   return permissionsOfStaffPages.requests.some(permission => held.includes(permission)) ? c.json(await requests(c).page(sortCursor(c.req.query('cursor'), 3)) satisfies AccessRequestPage) : fail(c, 'not_allowed', 403)
 })
@@ -148,7 +148,7 @@ route('DELETE', '/requests/:item', 'member', 'organization', async c => {
   await requests(c).withdraw(idParam(c, 'item'))
   return c.body(null, 204)
 })
-route('PUT', '/requests/:item/:member/refusal', 'member', 'organization', bodySize, async c => {
+route('PUT', '/requests/:item/:member/refusal', 'guarded', 'organization', bodySize, async c => {
   const [item, { reason }] = [idParam(c, 'item'), await parsed(c, accessRefusalInput)]
   return await requests(c).decline(item, idParam(c, 'member'), reason) ? c.body(null, 204) : notGiven(c, item)
 })

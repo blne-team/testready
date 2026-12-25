@@ -222,13 +222,11 @@ test('only the save sent as the page goes away outlives it', async () => {
     sent.push(init.keepalive)
     return new Response(JSON.stringify({ revision: 1 }), { status: 200, headers: { 'content-type': 'application/json' } })
   }
-  const { boardConnection, learning } = await load('/src/features/learning/api.ts')
+  const { boardConnection } = await load('/src/features/learning/api.ts')
   const signal = new AbortController().signal
-  await learning.saveProgress('l', 'x', 1, 2, false, signal)
-  await learning.saveProgress('l', 'x', 1, 3, true, signal)
   const board = boardConnection('l', { id: 'b', content: { revision: 0, items: [] } })
   await board.save(0, { put: [], remove: ['i'] }, false, signal)
   await board.save(1, { put: [], remove: ['j'] }, true, signal)
-  assert.deepEqual(sent, [false, true, false, true])
+  assert.deepEqual(sent, [false, true])
 })
 

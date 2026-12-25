@@ -7,12 +7,6 @@ import { idField, optionalTrimmedField, revisionField, trimmedField } from '../p
  * them, so an agent's tool schema is the route's contract.
  */
 
-/** A section named in a query as `materialId:revision:sectionId`. */
-const namedSection = z.string().transform(value => value.split(':'))
-  .pipe(z.tuple([idField, z.string().regex(/^\d{1,15}$/).transform(Number), idField]))
-  .transform(([materialId, revision, sectionId]) => ({ materialId, revision, sectionId }))
-/** `GET /learnings/:id/sections`: the sections whose text an author reads, each named once. */
-export const sectionsQuery = z.array(namedSection).min(1).max(learningLimits.sectionReads)
 const references = z.array(materialReference).max(learningLimits.references)
   .refine(refs => new Set(refs.map(ref => ref.materialId + ':' + ref.sectionId)).size === refs.length, 'Each section is cited once')
 
@@ -55,7 +49,7 @@ export const lectureCreateBody = z.strictObject({ ...lectureFields, moduleId: id
  * `PUT /lectures/:id` saving a lecture's details at the revision the author read; it stays in its module and place (see
  * `syllabusBody`) and keeps its lesson.
  */
-export const lectureSaveBody = z.strictObject({ ...lectureFields, revision: revisionField })
+const lectureSaveBody = z.strictObject({ ...lectureFields, revision: revisionField })
 export const lectureBody = z.union([lectureCreateBody, lectureSaveBody])
 
 /** `PUT /learnings/:id/syllabus`: every module and lecture of the learning, in order, at the revisions the author read. */

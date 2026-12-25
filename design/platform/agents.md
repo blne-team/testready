@@ -1,6 +1,6 @@
 # Agents that prepare and manage
 
-**Status, 25 December 2026. Steps 1 and 2 of the [order of work](#order-of-work) are built, on the branch of phase 1. The rest is a proposal.** It reshapes the MCP server that agents such as Claude and Codex connect to. [Access](access.md#agents) has the rule for its roles. How an agent writes a good lecture stays in [Preparing lectures with an agent](../authoring-with-agents.md).
+**Status, 25 December 2026: built, on the branch of phase 1.** It reshapes the MCP server that agents such as Claude and Codex connect to. [Access](access.md#agents) has the rule for its roles. How an agent writes a good lecture stays in [Preparing lectures with an agent](../authoring-with-agents.md).
 
 ## An agent is given access like a person (built)
 
@@ -46,17 +46,16 @@ An agent works only through our tools, so some things stay with people whatever 
 
 **The risk, and what limits it.** An agent reads documents and web pages, and one could contain text that tells it to publish something or let someone in. If the person has told their agent never to ask, only its roles stop that, so the page suggests giving it what the work needs. The history names the agent beside the person for every change, publishing and access can be taken back, and what cannot be undone has no tool.
 
-## What is wrong today
+## What was wrong before
 
-| | Found on 25 December 2026, by connecting to the local site and preparing a lecture |
-| --- | --- |
-| **Gaps** | An agent cannot create a course, a practice set or an exam, publish anything, or see people, groups or requests |
-| **An author cannot search their own materials** | `search_materials` answers only what a learner may open, so it found nothing in a course the author writes |
-| **Seven tools that list** | Four answered an author with nothing, and none says which is for whom |
-| **Too much to read** | An author's agent is sent 29 tools in 95 KB before it does anything. `write_lesson` alone is 61 KB, the form of every kind of object |
-| **Bare refusals** | A wrong form is explained well. Other refusals are only a code, such as `management_conflict`, `lesson_view_unavailable` or `ai_unavailable` |
+Found by connecting to the local site and preparing a lecture:
 
-Adding a tool for each remaining call of the API would make more than 60. Anthropic's advice is a few tools shaped by the work, that [do several calls where that is one step](https://www.anthropic.com/engineering/writing-tools-for-agents).
+- An author's agent was sent 29 tools in 95 KB before it did anything, 61 KB of them the form of `write_lesson`. Now it is 24 in 29 KB.
+- It could not create a course, a practice set or an exam, publish, or see people, groups or requests.
+- `search_materials` found nothing in a course the author writes. Seven tools listed things, and none said for whom.
+- Refusals were only a code.
+
+Adding a tool for each call of the API would make more than 60. Anthropic's advice is a few tools shaped by the work, that [do several calls where that is one step](https://www.anthropic.com/engineering/writing-tools-for-agents).
 
 ## Rules
 
@@ -68,47 +67,39 @@ Adding a tool for each remaining call of the API would make more than 60. Anthro
 
 ## The tools
 
-23 in place of 29, for everything.
+| Tool | Does |
+| --- | --- |
+| **Look** | |
+| `list` | What there is to study, to prepare or to manage: `to` says which, `what` says of what kind |
+| `open` | One course, learning, lecture, practice set, exam, material, group or person as those who work on it see it, or who has access to a place |
+| `search_materials`, `read_material` | Find a passage in what the person studies or writes, and read on, or read the sections a lecture cites |
+| `checkpoint_questions` | The published questions a lecture's checkpoint can take |
+| `guide` | How to do a thing well: a course, questions, and a lesson in topics |
+| `check_lesson`, `view_page` | What the checks find, and a picture of a page |
+| **Prepare** (drafts) | |
+| `save_course`, `save_learning`, `save_module`, `save_lecture`, `save_exam` | Create one, or save it at the revision read |
+| `save_practice_set` | The same, with its questions a batch at a time |
+| `order_syllabus`, `write_lesson`, `prepare_narration` | The order of a learning, the pages of a lesson, and its voice |
+| `save_material`, `write_material_sections`, `add_lesson_media` | A material with its text, and an image, animation or drawing for a lesson |
+| **Manage** (what others notice) | |
+| `publish` | Make drafts what learners see, or withdraw them, several of a learning at once |
+| `set_access` | Give or end a role at a place, open an item to everyone or close it, decline a request |
+| `save_group`, `save_settings` | Create or rename a group and change its members, and save a section of the settings |
 
-| Tool | Does | Replaces |
-| --- | --- | --- |
-| **Look** | | |
-| `list` | Courses, learnings, materials, practice sets, exams, groups, people, roles or requests, by title and by course | Seven tools |
-| `open` | One of these, or a lecture, with what is still missing | `get_learning`, `get_lecture`, `list_questions` |
-| `search_materials`, `read_material` | Find a passage in what the person studies or writes, and read on, or read cited sections | `read_sections` too |
-| `guide` | How to do a thing well: lessons as now, and new topics for questions, exams, courses and managing | `lesson_guide` |
-| `check_lesson`, `view_page` | As now | |
-| **Prepare** | | |
-| `save_course`, `save_learning`, `save_module`, `save_lecture` | Create one, or save it at the revision read | Four tools, and the course is new |
-| `order_syllabus`, `write_lesson`, `prepare_narration` | As now. `write_lesson` takes its pages without their whole form | |
-| `save_material`, `write_material_sections` | As now, a private material included | `add_own_material` too |
-| `save_practice_set`, `save_exam` | Questions with their answers and feedback, in batches, and an exam drawn from them | New |
-| `add_lesson_media` | An image, an animation or a drawing prompt | Three tools |
-| **Manage** | | |
-| `publish` | Make drafts what learners see, or withdraw them, several of a learning at once | New |
-| `set_access` | Give or end a role at a place, open an item to everyone or close it, answer a request | New |
-| `save_group` | Create a group, or change its members | New |
-| `save_settings` | A section of the organization's settings | New |
+**A tool says what it changes** (`changes` in [tool.ts](../../workers/src/mcp/tool.ts)): nothing, drafts, or what others see (`shared`). A connected agent's client learns from it when to ask its person. [Our assistant](assistant.md#how-it-works) saves drafts with Undo, and leaves the last kind to a press.
 
-**`write_lesson` without its form** brings the list down to about 35 KB. The guide has the form, a kind at a time, with a whole page as an example. The Worker checks a page as strictly as now and answers each problem with its path. An agent that wrote its first lesson from the guide alone was refused 25 times, all for names the guide did not give. Those are now in it, and we [measure this again](#order-of-work).
+**`write_lesson` does not carry its form.** The guide has it, a kind at a time, with a whole page as an example. The Worker checks a page as strictly as before and answers each problem with its path.
+
+**What a person studies and how they practise is theirs,** so a connected agent's `list` leaves out the courses, lectures and practice sets one studies. The assistant, which acts for the person in their own session, has them.
 
 ## In the code
 
-| Place | Change |
+| Place | Has |
 | --- | --- |
-| [workers/src/access/agents.ts](../../workers/src/access/agents.ts), [rule.ts](../../workers/src/access/rule.ts) (built) | A connection holds roles its person holds in full, or may do all they may. A list that looks roles up once finds what both hold |
-| `workers/src/access/routes.ts` | Routes that only a person may use stay so (`member`), but for those a tool needs |
-| `workers/src/mcp/` | `server.ts` splits into the server and one file for each group of tools. `lesson-guide.ts` becomes the guide with its topics |
-| The consent page, Settings, a person's page (built) | Show an agent's roles, and change them as people's are. The consent page says that what the agent reads, people's names included, goes to the company that runs it |
+| [workers/src/access/agents.ts](../../workers/src/access/agents.ts), [rule.ts](../../workers/src/access/rule.ts) | A connection holds roles its person holds in full, or may do all they may. A list that looks roles up once finds what both hold |
+| [workers/src/access/routes.ts](../../workers/src/access/routes.ts) | Routes that only a person may use (`member`, `inPersonOnly`), and those an agent may (`guarded`, or a permission) |
+| [workers/src/mcp/](../../workers/src/mcp) | `look.ts`, `prepare.ts` and `manage.ts`, the tools; `tool.ts`, what a tool is, and what each refusal advises; `guide.ts`; `server.ts`, which offers a connected agent those its roles can use |
 
-## Order of work
+## How we test it
 
-The test of each step is the same: **we connect an agent to the local site and run it from a conversation.**
-
-| Step | Delivers | Done when |
-| --- | --- | --- |
-| **1. Connect** (built) | The local site accepts an agent, and has a browser for `view_page` | Today's tools answer, and what gets in the way is [written down](#what-is-wrong-today) |
-| **2. Access** (built) | Ordinary roles for agents, chosen as they connect, changed later, and limited by the organization | An agent with *Author* at one course can write there and nowhere else, and loses it when its person does |
-| **3. Fewer tools** | `list`, `open`, the merged tools, a search that includes what one writes, refusals that say what to do, and `write_lesson` without its form | The agent writes a lecture in half the reading, with no more refusals than before |
-| **4. Whole courses** | `save_course`, `save_practice_set`, `save_exam`, `publish` and their guide | A course with a material, two lectures, questions and an exam is prepared and published from one request |
-| **5. Managing** | `set_access`, `save_group`, `save_settings` | "Make a group for the new class, and open lectures 1 to 10 to it" is done in a conversation |
+Tests connect an agent and work through these tools alone ([mcp.test.ts](../../workers/tests/mcp.test.ts)): one prepares and publishes a whole course from a material to an exam and lets a class in, and every tool's request is checked against the routes the Worker serves. After a change of the tools or the guide, connect an agent to the local site and have it write a lecture from a conversation.

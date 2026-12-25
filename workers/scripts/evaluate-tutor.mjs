@@ -27,12 +27,12 @@ function evalModel() {
 const hosted = values.live && evalModel()
 
 for (const { id, kind, page, question, history, locale, review } of selected) {
-  const instructions = assistantInstructions({ systemPrompt: '', job: assistantJob({ kind }), language: findLocale(locale).name, pages: '#/o/example', guide: null, skills })
+  const instructions = assistantInstructions({ systemPrompt: '', job: assistantJob({ kind }), language: findLocale(locale).name, pages: '#/o/example', changes: false, guide: null, skills })
   if (!hosted) { console.log(JSON.stringify({ id, review, instructionChars: instructions.length })); continue }
   const [trace, began] = [{ rounds: [], tools: [] }, Date.now()]
   const result = await answer({ hosted, remaining: Infinity, record: async () => Infinity }, {
     instructions, history, question: `<page>\n${JSON.stringify(page)}\n</page>\n\n${question}`, tools: [calculateTool, skillTool(skills)],
-    signal: AbortSignal.timeout(assistantLimits.runMs), mayGoOn: async () => {}, tell: () => {},
+    signal: AbortSignal.timeout(assistantLimits.runMs), mayGoOn: async () => {}, tell: () => {}, bounds: assistantLimits.talk,
   }, trace).then(reply => ({ reply }), error => { process.exitCode = 1; return { error: error.constructor.name } })
   console.log(JSON.stringify({ id, review, ...result, elapsedMs: Date.now() - began, rounds: trace.rounds.length, tools: trace.tools.map(({ name }) => name) }, null, 1))
 }

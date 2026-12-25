@@ -1,21 +1,28 @@
 import { Hono } from 'hono'
-import { lessonProblems, lessonSchemaVersion, requestBodyLimits, type DraftLessonPages, type LessonChange, type LessonChecks, type LessonHeader, type PreparedNarration } from '@testready/shared'
+import { lessonProblems, lessonSchemaVersion, publicationInput, requestBodyLimits, type DraftLessonPages, type LessonChange, type LessonChecks, type LessonHeader, type PreparedNarration } from '@testready/shared'
 import { organizationRoute } from '../access/routes'
 import { badRequest, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { idParam as param, notFound, parsed, parseValue, positionCursor } from '../platform/request'
-import { lessonSaveBody, sectionsQuery } from './authoring-input'
+import { idParam as param, notFound, parsed, positionCursor } from '../platform/request'
+import { lessonSaveBody } from './authoring-input'
 import { AuthoringSources } from './authoring-sources'
 import { unsavedDraft } from './authoring-answers'
 import { beforeFirstPage } from './authoring-store'
 import { LectureNarration, unprepared } from './lecture-narration'
 
-/** Lessons and their narration, and the section text authors write from. */
+/** Lessons and their narration. */
 export const composingRoutes = new Hono<App>()
 const at = organizationRoute(composingRoutes)
 /** Each statement decides who the author is, so the routes admit any session of the organization. */
 const route = (method: Parameters<typeof at>[0], path: string, ...handlers: Parameters<typeof at>[4][]) => at(method, `/authoring${path}`, 'guarded', 'organization', ...handlers)
 const lessonSize = requestBodyLimit(requestBodyLimits.lesson, 'lesson_too_large')
 const sources = (c: RequestContext) => new AuthoringSources(c)
+
+/** Takes the draft lesson away at `revision`. */
+route('DELETE', '/lectures/:id/lesson', async c => {
+  const [id, { revision }] = [param(c, 'id'), await parsed(c, publicationInput)]
+  const now = await sources(c).removeLesson(id, revision)
+  return now === null ? unsavedDraft(c, 'lecture', id, revision, () => sources(c).lectureSummary(id)) : c.json({ revision: now, problems: [] } satisfies LessonChange)
+})
 
 /**
  * The page of the draft lesson's pages after the page position `cursor` names, at the draft revision now, which it names:
@@ -68,13 +75,4 @@ route('POST', '/lectures/:id/narration', async c => {
   if (typeof prepared === 'object') return c.json(prepared satisfies PreparedNarration)
   if (prepared === 'missing' && await sources(c).reach('lecture', id)) return fail(c, 'not_allowed', 403)
   return unprepared(c, prepared)
-})
-
-/** The text of material sections of the learning's collection, named `materialId:revision:sectionId`. */
-route('GET', '/learnings/:id/sections', async c => {
-  const references = parseValue(sectionsQuery, c.req.queries('section') ?? [])
-  const store = sources(c)
-  const id = param(c, 'id')
-  if (!await store.reach('learning', id)) return notFound(c)
-  return c.json({ items: await store.sectionTexts(id, references), nextCursor: null })
 })

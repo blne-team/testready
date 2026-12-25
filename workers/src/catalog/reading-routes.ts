@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
-import { searchLimits, type MaterialPassage } from '@testready/shared'
+import { z } from 'zod'
+import { learningLimits, searchLimits, type MaterialPassage } from '@testready/shared'
 import { organizationRoute } from '../access/routes'
 import type { App } from '../platform/http'
-import { idParam, notFound, numberParam, parseValue, sortCursor, trimmedField } from '../platform/request'
+import { idField, idParam, notFound, numberParam, parseValue, sortCursor, trimmedField } from '../platform/request'
 import { courseFilter } from './courses'
 import { Materials } from './materials'
 import { QuestionImages } from './question-images'
@@ -27,10 +28,11 @@ route('GET', '/material-passages', 'guarded', 'organization', async c => {
   const question = parseValue(trimmedField(searchLimits.materialQueryChars), c.req.query('question'))
   return c.json({ passages: await new Materials(c.get('scope')).search(question, await courseFilter(c)) } satisfies { passages: MaterialPassage[] })
 })
-/** A material at a revision. Its sections come a page at a time, from `?from=` (`MaterialRead`). */
+/** A material at a revision. Its sections come a page at a time, from `?from=` (`MaterialRead`); `?sections=` names the ones to read. */
 route('GET', '/materials/:id/revisions/:revision', 'guarded', 'organization', async c => {
   const from = c.req.query('from')
-  const read = await new Materials(c.get('scope')).read(idParam(c, 'id'), numberParam(c.req.param('revision'), 0), from === undefined ? 0 : numberParam(from, 0))
+  const named = parseValue(z.array(idField).max(learningLimits.sectionReads).nullable(), c.req.query('sections')?.split(',') ?? null)
+  const read = await new Materials(c.get('scope')).read(idParam(c, 'id'), numberParam(c.req.param('revision'), 0), from === undefined ? 0 : numberParam(from, 0), named)
   return read ? c.json(read) : notFound(c)
 })
 route('GET', '/materials/:id/revisions/:revision/file', 'guarded', 'organization', c =>

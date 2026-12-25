@@ -41,6 +41,35 @@ async function publishedSet(org: TestOrganization, collection: string, questions
   return id
 }
 
+describe('deleting', () => {
+  it('takes away what learners never used, and says when something is still needed', async () => {
+    const org = await organization()
+    const course = await org.collection('Course')
+    await org.open(course)
+    const gone = (path: string, who = org.owner) => org.call(who, path, 'DELETE')
+    const inUse = async (path: string) => expect(await json(await gone(path), 409)).toEqual({ error: 'content_in_use' })
+    const [draft, exam, unused] = [newId(), newId(), newId()]
+    await savedSet(org.call(org.owner, `/practice-sets/${draft}`, 'PUT', practiceSetSave({ collectionId: course, title: 'Draft', questions: [question()], revision: null })))
+    const set = await publishedSet(org, course)
+    const terms = (setId: string) => ({ collectionId: course, title: 'Final', minutes: 5, passPercent: 50, sections: [{ setId, count: 1 }], revision: null })
+    await json(await org.call(org.owner, `/exams/${unused}`, 'PUT', terms(draft)))
+    await json(await org.call(org.owner, `/exams/${exam}`, 'PUT', terms(set)))
+    await json(await org.call(org.owner, `/exams/${exam}/publication`, 'PUT', { revision: 0 }))
+    const learner = await org.member('alice', 'learner')
+    expect((await gone(`/exams/${unused}`, learner)).status).toBe(403)
+    // A set an exam asks for, one that was published, a published exam and a course with something in it stay.
+    for (const path of [`/practice-sets/${draft}`, `/practice-sets/${set}`, `/exams/${exam}`, `/collections/${course}`]) await inUse(path)
+    await json(await org.call(learner, `/practice/attempts/${newId()}`, 'PUT', { kind: 'exam', examId: exam, revision: 0 }))
+    await json(await org.call(org.owner, `/exams/${exam}/publication`, 'DELETE'))
+    await inUse(`/exams/${exam}`)
+    for (const path of [`/exams/${unused}`, `/practice-sets/${draft}`]) await expectStatus(gone(path), 204)
+    const { collection: empty } = await json(await org.call(org.owner, '/collections', 'POST', { title: 'Empty' }), 201)
+    await expectStatus(gone(`/collections/${empty.id}`), 204)
+    expect((await gone(`/collections/${empty.id}`)).status).toBe(404)
+    expect((await org.audited()).filter(entry => entry.action.endsWith('.deleted')).map(entry => [entry.action, JSON.parse(entry.detail!).title])).toEqual([['exam.deleted', 'Final'], ['practice_set.deleted', 'Draft'], ['collection.deleted', 'Empty']])
+  })
+})
+
 describe('collections', () => {
   it('are made and named by who may, opened and closed again', async () => {
     const org = await organization()

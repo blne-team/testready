@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
 import type { AccountLink, AccountStatus } from './accounts.ts'
-import type { Authoring } from './authored.ts'
+import type { Authoring, ItemPage } from './authored.ts'
+import type { Subject } from './course.ts'
 import type { AccountQuotas, GroupQuotas } from './quotas.ts'
 
 /** What the manager workspace opens with: the first page of learner groups and collections the account may see. */
@@ -58,8 +59,12 @@ export interface ManagedCollection extends Authoring {
   reviews: number
 }
 
+/** `GET …/collections`: the collections someone works on, and the organization's subjects, which one of them may be in. */
+export interface CollectionList extends ItemPage<ManagedCollection> { subjects: Subject[] }
+
 /** `GET …/collections/:id`: a collection as its own page opens, with how much is in it and how many active members can learn there. */
 export interface CollectionDetail extends ManagedCollection {
+  subjects: Subject[]
   counts: { learnings: number; practiceSets: number; exams: number; materials: number }
   learners: number
 }

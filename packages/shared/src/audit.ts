@@ -161,6 +161,11 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'collection.access_note_changed': null
   'collection.published': null
   'collection.archived': null
+  /** What was never published, by its title, since nothing else keeps it. */
+  'collection.deleted': { title: string }
+  'practice_set.deleted': { title: string }
+  'exam.deleted': { title: string }
+  'material.deleted': { title: string }
   /** The target is the organization; the section as it was saved. */
   'settings.languages_changed': OrganizationSettings['languages']
   'settings.registration_changed': OrganizationSettings['registration']

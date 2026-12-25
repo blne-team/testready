@@ -1,6 +1,6 @@
 import { newId } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
-import { knownLinks } from '../../src/assistant/links'
+import { knownLinks, withoutIds } from '../../src/assistant/links'
 
 const [known, other] = [newId(), newId()], pages = '#/o/north'
 const kept = (address: string) => knownLinks(`See [this](${address}).`, new Set([known]), pages)
@@ -15,5 +15,13 @@ describe('the links of a reply', () => {
   })
   it.each([`#/o/north/practice/${other}`, `#/o/south/practice/${known}`, 'https://elsewhere.example', 'javascript:alert(1)', '#/o/north/', ''])('leaves the words of %s without a link', address => {
     expect(kept(address)).toBe('See this.')
+  })
+})
+
+describe('the ids of a reply', () => {
+  it('stay in its links, and nowhere else', () => {
+    const link = `[the set](#/o/north/practice/${known})`
+    expect(withoutIds(`I made **Fire** (id \`${other}\`), see ${link}. It is ${other.replaceAll('-', '\u2011')}.`)).toBe(`I made **Fire**, see ${link}. It is ….`)
+    expect(withoutIds('A pump (12 V) of 3-4 A.')).toBe('A pump (12 V) of 3-4 A.')
   })
 })

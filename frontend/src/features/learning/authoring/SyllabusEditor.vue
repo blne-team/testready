@@ -1,267 +1,154 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
-import { ArrowDown, ArrowUp, Clock, Pencil, Plus } from '@lucide/vue'
-import { learningLimits, newId, type AuthoredModule, type AuthoredLecture, type LearningWorkspace, type ModuleSummary, type LectureSummary } from '@testready/shared'
-import { useRequestTask } from '@/app/useRequestTask'
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { toast } from 'vue-sonner'
+import { Sparkles } from '@lucide/vue'
+import { learningLimits, type LearningWorkspace, type PublishedLearning, type PublishedPart, type SyllabusOrder } from '@testready/shared'
+import { useSave } from '@/app/queries'
+import { useAssistant } from '@/assistant/useAssistant'
 import { useI18nStore } from '@/i18n/store'
+import ConfirmAction from '@/ui/ConfirmAction.vue'
+import MovingList from '@/ui/MovingList.vue'
+import PageSection from '@/ui/PageSection.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import DialogContent from '@/ui/DialogContent.vue'
-import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
-import { Field, FieldLabel } from '@/ui/components/field'
-import { Input } from '@/ui/components/input'
-import { Textarea } from '@/ui/components/textarea'
-import ConfirmAction from '@/ui/ConfirmAction.vue'
-import OutlineTree from '../OutlineTree.vue'
-import { lectureEditorRoute } from '../routes'
-import PublicationActions from '@/ui/PublicationActions.vue'
-import { Badge } from '@/ui/components/badge'
-import SyllabusRowMenu from './SyllabusRowMenu.vue'
-import { authoring } from './api'
-import { syllabusOrder, updateSyllabusLecture } from './syllabus'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/ui/components/empty'
+import { syllabusModules } from '../outline'
 import { upsert } from '../upsert'
+import AddRow from './AddRow.vue'
+import { authoring } from './api'
+import PartSheet from './PartSheet.vue'
+import { movedTo, spotOf, type Spot } from './syllabus'
+import SyllabusLecture from './SyllabusLecture.vue'
+import SyllabusModule from './SyllabusModule.vue'
 
-const workspace = defineModel<LearningWorkspace>({ required: true })
+/** The modules of a learning with their lectures: adding, naming, ordering, taking back from learners, and deleting them. */
+const props = defineProps<{ workspace: LearningWorkspace }>()
+const emit = defineEmits<{ take: [parts: Partial<PublishedLearning>]; publish: [part: Pick<PublishedPart, 'kind' | 'id'>] }>()
 const i18n = useI18nStore()
-const { busy, failure, message, run } = useRequestTask()
-const locked = busy
-const editorOpen = ref(false)
-/** A module to add or edit, or a lecture to add, which the lecture's own editor fills in later. */
-const editor = ref<
-  | { entity: 'modules'; id: string; title: string; description: string; revision: number | null }
-  | { entity: 'lectures'; id: string; title: string; moduleId: string }
->()
-const rename = ref<{ id: string; title: string }>()
-const removing = ref(false)
-const removal = shallowRef<{ entity: 'modules' | 'lectures'; id: string; title: string }>()
-const withdrawing = ref(false)
-const withdrawal = shallowRef<{ entity: 'modules' | 'lectures'; id: string; revision: number; title: string }>()
+const assistant = useAssistant()
+const learningId = props.workspace.learning.id
+const owned = computed(() => props.workspace.learning.owned)
+const modules = computed(() => syllabusModules(props.workspace.modules, props.workspace.lectures))
+/** Short enough to be seen with every module open. */
+const short = props.workspace.lectures.length <= learningLimits.pathWhole
 
-function openModule(module?: AuthoredModule) {
-  message.value = null
-  editor.value = module ? { ...module, entity: 'modules' } : { entity: 'modules', id: newId(), title: '', description: '', revision: null }
-  editorOpen.value = true
+type Row = { kind: 'module' | 'lecture'; id: string; title: string }
+const list = useTemplateRef<HTMLElement>('list')
+/** Where the last part moved to, for people who do not see it move. */
+const said = ref('')
+const arranging = useSave(({ order }: { order: SyllabusOrder; done: () => void }, signal) => authoring.arrange(learningId, order, signal), {
+  onSaved(syllabus, { done }) {
+    emit('take', syllabus)
+    done()
+  },
+  onRefused({ details }) { if (details.current) emit('take', details.current as PublishedLearning) },
+  fallback: 'learningOrderError',
+})
+function arrange(id: string, spot: Spot, done: () => void) {
+  const order = movedTo(props.workspace, id, spot)
+  if (order) arranging.save({ order, done })
 }
-
-function newLecture(moduleId: string) {
-  message.value = null
-  editor.value = { entity: 'lectures', id: newId(), title: '', moduleId }
-  editorOpen.value = true
+function step({ id, title }: Row, by: -1 | 1) {
+  const from = spotOf(props.workspace, id)!
+  arrange(id, { ...from, index: from.index + by }, async () => {
+    const total = from.module ? modules.value.find(module => module.id === from.module)!.lectures.length : modules.value.length
+    said.value = i18n.t('syllabusNowAt', { title, n: i18n.n(from.index + by + 1), total: i18n.n(total) })
+    await nextTick()
+    // A row that moves in the page loses the focus, and at either end its button there is no more use.
+    const button = (way: number) => list.value?.querySelector<HTMLButtonElement>(`[data-step="${id}:${way}"]:enabled`)
+    ;(button(by) ?? button(-by))?.focus()
+  })
 }
-
-function saveModule(module: AuthoredModule) {
-  workspace.value = { ...workspace.value, modules: upsert(workspace.value.modules, module) }
-}
-
-function save() {
-  const draft = editor.value
-  if (!draft || !draft.title.trim()) return
-  const learningId = workspace.value.learning.id
-  return run(async signal => {
-    const input = { learningId, title: draft.title.trim() }
-    if (draft.entity === 'modules') {
-      const { module } = await authoring.saveModule(draft.id, { ...input, description: draft.description.trim(), revision: draft.revision }, signal)
-      if (signal.aborted) return
-      saveModule(module)
-    } else {
-      const result = await authoring.saveLecture(draft.id, { ...input, moduleId: draft.moduleId, revision: null, objectives: '', references: [], practice: null }, signal)
-      if (signal.aborted) return
-      workspace.value = updateSyllabusLecture(workspace.value, result.lecture, result.modules)
-    }
-    editorOpen.value = false
+function move({ id, title }: Row, module: string) {
+  const before = spotOf(props.workspace, id)!
+  const to = modules.value.find(entry => entry.id === module)!
+  arrange(id, { module, index: to.lectures.length }, () => {
+    toast.success(i18n.t('syllabusMoved', { title, module: to.title }), { action: { label: i18n.t('commonUndo'), onClick: () => arrange(id, before, () => undefined) } })
   })
 }
 
-function status(entity: 'modules' | 'lectures', id: string, revision: number, action: 'publish' | 'withdraw', done?: () => void) {
-  return run(async signal => {
-    if (entity === 'modules') {
-      const { module } = await authoring.moduleStatus(id, revision, action, signal)
-      if (!signal.aborted) saveModule(module)
-    } else {
-      const result = await authoring.lectureStatus(id, revision, action, signal)
-      if (!signal.aborted) workspace.value = updateSyllabusLecture(workspace.value, result.lecture, result.modules)
-    }
-    if (!signal.aborted) done?.()
-  })
+const addModule = async (id: string, title: string, signal: AbortSignal) => {
+  const { module } = await authoring.saveModule(id, { learningId, title, description: '', revision: null }, signal)
+  return () => emit('take', { modules: upsert(props.workspace.modules, module) })
+}
+const addLecture = (moduleId: string) => async (id: string, title: string, signal: AbortSignal) => {
+  const { lecture, modules } = await authoring.saveLecture(id, { learningId, moduleId, title, objectives: '', references: [], practice: null, revision: null }, signal)
+  return () => emit('take', { modules, lectures: upsert(props.workspace.lectures, lecture) })
 }
 
-type SyllabusItem = AuthoredModule | AuthoredLecture
-type Direction = -1 | 1
-
-function siblings(order: ReturnType<typeof syllabusOrder>, item: SyllabusItem) {
-  return 'moduleId' in item ? order.modules.find(module => module.id === item.moduleId)!.lectures : order.modules
+/** What is being named, and what is about to be taken back or deleted; each stays while its overlay closes. */
+const [naming, asked] = [shallowRef<Row>(), shallowRef<Row>()]
+const [namingOpen, withdrawOpen, removeOpen] = [ref(false), ref(false), ref(false)]
+function name(row: Row) {
+  naming.value = row
+  namingOpen.value = true
 }
-
-const currentOrder = computed(() => syllabusOrder(workspace.value))
-
-function canMove(item: SyllabusItem, direction: Direction) {
-  const order = siblings(currentOrder.value, item)
-  return !!order[order.findIndex(entry => entry.id === item.id) + direction]
+const ending = useSave(async ({ kind, id, act }: Row & { act: 'withdraw' | 'remove' }, signal): Promise<Partial<PublishedLearning>> => {
+  if (act === 'withdraw') return authoring.withdraw(kind, id, signal)
+  await authoring.remove(kind, id, signal)
+  const { modules, lectures } = props.workspace
+  return { modules: modules.filter(module => module.id !== id), lectures: lectures.filter(lecture => lecture.id !== id && lecture.moduleId !== id) }
+}, {
+  onSaved(parts, { act, title }) {
+    withdrawOpen.value = removeOpen.value = false
+    emit('take', parts)
+    toast.success(i18n.t(act === 'withdraw' ? 'syllabusWithdrawn' : 'syllabusDeleted', { title }))
+  },
+})
+function ask(row: Row, act: 'withdraw' | 'remove') {
+  ending.clear()
+  asked.value = row
+  ;(act === 'withdraw' ? withdrawOpen : removeOpen).value = true
 }
+const failed = computed(() => ending.message.value && i18n.t(ending.message.value))
+const row = (kind: Row['kind'], { id, title }: { id: string; title: string }): Row => ({ kind, id, title })
 
-function saveOrder(item: SyllabusItem, direction: Direction) {
-  if (locked.value) return
-  const order = syllabusOrder(workspace.value)
-  const items = siblings(order, item)
-  const from = items.findIndex(entry => entry.id === item.id)
-  const neighbor = items[from + direction]
-  if (!neighbor) return
-  const [moved] = items.splice(from, 1)
-  items.splice(from + direction, 0, moved!)
-  return run(async signal => {
-    const saved = await authoring.orderSyllabus(workspace.value.learning.id, order, signal)
-    if (!signal.aborted) workspace.value = { ...workspace.value, ...saved }
-  }, 'learningOrderError')
-}
-
-function reload() {
-  return run(async signal => {
-    const { workspace: current } = await authoring.workspace(workspace.value.learning.id, signal)
-    if (!signal.aborted) workspace.value = current
-  })
-}
-
-function saveRename() {
-  const entry = rename.value
-  if (!entry?.title.trim() || locked.value) return
-  const item = workspace.value.lectures.find(lecture => lecture.id === entry.id)
-  if (!item) return
-  const title = entry.title.trim()
-  if (title === item.title) {
-    rename.value = undefined
-    return
-  }
-  return run(async signal => {
-    const { id, learningId, revision, objectives, references, practice, announced } = item
-    const saved = await authoring.saveLecture(id, { learningId, revision, title, objectives, references, practice, announced }, signal)
-    if (signal.aborted) return
-    workspace.value = updateSyllabusLecture(workspace.value, saved.lecture, saved.modules)
-    rename.value = undefined
-  }, 'learningRenameLectureError')
-}
-
-function askWithdraw(entity: 'modules' | 'lectures', item: AuthoredModule | AuthoredLecture) {
-  message.value = null
-  withdrawal.value = { entity, id: item.id, revision: item.revision, title: item.title }
-  withdrawing.value = true
-}
-
-function askRemove(entity: 'modules' | 'lectures', item: ModuleSummary | LectureSummary) {
-  removal.value = { entity, id: item.id, title: item.title }
-  removing.value = true
-}
-
-function remove() {
-  const target = removal.value
-  if (!target) return
-  return run(async signal => {
-    await authoring.remove(target.entity, target.id, signal)
-    if (signal.aborted) return
-    const { modules, lectures } = workspace.value
-    removing.value = false
-    workspace.value = { ...workspace.value,
-      modules: target.entity === 'modules' ? modules.filter(module => module.id !== target.id) : modules,
-      lectures: lectures.filter(lecture => target.entity === 'modules' ? lecture.moduleId !== target.id : lecture.id !== target.id),
-    }
-  })
+function draft() {
+  assistant.open = true
+  void assistant.ask(i18n.t('syllabusAskDraft'))
 }
 </script>
 
 <template>
-  <section class="grid min-w-0 gap-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-lg font-semibold">{{ i18n.t('learningOutline') }}</h2>
-      <Button v-if="workspace.can.edit" size="sm" variant="outline" :disabled="locked || workspace.modules.length >= learningLimits.modules" @click="openModule()">
-        <Plus aria-hidden="true" />{{ i18n.t('learningAddModule') }}
-      </Button>
-    </div>
-    <WorkspaceNotice v-if="message && !editorOpen" tone="error" :text="i18n.t(message)">
-      <Button v-if="failure?.code === 'management_conflict'" type="button" variant="outline" size="sm" :disabled="locked"
-        @click="reload">{{ i18n.t('commonRetry') }}</Button>
-    </WorkspaceNotice>
-    <OutlineTree :modules="workspace.modules" :lectures="workspace.lectures">
-      <template #module="{ module }">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h3 class="min-w-0 flex-1 basis-32 font-semibold wrap-anywhere" v-bind="i18n.content">{{ module.title }}</h3>
-          <div class="flex flex-wrap items-center gap-1">
-            <template v-if="workspace.can.edit">
-              <Button v-for="direction in ([-1, 1] as const)" :key="direction" variant="ghost" size="icon-sm" :disabled="locked || !canMove(module, direction)"
-                :aria-label="i18n.t(direction === -1 ? 'learningMoveUp' : 'learningMoveDown', { title: module.title })"
-                :title="i18n.t(direction === -1 ? 'learningMoveUp' : 'learningMoveDown', { title: module.title })" @click="saveOrder(module, direction)">
-                <ArrowUp v-if="direction === -1" aria-hidden="true" /><ArrowDown v-else aria-hidden="true" />
-              </Button>
-              <Button variant="ghost" size="icon-sm" :disabled="locked" :aria-label="i18n.t('learningEditModule')" @click="openModule(module)"><Pencil aria-hidden="true" /></Button>
-            </template>
-            <Button v-if="workspace.can.edit" variant="ghost" size="sm" :disabled="locked || workspace.lectures.length >= learningLimits.lectures"
-              :title="i18n.t('learningAddLecture')" @click="newLecture(module.id)">
-              <Plus aria-hidden="true" /><span class="max-sm:sr-only">{{ i18n.t('learningAddLecture') }}</span>
-            </Button>
-            <PublicationActions :revision="module.revision" :published-revision="module.publishedRevision" :can-publish="workspace.can.publish" :busy="locked"
-              :withdrawal="false" :error="message && i18n.t(message)" @status="(action, done) => status('modules', module.id, module.revision, action, done)" />
-            <SyllabusRowMenu :title="module.title" :can-withdraw="workspace.can.publish && module.publishedRevision !== null" :can-delete="module.removable"
-              delete-label="learningDeleteModule" :disabled="locked" @withdraw="askWithdraw('modules', module)" @delete="askRemove('modules', module)" />
-          </div>
-        </div>
-      </template>
-      <template #lecture="{ lecture }">
-        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1">
-          <form v-if="rename?.id === lecture.id" class="flex min-w-0 flex-1 flex-wrap items-center gap-1" @submit.prevent="saveRename" @keydown.esc="rename = undefined">
-            <Input v-model="rename.title" class="min-w-28 flex-1" required :maxlength="learningLimits.title" :disabled="locked"
-              :aria-label="i18n.t('lectureTitleField')" v-bind="i18n.content" />
-            <Button type="submit" size="sm" :disabled="locked || !rename.title.trim()">{{ i18n.t('learningSave') }}</Button>
-            <Button type="button" size="sm" variant="ghost" :disabled="locked" @click="rename = undefined">{{ i18n.t('commonDiscardChanges') }}</Button>
-          </form>
-          <template v-else>
-            <Button as-child variant="link" class="h-auto min-w-0 flex-1 basis-32 justify-start px-0 py-2 text-start whitespace-normal">
-              <RouterLink :to="lectureEditorRoute(workspace.learning.id, lecture.id, !workspace.learning.owned)" v-bind="i18n.content">{{ lecture.title }}</RouterLink>
-            </Button>
-            <div class="flex items-center gap-1">
-              <template v-if="workspace.can.edit">
-                <Button v-for="direction in ([-1, 1] as const)" :key="direction" variant="ghost" size="icon-sm" :disabled="locked || !canMove(lecture, direction)"
-                  :aria-label="i18n.t(direction === -1 ? 'learningMoveUp' : 'learningMoveDown', { title: lecture.title })"
-                  :title="i18n.t(direction === -1 ? 'learningMoveUp' : 'learningMoveDown', { title: lecture.title })" @click="saveOrder(lecture, direction)">
-                  <ArrowUp v-if="direction === -1" aria-hidden="true" /><ArrowDown v-else aria-hidden="true" />
-                </Button>
-                <Button variant="ghost" size="icon-sm" :disabled="locked" :aria-label="i18n.t('learningRenameLecture')"
-                  :title="i18n.t('learningRenameLecture')" @click="message = null; rename = { id: lecture.id, title: lecture.title }"><Pencil aria-hidden="true" /></Button>
-              </template>
-              <Badge v-if="lecture.announced && lecture.publishedRevision === null" variant="outline" class="shrink-0 gap-1">
-                <Clock aria-hidden="true" />{{ i18n.t('lectureComingSoon') }}
-              </Badge>
-              <PublicationActions :revision="lecture.revision" :published-revision="lecture.publishedRevision" :can-publish="workspace.can.publish" :busy="locked"
-                :withdrawal="false" :error="message && i18n.t(message)" @status="(action, done) => status('lectures', lecture.id, lecture.revision, action, done)" />
-              <SyllabusRowMenu :title="lecture.title" :can-withdraw="workspace.can.publish && lecture.publishedRevision !== null" :can-delete="lecture.removable"
-                delete-label="learningDeleteLecture" :disabled="locked" @withdraw="askWithdraw('lectures', lecture)" @delete="askRemove('lectures', lecture)" />
+  <PageSection :title="i18n.t('learningOutline')">
+    <WorkspaceNotice v-if="arranging.message.value" tone="error" :text="i18n.t(arranging.message.value)" />
+    <p class="sr-only" role="status">{{ said }}</p>
+    <Empty v-if="!modules.length" class="border">
+      <EmptyHeader>
+        <EmptyTitle>{{ i18n.t('learningOutlineEmpty') }}</EmptyTitle>
+        <EmptyDescription>{{ i18n.t('syllabusEmpty') }}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent v-if="workspace.can.edit && assistant.available">
+        <Button type="button" class="pointer-coarse:h-11" :disabled="!!assistant.asking" @click="draft"><Sparkles aria-hidden="true" />{{ i18n.t('teachAskDraft') }}</Button>
+      </EmptyContent>
+    </Empty>
+    <div v-else ref="list">
+      <MovingList class="grid gap-4 divide-y-0!">
+        <li v-for="(module, at) in modules" :key="module.id">
+          <SyllabusModule :module="module" :can="workspace.can" :owned="owned" :first="at === 0" :last="at === modules.length - 1" :start-open="short || !module.lectures.length"
+            @step="step(row('module', module), $event)" @edit="name(row('module', module))" @publish="emit('publish', { kind: 'module', id: module.id })" @withdraw="ask(row('module', module), 'withdraw')" @remove="ask(row('module', module), 'remove')">
+            <MovingList v-if="module.lectures.length" :aria-label="module.title">
+              <li v-for="(lecture, index) in module.lectures" :key="lecture.id">
+                <SyllabusLecture :lecture="lecture" :modules="modules" :can="workspace.can" :owned="owned" :first="index === 0" :last="index === module.lectures.length - 1"
+                  @step="step(row('lecture', lecture), $event)" @move="move(row('lecture', lecture), $event)" @rename="name(row('lecture', lecture))" @publish="emit('publish', { kind: 'lecture', id: lecture.id })"
+                  @withdraw="ask(row('lecture', lecture), 'withdraw')" @remove="ask(row('lecture', lecture), 'remove')" />
+              </li>
+            </MovingList>
+            <div v-if="workspace.can.edit" :class="{ 'border-t': module.lectures.length }">
+              <AddRow :label="i18n.t('learningAddLecture')" :name="i18n.t('lectureTitleField')" :add="addLecture(module.id)" :disabled="workspace.lectures.length >= learningLimits.lectures" />
             </div>
-          </template>
-        </div>
-      </template>
-    </OutlineTree>
-    <Dialog v-model:open="editorOpen">
-      <DialogContent v-if="editor">
-        <form class="grid gap-4" @submit.prevent="save">
-          <DialogHeader>
-            <DialogTitle>{{ i18n.t(editor.entity === 'lectures' ? 'learningAddLecture' : editor.revision === null ? 'learningAddModule' : 'learningEditModule') }}</DialogTitle>
-            <DialogDescription class="sr-only">{{ i18n.t('learningDetails') }}</DialogDescription>
-          </DialogHeader>
-          <Field>
-            <FieldLabel for="syllabus-item-name">{{ i18n.t(editor.entity === 'lectures' ? 'lectureTitleField' : 'learningModuleTitle') }}</FieldLabel>
-            <Input id="syllabus-item-name" v-model="editor.title" :maxlength="learningLimits.title" :disabled="locked" required v-bind="i18n.content" />
-          </Field>
-          <Field v-if="editor.entity === 'modules'">
-            <FieldLabel for="syllabus-item-description">{{ i18n.t('learningDescription') }}</FieldLabel>
-            <Textarea id="syllabus-item-description" v-model="editor.description" rows="3" :maxlength="learningLimits.description" :disabled="locked" v-bind="i18n.content" />
-          </Field>
-          <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
-          <DialogFooter><Button type="submit" :disabled="locked || !editor.title.trim()">{{ i18n.t('learningSave') }}</Button></DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-    <ConfirmAction v-model:open="withdrawing" :title="i18n.t('learningWithdraw')" :target="withdrawal?.title" :description="i18n.t('learningWithdrawConfirm')"
-      :confirm-label="i18n.t('learningWithdraw')" :busy="busy" :error="message && i18n.t(message)"
-      @confirm="done => withdrawal && status(withdrawal.entity, withdrawal.id, withdrawal.revision, 'withdraw', done)" />
-    <ConfirmAction destructive v-model:open="removing" :title="i18n.t('learningDeleteNamed', { title: removal?.title ?? '' })"
-      :description="i18n.t(removal?.entity === 'modules' ? 'learningDeleteModuleConfirm' : 'learningDeleteLectureConfirm')"
-      :confirm-label="i18n.t(removal?.entity === 'modules' ? 'learningDeleteModule' : 'learningDeleteLecture')"  :busy="busy" :error="message && i18n.t(message)" @confirm="remove" />
-  </section>
+          </SyllabusModule>
+        </li>
+      </MovingList>
+    </div>
+    <div v-if="workspace.can.edit" class="rounded-xl border border-dashed">
+      <AddRow :label="i18n.t('learningAddModule')" :name="i18n.t('learningModuleTitle')" :add="addModule" :disabled="workspace.modules.length >= learningLimits.modules" />
+    </div>
+
+    <PartSheet v-if="naming" :id="naming.id" :key="naming.id" v-model:open="namingOpen" :kind="naming.kind" :workspace="workspace" @take="emit('take', $event)" />
+    <ConfirmAction v-model:open="withdrawOpen" :title="i18n.t('learningWithdraw')" :target="asked?.title" :description="i18n.t('learningWithdrawConfirm')" :confirm-label="i18n.t('learningWithdraw')"
+      :busy="ending.busy.value" :error="failed" @confirm="asked && ending.save({ ...asked, act: 'withdraw' })" />
+    <ConfirmAction v-model:open="removeOpen" destructive :title="i18n.t('learningDeleteNamed', { title: asked?.title ?? '' })" :description="i18n.t(asked?.kind === 'module' ? 'learningDeleteModuleConfirm' : 'learningDeleteLectureConfirm')"
+      :confirm-label="i18n.t(asked?.kind === 'module' ? 'learningDeleteModule' : 'learningDeleteLecture')" :busy="ending.busy.value" :error="failed" @confirm="asked && ending.save({ ...asked, act: 'remove' })" />
+  </PageSection>
 </template>

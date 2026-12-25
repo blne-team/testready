@@ -35,6 +35,12 @@ const learn = {
   ],
 } as const satisfies Area
 
+const teach = {
+  id: 'teach', label: 'areaTeach', pages: [
+    { route: 'teaching', label: 'teachCourses', icon: domainIcons.collection, needs: ['content.read', 'content.audience.write'] },
+  ],
+} as const satisfies Area
+
 const manage = {
   id: 'manage', label: 'areaManage', pages: [
     { route: 'people', label: 'navPeople', icon: domainIcons.accounts, needs: ['members.read'] },
@@ -46,10 +52,10 @@ const manage = {
   ],
 } as const satisfies Area
 
-export const areas: readonly Area[] = [learn, manage]
+export const areas: readonly Area[] = [learn, teach, manage]
 
 const pages = new Map(areas.flatMap(area => area.pages.map(page => [page.route, page])))
 /** What opens the page `route`, as its area lists it. */
-export function pageNeeds(route: (typeof learn.pages | typeof manage.pages)[number]['route']): readonly Permission[] {
+export function pageNeeds(route: (typeof learn.pages | typeof teach.pages | typeof manage.pages)[number]['route']): readonly Permission[] {
   return pages.get(route)!.needs
 }

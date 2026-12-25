@@ -11,7 +11,7 @@ export const settingsRoutes = new Hono<App>()
 const route = organizationRoute(settingsRoutes)
 const store = (c: RequestContext) => new SettingsRepository(c.get('scope'))
 
-route('GET', '/settings', 'member', 'organization', async c => {
+route('GET', '/settings', 'guarded', 'organization', async c => {
   const settings = await store(c).read()
   return settings ? c.json(settings) : fail(c, 'not_allowed', 403)
 })

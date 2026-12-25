@@ -1,69 +1,46 @@
-import { hostedRequest, putStoredFile, withQuery } from '@/app/http'
-import { readWhole } from '@/app/paging'
 import type {
-  AuthoredModule, CatalogVersion, DraftLessonPages, LearningDraft, LearningInput, LearningWorkspace, LectureChange, LectureDraft, LectureDraftRead,
-  LectureInput, LectureStatusChange, LessonChange, PreparedNarration, SyllabusOrder, SyllabusChange,
-  MaterialSectionPage, ModuleInput, ReleaseQuestionPage, TutorGuideDraft,
+  AuthoredModule, CollectionDetail, DraftLessonPages, LearningDraft, LearningInput, LearningWorkspace, LectureChange, LectureDraft, LectureDraftRead, LectureInput, MaterialSectionPage, ModuleInput,
+  PreparedNarration, PublishedLearning, PublishedPart, ReleaseQuestionPage, SetRelease, SyllabusChange, SyllabusOrder, TutorGuideDraft,
 } from '@testready/shared'
-import { lectureNarrationPath } from '../api'
+import { withQuery } from '@/app/http'
+import { orgRequest } from '@/app/organization'
+import { readWhole } from '@/app/paging'
 import { readLesson } from '../lesson/lessonPages'
-import type { LessonSave } from './lessonSaves'
 
-type Action = 'publish' | 'withdraw'
-type Entity = 'learnings' | 'modules' | 'lectures'
-const path = (entity: Entity, id: string) => `/learning/authoring/${entity}/${encodeURIComponent(id)}`
-const lectureMediaPath = (id: string, media: string) => `${path('lectures', id)}/media/${encodeURIComponent(media)}`
+const kinds = { learning: 'learnings', module: 'modules', lecture: 'lectures' } as const
+type Kind = keyof typeof kinds
+const at = (kind: Kind, id: string) => `/authoring/${kinds[kind]}/${encodeURIComponent(id)}`
+const guide = (learning: string) => `${at('learning', learning)}/guide`
 
-const guide = (id: string) => `${path('learnings', id)}/guide`
-
+/** A learning, its modules, lectures and teaching guide as those who prepare them read and save them. */
 export const authoring = {
-  workspace: (id: string, signal: AbortSignal) =>
-    hostedRequest<{ workspace: LearningWorkspace }>(path('learnings', id), signal),
-  saveLearning: (id: string, input: LearningInput & ({ collectionId: string; owned: boolean; revision: null } | { revision: number }), signal: AbortSignal) =>
-    hostedRequest<{ learning: LearningDraft }>(path('learnings', id), signal, 'PUT', input),
-  orderSyllabus: (id: string, order: SyllabusOrder, signal: AbortSignal) =>
-    hostedRequest<SyllabusChange>(`${path('learnings', id)}/syllabus`, signal, 'PUT', order),
-  learningStatus: (id: string, revision: number, action: Action, signal: AbortSignal) =>
-    hostedRequest<{ learning: LearningDraft }>(path('learnings', id), signal, 'PATCH', { revision, action }),
-  saveModule: (id: string, input: ModuleInput & { learningId: string; revision: number | null }, signal: AbortSignal) =>
-    hostedRequest<{ module: AuthoredModule }>(path('modules', id), signal, 'PUT', input),
-  moduleStatus: (id: string, revision: number, action: Action, signal: AbortSignal) =>
-    hostedRequest<{ module: AuthoredModule }>(path('modules', id), signal, 'PATCH', { revision, action }),
-  /**
-   * The lecture draft with its lesson read whole: the lesson's pages a page of them at a time, read again from the lecture
-   * when the draft changes meanwhile (`readLesson`).
-   */
+  course: (id: string, signal: AbortSignal) => orgRequest<{ collection: CollectionDetail }>(`/collections/${encodeURIComponent(id)}`, signal),
+  workspace: async (id: string, signal: AbortSignal) => (await orgRequest<{ workspace: LearningWorkspace }>(at('learning', id), signal)).workspace,
+  /** The draft with its lesson read whole, a page of its pages at a time, at one revision (`readLesson`). */
   lecture: async (id: string, signal: AbortSignal): Promise<LectureDraft> => {
     const { read: { lecture: { lesson: header, ...lecture } }, pages, narration } = await readLesson(
-      abort => hostedRequest<LectureDraftRead>(path('lectures', id), abort),
-      (cursor, abort) => hostedRequest<DraftLessonPages>(withQuery(`${path('lectures', id)}/lesson`, { cursor }), abort), signal)
+      abort => orgRequest<LectureDraftRead>(at('lecture', id), abort),
+      (cursor, abort) => orgRequest<DraftLessonPages>(withQuery(`${at('lecture', id)}/lesson`, { cursor }), abort), signal)
     return { ...lecture, lesson: header && { ...header, pages }, narration }
   },
-  saveLecture: (id: string, input: { learningId: string } & (LectureInput & ({ moduleId: string; revision: null } | { revision: number })), signal: AbortSignal) =>
-    hostedRequest<LectureChange>(path('lectures', id), signal, 'PUT', input),
-  lectureStatus: (id: string, revision: number, action: Action, signal: AbortSignal) =>
-    hostedRequest<LectureStatusChange>(path('lectures', id), signal, 'PATCH', { revision, action }),
-  saveLesson: (id: string, save: LessonSave & { revision: number }, signal: AbortSignal) =>
-    hostedRequest<LessonChange>(`${path('lectures', id)}/lesson`, signal, 'PUT', save),
-  prepareNarration: (id: string, signal: AbortSignal) =>
-    hostedRequest<PreparedNarration>(lectureNarrationPath(id), signal, 'POST'),
-  remove: (entity: Entity, id: string, signal: AbortSignal) =>
-    hostedRequest<void>(path(entity, id), signal, 'DELETE'),
-  /** Stores a lecture file, an image or an animation, under `media`: its type says which (`lessonMediaKind`). */
-  uploadMedia: (id: string, media: string, file: Blob, signal: AbortSignal) =>
-    putStoredFile<void>(lectureMediaPath(id, media), file, signal),
-  saveGuide: (id: string, instructions: string, revision: number | null, signal: AbortSignal) =>
-    hostedRequest<{ guide: TutorGuideDraft }>(guide(id), signal, 'PUT', { instructions, revision }),
-  guideStatus: (id: string, revision: number, action: Action, signal: AbortSignal) =>
-    hostedRequest<{ guide: TutorGuideDraft }>(guide(id), signal, 'PATCH', { revision, action }),
-  /** Every question of a practice set release in the learning's collection, read page by page. */
-  questions: async (id: string, { slug, version }: CatalogVersion, signal: AbortSignal) => (await readWhole((cursor, abort) =>
-    hostedRequest<ReleaseQuestionPage>(withQuery(`${path('learnings', id)}/questions`, { slug, version, cursor }), abort),
-  page => ({ rows: page.questions }), signal)).rows,
-  /** Every section of a published material of the learning's collection at `revision`, read page by page, for citing one. */
-  materialSections: async (id: string, materialId: string, revision: number, signal: AbortSignal) => {
-    const sectionsPath = `${path('learnings', id)}/materials/${encodeURIComponent(materialId)}/revisions/${revision}/sections`
-    return (await readWhole((cursor, abort) => hostedRequest<MaterialSectionPage>(withQuery(sectionsPath, { cursor }), abort),
-      page => ({ rows: page.sections }), signal)).rows
-  },
+  saveLearning: (id: string, input: LearningInput & { revision: number }, signal: AbortSignal) => orgRequest<{ learning: LearningDraft }>(at('learning', id), signal, 'PUT', input),
+  /** Saves a module at the revision it was read at; without one, adds it after the others. */
+  saveModule: (id: string, input: ModuleInput & { learningId: string; revision: number | null }, signal: AbortSignal) => orgRequest<{ module: AuthoredModule }>(at('module', id), signal, 'PUT', input),
+  /** Saves a lecture's details at the revision they were read at, or adds the lecture at the end of a module. */
+  saveLecture: (id: string, input: LectureInput & { learningId: string } & ({ moduleId: string; revision: null } | { revision: number }), signal: AbortSignal) =>
+    orgRequest<LectureChange>(at('lecture', id), signal, 'PUT', input),
+  saveGuide: (learning: string, input: { instructions: string; revision: number | null }, signal: AbortSignal) => orgRequest<{ guide: TutorGuideDraft }>(guide(learning), signal, 'PUT', input),
+  arrange: (learning: string, order: SyllabusOrder, signal: AbortSignal) => orgRequest<SyllabusChange>(`${at('learning', learning)}/syllabus`, signal, 'PUT', order),
+  publish: (learning: string, items: PublishedPart[], signal: AbortSignal) => orgRequest<PublishedLearning>(`${at('learning', learning)}/publication`, signal, 'PUT', { items }),
+  /** Takes a part back from learners; the guide is named by its learning. */
+  withdraw: (kind: PublishedPart['kind'], id: string, signal: AbortSignal) => orgRequest<PublishedLearning>(`${kind === 'guide' ? guide(id) : at(kind, id)}/publication`, signal, 'DELETE'),
+  remove: (kind: Kind, id: string, signal: AbortSignal) => orgRequest<void>(at(kind, id), signal, 'DELETE'),
+  /** Has one round of the narration a lesson lacks spoken; the answer says how much is left. */
+  prepareNarration: (lecture: string, signal: AbortSignal) => orgRequest<PreparedNarration>(`${at('lecture', lecture)}/narration`, signal, 'POST'),
+  /** Every question of a release of a practice set in the learning's course. */
+  questions: async (learning: string, { setId, version }: SetRelease, signal: AbortSignal) => (await readWhole((cursor, abort) =>
+    orgRequest<ReleaseQuestionPage>(withQuery(`${at('learning', learning)}/questions`, { set: setId, version, cursor }), abort), page => ({ rows: page.items }), signal)).rows,
+  /** Every section of a published material of the learning's course, at its published revision. */
+  sections: async (learning: string, material: { id: string; revision: number }, signal: AbortSignal) => (await readWhole((cursor, abort) =>
+    orgRequest<MaterialSectionPage>(withQuery(`${at('learning', learning)}/materials/${encodeURIComponent(material.id)}/revisions/${material.revision}/sections`, { cursor }), abort), page => ({ rows: page.items }), signal)).rows,
 }

@@ -269,5 +269,5 @@ Measured on 24 December 2026 with a throwaway room and run on the Free plan, usi
 | Autosave, three-way merge and tab messages in [useLearnerBoard.ts](../../frontend/src/features/learning/board/useLearnerBoard.ts) | The room connection |
 | `board_items`, and the board's `revision` and `write_token` | Items and operations in the room |
 | `tutor_proposals` and [board-proposals.ts](../../workers/src/learning/board-proposals.ts) | Suggestions |
-| [control.ts](../../workers/src/tutor/control.ts), `active_tutor_runs`, `tutor_steers` | Calls to the run |
+| control.ts, `active_tutor_runs`, `tutor_steers` | Calls to the run |
 | The keep and discard dialog for conflicting edits | Order in the room, and undo |

@@ -10,18 +10,19 @@ import { digest, toBase64 } from '../platform/digest'
 import { agentEndpoints } from '../platform/agent-endpoints'
 import { agentCalls, type AppFetch } from './app-call'
 import type { AgentProps } from './consent'
-import { tools, type ToolContext } from './tools'
+import type { ToolContext } from './tool'
+import { tools } from './tools'
 
 /** One MCP server per request: the tools an agent that holds the permissions `held` can use. */
 function agentServer(context: ToolContext, held: readonly Permission[]) {
   const server = new McpServer({ name: 'TestReady', version: '1.0.0' }, {
-    instructions: 'TestReady is a place to learn any subject. A course (a collection) holds study materials and question banks; its learnings turn them into a syllabus of modules and lectures, each taught by a lesson: a board its author builds up in steps with narration. You act for one person in one organization, in the roles they gave you there, and reach nothing they cannot. What is refused as not_allowed or not_found may be outside your roles: say so, and they can change them in Settings. The study materials are the source to answer and write from: find passages with search_materials, read on with read_material, and cite where each answer comes from. While the person has a timed exam running every tool answers agents_paused: tell them, and wait. To write a lesson, start with lesson_guide, look at each page with view_page, and leave publishing to people.',
+    instructions: 'TestReady is a place to learn any subject. A course holds study materials, learnings (paths of modules and lectures, each taught by a lesson: a board its author builds up in steps with narration), practice sets and exams. You act for one person in one organization, in the roles they gave you there, and reach nothing they cannot. Find things with list, read one with open, and what the materials say with search_materials. Answer and write from the materials, and cite where it comes from. Before you prepare something, read the guide\'s topic for it. What you save is a draft; publish, and change what others can reach, only when the person asked for it. A refusal says what to do next.',
   })
-  for (const tool of tools) {
+  for (const tool of tools(false)) {
     if (tool.needs && !tool.needs.some(permission => held.includes(permission))) continue
     server.registerTool(tool.name, {
       description: tool.description, inputSchema: tool.input,
-      annotations: { readOnlyHint: !!tool.readOnly, destructiveHint: !!tool.destructive, openWorldHint: false },
+      annotations: { readOnlyHint: !tool.changes, destructiveHint: tool.changes === 'shared', openWorldHint: false },
     }, async (args: Record<string, unknown>) => {
       const { status, body, image } = await tool.run(args, context)
       return {

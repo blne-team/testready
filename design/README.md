@@ -20,14 +20,14 @@ Each fact lives in one place. This page says which.
 
 ## What comes next
 
-Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, everything but boards and the export is built in the Worker, on a branch, and with it the assistant that replaces the tutor, the pages of the Learn area, and those of people, groups, roles, AI and settings. There the documents of today, [GUIDE.md](../GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) still describe the released version, until the phase is complete and rewrites them. Nothing else below is. Build in this order:
+Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, everything but boards and the export is built in the Worker, on a branch, and with it the assistant that replaces the tutor, the pages of the Learn area, those of courses and what is in them, and those of people, groups, roles, AI and settings. There the documents of today, [GUIDE.md](../GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) still describe the released version, until the phase is complete and rewrites them. Nothing else below is. Build in this order:
 
 | Order | Why and how it behaves | Tables, types and classes |
 | --- | --- | --- |
 | 1. **Lesson timing** | [lesson-timing.md](lesson-timing.md) | [Lessons](models/lessons.md) |
 | 2. **Seeing and submitting lectures** | [lesson-presentation.md](lesson-presentation.md), [authoring-with-agents.md](authoring-with-agents.md) | [Lessons](models/lessons.md), [Content](models/content.md), [Settings and files](models/settings-and-files.md#upload-grants-on-todays-schema) |
 | 3. **Organizations and access** (phases 1 and 2) | [organizations.md](platform/organizations.md), [access.md](platform/access.md), [pages.md](platform/pages.md) for the pages and the API they need, and [courses.md](platform/courses.md) for finding courses (Home, Explore and the course page, built), [opening-content.md](platform/opening-content.md) for what is free or closed and asking for access (built) | [Organizations and access](models/organizations-and-access.md), [Settings and files](models/settings-and-files.md), [Content](models/content.md) |
-| Beside 3, partly built: **agents that prepare and manage** | [agents.md](platform/agents.md) | In the same document |
+| Beside 3, built: **agents that prepare and manage** | [agents.md](platform/agents.md) | In the same document |
 | Beside 3, partly built: **one assistant on every page** | [assistant.md](platform/assistant.md) | In the same document |
 | 4. **Live boards and agents** (phases 3 to 5) | [board-rooms.md](platform/board-rooms.md), [learning-with-agents.md](platform/learning-with-agents.md) | [Boards](models/boards.md), [Records and the tutor](models/records-and-tutor.md) |
 

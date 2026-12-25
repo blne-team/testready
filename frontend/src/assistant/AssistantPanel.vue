@@ -94,8 +94,8 @@ const readBefore = () => earlier.run(async signal => {
           <li v-for="key in starts" :key="key"><Button type="button" variant="outline" class="h-auto min-h-11 w-full justify-start py-2 text-start whitespace-normal" @click="take(i18n.t(key))">{{ i18n.t(key) }}</Button></li>
         </ul>
         <Button v-if="assistant.before" type="button" variant="outline" size="sm" class="justify-self-center pointer-coarse:h-11" :disabled="earlier.busy.value" @click="readBefore">{{ i18n.t('assistantBefore') }}</Button>
-        <AssistantTurn v-for="turn in assistant.turns" :key="turn.id" :question="turn.question" :about="turn.about" :reply="turn.reply" />
-        <AssistantTurn v-if="assistant.asking" :question="assistant.asking.question" :about="assistant.asking.about" :reply="assistant.asking.text" writing>
+        <AssistantTurn v-for="turn in assistant.turns" :key="turn.id" :question="turn.question" :about="turn.about" :reply="turn.reply" :changes="turn.changes" />
+        <AssistantTurn v-if="assistant.asking" :question="assistant.asking.question" :about="assistant.asking.about" :reply="assistant.asking.text" :changes="assistant.asking.changes" writing>
           <p v-if="!assistant.asking.text" role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden="true" />{{ i18n.t(doing(assistant.asking.tool)) }}</p>
         </AssistantTurn>
         <AssistantTurn v-if="assistant.failed" :question="assistant.failed.question" :about="assistant.failed.about" reply="" writing>

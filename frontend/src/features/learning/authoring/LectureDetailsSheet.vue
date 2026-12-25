@@ -1,104 +1,61 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { learningLimits } from '@testready/shared'
+import { computed, useId } from 'vue'
+import { learningLimits, type AuthoredLecture, type LearningWorkspace, type LectureDraft } from '@testready/shared'
+import { useEditedPart } from '@/app/useEditedPart'
 import { useI18nStore } from '@/i18n/store'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
-import { Button } from '@/ui/components/button'
-import { Field, FieldContent, FieldDescription, FieldLabel } from '@/ui/components/field'
+import SwitchField from '@/ui/SwitchField.vue'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
-import SheetContent from '@/ui/SheetContent.vue'
-import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/ui/components/sheet'
-import { Spinner } from '@/ui/components/spinner'
-import { Switch } from '@/ui/components/switch'
 import { Textarea } from '@/ui/components/textarea'
-import { useLayoutBreakpoints } from '@/ui/breakpoints'
-import { inSyllabusOrder } from '../outline'
-import { useAuthoringWorkspace } from './context'
-import LearningSourcePicker from './LearningSourcePicker.vue'
-import LecturePracticeFields from './LecturePracticeFields.vue'
-import type { BankQuestions } from './useBankQuestions'
-import type { LectureDetails } from './useLectureWorkspace'
+import { authoring } from './api'
+import CheckpointFields from './CheckpointFields.vue'
+import CitedSections from './CitedSections.vue'
+import EditSheet from './EditSheet.vue'
+import { lectureInput } from './syllabus'
 
-/**
- * A lecture's details: title, module, objectives, whether a staff learning lists it before it is published, references
- * and practice checkpoint. The form edits `draft` in place;
- * the lecture editor saves it and moves the lecture.
- */
-const props = defineProps<{
-  draft: LectureDetails; moduleId: string; bank: BankQuestions
-  dirty: boolean; stale: boolean; busy: boolean; canSave: boolean
-  /** Why the last change failed. */
-  /** What went wrong with the last request, in the interface language. */
-  error?: string
-  move: (moduleId: string) => Promise<void>
-}>()
+/** What a lecture is besides its lesson: its name, what one can do after it, the sections it draws on, and what it asks at its end. */
+const props = defineProps<{ lecture: LectureDraft; workspace: LearningWorkspace }>()
+/** `saved` with the lecture as this page saved it, or `overtaken` with what someone else made of it. */
+const emit = defineEmits<{ saved: [lecture: AuthoredLecture]; overtaken: [lecture: AuthoredLecture] }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ save: []; discard: [] }>()
-const workspace = useAuthoringWorkspace()
 const i18n = useI18nStore()
-const { boardWide: wide } = useLayoutBreakpoints()
-const canWrite = computed(() => workspace.value.can.edit)
-const moduleChoice = ref(props.moduleId)
-watch(() => props.moduleId, id => { moduleChoice.value = id })
-
-async function chooseModule(value: unknown) {
-  moduleChoice.value = String(value)
-  await props.move(moduleChoice.value)
-  await nextTick()
-  // A move that did not happen leaves the select on the lecture's module.
-  moduleChoice.value = props.moduleId
-}
+const id = useId()
+const part = useEditedPart(() => lectureInput(props.lecture), {
+  save: ({ title, objectives, ...rest }, _saved, signal) => authoring.saveLecture(props.lecture.id,
+    { ...rest, title: title.trim(), objectives: objectives.trim(), learningId: props.lecture.learningId, revision: props.lecture.revision }, signal),
+  part: ({ lecture }) => lectureInput(lecture),
+  current(refusal) {
+    const now = refusal.details.current as AuthoredLecture | null | undefined
+    if (now) emit('overtaken', now)
+    return now && lectureInput(now)
+  },
+  onSaved(_value, { lecture }) {
+    emit('saved', lecture)
+    open.value = false
+  },
+})
+const { draft, busy } = part
+const locked = computed(() => !props.workspace.can.edit)
+const valid = computed(() => !!draft.value.title.trim() && draft.value.practice?.questionIds.length !== 0)
+const announced = computed({ get: () => !!draft.value.announced, set: on => { draft.value.announced = on } })
 </script>
 
 <template>
-  <Sheet v-model:open="open">
-    <SheetContent :side="wide ? 'right' : 'bottom'" class="gap-0 p-0" :class="wide ? 'w-full sm:max-w-xl' : 'h-[90dvh] rounded-t-xl'">
-      <SheetHeader class="border-b pe-12">
-        <SheetTitle>{{ i18n.t('lectureDetails') }}</SheetTitle>
-        <SheetDescription class="sr-only">{{ draft.title }}</SheetDescription>
-      </SheetHeader>
-      <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="emit('save')">
-        <div class="min-h-0 flex-1 overflow-y-auto p-4">
-          <WorkspaceNotice v-if="stale" class="mb-4" :text="i18n.t('requestConflict')" tone="error">
-            <Button type="button" size="sm" variant="outline" @click="emit('discard')">{{ i18n.t('boardUseSaved') }}</Button>
-          </WorkspaceNotice>
-          <fieldset class="grid min-w-0 gap-5" :disabled="busy || stale || !canWrite">
-            <Field>
-              <FieldLabel for="lecture-title">{{ i18n.t('lectureTitleField') }}</FieldLabel>
-              <Input id="lecture-title" v-model="draft.title" :maxlength="learningLimits.title" required v-bind="i18n.content" />
-            </Field>
-            <Field>
-              <FieldLabel for="lecture-module">{{ i18n.t('lectureModule') }}</FieldLabel>
-              <NativeSelect id="lecture-module" :model-value="moduleChoice" :disabled="dirty || busy" v-bind="i18n.content"
-                @update:model-value="chooseModule">
-                <NativeSelectOption v-for="module in inSyllabusOrder(workspace.modules)" :key="module.id" :value="module.id">{{ module.title }}</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel for="lecture-objectives">{{ i18n.t('lectureObjectives') }}</FieldLabel>
-              <Textarea id="lecture-objectives" v-model="draft.objectives" rows="4" :maxlength="learningLimits.objectives" aria-describedby="lecture-objectives-hint"
-                v-bind="i18n.content" />
-              <FieldDescription id="lecture-objectives-hint">{{ i18n.t('lectureObjectivesHint') }}</FieldDescription>
-            </Field>
-            <Field v-if="!workspace.learning.owned" orientation="horizontal">
-              <Switch id="lecture-announced" v-model="draft.announced" aria-describedby="lecture-announced-hint" />
-              <FieldContent>
-                <FieldLabel for="lecture-announced">{{ i18n.t('lectureAnnounce') }}</FieldLabel>
-                <FieldDescription id="lecture-announced-hint">{{ i18n.t('lectureAnnounceHint') }}</FieldDescription>
-              </FieldContent>
-            </Field>
-            <LearningSourcePicker v-model="draft.references" :readonly="!canWrite || busy || stale" />
-            <LecturePracticeFields v-model="draft.practice" :bank="bank" :editions="workspace.banks"
-              :readonly="!canWrite || busy || stale" />
-          </fieldset>
-          <WorkspaceNotice v-if="error" class="mt-4" :text="error" tone="error" />
-        </div>
-        <footer v-if="canWrite" class="flex shrink-0 justify-end gap-2 border-t p-4">
-          <Button v-if="dirty" type="button" variant="ghost" :disabled="busy" @click="emit('discard')">{{ i18n.t('commonDiscardChanges') }}</Button>
-          <Button type="submit" :disabled="busy || !canSave"><Spinner v-if="busy" />{{ i18n.t('learningSave') }}</Button>
-        </footer>
-      </form>
-    </SheetContent>
-  </Sheet>
+  <EditSheet v-slot="{ submitted }" v-model:open="open" :title="i18n.t('lectureDetails')" :part="part" :valid="valid" :locked="locked">
+    <fieldset class="grid min-w-0 gap-6" :disabled="busy || locked">
+      <Field :data-invalid="submitted && !draft.title.trim() || undefined">
+        <FieldLabel :for="`${id}-title`">{{ i18n.t('lectureTitleField') }}</FieldLabel>
+        <Input :id="`${id}-title`" v-model="draft.title" :maxlength="learningLimits.title" required v-bind="i18n.content" />
+        <FieldError v-if="submitted && !draft.title.trim()">{{ i18n.t('contentFieldRequired') }}</FieldError>
+      </Field>
+      <Field>
+        <FieldLabel :for="`${id}-objectives`">{{ i18n.t('lectureObjectives') }}</FieldLabel>
+        <Textarea :id="`${id}-objectives`" v-model="draft.objectives" rows="5" :maxlength="learningLimits.objectives" :aria-describedby="`${id}-objectives-hint`" v-bind="i18n.content" />
+        <FieldDescription :id="`${id}-objectives-hint`">{{ i18n.t('lectureObjectivesHint') }}</FieldDescription>
+      </Field>
+      <SwitchField v-if="!workspace.learning.owned && lecture.publishedRevision === null" v-model="announced" :label="i18n.t('lectureAnnounce')" :hint="i18n.t('lectureAnnounceHint')" :disabled="busy || locked" />
+      <CitedSections v-model="draft.references" :workspace="workspace" :readonly="busy || locked" />
+      <CheckpointFields v-model="draft.practice" :workspace="workspace" :readonly="busy || locked" :submitted="submitted" />
+    </fieldset>
+  </EditSheet>
 </template>

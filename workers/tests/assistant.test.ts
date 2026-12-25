@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { agentSession, asAgent } from './helpers/agents'
 import { expectStatus, json } from './helpers/api'
 import { citedMaterial, lectureFixture } from './helpers/authoring'
+import { lessonSave, sampleLesson } from './helpers/lessons'
 import { messageText, requestTokens, systemPrompt, toolCall, toolResults, type ChatRequest, type Reply } from './helpers/completion'
 import { count, sql } from './helpers/fixtures'
 import { modelProvider } from './helpers/model-provider'
@@ -227,11 +228,11 @@ describe('looking things up', () => {
     // A page it was not told of, or one elsewhere, is no link.
     expect(turn.reply).toMatch(new RegExp(`^It \\[stores charge\\]\\(#/o/${org.slug}/materials/${material}[^)]*\\)\\. See this and that\\.$`))
     const tools = modelProvider.lastChat().body.tools!.map(tool => tool.function.name)
-    expect(tools).toEqual(expect.arrayContaining(['search_materials', 'my_learning', 'my_mistakes', 'find_practice', 'calculate']))
+    expect(tools).toEqual(expect.arrayContaining(['search_materials', 'my_learning', 'my_mistakes', 'list', 'calculate']))
     // It only reads, and a learner is offered nothing of the staff's.
-    for (const absent of ['list_collections', 'get_lecture', 'write_lesson', 'save_module', 'add_own_material', 'view_page']) expect(tools).not.toContain(absent)
+    for (const absent of ['open', 'write_lesson', 'save_module', 'save_material', 'view_page', 'publish']) expect(tools).not.toContain(absent)
     await talking(org, org.owner).ask(newId())
-    expect(modelProvider.lastChat().body.tools!.map(tool => tool.function.name)).toEqual(expect.arrayContaining(['list_collections', 'get_lecture']))
+    expect(modelProvider.lastChat().body.tools!.map(tool => tool.function.name)).toEqual(expect.arrayContaining(['open', 'check_lesson']))
   })
 
   it('shows a reply only while everything it rests on opens', async () => {
@@ -245,6 +246,146 @@ describe('looking things up', () => {
     says('Hello again.')
     await alice.ask(conversation, { previous: 1 })
     expect(JSON.stringify(told().messages)).not.toContain('stores charge')
+  })
+})
+
+describe('changing things', () => {
+  /** A model that makes `calls` one after another, each from the answers before it, and then says it is done. */
+  const does = (...calls: ((answers: any[]) => [string, object])[]) => says(request => {
+    const answers = [...toolResults(request.messages).values()]
+    const next = calls[answers.length]
+    return next ? { tool_calls: [toolCall(newId(), ...next(answers))] } : { content: 'Done.' }
+  })
+  const changing = (org: TestOrganization, who: TestMember) => ({
+    ...talking(org, who), does: async (id: string, what: 'undo' | 'press' | 'decline') => org.call(who, `/assistant/changes/${id}/${what}`, 'POST'),
+  })
+  async function school() {
+    const org = await organization()
+    await giveModel(org)
+    return { org, teacher: changing(org, org.owner), read: async (path: string) => json(await org.call(org.owner, path)) }
+  }
+  const choice = (prompt: string) => ({ item: { prompt, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'Press', correct: true }, { id: 'b', text: 'Wait', correct: false }] } } })
+
+  it('saves drafts at once, says each once, and puts them back in any order', async () => {
+    const { org, teacher, read } = await school()
+    const conversation = newId()
+    does(
+      () => ['save_course', { title: 'First aid', summary: '', subjectId: null }],
+      ([{ collection }]) => ['save_learning', { courseId: collection.id, title: 'Path', modules: [{ title: 'Basics', lectures: [{ title: 'Wounds' }] }] }],
+      ([, { modules }]) => ['write_lesson', { lectureId: modules[0].lectures[0].id, ...lessonSave(0, sampleLesson()) }],
+      ([{ collection }]) => ['save_practice_set', { courseId: collection.id, title: 'Drill', questions: [choice('A cut?')] }],
+    )
+    const { events, turn } = await teacher.ask(conversation, { question: 'Make a course on first aid.' })
+    expect(turn.changes.map(({ act, state, item, names, undo }) => [act, state, item?.kind, names.item, undo])).toEqual([
+      ['created', 'done', 'course', 'First aid', true], ['created', 'done', 'learning', 'Path', true], ['created', 'done', 'module', 'Basics', true],
+      ['created', 'done', 'lecture', 'Wounds', true], ['created', 'done', 'practice_set', 'Drill', true],
+    ])
+    expect(events.filter(event => 'change' in event)).toHaveLength(6)
+    const [course, learning, module, lecture, set] = turn.changes
+    // What holds something is not taken away with it.
+    expect(await json(await teacher.does(learning!.id, 'undo'), 409)).toEqual({ error: 'management_conflict' })
+    for (const change of [set!, lecture!, module!, learning!, course!]) expect(await json(await teacher.does(change.id, 'undo'))).toMatchObject({ state: 'undone', undo: false })
+    // Asked for again, it is undone as it was.
+    expect(await json(await teacher.does(set!.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect((await read('/collections')).items).toEqual([])
+    expect((await teacher.open(conversation)).turns[0]!.changes.every(change => change.state === 'undone')).toBe(true)
+    // The model is told what became of what it did.
+    says('I see.')
+    await teacher.ask(conversation, { previous: 1 })
+    expect(JSON.stringify(told().messages)).toContain('undone')
+    // They go with the conversation.
+    await expectStatus(org.call(org.owner, `/assistant/conversations/${conversation}`, 'DELETE'), 204)
+    expect(await count('SELECT COUNT(*) AS count FROM assistant_changes WHERE organization_id = ?', org.id)).toBe(0)
+  })
+
+  it('puts back what was there before the first change, and nothing someone has touched since', async () => {
+    const { org, teacher, read } = await school()
+    const { collection } = await json(await org.call(org.owner, '/collections', 'POST', { title: 'First aid' }), 201)
+    const save = (id: string, body: object) => org.call(org.owner, `/practice-sets/${id}`, 'PUT', { collectionId: collection.id, title: 'Drill', examOnly: false, moved: [], removed: [], ...body })
+    const [setId, first, second] = [newId(), newId(), newId()]
+    await json(await save(setId, { revision: null, questions: [{ id: first, position: 0, ...choice('One?') }, { id: second, position: 1, ...choice('Two?') }] }))
+    const prompts = async () => (await read(`/practice-sets/${setId}`)).items.map((question: { item: { prompt: string } }) => question.item.prompt)
+    const rewrite = () => does(
+      () => ['save_practice_set', { setId, revision: 0, courseId: collection.id, title: 'Renamed', questions: [{ id: first, ...choice('One, better?') }] }],
+      () => ['save_practice_set', { setId, revision: 1, courseId: collection.id, title: 'Renamed', from: 2, questions: [choice('Three?')], remove: [second] }],
+    )
+    rewrite()
+    const { turn: { changes } } = await teacher.ask(newId())
+    expect(changes).toMatchObject([{ act: 'changed', names: { item: 'Renamed' }, undo: true }])
+    expect(await prompts()).toEqual(['One, better?', 'Three?'])
+    expect(await json(await teacher.does(changes[0]!.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect(await prompts()).toEqual(['One?', 'Two?'])
+    expect((await read(`/practice-sets/${setId}`)).practiceSet.title).toBe('Drill')
+
+    does(() => ['save_course', { courseId: collection.id, revision: 0, title: 'First aid at sea', summary: '', subjectId: null }])
+    const later = (await teacher.ask(newId())).turn.changes[0]!
+    await json(await org.call(org.owner, `/collections/${collection.id}`, 'PUT', { title: 'Mine', summary: '', subjectId: null, revision: 1 }))
+    expect(await json(await teacher.does(later.id, 'undo'), 409)).toEqual({ error: 'management_conflict' })
+    expect((await read(`/collections/${collection.id}`)).collection.title).toBe('Mine')
+  })
+
+  it('takes a lesson back to what it was, with none if there was none', async () => {
+    const fixture = await lectureFixture()
+    const { org } = fixture
+    await giveModel(org)
+    const teacher = changing(org, org.owner)
+    const read = async (path: string) => json(await org.call(org.owner, path))
+    const lesson = async () => { const { lecture, lesson: pages } = await read(`/authoring/lectures/${fixture.lecture}`); return lecture.lesson && pages.pages }
+    const before = await lesson()
+    does(
+      () => ['open', { kind: 'lecture', id: fixture.lecture }],
+      ([{ lecture, lesson: { pages } }]) => ['write_lesson', { lectureId: fixture.lecture, revision: lecture.revision, lang: 'en', order: pages.map((entry: { id: string }) => entry.id), pages: [{ ...pages[0], steps: pages[0].steps.map((step: object) => ({ ...step, say: 'Changed.' })) }] }],
+    )
+    const { turn: { changes } } = await teacher.ask(newId())
+    expect(JSON.stringify(await lesson())).toContain('Changed.')
+    await json(await teacher.does(changes[0]!.id, 'undo'))
+    expect(await lesson()).toEqual(before)
+
+    const { lecture } = await json(await org.call(org.owner, `/authoring/lectures/${newId()}`, 'PUT', { learningId: fixture.learning, moduleId: fixture.module, title: 'Empty', objectives: '', references: [], practice: null, revision: null }))
+    does(() => ['write_lesson', { lectureId: lecture.id, ...lessonSave(0, sampleLesson()) }])
+    const written = (await teacher.ask(newId())).turn.changes[0]!
+    expect(written).toMatchObject({ act: 'changed', names: { item: 'Empty' } })
+    await json(await teacher.does(written.id, 'undo'))
+    expect((await read(`/authoring/lectures/${lecture.id}`)).lecture).toMatchObject({ lesson: null, revision: 2 })
+  })
+
+  it('only proposes what others would see, until the person carries it out', async () => {
+    const { org, teacher, read } = await school()
+    const course = await org.collection('First aid')
+    const nina = await org.member('nina', 'learner')
+    does(
+      () => ['publish', { kind: 'course', id: course }],
+      () => ['set_access', { place: course, give: { to: nina.id, role: 'learner', until: null } }],
+      () => ['save_group', { name: 'Evening class' }],
+      () => ['publish', { kind: 'course', id: course }],
+    )
+    const { turn: { changes } } = await teacher.ask(newId(), { question: 'Open it to Nina.' })
+    expect(changes).toMatchObject([
+      { act: 'published', state: 'waiting', item: { kind: 'course', id: course }, names: { item: 'First aid' } },
+      { act: 'gave_role', state: 'waiting', item: { kind: 'course' }, names: { item: 'First aid', who: 'nina', role: { id: 'learner', name: 'Learner' }, until: null } },
+      { act: 'group_created', state: 'waiting', item: null, names: { item: 'Evening class' } },
+    ])
+    expect((await read(`/collections/${course}`)).collection.state).toBe('draft')
+    expect(await json(await teacher.does(changes[0]!.id, 'press'))).toMatchObject({ state: 'done', undo: false })
+    expect((await read(`/collections/${course}`)).collection.state).toBe('published')
+    // Pressed once, turned down for good, and never someone else's to press.
+    expect((await teacher.does(changes[0]!.id, 'press')).status).toBe(409)
+    expect(await json(await teacher.does(changes[2]!.id, 'decline'))).toMatchObject({ state: 'declined' })
+    expect((await teacher.does(changes[2]!.id, 'press')).status).toBe(409)
+    expect((await org.call(nina, `/assistant/changes/${changes[1]!.id}/press`, 'POST')).status).toBe(409)
+    expect((await read('/groups')).items).toEqual([])
+    // Refused, it says why and still waits.
+    await expectStatus(org.call(org.owner, `/members/${nina.id}`, 'DELETE'), 204)
+    expect(await json(await teacher.does(changes[1]!.id, 'press'), 403)).toMatchObject({ error: 'not_allowed' })
+    expect(await json(await teacher.does(changes[1]!.id, 'decline'))).toMatchObject({ state: 'declined' })
+  })
+
+  it('keeps what it changed in sight when it fails half way', async () => {
+    const { teacher } = await school()
+    const conversation = newId()
+    says(request => toolResults(request.messages).size ? { content: '', finish_reason: 'stop' } : { tool_calls: [toolCall('1', 'save_course', { title: 'First aid', summary: '', subjectId: null })] })
+    expect((await teacher.ask(conversation)).turn).toMatchObject({ reply: '', changes: [{ act: 'created', undo: true }] })
+    expect((await teacher.open(conversation)).turns).toHaveLength(1)
   })
 })
 
@@ -274,8 +415,8 @@ describe('a run', () => {
     // A model that never stops looking things up is given no tools for its last request.
     says(request => request.tool_choice === 'none' ? { content: 'With what I have.' } : { tool_calls: [toolCall(newId(), 'calculate', { operation: 'add', left: 1, right: 2 })] })
     expect(await alice.ask(newId())).toMatchObject({ turn: { reply: 'With what I have.' } })
-    expect(modelProvider.calls).toHaveLength(assistantLimits.steps)
-    expect(await usedTokens(org, learner.id)).toBe(assistantLimits.steps * requestTokens)
+    expect(modelProvider.calls).toHaveLength(assistantLimits.talk.steps)
+    expect(await usedTokens(org, learner.id)).toBe(assistantLimits.talk.steps * requestTokens)
     expect(await count('SELECT COUNT(*) AS count FROM assistant_runs WHERE organization_id = ? AND content IS NOT NULL', org.id)).toBe(1)
     await expectStatus(org.call(learner, '/preferences', 'PUT', { saveConversations: false }), 204)
     says('Hello.')

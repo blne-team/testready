@@ -2,6 +2,7 @@ import {
   itemText, lessonPageText, responseText, solutionText, type AssistantPlace, type CoursePage, type LearnerLessonPages, type LearningOverview, type LectureRead, type SavedAttempt,
 } from '@testready/shared'
 import type { AgentCalls } from '../mcp/app-call'
+import { openers } from '../mcp/look'
 
 /**
  * What the assistant knows of where someone is. All of it is what the page itself reads, asked for in their own session,
@@ -92,6 +93,16 @@ const kindReaders: { [K in AssistantPlace['kind']]: (calls: AgentCalls, place: E
     if (status !== 200) return null
     const { attempt } = body as { attempt: SavedAttempt }
     return { page: questionAt(attempt), sources: [], name: attempt.title }
+  },
+  async preparing(calls, { what, id }) {
+    if (!id) return { page: { preparing: `the ${what.replace('_', ' ')}s of the organization` }, sources: [] }
+    const { status, body } = await calls.json({ method: 'GET', path: openers[what](id) })
+    return status === 200 ? { page: { preparing: what, id, [what]: body }, sources: [id] } : null
+  },
+  async managing(calls, { what, id }) {
+    if (!id || (what !== 'person' && what !== 'group')) return { page: { managing: what }, sources: [] }
+    const { status, body } = await calls.json({ method: 'GET', path: openers[what](id) })
+    return status === 200 ? { page: { managing: what, id, [what]: body }, sources: [] } : null
   },
   page: async (_calls, { page }) => ({ page: { page }, sources: [] }),
 }

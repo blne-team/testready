@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups, roles, AI and settings in Manage. [The assistant](assistant.md) is on every page. Teach and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), people, groups, roles, AI and settings in Manage, and courses with everything in them in Teach. [The assistant](assistant.md) is on every page. Reviews, a place's own access page and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -33,7 +33,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | **Records** | Look back | Their attempts, last changed first, also those whose source has closed | Open one that still opens |
 | **Collections** | Find what they work on | Each collection's state, and how many reviews wait in it | Open, create |
 | **A collection** | See what needs work | State, how many learn here, reviews waiting, a count for each tab, and the open tab's first page | Add content, open it to learners, give access |
-| **A learning's editor** | Prepare lectures, alone or with an agent | The syllabus. Each lecture has its state, page count, and who changed it last and through which agent | Order, add, publish several changes at once |
+| **A learning's editor** | Prepare lectures, alone or with the assistant | The syllabus. Each lecture has its state, page count, and who changed it last and through which agent | Order, add, publish several changes at once |
 | **A lecture's editor** | Get one lecture right | The draft, what the checks found, and how much narration is missing | Edit, check, narrate, submit or publish |
 | **A review** | Decide on what was sent | The version sent, the author's note, and what changed since it was last published or sent back | Publish exactly that version, or send it back with a note |
 | **Who has access** | Let the right people in | Everyone with a role here, where it was given and when it ends, and the roles this person may give here | Give, change the end, remove |
@@ -109,8 +109,11 @@ The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../fronten
 - **Practice is chosen, then checked,** so a slip of the finger is not an answer. The verdict says why, the focus moves on to the next question, and the last one leads to the results without asking.
 - **Every attempt has one page,** whatever it asks from. An exam adds a clock and keeps its verdicts to itself.
 - **The lesson has a surface of its own.** Boards will lie over it when they move, and the assistant stands beside it, so a lecture never waits for them.
-- **Not there yet from the prototype:** a tile for every question met in a learning, and all of Teach (a collection's overview, ordering by dragging, publishing in steps).
-- **Not there yet in Learn:** boards, own materials and learnings.
+- **Not there yet from the prototype:** a tile for every question met in a learning, and in Teach what waits for a review.
+- **Teach** (`/teach`) lists the courses someone prepares. A course has its lectures, practice sets, exams, materials and details, each kind in a tab with its count. What is made by hand is made in its place: a material begins with its file, a practice set and an exam have an editor, a learning its syllabus, where several changes are published together.
+- **A lecture's page shows its lesson and does not edit it.** Lessons are written by the assistant or a connected agent. The page has every step as a picture, what the checks found, the voice still missing, a preview, and *Ask about this* on each page.
+- **Not there yet in Teach:** putting one's own picture, PDF page or animation into a lesson by hand, which only a connected agent can do now; and importing a lesson file.
+- **Not there yet in Learn:** boards, and one's own materials. A private learning is made with the assistant, and its pages are those of Teach.
 
 ## How pages behave
 

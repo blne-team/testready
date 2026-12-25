@@ -17,6 +17,9 @@ Where each part of TestReady lives today, and what it reuses. Search the code fi
 frontend/src/
   main.ts, App.vue
   features/people/  Manage's people, groups and roles: memberActions.ts says what may be done to a member; GiveRoleDialog gives a person or a group a role.
+  features/teach/  what staff prepare: the courses and a course's page (CoursesView, CourseView with CourseItems, one list for every
+                kind), materials/ (a material from its file to its publication), questions/ (practice sets and exams); useRecord.ts and
+                RecordActions, publishing, withdrawing and deleting any of them. Learnings and lectures are in learning/authoring/
   features/settings/  an organization's settings: sections.ts lists each with how it stands, useSettings.ts reads them once and saves one
   features/ai/  an organization's AI: parts.ts lists each part with how it stands, useAi.ts reads it once and sends each change at its revision, ConnectModelDialog connects a model
   app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here

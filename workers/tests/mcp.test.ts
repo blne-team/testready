@@ -17,10 +17,10 @@ import {
   agentSession, answerConsent, asAgent, authorizePath, callTool, connectAgent, connectRequest, exchangeCode, initialize, mcp, openConsent, pkce, redirectUri, refreshTokens, registerClient,
 } from './helpers/agents'
 
-const readTools = ['search_materials', 'list_materials', 'list_learnings', 'list_learning_places', 'list_collections', 'list_collection_learnings', 'get_learning', 'read_sections',
-  'list_questions', 'get_lecture', 'list_collection_materials', 'list_collection_practice_sets', 'read_material', 'check_lesson', 'view_page', 'lesson_guide']
-const authorTools = ['create_learning', 'save_module', 'create_lecture', 'save_lecture', 'order_syllabus', 'write_lesson', 'generate_lesson_image',
-  'prepare_narration', 'save_material', 'add_own_material', 'write_material_sections', 'upload_lesson_image', 'upload_lesson_animation']
+const readTools = ['list', 'open', 'checkpoint_questions', 'search_materials', 'read_material', 'guide', 'check_lesson', 'view_page']
+const writeTools = ['save_course', 'save_learning', 'save_module', 'save_lecture', 'order_syllabus', 'write_lesson', 'add_lesson_media', 'prepare_narration', 'save_material', 'write_material_sections',
+  'save_practice_set', 'save_exam']
+const sharedTools = ['publish', 'set_access', 'save_group', 'save_settings']
 
 /**
  * Writes `sections` into the save `save` of material `materialId` through MCP, in the batches the editor sends them in
@@ -49,12 +49,14 @@ async function readMaterialAsAgent(token: string, materialId: string, revision: 
   return pages
 }
 
-/** The lesson a `get_lecture` call answers whose first page of pages holds every page: its header with those pages. */
+/** The lesson a `open` call answers whose first page of pages holds every page: its header with those pages. */
 const lessonRead = ({ body }: { body: { lecture: { lesson: object }; lesson: { pages: unknown[]; nextCursor: string | null } } }) => {
   expect(body.lesson.nextCursor).toBeNull()
   return { ...body.lecture.lesson, pages: body.lesson.pages }
 }
 
+/** A role an agent is given at a place. */
+const role = (scope: string, name: string, expiresAt: number | null = null) => ({ scope, role: name, expiresAt })
 const listedTools = async (token: string) => ((await mcp(token, 'tools/list')).data.result.tools as { name: string }[]).map(tool => tool.name).sort()
 const agentAudits = async (org: TestOrganization) => (await org.audited()).filter(entry => entry.action.startsWith('agent.'))
 /** The agent each change to `target` recorded as `action` names, oldest first. */
@@ -151,7 +153,7 @@ describe('connecting an agent', () => {
     // A learner's agent has the tools a learner can use, and none for writing courses.
     const { token } = await connectAgent(org, me)
     await initialize(token)
-    expect(await listedTools(token)).toEqual(['add_own_material', 'list_learnings', 'list_materials', 'read_material', 'search_materials', 'write_material_sections'])
+    expect(await listedTools(token)).toEqual(['list', 'read_material', 'save_material', 'search_materials', 'write_material_sections'])
 
     const unknownClient = authorizePath('no-such-client', challenge)
     expect(await json(await call(`${api}/oauth/consent?${unknownClient.split('?')[1]}`, { cookie: me.cookie }), 400)).toEqual({ error: 'agent_request_invalid' })
@@ -166,8 +168,7 @@ describe('connecting an agent', () => {
 describe('what an agent may do', () => {
   const agentPlaces = (who: { cookie: string }, org: { id: string }, place = '') => call(`${api}/account/agent-places/${org.id}${place && `/${place}`}`, { cookie: who.cookie })
   const setRoles = (who: { cookie: string }, org: { id: string }, agent: string, roles: unknown) => call(`${api}/account/agents/${org.id}/${agent}/roles`, { cookie: who.cookie, method: 'PUT', body: { roles } })
-  const role = (scope: string, name: string, expiresAt: number | null = null) => ({ scope, role: name, expiresAt })
-  const collections = async (token: string) => (await callTool(token, 'list_collections', {})).body.items.map((item: { id: string }) => item.id)
+  const collections = async (token: string) => (await callTool(token, 'list', { to: 'prepare', what: 'courses' })).body.items.map((item: { id: string }) => item.id)
 
   it('is chosen by its person, a role at a place, among what they hold themself', async () => {
     const org = await organization()
@@ -188,8 +189,8 @@ describe('what an agent may do', () => {
     const { token } = await connectAgent(org, writer, [role(algebra, 'author')])
     await initialize(token)
     expect(await collections(token)).toEqual([algebra])
-    expect((await callTool(token, 'create_learning', { collectionId: algebra, title: 'Lines', description: '', references: [], owned: false })).isError).toBe(false)
-    expect((await callTool(token, 'create_learning', { collectionId: physics, title: 'Forces', description: '', references: [], owned: false })).isError).toBe(true)
+    expect((await callTool(token, 'save_learning', { courseId: algebra, title: 'Lines', description: '', references: [], own: false })).isError).toBe(false)
+    expect((await callTool(token, 'save_learning', { courseId: physics, title: 'Forces', description: '', references: [], own: false })).isError).toBe(true)
     // What they do not hold there, or have no place for, connects nothing.
     for (const refused of [role(physics, 'publisher'), role(org.id, 'author'), role(newId(), 'author'), role(algebra, 'owner'), role(org.owner.id, 'personal'), role(algebra, 'author', Date.now() - 1)]) {
       expect(await agentSession(org, writer, [refused]), JSON.stringify(refused)).toBeNull()
@@ -242,7 +243,7 @@ describe('what an agent may do', () => {
     const writer = await org.member('managed', 'content-manager')
     const { token } = await connectAgent(org, writer, null, 'Managed')
     await initialize(token)
-    const can = async () => (await callTool(token, 'list_collections', {})).body.items[0].can
+    const can = async () => (await callTool(token, 'list', { to: 'prepare', what: 'courses' })).body.items[0].can
     expect(await can()).toContain('content.publish')
     const save = (value: object, expected: object) => org.call(org.owner, '/settings/agents', 'PUT', { value, expected })
     const [anything, drafts, none] = [{ allowed: true, roleId: null }, { allowed: true, roleId: 'author' }, { allowed: false, roleId: null }]
@@ -266,7 +267,6 @@ describe('what an agent may do', () => {
 })
 
 describe('what nobody can do to an agent, nor it to itself', () => {
-  const role = (scope: string, name: string) => ({ scope, role: name, expiresAt: null })
   const publishes = async (token: string, org: { id: string }, collection: string) => (await json(await asAgent(token, `/orgs/${org.id}/collections`))).items.find((item: { id: string }) => item.id === collection).can.includes('content.publish')
 
   it('gains nothing by an edit of its role that the editor could not give there', async () => {
@@ -320,11 +320,11 @@ describe('what nobody can do to an agent, nor it to itself', () => {
     const maker = await org.member('own-maker', makes)
     const { token } = await connectAgent(org, maker, [role(maker.id, 'personal')])
     await initialize(token)
-    expect(await listedTools(token)).toEqual(expect.arrayContaining(['create_learning', 'write_lesson', 'add_own_material']))
-    const made = await callTool(token, 'create_learning', { collectionId: course, title: 'Mine', description: '', references: [], owned: true })
+    expect(await listedTools(token)).toEqual(expect.arrayContaining(['save_learning', 'write_lesson', 'save_material']))
+    const made = await callTool(token, 'save_learning', { courseId: course, title: 'Mine', description: '', references: [], own: true })
     expect(made.isError, JSON.stringify(made.body)).toBe(false)
     // It does not see the course itself.
-    expect((await callTool(token, 'list_collections', {})).body.items).toEqual([])
+    expect((await callTool(token, 'list', { to: 'prepare', what: 'courses' })).body.items).toEqual([])
   })
 })
 
@@ -337,7 +337,7 @@ describe('the study materials as an agent\'s source', () => {
     const me = await org.member('reader', 'learner')
     const { token } = await connectAgent(org, me)
     await initialize(token)
-    const listed = (await callTool(token, 'list_materials', {})).body
+    const listed = (await callTool(token, 'list', { to: 'study', what: 'materials' })).body
     expect(listed.items).toEqual([expect.objectContaining({ id: reference!.materialId, revision: 0, title: 'Reference', collection: { id: course, title: 'Circuits' }, locked: null })])
     const found = await callTool(token, 'search_materials', { question: 'What does a resistor do?', courseId: course })
     expect(found).toEqual({ isError: false, body: { passages: [{
@@ -422,52 +422,52 @@ describe('agents authoring through MCP', () => {
     const init = await initialize(token)
     expect(init.data.result.serverInfo.name).toBe('TestReady')
     const tools = (await mcp(token, 'tools/list')).data.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[]
-    // Only who may make learnings of their own is offered the places for them.
-    const offered = readTools.filter(name => name !== 'list_learning_places')
-    expect(tools.map(tool => tool.name).sort()).toEqual([...offered, ...authorTools].sort())
-    // The tools that replace a lecture's lesson or a material's draft say so.
-    expect(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort()).toEqual(['save_material', 'write_lesson'])
-    expect(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort()).toEqual([...offered].sort())
+    // An author is offered nothing that others would see at once, and a tool that only reads says so.
+    expect(tools.map(tool => tool.name).sort()).toEqual([...readTools, ...writeTools].sort())
+    expect(tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort()).toEqual([...readTools].sort())
+    for (const name of sharedTools) expect(tools.map(tool => tool.name)).not.toContain(name)
+    // All of them are read before any work begins, so they stay short: the guide has what is long.
+    expect(JSON.stringify(tools).length).toBeLessThan(45_000)
 
-    expect((await callTool(token, 'list_learnings', {})).body).toMatchObject({ items: [], nextCursor: null })
-    expect((await callTool(token, 'list_collections', {})).body.items).toEqual([expect.objectContaining({ id: collection, title: 'Physics' })])
-    expect((await callTool(token, 'list_collection_learnings', { collectionId: collection })).body.items)
+    expect((await callTool(token, 'list', { to: 'study', what: 'learnings' })).body).toMatchObject({ items: [], nextCursor: null })
+    expect((await callTool(token, 'list', { to: 'prepare', what: 'courses' })).body.items).toEqual([expect.objectContaining({ id: collection, title: 'Physics' })])
+    expect((await callTool(token, 'list', { to: 'prepare', what: 'learnings', courseId: collection })).body.items)
       .toEqual([expect.objectContaining({ id: learningId, title: 'Foundations' })])
-    const { workspace } = (await callTool(token, 'get_learning', { learningId })).body
+    const { workspace } = (await callTool(token, 'open', { kind: 'learning', id: learningId })).body
     expect(workspace.learning).toMatchObject({ id: learningId, owned: false })
-    const sections = (await callTool(token, 'read_sections', { learningId, sections: [reference] })).body.items
-    expect(sections).toEqual([expect.objectContaining({ ...reference, text: 'The approved winding method.', locator: 'Page 1' })])
-    expect((await callTool(token, 'list_questions', { learningId, setId: set, version: 1 })).body.items).toHaveLength(3)
+    const sections = (await callTool(token, 'read_material', { materialId: reference.materialId, revision: reference.revision, sectionIds: [reference.sectionId] })).body.sections
+    expect(sections).toEqual([expect.objectContaining({ id: reference.sectionId, text: 'The approved winding method.', locator: 'Page 1' })])
+    expect((await callTool(token, 'checkpoint_questions', { learningId, setId: set, version: 1 })).body.items).toHaveLength(3)
 
     // Proposals: a staff learning is a draft for people to publish, and the audit log names the agent that wrote it.
-    const proposed = await callTool(token, 'create_learning', { collectionId: collection, title: 'Agent course', description: 'Drafted by an agent.',
-      owned: false, references: [] })
+    const proposed = await callTool(token, 'save_learning', { courseId: collection, title: 'Agent course', description: 'Drafted by an agent.',
+      own: false, references: [] })
     expect(proposed.isError).toBe(false)
     const created = proposed.body.learning
     expect(created).toMatchObject({ owned: false, publishedRevision: null, title: 'Agent course' })
     expect(await agentsOf('learning.created', created.id)).toEqual(['Study Agent'])
-    const module = (await callTool(token, 'save_module', { learningId: created.id, title: 'Basics', description: '', revision: null })).body.module
+    const module = (await callTool(token, 'save_module', { learningId: created.id, title: 'Basics', description: '' })).body.module
     expect(module).toMatchObject({ title: 'Basics' })
     const renamed = await callTool(token, 'save_module', { learningId: created.id, moduleId: module.id, title: 'Foundations', description: '', revision: 0 })
     expect(renamed.body.module).toMatchObject({ id: module.id, title: 'Foundations' })
-    const lecture = await callTool(token, 'create_lecture', { learningId: created.id, moduleId: module.id, title: 'First lecture',
+    const lecture = await callTool(token, 'save_lecture', { learningId: created.id, moduleId: module.id, title: 'First lecture',
       objectives: 'Explain the method.', references: [], practice: null })
     expect(lecture.body.lecture).toMatchObject({ title: 'First lecture', position: 1, revision: 0 })
     // The tool's arguments are the route's contract: a field it does not name is refused.
-    expect((await mcp(token, 'tools/call', { name: 'create_lecture', arguments: { learningId: created.id, moduleId: module.id, title: 'Unknown field',
+    expect((await mcp(token, 'tools/call', { name: 'save_lecture', arguments: { learningId: created.id, moduleId: module.id, title: 'Unknown field',
       objectives: '', references: [], practice: null, summary: 'Not a lecture field' } })).data.result.isError).toBe(true)
     // The agent orders the syllabus in one change, at the revisions it read.
-    const second = (await callTool(token, 'save_module', { learningId: created.id, title: 'Next', description: '', revision: null })).body.module
+    const second = (await callTool(token, 'save_module', { learningId: created.id, title: 'Next', description: '' })).body.module
     const ordered = await callTool(token, 'order_syllabus', { learningId: created.id, modules: [
       { id: second.id, revision: 0, lectures: [{ id: lecture.body.lecture.id, revision: 0 }] }, { id: module.id, revision: 1, lectures: [] },
     ] })
     expect(ordered.body.lectures).toEqual([expect.objectContaining({ id: lecture.body.lecture.id, moduleId: second.id, position: 1, revision: 1 })])
     expect(ordered.body.modules.map((entry: { id: string }) => entry.id)).toEqual([second.id, module.id])
 
-    const read = await callTool(token, 'get_lecture', { lectureId })
+    const read = await callTool(token, 'open', { kind: 'lecture', id: lectureId })
     const draft = read.body.lecture
     expect(lessonRead(read)).toEqual(sampleLesson())
-    const art = await callTool(token, 'generate_lesson_image', { lectureId, prompt: 'Draw a single labelled winding.' })
+    const art = await callTool(token, 'add_lesson_media', { lectureId, prompt: 'Draw a single labelled winding.' })
     expect(art.isError).toBe(false)
     expect(imageProvider.prompts).toEqual(['Draw a single labelled winding.'])
     const lesson = sampleLesson(lessonImage(art.body.id))
@@ -477,28 +477,24 @@ describe('agents authoring through MCP', () => {
     firstPage(invalid).steps[0]!.ops.push({ op: 'emphasize', id: 'primary', mark: 'circle' })
     const invalidTool = await mcp(token, 'tools/call', { name: 'write_lesson', arguments: { lectureId, ...lessonSave(draft.revision, invalid) } })
     expect(invalidTool.data.result.isError).toBe(true)
-    expect(invalidTool.data.result.content[0].text).toMatch(/"primary" is not on the board yet at pages\[0\]\.steps\[0\]\.ops\[1\]/)
-    expect((await callTool(token, 'get_lecture', { lectureId })).body.lecture.revision).toBe(draft.revision)
+    expect(JSON.parse(invalidTool.data.result.content[0].text)).toMatchObject({ error: 'invalid_request', issues: ['pages.0.steps.0.ops.1: "primary" is not on the board yet'], next: expect.stringContaining('guide') })
+    expect((await callTool(token, 'open', { kind: 'lecture', id: lectureId })).body.lecture.revision).toBe(draft.revision)
 
     // A valid lesson saves, with what the checks find for the agent to fix.
     const crowded = structuredClone(lesson)
     firstPage(crowded).objects.at(-1)!.box = { x: 15, y: 12, width: 40, height: 40 }
     const written = await callTool(token, 'write_lesson', { lectureId, ...lessonSave(draft.revision, crowded) })
     expect(written).toEqual({ isError: false, body: { revision: draft.revision + 1, problems: [{ code: 'objects_overlap', page: 'p1', step: 's4', objects: ['primary', 'picture'], message: expect.any(String) }] } })
-    expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(crowded)
+    expect(lessonRead(await callTool(token, 'open', { kind: 'lecture', id: lectureId }))).toEqual(crowded)
     const fixed = await callTool(token, 'write_lesson', { lectureId, ...lessonSave(draft.revision + 1, lesson) })
     expect(fixed.body).toEqual({ revision: draft.revision + 2, problems: [] })
-    expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(lesson)
+    expect(lessonRead(await callTool(token, 'open', { kind: 'lecture', id: lectureId }))).toEqual(lesson)
     // A cursor reads the pages after the one it names, at the draft revision now.
-    expect((await callTool(token, 'get_lecture', { lectureId, cursor: '0' })).body).toMatchObject({ revision: draft.revision + 2, pages: [], nextCursor: null })
+    expect((await callTool(token, 'open', { kind: 'lecture', id: lectureId, cursor: '0' })).body).toMatchObject({ revision: draft.revision + 2, pages: [], nextCursor: null })
     expect(await agentsOf('lecture.lesson_written', lectureId)).toEqual([null, 'Study Agent', 'Study Agent'])
-    // Its input schema is the lesson's own, described for the agent.
-    const listed = tools.find(tool => tool.name === 'write_lesson')
-    expect(JSON.stringify(listed)).toContain('"pages"')
-    expect(JSON.stringify(listed)).toContain('"ask"')
 
     // A refused request comes back as a tool error carrying the API's error.
-    expect(await callTool(token, 'get_learning', { learningId: newId() })).toEqual({ isError: true, body: { error: 'not_found' } })
+    expect(await callTool(token, 'open', { kind: 'learning', id: newId() })).toEqual({ isError: true, body: { error: 'not_found', next: expect.any(String) } })
     expect(await callTool(token, 'write_lesson', { lectureId, ...lessonSave(0, lesson) })).toMatchObject({ isError: true, body: { error: 'management_conflict', current: { id: lectureId } } })
   })
 
@@ -511,7 +507,7 @@ describe('agents authoring through MCP', () => {
     expect(prepared.isError).toBe(false)
     const clip = expect.stringMatching(/^[0-9a-f]{64}$/)
     expect(prepared.body).toEqual({ revision, narration: { s1: { clips: [clip] }, s2: { clips: [clip] } }, remaining: 0 })
-    expect((await callTool(token, 'get_lecture', { lectureId })).body.lesson.narration).toEqual(prepared.body.narration)
+    expect((await callTool(token, 'open', { kind: 'lecture', id: lectureId })).body.lesson.narration).toEqual(prepared.body.narration)
     expect(await agentsOf('lecture.narration_prepared', lectureId)).toEqual(['Study Agent'])
   })
 
@@ -519,7 +515,7 @@ describe('agents authoring through MCP', () => {
     const { org, staff, lecture: lectureId, lectureDetails, lesson, author: staffAuthor } = await staffed()
     const { token } = await connectAgent(org, staff)
     await initialize(token)
-    const { lecture: draft } = (await callTool(token, 'get_lecture', { lectureId })).body
+    const { lecture: draft } = (await callTool(token, 'open', { kind: 'lecture', id: lectureId })).body
     const saved = await callTool(token, 'save_lecture', { ...lectureDetails, lectureId, title: 'Renamed by an agent', revision: draft.revision })
     expect(saved.isError).toBe(false)
     expect(await draftLecture(staffAuthor, lectureId)).toMatchObject({ title: 'Renamed by an agent', lesson })
@@ -533,8 +529,8 @@ describe('agents authoring through MCP', () => {
     // A material too long for one request: its details, then its sections in three batches, as the editor saves it.
     const sections = longSections(3, 10_000)
     expect(sectionBatches(sections)).toHaveLength(3)
-    const details = { collectionId: collection, title: 'Agent notes', edition: '', sourceUrl: '', practiceSetIds: [set], file: null }
-    const begun = await callTool(token, 'save_material', { ...details, revision: null })
+    const details = { courseId: collection, title: 'Agent notes', edition: '', sourceUrl: '', practiceSetIds: [set], file: null }
+    const begun = await callTool(token, 'save_material', details)
     expect(begun).toEqual({ isError: false, body: { materialId: expect.any(String), revision: 0, save: expect.any(String) } })
     const { materialId, save } = begun.body
     const first = { materialId, save, from: 0, sections: [sections[0]], last: false }
@@ -542,7 +538,7 @@ describe('agents authoring through MCP', () => {
     // A batch sent again answers as before; one that does not follow the sections written changes nothing.
     expect(await callTool(token, 'write_material_sections', first)).toEqual({ isError: false, body: { written: 1 } })
     expect(await callTool(token, 'write_material_sections', { materialId, save, from: 2, sections: [sections[2]], last: true }))
-      .toEqual({ isError: true, body: { error: 'material_save_changed' } })
+      .toMatchObject({ isError: true, body: { error: 'material_save_changed' } })
     expect(await callTool(token, 'write_material_sections', { materialId, save, from: 1, sections: [sections[1]], last: false }))
       .toEqual({ isError: false, body: { written: 2 } })
     const done = await callTool(token, 'write_material_sections', { materialId, save, from: 2, sections: [sections[2]], last: true })
@@ -550,11 +546,11 @@ describe('agents authoring through MCP', () => {
     expect(await agentsOf('material.created', materialId)).toEqual(['Study Agent'])
 
     // The draft is listed with its revision, and reads back, page by page as the read pages it, as written.
-    const listed = (await callTool(token, 'list_collection_materials', { collectionId: collection })).body
+    const listed = (await callTool(token, 'list', { to: 'prepare', what: 'materials', courseId: collection })).body
     expect(listed.items).toContainEqual(expect.objectContaining({ id: materialId, revision: 0, publishedRevision: null }))
-    expect((await callTool(token, 'list_collection_practice_sets', { collectionId: collection })).body.items).toEqual([expect.objectContaining({ id: set, title: 'Drill' })])
+    expect((await callTool(token, 'list', { to: 'prepare', what: 'practice_sets', courseId: collection })).body.items).toEqual([expect.objectContaining({ id: set, title: 'Drill' })])
     const pages = await readMaterialAsAgent(token, materialId, 0)
-    const { collectionId: _collection, ...read } = details
+    const { courseId: _course, ...read } = details
     expect(pages[0].material).toEqual({ ...read, id: materialId, revision: 0, own: false })
     expect(pages.flatMap(page => page.sections)).toEqual(sections)
 
@@ -566,31 +562,31 @@ describe('agents authoring through MCP', () => {
     expect((await readMaterialAsAgent(token, materialId, 1)).flatMap(page => page.sections)).toEqual([sections[1]])
 
     // An image the author has, sent inline: stored as the editor's upload is, and shown by the lesson.
-    const image = await callTool(token, 'upload_lesson_image', { lectureId, image: tutorImage.split(',')[1] })
+    const image = await callTool(token, 'add_lesson_media', { lectureId, image: tutorImage.split(',')[1] })
     expect(image).toEqual({ isError: false, body: { id: expect.any(String) } })
     const lesson = sampleLesson(lessonImage(image.body.id))
     expect((await callTool(token, 'write_lesson', { lectureId, ...lessonSave(revision, lesson) })).isError).toBe(false)
-    expect(lessonRead(await callTool(token, 'get_lecture', { lectureId }))).toEqual(lesson)
+    expect(lessonRead(await callTool(token, 'open', { kind: 'lecture', id: lectureId }))).toEqual(lesson)
     expect(await agentsOf('lecture.media_uploaded', lectureId)).toEqual(['Study Agent'])
     // Bytes of another format, an image past what one MCP request decodes, and a request past its bound are refused by name.
-    expect(await callTool(token, 'upload_lesson_image', { lectureId, image: btoa('Not an image, only words.') }))
-      .toEqual({ isError: true, body: { error: 'invalid_request' } })
+    expect(await callTool(token, 'add_lesson_media', { lectureId, image: btoa('Not an image, only words.') }))
+      .toMatchObject({ isError: true, body: { error: 'invalid_request' } })
     const large = new Uint8Array(agentRequestLimits.imageBytes + 1)
     large.set(Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0)))
-    expect(await callTool(token, 'upload_lesson_image', { lectureId, image: btoa(Array.from(large, byte => String.fromCharCode(byte)).join('')) }))
-      .toEqual({ isError: true, body: { error: 'agent_file_too_large', maxBytes: agentRequestLimits.imageBytes } })
-    const tooLarge = await mcp(token, 'tools/call', { name: 'upload_lesson_image', arguments: { lectureId, image: 'A'.repeat(agentRequestLimits.requestBytes) } })
+    expect(await callTool(token, 'add_lesson_media', { lectureId, image: btoa(Array.from(large, byte => String.fromCharCode(byte)).join('')) }))
+      .toMatchObject({ isError: true, body: { error: 'agent_file_too_large', maxBytes: agentRequestLimits.imageBytes } })
+    const tooLarge = await mcp(token, 'tools/call', { name: 'add_lesson_media', arguments: { lectureId, image: 'A'.repeat(agentRequestLimits.requestBytes) } })
     expect([tooLarge.status, JSON.parse(tooLarge.text)]).toEqual([413, { error: 'agent_request_too_large', maxBytes: agentRequestLimits.requestBytes }])
 
     // A Lottie animation the author has, sent as its JSON: stored as a lecture file for animation objects.
-    const animation = await callTool(token, 'upload_lesson_animation', { lectureId, animation: JSON.parse(new TextDecoder().decode(lottie)) })
+    const animation = await callTool(token, 'add_lesson_media', { lectureId, animation: JSON.parse(new TextDecoder().decode(lottie)) })
     expect(animation).toEqual({ isError: false, body: { id: expect.any(String) } })
     const animated = sampleLesson(lessonAnimation(animation.body.id))
-    const next = (await callTool(token, 'get_lecture', { lectureId })).body.lecture.revision
+    const next = (await callTool(token, 'open', { kind: 'lecture', id: lectureId })).body.lecture.revision
     expect((await callTool(token, 'write_lesson', { lectureId, ...lessonSave(next, animated) })).isError).toBe(false)
     // An animation that would load an image from elsewhere is not one a lesson plays.
     const fetching = { ...JSON.parse(new TextDecoder().decode(lottie)), assets: [{ id: 'img', u: 'images/', p: 'img.png', e: 0 }] }
-    const refused = await mcp(token, 'tools/call', { name: 'upload_lesson_animation', arguments: { lectureId, animation: fetching } })
+    const refused = await mcp(token, 'tools/call', { name: 'add_lesson_media', arguments: { lectureId, animation: fetching } })
     expect(refused.data.result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/Lottie animation/) }] })
   })
 
@@ -598,16 +594,15 @@ describe('agents authoring through MCP', () => {
     const { org, collection } = await staffed()
     const [creator, peer] = [await maker(org), await org.member('peer', 'learner')]
     const { token } = await connectAgent(org, creator)
-    expect((await callTool(token, 'list_learning_places', {})).body.items).toEqual([expect.objectContaining({ id: collection })])
+    expect((await callTool(token, 'list', { to: 'study', what: 'own_places' })).body.items).toEqual([expect.objectContaining({ id: collection })])
     await initialize(token)
-    const own = (await callTool(token, 'create_learning', { collectionId: collection, title: 'My plan', description: '', owned: true, references: [] })).body.learning
+    const own = (await callTool(token, 'save_learning', { courseId: collection, title: 'My plan', description: '', own: true, references: [] })).body.learning
 
     // Without content rights on the collection, its materials are not the agent's to save or list as staff do.
-    expect(await callTool(token, 'save_material', { collectionId: collection, revision: null, title: 'Not mine', edition: '', sourceUrl: '',
-      practiceSetIds: [], file: null })).toEqual({ isError: true, body: { error: 'not_allowed' } })
-    expect(await callTool(token, 'list_collection_materials', { collectionId: collection })).toEqual({ isError: true, body: { error: 'not_allowed' } })
+    expect(await callTool(token, 'save_material', { courseId: collection, title: 'Not mine' })).toMatchObject({ isError: true, body: { error: 'not_allowed' } })
+    expect(await callTool(token, 'list', { to: 'prepare', what: 'materials', courseId: collection })).toMatchObject({ isError: true, body: { error: 'not_allowed' } })
 
-    const begun = await callTool(token, 'add_own_material', { learningId: own.id, title: 'My notes' })
+    const begun = await callTool(token, 'save_material', { learningId: own.id, title: 'My notes' })
     expect(begun.body).toEqual({ materialId: expect.any(String), revision: 0, save: expect.any(String) })
     const { materialId, save } = begun.body
     const sections = longSections(3, 10_000, 'Note')
@@ -617,8 +612,8 @@ describe('agents authoring through MCP', () => {
     expect(pages[0].material).toMatchObject({ id: materialId, title: 'My notes', own: true, file: null })
     expect(pages.flatMap(page => page.sections)).toEqual(sections)
     // An own material is added once and never changes.
-    expect(await callTool(token, 'add_own_material', { learningId: own.id, materialId, title: 'Renamed' }))
-      .toEqual({ isError: true, body: { error: 'material_save_changed' } })
+    expect(await callTool(token, 'save_material', { learningId: own.id, materialId, title: 'Renamed' }))
+      .toMatchObject({ isError: true, body: { error: 'material_save_changed' } })
     // Another person's agent reads none of it.
     const other = await agentSession(org, peer)
     expect((await asAgent(other.token, `/orgs/${org.id}/materials/${materialId}/revisions/0`)).status).toBe(404)
@@ -628,11 +623,100 @@ describe('agents authoring through MCP', () => {
     const { org, collection } = await staffed()
     const { token } = await connectAgent(org, await maker(org))
     await initialize(token)
-    const own = await callTool(token, 'create_learning', { collectionId: collection, title: 'My plan', description: '', owned: true, references: [] })
+    const own = await callTool(token, 'save_learning', { courseId: collection, title: 'My plan', description: '', own: true, references: [] })
     expect(own).toMatchObject({ isError: false })
-    expect((await callTool(token, 'get_learning', { learningId: own.body.learning.id })).body.workspace.learning).toMatchObject({ owned: true, publishedRevision: 0 })
-    expect(await callTool(token, 'create_learning', { collectionId: collection, title: 'Staff course', description: '', owned: false, references: [] }))
-      .toEqual({ isError: true, body: { error: 'not_found' } })
+    expect((await callTool(token, 'open', { kind: 'learning', id: own.body.learning.id })).body.workspace.learning).toMatchObject({ owned: true, publishedRevision: 0 })
+    expect(await callTool(token, 'save_learning', { courseId: collection, title: 'Staff course', description: '', own: false, references: [] }))
+      .toMatchObject({ isError: true, body: { error: 'not_found' } })
+  })
+})
+
+describe('an agent that runs a course from beginning to end', () => {
+  it('prepares it, publishes it, and lets a class in', async () => {
+    const org = await organization()
+    const { token } = await connectAgent(org, org.owner)
+    await initialize(token)
+    const does = async (name: string, args: object) => {
+      const { isError, body } = await callTool(token, name, args)
+      expect(isError, `${name}: ${JSON.stringify(body)}`).toBe(false)
+      return body
+    }
+    const { collection } = await does('save_course', { title: 'First aid', summary: 'What to do before help comes.', subjectId: null })
+    const courseId = collection.id
+
+    // Its material is found by who prepares it before anyone may read it, and has no page to link to until then.
+    const { materialId, save } = await does('save_material', { courseId, title: 'Handbook' })
+    await does('write_material_sections', { materialId, save, from: 0, last: true, sections: [{ id: newId(), locator: 'p. 1', text: 'Press hard on a bleeding wound.', format: 'plain' }] })
+    const search = async () => (await does('search_materials', { question: 'bleeding wound' })).passages
+    expect(await search()).toEqual([expect.objectContaining({ material: expect.objectContaining({ id: materialId, revision: 0 }), url: null })])
+    await does('publish', { kind: 'material', id: materialId, revision: 0 })
+
+    // Questions are written in calls that go on where the one before ended, and one is put in another's place.
+    const ask = (prompt: string) => ({ item: { prompt, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'Press', correct: true }, { id: 'b', text: 'Wait', correct: false }] } } })
+    const begun = await does('save_practice_set', { courseId, title: 'Wounds', questions: [ask('A deep cut?')] })
+    const setId = begun.practiceSet.id
+    const more = await does('save_practice_set', { courseId, title: 'Wounds', setId, revision: begun.practiceSet.revision, from: 1, questions: [ask('A graze?')] })
+    const changed = await does('save_practice_set', { courseId, title: 'Wounds', setId, revision: more.practiceSet.revision, questions: [{ ...ask('A very deep cut?'), id: begun.questionIds[0] }] })
+    expect((await does('open', { kind: 'practice_set', id: setId })).items.map((entry: { item: { prompt: string } }) => entry.item.prompt)).toEqual(['A very deep cut?', 'A graze?'])
+    const { exam } = await does('save_exam', { courseId, title: 'Final', minutes: 10, passPercent: 50, sections: [{ setId, count: 2 }] })
+    // What is missing is said, with what to do about it.
+    expect(await callTool(token, 'publish', { kind: 'exam', id: exam.id, revision: 0 })).toMatchObject({ isError: true, body: { error: 'not_ready', problems: [{ code: 'set_not_released' }], next: expect.any(String) } })
+    await does('publish', { kind: 'practice_set', id: setId, revision: changed.practiceSet.revision })
+    await does('publish', { kind: 'exam', id: exam.id, revision: 0 })
+    await does('publish', { kind: 'course', id: courseId })
+    expect((await search())[0].url).toContain(materialId)
+
+    // The class is a group that holds a role at the course.
+    const learner = await org.member('nina', 'learner')
+    const group = await does('save_group', { name: 'Evening class' })
+    await does('save_group', { groupId: group.id, add: learner.id })
+    await does('set_access', { place: courseId, give: { to: group.id, role: 'learner', until: null } })
+    expect((await does('open', { kind: 'access', id: courseId })).items).toContainEqual(expect.objectContaining({ principal: expect.objectContaining({ id: group.id }), roleId: 'learner' }))
+    expect((await org.audited()).filter(entry => entry.action === 'access.given' && entry.target === group.id).length).toBe(1)
+    const settings = await does('list', { to: 'manage', what: 'settings' })
+    await does('save_settings', { section: 'subjects', value: [{ id: newId(), name: 'Health' }], expected: settings.subjects })
+    // It never sets its own limits.
+    expect((await mcp(token, 'tools/call', { name: 'save_settings', arguments: { section: 'agents', value: { allowed: true, roleId: null }, expected: settings.agents } })).data.result.isError).toBe(true)
+  })
+
+  it('gives nobody more than the roles it was given itself', async () => {
+    const org = await organization()
+    const course = await org.collection('Algebra')
+    const { token } = await connectAgent(org, org.owner, [role(course, 'author')])
+    await initialize(token)
+    const learner = await org.member('nina', 'learner')
+    // It is not offered what others would see, and the API refuses it all the same.
+    for (const name of sharedTools) expect(await listedTools(token)).not.toContain(name)
+    const agent = (await agentSession(org, org.owner, [role(course, 'author')])).token
+    expect((await asAgent(agent, `/orgs/${org.id}/access/${course}/${learner.id}/learner`, 'PUT', { expiresAt: null })).status).toBe(403)
+    expect((await asAgent(agent, `/orgs/${org.id}/collections/${course}/publication`, 'PUT')).status).toBe(403)
+    expect(await callTool(token, 'open', { kind: 'person', id: learner.id })).toMatchObject({ isError: true })
+    for (const what of ['roles', 'requests', 'settings']) expect(await callTool(token, 'list', { to: 'manage', what })).toMatchObject({ isError: true, body: { error: 'not_allowed' } })
+  })
+})
+
+describe('saving through tools', () => {
+  it('leaves what is not named as it is, and makes a learning with its parts in one call', async () => {
+    const org = await organization()
+    const courseId = await org.collection('Algebra')
+    const { token } = await connectAgent(org, org.owner)
+    await initialize(token)
+    const { isError, body } = await callTool(token, 'save_learning', { courseId, title: 'Lines', description: 'Straight ones.', modules: [{ title: 'Slope', lectures: [{ title: 'Rise and run', objectives: 'Read a slope.' }, { title: 'Steepness' }] }, { title: 'Meeting' }] })
+    expect(isError, JSON.stringify(body)).toBe(false)
+    expect(body.modules.map((entry: { module: { title: string }; lectures: { title: string }[] }) => [entry.module.title, entry.lectures.map(lecture => lecture.title)])).toEqual([['Slope', ['Rise and run', 'Steepness']], ['Meeting', []]])
+    const learningId = body.learning.id
+    const read = async () => (await callTool(token, 'open', { kind: 'learning', id: learningId })).body.workspace
+    const lecture = body.modules[0].lectures[0]
+    expect((await callTool(token, 'save_learning', { learningId, revision: 0, title: 'Straight lines' })).body.learning).toMatchObject({ title: 'Straight lines', revision: 1 })
+    expect((await callTool(token, 'save_module', { learningId, moduleId: body.modules[0].module.id, revision: 0, description: 'How steep.' })).body.module).toMatchObject({ title: 'Slope', revision: 1 })
+    expect((await callTool(token, 'save_lecture', { learningId, lectureId: lecture.id, revision: 0, title: 'Reading a slope' })).body.lecture).toMatchObject({ title: 'Reading a slope', revision: 1 })
+    const now = await read()
+    expect(now.learning).toMatchObject({ title: 'Straight lines', description: 'Straight ones.' })
+    expect(now.modules[0]).toMatchObject({ title: 'Slope', description: 'How steep.' })
+    expect(now.lectures.find((entry: { id: string }) => entry.id === lecture.id)).toMatchObject({ title: 'Reading a slope', objectives: 'Read a slope.', practice: null })
+    // Not over a change it has not seen, and not half named.
+    expect(await callTool(token, 'save_lecture', { learningId, lectureId: lecture.id, revision: 0, title: 'Late' })).toMatchObject({ isError: true, body: { error: 'management_conflict', current: { title: 'Reading a slope' } } })
+    expect(await callTool(token, 'save_lecture', { learningId, lectureId: lecture.id, title: 'No revision' })).toMatchObject({ isError: true, body: { error: 'invalid_request', issues: [expect.stringContaining('revision')] } })
   })
 })
 
@@ -672,9 +756,11 @@ describe('what stays with people', () => {
     const { token } = await agentSession(org, org.owner)
     // The MCP server in front of a stand-in application that records each request a tool makes.
     const requests: { method: string; url: string }[] = []
+    const known = newId()
     const handler = mcpHandler(request => {
       requests.push({ method: request.method, url: request.url })
-      return Response.json({ passages: [] })
+      // What is saved is read first, so it has something of every kind.
+      return Response.json({ passages: [], collection: {}, workspace: { learning: {}, modules: [{ id: known }] }, learning: {}, module: {}, lecture: {}, practiceSet: {}, exam: {} })
     })
     const rpc = async (method: string, params: object = {}) => {
       const response = await handler.fetch(new Request(`${origin}${api}/mcp`, {
@@ -685,45 +771,49 @@ describe('what stays with people', () => {
       expect(response.status, text).toBe(200)
       return JSON.parse(text.split('\n').find(line => line.startsWith('data: '))?.slice(6) ?? text).result
     }
-    const page = 'p1'
     const lecture = { learningId: newId(), title: 'Lecture', objectives: '', references: [], practice: null }
-    const material = { collectionId: newId(), revision: null, title: 'Notes', edition: '', sourceUrl: '', practiceSetIds: [], file: null }
+    const learning = { title: 'Learning', description: '', references: [] }
+    const course = { title: 'Course', summary: '', subjectId: null }
+    const terms = { courseId: newId(), title: 'Exam', minutes: 60, passPercent: 70, sections: [{ setId: newId(), count: 2 }] }
     const batch = { materialId: newId(), save: newId(), from: 0, sections: [{ id: newId(), locator: 'p. 1', text: 'Text', format: 'plain' }], last: true }
+    const question = { item: { prompt: 'Which?', interaction: { kind: 'textEntry', blanks: [{ accepted: ['this'] }] } } }
     // Each tool with arguments that take each way its request is built.
     const calls: [string, object][] = [
+      ...['learnings', 'materials', 'own_places'].map((what): [string, object] => ['list', { to: 'study', what }]), ['list', { to: 'study', what: 'materials', courseId: newId(), title: 'Guide', cursor: 'next' }],
+      ['list', { to: 'prepare', what: 'courses' }], ...['learnings', 'materials', 'practice_sets', 'exams'].map((what): [string, object] => ['list', { to: 'prepare', what, courseId: newId(), cursor: 'next' }]),
+      ...['groups', 'people', 'roles', 'requests', 'settings'].map((what): [string, object] => ['list', { to: 'manage', what }]),
+      ...['course', 'learning', 'lecture', 'practice_set', 'exam', 'material', 'group', 'person', 'access'].map((kind): [string, object] => ['open', { kind, id: newId() }]), ['open', { kind: 'lecture', id: newId(), cursor: '0' }],
+      ['checkpoint_questions', { learningId: newId(), setId: newId(), version: 1 }],
       ['search_materials', { question: 'What is it?' }], ['search_materials', { question: 'What is it?', courseId: newId() }],
-      ['list_materials', {}], ['list_materials', { courseId: newId(), title: 'Guide', cursor: 'next' }],
-      ['list_learnings', {}], ['list_learnings', { cursor: 'next' }], ['list_learning_places', {}], ['list_collections', {}],
-      ['list_collection_learnings', { collectionId: newId() }], ['list_collection_learnings', { collectionId: newId(), cursor: 'next' }],
-      ['get_learning', { learningId: newId() }],
-      ['read_sections', { learningId: newId(), sections: [{ materialId: newId(), revision: 1, sectionId: newId() }] }],
-      ['list_questions', { learningId: newId(), setId: newId(), version: 1 }],
-      ['get_lecture', { lectureId: newId() }], ['get_lecture', { lectureId: newId(), cursor: '0' }],
-      ['list_collection_materials', { collectionId: newId() }], ['list_collection_practice_sets', { collectionId: newId() }],
-      ['read_material', { materialId: newId(), revision: 1 }], ['read_material', { materialId: newId(), revision: 1, from: 2 }],
-      ['create_learning', { title: 'Learning', description: '', references: [], collectionId: newId(), owned: false }],
-      ['save_module', { learningId: newId(), title: 'Module', description: '', revision: null }],
-      ['save_module', { moduleId: newId(), learningId: newId(), title: 'Module', description: '', revision: 0 }],
-      ['create_lecture', { ...lecture, moduleId: newId() }],
-      ['save_lecture', { ...lecture, lectureId: newId(), revision: 0 }],
+      ['read_material', { materialId: newId(), revision: 1 }], ['read_material', { materialId: newId(), revision: 1, from: 2, sectionIds: [newId()] }],
+      ['check_lesson', { lectureId: newId() }], ['check_lesson', { lectureId: newId(), cursor: '3' }],
+      ['save_course', course], ['save_course', { ...course, courseId: newId(), revision: 0 }],
+      ['save_learning', { ...learning, courseId: newId(), modules: [{ title: 'Module', lectures: [{ title: 'Lecture' }] }] }], ['save_learning', { ...learning, learningId: newId(), revision: 0 }],
+      ['save_module', { learningId: newId(), title: 'Module', description: '' }], ['save_module', { moduleId: known, learningId: newId(), title: 'Module', revision: 0 }],
+      ['save_lecture', { ...lecture, moduleId: newId() }], ['save_lecture', { ...lecture, lectureId: newId(), revision: 0 }],
       ['order_syllabus', { learningId: newId(), modules: [] }],
-      ['write_lesson', { lectureId: newId(), revision: 0, lang: 'en', order: [page], pages: [] }],
-      ['save_material', material], ['save_material', { ...material, materialId: newId(), revision: 0 }],
-      ['add_own_material', { learningId: newId(), title: 'Mine' }], ['add_own_material', { learningId: newId(), materialId: newId(), title: 'Mine' }],
+      ['write_lesson', { lectureId: newId(), revision: 0, lang: 'en', order: ['p1'], pages: [] }],
+      ['add_lesson_media', { lectureId: newId(), image: tutorImage.split(',')[1] }], ['add_lesson_media', { lectureId: newId(), animation: JSON.parse(new TextDecoder().decode(lottie)) }],
+      ['add_lesson_media', { lectureId: newId(), prompt: 'A diagram' }], ['prepare_narration', { lectureId: newId() }],
+      ['save_material', { courseId: newId(), title: 'Notes' }], ['save_material', { learningId: newId(), title: 'Mine' }],
       ['write_material_sections', batch], ['write_material_sections', { ...batch, learningId: newId() }],
-      ['upload_lesson_image', { lectureId: newId(), image: tutorImage.split(',')[1] }],
-      ['upload_lesson_animation', { lectureId: newId(), animation: JSON.parse(new TextDecoder().decode(lottie)) }],
-      ['generate_lesson_image', { lectureId: newId(), prompt: 'A diagram' }],
-      ['prepare_narration', { lectureId: newId() }], ['check_lesson', { lectureId: newId() }], ['check_lesson', { lectureId: newId(), cursor: '3' }],
+      ['save_practice_set', { courseId: newId(), title: 'Drill', questions: [question] }], ['save_exam', terms], ['save_exam', { ...terms, examId: newId(), revision: 0 }],
+      ['publish', { kind: 'course', id: newId() }], ['publish', { kind: 'learning', id: newId(), parts: [{ kind: 'learning', id: newId(), revision: 0 }] }],
+      ...['material', 'practice_set', 'exam'].map((kind): [string, object] => ['publish', { kind, id: newId(), revision: 1 }]),
+      ...['course', 'material', 'exam', 'learning', 'module', 'lecture', 'guide'].map((kind): [string, object] => ['publish', { kind, id: newId(), withdraw: true }]),
+      ['set_access', { place: newId(), give: { to: newId(), role: 'learner', until: null } }], ['set_access', { place: newId(), take: { from: newId(), role: 'learner' } }],
+      ['set_access', { place: newId(), open: { opening: 'free', expected: null } }], ['set_access', { place: newId(), refuse: { member: newId(), reason: '' } }],
+      ['save_group', { name: 'Evening' }], ['save_group', { groupId: newId(), name: 'Evening', revision: 0 }], ['save_group', { groupId: newId(), add: 'a@b.example' }], ['save_group', { groupId: newId(), remove: newId() }],
+      ['save_settings', { section: 'subjects', value: [], expected: [] }],
     ]
     // The guide makes no request, and a view several (`a lesson an agent looks at`, below).
-    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => !['lesson_guide', 'view_page'].includes(name))
+    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => !['guide', 'view_page'].includes(name))
     expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(listed.sort())
     for (const [name, args] of calls) {
       const result = await rpc('tools/call', { name, arguments: args })
       expect(result.isError, `${name}: ${JSON.stringify(result)}`).toBe(false)
     }
-    expect(requests).toHaveLength(calls.length)
+    expect(requests.length).toBeGreaterThan(calls.length)
     // Unsigned, a route the application serves asks for a session; a path or method it does not serve is not found.
     for (const { method, url } of requests) {
       const response = await env.APP.fetch(new Request(url, { method, headers: { Origin: origin } }))
@@ -747,7 +837,7 @@ describe('a lesson an agent looks at', () => {
     await artist(org, staff)
     const { token } = await connectAgent(org, staff)
     await initialize(token)
-    const media = (await callTool(token, 'generate_lesson_image', { lectureId, prompt: 'One winding.' })).body.id as string
+    const media = (await callTool(token, 'add_lesson_media', { lectureId, prompt: 'One winding.' })).body.id as string
     const lesson = sampleLesson(lessonImage(media))
     lesson.pages.push({
       id: 'p2', regions: [{ id: 'more', kind: 'flow', box: { x: 0, y: 0, width: 100, height: 100 } }],
@@ -800,13 +890,12 @@ describe('a lesson an agent looks at', () => {
     expect(await view(token, { lectureId, page: 1 })).toMatchObject({ isError: true, body: { error: 'lesson_view_failed' } })
   })
 
-  it('comes with a guide in topics, the first of which says how to work', async () => {
+  it('comes with a guide in topics', async () => {
     const org = await organization()
     const { token } = await connectAgent(org, org.owner)
     await initialize(token)
-    const guide = async (args: object) => (await mcp(token, 'tools/call', { name: 'lesson_guide', arguments: args })).data.result.content[0].text as string
-    expect(await guide({})).toMatch(/^# Writing a lesson/)
-    for (const topic of ['format', 'figures', 'motion', 'questions', 'review']) expect(await guide({ topic })).toMatch(/^# /)
+    const guide = async (args: object) => (await mcp(token, 'tools/call', { name: 'guide', arguments: args })).data.result.content[0].text as string
+    for (const topic of ['course', 'practice', 'lesson', 'format', 'figures', 'motion', 'questions', 'review']) expect(await guide({ topic })).toMatch(/^# /)
   })
 })
 
@@ -818,7 +907,7 @@ describe('agent connections over time', () => {
     const { token } = await connectAgent(org, me, null, 'Revocable Agent')
     const kept = await connectAgent(second, me, null, 'Kept Agent')
     await initialize(token)
-    expect((await callTool(token, 'list_learnings', {})).isError).toBe(false)
+    expect((await callTool(token, 'list', { to: 'study', what: 'learnings' })).isError).toBe(false)
 
     const agents = await connectedAgents(me.cookie)
     expect(agents).toEqual([

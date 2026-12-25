@@ -1,9 +1,10 @@
 import {
-  itemView, newId, pageLimits, type CollectionDetail, type ContentState, type ExamDraft, type ExamInput, type ExamSummary, type ItemPage, type ManagedCollection, type Permission,
-  type PracticeSetBatch, type PracticeSetPage, type PracticeSetSummary, type Problem, type Question,
+  itemView, newId, pageLimits, type CollectionDetail, type CollectionList, type ContentState, type ExamDraft, type ExamInput, type ExamSummary, type ItemPage, type ManagedCollection, type Permission,
+  type PracticeSetBatch, type PracticeSetPage, type PracticeSetSummary, type Problem, type Question, type Subject,
 } from '@testready/shared'
 import { authored, lastChange, stateOf } from '../access/authored'
 import { ScopedRepository } from '../access/repository'
+import { kindOf, resourceName } from '../access/names'
 import { allowed, learnersAt } from '../access/rule'
 import { organizationTerm, questionTerms, releasedTerms, searchTerms } from '../catalog/material-text'
 import { subjects } from '../catalog/courses'
@@ -49,23 +50,26 @@ export class ContentRepository extends ScopedRepository {
     return (await authored(this.scope, rows, stateOf)).map(({ draft, ...exam }) => ({ ...exam, ...JSON.parse(draft) as ExamInput }))
   }
 
+  private subjectsRead() { return this.prepare(`SELECT id, name FROM ${subjects} WHERE ?2 IS NOT NULL`) }
+
   /** A page of the collections the staff member works on, by title, or only those they hold `permission` in. */
-  async collections(cursor: SortCursor | null, permission: Permission | null): Promise<ItemPage<ManagedCollection>> {
-    const { results } = await this.prepare(`SELECT ${collectionFields} FROM collections c WHERE c.organization_id = ?1 AND ${permission ? allowed(permission, 'c.id') : staffOf('c.id')}
-      AND ${cursor ? '(c.title COLLATE NOCASE, c.id) > (?3, ?4)' : '1'} ORDER BY c.title COLLATE NOCASE, c.id LIMIT ${pageLimits.managerCollections + 1}`, ...cursor ?? []).all<CollectionRow>()
-    const { page, last } = pageOf(results, pageLimits.managerCollections)
-    return { items: await this.collectionsOf(page), nextCursor: last ? sortCursorOf(last.title, last.id) : null }
+  async collections(cursor: SortCursor | null, permission: Permission | null): Promise<CollectionList> {
+    const [rows, named] = await this.db.batch([this.prepare(`SELECT ${collectionFields} FROM collections c WHERE c.organization_id = ?1 AND ${permission ? allowed(permission, 'c.id') : staffOf('c.id')}
+      AND ${cursor ? '(c.title COLLATE NOCASE, c.id) > (?3, ?4)' : '1'} ORDER BY c.title COLLATE NOCASE, c.id LIMIT ${pageLimits.managerCollections + 1}`, ...cursor ?? []), this.subjectsRead()])
+    const { page, last } = pageOf(rows!.results as CollectionRow[], pageLimits.managerCollections)
+    return { items: await this.collectionsOf(page), nextCursor: last ? sortCursorOf(last.title, last.id) : null, subjects: named!.results as Subject[] }
   }
 
   /** A collection as its own page opens. */
   async collection(id: string): Promise<CollectionDetail | null> {
     const held = (table: string, more = '') => `(SELECT COUNT(*) FROM ${table} WHERE organization_id = ?1 AND collection_id = c.id${more})`
-    const row = await this.prepare(`SELECT ${collectionFields}, ${learnersAt('c.id')} AS learners, json_object('learnings', ${held('learnings', ' AND owner_id IS NULL')},
+    const [found, named] = await this.db.batch([this.prepare(`SELECT ${collectionFields}, ${learnersAt('c.id')} AS learners, json_object('learnings', ${held('learnings', ' AND owner_id IS NULL')},
         'practiceSets', ${held('practice_sets')}, 'exams', ${held('collection_exams')}, 'materials', ${held('materials', ' AND draft IS NOT NULL')}) AS counts
-      FROM collections c WHERE c.organization_id = ?1 AND c.id = ?3 AND ${staffOf('?3')}`, id).first<CollectionRow & { learners: number; counts: string }>()
+      FROM collections c WHERE c.organization_id = ?1 AND c.id = ?3 AND ${staffOf('?3')}`, id), this.subjectsRead()])
+    const row = found!.results[0] as (CollectionRow & { learners: number; counts: string }) | undefined
     if (!row) return null
     const { learners, counts, ...summary } = row
-    return { ...(await this.collectionsOf([summary]))[0]!, learners, counts: JSON.parse(counts) as CollectionDetail['counts'] }
+    return { ...(await this.collectionsOf([summary]))[0]!, learners, counts: JSON.parse(counts) as CollectionDetail['counts'], subjects: named!.results as Subject[] }
   }
 
   async createCollection({ title, summary, subjectId }: CourseDetails) {
@@ -275,5 +279,26 @@ export class ContentRepository extends ScopedRepository {
       this.audit({ action: 'exam.withdrawn', target: id, detail: new AuditSql("(SELECT json_object('revision', revision) FROM collection_exams WHERE organization_id = ?1 AND id = ?3)") }, { sql: 'changes() > 0', args: [id] }),
     ])
     return this.exam(id)
+  }
+
+  /**
+   * Deletes `id`, a course or something in one, that learners do not see. A course goes once it is empty, a practice set
+   * while it was never published and no exam asks for its questions, and an exam while nobody took it. Whether it did.
+   */
+  async remove(kind: 'collection' | 'set' | 'exam' | 'material', id: string) {
+    const never = {
+      collection: 'EXISTS (SELECT 1 FROM collections c WHERE c.organization_id = ?1 AND c.id = ?3 AND c.published_at IS NULL AND c.archived_at IS NULL)',
+      set: `EXISTS (SELECT 1 FROM practice_sets d WHERE d.organization_id = ?1 AND d.id = ?3 AND d.published_revision IS NULL AND NOT EXISTS (SELECT 1 FROM collection_exams e, json_each(e.draft, '$.sections') asked
+        WHERE e.organization_id = ?1 AND e.collection_id = d.collection_id AND json_extract(asked.value, '$.setId') = d.id))`,
+      exam: 'EXISTS (SELECT 1 FROM collection_exams e WHERE e.organization_id = ?1 AND e.id = ?3 AND e.published_revision IS NULL AND NOT EXISTS (SELECT 1 FROM attempts WHERE organization_id = ?1 AND exam_id = ?3))',
+      material: 'EXISTS (SELECT 1 FROM materials m WHERE m.organization_id = ?1 AND m.id = ?3 AND m.collection_id IS NOT NULL AND m.published_revision IS NULL)',
+    }[kind]
+    const may = `item.organization_id = ?1 AND item.id = ?3 AND item.kind = '${kind}' AND ${allowed('content.write', '?3')} AND ${never} AND NOT EXISTS (SELECT 1 FROM resources WHERE organization_id = ?1 AND parent_id = ?3)`
+    const action = ({ collection: 'collection.deleted', set: 'practice_set.deleted', exam: 'exam.deleted', material: 'material.deleted' } as const)[kind]
+    const [, gone] = await this.db.batch([
+      this.audit({ action, target: id, detail: new AuditSql(`json_object('title', ${resourceName('?3', kindOf('?3'))})`) }, { from: 'resources item', sql: may, args: [id] }),
+      this.prepare(`DELETE FROM resources AS item WHERE ${may} RETURNING id`, id),
+    ])
+    return gone!.results.length > 0
   }
 }

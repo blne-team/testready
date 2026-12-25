@@ -1,4 +1,5 @@
 import { completion, messageText, toolCall, toolResults, type ChatRequest } from '../workers/tests/helpers/completion.ts'
+import { drafted } from './drafted.ts'
 
 /** A provider of models for the journeys, at an address the network does not have: the local site asks it here (`--outbound`). */
 export const provider = {
@@ -20,7 +21,12 @@ export default async function answer(request: Request): Promise<Response | undef
   const told = messageText(asked.messages.findLast(message => message.role === 'user'))
   const page = /<page>\n(.*)\n<\/page>/.exec(told)?.[1]
   if (page) {
-    const looked = toolResults(asked.messages).size > 0
+    const answers = [...toolResults(asked.messages.slice(asked.messages.findLastIndex(message => message.role === 'user'))).values()]
+    const looked = answers.length > 0
+    if (system.includes('this teacher\'s assistant') || system.includes('run their organization')) {
+      const next = drafted(told, JSON.parse(page), answers)
+      return completion(asked, typeof next === 'string' ? { content: next } : { tool_calls: [toolCall(`step-${answers.length}`, ...next)] })
+    }
     if (system.includes('find their way') && !looked) return completion(asked, { content: 'One moment.', tool_calls: [toolCall('look', 'my_learning')] })
     const { lecture, question, right, step } = JSON.parse(page) as { lecture?: string; question?: string; right?: boolean; step?: number }
     const pointed = /<points_at>\n(.*)\n<\/points_at>/.exec(told)?.[1]

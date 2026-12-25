@@ -97,7 +97,7 @@ The time grows mostly with the size of the picture. The code that draws a model 
 | [board-object.ts](../packages/shared/src/board-object.ts) | The kind: a figure, on lesson pages. Its words are its `alt` and the names of its parts, which is what the tutor and screen readers get |
 | [lesson-motion.ts](../packages/shared/src/lesson-motion.ts), [lesson-scene.ts](../packages/shared/src/lesson-scene.ts) | The `view` track, and where a model is looked at from at each moment |
 | [BoardModel.vue](../frontend/src/features/learning/objects/BoardModel.vue), [modelScene.ts](../frontend/src/features/learning/objects/modelScene.ts), [modelRaster.ts](../frontend/src/features/learning/objects/modelRaster.ts) | Turning it by hand or by keyboard, the names of its parts and its views; its scene; and filling the picture |
-| [lesson-guide.ts](../workers/src/mcp/lesson-guide.ts) | When 3D helps and when a drawing is better, with one worked example |
+| [lesson-guide.ts](../workers/src/mcp/guide.ts) | When 3D helps and when a drawing is better, with one worked example |
 
 Nothing changes in access, storage, quotas, export or publication: a model is part of its page.
 

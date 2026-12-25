@@ -28,6 +28,11 @@ declare module 'vue-router' {
 
 const recordKey = (param: string) => (route: RouteLocationNormalizedLoaded) => String(route.params[param] ?? '')
 
+/** What the pages of what someone prepares have in common. */
+const teaching = { needs: pageNeeds('teaching'), partOf: 'teaching' } as const
+/** Learnings are written by staff, and by anyone who may make private ones of their own. */
+const writing = [...pageNeeds('teaching'), 'learning.create'] as const satisfies readonly Permission[]
+
 export const router = createRouter({
   history: createWebHashHistory(),
   // Back and forward restore the scroll position, a link to a section scrolls to it, and a new page starts at the top. A
@@ -62,6 +67,16 @@ export const router = createRouter({
         { path: 'records', name: 'records', component: () => import('@/features/practice/RecordsView.vue') },
         { path: 'attempts/:attemptId', name: 'attempt', component: () => import('@/features/practice/AttemptView.vue'), props: true,
           meta: { layout: 'study', viewKey: recordKey('attemptId') } },
+        { path: 'teach', name: 'teaching', component: () => import('@/features/teach/CoursesView.vue'), meta: { needs: pageNeeds('teaching') } },
+        { path: 'teach/courses/:courseId/:tab?', name: 'teach-course', component: () => import('@/features/teach/CourseView.vue'), props: true, meta: { ...teaching, viewKey: recordKey('courseId') } },
+        // Something new is made in its course; what exists has an address of its own.
+        { path: 'teach/courses/:courseId/new/exam', name: 'teach-exam-new', component: () => import('@/features/teach/questions/ExamPage.vue'), props: true, meta: teaching },
+        { path: 'teach/courses/:courseId/new/material', name: 'teach-material-new', component: () => import('@/features/teach/materials/MaterialPage.vue'), props: true, meta: teaching },
+        { path: 'teach/practice-sets/:setId', name: 'teach-set', component: () => import('@/features/teach/questions/SetPage.vue'), props: true, meta: { ...teaching, viewKey: recordKey('setId') } },
+        { path: 'teach/exams/:examId', name: 'teach-exam', component: () => import('@/features/teach/questions/ExamPage.vue'), props: true, meta: { ...teaching, viewKey: recordKey('examId') } },
+        { path: 'teach/materials/:materialId', name: 'teach-material', component: () => import('@/features/teach/materials/MaterialPage.vue'), props: true, meta: { ...teaching, viewKey: recordKey('materialId') } },
+        { path: 'teach/learnings/:learningId', name: 'teach-learning', component: () => import('@/features/learning/authoring/LearningPage.vue'), props: true, meta: { ...teaching, needs: writing, viewKey: recordKey('learningId') } },
+        { path: 'teach/lectures/:lectureId', name: 'teach-lecture', component: () => import('@/features/learning/authoring/LecturePage.vue'), props: true, meta: { ...teaching, needs: writing, layout: 'study', viewKey: recordKey('lectureId') } },
         // A record chosen from a list is part of its page's address.
         { path: 'manage/people/:memberId?', name: 'people', component: () => import('@/features/people/PeopleView.vue'), props: true, meta: { needs: pageNeeds('people') } },
         { path: 'manage/groups/:groupId?', name: 'groups', component: () => import('@/features/people/GroupsView.vue'), props: true, meta: { needs: pageNeeds('groups') } },

@@ -27,7 +27,7 @@ useEventListener('keydown', (event: KeyboardEvent) => {
 <template>
   <button v-if="assistant.available && !assistant.shown" ref="button" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+J Meta+J" :aria-label="i18n.t(jobWords[assistant.job].ask)"
     class="fixed end-4 z-30 flex h-13 min-w-13 items-center justify-center gap-2 rounded-full bg-primary font-medium text-primary-foreground shadow-lg transition-transform duration-150 ease-out-strong hover:scale-[1.03] focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none active:scale-95 md:end-6 md:px-5"
-    :class="route.name === 'lecture' ? 'bottom-24' : route.meta.layout === 'study' ? 'bottom-5 md:bottom-6' : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6'" @click="assistant.open = true">
+    :class="route.name === 'lecture' || route.name === 'teach-lecture' ? 'bottom-24' : route.meta.layout === 'study' ? 'bottom-5 md:bottom-6' : 'bottom-[calc(var(--phone-navigation-height)+1.25rem+env(safe-area-inset-bottom))] md:bottom-6'" @click="assistant.open = true">
     <Sparkles class="size-5" aria-hidden="true" /><span class="max-md:hidden">{{ i18n.t(jobWords[assistant.job].ask) }}</span>
   </button>
 </template>

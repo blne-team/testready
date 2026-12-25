@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, useId } from 'vue'
+import { onMounted, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import { peopleLimits } from '@testready/shared'
@@ -10,6 +10,7 @@ import { useRequestTask } from '@/app/useRequestTask'
 import PageFrame from '@/ui/PageFrame.vue'
 import ListRow from '@/ui/ListRow.vue'
 import RowList from '@/ui/RowList.vue'
+import { useAssistant } from '@/assistant/useAssistant'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
@@ -27,9 +28,12 @@ defineProps<{ groupId?: string }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const organization = useOrganization()
+const assistant = useAssistant()
 const id = useId()
 const groups = usePagedList('items', peopleApi.groups)
 onMounted(groups.load)
+// One the assistant made on the person's word is listed as soon as it is there.
+watch(() => assistant.lastChange, change => { if (change?.act.startsWith('group_') && change.state === 'done') void groups.load() })
 
 const { busy, message, run } = useRequestTask()
 const making = ref(false)
