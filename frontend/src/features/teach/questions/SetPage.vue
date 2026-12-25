@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { useRead } from '@/app/data'
-import ReadState from '@/app/ReadState.vue'
+import { useRead } from '@/app/requests/data'
+import ReadState from '@/app/requests/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
-import PageFrame from '@/ui/PageFrame.vue'
+import PageFrame from '@/ui/page/PageFrame.vue'
 import { questionsApi } from './api'
 import SetEditor from './SetEditor.vue'
 

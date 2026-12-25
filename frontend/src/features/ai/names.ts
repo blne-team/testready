@@ -1,6 +1,6 @@
 import { hostedAiProviders, type AiConfiguration, type AiCredential, type AiProvider } from '@testready/shared'
 import type { useI18nStore } from '@/i18n/store'
-import { mediaLabels } from '@/app/mediaLabels'
+import { mediaLabels } from '@/app/content/mediaLabels'
 
 export const providerName = (i18n: ReturnType<typeof useI18nStore>, provider: AiProvider) =>
   hostedAiProviders[provider].baseURL ? hostedAiProviders[provider].name : i18n.t(provider === 'pi-image' ? 'aiProviderImages' : 'aiProviderOther')

@@ -6,7 +6,7 @@ An answer may take ten minutes (`assistantLimits.runMs`). A Worker request lasts
 
 ## How it works
 
-**Each conversation has a Durable Object, and its answers are made there** ([conversation-run.ts](../../workers/src/assistant/conversation-run.ts)). An object is not cancelled when its caller goes. A conversation has one run at a time, so everything about the run is found by the conversation's id.
+**Each conversation has a Durable Object, and its answers are made there** ([conversation-run.ts](../../workers/src/assistant/answers/conversation-run.ts)). An object is not cancelled when its caller goes. A conversation has one run at a time, so everything about the run is found by the conversation's id.
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +30,7 @@ sequenceDiagram
 
 | Part | How |
 | --- | --- |
-| **Asking** | The Worker admits the request and hands it on as it is. The object answers it with routes of the application's own ([answering.ts](../../workers/src/assistant/answering.ts)), which admit the person again by the same rule. A question sent twice is answered once |
+| **Asking** | The Worker admits the request and hands it on as it is. The object answers it with routes of the application's own ([answering.ts](../../workers/src/assistant/answers/answering.ts)), which admit the person again by the same rule. A question sent twice is answered once |
 | **Coming back** | The first time someone opens the assistant on a page, it asks once whether anything is being answered (`GET …/assistant/running`). A conversation from the list says so itself (`running`). Following it (`GET …/conversations/:id/run`) begins with all that came before, in as few events as say it |
 | **A connection that breaks** | The page follows the run once more, and says what went wrong only when that fails too |
 | **Stopping** | Reaches the object at once. D1 still decides before each model request whether a run may go on, since access can end and an exam can begin |

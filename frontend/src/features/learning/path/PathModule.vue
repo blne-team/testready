@@ -4,10 +4,10 @@ import { ChevronDown } from '@lucide/vue'
 import type { LectureAttempt } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { useLayoutBreakpoints } from '@/ui/breakpoints'
-import ContentName from '@/ui/ContentName.vue'
+import ContentName from '@/ui/text/ContentName.vue'
 import { Button } from '@/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/components/collapsible'
-import type { learnerOutline } from '../outline'
+import type { learnerOutline } from '../overview/outline'
 import PathLecture from './PathLecture.vue'
 
 /**

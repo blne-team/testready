@@ -28,7 +28,7 @@ flowchart LR
 
 | Idea | givemotion | showtime | TestReady today |
 | --- | --- | --- | --- |
-| A frame depends only on the time, never on what played before | Virtual clock over any web code | "Every frame is a pure function of `t`" | **Yes.** [lesson-scene.ts](../packages/shared/src/lesson-scene.ts) rebuilds any step at any moment |
+| A frame depends only on the time, never on what played before | Virtual clock over any web code | "Every frame is a pure function of `t`" | **Yes.** [lesson-scene.ts](../packages/shared/src/lesson/lesson-scene.ts) rebuilds any step at any moment |
 | Visuals timed to spoken words | `@pricing` in any time field | Reveals read word times from the voice | **No.** Cues are fractions of a step |
 | New voice or wording | Times follow the words | `retime --from-voice` | **Partly.** Fractions mostly survive a new voice, but not new words |
 | Movement has a natural curve | Chosen by kind of move | House defaults | **No.** Cues move at constant speed |
@@ -72,7 +72,7 @@ Each check has a name, a place and a suggested fix, so a person or an agent can 
 | Words cut off | A part of the page holds more than it shows | Red outline on the picture | Built |
 | `text_small`, `contrast_low` | Text too small on a phone, or hard to see | Warning | Planned |
 
-- Checks that need only the lesson's data are in [lesson-checks.ts](../packages/shared/src/lesson-checks.ts), so the editor, `write_lesson` and `check_lesson` all give the same answer.
+- Checks that need only the lesson's data are in [lesson-checks.ts](../packages/shared/src/lesson/lesson-checks.ts), so the editor, `write_lesson` and `check_lesson` all give the same answer.
 - Checks that need the drawn page run where the page is drawn: the author's browser, or the one that takes an agent's picture.
 - The numbers, such as six objects or the reading speed, are to be tuned on real lessons.
 

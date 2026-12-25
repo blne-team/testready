@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import { narrationLimits, newId, storedFileLimits, type LessonDocument, type LessonNarration } from '@testready/shared'
-import { removeUnusedFiles } from '../src/learning/stored-file-uses'
+import { removeUnusedFiles } from '../src/learning/storage/stored-file-uses'
 import { expectStatus, json, streamStatus } from './helpers/api'
 import { authorOf, draftLecture, lectureFixture, offerMedia, prepareNarration as prepareAll } from './helpers/authoring'
 import { sampleLesson, spoken, firstPage, lessonSave } from './helpers/lessons'

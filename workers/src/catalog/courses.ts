@@ -1,11 +1,11 @@
 import { courseLimits, noSubject, type Course, type LearningPlace } from '@testready/shared'
-import { collectionOpen } from '../access/conditions'
+import { collectionOpen } from '../access/sql/conditions'
 import { me, withMe } from '../access/repository'
-import { freeInside, givenTo, heldAt, holdings, placesOf } from '../access/rule'
-import { badRequest, type RequestContext } from '../platform/http'
-import { agentSession } from '../platform/identity'
-import { idField, parseValue, trimmedField } from '../platform/request'
-import { newestRelease } from './releases'
+import { freeInside, givenTo, heldAt, holdings, placesOf } from '../access/sql/rule'
+import { badRequest, type RequestContext } from '../platform/web/http'
+import { agentSession } from '../platform/web/identity'
+import { idField, parseValue, trimmedField } from '../platform/web/request'
+import { newestRelease } from './questions/releases'
 
 /**
  * A course as one person finds it, in SQL (design/platform/courses.md): how much of it opens for them, whether it is on

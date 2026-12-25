@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { requestBodyLimits } from '@testready/shared'
 import staticHeaders from '../../frontend/public/_headers?raw'
 import site from '../src/site'
-import { signInLimits } from '../src/platform/auth-endpoints'
+import { signInLimits } from '../src/platform/web/auth-endpoints'
 import { api, call, directSession, expectStatus, json } from './helpers/api'
 import { organization } from './helpers/organizations'
 

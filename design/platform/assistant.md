@@ -24,7 +24,7 @@ TestReady is a learning system built around an agent. A button floats on every p
 
 **One conversation can cross jobs.** A teacher who studies someone else's course has a tutor there, and their assistant back in their own. The job sets how it speaks and which tools come first. What it may do is always the person's own access, never the job.
 
-**Built in** [assistant](../../workers/src/assistant). A question names the place it is asked from (`assistantPlace` in [assistant.ts](../../packages/shared/src/assistant.ts)), and the place gives the job.
+**Built in** [assistant](../../workers/src/assistant). A question names the place it is asked from (`assistantPlace` in [assistant.ts](../../packages/shared/src/assistant/assistant.ts)), and the place gives the job.
 
 | Part | Is |
 | --- | --- |
@@ -105,7 +105,7 @@ Elsewhere it does not speak first. A greeting on every page is noise.
 | **3. The office's assistant** | Suggestions of changes others see, with the button that carries them out | "Open lectures 1 to 10 to the evening class" is one request and one press |
 | **4. Boards** | The learner's board as [a place they work on together](learning-with-agents.md) | As described there |
 
-**A picture and a voice.** Where the person's model reads pictures, they attach or paste one with a question. The browser makes it fit `assistantLimits.pictureBytes`. It is stored for them alone, counts toward their files, goes to the model with the question and with the next few, and is deleted with the conversation ([conversation-pictures.ts](../../workers/src/tutor/conversation-pictures.ts)). Where the organization has transcription, they may say a question of up to a minute. Its words come into the box for them to change and send, so any text model can answer it, and the recording is kept nowhere ([speech.ts](../../workers/src/assistant/speech.ts)).
+**A picture and a voice.** Where the person's model reads pictures, they attach or paste one with a question. The browser makes it fit `assistantLimits.pictureBytes`. It is stored for them alone, counts toward their files, goes to the model with the question and with the next few, and is deleted with the conversation ([conversation-pictures.ts](../../workers/src/teaching/conversation-pictures.ts)). Where the organization has transcription, they may say a question of up to a minute. Its words come into the box for them to change and send, so any text model can answer it, and the recording is kept nowhere ([speech.ts](../../workers/src/assistant/conversations/speech.ts)).
 
 **Not there yet,** though the released site has it: sending a file, reading a reply aloud, adding to a question while it is answered, sharing a reply with the staff, and trying a skill or a guide before it is used. Drawing comes with boards. A lesson's own question does not speak first after a mistake yet; its *Ask about this* does the same with one press.
 

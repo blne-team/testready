@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fillTriangles } from '../src/features/learning/objects/modelRaster.ts'
+import { fillTriangles } from '../src/lesson/objects/modelRaster.ts'
 
 const [width, height] = [20, 10]
 /** One colour for every light, or as many as `shades` has. */

@@ -2,10 +2,10 @@ import type {
   AuthoredModule, DraftLessonPages, LearningDraft, LearningInput, LearningWorkspace, LectureChange, LectureDraft, LectureDraftRead, LectureInput, MaterialSectionPage, ModuleInput,
   PreparedNarration, PublishedLearning, PublishedPart, ReleaseQuestionPage, SetRelease, SyllabusChange, SyllabusOrder, TutorGuideDraft,
 } from '@testready/shared'
-import { about, whole } from '@/app/data'
-import { withQuery } from '@/app/http'
-import { orgRead } from '@/app/organization'
-import { readLesson } from '../lesson/lessonPages'
+import { about, whole } from '@/app/requests/data'
+import { withQuery } from '@/app/requests/http'
+import { orgRead } from '@/app/access/organization'
+import { readLesson } from '@/lesson/player/lessonPages'
 
 const teaching = about('teaching')
 const kinds = { learning: 'learnings', module: 'modules', lecture: 'lectures' } as const

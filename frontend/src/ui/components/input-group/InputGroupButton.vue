@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
-import type { InputGroupButtonVariants } from "."
+import type { InputGroupButtonVariants } from "./"
 import type { ButtonVariants } from '@/ui/components/button'
 import { cn } from "cn"
 import { Button } from '@/ui/components/button'
-import { inputGroupButtonVariants } from "."
+import { inputGroupButtonVariants } from "./"
 
 interface InputGroupButtonProps {
   variant?: ButtonVariants["variant"]

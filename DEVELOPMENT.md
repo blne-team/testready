@@ -127,38 +127,39 @@ contracts needs both apps' type checks.
 | Source | Tests and checks |
 | --- | --- |
 | `workers/src/platform` | `security`, `isolation`, `stored-files`; `quotas.ts` and `group-settings.ts` also `settings`, `own-materials`, `ai-profiles`; `lesson-pages.ts` also `study`, `authoring`, `lecture-narration`, `cpu-budget`; `stored-objects.ts` also `question-images`, `materials`, `own-materials`; `http.ts` and `request.ts` serve every route: the whole suite |
-| `workers/src/access`, `packages/shared/src/permissions.ts`, `roles.ts` | `access-rule`, `opening`, `courses`, `study`, `members`, `groups-and-roles`, `isolation`, `mcp` (`agents.ts`); shared `permissions`; browser journey `managing` |
-| `workers/src/ai`, `packages/shared/src/hosted-ai.ts` | `ai-profiles`, `ai-capabilities`, `media-queue` (concurrency and failure in workerd), `lecture-narration`, `materials`, `practice`; shared `hostedAiEndpoint` |
+| `workers/src/access`, `packages/shared/src/access/permissions.ts`, `roles.ts` | `access-rule`, `opening`, `courses`, `study`, `members`, `groups-and-roles`, `isolation`, `mcp` (`agents.ts`); shared `permissions`; browser journey `managing` |
+| `workers/src/ai`, `packages/shared/src/settings/hosted-ai.ts` | `ai-profiles`, `ai-capabilities`, `media-queue` (concurrency and failure in workerd), `lecture-narration`, `materials`, `practice`; shared `hostedAiEndpoint` |
 | `workers/src/sign-in` | `sign-in`, `members`, `security`, `isolation` |
 | `workers/src/catalog` | `courses`, `practice`, `exams`, `mistakes`, `study`, `question-images`, `materials`, `material-search`, `own-materials`, `course-pack`, `unit/material-query`; `material-text.ts` also `cpu-budget` |
-| `workers/src/tutor`, `tutor-skills/` | `skills`, `unit/skill-files` (loads every `SKILL.md`), `assistant`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) |
-| `workers/src/learning` | `study`, `courses`, `authoring`, `mistakes`, `lecture-narration`, `own-materials`, `stored-files`, `unit/narration-clips`, `mcp`; `authoring-input.ts` also `cpu-budget` |
+| `workers/src/teaching`, `tutor-skills/` | `skills`, `unit/skill-files` (loads every `SKILL.md`), `assistant`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) |
+| `workers/src/learning` | `study`, `courses`, `authoring`, `mistakes`, `lecture-narration`, `own-materials`, `stored-files`, `unit/narration-clips`, `mcp`; `authoring/input.ts` also `cpu-budget` |
 | `workers/src/practice` | `practice`, `exams`, `mistakes`, `courses`, `study`, `question-images`, `isolation` |
 | `workers/src/management` | `members`, `groups-and-roles`, `opening`, `settings`, `content`, `materials`, `exams`, `isolation` |
 | `workers/src/mcp` | `mcp`, `assistant`, `security`, `unit/guide`; browser journey `connecting` |
-| `workers/src/assistant`, `packages/shared/src/assistant.ts` | `assistant`, `unit/gives-away`, `unit/links`; browser journeys `assistant`, `teaching`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) after a change of `instructions.ts` |
+| `workers/src/assistant`, `packages/shared/src/assistant/assistant.ts` | `assistant`, `unit/gives-away`, `unit/links`; browser journeys `assistant`, `teaching`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) after a change of `instructions.ts` |
 | `workers/src/export` | `export` |
 | `workers/src/app.ts`, `workers/src/site.ts` | `security`; every integration test passes through both |
 | `workers/schema.sql` | the whole suite |
 | `workers/scripts/course-pack.ts` | `course-pack`, and the local site, which loads one |
 | `workers/scripts/operator-link.mjs`, `account-link.mjs`, `preview-local.mjs`, `frontend/scripts/preview-dev.mjs` | run the script (`pnpm preview:local` or `pnpm dev:local` for the preview) |
-| `frontend/src/app`, `ui` | frontend type check, lint and tests; browser journeys `access`, `finding`, `keyboard`; `ui/documentText.ts` and what it reads with also a DOCX, PDF and audio upload in the preview |
+| `frontend/src/app`, `ui` | frontend type check, lint and tests; browser journeys `access`, `finding`, `keyboard`; `ui/documents/documentText.ts` and what it reads with also a DOCX, PDF and audio upload in the preview |
 | `frontend/src/assistant` | frontend checks; Worker `assistant`; browser journeys `assistant`, `keyboard`, and look at a lecture with it open on a phone |
 | `frontend/src/i18n` | frontend type check (every locale complete), frontend `plurals` |
 | `frontend/src/features/account` | frontend checks, frontend `policies`; browser journeys `access`, `connecting`, `studying` (own data); Worker `sign-in`, `mcp`, `export` |
 | `frontend/src/features/ai` | frontend checks; Worker `ai-profiles`, `ai-capabilities`, `skills`; the journey `ai`, whose model provider is `e2e/provider.ts` |
-| `frontend/src/features/learning` | frontend checks and tests; Worker `study`, `courses`, `authoring`, `mistakes`, `lecture-narration`; browser journeys `studying`, `exploring`, `finding`, `reading`, `teaching`; for `lesson/`, `objects/` and `board/`, a lecture on desktop and phone in the preview |
+| `frontend/src/features/learning` | frontend checks and tests; Worker `study`, `courses`, `authoring`, `mistakes`, `lecture-narration`; browser journeys `studying`, `exploring`, `finding`, `reading`, `teaching` |
+| `frontend/src/lesson` | frontend checks, frontend `lessonPlayback`, `boardItems`, `boardSnapshot`, `modelRaster`; browser journeys `studying`, `teaching`; a lecture on desktop and phone in the preview |
 | `frontend/src/features/people` | frontend checks; browser journeys `managing`, `access`, `asking`; Worker `members`, `groups-and-roles`, `opening` |
 | `frontend/src/features/practice` | frontend checks, frontend `requests` (starting, answering, conflicts); browser journeys `practising`, `keyboard`; Worker `practice`, `exams`, `mistakes` |
 | `frontend/src/features/settings` | frontend checks; Worker `settings`; the journey `setting-up` |
 | `frontend/src/features/teach` | frontend checks, frontend `materialSave`; Worker `content`, `materials`, `exams`; browser journey `teaching` |
-| `packages/shared/src/board*.ts`, `lesson*.ts`, `plot*.ts`, `storyboard.ts`, `illustration.ts`, `lottie.ts`, `raster-image.ts` | every shared test; frontend `lessonPlayback`, `boardItems`, `boardSnapshot`; Worker `authoring`, `study`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
-| `packages/shared/src/material.ts`, `speech-clip.ts` | shared `material`; frontend `outlineSections`, `documentText`, `materialText`; Worker `materials`, `own-materials` |
-| `packages/shared/src/item.ts`, `draft-question.ts`, `question.ts` | shared `item`, `practiceSetFile`, `lesson`; Worker `practice`, `exams`, `study`, `mistakes`, `course-pack` |
-| `packages/shared/src/errors.ts` | shared `hostedErrorCodes` |
-| `packages/shared/src/ids.ts`, `limits.ts`, `batches.ts` | shared `ids`, `batches`, `practiceSetFile`, `lesson`; Worker `cpu-budget`, `materials`, `content` |
-| `packages/shared/src/speech-text.ts` | shared `speech-text`; Worker `unit/narration-clips`, `lecture-narration` |
-| `packages/shared/src/quotas.ts`, `settings.ts` | Worker `settings`, `own-materials`, `authoring` |
+| `packages/shared/src/board/`, `lesson/` | every shared test; frontend `lessonPlayback`, `boardItems`, `boardSnapshot`; Worker `authoring`, `study`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
+| `packages/shared/src/content/material.ts`, `speech-clip.ts` | shared `material`; frontend `outlineSections`, `documentText`, `materialText`; Worker `materials`, `own-materials` |
+| `packages/shared/src/questions/item.ts`, `draft-question.ts`, `question.ts` | shared `item`, `practiceSetFile`, `lesson`; Worker `practice`, `exams`, `study`, `mistakes`, `course-pack` |
+| `packages/shared/src/base/errors.ts` | shared `hostedErrorCodes` |
+| `packages/shared/src/base/ids.ts`, `limits.ts`, `batches.ts` | shared `ids`, `batches`, `practiceSetFile`, `lesson`; Worker `cpu-budget`, `materials`, `content` |
+| `packages/shared/src/assistant/speech-text.ts` | shared `speech-text`; Worker `unit/narration-clips`, `lecture-narration` |
+| `packages/shared/src/settings/quotas.ts`, `settings.ts` | Worker `settings`, `own-materials`, `authoring` |
 | other `packages/shared/src` files | both apps' type checks, and the Worker tests of their domain (for example `agents.ts` → `mcp`; `accounts.ts` → `sign-in`; `member-export.ts` → `export`) |
 
 Test files are in `workers/tests/<name>.test.ts` (integration), `workers/tests/unit/<name>.test.ts` (unit),
@@ -189,7 +190,7 @@ lists the commits since the previous version tag. Releasing doesn't deploy: depl
 
 | Change | Where |
 | --- | --- |
-| App name and logo path | [product.ts](frontend/src/app/product.ts) |
+| App name and logo path | [product.ts](frontend/src/app/shell/product.ts) |
 | Logo source | [testready.svg](assets/brand/testready.svg); update the browser logo and favicons in [frontend/public](frontend/public) |
 | Interface text, one module per language | [i18n](frontend/src/i18n) |
 | Privacy policy and terms, one folder per language | [policies](frontend/src/features/account/policies) |

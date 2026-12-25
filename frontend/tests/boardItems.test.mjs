@@ -5,12 +5,12 @@ import { runnerImport } from 'vite'
 import { boardComponents, boardObject, newId } from '@testready/shared'
 
 /**
- * The board in the browser: which layer draws each kind, a pen stroke as the items it takes (`board/useBoardGestures.ts`),
- * and what the camera follows (`board/useBoardCamera.ts`).
+ * The board in the browser: which layer draws each kind, a pen stroke as the items it takes (`lesson/board/useBoardGestures.ts`),
+ * and what the camera follows (`lesson/board/useBoardCamera.ts`).
  */
 const load = async path => (await runnerImport(path, { configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } } })).module
-const { strokesOf } = await load('/src/features/learning/board/useBoardGestures.ts')
-const { boardLayout, isObjectItem, cameraFlightMs } = await load('/src/features/learning/board/board-map.ts')
+const { strokesOf } = await load('/src/lesson/board/useBoardGestures.ts')
+const { boardLayout, isObjectItem, cameraFlightMs } = await load('/src/lesson/board/board-map.ts')
 
 const note = (text = 'A note') => ({ id: newId(), kind: 'note', box: { x: 0, y: 0, width: 240, height: 156 }, text, color: 'yellow' })
 
@@ -42,7 +42,7 @@ test('a long pen stroke goes on in consecutive valid strokes, each starting wher
 })
 
 test('the camera follows the tutor above the controls until the learner moves the view', async t => {
-  const { useBoardCamera } = await load('/src/features/learning/board/useBoardCamera.ts')
+  const { useBoardCamera } = await load('/src/lesson/board/useBoardCamera.ts')
   const scope = effectScope()
   const preview = ref([])
   const controls = ref(80)

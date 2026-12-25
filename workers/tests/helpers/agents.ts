@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers'
 import { expect } from 'vitest'
 import { accountPages, agentScope, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest, type AgentRolesInput } from '@testready/shared'
-import { AgentConnections } from '../../src/access/agents'
-import { AGENT_SESSION_HEADER } from '../../src/platform/agent-endpoints'
+import { AgentConnections } from '../../src/access/accounts/agents'
+import { AGENT_SESSION_HEADER } from '../../src/platform/web/agent-endpoints'
 import { api, call, cookieOf, cookies, origin } from './api'
 import { sessionDigestOf, type TestMember } from './organizations'
 

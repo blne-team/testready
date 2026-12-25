@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { learningLimits, type LearningOverview } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import { latestCompletedCheckpoints } from '../checkpointResults'
-import { learnerOutline, syllabusModules } from '../outline'
+import { latestCompletedCheckpoints } from '../overview/checkpointResults'
+import { learnerOutline, syllabusModules } from '../overview/outline'
 import PathModule from './PathModule.vue'
 
 /**

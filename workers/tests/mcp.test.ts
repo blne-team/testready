@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import { agentLimits, agentRequestLimits, agentScope, newId, sectionBatches, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
-import { AGENT_SESSION_HEADER } from '../src/platform/agent-endpoints'
+import { AGENT_SESSION_HEADER } from '../src/platform/web/agent-endpoints'
 import { mcpHandler } from '../src/mcp/server'
 import { account, api, call, expectStatus, json, origin, sessionToken, streamStatus, upload } from './helpers/api'
 import { citedMaterial, draftLecture, lectureFixture, offerMedia } from './helpers/authoring'

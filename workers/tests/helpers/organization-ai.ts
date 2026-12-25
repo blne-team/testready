@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { dayMs, hostedAiProviders, newId, type AiConfiguration, type HostedAiProvider } from '@testready/shared'
-import { sealCredential } from '../../src/ai/credentials'
+import { sealCredential } from '../../src/ai/text/credentials'
 import { json } from './api'
 import { unique } from './fixtures'
 import { providerEndpoint, staffApiKey } from './model-provider'

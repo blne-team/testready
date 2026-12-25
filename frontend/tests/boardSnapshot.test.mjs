@@ -30,7 +30,7 @@ test('each item is painted on its own board: a lesson page\'s on the chalkboard,
   }
   const elements = { chalk: view('chalk', '#1f2c28'), paper: view('paper', '#ffffff') }
   const layer = { querySelector: selector => elements[/data-item-id="(\w+)"/.exec(selector)[1]] ?? null }
-  const { boardSnapshot } = await load('/src/features/learning/board/boardSnapshot.ts')
+  const { boardSnapshot } = await load('/src/lesson/board/boardSnapshot.ts')
   const item = (id, x) => ({ id, kind: 'image', box: { x, y: 0, width: 100, height: 50 } })
   const picture = await boardSnapshot(layer, [item('chalk', 0), item('paper', 200)])
   assert.equal(picture, 'data:image/jpeg;base64,AAAA')

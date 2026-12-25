@@ -4,15 +4,15 @@ import {
   aiCapabilities, aiFieldLimits, aiSystemPromptLimits, aiProvidersFor, aiTaskLimits, aiUsageLimits, groupPriority, hostedAiMaxTokens, hostedAiProfileLimits as profileLimits,
   allowsAiEndpoint, hostedAiProviderIds, hostedAiProviders, hostedAiReasoningEfforts, isLocale, normalizeAiEndpoint, speechLimits, supportedLocales, textBodyBytes, type AiCapability, type AiProfileSettings, type Locale,
 } from '@testready/shared'
-import { gatewayTimeout, hostedAiModelId, type TextCompletion } from './model'
-import { aiCredentialNamePattern, aiKeyPattern, endpointPolicy } from './credentials'
-import { MemberAllowances } from './allowance'
+import { gatewayTimeout, hostedAiModelId, type TextCompletion } from './text/model'
+import { aiCredentialNamePattern, aiKeyPattern, endpointPolicy } from './text/credentials'
+import { MemberAllowances } from './text/allowance'
 import { AiConfigurationRepository, systemPromptField, type AiConfigurationError } from './settings'
 import { inPersonOnly, lostAccess, organizationRoute, unchanged } from '../access/routes'
-import { AiProviderError, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { admitRequest, type AiAdmission } from './burst'
-import { probeAudio } from './capabilities'
-import { idField, idParam, notFound, numberParam, parsed, parseValue, revisionField, sortCursor } from '../platform/request'
+import { AiProviderError, fail, requestBodyLimit, type App, type RequestContext } from '../platform/web/http'
+import { admitRequest, type AiAdmission } from './text/burst'
+import { probeAudio } from './media/capabilities'
+import { idField, idParam, notFound, numberParam, parsed, parseValue, revisionField, sortCursor } from '../platform/web/request'
 
 /** An organization's AI, as its staff manage it. */
 export const aiRoutes = new Hono<App>()

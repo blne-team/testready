@@ -2,7 +2,7 @@
 import { ArrowRight, Timer } from '@lucide/vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { domainIcons as domain } from '@/ui/domainIcons'
-import ListRow from '@/ui/ListRow.vue'
+import ListRow from '@/ui/lists/ListRow.vue'
 
 /** One thing that waits for the learner: a link to it, or a button that starts it. The tone says what kind of thing it is. */
 defineProps<{ tone: 'urgent' | 'retry' | 'exam'; title: string; detail: string; to?: RouteLocationRaw; disabled?: boolean }>()

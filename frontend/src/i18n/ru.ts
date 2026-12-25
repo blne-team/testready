@@ -1,4 +1,4 @@
-import { product } from '../app/product'
+import { product } from '../app/shell/product'
 import type { Messages } from './en'
 
 export const ru: Messages = {

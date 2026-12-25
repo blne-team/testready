@@ -4,13 +4,13 @@ import {
   materialSectionLimits, narrationLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches,
   learnerLesson, lottieMediaType, pageLimits, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
-import { timedSpeechOf } from '../src/ai/timed-speech'
-import { lessonPagesOf } from '../src/platform/lesson-pages'
-import { lessonSaveBody } from '../src/learning/authoring-input'
-import { prepareTools } from '../src/mcp/prepare'
-import type { ToolContext } from '../src/mcp/tool'
-import { materialPassages } from '../src/catalog/material-text'
-import { digest, toBase64 } from '../src/platform/digest'
+import { timedSpeechOf } from '../src/ai/media/timed-speech'
+import { lessonPagesOf } from '../src/platform/storage/lesson-pages'
+import { lessonSaveBody } from '../src/learning/authoring/input'
+import { prepareTools } from '../src/mcp/tools/prepare'
+import type { ToolContext } from '../src/mcp/tools/tool'
+import { materialPassages } from '../src/catalog/materials/material-text'
+import { digest, toBase64 } from '../src/platform/crypto/digest'
 
 /**
  * The CPU the largest request of each batched save takes on the Workers runtime: its synchronous work, from the body's

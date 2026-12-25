@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { newId } from '@testready/shared'
-import { useRead } from '@/app/data'
-import ReadState from '@/app/ReadState.vue'
+import { useRead } from '@/app/requests/data'
+import ReadState from '@/app/requests/ReadState.vue'
 import { useAssistantPlace } from '@/assistant/place'
 import { useI18nStore } from '@/i18n/store'
-import PageFrame from '@/ui/PageFrame.vue'
+import PageFrame from '@/ui/page/PageFrame.vue'
 import { materialsApi } from './api'
 import MaterialEditor from './MaterialEditor.vue'
 

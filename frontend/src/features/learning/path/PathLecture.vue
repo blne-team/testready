@@ -3,12 +3,12 @@ import { computed } from 'vue'
 import { Check, Clock, Lock } from '@lucide/vue'
 import type { LectureAttempt } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
-import ContentName from '@/ui/ContentName.vue'
-import LockedBadge from '@/ui/LockedBadge.vue'
+import ContentName from '@/ui/text/ContentName.vue'
+import LockedBadge from '@/ui/notices/LockedBadge.vue'
 import { Badge } from '@/ui/components/badge'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/ui/components/item'
-import LectureBoard from '../LectureBoard.vue'
-import type { learnerOutline } from '../outline'
+import LectureBoard from '../lectures/LectureBoard.vue'
+import type { learnerOutline } from '../overview/outline'
 
 /**
  * A lecture on the path: its place, its board, and where the learner is in it. An open one leads to its lesson, a locked one

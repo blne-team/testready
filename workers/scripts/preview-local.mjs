@@ -9,7 +9,7 @@ import { build } from 'esbuild'
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare'
 import { experimental_readRawConfig } from 'wrangler'
 import { newId } from '@testready/shared'
-import { digest, randomToken } from '../src/platform/digest.ts'
+import { digest, randomToken } from '../src/platform/crypto/digest.ts'
 import { accountLink } from './account-link.mjs'
 import { loadCourse } from './course-pack.ts'
 

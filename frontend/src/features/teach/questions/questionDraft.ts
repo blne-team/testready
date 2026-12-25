@@ -1,6 +1,6 @@
 import { toRaw } from 'vue'
 import { item, newId, type Question } from '@testready/shared'
-import type { SchemaIssue } from '@/app/schemaIssues'
+import type { SchemaIssue } from '@/app/requests/schemaIssues'
 
 export const blankQuestion = (): Question =>
   ({ id: newId(), item: { prompt: '', interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: '', correct: true }, { id: 'b', text: '', correct: false }] } } })

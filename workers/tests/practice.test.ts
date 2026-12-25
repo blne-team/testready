@@ -1,7 +1,7 @@
 import { itemView, newId, pageLimits, type AttemptCommand, type ItemPage, type LearnerSet } from '@testready/shared'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { Waiting } from '../src/learning/waiting'
+import { Waiting } from '../src/learning/study/waiting'
 import { applyCommand } from '../src/practice/attempts'
 import { PracticeOffers } from '../src/practice/offers'
 import { Attempts } from '../src/practice/repository'

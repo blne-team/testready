@@ -8,7 +8,7 @@ import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 /**
- * How material text reads (`src/ui/MaterialText.vue`): a Markdown section with its tables and math rendered, and a plain one (a PDF's) as
+ * How material text reads (`src/ui/text/MaterialText.vue`): a Markdown section with its tables and math rendered, and a plain one (a PDF's) as
  * written.
  */
 const root = `${import.meta.dirname}/..`
@@ -23,7 +23,7 @@ const server = await createServer({
   resolve: { alias: { '@': `${root}/src` } }, server: { middlewareMode: true, ws: false },
 })
 after(() => server.close())
-const { default: MaterialText } = await server.ssrLoadModule('/src/ui/MaterialText.vue')
+const { default: MaterialText } = await server.ssrLoadModule('/src/ui/text/MaterialText.vue')
 
 /** The HTML of a section's text (`MaterialText` with `props`), on Vue's server renderer. */
 const rendered = props => renderToString(createSSRApp({ render: () => h(MaterialText, props) }).use(createPinia()))

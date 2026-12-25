@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardObject } from '../src/board-object-schema.ts'
-import { boardObjectText } from '../src/board-object.ts'
-import { learnerLesson, lessonDocument } from '../src/lesson.ts'
-import { lessonScene } from '../src/lesson-scene.ts'
+import { boardObject } from '../src/board/board-object-schema.ts'
+import { boardObjectText } from '../src/board/board-object.ts'
+import { learnerLesson, lessonDocument } from '../src/lesson/lesson.ts'
+import { lessonScene } from '../src/lesson/lesson-scene.ts'
 
 const media = '0193f6b2-6c1e-7a00-8000-000000000001'
 const svg = `<svg viewBox="0 0 100 50"><g id="needle"><path d="M50 50 L10 10" stroke="black"/></g></svg>`

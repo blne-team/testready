@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { modelLimits } from '../src/board-model.ts'
-import { lessonDocument, learnerLesson, lessonPageText } from '../src/lesson.ts'
-import { lessonScene } from '../src/lesson-scene.ts'
+import { modelLimits } from '../src/board/board-model.ts'
+import { lessonDocument, learnerLesson, lessonPageText } from '../src/lesson/lesson.ts'
+import { lessonScene } from '../src/lesson/lesson-scene.ts'
 
 const block = { shape: 'box', size: [1, 1, 1], at: [0, 0, 0], color: 'steel' }
 const parts = [

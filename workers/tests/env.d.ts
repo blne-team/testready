@@ -1,5 +1,5 @@
 import type { D1Migration } from 'cloudflare:test'
-import type { Bindings } from '../src/platform/http'
+import type { Bindings } from '../src/platform/web/http'
 
 declare global {
   namespace Cloudflare {

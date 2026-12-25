@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRead } from '@/app/data'
-import ReadState from '@/app/ReadState.vue'
+import { useRead } from '@/app/requests/data'
+import ReadState from '@/app/requests/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
-import PageFrame from '@/ui/PageFrame.vue'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import PageFrame from '@/ui/page/PageFrame.vue'
+import WorkspaceNotice from '@/ui/notices/WorkspaceNotice.vue'
 import { questionsApi } from './api'
 import ExamEditor from './ExamEditor.vue'
-import { useCourseTrail } from '../useCourseTrail'
+import { useCourseTrail } from '../courses/useCourseTrail'
 
 /** An exam as those who prepare it see it, or a new one of the course in the address. */
 const props = defineProps<{ examId?: string; courseId?: string }>()

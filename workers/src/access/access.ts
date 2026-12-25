@@ -1,7 +1,7 @@
 import { effectivePermissions, type Permission } from '@testready/shared'
-import { examUnderWay } from './conditions'
-import { actingMember, allowed, heldAnywhere, heldOn, inPerson, knows, signedIn } from './rule'
-import { recordsOf } from './sessions'
+import { examUnderWay } from './sql/conditions'
+import { actingMember, allowed, heldAnywhere, heldOn, inPerson, knows, signedIn } from './sql/rule'
+import { recordsOf } from './accounts/sessions'
 
 /** Where a request acts: one organization, in one session. Who acts, and through which agent, follows from the session in SQL. */
 export interface Scope {

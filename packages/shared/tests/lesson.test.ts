@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs'
-import { lessonScene } from '../src/lesson-scene.ts'
+import { lessonScene } from '../src/lesson/lesson-scene.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   learnerLesson, lessonDocument, lessonQuestion, lessonQuestionIds, lessonPageText, lessonReachable, lessonSteps, type LessonDocument,
-} from '../src/lesson.ts'
-import { lessonProblems } from '../src/lesson-checks.ts'
-import { boardObjectLimits, stepWords } from '../src/board-object.ts'
-import { plotLimits } from '../src/plot.ts'
-import { narrationLimits } from '../src/lesson.ts'
-import { workerLimits } from '../src/limits.ts'
+} from '../src/lesson/lesson.ts'
+import { lessonProblems } from '../src/lesson/lesson-checks.ts'
+import { boardObjectLimits, stepWords } from '../src/board/board-object.ts'
+import { plotLimits } from '../src/board/plot.ts'
+import { narrationLimits } from '../src/lesson/lesson.ts'
+import { workerLimits } from '../src/base/limits.ts'
 
 test('a round of narration clips fits a request\'s subrequests', () => {
   assert.ok(narrationLimits.clipsPerRequest >= 1 && narrationLimits.clipsPerRequest * 3 < workerLimits.subrequests)

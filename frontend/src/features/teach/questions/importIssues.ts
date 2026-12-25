@@ -1,5 +1,5 @@
 import { interactionKinds, itemLimits, optionLetters } from '@testready/shared'
-import { schemaIssueText, type SchemaIssue } from '@/app/schemaIssues'
+import { schemaIssueText, type SchemaIssue } from '@/app/requests/schemaIssues'
 import type { useI18nStore } from '@/i18n/store'
 
 type I18n = ReturnType<typeof useI18nStore>

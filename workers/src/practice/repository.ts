@@ -1,14 +1,14 @@
 import { newId, pageLimits, type AttemptKind, type AttemptReviewPage, type AttemptSlot, type AttemptSource, type AttemptSummary, type Item, type ItemPage, type ItemResponse, type PracticeMode, type SavedAttempt, type SavedQuestion } from '@testready/shared'
-import { learningOpens, lectureOpens } from '../access/conditions'
+import { learningOpens, lectureOpens } from '../access/sql/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import {
   answeredPositions, attemptItems, attemptOpens, attemptOver, attemptProgress, itemAnswers, itemKey, itemOpens, itemQuestion, itemQuestionFields, itemQuestionJoin, keyShown, kindWhere, mayAnswer,
   metThrough, verdictsShown, wrongPositions, type ItemQuestionRow,
-} from '../catalog/attempts'
+} from '../catalog/questions/attempts'
 import { learningPlace, placeOf } from '../catalog/courses'
-import type { GradedResponse } from '../catalog/grading'
-import { bytePage, bytePageOf, pageOf } from '../platform/http'
-import { cursorOf, type KeysetCursor } from '../platform/request'
+import type { GradedResponse } from '../catalog/questions/grading'
+import { bytePage, bytePageOf, pageOf } from '../platform/web/http'
+import { cursorOf, type KeysetCursor } from '../platform/web/request'
 import { examStanding } from './exam-standing'
 
 type AskedKind = Exclude<AttemptKind, 'lesson'>

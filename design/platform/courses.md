@@ -23,7 +23,7 @@ The sidebar is Home, Explore, Practice, Exams, Records. **Practice and Exams kee
 - **A course with one path shows that path** as its page. One with several shows each with its lectures, and a path's own page remains for a long one.
 - **Breadcrumbs start at Explore,** the one place every course is: *Explore › Trades › Electrical circuits › Ohm's law*. A course is in one subject, so there is one way down.
 - **Nobody meets an empty page.** With nothing on Home, the subjects are the invitation. With nothing to reach at all, Home says that what they are given will appear there.
-- **A choice about Home can be undone** from its message, also after the course has gone from the page (`app/homeChoice.ts`).
+- **A choice about Home can be undone** from its message, also after the course has gone from the page (`app/content/homeChoice.ts`).
 - **What someone looks for in Explore is in its address,** so going back finds it again.
 
 ## What is on Home

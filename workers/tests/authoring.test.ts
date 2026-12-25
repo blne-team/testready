@@ -3,8 +3,8 @@ import {
   boardObjectLimits, learnerQuotaDefaults, learningLimits, newId, pageLimits, requestBodyLimits, type AuthoredLecture, type AuthoredModule, type LessonDocument, type LessonObject, type LessonPage, type ManagedLearning,
 } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
-import { AuthoringSources } from '../src/learning/authoring-sources'
-import type { RequestContext } from '../src/platform/http'
+import { AuthoringSources } from '../src/learning/authoring/sources'
+import type { RequestContext } from '../src/platform/web/http'
 import { call, expectStatus, json, streamStatus, upload } from './helpers/api'
 import { authorOf, citedMaterial, draftLecture, lectureFixture, type Author } from './helpers/authoring'
 import { count, practiceSetSave, question, sql } from './helpers/fixtures'

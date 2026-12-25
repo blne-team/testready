@@ -7,9 +7,9 @@ import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { localeDirection, sourceLocale } from '@testready/shared'
-import { product } from './src/app/product.ts'
+import { product } from './src/app/shell/product.ts'
 import { en } from './src/i18n/en.ts'
-import { ocrFolder, ocrLanguages } from './src/ui/ocrFiles.ts'
+import { ocrFolder, ocrLanguages } from './src/ui/documents/ocrFiles.ts'
 
 function escapeHtml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -23,7 +23,7 @@ const ocrCores = ['tesseract-core-relaxedsimd-lstm.wasm.js', 'tesseract-core-sim
 /** The trained data of each language package the site serves: LSTM only, integer-quantized from Tesseract's best. */
 const ocrModels = '4.0.0_best_int'
 /**
- * Text recognition's files, served by the site from `ocrFolder` (`src/ui/ocrFiles.ts`): tesseract.js's worker, its LSTM
+ * Text recognition's files, served by the site from `ocrFolder` (`src/ui/documents/ocrFiles.ts`): tesseract.js's worker, its LSTM
  * cores and every content language's trained data. A browser fetches them only when someone recognizes a scanned page.
  */
 export const ocrFiles = [

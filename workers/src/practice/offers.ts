@@ -1,12 +1,12 @@
 import { pageLimits, type ItemPage, type LearnerExam, type LearnerSet } from '@testready/shared'
-import { collectionOpen } from '../access/conditions'
+import { collectionOpen } from '../access/sql/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
-import { allowed } from '../access/rule'
-import { attemptProgress, openMistakes, setMistakes } from '../catalog/attempts'
+import { allowed } from '../access/sql/rule'
+import { attemptProgress, openMistakes, setMistakes } from '../catalog/questions/attempts'
 import { within, type Within } from '../catalog/courses'
-import { examOpens, examQuestions, newestRelease, sectionReleases, setOpens } from '../catalog/releases'
-import { pageOf } from '../platform/http'
-import { sortCursorOf, type SortCursor } from '../platform/request'
+import { examOpens, examQuestions, newestRelease, sectionReleases, setOpens } from '../catalog/questions/releases'
+import { pageOf } from '../platform/web/http'
+import { sortCursorOf, type SortCursor } from '../platform/web/request'
 import { examStanding, type ExamStandingRow } from './exam-standing'
 
 /** The learner may know of `item` in collection `c`. Listed without opening for them, it is locked. */

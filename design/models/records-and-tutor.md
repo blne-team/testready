@@ -1,6 +1,6 @@
 # Records and the tutor
 
-**Status: being built in phase 1.** [Attempts](../../workers/src/practice/repository.ts), progress, feedback and [conversations](../../workers/src/assistant/conversations.ts) are built and tested. A run is [part of its request](#today) until boards, and what follows under [A run](#a-run) is the plan for them. Part of the [models](README.md). Design: [Access](../platform/access.md), [Board rooms and tutor runs](../platform/board-rooms.md#tutor-runs).
+**Status: being built in phase 1.** [Attempts](../../workers/src/practice/repository.ts), progress, feedback and [conversations](../../workers/src/assistant/conversations/conversations.ts) are built and tested. A run is [part of its request](#today) until boards, and what follows under [A run](#a-run) is the plan for them. Part of the [models](README.md). Design: [Access](../platform/access.md), [Board rooms and tutor runs](../platform/board-rooms.md#tutor-runs).
 
 ## Tables
 
@@ -18,7 +18,7 @@ erDiagram
 
 These records are not resources. They carry `member_id`, every statement matches it to the session's member, and no role reaches them.
 
-**An attempt says what kind it is:** practising a set, a lecture's checkpoint, the mistakes of a learning, an exam, or a lesson as it is studied. Each kind has its own columns, which the table checks, and one entry in [`attemptRules`](../../workers/src/catalog/attempts.ts) for when verdicts show, whether an answer stands, and what a review goes over. A new kind is a new entry there and a class in [origins.ts](../../workers/src/practice/origins.ts), and nothing else branches.
+**An attempt says what kind it is:** practising a set, a lecture's checkpoint, the mistakes of a learning, an exam, or a lesson as it is studied. Each kind has its own columns, which the table checks, and one entry in [`attemptRules`](../../workers/src/catalog/questions/attempts.ts) for when verdicts show, whether an answer stands, and what a review goes over. A new kind is a new entry there and a class in [origins.ts](../../workers/src/practice/origins.ts), and nothing else branches.
 
 **A conversation is not of a kind or a place.** It is with [the assistant](../platform/assistant.md), and goes on from page to page. Each turn says where it was asked (`place`), the words it was about (`about`), and what the reply rests on (`sources`), all of which the member must still be able to open to be shown the reply. A turn may name the picture shown with it (`picture_id`), a stored file of the member's that is deleted with the conversation.
 

@@ -1,6 +1,6 @@
 # Settings and files
 
-**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/settings.ts) and [stored files](../../workers/src/platform/stored-objects.ts) are built and tested, and so is [an organization's AI](../../workers/src/ai/settings.ts), but for the platform's default and skills. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
+**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/organizations/settings.ts) and [stored files](../../workers/src/platform/storage/stored-objects.ts) are built and tested, and so is [an organization's AI](../../workers/src/ai/settings.ts), but for the platform's default and skills. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
 
 ## Tables
 

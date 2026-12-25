@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { newId, type CreatedOrganization, type MemberInvitation, type Opening } from '@testready/shared'
-import { digest } from '../../src/platform/digest'
+import { digest } from '../../src/platform/crypto/digest'
 import { api, call, claimLink, directSession, expectStatus, json, linkToken, sessionToken } from './api'
 
 const run = (sql: string, ...args: unknown[]) => env.DB.prepare(sql).bind(...args).run()

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { runMediaQueue } from '../src/ai/capabilities'
+import { runMediaQueue } from '../src/ai/media/capabilities'
 
 function deferred() {
   let resolve!: () => void

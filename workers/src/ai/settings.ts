@@ -6,12 +6,12 @@ import {
 } from '@testready/shared'
 import type { Scope } from '../access/access'
 import { ScopedRepository } from '../access/repository'
-import { allowed } from '../access/rule'
-import { pageOf, type Bindings } from '../platform/http'
-import { sortCursorOf, type SortCursor } from '../platform/request'
-import { mediaVoicesColumn } from './capabilities'
-import { endpointPolicy, openCredential, sealCredential } from './credentials'
-import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
+import { allowed } from '../access/sql/rule'
+import { pageOf, type Bindings } from '../platform/web/http'
+import { sortCursorOf, type SortCursor } from '../platform/web/request'
+import { mediaVoicesColumn } from './media/capabilities'
+import { endpointPolicy, openCredential, sealCredential } from './text/credentials'
+import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './text/model'
 
 type CredentialRow = AiCredential & { sealedKey: string }
 type SettingsRow = Pick<AiConfiguration, 'revision' | 'defaultProfileId' | 'dailyTokens' | 'systemPrompt'> & { skills: string }

@@ -1,8 +1,8 @@
 import equal from 'fast-deep-equal'
 import type { AiConfiguration } from '@testready/shared'
-import { useKept, useRead } from '@/app/data'
-import { HostedRequestError } from '@/app/http'
-import { useEditedPart } from '@/app/useEditedPart'
+import { useKept, useRead } from '@/app/requests/data'
+import { HostedRequestError } from '@/app/requests/http'
+import { useEditedPart } from '@/app/forms/useEditedPart'
 import { aiApi } from './api'
 
 export const useAi = () => useRead(aiApi.read)

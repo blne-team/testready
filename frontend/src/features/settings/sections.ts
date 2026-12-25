@@ -1,15 +1,15 @@
 import type { Component } from 'vue'
 import type { OrganizationSettings, Role, SettingsSection } from '@testready/shared'
-import type { useRoleNames } from '@/app/accessWords'
+import type { useRoleNames } from '@/app/access/accessWords'
 import type { TextKey } from '@/i18n/messages'
 import type { useI18nStore } from '@/i18n/store'
 import { domainIcons } from '@/ui/domainIcons'
-import AgentsSection from './AgentsSection.vue'
-import JoiningSection from './JoiningSection.vue'
-import LanguagesSection from './LanguagesSection.vue'
-import LimitsSection from './LimitsSection.vue'
-import RetentionSection from './RetentionSection.vue'
-import SubjectsSection from './SubjectsSection.vue'
+import AgentsSection from './sections/AgentsSection.vue'
+import JoiningSection from './sections/JoiningSection.vue'
+import LanguagesSection from './sections/LanguagesSection.vue'
+import LimitsSection from './sections/LimitsSection.vue'
+import RetentionSection from './sections/RetentionSection.vue'
+import SubjectsSection from './sections/SubjectsSection.vue'
 
 /** What puts a section into words: the interface's language, and the names of roles. */
 interface Words { i18n: ReturnType<typeof useI18nStore>; roleName: ReturnType<typeof useRoleNames>['nameOf']; roles: readonly Role[] | undefined }

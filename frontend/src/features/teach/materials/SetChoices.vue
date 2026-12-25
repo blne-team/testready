@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { useRead } from '@/app/data'
-import ReadState from '@/app/ReadState.vue'
+import { useRead } from '@/app/requests/data'
+import ReadState from '@/app/requests/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
-import ContentName from '@/ui/ContentName.vue'
+import ContentName from '@/ui/text/ContentName.vue'
 import { Checkbox } from '@/ui/components/checkbox'
 import { questionsApi } from '../questions/api'
 import type { MaterialEdit } from './api'

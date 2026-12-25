@@ -1,10 +1,10 @@
 import type { ExecutionContext } from 'hono'
 import type { HostedErrorCode } from '@testready/shared'
-import { AGENT_SESSION_HEADER } from '../platform/agent-endpoints'
-import { apiBase } from '../platform/auth-endpoints'
-import { digest } from '../platform/digest'
-import type { Bindings } from '../platform/http'
-import { SESSION_COOKIE } from '../platform/identity'
+import { AGENT_SESSION_HEADER } from '../platform/web/agent-endpoints'
+import { apiBase } from '../platform/web/auth-endpoints'
+import { digest } from '../platform/crypto/digest'
+import type { Bindings } from '../platform/web/http'
+import { SESSION_COOKIE } from '../platform/web/identity'
 
 /** The application Worker's own API, called in-process. */
 export type AppFetch = (request: Request, env: Bindings, ctx: ExecutionContext) => Response | Promise<Response>

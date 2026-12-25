@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { newId, storedFileLimits } from '@testready/shared'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { StoredFiles, sweepStoredFiles, type StoredFileKind } from '../src/platform/stored-objects'
+import { StoredFiles, sweepStoredFiles, type StoredFileKind } from '../src/platform/storage/stored-objects'
 import { organization } from './helpers/organizations'
 
 let [org, files]: [string, StoredFiles] = ['', new StoredFiles(env, '')]

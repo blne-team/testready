@@ -8,7 +8,7 @@ import * as XLSX from 'xlsx'
 import { materialSectionLimits, supportedLocales } from '@testready/shared'
 
 /**
- * How the browser reads each document format into a material's sections (`src/ui/documentText.ts`, `pdfText.ts`,
+ * How the browser reads each document format into a material's sections (`src/ui/documents/documentText.ts`, `pdfText.ts`,
  * `ocr.ts`), on small documents built here: their structure, a deck's order and notes, equations, tables, images, the
  * splitting of documents without structure, and the offer and loading of text recognition for scanned PDF pages.
  */
@@ -31,12 +31,12 @@ const server = await createServer({
   },
 })
 after(() => server.close())
-const { readSections } = await server.ssrLoadModule('/src/ui/documentText.ts')
-await server.ssrLoadModule('/src/ui/pdfText.ts')
+const { readSections } = await server.ssrLoadModule('/src/ui/documents/documentText.ts')
+await server.ssrLoadModule('/src/ui/documents/pdfText.ts')
 const { GlobalWorkerOptions } = await import('pdfjs-dist/legacy/build/pdf.mjs')
 GlobalWorkerOptions.workerSrc = require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
-const { textRecognizer } = await server.ssrLoadModule('/src/ui/ocr.ts')
-const { ocrLanguages } = await server.ssrLoadModule('/src/ui/ocrFiles.ts')
+const { textRecognizer } = await server.ssrLoadModule('/src/ui/documents/ocr.ts')
+const { ocrLanguages } = await server.ssrLoadModule('/src/ui/documents/ocrFiles.ts')
 const tesseract = await server.ssrLoadModule('/tests/fixtures/tesseract.mjs')
 
 const labels = {

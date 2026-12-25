@@ -1,6 +1,6 @@
 import type { Item } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
-import { givesAway } from '../../src/assistant/waiting'
+import { givesAway } from '../../src/assistant/answers/waiting'
 
 const choice = (prompt: string, right: string, ...wrong: string[]): Item => ({ prompt, interaction: { kind: 'choice', multiple: false, options: [right, ...wrong].map((text, index) => ({ id: `${index}`, text, correct: !index })) } })
 const prime = choice('Which is a prime number?', '23', '21', '25')

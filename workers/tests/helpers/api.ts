@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers'
 import { expect } from 'vitest'
 import { newId, type ProviderSignInPurpose } from '@testready/shared'
-import { randomToken } from '../../src/platform/digest'
-import { sessionStatement } from '../../src/access/sessions'
+import { randomToken } from '../../src/platform/crypto/digest'
+import { sessionStatement } from '../../src/access/accounts/sessions'
 import { type IdentityClaims, identityProvider } from './identity-provider'
 import { type CeremonyFault, TestPasskey } from './passkeys'
 

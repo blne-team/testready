@@ -1,10 +1,10 @@
 import type { Handler, Hono } from 'hono'
 import { peoplesAlone, type Permission } from '@testready/shared'
-import { defaultBodyLimit, fail, hasBodyLimit, type App, type RequestContext } from '../platform/http'
-import { agentSession, sessionDigest } from '../platform/identity'
-import { idParam } from '../platform/request'
+import { defaultBodyLimit, fail, hasBodyLimit, type App, type RequestContext } from '../platform/web/http'
+import { agentSession, sessionDigest } from '../platform/web/identity'
+import { idParam } from '../platform/web/request'
 import { admits, authorize, isAdmitted, takingExam, type Admitted, type Decision, type Scope } from './access'
-import { signedInAccount, type SignedInAccount } from './sessions'
+import { signedInAccount, type SignedInAccount } from './accounts/sessions'
 
 declare module 'hono' {
   interface ContextVariableMap {

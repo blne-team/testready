@@ -1,6 +1,6 @@
 import type { PublicKeyCredentialCreationOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser'
 import type { AccountLinkPreview, AccountSignInMethods, AgentConnection, AgentConsentDecision, AgentConsentOutcome, AgentConsentRequest, AgentPlaces, AgentRole, AgentRolesInput, MemberExportPage, Passkey, Role } from '@testready/shared'
-import { hostedRequest, withQuery } from '@/app/http'
+import { hostedRequest, withQuery } from '@/app/requests/http'
 
 /** The roles of an agent as they are saved. */
 export const rolesInput = (roles: AgentRole[] | null): AgentRolesInput => roles && roles.map(({ scope, roleId, expiresAt }) => ({ scope: scope.id, role: roleId, expiresAt }))

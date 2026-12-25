@@ -172,7 +172,7 @@ item, written as in a [practice set file](#import-a-question-bank). Each page ha
 (underline, circle or highlight) or erases objects of its page while its narration plays. A step can ask one of its
 page's questions (its `ask`); the lesson then waits until the learner answers it correctly. TestReady grades each
 answer and shows your feedback for it.
-The [lesson format](packages/shared/src/lesson.ts) and the [board objects](packages/shared/src/board-object.ts) it places
+The [lesson format](packages/shared/src/lesson/lesson.ts) and the [board objects](packages/shared/src/board/board-object.ts) it places
 define every field and limit.
 
 A plot sits in a figure region and draws graphs on one pair of axes: `x` is the range it shows, `y` fixes the other axis
@@ -191,7 +191,7 @@ function of `x` or a set of points, in a palette colour (blue by default):
 An expression is arithmetic of `x`: numbers, `pi`, `e`, `+ - * / ^`, brackets, and the functions sin, cos, tan, asin,
 acos, atan, sinh, cosh, tanh, exp, log (natural, or `log(x, base)`), log10, log2, sqrt, cbrt, abs, floor, ceil, round,
 sign, min and max. Where a function has no value (`sqrt(x)` below zero) its curve has a gap. The [plot
-limits](packages/shared/src/plot.ts) bound its expressions, graphs and points.
+limits](packages/shared/src/board/plot.ts) bound its expressions, graphs and points.
 
 #### Animate a figure or let the learner operate it
 
@@ -282,7 +282,7 @@ The sample course's lesson *How a turning coil makes electricity* uses all of th
 For actions that depend on earlier choices, use a `scenario`. Its first state is the starting point. Each state has
 an `id`, a description in `text` and a list of `actions` with button text and a destination `to`. Each binding
 adds a `when` list of state IDs. It uses `to` in those states and `from` in all others.
-See the [shared limits and track definitions](packages/shared/src/lesson-motion.ts).
+See the [shared limits and track definitions](packages/shared/src/lesson/lesson-motion.ts).
 
 Operating a control pauses playback. **Reset** with the control's name restores it to the paused demonstration.
 Play resumes the explanation. Replaying or moving to a step clears local experiments.
@@ -347,7 +347,7 @@ definitions they refer to: gradients, patterns, clip paths, masks, filters (blur
 blend, composite, merge, morphology, turbulence and displacement), markers such as arrowheads, and symbols to reuse.
 Every reference is local, `url(#id)` or `href="#id"`, and names a definition of the right kind. Trace a `path`, `line`
 or `polyline`. Give the illustration meaningful `alt` text. Scripts, style sheets and `style` attributes, links,
-embedded or external files, `feImage` and SVG animations are excluded. The [drawing vocabulary](packages/shared/src/illustration.ts) limits each drawing
+embedded or external files, `feImage` and SVG animations are excluded. The [drawing vocabulary](packages/shared/src/board/illustration.ts) limits each drawing
 to 48,000 characters, 800 elements and 24 levels. The whole page must still fit one lesson save.
 
 #### Point at parts of a photo or slide

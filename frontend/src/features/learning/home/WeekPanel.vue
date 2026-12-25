@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { StudyDay } from '@testready/shared'
-import PageSection from '@/ui/PageSection.vue'
+import PageSection from '@/ui/page/PageSection.vue'
 import { useI18nStore } from '@/i18n/store'
 
 /** What the learner did on each of their last days, today last: the questions they answered as bars, and all of it in words. */

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   browserView, clockText, materialAccept, materialFormatOf, materialSignatureFits, materialViewOf, pagedView, viewerPage,
-} from '../src/material.ts'
+} from '../src/content/material.ts'
 
 const pdf = { file: { id: 'f', name: 'a.pdf', type: 'application/pdf', bytes: 1 } }
 const pptx = { file: { id: 'f', name: 'a.pptx', type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', bytes: 1 } }

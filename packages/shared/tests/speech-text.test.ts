@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { speechParts } from '../src/speech-text.ts'
+import { speechParts } from '../src/assistant/speech-text.ts'
 
 const limit = 4000
 

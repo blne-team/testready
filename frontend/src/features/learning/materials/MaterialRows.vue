@@ -4,10 +4,10 @@ import { ChevronRight, FileText, FileType, Presentation, Video, Volume2 } from '
 import type { LearnerMaterial, MaterialView } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
-import ContentName from '@/ui/ContentName.vue'
-import ListRow from '@/ui/ListRow.vue'
-import LockedBadge from '@/ui/LockedBadge.vue'
-import RowList from '@/ui/RowList.vue'
+import ContentName from '@/ui/text/ContentName.vue'
+import ListRow from '@/ui/lists/ListRow.vue'
+import LockedBadge from '@/ui/notices/LockedBadge.vue'
+import RowList from '@/ui/lists/RowList.vue'
 
 /** Study materials, wherever they are listed, with what each is. `course` names where each is from. */
 defineProps<{ materials: readonly LearnerMaterial[]; course?: boolean }>()

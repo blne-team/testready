@@ -1,7 +1,7 @@
 import { attemptReceiptLimits, type AttemptAction, type AttemptCommand, type HostedErrorCode, type SavedAttempt } from '@testready/shared'
-import { attemptRules } from '../catalog/attempts'
-import { gradeResponse, judgeRefusalStatus, type WrittenAnswerJudge } from '../catalog/grading'
-import { digest } from '../platform/digest'
+import { attemptRules } from '../catalog/questions/attempts'
+import { gradeResponse, judgeRefusalStatus, type WrittenAnswerJudge } from '../catalog/questions/grading'
+import { digest } from '../platform/crypto/digest'
 import type { AttemptChange, Attempts, AttemptState } from './repository'
 
 /** A command that did not apply: its status and code, with the attempt as it is now when it has moved on. */

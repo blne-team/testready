@@ -1,8 +1,8 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { useEventListener, watchDebounced } from '@vueuse/core'
 import { autosaveDelayMs, lessonQuestionIds, type LearningLecture, type LessonPosition } from '@testready/shared'
-import { useRequestTask } from '@/app/useRequestTask'
-import type { LessonPlayback } from '../lesson/useLessonPlayback'
+import { useRequestTask } from '@/app/requests/useRequestTask'
+import type { LessonPlayback } from '@/lesson/player/useLessonPlayback'
 import { studyApi } from '../studyApi'
 
 /**

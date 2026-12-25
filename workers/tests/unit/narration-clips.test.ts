@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { narrationLimits, speechParts } from '@testready/shared'
-import { lessonClips, type NarrationVoice } from '../../src/learning/narration-clips'
+import { lessonClips, type NarrationVoice } from '../../src/learning/lectures/narration-clips'
 
 const voice = { provider: 'fish-audio', model: 's1', voice: 'test-voice', voices: [] } as unknown as NarrationVoice
 

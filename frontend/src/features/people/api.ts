@@ -1,7 +1,7 @@
 import type {
   AccessRequest, AccountLink, Assignment, GroupDetail, GroupMember, Member, MemberAiAllowance, MemberAiAllowanceInput, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
 } from '@testready/shared'
-import { about } from '@/app/data'
+import { about } from '@/app/requests/data'
 
 const people = about('people')
 const at = (list: string, id: string) => `/${list}/${encodeURIComponent(id)}`

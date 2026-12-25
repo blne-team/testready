@@ -22,7 +22,7 @@ class FakeAudio {
   removeAttribute(name) { if (name === 'src') this.src = '' }
 }
 globalThis.Audio = FakeAudio
-const { claimSpeech } = (await runnerImport('/src/ui/speechOutput.ts', { configFile: false, root: `${import.meta.dirname}/..` })).module
+const { claimSpeech } = (await runnerImport('/src/ui/audio/speechOutput.ts', { configFile: false, root: `${import.meta.dirname}/..` })).module
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
 beforeEach(() => {

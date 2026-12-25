@@ -5,7 +5,7 @@ import { effectScope, ref } from 'vue'
 import { runnerImport } from 'vite'
 import { lessonPlaybackPace } from '@testready/shared'
 
-const load = async file => (await runnerImport(`/src/features/learning/lesson/${file}`, {
+const load = async file => (await runnerImport(`/src/lesson/player/${file}`, {
   configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
 })).module
 const { useLessonPlayback } = await load('useLessonPlayback.ts')

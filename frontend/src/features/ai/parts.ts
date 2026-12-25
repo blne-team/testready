@@ -1,15 +1,15 @@
 import type { Component } from 'vue'
 import type { AiConfiguration } from '@testready/shared'
-import { mediaLabels } from '@/app/mediaLabels'
+import { mediaLabels } from '@/app/content/mediaLabels'
 import type { TextKey } from '@/i18n/messages'
 import type { useI18nStore } from '@/i18n/store'
 import { domainIcons } from '@/ui/domainIcons'
-import AllowancePart from './AllowancePart.vue'
-import InstructionsPart from './InstructionsPart.vue'
-import KeysPart from './KeysPart.vue'
-import MediaPart from './MediaPart.vue'
-import ModelsPart from './ModelsPart.vue'
-import SkillsPart from './SkillsPart.vue'
+import AllowancePart from './allowance/AllowancePart.vue'
+import InstructionsPart from './teaching/InstructionsPart.vue'
+import KeysPart from './keys/KeysPart.vue'
+import MediaPart from './media/MediaPart.vue'
+import ModelsPart from './models/ModelsPart.vue'
+import SkillsPart from './teaching/SkillsPart.vue'
 
 interface Part {
   title: TextKey

@@ -1,9 +1,9 @@
 import { minuteMs, type AttemptStart, type HostedErrorCode, type PracticeMode } from '@testready/shared'
 import { authorize, type Scope } from '../access/access'
-import { learningOpens, lectureOpens } from '../access/conditions'
+import { learningOpens, lectureOpens } from '../access/sql/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
-import { learningMistakes, mistakeOrder, openMistakes, setMistakes } from '../catalog/attempts'
-import { examOpens, newestRelease, sectionReleases, setOpens } from '../catalog/releases'
+import { learningMistakes, mistakeOrder, openMistakes, setMistakes } from '../catalog/questions/attempts'
+import { examOpens, newestRelease, sectionReleases, setOpens } from '../catalog/questions/releases'
 
 /** Why an attempt did not start. */
 export type StartRefusal = Extract<HostedErrorCode, 'sign_in_required' | 'not_allowed' | 'not_found' | 'no_mistakes' | 'exam_changed'>

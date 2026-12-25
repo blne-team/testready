@@ -1,6 +1,6 @@
 # Content
 
-**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials.ts) as staff, learners and members with their own use them. So is [authoring learnings and lectures](../../workers/src/learning/authoring.ts), with their media and narration, and [studying them](../../workers/src/learning/study.ts). Practice, the tutor and reviews are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
+**Status: being built in phase 1.** Built and tested: [collections, practice sets and exams](../../workers/src/management/content/content.ts) as staff write and publish them, and [materials](../../workers/src/catalog/materials/materials.ts) as staff, learners and members with their own use them. So is [authoring learnings and lectures](../../workers/src/learning/authoring/authoring.ts), with their media and narration, and [studying them](../../workers/src/learning/study/study.ts). Practice, the tutor and reviews are next. Part of the [models](README.md). Design: [Access](../platform/access.md), [Preparing lectures with an agent](../authoring-with-agents.md), [Learning](../learning.md).
 
 ## Tables
 

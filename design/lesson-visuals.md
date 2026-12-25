@@ -30,10 +30,10 @@ The five steps on `starter.json` page `trace0` make 68 additions and 40 erasures
 
 | TestReady component | Role |
 | --- | --- |
-| [Lesson schema](../packages/shared/src/board-object-schema.ts) and [replay](../packages/shared/src/lesson.ts) | Keep page objects, steps, visibility, emphasis and question stops. Step cues address objects. A cue or control binding may also name an SVG part in an illustration. |
-| [Author preview](../frontend/src/features/learning/lesson/LessonPreview.vue) and [playback](../frontend/src/features/learning/lesson/useLessonPlayback.ts) | Both views use the same playback module and step clock. |
-| [Page view](../frontend/src/features/learning/lesson/LessonPageView.vue), [object view](../frontend/src/features/learning/objects/BoardObjectView.vue) and [SVG drawings](../frontend/src/features/learning/objects/BoardShape.vue) | Apply motion inside a figure. Keep HTML text, KaTeX, existing plots and the Konva selection layer. Keep the outer box stable for annotations, selection and [tutor measurements](../frontend/src/features/learning/lesson/LessonFrames.vue). |
-| [Lecture files](../workers/src/learning/lecture-media.ts) | Keep photos as ordinary image objects. The Worker already finds these for access, retention and cleanup. Bind their markers to a model output. |
+| [Lesson schema](../packages/shared/src/board/board-object-schema.ts) and [replay](../packages/shared/src/lesson/lesson.ts) | Keep page objects, steps, visibility, emphasis and question stops. Step cues address objects. A cue or control binding may also name an SVG part in an illustration. |
+| [Author preview](../frontend/src/lesson/player/LessonPreview.vue) and [playback](../frontend/src/lesson/player/useLessonPlayback.ts) | Both views use the same playback module and step clock. |
+| [Page view](../frontend/src/lesson/player/LessonPageView.vue), [object view](../frontend/src/lesson/objects/BoardObjectView.vue) and [SVG drawings](../frontend/src/lesson/objects/BoardShape.vue) | Apply motion inside a figure. Keep HTML text, KaTeX, existing plots and the Konva selection layer. Keep the outer box stable for annotations, selection and [tutor measurements](../frontend/src/lesson/player/LessonFrames.vue). |
+| [Lecture files](../workers/src/learning/lectures/lecture-media.ts) | Keep photos as ordinary image objects. The Worker already finds these for access, retention and cleanup. Bind their markers to a model output. |
 
 ## What authors write
 
@@ -73,7 +73,7 @@ This is an authored finite state illustration. It represents only the choices an
 
 ## How playback works
 
-The [clock](../frontend/src/features/learning/lesson/useStepClock.ts) samples the current clip through the [speech claim](../frontend/src/ui/speechOutput.ts). Each clip occupies the same share of a step. A stall holds the visual and the media element handles the playback rate. Silent steps use the existing reading pace. A share of the step cannot guarantee word alignment, so time an important action by the phrase that names it ([Timing a lesson](lesson-timing.md)).
+The [clock](../frontend/src/lesson/player/useStepClock.ts) samples the current clip through the [speech claim](../frontend/src/ui/audio/speechOutput.ts). Each clip occupies the same share of a step. A stall holds the visual and the media element handles the playback rate. Silent steps use the existing reading pace. A share of the step cannot guarantee word alignment, so time an important action by the phrase that names it ([Timing a lesson](lesson-timing.md)).
 
 Pause saves the clip and offset. Replay starts the step over. Seeking shows the settled state and respects unanswered questions. Saved progress stays at step granularity. A local action pauses the clock, Reset restores the paused state and Play resumes the demonstration. No action or frame needs a Worker request. A future editor could expose within-step scrubbing and markers tied to a recording's hash.
 

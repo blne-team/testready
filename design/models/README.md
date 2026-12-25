@@ -22,17 +22,15 @@ flowchart BT
   ai --> access
   signin[sign-in] --> ai
   catalog --> signin
-  boards --> catalog
-  tutor --> boards
-  learning --> tutor
+  teaching --> catalog
+  learning --> teaching
   practice --> learning
-  tools --> practice
-  management --> tools
+  management --> practice
   mcp --> management
   assistant --> mcp
 ```
 
-Three modules are new: `access`, which alone reads the access tables, `assistant`, which answers people with the tools of `mcp`, and `boards`, which holds the rooms and sits beneath the tutor, because a tutor run changes boards. Whether a timed exam is running is a condition of the access rule's module, so the tutor need not reach up to practice. Each module may use only those beneath it, as today. The browser's features stay separate from each other, as today.
+Two modules are new: `access`, which alone reads the access tables, and `assistant`, which answers people with the tools of `mcp`. A third, `boards`, comes with live boards, between `catalog` and `teaching`. Whether a timed exam is running is a condition of the access rule's module, so nothing need reach up to practice for it. [The source map](../source-map.md#source-layout) has the folders inside each. Each module may use only those beneath it, as today. The browser's features stay separate from each other, as today.
 
 | Kind of class | Role | Example |
 | --- | --- | --- |

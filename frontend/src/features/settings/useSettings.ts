@@ -1,7 +1,7 @@
 import type { OrganizationSettings, SettingsSection } from '@testready/shared'
-import { useKept, useRead } from '@/app/data'
-import { allRoles } from '@/app/groups'
-import { useEditedPart } from '@/app/useEditedPart'
+import { useKept, useRead } from '@/app/requests/data'
+import { allRoles } from '@/app/access/groups'
+import { useEditedPart } from '@/app/forms/useEditedPart'
 import { settingsApi } from './api'
 
 export const useSettings = () => useRead(settingsApi.read)

@@ -1,0 +1,114 @@
+import { newId, type LessonHeader, type LessonPage } from '@testready/shared'
+import { onLessonPage } from '../../platform/storage/lesson-pages'
+import { quotaUse, textStorageOf, textStorageRoom } from '../../platform/storage/quotas'
+import { author, AuthoringStore, lessonCitable, lessonMediaHeld, ofKind, staffLearning, unheldMedia } from './store'
+import { textUse } from '../storage/text-use'
+
+/** A save of a lecture's draft lesson: its header, the ids of every page it is to hold in order, and the pages it writes. */
+export interface LessonSave {
+  header: LessonHeader
+  order: string[]
+  pages: LessonPage[]
+}
+
+// A lesson save's SQL over the lecture ?3, the order ?7 and the pages written ?8 (see `saveLesson`).
+/** The pages the lesson would hold: the draft's pages the order keeps and does not replace, and the pages written. */
+const candidatePages = `SELECT page.page FROM lecture_pages page WHERE ${onLessonPage('page', '?3', 'draft')}
+    AND page.id IN (SELECT value FROM json_each(?7)) AND page.id NOT IN (SELECT json_extract(value, '$.id') FROM json_each(?8))
+  UNION ALL SELECT value FROM json_each(?8)`
+/** Every id of those pages, as rows `id`: each page's own, and its regions', objects' and steps'. */
+const lessonIds = `SELECT json_extract(candidate.page, '$.id') AS id FROM (${candidatePages}) candidate
+  UNION ALL SELECT json_extract(part.value, '$.id') FROM (${candidatePages}) candidate, json_each(candidate.page) field, json_each(field.value) part
+    WHERE field.key IN ('regions', 'objects', 'steps')`
+/** The ids used more than once in the lesson the save would leave, as rows `id`. */
+const repeatedIds = `SELECT id FROM (${lessonIds}) GROUP BY id HAVING COUNT(*) > 1`
+/**
+ * The bytes the save adds to the draft's pages, as `lecture_pages.bytes` counts them: the pages written that the order
+ * keeps (as `json` stores them), less the draft's pages they replace and those the order leaves out.
+ */
+const lessonGrowth = `((SELECT COALESCE(SUM(length(CAST(json(written.value) AS BLOB))), 0) FROM json_each(?8) written
+    WHERE json_extract(written.value, '$.id') IN (SELECT value FROM json_each(?7)))
+  - (SELECT COALESCE(SUM(page.bytes), 0) FROM lecture_pages page WHERE ${onLessonPage('page', '?3', 'draft')}
+    AND (page.id IN (SELECT json_extract(value, '$.id') FROM json_each(?8)) OR page.id NOT IN (SELECT value FROM json_each(?7)))))`
+/**
+ * Learning `g`'s lessons may take the save: a staff learning's count toward no quota, and an own learning's toward its
+ * owner's stored text (`textUse`).
+ */
+const lessonRoom = `(g.owner_id IS NULL OR ${textStorageRoom(textUse, 'g.owner_id', lessonGrowth)})`
+/** The page ids the order names that are neither written nor among the draft's pages, as rows `want`. */
+const unknownPages = `SELECT want.value AS want FROM json_each(?7) want
+  WHERE want.value NOT IN (SELECT json_extract(value, '$.id') FROM json_each(?8))
+    AND NOT EXISTS (SELECT 1 FROM lecture_pages page WHERE ${onLessonPage('page', '?3', 'draft')} AND page.id = want.value)`
+
+/** What authors write lessons with: the draft's pages, and saves of them. */
+export class AuthoringSources extends AuthoringStore {
+  /**
+   * Saves the draft lesson at the expected revision: its header, the order of its pages (`order`, every page it is to
+   * hold), and the pages `pages` writes, new or replacing the page of their id; a page `order` leaves out goes. The save
+   * applies while the author may edit the lecture, every page `order` names is written now or kept, every id is unique in
+   * the lesson, the pages cite no new section but the collection's and show only the lecture's files, and in an own
+   * learning its pages stay within the owner's text quota (`lessonRoom`). One guarded
+   * batch: the lecture's row claims the save with a token, and the page rows change only under it. Returns the new
+   * revision, or null when nothing changed.
+   */
+  async saveLesson(id: string, revision: number, save: LessonSave) {
+    const token = newId()
+    // ?3 the lecture, ?4 the revision read, ?5 this save, ?6 the header, ?7 the order, ?8 the pages written.
+    const args = [id, revision, token, JSON.stringify(save.header), JSON.stringify(save.order), JSON.stringify(save.pages)] as const
+    const claim = this.prepare(`UPDATE learning_lectures AS l SET draft = json_set(l.draft, '$.lesson', json(?6)), revision = revision + 1, write_token = ?5
+      WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND EXISTS (SELECT 1 FROM learnings g WHERE g.organization_id = ?1 AND g.id = l.learning_id AND ${author('edit')}
+        AND ${lessonCitable(candidatePages, 'l.id')} AND ${lessonMediaHeld(candidatePages, 'l.id')} AND ${lessonRoom})
+        AND NOT EXISTS (${unknownPages}) AND NOT EXISTS (${repeatedIds}) RETURNING id`, ...args)
+    const claimed = 'EXISTS (SELECT 1 FROM learning_lectures WHERE organization_id = ?1 AND id = ?3 AND write_token = ?5)'
+    // D1 binds exactly the parameters a statement names, up to its last: the order (?7), or the pages written (?8).
+    const throughOrder = args.slice(0, 5)
+    const pages = [
+      this.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
+        AND id NOT IN (SELECT value FROM json_each(?7)) AND ${claimed}`, ...throughOrder),
+      this.prepare(`INSERT INTO lecture_pages (organization_id, lecture_id, copy, id, position, page)
+        SELECT ?1, ?3, 'draft', want.value, want.key, json(written.value) FROM json_each(?8) written
+          JOIN json_each(?7) want ON want.value = json_extract(written.value, '$.id') WHERE ${claimed}
+        ON CONFLICT (organization_id, lecture_id, copy, id) DO UPDATE SET page = excluded.page, position = excluded.position`, ...args),
+      this.prepare(`UPDATE lecture_pages SET position = (SELECT want.key FROM json_each(?7) want WHERE want.value = lecture_pages.id)
+        WHERE ${onLessonPage('lecture_pages', '?3', 'draft')} AND ${claimed}`, ...throughOrder),
+    ]
+    const { changed } = await this.write([claim], { kind: 'lecture', id }, 'lecture.lesson_written', id, { then: pages })
+    return changed ? revision + 1 : null
+  }
+
+  /** Takes the draft lesson away at `revision`, so the lecture has none, as before one was written, and in an own learning, where the draft is what is studied, is not open either; its new revision, or null when nothing changed. */
+  async removeLesson(id: string, revision: number) {
+    const token = newId()
+    const { changed } = await this.write([this.prepare(`UPDATE learning_lectures AS l SET draft = json_remove(l.draft, '$.lesson'), revision = revision + 1, write_token = ?5
+      WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND EXISTS (SELECT 1 FROM learnings g WHERE g.organization_id = ?1 AND g.id = l.learning_id AND ${author('edit')}) RETURNING id`, id, revision, token)],
+    { kind: 'lecture', id }, 'lecture.lesson_written', id, { then: [
+      this.prepare(`DELETE FROM lecture_pages WHERE ${onLessonPage('lecture_pages', '?3', 'draft')}
+        AND EXISTS (SELECT 1 FROM learning_lectures WHERE organization_id = ?1 AND id = ?3 AND write_token = ?4)`, id, token),
+      this.prepare(`UPDATE learning_lectures AS l SET publication = NULL, published_revision = NULL, published_module_id = NULL
+        WHERE l.organization_id = ?1 AND l.id = ?3 AND l.write_token = ?4 AND NOT ${staffLearning('l.learning_id')}`, id, token),
+    ] })
+    return changed ? revision + 1 : null
+  }
+
+  /**
+   * Why a lesson save the author may read was refused, beyond a stale revision: the files its pages show that the lecture
+   * does not hold for objects of their kind, the ids its pages repeat (within the lesson as the save would leave it), the pages its order names
+   * that are neither written nor kept, and in an own learning the owner's stored text and quota when the save would take
+   * them past it (`text`). Null when the author may not read the lecture, or it is no longer at `revision`.
+   */
+  async lessonRefusal(id: string, revision: number, save: LessonSave) {
+    const row = await this.prepare(`SELECT
+        (SELECT json_group_array(DISTINCT json_extract(object.value, '$.media')) FROM json_each(?8) written, json_each(written.value, '$.objects') object
+          WHERE ${unheldMedia('object', 'l.id')}) AS media,
+        (SELECT json_group_array(DISTINCT id) FROM (${repeatedIds})) AS ids,
+        (SELECT json_group_array(want) FROM (${unknownPages})) AS pages,
+        CASE WHEN g.owner_id IS NOT NULL THEN (SELECT json_object('used', used, 'quota', quota)
+          FROM ${textStorageOf(textUse, 'g.owner_id', lessonGrowth)} WHERE NOT storage.room) END AS text
+      ${ofKind.lecture.from} WHERE l.organization_id = ?1 AND l.id = ?3 AND l.revision = ?4 AND ${author('read')}`, id, revision, null, null, JSON.stringify(save.order), JSON.stringify(save.pages))
+      .first<{ media: string; ids: string; pages: string; text: string | null }>()
+    return row && {
+      media: JSON.parse(row.media) as string[], ids: JSON.parse(row.ids) as string[], pages: JSON.parse(row.pages) as string[],
+      text: row.text ? quotaUse(JSON.parse(row.text) as { used: number; quota: number }) : null,
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import { getPath } from 'hono/utils/url'
 import { dayMs, secondMs, type HostedErrorCode } from '@testready/shared'
-import { AGENT_SESSION_HEADER, agentEndpoints } from './platform/agent-endpoints'
-import { apiBase, signInLimits } from './platform/auth-endpoints'
+import { AGENT_SESSION_HEADER, agentEndpoints } from './platform/web/agent-endpoints'
+import { apiBase, signInLimits } from './platform/web/auth-endpoints'
 
 interface Bindings {
   APP: Fetcher

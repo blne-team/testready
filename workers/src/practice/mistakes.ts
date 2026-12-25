@@ -1,10 +1,10 @@
 import { pageLimits, type ItemPage, type LearningMistake } from '@testready/shared'
-import { learningOpens, lectureOpens } from '../access/conditions'
+import { learningOpens, lectureOpens } from '../access/sql/conditions'
 import { ScopedRepository, withMe } from '../access/repository'
-import { itemKey, itemQuestion, itemQuestionFields, itemQuestionJoin, keyShown, learningMistakes, mistakeAnswer, mistakeOrder, openMistakes, type ItemQuestionRow, type MistakeAnswerRow } from '../catalog/attempts'
-import { setOpens } from '../catalog/releases'
-import { bytePage, bytePageOf } from '../platform/http'
-import { sortCursorOf, type SortCursor } from '../platform/request'
+import { itemKey, itemQuestion, itemQuestionFields, itemQuestionJoin, keyShown, learningMistakes, mistakeAnswer, mistakeOrder, openMistakes, type ItemQuestionRow, type MistakeAnswerRow } from '../catalog/questions/attempts'
+import { setOpens } from '../catalog/questions/releases'
+import { bytePage, bytePageOf } from '../platform/web/http'
+import { sortCursorOf, type SortCursor } from '../platform/web/request'
 
 type MistakeRow = ItemQuestionRow & MistakeAnswerRow & {
   in_lecture: string; title: string; checkpoint: number; module_position: number; module_id: string; lecture_position: number; item_order: number; question_id: string; page_start: number

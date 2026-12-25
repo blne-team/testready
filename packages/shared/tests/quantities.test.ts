@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardObject } from '../src/board-object-schema.ts'
-import { lessonDocument, learnerLesson, type LessonObject } from '../src/lesson.ts'
-import { lessonScene } from '../src/lesson-scene.ts'
-import { positionOf } from '../src/lesson-motion.ts'
-import { plotFunction, quantityExpression } from '../src/plot-expression.ts'
-import { expressionNames, plotExpressionChars, plotLimits } from '../src/plot.ts'
+import { boardObject } from '../src/board/board-object-schema.ts'
+import { lessonDocument, learnerLesson, type LessonObject } from '../src/lesson/lesson.ts'
+import { lessonScene } from '../src/lesson/lesson-scene.ts'
+import { positionOf } from '../src/lesson/lesson-motion.ts'
+import { plotFunction, quantityExpression } from '../src/board/plot-expression.ts'
+import { expressionNames, plotExpressionChars, plotLimits } from '../src/board/plot.ts'
 
 type Draft = Record<string, unknown> & { id: string }
 /** A page of a figure and a panel with these objects, all added by its first step, whose cues and later steps may be given. */

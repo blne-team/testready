@@ -4,7 +4,7 @@
 
 ## Modules
 
-A module imports only those before it: `platform → access → ai → sign-in → catalog → tutor → learning → practice → management → mcp → assistant → export → app`. `pnpm boundaries` enforces it. When a lower module needs something from a higher one, the shared part moves down.
+A module imports only those before it: `platform → access → ai → sign-in → catalog → teaching → learning → practice → management → mcp → assistant → export → app`. `pnpm boundaries` enforces it. When a lower module needs something from a higher one, the shared part moves down. Inside a module each concern has a folder ([source map](../design/source-map.md#workers-workerssrc)): put a new file with its concern, and split a folder that comes to hold several.
 
 ## A route
 
@@ -17,12 +17,12 @@ route('GET', '/groups/:id/members', 'groups.members.read', group, async c =>
 - A route whose resource is only known from its body, such as a new record's collection, is `guarded`: the statement decides, and `unsaved(c, permission, resource)` says why nothing was saved.
 - Read input once, at the route: a strict zod schema through `parsed`, and `idParam`, `numberParam` or `keysetCursor` for the rest. Do not check it again below.
 - Type the answer with `satisfies` and a shared contract.
-- Answer errors with `fail(c, code, status)`. A new code goes in `hostedErrorCodes`, with its message in `codeMessages` (`frontend/src/app/useRequestTask.ts`).
+- Answer errors with `fail(c, code, status)`. A new code goes in `hostedErrorCodes`, with its message in `codeMessages` (`frontend/src/app/requests/useRequestTask.ts`).
 - What a person may not see answers `not_found`, not a hint that it exists.
 
 ## Data
 
-- A repository extends `ScopedRepository`: every statement begins with the organization as `?1` and the session as `?2`, and is never told who the member is. Reads filter and writes guard with `allowed(permission, resource)` (`access/rule.ts`), and what opens in a learning is in `access/conditions.ts`. Nothing but `access/` reads the access tables to decide. A check in TypeScript followed by an unconditional write is a bug.
+- A repository extends `ScopedRepository`: every statement begins with the organization as `?1` and the session as `?2`, and is never told who the member is. Reads filter and writes guard with `allowed(permission, resource)` (`access/sql/rule.ts`), and what opens in a learning is in `access/sql/conditions.ts`. Nothing but `access/` reads the access tables to decide. A check in TypeScript followed by an unconditional write is a bug.
 - Every tenant table and statement carries `organization_id`. `isolation.test.ts` checks every table and calls every route as another organization's owner.
 - To create something that can hold access, insert its row in `resources` first, under `allowed`, and its record `WHERE changes() = 1`.
 - Ask whether a write happened with `RETURNING` and its rows. D1's `meta.changes` also counts what triggers and cascades change.
@@ -31,11 +31,11 @@ route('GET', '/groups/:id/members', 'groups.members.read', group, async c =>
 - Content that grows is rows, not one JSON value.
 - Ids are UUIDv7 from `newId()`. Validate them with `uuidPattern`.
 - `schema.sql` is all a new database starts from. Edit it in place; there is no migration runner. Until a phase starts a new database, a column or table you add also needs its SQL for deployed sites ([how](../DEPLOYMENT.md#update-an-existing-environment)), so say so when you report. It checks structure only; code lists and limits are checked at the route. D1 differs from SQLite (at most 100 parameters a statement, 5 parts in a combined query, 10 levels of cascade), so test on its engine.
-- A question's key reaches a learner or a tutor only through `keyShown` (`catalog/attempts.ts`). All grading goes through `gradeResponse`.
+- A question's key reaches a learner or a tutor only through `keyShown` (`catalog/questions/attempts.ts`). All grading goes through `gradeResponse`.
 
 ## Files, AI and time
 
-- Store a file only through `platform/stored-objects.ts`: a fresh immutable key, the bytes, then the claim in the batch that uses them.
+- Store a file only through `platform/storage/stored-objects.ts`: a fresh immutable key, the bytes, then the claim in the batch that uses them.
 - Call a model only through `ai/`: `learnerModel` applies the site's system prompt and the daily allowance, and `withinAiBurst` the burst limit. Provider requests go to approved endpoints, refuse redirects, and never log keys or content.
 - Check access again before a slow result is recorded or released.
 - A request on the Free plan has 10 ms of CPU and 50 subrequests. Work that can outgrow that happens in rounds the caller repeats. `cpu-budget.test.ts` holds the heavy paths to it.

@@ -1,6 +1,6 @@
 # Organizations and access
 
-**Status: being built in phase 1.** Built and tested: the [permission catalogue](../../packages/shared/src/permissions.ts), the [access rule](../../workers/src/access/rule.ts), sessions and routes of an organization ([access/](../../workers/src/access/)), signing in and links ([sign-in/](../../workers/src/sign-in/)), [members](../../workers/src/management/members.ts), [groups](../../workers/src/management/groups.ts) and [roles](../../workers/src/management/roles.ts). Connecting agents comes with MCP. Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
+**Status: being built in phase 1.** Built and tested: the [permission catalogue](../../packages/shared/src/access/permissions.ts), the [access rule](../../workers/src/access/sql/rule.ts), sessions and routes of an organization ([access/](../../workers/src/access/)), signing in and links ([sign-in/](../../workers/src/sign-in/)), [members](../../workers/src/management/people/members.ts), [groups](../../workers/src/management/people/groups.ts) and [roles](../../workers/src/management/people/roles.ts). Connecting agents comes with MCP. Design: [Organizations](../platform/organizations.md), [Access](../platform/access.md).
 
 ## Tables
 
@@ -80,7 +80,7 @@ export interface OrganizationSession {
 
 ## The access rule
 
-`?1` is the organization and `?2` the session's digest in every statement. The rule is one SQL condition, `allowed(permission, resource)`, written in [rule.ts](../../workers/src/access/rule.ts). The resource is an SQL expression: a column of a list, or a parameter. In outline:
+`?1` is the organization and `?2` the session's digest in every statement. The rule is one SQL condition, `allowed(permission, resource)`, written in [rule.ts](../../workers/src/access/sql/rule.ts). The resource is an SQL expression: a column of a list, or a parameter. In outline:
 
 ```sql
 EXISTS (SELECT 1 FROM resource_scopes reached WHERE reached.organization_id = ?1 AND reached.resource_id = <resource>

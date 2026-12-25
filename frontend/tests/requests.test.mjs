@@ -30,10 +30,10 @@ after(() => server.close())
 const load = path => server.ssrLoadModule(path)
 const pinia = createPinia()
 setActivePinia(pinia)
-const { HostedRequestError } = await load('/src/app/http.ts')
-const { requestMessage } = await load('/src/app/useRequestTask.ts')
-const { schemaIssueText } = await load('/src/app/schemaIssues.ts')
-const { readWhole } = await load('/src/app/paging.ts')
+const { HostedRequestError } = await load('/src/app/requests/http.ts')
+const { requestMessage } = await load('/src/app/requests/useRequestTask.ts')
+const { schemaIssueText } = await load('/src/app/requests/schemaIssues.ts')
+const { readWhole } = await load('/src/app/requests/paging.ts')
 const { useI18nStore } = await load('/src/i18n/store.ts')
 const { autosaveDelayMs, item, lessonDocument, lessonSchemaVersion, newId, practiceSetLimits } = await load('@testready/shared')
 const i18n = useI18nStore()
@@ -82,7 +82,7 @@ test('a record read whole starts over from its first page when it changes betwee
 })
 
 test('a lecture\'s lesson is read whole with its narration, again from the lecture when it changes between pages', async () => {
-  const { readLesson } = await load('/src/features/learning/lesson/lessonPages.ts')
+  const { readLesson } = await load('/src/lesson/player/lessonPages.ts')
   const reads = []
   const revisions = [1, 2, 2, 2]
   const part = (revision, page, narration, nextCursor) => ({ revision, pages: [page], narration, nextCursor })
@@ -111,16 +111,16 @@ test('a stored file is uploaded with the SHA-256 of its bytes, read as a stream 
     declared = init.headers['X-Content-SHA256']
     return new Response(null, { status: 204 })
   }
-  const { putStoredFile } = await load('/src/app/http.ts')
+  const { putStoredFile } = await load('/src/app/requests/http.ts')
   await putStoredFile('/stored', file, new AbortController().signal)
   const expected = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex')
   assert.equal(declared, expected)
 })
 
 test('both overlay wrappers share an accessible close control with a translated name', async () => {
-  const { default: close } = await load('/src/ui/OverlayClose.vue')
-  const { default: dialog } = await load('/src/ui/DialogContent.vue')
-  const { default: sheet } = await load('/src/ui/SheetContent.vue')
+  const { default: close } = await load('/src/ui/overlays/OverlayClose.vue')
+  const { default: dialog } = await load('/src/ui/overlays/DialogContent.vue')
+  const { default: sheet } = await load('/src/ui/overlays/SheetContent.vue')
   assert.equal(dialog.props.showCloseButton.default, true)
   assert.equal(sheet.props.showCloseButton.default, true)
   try {
@@ -139,8 +139,8 @@ test('both overlay wrappers share an accessible close control with a translated 
 
 /** Opens an organization whose member holds `permissions` somewhere, as its address does. */
 async function inOrganization(t, ...permissions) {
-  const { useSession } = await load('/src/app/session.ts')
-  const { useOrganization } = await load('/src/app/organization.ts')
+  const { useSession } = await load('/src/app/access/session.ts')
+  const { useOrganization } = await load('/src/app/access/organization.ts')
   const session = useSession()
   const organization = useOrganization()
   t.after(() => {
@@ -217,7 +217,7 @@ test('signing in again in another tab keeps what the same person has open, and s
 test('a lost start is sent again as it was, and another choice is another attempt', async t => {
   const { organization } = await inOrganization(t)
   await organization.open('acme')
-  const { useAttemptStart, useStartedAttempt } = await load('/src/app/attempts.ts')
+  const { useAttemptStart, useStartedAttempt } = await load('/src/app/content/attempts.ts')
   let starting
   const opened = []
   await renderToString(createSSRApp({ setup() { starting = useAttemptStart(); return () => null } }).provide(routerKey, { push: route => opened.push(route) }))
@@ -246,7 +246,7 @@ test('a lost start is sent again as it was, and another choice is another attemp
 test('an attempt takes over what changed elsewhere, and sends a lost command again', async t => {
   const { organization } = await inOrganization(t)
   await organization.open('acme')
-  const { useAttempt } = await load('/src/features/practice/useAttempt.ts')
+  const { useAttempt } = await load('/src/features/practice/attempt/useAttempt.ts')
   // Its page stays open: what an attempt's review reads is read for a page that shows it.
   const page = effectScope()
   t.after(() => page.stop())
@@ -277,7 +277,7 @@ test('an attempt takes over what changed elsewhere, and sends a lost command aga
 })
 
 test('a finished attempt keeps the place of a question that no longer opens', async () => {
-  const { default: review } = await load('/src/features/practice/AttemptReview.vue')
+  const { default: review } = await load('/src/features/practice/attempt/AttemptReview.vue')
   const html = await renderToString(h(review, { entries: [{ state: 'unavailable', position: 5 }], more: false }))
   assert.match(html, /6\. This question is unavailable\./)
 })
@@ -315,7 +315,7 @@ const settled = () => new Promise(resolve => setImmediate(resolve))
 test('an exam answer changed while the one before is being saved shows at once and is saved after it, the last one only', async t => {
   const { organization } = await inOrganization(t)
   await organization.open('acme')
-  const { useAttempt } = await load('/src/features/practice/useAttempt.ts')
+  const { useAttempt } = await load('/src/features/practice/attempt/useAttempt.ts')
   const sent = heldRequests(t)
   const attempt = onPage(t, () => useAttempt('one', () => {}))
   const pick = (...selected) => ({ kind: 'choice', selected })
@@ -436,7 +436,7 @@ test('a set whose save failed midway is compared with what was stored, so discar
   const { organization } = await inOrganization(t)
   await organization.open('acme')
   const { questionsApi } = await load('/src/features/teach/questions/api.ts')
-  const { useEditedPart } = await load('/src/app/useEditedPart.ts')
+  const { useEditedPart } = await load('/src/app/forms/useEditedPart.ts')
   const ask = prompt => ({ id: newId(), item: { prompt, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'Yes', correct: true }, { id: 'b', text: 'No', correct: false }] } } })
   const [old, ...imported] = ['old', ...Array.from({ length: practiceSetLimits.batchQuestions + 10 }, (_, index) => `${index}`)].map(ask)
   const summary = revision => ({ id: 'set', collectionId: 'course', title: 'Drill', examOnly: false, revision })
@@ -583,7 +583,7 @@ test('what was stopped, left or undone stays apart from what follows', async t =
 })
 
 test('the exam clock loses the time the device slept, and has the Worker say what is left', async t => {
-  const { useExamClock } = await load('/src/features/practice/examClock.ts')
+  const { useExamClock } = await load('/src/features/practice/attempt/examClock.ts')
   let [page, device] = [1000, 5_000_000]
   t.mock.method(performance, 'now', () => page)
   t.mock.method(Date, 'now', () => device)
@@ -624,14 +624,14 @@ test('a file with a field the format lacks is told which, and not that all of it
 })
 
 test('what was taken out goes back to its place, once', async () => {
-  const { putBack } = await load('/src/features/teach/putBack.ts')
+  const { putBack } = await load('/src/features/teach/records/putBack.ts')
   const [a, b, c] = ['a', 'b', 'c'].map(id => ({ id }))
   assert.deepEqual(putBack([a, c], 1, b), [a, b, c])
   assert.deepEqual(putBack([a, b, c], 1, b), [a, b, c])
 })
 
 test('a model option is sent only where the provider can take it', async () => {
-  const { optionsValid } = await load('/src/features/ai/ModelOptions.vue')
+  const { optionsValid } = await load('/src/features/ai/models/ModelOptions.vue')
   const { hostedAiProfileDefaults } = await load('@testready/shared')
   const options = more => optionsValid({ ...hostedAiProfileDefaults, maxTokens: null, temperature: null, topP: null, reasoningEffort: null, ...more })
   assert.deepEqual([{}, { temperature: 0.7 }, { temperature: 99 }, { maxTokens: 1.5 }, { timeoutSeconds: Number.NaN }, { retries: null }].map(options), [true, true, false, false, false, false])

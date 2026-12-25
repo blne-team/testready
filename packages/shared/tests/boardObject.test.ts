@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardColors, boardComponents, boardObjectKinds, boardObjectText } from '../src/board-object.ts'
-import { boardObject } from '../src/board-object-schema.ts'
-import { plotFunction, plotRanges } from '../src/plot-expression.ts'
-import { plotLimits } from '../src/plot.ts'
+import { boardColors, boardComponents, boardObjectKinds, boardObjectText } from '../src/board/board-object.ts'
+import { boardObject } from '../src/board/board-object-schema.ts'
+import { plotFunction, plotRanges } from '../src/board/plot-expression.ts'
+import { plotLimits } from '../src/board/plot.ts'
 
 const id = '01a25000-0000-7000-8000-000000000001'
 const media = '01a25000-0000-7000-8000-000000000002'

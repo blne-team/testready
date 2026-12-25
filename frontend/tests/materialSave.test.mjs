@@ -24,9 +24,9 @@ const server = await createServer({
 })
 const pinia = createPinia()
 setActivePinia(pinia)
-const { useOrganization } = await server.ssrLoadModule('/src/app/organization.ts')
+const { useOrganization } = await server.ssrLoadModule('/src/app/access/organization.ts')
 const { editOf, materialsApi } = await server.ssrLoadModule('/src/features/teach/materials/api.ts')
-const { useSession } = await server.ssrLoadModule('/src/app/session.ts')
+const { useSession } = await server.ssrLoadModule('/src/app/access/session.ts')
 const organization = createSSRApp({}).use(pinia).runWithContext(() => useOrganization())
 organization.current = { organization: { id: 'o1' } }
 after(() => {

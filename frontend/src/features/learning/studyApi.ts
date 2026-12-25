@@ -1,9 +1,9 @@
 import type { ItemResponse, LearnerLessonPages, LearnerHome, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LectureRead, LessonAnswer, LessonPosition } from '@testready/shared'
-import { about } from '@/app/data'
-import { withQuery } from '@/app/http'
-import { orgRead, orgUrl } from '@/app/organization'
-import { lecturePicture } from './lecturePictures'
-import { readLesson } from './lesson/lessonPages'
+import { about } from '@/app/requests/data'
+import { withQuery } from '@/app/requests/http'
+import { orgRead, orgUrl } from '@/app/access/organization'
+import { lecturePicture } from './lectures/lecturePictures'
+import { readLesson } from '@/lesson/player/lessonPages'
 
 const learningPath = (id: string) => `/learnings/${encodeURIComponent(id)}`
 const lecturePath = (learning: string, id: string) => `${learningPath(learning)}/lectures/${encodeURIComponent(id)}`

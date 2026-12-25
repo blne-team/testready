@@ -12,7 +12,7 @@ The [board conversation](board-conversation.md) keeps the learner’s place whil
 
 The original model supplied coordinates. In a direct tool test it could place two pages at (0, 80) inside a lecture frame. The first missed the heading at the top, so it reported no collisions. The second reported a collision and still appeared in the proposal.
 
-[The model’s working copy](../workers/src/learning/board-items.ts) includes selected items and nearby items within a context budget. An empty area can contain an omitted item or a later step of the lecture. [The browser](../packages/shared/src/board.ts) can find candidate positions using all loaded items. [The Worker](../workers/src/learning/board-proposals.ts) can verify them against current readable items in D1. The [page tool](../workers/src/tutor/board-tools.ts) takes only the content and optional macros.
+[The model’s working copy](../workers/src/learning/board-items.ts) includes selected items and nearby items within a context budget. An empty area can contain an omitted item or a later step of the lecture. [The browser](../packages/shared/src/board/board.ts) can find candidate positions using all loaded items. [The Worker](../workers/src/learning/board-proposals.ts) can verify them against current readable items in D1. The [page tool](../workers/src/tutor/board-tools.ts) takes only the content and optional macros.
 
 ## What other projects do
 
@@ -52,7 +52,7 @@ The model makes the choice in its existing tool call. The learner can select **N
 
 ### How the page gets its place
 
-1. After saving edits the browser suggests up to [the shared limit](../packages/shared/src/limits.ts) of positions beside the selection, below the current lecture frame or near the centre of a personal board. It accounts for the player and spacing between items.
+1. After saving edits the browser suggests up to [the shared limit](../packages/shared/src/base/limits.ts) of positions beside the selection, below the current lecture frame or near the centre of a personal board. It accounts for the player and spacing between items.
 2. The Worker reserves the entire horizontal band for a lecture, including future frames and titles. It checks candidate positions against all readable items. No open spot means the tool reports failure and leaves the board alone.
 3. One page occupies a whole proposal. Invalid content can be corrected using the same placement. A second successful page or additional edits in that turn are blocked. Staging verifies the position again.
 4. **Keep** rechecks the space at the learner’s revision inside the D1 batch. If the space is taken, the batch removes the blocked proposal before the ordinary board write checks for it. The learner must request another preview. Keeping the clearance query separate from the permission, evidence and quota checks stays within D1’s expression depth.

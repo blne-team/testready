@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { onMounted, shallowRef } from 'vue'
-import { useRequestTask } from '@/app/useRequestTask'
-import ReadState from '@/app/ReadState.vue'
-import PageFrame from '@/ui/PageFrame.vue'
+import { useRequestTask } from '@/app/requests/useRequestTask'
+import ReadState from '@/app/requests/ReadState.vue'
+import PageFrame from '@/ui/page/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import { useLearning } from '../learningContext'
+import { useLearning } from '../overview/learningContext'
 import { studyApi, type StudiedLecture } from '../studyApi'
 import LectureStudy from './LectureStudy.vue'
 

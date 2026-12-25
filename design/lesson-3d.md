@@ -37,7 +37,7 @@
 
 ## How it moves and is pointed at
 
-Cues, controls and scenarios reach a part as they do in an illustration ([lesson-motion.ts](../packages/shared/src/lesson-motion.ts)).
+Cues, controls and scenarios reach a part as they do in an illustration ([lesson-motion.ts](../packages/shared/src/lesson/lesson-motion.ts)).
 
 | To | Uses | New |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ Cues, controls and scenarios reach a part as they do in an illustration ([lesson
 
 ## How it is drawn
 
-[modelScene.ts](../frontend/src/features/learning/objects/modelScene.ts) builds the scene once from the data. Three.js makes the shapes, places them, and finds the part under a finger. [modelRaster.ts](../frontend/src/features/learning/objects/modelRaster.ts) fills their triangles, and keeps for every pixel how near what it shows is. Shapes that touch or pass through each other are therefore exact, such as an axle through a ring.
+[modelScene.ts](../frontend/src/lesson/objects/modelScene.ts) builds the scene once from the data. Three.js makes the shapes, places them, and finds the part under a finger. [modelRaster.ts](../frontend/src/lesson/objects/modelRaster.ts) fills their triangles, and keeps for every pixel how near what it shows is. Shapes that touch or pass through each other are therefore exact, such as an axle through a ring.
 
 - **We first sorted whole faces from far to near and filled them in that order.** It is less code, but a lid on a box already came out with a jagged edge.
 - **No maintained library draws this way.** Three.js once had such a renderer and removed it. Ours is one function of about fifty lines.
@@ -93,11 +93,11 @@ The time grows mostly with the size of the picture. The code that draws a model 
 
 | Place | Holds |
 | --- | --- |
-| [board-model.ts](../packages/shared/src/board-model.ts) | The fields, shapes, colours and limits, and which motion each part takes |
-| [board-object.ts](../packages/shared/src/board-object.ts) | The kind: a figure, on lesson pages. Its words are its `alt` and the names of its parts, which is what the tutor and screen readers get |
-| [lesson-motion.ts](../packages/shared/src/lesson-motion.ts), [lesson-scene.ts](../packages/shared/src/lesson-scene.ts) | The `view` track, and where a model is looked at from at each moment |
-| [BoardModel.vue](../frontend/src/features/learning/objects/BoardModel.vue), [modelScene.ts](../frontend/src/features/learning/objects/modelScene.ts), [modelRaster.ts](../frontend/src/features/learning/objects/modelRaster.ts) | Turning it by hand or by keyboard, the names of its parts and its views; its scene; and filling the picture |
-| [lesson-guide.ts](../workers/src/mcp/guide.ts) | When 3D helps and when a drawing is better, with one worked example |
+| [board-model.ts](../packages/shared/src/board/board-model.ts) | The fields, shapes, colours and limits, and which motion each part takes |
+| [board-object.ts](../packages/shared/src/board/board-object.ts) | The kind: a figure, on lesson pages. Its words are its `alt` and the names of its parts, which is what the tutor and screen readers get |
+| [lesson-motion.ts](../packages/shared/src/lesson/lesson-motion.ts), [lesson-scene.ts](../packages/shared/src/lesson/lesson-scene.ts) | The `view` track, and where a model is looked at from at each moment |
+| [BoardModel.vue](../frontend/src/lesson/objects/BoardModel.vue), [modelScene.ts](../frontend/src/lesson/objects/modelScene.ts), [modelRaster.ts](../frontend/src/lesson/objects/modelRaster.ts) | Turning it by hand or by keyboard, the names of its parts and its views; its scene; and filling the picture |
+| [lesson-guide.ts](../workers/src/mcp/tools/guide.ts) | When 3D helps and when a drawing is better, with one worked example |
 
 Nothing changes in access, storage, quotas, export or publication: a model is part of its page.
 

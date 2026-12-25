@@ -1,6 +1,6 @@
 import { http } from 'msw'
 import type { SpokenWord } from '@testready/shared'
-import { toBase64 } from '../../src/platform/digest'
+import { toBase64 } from '../../src/platform/crypto/digest'
 
 /** Fish Audio API root used by the adapter; the double serves text-to-speech and speech-to-text. */
 const fishAudio = 'https://api.fish.audio/v1'

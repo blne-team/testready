@@ -9,7 +9,7 @@ import { createServer } from 'vite'
 
 /**
  * What an organization's pages read is asked for once and kept, until its time is over or a save changes what it is about
- * (`src/app/data.ts`): which reads a save makes out of date, what is read again at once and what only when it is next opened.
+ * (`src/app/requests/data.ts`): which reads a save makes out of date, what is read again at once and what only when it is next opened.
  */
 const root = `${import.meta.dirname}/..`
 const { window } = new JSDOM('<!DOCTYPE html>', { url: 'http://localhost/' })
@@ -22,8 +22,8 @@ const server = await createServer({
   resolve: { alias: { '@': `${root}/src` } }, server: { middlewareMode: true, ws: false },
 })
 after(() => server.close())
-const { about, dataDefaults, useKept, useList, useRead, useSave, whole } = await server.ssrLoadModule('/src/app/data.ts')
-const { useOrganization } = await server.ssrLoadModule('/src/app/organization.ts')
+const { about, dataDefaults, useKept, useList, useRead, useSave, whole } = await server.ssrLoadModule('/src/app/requests/data.ts')
+const { useOrganization } = await server.ssrLoadModule('/src/app/access/organization.ts')
 
 /** What was asked of the Worker, and what it answers at each address: by default how many times it was asked there. */
 let asked = []

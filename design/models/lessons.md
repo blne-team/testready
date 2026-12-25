@@ -103,7 +103,7 @@ export type LessonProblem = { page: string; step?: string; object?: string; leve
 
 ## The rules as functions
 
-These live in [lesson-moments.ts](../../packages/shared/src/lesson-moments.ts), with no clock, browser or database:
+These live in [lesson-moments.ts](../../packages/shared/src/lesson/lesson-moments.ts), with no clock, browser or database:
 
 | Function | Answers |
 | --- | --- |
@@ -201,10 +201,10 @@ classDiagram
 
 | Part | Where | State |
 | --- | --- | --- |
-| `LessonMoments` | [lesson-moments.ts](../../packages/shared/src/lesson-moments.ts) | Built |
-| `LessonScene` | [lesson-scene.ts](../../packages/shared/src/lesson-scene.ts) | Built. `board` is the step's finished board, which progress and the tutor go by. `stage` is what the learner sees at a moment |
-| `StepClock`, `LessonPlayback` | [useStepClock.ts](../../frontend/src/features/learning/lesson/useStepClock.ts), [useLessonPlayback.ts](../../frontend/src/features/learning/lesson/useLessonPlayback.ts) | Built |
-| `LectureNarration` | [lecture-narration.ts](../../workers/src/learning/lecture-narration.ts) | Built |
-| `AudioAdapter` | [audio.ts](../../workers/src/ai/audio.ts), [fish-audio.ts](../../workers/src/ai/fish-audio.ts) | Built. `wordTimes` in the provider registry names the languages a provider times reliably |
-| `LessonChecks` | [lesson-checks.ts](../../packages/shared/src/lesson-checks.ts) | Built for the checks that need only the lesson's data. Of those that need a drawn page, words cut off (`wordsCut` in [drawn.ts](../../frontend/src/features/learning/lesson/drawn.ts)) |
-| `Storyboard` | [storyboard.ts](../../packages/shared/src/storyboard.ts), [LessonStoryboard.vue](../../frontend/src/features/learning/authoring/LessonStoryboard.vue), [LessonPicture.vue](../../frontend/src/features/learning/lesson/LessonPicture.vue) | Built |
+| `LessonMoments` | [lesson-moments.ts](../../packages/shared/src/lesson/lesson-moments.ts) | Built |
+| `LessonScene` | [lesson-scene.ts](../../packages/shared/src/lesson/lesson-scene.ts) | Built. `board` is the step's finished board, which progress and the tutor go by. `stage` is what the learner sees at a moment |
+| `StepClock`, `LessonPlayback` | [useStepClock.ts](../../frontend/src/lesson/player/useStepClock.ts), [useLessonPlayback.ts](../../frontend/src/lesson/player/useLessonPlayback.ts) | Built |
+| `LectureNarration` | [lecture-narration.ts](../../workers/src/learning/lectures/lecture-narration.ts) | Built |
+| `AudioAdapter` | [audio.ts](../../workers/src/ai/media/audio.ts), [fish-audio.ts](../../workers/src/ai/media/fish-audio.ts) | Built. `wordTimes` in the provider registry names the languages a provider times reliably |
+| `LessonChecks` | [lesson-checks.ts](../../packages/shared/src/lesson/lesson-checks.ts) | Built for the checks that need only the lesson's data. Of those that need a drawn page, words cut off (`wordsCut` in [drawn.ts](../../frontend/src/lesson/player/drawn.ts)) |
+| `Storyboard` | [storyboard.ts](../../packages/shared/src/lesson/storyboard.ts), [LessonStoryboard.vue](../../frontend/src/features/learning/authoring/storyboard/LessonStoryboard.vue), [LessonPicture.vue](../../frontend/src/lesson/player/LessonPicture.vue) | Built |

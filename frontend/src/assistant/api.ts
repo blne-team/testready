@@ -1,7 +1,7 @@
 import type { AssistantChange, AssistantConversation, AssistantConversationPage, AssistantEvent, AssistantQuestion, AssistantRunning, AssistantSpeech } from '@testready/shared'
-import { about } from '@/app/data'
-import { withQuery } from '@/app/http'
-import { orgEvents, orgFile, orgRead, orgUrl } from '@/app/organization'
+import { about } from '@/app/requests/data'
+import { withQuery } from '@/app/requests/http'
+import { orgEvents, orgFile, orgRead, orgUrl } from '@/app/access/organization'
 
 const talks = about('assistant')
 

@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { illustrationAttributes, illustrationLimits, readIllustration } from '../src/illustration.ts'
-import { learnerLesson, lessonDocument } from '../src/lesson.ts'
-import { lessonScene } from '../src/lesson-scene.ts'
+import { illustrationAttributes, illustrationLimits, readIllustration } from '../src/board/illustration.ts'
+import { learnerLesson, lessonDocument } from '../src/lesson/lesson.ts'
+import { lessonScene } from '../src/lesson/lesson-scene.ts'
 
 const svg = `<svg viewBox="0 0 160 80" xmlns="http://www.w3.org/2000/svg">
   <defs><linearGradient id="case"><stop stop-color="#333"/><stop offset="1" stop-color="#555"/></linearGradient></defs>

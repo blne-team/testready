@@ -1,4 +1,4 @@
-import { product } from '../app/product.ts'
+import { product } from '../app/shell/product.ts'
 
 export const en = {
   appName: product.name,

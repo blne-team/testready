@@ -1,6 +1,6 @@
 import type { CollectionDetail, ExamSummary, LearningDraft, ManagedLearning, ManagedMaterial, PracticeSetSummary } from '@testready/shared'
 import { newId } from '@testready/shared'
-import { about } from '@/app/data'
+import { about } from '@/app/requests/data'
 
 /** What one says of a course. */
 export interface CourseAbout { title: string; summary: string; subjectId: string | null }

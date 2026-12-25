@@ -15,7 +15,7 @@ export default {
       // Generated shadcn-vue components export more than the app uses.
       ignore: ['src/ui/components/**'],
       // The build copies each content language's trained data for text recognition from these packages by path
-      // (`vite.config.ts`, `src/ui/ocrFiles.ts`); nothing imports them.
+      // (`vite.config.ts`, `src/ui/documents/ocrFiles.ts`); nothing imports them.
       ignoreDependencies: ['@tesseract.js-data/*'],
     },
     workers: {

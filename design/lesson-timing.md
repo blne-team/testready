@@ -163,14 +163,14 @@ A clip keeps its name when only its times are new. A clip prepared before this c
 
 | Part | Does |
 | --- | --- |
-| [lesson-moments.ts](../packages/shared/src/lesson-moments.ts) | Finds a phrase, orders moments, reads word times and estimates. Used by the Worker, the browser and tests |
-| [lesson-motion.ts](../packages/shared/src/lesson-motion.ts), [board-object-schema.ts](../packages/shared/src/board-object-schema.ts) | Moments on cues and operations, `ease`, and the rules above |
-| [lesson-scene.ts](../packages/shared/src/lesson-scene.ts) | What a step has shown, marked and moved at a position |
-| [hosted-ai.ts](../packages/shared/src/hosted-ai.ts) | Each provider names the languages it times reliably (`wordTimes`). Fish Audio names all of ours but Arabic |
-| [audio.ts](../workers/src/ai/audio.ts), [fish-audio.ts](../workers/src/ai/fish-audio.ts) | One interface for every speech provider. A request may ask for word times, and the answer has them or null |
-| [narration-clips.ts](../workers/src/learning/narration-clips.ts), [lecture-narration.ts](../workers/src/learning/lecture-narration.ts) | Store and claim the times with the clip (`narration_times`), and give readers the start and end of each phrase a step names, not every word |
-| [useLessonPlayback.ts](../frontend/src/features/learning/lesson/useLessonPlayback.ts), [LessonPageView.vue](../frontend/src/features/learning/lesson/LessonPageView.vue) | *Next* finishes an unfinished step, asking the tutor shows it finished, and objects wait invisibly in their places |
-| [lesson-instructions.ts](../workers/src/tutor/lesson-instructions.ts) | How agents and the tutor name phrases |
+| [lesson-moments.ts](../packages/shared/src/lesson/lesson-moments.ts) | Finds a phrase, orders moments, reads word times and estimates. Used by the Worker, the browser and tests |
+| [lesson-motion.ts](../packages/shared/src/lesson/lesson-motion.ts), [board-object-schema.ts](../packages/shared/src/board/board-object-schema.ts) | Moments on cues and operations, `ease`, and the rules above |
+| [lesson-scene.ts](../packages/shared/src/lesson/lesson-scene.ts) | What a step has shown, marked and moved at a position |
+| [hosted-ai.ts](../packages/shared/src/settings/hosted-ai.ts) | Each provider names the languages it times reliably (`wordTimes`). Fish Audio names all of ours but Arabic |
+| [audio.ts](../workers/src/ai/media/audio.ts), [fish-audio.ts](../workers/src/ai/media/fish-audio.ts) | One interface for every speech provider. A request may ask for word times, and the answer has them or null |
+| [narration-clips.ts](../workers/src/learning/lectures/narration-clips.ts), [lecture-narration.ts](../workers/src/learning/lectures/lecture-narration.ts) | Store and claim the times with the clip (`narration_times`), and give readers the start and end of each phrase a step names, not every word |
+| [useLessonPlayback.ts](../frontend/src/lesson/player/useLessonPlayback.ts), [LessonPageView.vue](../frontend/src/lesson/player/LessonPageView.vue) | *Next* finishes an unfinished step, asking the tutor shows it finished, and objects wait invisibly in their places |
+| [lesson-instructions.ts](../workers/src/teaching/lesson-instructions.ts) | How agents and the tutor name phrases |
 
 ### When there are no word times
 

@@ -3,9 +3,9 @@ import {
   materialFileLimits, materialLimits, materialSectionLimits, newId, pageLimits, siteLimitDefaults, storedFileLimits, type ManagedMaterial, type MaterialSection,
 } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
-import { removeUnfinishedSaves } from '../src/catalog/materials'
-import { removeUnusedFiles } from '../src/learning/stored-file-uses'
-import { MaterialRepository } from '../src/management/material-repository'
+import { removeUnfinishedSaves } from '../src/catalog/materials/materials'
+import { removeUnusedFiles } from '../src/learning/storage/stored-file-uses'
+import { MaterialRepository } from '../src/management/content/material-repository'
 import { call, expectStatus, json, streamStatus } from './helpers/api'
 import { count, practiceSetSave, question, sql } from './helpers/fixtures'
 import {

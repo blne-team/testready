@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ConfigProvider, TooltipProvider } from 'reka-ui'
-import AppShell from '@/app/AppShell.vue'
+import AppShell from '@/app/shell/AppShell.vue'
 import { localeDirection } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 

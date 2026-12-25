@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { hostedErrorCodes } from '../src/errors.ts'
+import { hostedErrorCodes } from '../src/base/errors.ts'
 
 const workerSource = new URL('../../../workers/src', import.meta.url).pathname
 

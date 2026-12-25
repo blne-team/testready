@@ -6,7 +6,7 @@ import { count, sql } from './helpers/fixtures'
 import { identityProvider, type IdentityClaims } from './helpers/identity-provider'
 import { operator, organization, type TestOrganization } from './helpers/organizations'
 import { TestPasskey } from './helpers/passkeys'
-import { randomToken } from '../src/platform/digest'
+import { randomToken } from '../src/platform/crypto/digest'
 
 const session = async (cookie?: string): Promise<AccountSession> => json(await call(`${api}/auth/session`, { cookie }))
 const memberOf = async (cookie: string | undefined, org: TestOrganization) => (await json(await org.call({ cookie }, '/session'))).member

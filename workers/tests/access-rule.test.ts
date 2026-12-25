@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { dayMs, newId, permissions, type Opening, type Permission, type ResourceKind } from '@testready/shared'
 import { authorize, capabilities, type Scope } from '../src/access/access'
-import { allowed } from '../src/access/rule'
+import { allowed } from '../src/access/sql/rule'
 
 const db = env.DB
 const run = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).run()

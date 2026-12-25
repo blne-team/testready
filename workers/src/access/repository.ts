@@ -1,6 +1,6 @@
 import type { Scope } from './access'
 import { organizationAudit } from './audit'
-import { actingMember } from './rule'
+import { actingMember } from './sql/rule'
 
 /** Begins a statement that names the acting member more than once, as `me`, so SQL finds them once. */
 export const withMe = `WITH acting AS (SELECT ${actingMember} AS id)`

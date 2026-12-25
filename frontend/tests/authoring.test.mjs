@@ -5,8 +5,8 @@ import { runnerImport } from 'vite'
 const load = async file => (await runnerImport(`/src/features/learning/authoring/${file}`, {
   configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
 })).module
-const { movedTo, spotOf } = await load('syllabus.ts')
-const { changedParts, chosenWith } = await load('publishing.ts')
+const { movedTo, spotOf } = await load('syllabus/syllabus.ts')
+const { changedParts, chosenWith } = await load('learning/publishing.ts')
 
 const module = (id, position, state = 'published') => ({ id, title: id, position, revision: 1, state, changed: null })
 const lecture = (id, moduleId, position, state = 'published', pages = 3) => ({ ...module(id, position, state), moduleId, pages })

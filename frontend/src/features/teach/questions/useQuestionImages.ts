@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { newId } from '@testready/shared'
-import { prepareStoredImage } from '@/app/storedImages'
-import { useRequestTask } from '@/app/useRequestTask'
+import { prepareStoredImage } from '@/app/content/storedImages'
+import { useRequestTask } from '@/app/requests/useRequestTask'
 import { questionsApi } from './api'
 
 /** Stores the images chosen for a set's questions, one at a time, and says to which question (`of`) the one under way or refused belongs. */

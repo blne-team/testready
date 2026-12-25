@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { skillMarkdownField } from '../../src/tutor/skill-file'
+import { skillMarkdownField } from '../../src/teaching/skill-file'
 
 const examples = join(import.meta.dirname, '../../../tutor-skills')
 

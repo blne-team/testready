@@ -1,5 +1,5 @@
 import type { OrganizationSettings, SettingsSection } from '@testready/shared'
-import { about } from '@/app/data'
+import { about } from '@/app/requests/data'
 
 const settings = about('settings')
 /** An organization's settings, saved a section at a time over what the page read. */

@@ -5,9 +5,9 @@ import {
   accountPages, lessonProblems, minuteMs, storyboard, storyboardLimits, uuidPattern, type DraftLessonPages, type LectureDraftRead, type LessonViewRead,
 } from '@testready/shared'
 import { platformRoute } from '../access/routes'
-import type { App, Bindings } from '../platform/http'
-import { idParam, notFound } from '../platform/request'
-import { configEncryptionSecret, openSealed, sealSecret } from '../platform/secrets'
+import type { App, Bindings } from '../platform/web/http'
+import { idParam, notFound } from '../platform/web/request'
+import { configEncryptionSecret, openSealed, sealSecret } from '../platform/crypto/secrets'
 import { agentCalls, type AgentCalls, type AgentPlace, type AppFetch, type Refusal } from './app-call'
 
 /**

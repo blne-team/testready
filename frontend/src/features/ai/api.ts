@@ -2,8 +2,8 @@ import type {
   AiCapability, AiConfiguration, AiConnectionInput, AiCredentialInput, AiCredentialRotationInput, AiDailyTokensInput, AiGroupAssignment, AiGroupAssignmentInput, AiMediaInput, AiProfileInput,
   AiSystemPromptInput, AiTestInput, TutorSkill, TutorSkillInput,
 } from '@testready/shared'
-import { about, whole } from '@/app/data'
-import { withQuery } from '@/app/http'
+import { about, whole } from '@/app/requests/data'
+import { withQuery } from '@/app/requests/http'
 
 const ai = about('settings')
 const change = (path: string, method: 'POST' | 'PUT', input: object, signal: AbortSignal) => ai.send<AiConfiguration>(`/ai${path}`, signal, method, input)

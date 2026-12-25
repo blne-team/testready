@@ -1,5 +1,5 @@
 import type { AttemptSummary, LearnerSet } from '@testready/shared'
-import { about } from '@/app/data'
+import { about } from '@/app/requests/data'
 
 const progress = about('progress')
 /** A practice set, and the attempts a learner made. */

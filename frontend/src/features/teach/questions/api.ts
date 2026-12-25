@@ -1,9 +1,9 @@
 import equal from 'fast-deep-equal'
 import { practiceSetRequests, type ExamDraft, type ExamInput, type PracticeSetChanges, type PracticeSetPage, type PracticeSetSummary, type Question } from '@testready/shared'
-import { about, whole } from '@/app/data'
-import { withQuery } from '@/app/http'
-import { orgFile, orgRead } from '@/app/organization'
-import { readWhole } from '@/app/paging'
+import { about, whole } from '@/app/requests/data'
+import { withQuery } from '@/app/requests/http'
+import { orgFile, orgRead } from '@/app/access/organization'
+import { readWhole } from '@/app/requests/paging'
 import { teachApi } from '../api'
 
 /** A practice set with every question of its draft, in order, and the place each is stored at, which may leave gaps. */

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { aiCapabilities, aiEndpointError, aiProviderIds, aiProvidersFor, allowsAiEndpoint, hostedAiProviders, normalizeAiEndpoint, suggestedAiEndpoints } from '../src/hosted-ai.ts'
+import { aiCapabilities, aiEndpointError, aiProviderIds, aiProvidersFor, allowsAiEndpoint, hostedAiProviders, normalizeAiEndpoint, suggestedAiEndpoints } from '../src/settings/hosted-ai.ts'
 
 test('accepts public HTTPS base URLs and normalizes trailing slashes', () => {
   assert.equal(normalizeAiEndpoint(' https://integrate.api.nvidia.com/v1/ '), 'https://integrate.api.nvidia.com/v1')

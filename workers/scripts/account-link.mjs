@@ -1,6 +1,6 @@
 import { accountLinkUrl } from '@testready/shared'
-import { digest, randomToken } from '../src/platform/digest.ts'
-import { issueRecoverySql } from '../src/sign-in/link-sql.ts'
+import { digest, randomToken } from '../src/platform/crypto/digest.ts'
+import { issueRecoverySql } from '../src/sign-in/links/link-sql.ts'
 
 /** `value` as a SQL literal. */
 export const sqlLiteral = value => value === null ? 'NULL' : `'${value.replaceAll("'", "''")}'`

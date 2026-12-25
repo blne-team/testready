@@ -4,7 +4,7 @@ import { Play } from '@lucide/vue'
 import { clockText, type MaterialSection } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
-import MaterialText from '@/ui/MaterialText.vue'
+import MaterialText from '@/ui/text/MaterialText.vue'
 
 /**
  * A material's sections in order, each under its locator in its text's format, with the `current` one brought into view and marked. A

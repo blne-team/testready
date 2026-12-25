@@ -1,6 +1,6 @@
 import type { OrganizationAuditDetails, PlatformAuditDetails } from '@testready/shared'
 import { AuditSql } from '../platform/audit'
-import { actingAgent, actingMember } from './rule'
+import { actingAgent, actingMember } from './sql/rule'
 
 /** When an entry is written: SQL over `args`, evaluated after the statements before it, over the rows of `from`. */
 export interface AuditWhen { sql: string; args?: readonly unknown[]; from?: string }

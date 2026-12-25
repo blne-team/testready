@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lessonDocument, lessonProblems } from '@testready/shared'
-import { guide } from '../../src/mcp/guide'
+import { guide } from '../../src/mcp/tools/guide'
 
 /** The JSON examples of a topic, in order. */
 const examples = (topic: Parameters<typeof guide>[0]) => [...guide(topic).matchAll(/```json\n([^]*?)\n```/g)].map(([, json]) => JSON.parse(json!) as { id: string; region: string })

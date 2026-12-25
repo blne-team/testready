@@ -4,14 +4,14 @@ import { assistantLimits as limits, assistantNeeds, requestBodyLimits } from '@t
 import { heldSomewhere, takingExam } from '../access/access'
 import { organizationRoute } from '../access/routes'
 import type { AppFetch } from '../mcp/app-call'
-import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { idParam, keysetCursor, notFound, numberParam } from '../platform/request'
-import { storedFiles, wholeUpload } from '../platform/stored-objects'
-import { conversations, pictures, toolContext } from './acting'
-import { AssistantChanges } from './changes'
-import { conversationRun } from './conversation-run'
-import { writeDown } from './speech'
-import { runShared } from './tools'
+import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/web/http'
+import { idParam, keysetCursor, notFound, numberParam } from '../platform/web/request'
+import { storedFiles, wholeUpload } from '../platform/storage/stored-objects'
+import { conversations, pictures, toolContext } from './conversations/acting'
+import { AssistantChanges } from './conversations/changes'
+import { conversationRun } from './answers/conversation-run'
+import { writeDown } from './conversations/speech'
+import { runShared } from './answers/tools'
 
 /** Why someone may not say or show it anything now: they have no assistant on any page, or it sleeps. */
 async function unheard(c: RequestContext) {

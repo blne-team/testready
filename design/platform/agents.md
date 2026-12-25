@@ -86,7 +86,7 @@ Adding a tool for each call of the API would make more than 60. Anthropic's advi
 | `set_access` | Give or end a role at a place, open an item to everyone or close it, decline a request |
 | `save_group`, `save_settings` | Create or rename a group and change its members, and save a section of the settings |
 
-**A tool says what it changes** (`changes` in [tool.ts](../../workers/src/mcp/tool.ts)): nothing, drafts, or what others see (`shared`). A connected agent's client learns from it when to ask its person. [Our assistant](assistant.md#how-it-works) saves drafts with Undo, and leaves the last kind to a press.
+**A tool says what it changes** (`changes` in [tool.ts](../../workers/src/mcp/tools/tool.ts)): nothing, drafts, or what others see (`shared`). A connected agent's client learns from it when to ask its person. [Our assistant](assistant.md#how-it-works) saves drafts with Undo, and leaves the last kind to a press.
 
 **`write_lesson` does not carry its form.** The guide has it, a kind at a time, with a whole page as an example. The Worker checks a page as strictly as before and answers each problem with its path.
 
@@ -96,7 +96,7 @@ Adding a tool for each call of the API would make more than 60. Anthropic's advi
 
 | Place | Has |
 | --- | --- |
-| [workers/src/access/agents.ts](../../workers/src/access/agents.ts), [rule.ts](../../workers/src/access/rule.ts) | A connection holds roles its person holds in full, or may do all they may. A list that looks roles up once finds what both hold |
+| [workers/src/access/accounts/agents.ts](../../workers/src/access/accounts/agents.ts), [rule.ts](../../workers/src/access/sql/rule.ts) | A connection holds roles its person holds in full, or may do all they may. A list that looks roles up once finds what both hold |
 | [workers/src/access/routes.ts](../../workers/src/access/routes.ts) | Routes that only a person may use (`member`, `inPersonOnly`), and those an agent may (`guarded`, or a permission) |
 | [workers/src/mcp/](../../workers/src/mcp) | `look.ts`, `prepare.ts` and `manage.ts`, the tools; `tool.ts`, what a tool is, and what each refusal advises; `guide.ts`; `server.ts`, which offers a connected agent those its roles can use |
 

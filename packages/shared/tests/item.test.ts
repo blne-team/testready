@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   item, itemLimits, itemResponse, itemText, itemView, optionLetters, responseFeedback, responseText, rightResponse, scoreResponse,
   solutionText, type Item,
-} from '../src/item.ts'
+} from '../src/questions/item.ts'
 
 const choice = (multiple = false) => item.parse({
   prompt: 'Which are prime?',

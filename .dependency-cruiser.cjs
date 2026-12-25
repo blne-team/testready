@@ -3,7 +3,7 @@
  */
 
 /** Worker modules, lowest first: each may import only modules below it. `app.ts` and `site.ts` sit on top. */
-const workerLayers = ['platform', 'access', 'ai', 'sign-in', 'catalog', 'tutor', 'learning', 'practice', 'management', 'mcp', 'assistant', 'export']
+const workerLayers = ['platform', 'access', 'ai', 'sign-in', 'catalog', 'teaching', 'learning', 'practice', 'management', 'mcp', 'assistant', 'export']
 
 const layerRules = workerLayers.map((layer, index) => ({
   name: `worker-layer-${layer}`,
@@ -25,17 +25,24 @@ module.exports = {
     ...layerRules,
     {
       name: 'features-stay-apart',
-      comment: 'A frontend feature never imports another feature; shared pieces move to app/, tutor/ or ui/.',
+      comment: 'A frontend feature never imports another feature; shared pieces move to app/, lesson/ or ui/.',
       severity: 'error',
       from: { path: '^frontend/src/features/([^/]+)/' },
       to: { path: '^frontend/src/features/', pathNot: '^frontend/src/features/$1/' },
     },
     {
       name: 'shared-frontend-code-without-features',
-      comment: 'app/, tutor/, ui/ and i18n/ serve every feature, so they import none (the router alone wires features in).',
+      comment: 'app/, assistant/, lesson/, ui/ and i18n/ serve every feature, so they import none (the router alone wires features in).',
       severity: 'error',
-      from: { path: '^frontend/src/(app|assistant|tutor|ui|i18n)/', pathNot: '^frontend/src/app/router\\.ts$' },
+      from: { path: '^frontend/src/(app|assistant|lesson|ui|i18n)/', pathNot: '^frontend/src/app/router\\.ts$' },
       to: { path: '^frontend/src/features/' },
+    },
+    {
+      name: 'lesson-below-the-assistant',
+      comment: 'The lesson player and its board serve the assistant and the features, and know neither.',
+      severity: 'error',
+      from: { path: '^frontend/src/lesson/' },
+      to: { path: '^frontend/src/(assistant|features)/' },
     },
     {
       name: 'contracts-stand-alone',

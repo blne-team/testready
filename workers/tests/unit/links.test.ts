@@ -1,6 +1,6 @@
 import { newId } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
-import { knownLinks, withoutIds } from '../../src/assistant/links'
+import { knownLinks, withoutIds } from '../../src/assistant/answers/links'
 
 const [known, other] = [newId(), newId()], pages = '#/o/north'
 const kept = (address: string) => knownLinks(`See [this](${address}).`, new Set([known]), pages)

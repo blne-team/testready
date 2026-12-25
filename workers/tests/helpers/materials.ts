@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { materialFileLimits, materialFormatOf, newId, sectionBatches, storedFileLimits, type MaterialRead, type MaterialSection } from '@testready/shared'
 import { vi } from 'vitest'
-import { digest } from '../../src/platform/digest'
+import { digest } from '../../src/platform/crypto/digest'
 import { call, json, origin } from './api'
 import type { TestMember, TestOrganization } from './organizations'
 

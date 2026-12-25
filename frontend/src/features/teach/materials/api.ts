@@ -1,10 +1,10 @@
 import equal from 'fast-deep-equal'
 import { newId, sectionBatches, type ManagedMaterial, type MaterialDraft, type MaterialSave, type MaterialSection } from '@testready/shared'
-import { about } from '@/app/data'
-import { HostedRequestError } from '@/app/http'
-import { readMaterial } from '@/app/materials'
-import { orgRead } from '@/app/organization'
-import { fittedDraftSections } from '@/ui/outlineSections'
+import { about } from '@/app/requests/data'
+import { HostedRequestError } from '@/app/requests/http'
+import { readMaterial } from '@/app/content/materials'
+import { orgRead } from '@/app/access/organization'
+import { fittedDraftSections } from '@/ui/documents/outlineSections'
 
 /** A material as its page works on it: its draft with all its sections. One not saved yet has no revision. */
 export interface MaterialRecord extends Omit<MaterialDraft, 'revision'> { revision: number | null; sections: MaterialSection[] }
