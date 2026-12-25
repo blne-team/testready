@@ -1,7 +1,8 @@
 import { http } from 'msw'
 import { env } from 'cloudflare:workers'
-import { assistantLimits, hostedAiProviders, newId, speechClipFormat, type AssistantConversation, type AssistantConversationPage, type AssistantEvent, type AssistantPlace, type AssistantQuestion, type AssistantTurn, type ItemPage } from '@testready/shared'
-import { describe, expect, it } from 'vitest'
+import { assistantLimits, hostedAiProviders, newId, speechClipFormat, type AssistantConversation, type AssistantConversationPage, type AssistantEvent, type AssistantPlace, type AssistantQuestion, type AssistantRunning, type AssistantTurn, type ItemPage } from '@testready/shared'
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
+import { describe, expect, it, vi } from 'vitest'
 import { agentSession, asAgent } from './helpers/agents'
 import { transcriptionProbe } from '../src/ai/transcription-probe'
 import { removeUnusedFiles } from '../src/learning/stored-file-uses'
@@ -26,18 +27,22 @@ function talking(org: TestOrganization, who: TestMember) {
   const path = (id = '') => `/assistant/conversations${id && `/${id}`}`
   const post = (conversation: string, question: Partial<AssistantQuestion> = {}) =>
     org.call(who, `${path(conversation)}/turns`, 'POST', { id: newId(), previous: 0, place: home, question: 'What next?', locale: 'en', ...question })
-  /** Every event of an answer as it came, and how it ended: its turn, or the error. */
+  /** Every event of an answer as it came, after what was asked, and how it ended: its turn, or the error. */
   async function follow(response: Response) {
     if (!response.headers.get('Content-Type')?.startsWith('text/event-stream')) return { events: [], ...await json(response) as Answered }
     const sent = (await response.text()).split('\n\n').filter(Boolean).map(part => {
       const [name, data] = part.split('\n').map(line => line.slice(line.indexOf(' ') + 1))
       return { name, data: JSON.parse(data!) }
     })
-    const last = sent.at(-1)!
-    return { events: sent.slice(0, -1).map(({ data }) => data as AssistantEvent), ...last.data as Answered & { error?: string; status?: number } }
+    const [first, last] = [sent[0]!, sent.at(-1)!]
+    expect(first.data).toHaveProperty('asked')
+    return { asked: first.data.asked, events: sent.slice(1, -1).map(({ data }) => data as AssistantEvent), ...last.data as Answered & { error?: string; status?: number } }
   }
   return {
     post, follow,
+    /** The answer that is on its way in a conversation. */
+    join: (conversation: string) => org.call(who, `${path(conversation)}/run`),
+    running: async (): Promise<AssistantRunning | null> => json(await org.call(who, '/assistant/running')),
     ask: async (conversation: string, question?: Partial<AssistantQuestion>) => follow(await post(conversation, question)),
     list: async (): Promise<ItemPage<AssistantConversation>> => json(await org.call(who, path())),
     open: async (id: string): Promise<AssistantConversationPage> => json(await org.call(who, path(id))),
@@ -549,13 +554,84 @@ describe('a run', () => {
     says(request => toolResults(request.messages).size ? { content: 'Too late.' } : { tool_calls: [toolCall('1', 'calculate', { operation: 'add', left: 1, right: 2 })] })
     modelProvider.duringNextInference(async () => {
       expect(await json(await alice.post(conversation), 409)).toEqual({ error: 'assistant_busy' })
-      await expectStatus(org.call(await org.member('bob', 'learner-with-tutor'), `/assistant/runs/${id}/stop`, 'POST'), 204)
-      await expectStatus(org.call(learner, `/assistant/runs/${id}/stop`, 'POST'), 204)
+      await expectStatus(org.call(await org.member('bob', 'learner-with-tutor'), `/assistant/conversations/${conversation}/runs/${id}/stop`, 'POST'), 204)
+      await expectStatus(org.call(learner, `/assistant/conversations/${conversation}/runs/${id}/stop`, 'POST'), 204)
     })
     expect(await alice.ask(conversation, { id })).toMatchObject({ error: 'assistant_stopped' })
     expect((await alice.read(conversation)).status).toBe(404)
     says('Now.')
     expect(await alice.ask(conversation)).toMatchObject({ turn: { index: 1, reply: 'Now.' } })
+  })
+
+  it('goes on when its page is closed, for any page of the same person to come back to', async () => {
+    const org = await organization()
+    await giveModel(org)
+    const [learner, other] = [await org.member('alice', 'learner-with-tutor'), await org.member('bob', 'learner-with-tutor')]
+    const [alice, conversation, id] = [talking(org, learner), newId(), newId()]
+    const held = Promise.withResolvers<void>()
+    says(request => toolResults(request.messages).size ? { content: 'It is three.' } : { content: 'Let me see.', tool_calls: [toolCall('1', 'calculate', { operation: 'add', left: 1, right: 2 })] })
+    modelProvider.duringNextInference(async () => {})
+    modelProvider.duringNextInference(() => held.promise)
+    const page = (await alice.post(conversation, { id, question: 'What is it?' })).body!.getReader()
+    await page.read()
+    await page.cancel()
+
+    // It has no turn yet, so no list has it, and still it is found.
+    await vi.waitFor(async () => expect(await alice.running()).toEqual({ conversation, turns: [], before: null }))
+    expect((await alice.list()).items).toEqual([])
+    const [back, twice] = [alice.follow(await alice.join(conversation)), alice.follow(await alice.post(conversation, { id, question: 'What is it?' }))]
+    expect((await talking(org, other).join(conversation)).status).toBe(404)
+    expect(await talking(org, other).running()).toBeNull()
+    held.resolve()
+    for (const answered of [await back, await twice]) expect(answered).toMatchObject({ asked: { id, question: 'What is it?', about: null, picture: null }, turn: { id, reply: 'It is three.' } })
+    expect((await back).events.at(-1)).toEqual({ text: 'It is three.' })
+    expect(await alice.running()).toBeNull()
+    expect(await alice.open(conversation)).toMatchObject({ turns: [{ id }], running: false })
+    expect(await count('SELECT COUNT(*) AS count FROM assistant_runs WHERE conversation_id = ?', conversation)).toBe(1)
+  })
+
+  it('is ended when its object was started again, with what it had changed in sight', async () => {
+    const org = await organization()
+    await giveModel(org)
+    const [teacher, conversation] = [talking(org, org.owner), newId()]
+    const run = () => env.CONVERSATION_RUNS.getByName(`${org.id}/${conversation}`)
+    const lose = async (...replies: Reply[]) => {
+      const held = Promise.withResolvers<void>()
+      const asked = modelProvider.calls.length + replies.length + 1
+      says(request => replies[toolResults(request.messages).size] ?? { content: 'Too late.' })
+      for (const _reply of replies) modelProvider.duringNextInference(async () => {})
+      modelProvider.duringNextInference(() => held.promise)
+      const page = await teacher.post(conversation, { previous: (await teacher.read(conversation)).status === 200 ? 1 : 0 })
+      const heard = page.text().catch(() => '')
+      await vi.waitFor(() => expect(modelProvider.calls).toHaveLength(asked))
+      // It breaks off, as when a new version is deployed.
+      await runInDurableObject(run(), (_object, state) => state.abort()).catch(() => undefined)
+      held.resolve()
+      await heard
+    }
+    await lose({ tool_calls: [toolCall('1', 'save_course', { title: 'First aid', summary: '', subjectId: null })] })
+    // The next look at it, by the alarm or by anyone who asks, ends it.
+    expect(await runDurableObjectAlarm(run())).toBe(true)
+    expect((await teacher.open(conversation)).turns).toMatchObject([{ reply: '', changes: [{ act: 'created', undo: true }] }])
+    expect(await runDurableObjectAlarm(run())).toBe(false)
+    await lose()
+    expect((await teacher.join(conversation)).status).toBe(404)
+    expect(await teacher.open(conversation)).toMatchObject({ running: false, turns: [{ index: 1 }] })
+    says('Now.')
+    expect(await teacher.ask(conversation, { previous: 1 })).toMatchObject({ turn: { index: 2, reply: 'Now.' } })
+  })
+
+  it('is stopped once it has taken as long as it may', async () => {
+    const org = await organization()
+    await giveModel(org)
+    const [teacher, conversation] = [talking(org, org.owner), newId()]
+    says(request => toolResults(request.messages).size ? { content: 'Too late.' } : { tool_calls: [toolCall('1', 'calculate', { operation: 'add', left: 1, right: 2 })] })
+    modelProvider.duringNextInference(async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + assistantLimits.runMs + 1 })
+      await runDurableObjectAlarm(env.CONVERSATION_RUNS.getByName(`${org.id}/${conversation}`))
+      vi.useRealTimers()
+    })
+    expect(await teacher.ask(conversation)).toMatchObject({ error: 'assistant_stopped' })
   })
 
   it('ends with its conversation, which stays deleted, also after it changed something', async () => {

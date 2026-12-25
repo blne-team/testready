@@ -19,6 +19,8 @@ export interface Bindings {
   BROWSER?: BrowserRun
   /** The per-account burst limit on AI requests: questions to the assistant, grading, narration and provider tests. */
   LEARNING_AI_LIMIT: RateLimit
+  /** The objects in which conversations with the assistant are answered, one for each; see assistant/conversation-run.ts. */
+  CONVERSATION_RUNS: DurableObjectNamespace
   /** The OAuth library's store of agent clients, grants and tokens. */
   OAUTH_KV: KVNamespace
   /** The OAuth library's helpers for the consent flow, which it provides to the app. */

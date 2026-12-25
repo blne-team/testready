@@ -98,5 +98,5 @@ export function inOrganization(path: string) {
  */
 export const orgUrl = (path: string) => apiUrl(inOrganization(path))
 export const orgRead = <T>(path: string, signal: AbortSignal) => hostedRequest<T>(inOrganization(path), signal)
-export const orgEvents = <Event>(path: string, signal: AbortSignal, payload: unknown, on: (event: Event) => void) => followEvents<Event>(inOrganization(path), signal, payload, on)
+export const orgEvents = <Event>(path: string, signal: AbortSignal, on: (event: Event) => void, payload?: unknown) => followEvents<Event>(inOrganization(path), signal, on, payload)
 export const orgFile = <T>(path: string, file: Blob, signal: AbortSignal) => putStoredFile<T>(inOrganization(path), file, signal)

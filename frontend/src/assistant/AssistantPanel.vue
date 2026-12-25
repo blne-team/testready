@@ -111,10 +111,10 @@ const readBefore = () => earlier.run(async signal => {
         </ul>
         <Button v-if="assistant.before" type="button" variant="outline" size="sm" class="justify-self-center pointer-coarse:h-11" :disabled="earlier.busy.value" @click="readBefore">{{ i18n.t('assistantBefore') }}</Button>
         <AssistantTurn v-for="turn in assistant.turns" :key="turn.id" :question="turn.question" :about="turn.about" :picture="turn.picture ? pictureUrl(turn.picture) : undefined" :reply="turn.reply" :changes="turn.changes" />
-        <AssistantTurn v-if="assistant.asking" :question="assistant.asking.question" :about="assistant.asking.about" :picture="assistant.asking.picture?.preview" :reply="assistant.asking.text" :changes="assistant.asking.changes" writing>
+        <AssistantTurn v-if="assistant.asking" :question="assistant.asking.question" :about="assistant.asking.about" :picture="assistant.asking.shown ?? undefined" :reply="assistant.asking.text" :changes="assistant.asking.changes" writing>
           <p v-if="!assistant.asking.text" role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner aria-hidden="true" />{{ i18n.t(doing(assistant.asking.tool)) }}</p>
         </AssistantTurn>
-        <AssistantTurn v-if="assistant.failed" :question="assistant.failed.question" :about="assistant.failed.about" :picture="assistant.failed.picture?.preview" reply="" writing>
+        <AssistantTurn v-if="assistant.failed" :question="assistant.failed.question" :about="assistant.failed.about" :picture="assistant.failed.shown ?? undefined" reply="" writing>
           <WorkspaceNotice tone="error" :text="i18n.t(assistant.failed.message)">
             <Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11" @click="take(assistant.failed.question, assistant.failed.about, assistant.failed.picture)">{{ i18n.t('commonRetry') }}</Button>
           </WorkspaceNotice>

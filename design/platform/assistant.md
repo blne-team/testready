@@ -35,6 +35,7 @@ TestReady is a learning system built around an agent. A button floats on every p
 | `waiting.ts` | Keeps the answer of a question that waits ([below](#what-does-not-change)) |
 | `links.ts` | Keeps a reply's links to pages it was told of |
 | `run.ts`, `conversations.ts` | The run, and what is kept of it |
+| `conversation-run.ts`, `answering.ts` | Where it runs: in an object of the conversation, so that [an answer goes on when its page is closed](assistant-runs.md) |
 
 ## How it works
 
@@ -107,8 +108,6 @@ Elsewhere it does not speak first. A greeting on every page is noise.
 **A picture and a voice.** Where the person's model reads pictures, they attach or paste one with a question. The browser makes it fit `assistantLimits.pictureBytes`. It is stored for them alone, counts toward their files, goes to the model with the question and with the next few, and is deleted with the conversation ([conversation-pictures.ts](../../workers/src/tutor/conversation-pictures.ts)). Where the organization has transcription, they may say a question of up to a minute. Its words come into the box for them to change and send, so any text model can answer it, and the recording is kept nowhere ([speech.ts](../../workers/src/assistant/speech.ts)).
 
 **Not there yet,** though the released site has it: sending a file, reading a reply aloud, adding to a question while it is answered, sharing a reply with the staff, and trying a skill or a guide before it is used. Drawing comes with boards. A lesson's own question does not speak first after a mistake yet; its *Ask about this* does the same with one press.
-
-**An answer ends 30 seconds after its page is closed,** as Cloudflare stops it. [Answers that outlive the page](assistant-runs.md) proposes how it goes on.
 
 **Nor is there a page for staff to look at kept replies,** nor one that counts how much it helps.
 

@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { pageLimits, uuidPattern, type HostedErrorCode } from '@testready/shared'
-import { badRequest, fail, LimitRefusal, type RequestContext } from './http'
+import { badRequest, errorBody, fail, LimitRefusal, type RequestContext } from './http'
 import { fromBase64, toBase64 } from './digest'
 
 /**
@@ -99,8 +99,15 @@ export function parseValue<T extends z.ZodType>(schema: T, value: unknown, detai
 export const validationMessages = (error: z.ZodError) => error.issues.map(issue =>
   issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message)
 
-export class RequestValidationError extends HTTPException {
+class RequestValidationError extends HTTPException {
   constructor(readonly issues: z.ZodError) { super(400) }
+}
+
+/** Answers an error a route threw. */
+export function answerError(error: unknown, c: RequestContext) {
+  if (error instanceof RequestValidationError) return fail(c, 'invalid_request', 400, { issues: validationMessages(error.issues) })
+  const { status, error: code } = errorBody(c, error)
+  return fail(c, code, status)
 }
 
 /**

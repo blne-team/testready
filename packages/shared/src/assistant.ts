@@ -19,8 +19,8 @@ export const assistantLimits = {
    * little; one that may prepare or manage something writes whole pages of a lesson.
    */
   talk: { steps: 8, toolCalls: 12, tokens: 1500 }, work: { steps: 40, toolCalls: 60, tokens: 40_000 },
-  /** The text of a tool's answer, and how long a run may take. */
-  toolChars: 24_000, runMs: 10 * minuteMs,
+  /** The text of a tool's answer, how long a run may take, and how often it is looked after. */
+  toolChars: 24_000, runMs: 10 * minuteMs, runWatchMs: minuteMs / 2,
   /** What goes with a question: earlier turns with this much of each reply, and this much of the page. */
   historyTurns: 6, historyChars: 3000, contextChars: 16_000,
   replyChars: 30_000, sources: 48, contentChars: 1_000_000,
@@ -109,6 +109,12 @@ export interface AssistantChange {
 }
 export type AssistantItemKind = 'course' | 'learning' | 'module' | 'lecture' | 'practice_set' | 'exam' | 'material' | 'group' | 'person' | 'organization'
 /** `GET …/assistant/conversations/:id`: a page of turns, oldest first, and where the page before it begins. */
-export interface AssistantConversationPage { conversation: AssistantConversation; turns: AssistantTurn[]; before: number | null }
-/** What a run sends: the reply as it is written, a new start when that text was not the reply, a tool it uses, and the turn once it is kept. */
-export type AssistantEvent = { text: string } | { restart: true } | { tool: string } | { change: AssistantChange } | { turn: AssistantTurn; conversation: AssistantConversation }
+export interface AssistantConversationPage {
+  conversation: AssistantConversation; turns: AssistantTurn[]; before: number | null
+  /** Another question is being answered in it, which a page may follow (`GET …/assistant/conversations/:id/run`). */
+  running: boolean
+}
+/** `GET …/assistant/running`: the conversation someone is being answered in now, with its turns until then. It has none, and is in no list, before its first is kept. */
+export interface AssistantRunning { conversation: string; turns: AssistantTurn[]; before: number | null }
+/** What a run sends: what it was asked, which begins all that came before for a page that joins it, the reply as it is written, a new start when that text was not the reply, a tool it uses, and the turn once it is kept. */
+export type AssistantEvent = { asked: Pick<AssistantTurn, 'id' | 'question' | 'about' | 'picture'> } | { text: string } | { restart: true } | { tool: string } | { change: AssistantChange } | { turn: AssistantTurn; conversation: AssistantConversation }

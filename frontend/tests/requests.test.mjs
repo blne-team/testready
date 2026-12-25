@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { createSSRApp, effectScope, h, nextTick, ref } from 'vue'
+import { createSSRApp, effectScope, h, nextTick, reactive, ref } from 'vue'
 import { PiniaColada } from '@pinia/colada'
-import { routerKey } from 'vue-router'
+import { routeLocationKey, routerKey } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 import { DialogRoot } from 'reka-ui'
 import vue from '@vitejs/plugin-vue'
@@ -302,7 +302,7 @@ function onPage(t, setup) {
   const page = effectScope()
   t.after(() => page.stop())
   // Without the timers that drop what is not used, which would keep this process waiting.
-  return createSSRApp({}).use(pinia).use(PiniaColada, { queryOptions: { gcTime: Infinity }, mutationOptions: { gcTime: Infinity } }).runWithContext(() => page.run(setup))
+  return createSSRApp({}).provide(routeLocationKey, reactive({ meta: { for: 'member' }, params: {}, name: 'home' })).use(pinia).use(PiniaColada, { queryOptions: { gcTime: Infinity }, mutationOptions: { gcTime: Infinity } }).runWithContext(() => page.run(setup))
 }
 /** Requests that wait until the test answers them. */
 function heldRequests(t) {
@@ -470,4 +470,114 @@ test('a set whose save failed midway is compared with what was stored, so discar
   sent[2].answer(Response.json({ practiceSet: summary(6) }))
   await t.waitFor(() => assert.equal(part.busy.value, false))
   assert.deepEqual([whole.questions, whole.positions, part.dirty.value], [[old], [0], false])
+})
+
+/** The assistant of someone who has one, and the requests it makes, each answered by the test. */
+async function assistantOf(t) {
+  const { organization } = await inOrganization(t, 'learning.explain')
+  await organization.open('acme')
+  organization.current = { ...organization.current, tutorModel: { acceptsImages: false } }
+  const { useAssistant } = await load('/src/assistant/useAssistant.ts')
+  const assistant = onPage(t, () => useAssistant())
+  t.after(() => assistant.$dispose())
+  const sent = heldRequests(t)
+  /** An answer as it comes: `say` sends an event, and `end` closes the connection, or breaks it. */
+  const events = async index => {
+    let stream
+    sent[index].answer(new Response(new ReadableStream({ start(controller) { stream = controller } }), { headers: { 'Content-Type': 'text/event-stream' } }))
+    await settled()
+    return {
+      async say(data, event = 'event') { stream.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); await settled() },
+      async end(error) { if (error) stream.error(error); else stream.close(); await settled(); await settled() },
+    }
+  }
+  const at = index => sent[index].url.replace('/api/v1/orgs/org/assistant/', '').replace(assistant.conversation, 'here')
+  const turn = (id, index, reply = 'Done.') => ({ turn: { id, index, place: {}, question: 'Why?', about: null, picture: null, reply, changes: [] }, conversation: { id: assistant.conversation, title: 'Why?', updatedAt: 0 } })
+  return { assistant, sent, events, at, turn }
+}
+
+test('an answer whose connection breaks is taken up where it stands, and one that is gone says so', async t => {
+  const { assistant, sent, events, at, turn } = await assistantOf(t)
+  void assistant.ask('Why?')
+  await settled()
+  const { id } = sent[0].body
+  const first = await events(0)
+  await first.say({ asked: { id, question: 'Why?', about: null, picture: null } })
+  await first.say({ text: 'Beca' })
+  await first.end(new Error('lost'))
+  assert.deepEqual([at(1), sent[1].body], ['conversations/here/run', undefined])
+  const again = await events(1)
+  await again.say({ asked: { id, question: 'Why?', about: null, picture: null } })
+  await again.say({ text: 'Because it' })
+  assert.equal(assistant.asking.text, 'Because it')
+  await again.say(turn(id, 1))
+  await again.end()
+  assert.deepEqual([assistant.asking, assistant.turns.length, assistant.failed], [null, 1, null])
+
+  void assistant.ask('And then?')
+  await settled()
+  const lost = await events(2)
+  await lost.end()
+  sent[3].answer(Response.json({ error: 'not_found' }, { status: 404 }))
+  await settled()
+  assert.deepEqual([assistant.asking, assistant.failed.question, assistant.failed.message, sent.length], [null, 'And then?', 'assistantFailed', 4])
+})
+
+test('someone who opens the assistant anew finds the answer they left, and what they ask at once goes first', async t => {
+  const { assistant, sent, events, at, turn } = await assistantOf(t)
+  assistant.open = true
+  await settled()
+  assert.equal(at(0), 'running')
+  sent[0].answer(Response.json({ conversation: 'left', turns: [turn('one', 1).turn], before: null }))
+  await settled()
+  assert.deepEqual([assistant.conversation, assistant.turns.length, at(1)], ['left', 1, 'conversations/here/run'])
+  const answer = await events(1)
+  await answer.say({ asked: { id: 'two', question: 'What now?', about: null, picture: 'shown' } })
+  await answer.say({ tool: 'my_learning' })
+  assert.deepEqual([assistant.asking.question, assistant.asking.tool, assistant.asking.shown], ['What now?', 'my_learning', '/api/v1/orgs/org/assistant/pictures/shown'])
+  await answer.say(turn('two', 2))
+  await answer.end()
+  assert.deepEqual([assistant.asking, assistant.turns.map(({ id }) => id)], [null, ['one', 'two']])
+  // Opened again, there is nothing to look for.
+  assistant.open = false
+  await settled()
+  assistant.open = true
+  await settled()
+  assert.equal(sent.length, 2)
+})
+
+test('what was stopped, left or undone stays apart from what follows', async t => {
+  const { assistant, sent, events, at, turn } = await assistantOf(t)
+  const change = state => ({ id: 'change', act: 'created', state, item: null, names: { item: 'Set' }, undo: state === 'done' })
+  void assistant.ask('Why?')
+  await settled()
+  const answer = await events(0)
+  await answer.say({ change: change('done') })
+  // Undone while it is still being answered, it shows so at once.
+  assistant.settle({ changes: [change('done')], how: 'undo' })
+  await t.waitFor(() => assert.equal(at(1), 'changes/change/undo'))
+  sent[1].answer(Response.json(change('undone')))
+  await t.waitFor(() => assert.equal(assistant.asking.changes[0].state, 'undone'))
+
+  // A question asked before the Worker has said that it stopped is not stopped with it.
+  assistant.stop()
+  await settled()
+  const stop = sent.findIndex(({ url }) => url.endsWith('/stop'))
+  void assistant.ask('And now?')
+  await settled()
+  const next = sent.length - 1
+  sent[stop].answer(new Response(null, { status: 204 }))
+  await settled()
+  const second = await events(next)
+  await second.say(turn(sent[next].body.id, 1))
+  await second.end()
+  assert.deepEqual([assistant.turns.length, assistant.failed], [1, null])
+
+  // The part before belongs to the conversation it was asked for.
+  const before = assistant.read(assistant.conversation, new AbortController().signal, 1)
+  await settled()
+  assistant.begin()
+  sent.at(-1).answer(Response.json({ conversation: {}, turns: [turn('old', 0).turn], before: null, running: false }))
+  await before
+  assert.deepEqual(assistant.turns, [])
 })

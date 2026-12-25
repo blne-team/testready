@@ -111,9 +111,10 @@ async function requestError(response: Response) {
 }
 
 /** Posts JSON and follows what the server sends as it works, until it ends: `on` hears each event, and an error rejects. An answer that was there already comes as one event. */
-export async function followEvents<Event>(path: string, signal: AbortSignal, payload: unknown, on: (event: Event) => void) {
+export async function followEvents<Event>(path: string, signal: AbortSignal, on: (event: Event) => void, payload?: unknown) {
   const response = await fetch(apiUrl(path), {
-    signal, method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload),
+    signal, credentials: 'same-origin', cache: 'no-store',
+    ...payload === undefined ? { headers: { Accept: 'text/event-stream' } } : { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload) },
   })
   if (!response.ok) throw await requestError(response)
   if (!response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) return on(await response.json() as Event)

@@ -148,8 +148,8 @@ Storage inside a run: `request`, `steps`, `events` and `steers`. It holds a lear
 | --- | --- |
 | A record belongs to one member | `member_id` in its key, matched to the session |
 | One run at a time in a conversation, and one answer to a request | The key and a unique index of `assistant_runs`. `begin` inserts the row before the run starts |
-| A page that is reloaded finds its run (plan) | `assistant_runs` names the conversation, which `open` answers with its unfinished run |
-| A run that died does not block its conversation | `ask` and the daily job close runs older than a run may last, as failed |
+| A page that is reloaded finds its run | `assistant_runs` names the conversation of the unfinished run, and the conversation's object has its events |
+| A run that died does not block its conversation | Its object closes it within half a minute, or when it is next asked. `begin` closes runs older than a run may last |
 | Nothing answers while a timed exam runs | `examRunning()` in the access module, one indexed lookup, before a run starts and before each model request |
 | A repeated step changes nothing twice | Batch ids made from the run and the tool call |
 | A turn is shown only while its basis can be read | `sources`, matched against the access rule as the conversation is read |

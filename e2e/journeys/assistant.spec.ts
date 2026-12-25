@@ -1,6 +1,6 @@
 import { answer, course, lectures, setQuestions } from '../course.ts'
 import { expect, test } from '../people.ts'
-import { heard } from '../provider.ts'
+import { heard, slowly } from '../provider.ts'
 
 const { title } = lectures[0]!
 
@@ -151,6 +151,31 @@ test('a learner shows their working, and says the next question aloud', async ({
   await expect(picture).toBeVisible()
   expect(await picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth))).toBeGreaterThan(0)
   await learner.audit('a conversation with a picture')
+})
+
+test('an answer goes on when the page is closed, and is there on return', async ({ arrive }) => {
+  const learner = await arrive('learner-with-tutor')
+  const { page, words } = learner
+  const panel = page.getByRole('dialog', { name: words('assistantGuide') })
+  await learner.open()
+  await learner.button(words('assistantAskGuide')).click()
+  await panel.getByRole('textbox').fill(slowly)
+  await panel.getByRole('button', { name: words('assistantSend') }).click()
+  await expect(panel.getByRole('button', { name: words('assistantStop') })).toBeVisible()
+  // The question has reached the site, and its page goes.
+  await expect.poll(() => page.evaluate(async () => {
+    const [organization] = (await (await fetch('/api/v1/auth/session')).json()).memberships
+    return (await fetch(`/api/v1/orgs/${organization.organization.id}/assistant/running`)).json()
+  })).not.toBeNull()
+  await page.goto('about:blank')
+
+  await learner.open()
+  await learner.button(words('assistantAskGuide')).click()
+  await expect(panel.getByText(slowly)).toBeVisible()
+  await expect(panel.getByRole('button', { name: words('assistantStop') })).toBeVisible()
+  await learner.audit('an answer that was left')
+  await expect(panel.getByText('Go on with your lecture first.')).toBeVisible({ timeout: 20_000 })
+  await expect(panel.getByRole('button', { name: words('assistantSend') })).toBeVisible()
 })
 
 test('there is no assistant for someone whose role has none, nor in an exam', async ({ arrive }) => {

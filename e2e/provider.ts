@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises'
 import { hostedAiProviders } from '@testready/shared'
 import { completion, messageText, toolCall, toolResults, type ChatRequest } from '../workers/tests/helpers/completion.ts'
 import { drafted } from './drafted.ts'
@@ -10,6 +11,8 @@ export const provider = {
 /** The organization's own model, which reads pictures, and who writes down what people say. Both take the same key. */
 export const seeing = { provider: 'nvidia', address: hostedAiProviders.nvidia.baseURL, key: provider.key, models: ['nvidia/nemotron-3.5-super-vl-120b-a12b'] } as const
 export const hearing = { provider: 'fish-audio', address: hostedAiProviders['fish-audio'].baseURL, key: provider.key, model: 'transcribe-1' } as const
+/** A question it takes a while to answer. */
+export const slowly = 'Take your time.'
 /** What it hears, whatever is said. */
 export const heard = 'Why does current need a way back?'
 /** What it finds wrong with an answer that does not say it. */
@@ -29,6 +32,8 @@ export default async function answer(request: Request): Promise<Response | undef
   const told = messageText(said)
   const page = /<page>\n(.*)\n<\/page>/.exec(told)?.[1]
   if (page) {
+    // Long enough for someone to close the page meanwhile.
+    if (told.endsWith(slowly)) await setTimeout(5000)
     if (Array.isArray(said?.content) && said.content.some(part => part.image_url)) return completion(asked, { content: 'I see the picture you show me.' })
     const answers = [...toolResults(asked.messages.slice(asked.messages.findLastIndex(message => message.role === 'user'))).values()]
     const looked = answers.length > 0

@@ -1,3 +1,4 @@
+import type { ExecutionContext } from 'hono'
 import type { HostedErrorCode } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../platform/agent-endpoints'
 import { apiBase } from '../platform/auth-endpoints'

@@ -162,7 +162,7 @@ A suggestion is a stored batch that has not been applied. It holds a title, its 
 
 ## Tutor runs
 
-A run executes the existing pi agent loop inside its own Durable Object. [Answers that outlive the page](assistant-runs.md) proposes to build the first part of it for the assistant, before boards.
+A run executes the existing pi agent loop inside its own Durable Object. The first part of it is built for the assistant, in an object for each conversation: [Answers that outlive the page](assistant-runs.md). Saved steps, steering and work on a board are still to come.
 
 ```mermaid
 sequenceDiagram

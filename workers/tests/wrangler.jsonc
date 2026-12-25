@@ -13,6 +13,8 @@
   "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "FRESH_DB", "database_name": "testready-test-fresh", "database_id": "testready-test-fresh" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "testready-test-oauth" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "testready-test-files" }],
+  "durable_objects": { "bindings": [{ "name": "CONVERSATION_RUNS", "class_name": "ConversationRun" }] },
+  "migrations": [{ "tag": "conversation-runs", "new_sqlite_classes": ["ConversationRun"] }],
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
     { "name": "ATTEMPT_START_LIMIT", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },

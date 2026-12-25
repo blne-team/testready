@@ -3,7 +3,7 @@ import site from '../src/site'
 import { browserDouble } from './helpers/browser'
 
 // The private app Worker is the default export, so the site's `APP` service binding reaches it.
-export { default } from '../src/app'
+export { default, ConversationRun } from '../src/app'
 
 /**
  * The public site Worker, reached through the `SITE` binding the way browsers reach the deployed site: with the client's

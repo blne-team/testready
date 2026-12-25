@@ -1,4 +1,4 @@
-import { assistantLimits as limits, dayMs, type AssistantConversation, type AssistantConversationPage, type AssistantEvent, type AssistantJob, type AssistantPlace, type AssistantQuestion, type AssistantTurn, type ItemPage } from '@testready/shared'
+import { assistantLimits as limits, dayMs, type AssistantConversation, type AssistantConversationPage, type AssistantEvent, type AssistantJob, type AssistantPlace, type AssistantQuestion, type AssistantRunning, type AssistantTurn, type ItemPage } from '@testready/shared'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import { examUnderWay, learnerMay } from '../access/conditions'
 import { actingMember, allowed } from '../access/rule'
@@ -13,6 +13,8 @@ const [stopped, conversationGone] = [499, 410]
 const summary = 'c.id, c.title, c.updated_at AS updatedAt'
 /** Conversation `c` is the member's own. */
 const mine = `c.organization_id = ?1 AND c.member_id = ${me}`
+/** Run `run` is the member's and goes on: it has not ended, and began after ?3, since one that outlived its time is over. */
+const going = `run.organization_id = ?1 AND run.member_id = ${actingMember} AND run.status IS NULL AND run.started_at > ?3`
 /** Everything turn `t` rests on still opens for the member: as staff, as their own, or as a learner while its course is open. */
 export const readable = `NOT EXISTS (SELECT 1 FROM json_each(t.sources) source WHERE NOT (${allowed('content.read', 'source.value')} OR ${allowed('personal.view', 'source.value')}
   OR (${allowed('learning.view', 'source.value')} AND NOT EXISTS (SELECT 1 FROM resource_scopes above JOIN collections shut ON shut.organization_id = ?1 AND shut.id = above.scope_id
@@ -45,34 +47,45 @@ export class Conversations extends ScopedRepository {
     return { items: page, nextCursor: last ? cursorOf(last.updatedAt, last.id) : null }
   }
 
-  /** The conversation's turns before turn `before`, or its latest. */
+  /** The conversation's turns before turn `before`, or its latest, and whether an answer to another is on its way. */
   async read(id: string, before: number): Promise<AssistantConversationPage | null> {
-    const [found, turns] = await this.db.batch([
+    const [found, turns, runs] = await this.db.batch([
       this.prepare(`${withMe} SELECT ${summary} FROM conversations c WHERE ${mine} AND c.id = ?3`, id),
       this.prepare(`${withMe} SELECT ${turnFields} FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id
         WHERE ${mine} AND c.id = ?3 AND t.turn_index < ?4 ORDER BY t.turn_index DESC LIMIT ${limits.turnPage + 1}`, id, before),
+      this.prepare(`SELECT 1 FROM assistant_runs run WHERE ${going} AND run.conversation_id = ?4 LIMIT 1`, Date.now() - limits.runMs, id),
     ])
     const conversation = found!.results[0] as AssistantConversation | undefined
     if (!conversation) return null
     const { page, last } = pageOf(turns!.results as Parameters<typeof turnOf>[0][], limits.turnPage)
-    return { conversation, turns: page.reverse().map(turnOf), before: last?.index ?? null }
+    return { conversation, turns: page.reverse().map(turnOf), before: last?.index ?? null, running: runs!.results.length > 0 }
+  }
+
+  /** The conversation the member is being answered in now, the latest of them, with the turns before; null when there is none. */
+  async running(): Promise<AssistantRunning | null> {
+    const conversation = await this.prepare(`SELECT run.conversation_id FROM assistant_runs run WHERE ${going} ORDER BY run.started_at DESC LIMIT 1`, Date.now() - limits.runMs).first<string>('conversation_id')
+    if (!conversation) return null
+    // A conversation is there once its first turn is.
+    const { turns, before } = await this.read(conversation, Number.MAX_SAFE_INTEGER) ?? { turns: [], before: null }
+    return { conversation, turns, before }
   }
 
   /**
    * Deletes a conversation, with what its runs keep of the changes made in it and the pictures shown in it, whose keys it
-   * answers; null when it is not theirs. A run that still answers in it ends, and keeps nothing.
+   * answers; null when it is not theirs. A run that still answers in it (`run`) ends, and keeps nothing.
    */
   async remove(id: string) {
-    const [, , pictures, gone] = await this.db.batch([
+    const [ended, , pictures, gone] = await this.db.batch([
       this.prepare(`UPDATE assistant_runs SET status = ${conversationGone} WHERE organization_id = ?1 AND conversation_id = ?3 AND member_id = ${actingMember} AND (status IS NULL OR status = ${stopped})
-        AND EXISTS (SELECT 1 FROM conversations WHERE organization_id = ?1 AND id = ?3)`, id),
+        AND EXISTS (SELECT 1 FROM conversations WHERE organization_id = ?1 AND id = ?3) RETURNING id, started_at AS began`, id),
       this.prepare(`DELETE FROM assistant_changes WHERE organization_id = ?1 AND run_id IN (SELECT id FROM assistant_runs WHERE organization_id = ?1 AND conversation_id = ?3 AND member_id = ${actingMember})`, id),
       this.prepare(`${withMe} DELETE FROM stored_files WHERE organization_id = ?1 AND kind = 'conversation_picture'
         AND key IN (SELECT t.picture_id FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id WHERE ${mine} AND c.id = ?3)
         AND NOT EXISTS (SELECT 1 FROM conversation_turns other WHERE other.organization_id = ?1 AND other.picture_id = stored_files.key AND other.conversation_id <> ?3) RETURNING key`, id),
       this.prepare(`${withMe} DELETE FROM conversations AS c WHERE ${mine} AND c.id = ?3 RETURNING id`, id),
     ])
-    return gone!.results.length ? (pictures!.results as { key: string }[]).map(({ key }) => key) : null
+    const run = (ended!.results as { id: string; began: number }[]).find(({ began }) => began > Date.now() - limits.runMs)?.id ?? null
+    return gone!.results.length ? { run, pictures: (pictures!.results as { key: string }[]).map(({ key }) => key) } : null
   }
 
   /** The turn a question was answered with before, when it is sent again. */
@@ -122,6 +135,11 @@ export class Conversations extends ScopedRepository {
     return !!await this.prepare(`SELECT 1 FROM assistant_runs WHERE organization_id = ?1 AND id = ?3 AND status IS NULL AND member_id = ${actingMember} AND NOT ${examUnderWay}`, run).first()
   }
 
+  /** Whether the run is the member's, who may then follow it. */
+  async owns(run: string) {
+    return !!await this.prepare(`SELECT 1 FROM assistant_runs WHERE organization_id = ?1 AND id = ?3 AND member_id = ${actingMember}`, run).first()
+  }
+
   /** Stops the member's run; whether it was still going. */
   async stop(run: string) {
     return (await this.prepare(`UPDATE assistant_runs SET status = ${stopped} WHERE organization_id = ?1 AND id = ?3 AND status IS NULL AND member_id = ${actingMember} RETURNING id`, run).all()).results.length > 0
@@ -153,6 +171,13 @@ export class Conversations extends ScopedRepository {
         content = CASE WHEN (SELECT save_conversations FROM memberships WHERE organization_id = ?1 AND id = assistant_runs.member_id) = 1 THEN ?5 END
       WHERE organization_id = ?1 AND id = ?2 AND status IS NULL`).bind(this.scope.organization, run, status, JSON.stringify(trace), content && words.length <= limits.contentChars ? words : null)
   }
+  /** Ends a run that was lost on its way, as a failure. A turn is kept of it when it had changed something. */
+  async endLost(id: string, asked: AssistantQuestion, name: string | undefined, model: object) {
+    const trace: RunTrace = { model, rounds: [], tools: [] }
+    const changed = await this.db.prepare('SELECT 1 FROM assistant_changes WHERE organization_id = ? AND run_id = ? LIMIT 1').bind(this.scope.organization, asked.id).first()
+    if (!changed || !await this.keep(id, asked, name, '', [], trace)) await this.finish(asked.id, 500, trace)
+  }
+
   finish(run: string, status: number, trace: RunTrace) { return this.finishing(run, status, trace).run() }
 
   /** Whether the member may have lecture `id` explained, where they learn it. */

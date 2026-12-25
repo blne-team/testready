@@ -87,14 +87,14 @@ export function lessonViewRoutes(app: AppFetch) {
   route('GET', '/lesson-view', 'public', async c => {
     const held = await admitted(c.env, getCookie(c, ticketCookie))
     if (!held) return notFound(c)
-    const draft = await draftPage(agentCalls(app, c.env, c.executionCtx as ExecutionContext, held), held.lectureId, held.page)
+    const draft = await draftPage(agentCalls(app, c.env, c.executionCtx, held), held.lectureId, held.page)
     return draft ? c.json({ lesson: { ...draft.header, pages: [draft.page] }, from: held.from } satisfies LessonViewRead) : notFound(c)
   })
 
   route('GET', '/lesson-view/media/:media', 'public', async c => {
     const held = await admitted(c.env, getCookie(c, ticketCookie))
     if (!held) return notFound(c)
-    return agentCalls(app, c.env, c.executionCtx as ExecutionContext, held).call({ method: 'GET', path: `${lecturePath(held.lectureId)}/media/${idParam(c, 'media')}` })
+    return agentCalls(app, c.env, c.executionCtx, held).call({ method: 'GET', path: `${lecturePath(held.lectureId)}/media/${idParam(c, 'media')}` })
   })
   return routes
 }

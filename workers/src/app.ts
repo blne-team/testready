@@ -17,12 +17,13 @@ import { accountRoutes } from './sign-in/account-routes'
 import { authRoutes } from './sign-in/auth-routes'
 import { providerRoutes } from './sign-in/provider-routes'
 import { platformRoute } from './access/routes'
-import { notFound, RequestValidationError, validationMessages } from './platform/request'
-import { errorBody, fail, type App, type Bindings } from './platform/http'
+import { answerError, notFound } from './platform/request'
+import { fail, type App, type Bindings } from './platform/http'
 import { IdentityRepository } from './platform/identity'
 import { removeExpiredReceipts } from './practice/attempts'
 import { removeUnfinishedSaves } from './catalog/materials'
 import { practiceRoutes } from './practice/routes'
+import { conversationRuns } from './assistant/conversation-run'
 import { removeOldRuns } from './assistant/conversations'
 import { assistantRoutes } from './assistant/routes'
 import { tutorSkillRoutes } from './tutor/skill-routes'
@@ -76,11 +77,7 @@ app.use('*', async (c, next) => {
   await next()
 })
 
-app.onError((error, c) => {
-  if (error instanceof RequestValidationError) return fail(c, 'invalid_request', 400, { issues: validationMessages(error.issues) })
-  const { status, error: code } = errorBody(c, error)
-  return fail(c, code, status)
-})
+app.onError(answerError)
 app.notFound(notFound)
 
 route('GET', '/health', 'public', c => c.json({ ok: true }))
@@ -129,6 +126,9 @@ function oauthProvider(env: Bindings) {
   })
   return provider
 }
+
+/** The Durable Object that answers in a conversation with the assistant. */
+export const ConversationRun = conversationRuns(app.fetch)
 
 export default {
   fetch: (request, env, ctx) => oauthProvider(env).fetch(request, env, ctx),

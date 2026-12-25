@@ -146,6 +146,7 @@ const preview = new Miniflare(convertV4MiniflareOptions({
       name: 'app', modules: true, script: app,
       compatibilityDate: appConfig.compatibility_date, compatibilityFlags: appConfig.compatibility_flags, outboundService: outbound,
       d1Databases: localStorage(appConfig.d1_databases), r2Buckets: localStorage(appConfig.r2_buckets), kvNamespaces: localStorage(appConfig.kv_namespaces),
+      durableObjects: Object.fromEntries(appConfig.durable_objects.bindings.map(({ name, class_name }) => [name, { className: class_name, useSQLite: true }])),
       // Draws the pictures agents see their pages in. The first one downloads the browser it uses.
       browserRendering: appConfig.browser,
       bindings: {

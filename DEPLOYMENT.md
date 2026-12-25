@@ -82,6 +82,7 @@ In the **application** configuration (`app.prod.local.toml`), set:
 | `database_name`, `database_id` | The D1 database from step 1. |
 | `FILES` `bucket_name` | The R2 bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `OAUTH_KV` `id` | The KV namespace from step 1. Agents connect at `<APP_ORIGIN>/api/v1/mcp`; the site forwards the OAuth discovery paths to the application Worker. |
+| `CONVERSATION_RUNS` and `[[migrations]]` | Keep them as they are. They give each conversation with the assistant a Durable Object, in which its answers go on when the page is closed. The first deployment with them creates the class. |
 | `[browser]` | Optional. Cloudflare's Browser Run takes the pictures in which a connected agent sees the lesson it is writing. The Workers Free plan allows 10 minutes of browser time a day and a picture every 10 seconds. Remove the section to do without. |
 | `namespace_id` of each rate limit | A number unique within your Cloudflare account. Give every environment its own numbers. |
 | `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
@@ -363,6 +364,6 @@ step 6 and send them the link; it works once and expires after a day.
 | A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
 | The tutor reports AI as unavailable | No endpoint is allowed, the organization has no model for everyone or for the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
 | Every AI request fails with `500 internal_error` | An AI deployment setting is invalid, or a stored key no longer opens. The Worker log's `TestReady request failed` entry names `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`, never a value; a key that does not open (because `CONFIG_ENCRYPTION_KEY` changed) is named by its id: enter it again in **AI → Models**. |
-| Lecture narration, materials' original files, board, lesson or question images, or AI requests fail with `500 internal_error` | A required binding (`FILES` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
+| Lecture narration, materials' original files, board, lesson or question images, the assistant or other AI requests fail with `500 internal_error` | A required binding (`FILES`, `LEARNING_AI_LIMIT` or, for the assistant, `CONVERSATION_RUNS`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | The site configuration's `run_worker_first` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | The deploy script stops before deploying | A release check failed; its output names the failing test or type error. |
