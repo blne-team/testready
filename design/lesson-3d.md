@@ -1,13 +1,13 @@
 # 3D models in a lesson
 
-**Status: proposal, 25 December 2026. Nothing here is built.** How a lesson shows something the learner can turn around and look inside. It adds one kind of object to the board of [Teaching components](board-components.md), and replaces the order of work in [Showing real equipment](lesson-equipment-assets.md#if-rotation-earns-its-place), whose notes on model files still hold.
+**Status: proposal, 25 December 2026. Step 1 of the [order of work](#order-of-work) is built, and is not about 3D. Nothing else here is.** How a lesson shows something the learner can turn around and look inside. It adds one kind of object to the board of [Teaching components](board-components.md), and replaces the order of work in [Showing real equipment](lesson-equipment-assets.md#if-rotation-earns-its-place), whose notes on model files still hold.
 
 **The board stays as it is.** Text, formulas, drawings and the learner's own layer keep their renderers. A 3D model is one object in a figure region, beside them. [Why](#why-not-the-whole-board) is at the end.
 
 ## Decisions
 
 1. **A model is data, not a file and not code.** An author or an agent describes parts made of simple shapes. The lesson stores them as it stores a plot. Files from a 3D program come later, behind the same parts.
-2. **One scene, drawn two ways.** WebGL draws the model a learner turns. The same scene drawn as vector shapes gives every still picture, and serves devices without WebGL.
+2. **Vector shapes first, WebGL only if they are too slow.** The scene drawn as vector shapes gives every picture, on any device. Whether it also turns smoothly under a finger on a real phone is the first thing to test. If it does, there is one way to draw and no WebGL at all. If not, WebGL draws the model a learner is turning.
 3. **Its parts move by the cues and controls we have.** A slider can turn a coil in the model and in the drawing beside it at once.
 4. **The library loads with the first model,** as the Lottie player does. A lesson without one costs nothing.
 
@@ -51,9 +51,16 @@ The address of a part (`object.part`), cues, controls and scenarios already exis
 - **Dragging turns the model, never a part.** Moving a part by hand on a flat screen is a guess about depth. A part is moved from a control or from the flat drawing beside it.
 - **A part is chosen from a list of names as well as on the model,** by keyboard and touch. On a phone, dragging sideways turns the model and dragging up scrolls the page.
 
-## Two ways of drawing
+## How it is drawn
 
-This is needed, not only nice to have. **Since 14 December 2026 Cloudflare's browser draws no WebGL** in the sessions we take pictures with, and its replacement is [not for production](https://developers.cloudflare.com/changelog/post/2026-12-14-lab-webgl/). An agent looking at its page with `view_page` would see an empty box. Browsers also allow only a few WebGL drawings at a time, and a storyboard shows dozens.
+The table says what WebGL would take over if the test on a phone calls for it. Everything else is drawn as vector shapes either way.
+
+Browsers allow only a few WebGL drawings at a time, and a storyboard shows dozens. Some devices have none.
+
+**The Worker never runs any of this.** It stores a model as text and sends it with the page, and the reader's own browser draws it. An agent that writes over MCP looks at its page too:
+
+- **In its own browser, when it has one.** `view_page` answers a link beside the picture. It opens that one page of the draft, live, in the agent's session, and stops working after a few minutes, as the sealed ticket behind today's pictures does. The agent sees movement and can use the controls, and no browser of ours runs.
+- **Else in the picture Cloudflare's browser takes.** That browser no longer draws WebGL outside its [experimental lab sessions](https://developers.cloudflare.com/changelog/post/2026-12-14-lab-webgl/), so the picture shows a model in vector shapes, which needs nothing new.
 
 | Where | Drawn with |
 | --- | --- |
@@ -86,25 +93,26 @@ The Lottie `animation` object shows the way, and a model needs less, since it st
 | [lesson-checks.ts](../packages/shared/src/lesson-checks.ts) | Parts hidden from every view, too many shapes, parts that pass through each other |
 | [lesson-guide.ts](../workers/src/mcp/lesson-guide.ts) | When 3D helps and when a drawing is better, with one worked example |
 
+
 Nothing changes in access, storage, quotas, export or publication: a model is part of its page.
 
-**One new library in the browser:** `three` (MIT), pinned.
+**One new library in the browser:** `three` (MIT), pinned. None in the Worker.
 
 ## What it does not solve
 
 The prototype feels alive for three reasons, and only one is 3D. The others help every subject and need no 3D:
 
-- **Computed numbers.** A control changes things in proportion. The voltage follows a sine, and depends on the angle and the distance together. That needs named quantities, computed by the safe expressions plots use. `readout`, planned in [Controlling the presentation](lesson-presentation.md#3-point-at-one-thing-at-a-time), shows one.
-- **Dragging the thing itself.** A handle on a part of a drawing, or on a plot's point, that sets a control.
+- **Computed numbers** (built). A control changes things in proportion. The voltage follows a sine, and depends on the angle and the distance together, so a page works it out from named quantities, and a `readout` shows it.
+- **Dragging the thing itself** (built). Pulling a drawing or a plot's point sets the control that moves it.
 - **`focus`,** so the rest of the page steps back.
 
 ## Order of work
 
 | Step | Delivers | Done when |
 | --- | --- | --- |
-| **1. Quantities and dragging** | Named quantities, `readout`, handles on drawings and plots | The generator lesson works in the product without its 3D part |
+| **1. Quantities and dragging** (built) | Named quantities, `readout`, and pulling a drawing or a plot's point by hand | The generator lesson works in the product without its 3D part: it is in the sample course |
 | **2. `focus`** | One thing at a time | The same lesson, on a phone |
-| **3. Models** | This page, for lesson authors and their agents | The whole prototype is an ordinary lesson. An agent writes a second one, in another subject, from the guide alone |
+| **3. Models** | First the test on a phone, which decides about WebGL. Then this page, for lesson authors and their agents | The whole prototype is an ordinary lesson. An agent writes a second one, in another subject, from the guide alone |
 | **4. The tutor** | `model` on pages the tutor teaches | The tutor answers "what is behind the magnet?" with a view of it |
 | **5. Files** | Models from a 3D program, by the [rules already written](lesson-equipment-assets.md#if-rotation-earns-its-place) | A teacher names a lesson simple shapes cannot show |
 

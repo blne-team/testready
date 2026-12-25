@@ -32,7 +32,7 @@ database schema changes. Both commands use port 8790, so stop one with Ctrl+C be
 Both commands run the preview Workers against an in-memory D1 database and set the site up through its own API, as its
 people would: the operator creates the organization, everyone accepts their invitation, and the owner loads the sample
 course ([workers/tests/fixtures/course-pack](workers/tests/fixtures/course-pack)): two practice sets, a study guide, an
-exam, and a learning of three lessons in different fields. Restarting clears your changes.
+exam, and a learning of four lessons in different fields. Restarting clears your changes.
 
 `--persist <dir>` keeps the database and stored files in `dir` between runs, and prints the one-time links again until
 each person has a passkey.
@@ -138,7 +138,7 @@ contracts needs both apps' type checks.
 | `frontend/src/features/account/policies` | frontend type check, frontend `policies` |
 | `frontend/src/features/people` | frontend checks; browser journeys `managing`, `access`, `asking`; Worker `members`, `groups-and-roles`, `opening` |
 | `frontend/src/features/practice` | frontend checks, frontend `requests` (starting, answering, conflicts); browser journeys `practising`, `keyboard`; Worker `practice`, `exams`, `mistakes` |
-| `frontend/src/features/learning` | frontend checks, frontend `boardItems`, `boardSnapshot`, `lessonPlayback`, `lessonSaves`, `figurePages`, `requests` (lesson and board reads); Worker `learning`, `board-items`, `tutor-board`, `learning-data`, `authoring`, `mistakes`, `board-media`, `materials`, `lecture-narration`, `learning-integrity`, `study` (Home, pictures and the week too), `courses`; browser journeys `studying`, `finding`, `reading`; for `lesson/`, `objects/` and `board/`, a lecture and a board on desktop and phone in the preview |
+| `frontend/src/features/learning` | frontend checks, frontend `boardItems`, `boardSnapshot`, `lessonPlayback`, `lessonSaves`, `figurePages`, `requests` (lesson and board reads); Worker `learning`, `board-items`, `tutor-board`, `learning-data`, `authoring`, `mistakes`, `board-media`, `materials`, `lecture-narration`, `learning-integrity`, `study` (Home, pictures and the week too), `courses`; browser journeys `studying`, `exploring`, `finding`, `reading`; for `lesson/`, `objects/` and `board/`, a lecture and a board on desktop and phone in the preview |
 | `frontend/src/features/search` | frontend checks; Worker `tutor`, `conversations` |
 | `frontend/src/features/generate` | frontend checks; Worker `tutor` (the collections it saves into) |
 | `frontend/src/features/manage` | frontend checks, frontend `requests` (directory lookups and preview choices); Worker `quotas`, `collection-preview`, `question-images`, `materials`, `exams`, `identity` |

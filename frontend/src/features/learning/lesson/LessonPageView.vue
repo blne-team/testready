@@ -4,6 +4,7 @@ import { useActiveLesson } from './useLessonPlayback'
 import { boxedKind, lessonPageRatio, type LearnerLesson, type LessonBoardState } from '@testready/shared'
 import BoardObjectView from '../objects/BoardObjectView.vue'
 import { objectLabel } from '../objects/objectLabel'
+import LessonGrip from './LessonGrip.vue'
 import { revealOnPage } from './reveal'
 import { drawing } from '../objects/drawing'
 
@@ -12,7 +13,8 @@ import { drawing } from '../objects/drawing'
  * stack in reading order when it is not (a phone). Objects are drawn in as their step adds them,
  * at once or as the narration names them (`stage`: until then they hold their place, unseen), and carry the marks
  * steps give them, on the whole object or on its named parts (a formula's tagged terms, a figure's elements, an image's parts). Clicking an object selects it, to ask the
- * tutor about it; each object also has its own toggle for the keyboard and screen readers.
+ * tutor about it; each object also has its own toggle for the keyboard and screen readers. What a control lets the learner
+ * move by hand has a surface to take hold of (`LessonGrip`), but for a picture of the page.
  *
  * Nothing leaves its page: on the 16:10 page a flow region, and an object's box in a figure, scroll what outgrows them
  * (a question's feedback, long words), and what a step adds scrolls into view there, so the page keeps its size on the
@@ -30,7 +32,7 @@ const emit = defineEmits<{ select: [id: string, multiple: boolean] }>()
 const [markOutline, markGlow, markGlowOpacity] = [`${drawing.width}px`, `${drawing.mark.glow}px`, drawing.mark.glowOpacity]
 const root = useTemplateRef<HTMLElement>('root')
 
-const { frame, stage } = useActiveLesson()
+const { frame, stage, still, setQuantity } = useActiveLesson()
 /** What the page holds: the board as the step leaves it, and what the step has yet to take off it. */
 const visible = computed(() => new Set([...props.board.visible, ...stage.value.staying]))
 const fresh = computed(() => new Set(props.board.fresh))
@@ -62,7 +64,7 @@ const regions = computed(() => props.page.regions.map(region => ({
       /** A boxed object's words scroll inside its box; a drawing draws inside it. */
       contained: !!item.box && !boxedKind(item.kind),
       marks: marks.some(mark => !mark.part) ? marks.filter(mark => !mark.part).map(mark => `lesson-mark-${mark.mark}`) : unmarked,
-      waiting: stage.value.waiting.has(item.id), parts: partClasses(marks), present: frame.value.presentation(item.id),
+      waiting: stage.value.waiting.has(item.id), parts: partClasses(marks), present: frame.value.presentation(item.id), grips: still ? [] : frame.value.grips(item.id),
     }
   }),
 })))
@@ -89,11 +91,11 @@ function pick(event: MouseEvent, id: string) {
     <div class="lesson-regions">
       <div v-for="region in regions" :key="region.id" class="lesson-region" :class="`lesson-region-${region.kind}`" :style="region.style"
         :data-scrolls="region.kind === 'flow' || undefined">
-        <div v-for="{ item, style, contained, waiting, marks, parts, present } in region.objects" :key="item.id" :data-object-id="item.id"
-          class="lesson-object" :data-motion="present ? true : undefined" :class="[style ? 'lesson-placed' : 'relative', marks, { 'lesson-waiting': waiting, 'lesson-fresh': !present && !waiting && fresh.has(item.id), 'lesson-selected': selected.includes(item.id) }]"
+        <div v-for="{ item, style, contained, waiting, marks, parts, present, grips } in region.objects" :key="item.id" :data-object-id="item.id"
+          class="lesson-object" :data-motion="present ? true : undefined" :class="[{ 'lesson-held': grips.length }, style ? 'lesson-placed' : 'relative', marks, { 'lesson-waiting': waiting, 'lesson-fresh': !present && !waiting && fresh.has(item.id), 'lesson-selected': selected.includes(item.id) }]"
           :style="style" @click="pick($event, item.id)">
           <BoardObjectView :class="{ 'size-full': style, 'lesson-contained': contained }" :data-scrolls="contained || undefined" :item="item" :parts="parts" :present="present"
-            :media-url="mediaUrl" />
+            :media-url="mediaUrl" :quantities="frame.quantities" :set-quantity="still ? undefined : setQuantity" />
           <!-- An object's toggle is read by screen readers, and shows its name just above the object while the keyboard is on it. -->
           <button type="button" :aria-pressed="selected.includes(item.id)" @click.stop="emit('select', item.id, $event.shiftKey)"
             class="sr-only rounded-md bg-board-panel text-xs text-board-foreground focus-visible:not-sr-only focus-visible:absolute focus-visible:start-0
@@ -102,6 +104,9 @@ function pick(event: MouseEvent, id: string) {
             {{ labels.get(item.id) }}
           </button>
         </div>
+        <template v-for="{ item, style, waiting, present, grips } in region.objects" :key="item.id">
+          <LessonGrip v-if="present && grips.length && !waiting" :style="style" class="lesson-placed" :grips="grips" :present="present" @select="pick($event, item.id)" />
+        </template>
       </div>
     </div>
   </section>
@@ -153,6 +158,8 @@ function pick(event: MouseEvent, id: string) {
 
 .lesson-object { border-radius: 0.375rem; outline-offset: 0.25rem; }
 .lesson-object:has(> button:focus-visible), .lesson-selected { outline: 2px solid var(--board-blue); }
+/* What the learner can take hold of has a soft light around it. */
+.lesson-held { filter: drop-shadow(0 0 0.3rem color-mix(in srgb, var(--board-blue) 75%, transparent)); }
 /* An object the step has yet to add holds its place, out of sight and of the reading order. */
 .lesson-waiting { visibility: hidden; }
 .lesson-fresh { animation: lesson-write 0.8s ease-out backwards; }

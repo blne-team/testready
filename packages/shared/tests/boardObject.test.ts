@@ -32,6 +32,7 @@ const examples: Record<string, { placements: ('page' | 'board')[]; object: Recor
   text: { placements: ['page', 'board'], object: { kind: 'text', text: 'Current is $I = V / R$.' } },
   label: { placements: ['page', 'board'], object: { kind: 'label', text: 'R', color: 'blue' } },
   callout: { placements: ['page'], object: { kind: 'callout', tone: 'key', text: 'Keep the units.' } },
+  readout: { placements: ['page'], object: { kind: 'readout', text: 'Speed', value: '3 * 4', unit: 'm/s', decimals: 1 } },
   note: { placements: ['board'], object: { kind: 'note', text: 'Check the sign', color: 'yellow' } },
   rectangle: { placements: ['page', 'board'], object: { kind: 'rectangle', color: 'green', dashed: true } },
   ellipse: { placements: ['page', 'board'], object: { kind: 'ellipse', fill: true } },
@@ -66,7 +67,7 @@ test('each kind of each family is accepted exactly in the placements it may take
 })
 
 test('taught pages and loose tutor drawings each admit only the kinds their tool supports', () => {
-  const teachable = ['scenario', 'control', 'heading', 'text', 'label', 'callout', 'rectangle', 'ellipse', 'line', 'arrow', 'path', 'plot']
+  const teachable = ['scenario', 'control', 'heading', 'text', 'label', 'callout', 'readout', 'rectangle', 'ellipse', 'line', 'arrow', 'path', 'plot']
   const drawable = ['text', 'label', 'note', 'rectangle', 'ellipse', 'line', 'arrow', 'plot', 'image']
   for (const kind of boardObjectKinds) {
     const { board } = boardComponents[kind]

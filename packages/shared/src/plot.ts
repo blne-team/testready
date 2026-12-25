@@ -1,8 +1,9 @@
 /**
  * A plot (design/learning.md §5.3): functions of `x` drawn over a range, and sets of points, on one pair of axes. Only
  * plain arithmetic is admitted in its expressions: numbers, `x`, `pi` and `e`, the operators `+ - * / ^`, brackets, and the
- * functions in `plotFunctions`. This module holds a plot's bounds and vocabulary; `plot-expression.ts` reads and checks
- * the expressions with mathjs, so only what parses or draws a plot loads the parser.
+ * functions in `plotFunctions`. On a lesson page an expression may also name the page's quantities (`expressionNames`):
+ * a control's value in its range, and what a readout computes. This module holds a plot's bounds and the vocabulary of
+ * expressions; `plot-expression.ts` reads and checks them with mathjs, so only what parses or evaluates one loads the parser.
  */
 
 /**
@@ -23,24 +24,24 @@ export const plotLimits = {
 } as const
 
 /**
- * The characters of the plot expressions among `objects`, as a request carries them before they are read (any value),
- * a taught page's among them: what reading them costs, bounded by `plotLimits.saveExpressionChars`.
+ * The characters of the expressions among `objects`, as a request carries them before they are read (any value): those of
+ * plots, readouts and what controls compute, a taught page's among them. It is what reading them costs, bounded by
+ * `plotLimits.saveExpressionChars`.
  */
 export function plotExpressionChars(objects: unknown): number {
   if (!Array.isArray(objects)) return 0
-  let chars = 0
-  for (const object of objects as unknown[]) {
-    if (!object || typeof object !== 'object') continue
-    const { kind, graphs, page } = object as { kind?: unknown; graphs?: unknown; page?: { objects?: unknown } | null }
-    if (kind === 'plot' && Array.isArray(graphs)) {
-      for (const graph of graphs as unknown[]) {
-        const fn = graph && typeof graph === 'object' ? (graph as { fn?: unknown }).fn : undefined
-        if (typeof fn === 'string') chars += fn.length
-      }
+  const length = (value: unknown) => typeof value === 'string' ? value.length : 0
+  const sum = (values: unknown, of: (value: Record<string, unknown>) => number) => !Array.isArray(values) ? 0
+    : (values as unknown[]).reduce((total: number, value) => total + (value && typeof value === 'object' ? of(value as Record<string, unknown>) : 0), 0)
+  return sum(objects, ({ kind, graphs, value, computed, page }) => {
+    switch (kind) {
+      case 'plot': return sum(graphs, ({ fn, at }) => length(fn) + (Array.isArray(at) ? length(at[0]) + length(at[1]) : 0))
+      case 'readout': return length(value)
+      case 'control': return sum(computed, link => length(link.value))
+      case 'lesson': return plotExpressionChars((page as { objects?: unknown } | null | undefined)?.objects)
+      default: return 0
     }
-    if (kind === 'lesson') chars += plotExpressionChars(page?.objects)
-  }
-  return chars
+  })
 }
 
 /** The functions a plot's expressions may call, by how many arguments each takes. */
@@ -51,10 +52,20 @@ export const plotFunctionArity = {
 } as const satisfies Record<string, readonly number[]>
 export const plotFunctions = Object.keys(plotFunctionArity) as (keyof typeof plotFunctionArity)[]
 
-/** What a plot shows as text: its axis labels, each function as `y = …`, and each point set as its points. */
-export function plotText(plot: { xLabel?: string; yLabel?: string; graphs: ({ fn: string } | { points: [number, number][] })[] }) {
+/** Numbers, which may end in an exponent, and names, as an expression holds them. */
+const expressionTokens = /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_]\w*/g
+const ownNames: ReadonlySet<string> = new Set(['pi', 'e', ...plotFunctions])
+/** The quantities a valid expression names, each once: every name in it but the functions, the two constants and, in a plot's function, `x`. */
+export const expressionNames = (expression: string, ofX = false) =>
+  [...new Set(expression.match(expressionTokens) ?? [])].filter(token => /^[A-Za-z_]/.test(token) && !ownNames.has(token) && !(ofX && token === 'x'))
+
+/** A graph of a plot: a function of `x`, a set of points, or on a lesson page one point where two expressions put it. */
+export type PlotGraph = { fn: string } | { points: [number, number][] } | { at: [string, string] }
+
+/** What a plot shows as text: its axis labels, each function as `y = …`, each point set as its points, and where a moving point is. */
+export function plotText(plot: { xLabel?: string; yLabel?: string; graphs: PlotGraph[] }) {
   return [
     plot.xLabel, plot.yLabel,
-    ...plot.graphs.map(graph => 'fn' in graph ? `y = ${graph.fn}` : graph.points.map(([x, y]) => `(${x}, ${y})`).join(' ')),
+    ...plot.graphs.map(graph => 'fn' in graph ? `y = ${graph.fn}` : 'at' in graph ? `(${graph.at.join(', ')})` : graph.points.map(([x, y]) => `(${x}, ${y})`).join(' ')),
   ].filter(Boolean).join('\n')
 }

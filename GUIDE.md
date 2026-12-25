@@ -226,8 +226,8 @@ or the step erases the object. Reduced motion shows the settled pose. Use words 
 | --- | --- |
 | `x`, `y` | Translation in percent of the object's own width or height, from −100 to 100 |
 | `rotate` | Degrees from −3600 to 3600, optionally around a `pivot` given as two percentages, default `[50, 50]` |
-| `scale`, `opacity` | Size factor from 0 to 8, or opacity from 0 to 1 |
-| `scaleX`, `scaleY` | Width from the left or height from the bottom, factor from 0 to 8. A rotation pivot sets the shared origin when combined. |
+| `scale`, `opacity` | Size factor from −8 to 8, where a negative one mirrors, or opacity from 0 to 1 |
+| `scaleX`, `scaleY` | Width from the left or height from the bottom, factor from −8 to 8. A rotation pivot sets the shared origin when combined. |
 | `trace` | Fraction of a line, arrow or path to highlight, from 0 to 1 |
 | `value` | A slider or switch position from 0 to 1. Switches turn on at 0.5. |
 | `state` | An available destination state of a scenario. Give only `object`, `track`, `at` and `to`. |
@@ -244,6 +244,35 @@ Add both objects in the same step or add the arm first.
 Use `input: "switch"` for two positions. To demonstrate the movement, animate the control's `value`.
 Each binding drives one property of a visible drawing, label, plot, image or illustration in a figure on that page.
 While the control is visible, it owns that property. Erase it before or alongside its target.
+
+#### Let learners take hold of things, and show the numbers behind them
+
+Add `"drag": true` to a binding that turns or moves a whole object (`rotate`, `x` or `y`), and learners can pull the
+object itself. The control stays on the page. It shows the value, and people who use a keyboard move it there.
+
+Give the control a `range`, and it stands for a quantity that the rest of the page can calculate with, by the control's `id`:
+
+```json
+[
+  { "id": "ohms", "kind": "control", "region": "notes", "text": "Resistance", "input": "slider", "initial": 0.5,
+    "range": [10, 100], "unit": "Ω", "bindings": [] },
+  { "id": "amps", "kind": "readout", "region": "notes", "text": "Current", "value": "12 / ohms", "unit": "A", "decimals": 2 },
+  { "id": "law", "kind": "plot", "region": "figure", "box": { "x": 5, "y": 5, "width": 90, "height": 80 },
+    "x": [10, 100], "y": [0, 1.3], "xLabel": "Ω", "yLabel": "A",
+    "graphs": [{ "fn": "12 / x" }, { "at": ["ohms", "amps"], "color": "red", "drag": true }] }
+]
+```
+
+- A `readout` shows a number the page works out. Later expressions can use it by its `id` too.
+- An `at` graph is a point that stands where two expressions put it. With `drag` learners pull it along each axis that is
+  the name of a control and nothing else.
+- When something does not follow the slider evenly, list it under the control's `computed`:
+  `{ "object": "arrow", "track": "scaleY", "value": "amps / 1.2" }`, in the track's own units.
+- Names use letters, digits and `_`. Expressions take the arithmetic and functions of plots. Angles are in radians, so
+  write `sin(angle pi / 180)` for degrees.
+- Everything an expression names is on the board while it is used, and a plot that names quantities has its own `y`.
+
+The sample course's lesson *How a turning coil makes electricity* uses all of these.
 
 For actions that depend on earlier choices, use a `scenario`. Its first state is the starting point. Each state has
 an `id`, a description in `text` and a list of `actions` with button text and a destination `to`. Each binding

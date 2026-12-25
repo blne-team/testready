@@ -35,7 +35,7 @@ type Box = { x: number; y: number; width: number; height: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 /** Drawings may cross other objects by design (an arrow into a label). */
 const drawn = (item: LessonObject) => boardComponents[item.kind].family === 'drawing'
-const worded: ReadonlySet<LessonObject['kind']> = new Set(['heading', 'text', 'label', 'callout', 'question'])
+const worded: ReadonlySet<LessonObject['kind']> = new Set(['heading', 'text', 'label', 'callout', 'readout', 'question'])
 
 /** `text` as letters and digits alone, without the commands of its formulas, to compare what two texts say. */
 const plain = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\\[a-z]+(?:\{[a-z]+=[^}]*\})?/g, '').replace(/[^\p{L}\p{N}]/gu, '')
@@ -46,7 +46,7 @@ type Placed = { minX: number; minY: number; maxX: number; maxY: number; box: Box
 
 /**
  * Objects of one figure region whose boxes overlap while both are on the board, a pair once, and only between objects that
- * are not drawings. Each region keeps what is on its board in a spatial index (rbush), so an object added is checked
+ * are not drawings, nor two illustrations, which an author lays over each other to move one within the other. Each region keeps what is on its board in a spatial index (rbush), so an object added is checked
  * against those near it alone, however many objects a page has.
  */
 function* overlappingObjects(page: LessonPage, byId: ReadonlyMap<string, LessonObject>): Generator<Omit<LessonProblem, 'page'>> {
@@ -67,7 +67,7 @@ function* overlappingObjects(page: LessonPage, byId: ReadonlyMap<string, LessonO
       const index = regions.get(added.region) ?? regions.set(added.region, new RBush<Placed>()).get(added.region)!
       for (const other of index.search(entry)) {
         const pair = [added.id, other.id].sort().join(' ')
-        if (!overlaps(other.box, box) || reported.has(pair)) continue
+        if (!overlaps(other.box, box) || reported.has(pair) || (added.kind === 'illustration' && byId.get(other.id)!.kind === 'illustration')) continue
         reported.add(pair)
         yield { code: 'objects_overlap', step: step.id, objects: [other.id, added.id], message: 'These objects overlap: move or resize one, or erase the first before adding the second' }
       }

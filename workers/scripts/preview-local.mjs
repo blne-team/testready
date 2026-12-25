@@ -26,7 +26,7 @@ function option(name) {
 }
 // `--persist <dir>` keeps the site's database, stored objects and agent OAuth state in `dir` between runs; a run seeds it
 // until a seed has succeeded. `--course <dir>` names the course pack the site opens with (see `course-pack.ts`), by
-// default the tests' sample, whose learning holds three lessons. `--links <file>` also writes each person's one-time link to
+// default the tests' sample, whose learning holds four lessons. `--links <file>` also writes each person's one-time link to
 // `file`, as JSON by their part, for the browser tests, which sign in with them.
 const persistDir = option('--persist')
 const persist = persistDir && resolve(root, persistDir)

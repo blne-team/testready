@@ -52,6 +52,7 @@ export const boardComponents = {
   text:      { family: 'content', motion: still, page: 'teachable', board: drawable },
   label:     { family: 'content', motion: moves, page: 'teachable', board: drawable },
   callout:   { family: 'content', motion: still, page: 'teachable', board: false },
+  readout:   { family: 'content', motion: still, page: 'teachable', board: false },
   note:      { family: 'content', motion: still, page: false,       board: drawable },
   rectangle: { family: 'drawing', motion: moves, page: 'teachable', board: drawable },
   ellipse:   { family: 'drawing', motion: moves, page: 'teachable', board: drawable },
@@ -109,11 +110,11 @@ export type BoardMark = typeof boardMarks[number]
  * `textChars` bounds the Markdown of a text, note or callout, on a board and on a lesson page alike (a page scrolls what
  * outgrows its region). `altChars` bounds a description, long enough for a figure's full text alternative, and an object
  * cites at most `cites` sections. `pathChars` bounds a path's `d`, enough for a detailed traced figure, and an image on a
- * page names at most `imageParts` parts.
+ * page names at most `imageParts` parts. A quantity shows with a unit of at most `unitChars` and up to `decimals` decimals.
  */
 export const boardObjectLimits = {
   idChars: 40, headingChars: 120, textChars: 8000, labelChars: 80, altChars: 2000, cites: 32,
-  points: 2000, pathChars: 50_000, imageParts: 64,
+  points: 2000, pathChars: 50_000, imageParts: 64, unitChars: 16, decimals: 6,
   coordinate: 1_000_000, dimension: 2400, minSize: 16,
 } as const
 
@@ -202,7 +203,7 @@ type ObjectWords =
 /** The words of one object, as the tutor, search and screen readers read them. */
 export function boardObjectText(item: ObjectWords): string {
   switch (item.kind) {
-    case 'heading': case 'label': case 'text': case 'callout': case 'note': case 'scenario': case 'control': return item.text
+    case 'heading': case 'label': case 'text': case 'callout': case 'note': case 'readout': case 'scenario': case 'control': return item.text
     case 'question': return itemText(item.item)
     case 'plot': return [item.alt, plotText(item)].filter(Boolean).join('\n')
     case 'lesson': return item.page.steps.map(stepWords).filter(Boolean).join('\n')

@@ -1,6 +1,6 @@
 # Controlling the presentation of a lesson
 
-**Status: research and proposal, 23 December 2026. Step 1, timing, is built, and most of step 2. The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
+**Status: research and proposal, 23 December 2026. Step 1, timing, is built, most of step 2, and of step 3 readouts and dragging (25 December). The rest is not.** It extends the steps and cues in [Learning §5.4](learning.md#54-steps) and the plans in [Teaching components](board-components.md). It does not depend on the [platform redesign](platform-redesign.md).
 
 Tools that let AI agents write videos as code have worked hard on one problem we share: making pictures, words and movement land together. We read the source of two of them, [givemotion](https://github.com/givemotion/givemotion) (version 0.1.9) and [showtime](https://github.com/FavioVazquez/showtime) (commit `2efdb11`), and looked at [OpenPresent](https://github.com/vamgan/openpresent) for its checks. We read the code and guides and did not run the tools.
 
@@ -35,7 +35,7 @@ flowchart LR
 | Automatic checks | About 60 named codes, each with a fix | Similar, and tests every state of an interactive figure | **Partly.** Eight checks of the lesson's data, each with a fix, and words cut off |
 | Seeing the whole piece | Contact sheets and motion strips | Contact sheet, then a review pack | **Yes.** The storyboard, and pictures for agents |
 | Stopping to ask | — | Questions tied to a line, with a reply for each choice | **Yes,** and answers are graded |
-| Things the viewer can operate | — | Steps, knobs and readouts | **Partly.** Controls and scenarios, no readouts |
+| Things the viewer can operate | — | Steps, knobs and readouts | **Yes.** Controls, scenarios, readouts, and things one drags |
 
 ## What we do not take
 
@@ -106,7 +106,7 @@ flowchart LR
 
 **Natural movement by default.** A cue that moves, turns or scales something starts and stops gently. A trace or a value keeps a steady speed, because there the speed can carry meaning. An author can choose `gentle` or `steady`, and nothing more elaborate.
 
-**A `readout` object.** It shows a number with a label and unit, computed from the controls on the page by the same safe expressions that plots use. Turning a control then changes the picture and the number together. It joins the richer models planned in [Teaching components](board-components.md#what-an-author-can-build).
+**A `readout` object (built).** It shows a number with a label and unit, computed from the controls on the page by the same safe expressions that plots use. Turning a control then changes the picture and the number together. It joins the richer models planned in [Teaching components](board-components.md#what-an-author-can-build).
 
 **Ask before telling.** showtime's guidance for questions is good teaching advice, and our question stops already support it. We add it to the instructions agents receive:
 
@@ -125,7 +125,7 @@ A [taught page](tutor-pages.md) uses the same lesson format, so it gains phrase 
 | --- | --- | --- |
 | **1. Timing** | Phrase moments for cues and operations, word times stored with clips, gentle movement | In a lesson in English and one in Mandarin, reveals land on their words after a change of voice |
 | **2. Seeing** (built, except the checks marked planned and the trial at right) | The checks and the storyboard | An agent fixes a deliberately flawed lesson from the warnings alone |
-| **3. Focus** | `focus`, `readout`, and checks over control and scenario states | Three sample lessons in different fields use them on desktop and phone |
+| **3. Focus** (`readout` is built) | `focus`, `readout`, and checks over control and scenario states | Three sample lessons in different fields use them on desktop and phone |
 
 Existing lessons are not preserved. The format can change wherever that makes it better, and lessons are written again.
 

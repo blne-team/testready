@@ -143,6 +143,20 @@ test('manual control freezes the explanation, stays local, and releases on reset
   assert.equal(lesson.frame.value.control(control.id).value, 1)
 })
 
+test('a quantity set by hand moves its control, within its range, and what the page works out follows', () => {
+  const control = { kind: 'control', id: 'ohms', input: 'slider', initial: 0, range: [10, 20], bindings: [] }
+  const readout = { kind: 'readout', id: 'volts', text: 'Voltage', value: '2 ohms' }
+  const lesson = player(undefined, [{ ...step, ops: [{ op: 'add', id: 'ohms' }, { op: 'add', id: 'volts' }], cues: undefined }], undefined, [control, readout])
+  lesson.seek(1)
+  assert.equal(lesson.frame.value.quantities().volts, 20)
+  assert.equal(lesson.setQuantity('ohms', 15), true)
+  assert.equal(lesson.frame.value.quantities().volts, 30)
+  lesson.setQuantity('ohms', 99)
+  assert.equal(lesson.frame.value.quantities().volts, 40)
+  assert.equal(lesson.setQuantity('volts', 1), false)
+  assert.equal(lesson.exploring.value, true)
+})
+
 test('releasing START after a fault changes the result, and reset returns to the narrated state', () => {
   const file = new URL('../../packages/shared/tests/fixtures/holding-circuit.lesson.json', import.meta.url)
   const page = JSON.parse(readFileSync(file, 'utf8')).pages[0]

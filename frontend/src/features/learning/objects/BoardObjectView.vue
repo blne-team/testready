@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
 import { Info, KeyRound, TriangleAlert } from '@lucide/vue'
-import { boardComponents, type BoardObject, type FigurePose, type ObjectLayerKind, type LearnerObject } from '@testready/shared'
+import { boardComponents, type BoardObject, type FigurePose, type ObjectLayerKind, type LearnerObject, type Quantities } from '@testready/shared'
 import MarkdownText from '@/ui/MarkdownText.vue'
 import BoardAnimation from './BoardAnimation.vue'
 import BoardIllustration from './BoardIllustration'
@@ -10,6 +10,7 @@ import { figureStyle } from './presentation'
 import BoardControl from './BoardControl.vue'
 import BoardPlot from './BoardPlot.vue'
 import BoardQuestion from './BoardQuestion.vue'
+import BoardReadout from './BoardReadout.vue'
 import BoardShape from './BoardShape.vue'
 import { boardTone } from './boardTone'
 import type { DrawingKind } from './drawing'
@@ -28,6 +29,9 @@ const props = withDefaults(defineProps<{
   item: Extract<BoardObject<'board'>, { kind: ObjectLayerKind }> | LearnerObject<'page'>
   /** Sample the component's pose inside its stable placement. */
   present?: () => FigurePose
+  /** On a lesson page, the quantities a plot draws by, and how the learner sets one by a point they drag. */
+  quantities?: () => Quantities
+  setQuantity?: (name: string, value: number) => boolean
   mediaUrl?: (media: string) => string
   size?: { width: number; height: number }
   /**
@@ -67,10 +71,11 @@ const notePadding = `${itemText.notePadding}px`
     </div>
     <BoardShape v-else-if="drawn" :shape="drawn" :size="size" :trace="pose?.trace" />
     <BoardIllustration v-else-if="item.kind === 'illustration'" :item="item" :marks="parts" />
-    <BoardPlot v-else-if="item.kind === 'plot'" class="lesson-label" :plot="item" />
+    <BoardPlot v-else-if="item.kind === 'plot'" class="lesson-label" :plot="item" :quantities="quantities" :set-quantity="setQuantity" />
     <BoardImage v-else-if="item.kind === 'image' && mediaUrl" :item="item" :src="mediaUrl(item.media)" :parts="parts" />
     <BoardAnimation v-else-if="item.kind === 'animation' && mediaUrl" class="size-full" :item="item" :src="mediaUrl(item.media)" :playhead="pose?.value" />
     <BoardControl v-else-if="item.kind === 'control' || item.kind === 'scenario'" :item="item" class="lesson-body" />
+    <BoardReadout v-else-if="item.kind === 'readout'" :item="item" class="lesson-body" />
     <BoardQuestion v-else-if="item.kind === 'question'" :id="item.id" class="lesson-body" :item="item.item" :parts="parts" />
   </div>
 </template>

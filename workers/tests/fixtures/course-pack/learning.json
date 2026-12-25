@@ -1,14 +1,14 @@
 {
  "id": "01a25000-0000-7000-8000-000000000040",
  "title": "Sample lessons",
- "description": "Three short lessons in different fields: science, language and mathematics.",
+ "description": "Four short lessons in different fields: science, language, mathematics and technology.",
  "references": [],
  "guide": "Ask the learner to predict what comes next before each step.",
  "modules": [
   {
    "id": "01a25000-0000-7000-8000-000000000041",
    "title": "Sample lessons",
-   "description": "One lesson each in science, language and mathematics.",
+   "description": "One lesson each in science, language, mathematics and technology.",
    "lectures": [
     {
      "id": "01a25000-0000-7000-8000-000000000042",
@@ -1468,6 +1468,504 @@
            {
             "op": "emphasize",
             "id": "any-triangle",
+            "mark": "circle"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "01a25000-0000-7000-8000-000000000045",
+     "title": "How a turning coil makes electricity",
+     "objectives": "- Say when a turning coil makes the highest voltage, and why.\n- Predict what a weaker field does to the voltage.",
+     "references": [],
+     "practice": null,
+     "lesson": {
+      "version": 1,
+      "lang": "en",
+      "pages": [
+       {
+        "id": "p1",
+        "regions": [
+         {
+          "id": "machine",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 3,
+           "width": 54,
+           "height": 59
+          }
+         },
+         {
+          "id": "controls",
+          "kind": "flow",
+          "box": {
+           "x": 2,
+           "y": 64,
+           "width": 54,
+           "height": 33
+          }
+         },
+         {
+          "id": "graph",
+          "kind": "figure",
+          "box": {
+           "x": 59,
+           "y": 3,
+           "width": 39,
+           "height": 40
+          }
+         },
+         {
+          "id": "work",
+          "kind": "flow",
+          "box": {
+           "x": 59,
+           "y": 45,
+           "width": 38,
+           "height": 52
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "title",
+          "region": "machine",
+          "kind": "heading",
+          "text": "Electricity from a turning coil",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 16
+          }
+         },
+         {
+          "id": "field",
+          "region": "machine",
+          "kind": "illustration",
+          "alt": "The magnetic field runs from the north pole to the south pole",
+          "svg": "<svg viewBox=\"0 0 100 100\"><g fill=\"none\" stroke=\"#9aa7b4\" stroke-width=\"0.8\" stroke-linecap=\"round\"><path d=\"M4 12 H96 M54 10.4 L58 12 L54 13.6\"/><path d=\"M4 24 H96 M54 22.4 L58 24 L54 25.6\"/><path d=\"M4 37 H96 M54 35.4 L58 37 L54 38.6\"/><path d=\"M4 50 H96 M54 48.4 L58 50 L54 51.6\"/><path d=\"M4 63 H96 M54 61.4 L58 63 L54 64.6\"/><path d=\"M4 76 H96 M54 74.4 L58 76 L54 77.6\"/><path d=\"M4 88 H96 M54 86.4 L58 88 L54 89.6\"/></g></svg>",
+          "box": {
+           "x": 14,
+           "y": 22,
+           "width": 72,
+           "height": 76
+          }
+         },
+         {
+          "id": "north",
+          "region": "machine",
+          "kind": "illustration",
+          "alt": "The north pole of a magnet",
+          "box": {
+           "x": 13,
+           "y": 22,
+           "width": 14,
+           "height": 76
+          },
+          "svg": "<svg viewBox=\"0 0 28 104\" preserveAspectRatio=\"none\"><rect width=\"28\" height=\"104\" rx=\"4\" fill=\"#d9584a\"/><text x=\"14\" y=\"59\" font-size=\"18\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">N</text></svg>"
+         },
+         {
+          "id": "south",
+          "region": "machine",
+          "kind": "illustration",
+          "alt": "The south pole of a magnet",
+          "box": {
+           "x": 73,
+           "y": 22,
+           "width": 14,
+           "height": 76
+          },
+          "svg": "<svg viewBox=\"0 0 28 104\" preserveAspectRatio=\"none\"><rect width=\"28\" height=\"104\" rx=\"4\" fill=\"#4a7fd9\"/><text x=\"14\" y=\"59\" font-size=\"18\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">S</text></svg>"
+         },
+         {
+          "id": "coil",
+          "region": "machine",
+          "kind": "illustration",
+          "alt": "A coil of wire seen from its end, a bar with a wire at each end",
+          "svg": "<svg viewBox=\"0 0 100 100\"><g id=\"wire\"><line x1=\"50\" y1=\"12\" x2=\"50\" y2=\"88\" stroke=\"#e8954a\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"50\" cy=\"50\" r=\"4\" fill=\"#d8d5df\"/><circle cx=\"50\" cy=\"12\" r=\"7\" fill=\"#1d2b2a\" stroke=\"#e8954a\" stroke-width=\"4\"/><circle cx=\"50\" cy=\"88\" r=\"7\" fill=\"#1d2b2a\" stroke=\"#e8954a\" stroke-width=\"4\"/></g></svg>",
+          "box": {
+           "x": 30,
+           "y": 30.7,
+           "width": 40,
+           "height": 58.6
+          }
+         },
+         {
+          "id": "cut-one",
+          "region": "machine",
+          "kind": "illustration",
+          "alt": "How fast one wire crosses the field",
+          "svg": "<svg viewBox=\"0 0 100 100\"><path d=\"M50 50 V76 M43 68 L50 78 L57 68\" fill=\"none\" stroke=\"#c9a0ff\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "box": {
+           "x": 30,
+           "y": 30.7,
+           "width": 40,
+           "height": 58.6
+          }
+         },
+         {
+          "id": "cut-two",
+          "region": "machine",
+          "kind": "illustration",
+          "alt": "How fast the other wire crosses the field",
+          "svg": "<svg viewBox=\"0 0 100 100\"><path d=\"M50 50 V76 M43 68 L50 78 L57 68\" fill=\"none\" stroke=\"#c9a0ff\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "box": {
+           "x": 30,
+           "y": 30.7,
+           "width": 40,
+           "height": 58.6
+          }
+         },
+         {
+          "id": "angle",
+          "region": "controls",
+          "kind": "control",
+          "input": "slider",
+          "text": "Angle of the coil",
+          "initial": 0,
+          "range": [
+           0,
+           360
+          ],
+          "unit": "°",
+          "bindings": [
+           {
+            "object": "coil",
+            "track": "rotate",
+            "from": 0,
+            "to": 360,
+            "pivot": [
+             50,
+             50
+            ],
+            "drag": true
+           }
+          ],
+          "decimals": 0
+         },
+         {
+          "id": "question",
+          "region": "work",
+          "kind": "question",
+          "item": {
+           "prompt": "Turn the coil and watch its two wires. When is the voltage highest?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "along",
+              "text": "When the coil lies along the field",
+              "correct": true,
+              "feedback": "Its wires then move straight across the field, and only that movement makes a voltage."
+             },
+             {
+              "id": "across",
+              "text": "When the coil stands across the field",
+              "correct": false,
+              "feedback": "Most of the field passes through it then, but its wires slide along the field and cut none of it."
+             },
+             {
+              "id": "same",
+              "text": "It is the same all the way round",
+              "correct": false,
+              "feedback": "The speed is the same all the way round, but the direction is not."
+             }
+            ]
+           }
+          }
+         },
+         {
+          "id": "apart",
+          "region": "controls",
+          "kind": "control",
+          "input": "slider",
+          "text": "Distance between the magnets",
+          "initial": 0,
+          "range": [
+           0,
+           10
+          ],
+          "unit": "cm",
+          "bindings": [
+           {
+            "object": "north",
+            "track": "x",
+            "from": 0,
+            "to": -80,
+            "drag": true
+           },
+           {
+            "object": "south",
+            "track": "x",
+            "from": 0,
+            "to": 80,
+            "drag": true
+           }
+          ],
+          "computed": [
+           {
+            "object": "field",
+            "track": "opacity",
+            "value": "1 - 0.07 apart"
+           },
+           {
+            "object": "cut-one",
+            "track": "x",
+            "value": "38 sin(angle pi / 180)"
+           },
+           {
+            "object": "cut-one",
+            "track": "y",
+            "value": "-38 cos(angle pi / 180)"
+           },
+           {
+            "object": "cut-one",
+            "track": "scaleY",
+            "value": "volts / 10",
+            "pivot": [
+             50,
+             50
+            ]
+           },
+           {
+            "object": "cut-two",
+            "track": "x",
+            "value": "-38 sin(angle pi / 180)"
+           },
+           {
+            "object": "cut-two",
+            "track": "y",
+            "value": "38 cos(angle pi / 180)"
+           },
+           {
+            "object": "cut-two",
+            "track": "scaleY",
+            "value": "-volts / 10",
+            "pivot": [
+             50,
+             50
+            ]
+           }
+          ]
+         },
+         {
+          "id": "volts",
+          "region": "work",
+          "kind": "readout",
+          "text": "Voltage",
+          "value": "10 (1 - 0.07 apart) sin(angle pi / 180)",
+          "unit": "V",
+          "decimals": 1
+         },
+         {
+          "id": "wave",
+          "region": "graph",
+          "kind": "plot",
+          "alt": "The voltage through one full turn",
+          "x": [
+           0,
+           360
+          ],
+          "y": [
+           -11,
+           11
+          ],
+          "xLabel": "Angle in degrees",
+          "yLabel": "Volts",
+          "grid": false,
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "graphs": [
+           {
+            "fn": "10 (1 - 0.07 apart) sin(x pi / 180)",
+            "color": "violet"
+           },
+           {
+            "at": [
+             "angle",
+             "volts"
+            ],
+            "color": "red",
+            "drag": true
+           }
+          ]
+         },
+         {
+          "id": "half",
+          "region": "work",
+          "kind": "question",
+          "item": {
+           "prompt": "Lay the coil along the field, then make 5 V instead of 10 V. What did you change?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "apart",
+              "text": "The distance between the magnets",
+              "correct": true,
+              "feedback": "A weaker field gives a lower voltage, and the wave keeps its shape."
+             },
+             {
+              "id": "turn",
+              "text": "The angle of the coil",
+              "correct": false,
+              "feedback": "That also lowers the voltage, but then the coil no longer lies along the field."
+             }
+            ]
+           }
+          }
+         }
+        ],
+        "steps": [
+         {
+          "id": "s1",
+          "say": "A generator turns movement into electricity. Between two magnets there is a field, and in the field sits a coil of wire. Here we see the coil from its end.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "title"
+           },
+           {
+            "op": "add",
+            "id": "north",
+            "at": {
+             "said": "two magnets"
+            }
+           },
+           {
+            "op": "add",
+            "id": "south",
+            "at": {
+             "said": "two magnets"
+            }
+           },
+           {
+            "op": "add",
+            "id": "field",
+            "at": {
+             "said": "a field"
+            }
+           },
+           {
+            "op": "add",
+            "id": "coil",
+            "at": {
+             "said": "a coil"
+            }
+           }
+          ]
+         },
+         {
+          "id": "s2",
+          "say": "Take hold of the coil and turn it. When do you think it makes the highest voltage?",
+          "ops": [
+           {
+            "op": "add",
+            "id": "angle"
+           },
+           {
+            "op": "add",
+            "id": "question"
+           }
+          ],
+          "ask": "question"
+         },
+         {
+          "id": "s3",
+          "say": "Only movement across the field makes a voltage. As the coil comes to lie along the field, its wires cut straight across it, and the voltage is at its peak.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "question"
+           },
+           {
+            "op": "add",
+            "id": "apart"
+           },
+           {
+            "op": "add",
+            "id": "volts"
+           },
+           {
+            "op": "add",
+            "id": "cut-one"
+           },
+           {
+            "op": "add",
+            "id": "cut-two"
+           }
+          ],
+          "cues": [
+           {
+            "object": "angle",
+            "track": "value",
+            "at": {
+             "said": "As the coil"
+            },
+            "until": {
+             "said": "across it",
+             "edge": "end"
+            },
+            "from": 0,
+            "to": 0.25
+           }
+          ]
+         },
+         {
+          "id": "s4",
+          "say": "Turn it all the way round and the voltage rises, falls below zero and comes back. The dot on the wave and the coil are the same moment, seen twice. Drag either one.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "wave"
+           }
+          ],
+          "cues": [
+           {
+            "object": "angle",
+            "track": "value",
+            "at": {
+             "said": "Turn it"
+            },
+            "until": {
+             "said": "comes back",
+             "edge": "end"
+            },
+            "from": 0.25,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s5",
+          "say": "Now it is your turn. Lay the coil along the field and find a way to make five volts instead of ten.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "half"
+           }
+          ],
+          "ask": "half"
+         },
+         {
+          "id": "s6",
+          "say": "With the magnets further apart the field is weaker, so the same movement makes less voltage.",
+          "ops": [
+           {
+            "op": "emphasize",
+            "id": "volts",
             "mark": "circle"
            }
           ]

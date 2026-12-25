@@ -7,14 +7,16 @@ import {
 import { readIllustration, illustrationLimits, illustrationPartMotion } from './illustration.ts'
 import { lessonMedia } from './lesson-media.ts'
 import { inOneClip, moment, phrasePlace, unspokenText, type Moment, type Phrase } from './lesson-moments.ts'
-import { motionAddress, allowsTransition, cueEnd, scenarioFields, scenarioState, controlFields, motionCue, motionLimits, allowsTrack, placedTrack } from './lesson-motion.ts'
+import {
+  motionAddress, allowsTransition, cueEnd, scenarioFields, scenarioState, controlFields, motionCue, motionLimits, allowsTrack, placedTrack, quantityFields,
+} from './lesson-motion.ts'
 import { refusedAs } from './errors.ts'
 import { issueParams } from './schema-issues.ts'
 import { authoredIdChars, uuidPattern } from './ids.ts'
 import { item, type ItemView } from './item.ts'
 import { materialReference } from './material.ts'
-import { plotFields } from './plot-expression.ts'
-import { plotExpressionChars, plotLimits } from './plot.ts'
+import { namedExpression, pagePlotFields, plotFields } from './plot-expression.ts'
+import { expressionNames, plotExpressionChars, plotLimits } from './plot.ts'
 
 /**
  * The schemas of the board object model (`board-object.ts`): `boardObject(placement)`, one definition of every kind, its
@@ -74,6 +76,11 @@ const kindFields = {
   label: { text: z.string().max(boardObjectLimits.labelChars), color },
   callout: { text: words(boardObjectLimits.textChars), tone: z.enum(calloutTones) },
   /**
+   * A number the page works out, under its name (`text`): an expression (`value`) of the controls that have a range and of
+   * the readouts before it, each by its id. It follows the narration and the learner alike.
+   */
+  readout: { text: words(boardObjectLimits.labelChars), value: namedExpression, ...quantityFields },
+  /**
    * A sticky note in Markdown. `anchor` links it to a document viewer on the same board (`item`), at a page of it: opening
    * the note shows the viewer there, and the viewer shows the notes about the page it is at.
    */
@@ -125,8 +132,8 @@ const imageParts = z.array(imagePart).min(1).max(boardObjectLimits.imageParts)
       context.addIssue({ code: 'custom', path: [p, 'id'], message: `The id "${part.id}" is used twice`, params: issueParams('id_taken', { id: part.id }) })
     }
   }))
-/** A lesson page's kinds: an image on a page can name its parts. */
-const pageKindFields = { ...kindFields, image: { ...kindFields.image, parts: imageParts.optional() } }
+/** A lesson page's kinds: an image on a page can name its parts, and a plot the page's quantities. */
+const pageKindFields = { ...kindFields, image: { ...kindFields.image, parts: imageParts.optional() }, plot: pagePlotFields(graphColor) }
 
 type PlacementShape<P extends BoardPlacement> = P extends 'page' ? typeof placementFields.page : typeof placementFields.board
 type Strict<S> = { [F in keyof S]: S[F] } extends infer T extends z.core.$ZodShape ? z.ZodObject<T, z.core.$strict> : never
@@ -251,6 +258,7 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
     }
   })
   const validateMotion = pageMotion(page.objects, objects, partsOf, issue, prefix)
+  const validateQuantities = pageQuantities(page.objects, issue, prefix)
   const inFlow = (id: string) => regions.get(objects.get(id)?.region ?? '')?.kind === 'flow'
   const added = new Set<string>()
   page.steps.forEach((item, s) => {
@@ -270,6 +278,7 @@ export function checkLessonPage(page: z.infer<ReturnType<typeof lessonPageOf<typ
     })
     const timing = stepTiming(item, inFlow, problem => issue({ ...problem, path: at('steps', s, ...problem.path) }))
     validateMotion(item, s, added, timing)
+    validateQuantities(s, added)
     if (item.ask) {
       const target = objects.get(item.ask)
       if (target?.kind !== 'question') issue({ path: at('steps', s, 'ask'), message: 'A step asks a question of its page', params: issueParams('ask_not_question') })
@@ -369,6 +378,71 @@ function objectParts() {
   }
 }
 
+type Driver = Extract<PageObject, { kind: 'control' | 'scenario' }>
+/** Everything a driver sets: what moves in step with it, then what it has computed. The page check also runs on a control whose own fields failed. */
+const linksOf = (item: Driver) => [...item.bindings ?? [], ...item.kind === 'control' ? item.computed ?? [] : []]
+/** Where the driver's link `index` (`linksOf`) is in it. */
+const linkPath = (item: Driver, index: number) => index < item.bindings.length ? ['bindings', index] : ['computed', index - item.bindings.length]
+
+/** The page's expressions, each with the object that uses it, where it is and the quantities it names. */
+function expressionsOf(item: PageObject): { path: (string | number)[]; names: string[] }[] {
+  const named = (value: unknown, path: (string | number)[], ofX = false) => typeof value === 'string' ? [{ path, names: expressionNames(value, ofX) }] : []
+  switch (item.kind) {
+    case 'readout': return named(item.value, ['value'])
+    case 'control': return (item.computed ?? []).flatMap((link, index) => named(link.value, ['computed', index, 'value']))
+    case 'plot': return (item.graphs ?? []).flatMap((graph, index) => 'fn' in graph ? named(graph.fn, ['graphs', index, 'fn'], true)
+      : 'at' in graph ? graph.at.flatMap((value, axis) => named(value, ['graphs', index, 'at', axis])) : [])
+    default: return []
+  }
+}
+
+/**
+ * Checks what the page works out: an expression names controls that have a range, and readouts that stand before a readout
+ * using them, so that no number depends on itself; all of them are on the board while it is used; a plot of quantities
+ * keeps its own `y`, as its curves change; a point is dragged by a control it names alone; and a control changes something.
+ */
+function pageQuantities(items: PageObject[], issue: PageIssue, prefix: (string | number)[]) {
+  const places = new Map(items.map((item, index) => [item.id, index]))
+  /** The quantities each object needs on the board. */
+  const needs = new Map<string, Set<string>>()
+  const used = new Set<string>()
+  const ranged = (id: string) => {
+    const item = items[places.get(id) ?? -1]
+    return item?.kind === 'control' && !!item.range
+  }
+  items.forEach((item, o) => {
+    const at = (...path: (string | number)[]) => [...prefix, 'objects', o, ...path]
+    for (const { path, names } of expressionsOf(item)) {
+      for (const name of names) {
+        used.add(name)
+        const source = items[places.get(name) ?? -1]
+        const known = ranged(name) || (source?.kind === 'readout' && (item.kind !== 'readout' || places.get(name)! < o))
+        if (known) needs.set(item.id, (needs.get(item.id) ?? new Set()).add(name))
+        else issue({ path: at(...path), message: `No control with a range and no earlier readout of this page is called "${name}"`, params: issueParams('quantity_missing', { name }) })
+      }
+    }
+    if (item.kind !== 'plot') return
+    if (!item.y && needs.has(item.id)) issue({ path: at('y'), message: 'A plot of the page\'s quantities needs its own y range', params: issueParams('plot_needs_range') })
+    item.graphs?.forEach((graph, g) => {
+      if ('at' in graph && graph.drag && !graph.at.some(ranged)) {
+        issue({ path: at('graphs', g, 'drag'), message: 'A point is dragged along an axis given by the name of a control alone', params: issueParams('point_drag') })
+      }
+    })
+  })
+  items.forEach((item, o) => {
+    if (item.kind === 'control' && !linksOf(item).length && !used.has(item.id)) {
+      issue({ path: [...prefix, 'objects', o], message: 'This control changes nothing: give it bindings, or name it in an expression', params: issueParams('control_unused') })
+    }
+  })
+  return (s: number, added: ReadonlySet<string>) => {
+    for (const [user, names] of needs) {
+      if (!added.has(user)) continue
+      const missing = [...names].find(name => !added.has(name))
+      if (missing) issue({ path: [...prefix, 'steps', s, 'ops'], message: `"${user}" uses "${missing}", which is not on the board`, params: issueParams('quantity_off', { id: user, name: missing }) })
+    }
+  }
+}
+
 /** Validate the static graph once and track which controls own each property as the page changes. */
 function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject>, partsOf: ReturnType<typeof objectParts>,
   issue: PageIssue, prefix: (string | number)[]) {
@@ -387,11 +461,13 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
         issue({ path: [...prefix, 'objects', o], message: 'Use unique state IDs and refer to them in actions and bindings', params: issueParams('scenario_state') })
       }
     }
-    item.bindings.forEach((link, b) => {
+    linksOf(item).forEach((link, b) => {
       const target = objects.get(link.object)
       // A driver sets what a page shows, never another driver, whose value is the learner's input.
       if (!target || isDriver(target) || (placedTrack(link.track) && !target.box) || !compatible(target, link.track, link.part)) {
-        issue({ path: [...prefix, 'objects', o, 'bindings', b], message: 'Choose a compatible figure target', params: issueParams('motion_target') })
+        issue({ path: [...prefix, 'objects', o, ...linkPath(item, b)], message: 'Choose a compatible figure target', params: issueParams('motion_target') })
+      } else if ('drag' in link && link.drag && (link.part || ('from' in link && link.from === link.to))) {
+        issue({ path: [...prefix, 'objects', o, ...linkPath(item, b), 'drag'], message: 'The learner drags a whole object that the control moves or turns', params: issueParams('point_drag') })
       }
     })
   })
@@ -410,7 +486,7 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
     for (const id of changed) {
       const source = objects.get(id)
       if (!isDriver(source)) continue
-      for (const link of source.bindings) {
+      for (const link of linksOf(source)) {
         const key = `${motionAddress(link.object, link.part)}:${link.track}`
         if (writers.get(key) === id) writers.delete(key)
         readers.get(link.object)?.delete(id)
@@ -423,7 +499,7 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
         continue
       }
       if (!isDriver(source)) continue
-      for (const link of source.bindings) {
+      for (const link of linksOf(source)) {
         const key = `${motionAddress(link.object, link.part)}:${link.track}`
         if (!added.has(link.object) || writers.has(key)) {
           issue({ path: at('ops'), message: 'A control needs a visible, compatible target and exclusive use of its track', params: issueParams('motion_target') })

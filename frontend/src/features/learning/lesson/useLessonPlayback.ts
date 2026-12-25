@@ -96,6 +96,14 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration
     overrides.set(id, input)
   }
 
+  /** Sets the control called `name` to where it stands for `quantity`; whether there is such a control. */
+  function setQuantity(name: string, quantity: number) {
+    const position = frame.value.positionFor(name, quantity)
+    if (position === undefined) return false
+    interact(name, position)
+    return true
+  }
+
   function voice(continueStep = false) {
     overrides.clear()
     if (!continueStep) whole.value = false
@@ -190,7 +198,7 @@ export function useLessonPlayback(lesson: Ref<LearnerLesson>, { audio, narration
 
   return {
     applied, playing, failed, answers, solved, checking, checkFailed, settled, asking, total, reachable, canGoOn, board, stage, current, step, pages, pageStarts,
-    frame, interact, exploring: computed(() => overrides.size > 0),
+    frame, interact, setQuantity, exploring: computed(() => overrides.size > 0),
     resetControl: (id: string) => overrides.delete(id), hasOverride: (id: string) => overrides.has(id),
     still: still !== undefined, rate, captions, play, pause, settle, next, previous, seek, answer, setRate, replay: () => voice(),
   }

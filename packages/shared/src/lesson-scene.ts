@@ -3,8 +3,9 @@ import type { LearnerObject } from './board-object-schema.ts'
 import { boardAfterSteps, lessonSteps, type LearnerLesson, type LessonNarration } from './lesson.ts'
 import { momentPosition } from './lesson-moments.ts'
 import {
-  allowsTransition, cueEnd, easedShare, motionAddress, scenarioState, type FigurePose, type MotionCue, type ScenarioState, type MotionBinding,
+  allowsTransition, cueEnd, easedShare, motionAddress, onTrack, positionOf, quantityAt, scenarioState, type ComputedBinding, type FigurePose, type MotionCue, type ScenarioState, type MotionBinding,
 } from './lesson-motion.ts'
+import { quantityExpression, type Quantities } from './plot-expression.ts'
 
 type Pose = FigurePose & { state?: string }
 /** A cue with its moments as positions in its step. */
@@ -13,6 +14,10 @@ type Keyframe = { step: number; before: Pose; cues: TimedCue[]; after: Pose }
 type Source = Extract<LearnerObject<'page'>, { kind: DriverKind }>
 export type LessonInput = number | string
 type Control = { kind: 'scenario'; state: ScenarioState } | { kind: 'control'; value: number }
+/** What sets an object: a link of a control or a scenario to it, or an expression a control has computed for it. */
+type Setting = { id: string; link: Source['bindings'][number] } | { computed: ComputedBinding; value: (quantities: Quantities) => number }
+/** What the learner can take hold of an object by: the control that moves it, and how far it takes it. */
+export interface LessonGrip { control: string; track: 'rotate' | 'x' | 'y'; from: number; to: number; pivot?: [number, number] }
 
 function project(pose: FigurePose, link: MotionBinding, fraction: number) {
   pose[link.track] = link.from + (link.to - link.from) * fraction
@@ -34,6 +39,20 @@ function sample(before: Pose, cues: TimedCue[], position: number): Pose {
   return pose
 }
 
+/** A lesson at a step and a moment within it, as `lessonScene` answers it. */
+export interface LessonMoment {
+  board: ReturnType<typeof boardAfterSteps>
+  presentation: (object: string, part?: string) => (() => FigurePose) | undefined
+  control: (id: string) => Control | undefined
+  quantities: () => Quantities
+  positionFor: (id: string, quantity: number) => number | undefined
+  grips: (object: string) => LessonGrip[]
+  accepts: (id: string, input: LessonInput) => boolean
+  stage: (count: number) => LessonStage
+  happened: () => number
+  unfinished: () => boolean
+}
+
 /** What a step's operations have done at a moment within it, beside the finished board: see `stage`. */
 export interface LessonStage {
   /** Objects the step has not added yet: they hold their place on the page and are not seen. */
@@ -51,6 +70,13 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
   const steps = lessonSteps(lesson)
   const operations = steps.map(({ page, step }) => ({ page, ops: step.ops }))
   const objects = new Map(lesson.pages.flatMap(page => page.objects.map(item => [item.id, item] as const)))
+  /** Each expression of the lesson, read once. */
+  const expressions = new Map<string, (quantities: Quantities) => number>()
+  const compiled = (expression: string) => {
+    const known = expressions.get(expression) ?? quantityExpression(expression)
+    expressions.set(expression, known)
+    return known
+  }
   const tracks = new Map<string, Keyframe[]>()
   const addresses = new Map<string, Set<string>>()
   /** When each step's movements end. */
@@ -99,14 +125,18 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
   }
 
   /** Bind an immutable step to the caller's time and optional local inputs. Read time only for live tracks. */
-  function at(applied: number, time: () => number, inputs: ReadonlyMap<string, LessonInput> = new Map()) {
+  function at(applied: number, time: () => number, inputs: ReadonlyMap<string, LessonInput> = new Map()): LessonMoment {
     const board = boardAfterSteps(operations, applied, lesson.pages[0]!.id)
     const moments = timedOperations(applied)
     /** When the last of what the step times is done. */
     const over = Math.max(0, ...moments, ...movementEnds[applied - 1] ?? [])
     const active = new Map<string, Keyframe>()
     const sources = new Map<string, Source>()
-    const targets = new Map<string, { id: string; link: Source['bindings'][number] }[]>()
+    const targets = new Map<string, Setting[]>()
+    const setBy = (link: { object: string; part?: string }, setting: Setting) => {
+      const key = motionAddress(link.object, link.part)
+      targets.set(key, [...targets.get(key) ?? [], setting])
+    }
     for (const id of board.visible) {
       for (const key of addresses.get(id) ?? []) {
         const frame = tracks.get(key)?.find(entry => entry.step <= applied)
@@ -115,13 +145,16 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
       const item = objects.get(id)!
       if (!isDriver(item)) continue
       sources.set(id, item)
-      for (const link of item.bindings) {
-        const key = motionAddress(link.object, link.part)
-        const links = targets.get(key) ?? []
-        links.push({ id, link })
-        targets.set(key, links)
-      }
+      for (const link of item.bindings) setBy(link, { id, link })
+      if (item.kind === 'control') for (const link of item.computed ?? []) setBy(link, { computed: link, value: compiled(link.value) })
     }
+    const seen = new Set(board.visible)
+    /** The controls that stand for a quantity, and the readouts in their order, so that each finds those it uses. */
+    const here = [...objects.values()].filter(item => seen.has(item.id))
+    const ranged = here.flatMap(item => item.kind === 'control' && item.range ? [{ id: item.id, range: item.range }] : [])
+    const readouts = here.flatMap(item => item.kind === 'readout' ? [item] : [])
+    /** While a step has yet to erase something, it still shows what it was: the quantities as the step before left them. */
+    const leaving = steps[applied - 1]?.step.ops.some(op => op.op === 'erase' && op.at) ? at(applied - 1, () => 1, inputs) : undefined
 
     function pose(id: string): Pose {
       const frame = active.get(id)
@@ -144,15 +177,43 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
       if (current?.kind === 'scenario') return typeof input === 'string' && allowsTransition(current.state, input)
       return current?.kind === 'control' && typeof input === 'number' && input >= 0 && input <= 1
     }
+    /** The value of each quantity on the board now, by its name: a control's within its range, and what a readout works out. */
+    function quantities(): Quantities {
+      const values: Record<string, number> = { ...leaving?.quantities() }
+      for (const { id, range } of ranged) {
+        const current = control(id)
+        if (current?.kind === 'control') values[id] = quantityAt(range, current.value)
+      }
+      for (const { id, value } of readouts) values[id] = compiled(value)(values)
+      return values
+    }
+    /** Where control `id` stands for `quantity`, held within its range; undefined when it is no such control on the board. */
+    function positionFor(id: string, quantity: number) {
+      const source = sources.get(id)
+      return source?.kind === 'control' && source.range ? positionOf(source.range, quantity) : undefined
+    }
+    /** What the learner can take hold of `object` by, if anything. */
+    const grips = (object: string): LessonGrip[] => (targets.get(object) ?? []).flatMap(setting => {
+      if (!('link' in setting) || !('drag' in setting.link) || !setting.link.drag) return []
+      const { track, from, to, ...rest } = setting.link
+      return [{ control: setting.id, track, from, to, ...'pivot' in rest && rest.pivot && { pivot: rest.pivot } }]
+    })
     function presentation(object: string, part?: string): (() => FigurePose) | undefined {
       const id = motionAddress(object, part)
       const links = targets.get(id)
       if (!links && (!active.has(id) || sources.has(id))) return
       return () => {
         const result = { ...pose(id) }
-        for (const binding of links ?? []) {
-          const source = control(binding.id)!
-          const { link } = binding
+        const values = links?.some(setting => 'computed' in setting) ? quantities() : {}
+        for (const setting of links ?? []) {
+          if ('computed' in setting) {
+            const { track, pivot } = setting.computed
+            result[track] = onTrack(track, setting.value(values))
+            if (track === 'rotate' || pivot) result.pivot = pivot
+            continue
+          }
+          const source = control(setting.id)!
+          const { link } = setting
           if (source.kind === 'control') project(result, link, source.value)
           else if ('when' in link) project(result, link, Number(link.when.includes(source.state.id)))
         }
@@ -175,7 +236,7 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
     }
     /** Whether something the step times is still to happen or under way. */
     const unfinished = () => time() < over
-    return { board, presentation, control, accepts, stage, happened, unfinished }
+    return { board, presentation, control, quantities, positionFor, grips, accepts, stage, happened, unfinished }
   }
 
   return { steps, at }
