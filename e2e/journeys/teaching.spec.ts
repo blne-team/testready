@@ -124,6 +124,8 @@ test('someone who runs the office has a group proposed, and makes it with a pres
   const { page, words } = office
   const panel = page.getByRole('dialog', { name: words('assistantGuide') })
   await office.open('/manage/groups')
+  // Until the page is there they are still on the one before, and a question would be about that.
+  await expect(page.getByRole('heading', { level: 1, name: words('navGroups') })).toBeVisible()
   await office.button(words('assistantAskGuide')).click()
   await panel.getByRole('textbox').fill('Make a group for the evening class.')
   await panel.getByRole('button', { name: words('assistantSend') }).click()

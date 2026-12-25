@@ -4,7 +4,7 @@ import {
   aiCapabilities, aiFieldLimits, aiSystemPromptLimits, aiProvidersFor, aiTaskLimits, aiUsageLimits, groupPriority, hostedAiMaxTokens, hostedAiProfileLimits as profileLimits,
   allowsAiEndpoint, hostedAiProviderIds, hostedAiProviders, hostedAiReasoningEfforts, isLocale, normalizeAiEndpoint, speechLimits, supportedLocales, textBodyBytes, type AiCapability, type AiProfileSettings, type Locale,
 } from '@testready/shared'
-import { hostedAiModelId, type TextCompletion } from './model'
+import { gatewayTimeout, hostedAiModelId, type TextCompletion } from './model'
 import { aiCredentialNamePattern, aiKeyPattern, endpointPolicy } from './credentials'
 import { MemberAllowances } from './allowance'
 import { AiConfigurationRepository, systemPromptField, type AiConfigurationError } from './settings'
@@ -106,6 +106,8 @@ async function verifyProvider<T>(c: RequestContext, action: (admission: AiAdmiss
   if (outcome.status === 'fulfilled') return { result: outcome.value }
   const { status } = outcome.reason as AiProviderError
   if (status === 401 || status === 403) return { response: fail(c, 'ai_provider_auth', 502) }
+  if (status === 404) return { response: fail(c, 'ai_model_unavailable', 502) }
+  if (status === gatewayTimeout) return { response: fail(c, 'ai_provider_slow', 502) }
   if (status === 400 || status === 422) return { response: configurationError(c, 'ai_provider_settings') }
   return { response: fail(c, 'ai_provider_failed', 502) }
 }

@@ -98,7 +98,7 @@ const kinds = {
   },
   turn: {
     keys: [text('c.id'), counter('t.turn_index')], from: `conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id WHERE c.organization_id = ?1 AND c.member_id = ${me}`,
-    data: `json_object('kind', 'turn', 'conversationId', c.id, 'index', t.turn_index, 'place', json(t.place), 'question', t.question, 'about', t.about, 'reply', CASE WHEN ${readable} THEN t.reply END)`,
+    data: `json_object('kind', 'turn', 'conversationId', c.id, 'index', t.turn_index, 'place', json(t.place), 'question', t.question, 'about', t.about, 'picture', t.picture_id, 'reply', CASE WHEN ${readable} THEN t.reply END)`,
   },
   lectureFeedback: {
     keys: [text('f.id')], from: mine('lecture_feedback', 'f'),

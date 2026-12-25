@@ -968,14 +968,25 @@ CREATE TABLE conversations (
   FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX conversations_latest ON conversations(organization_id, member_id, updated_at DESC, id DESC);
+-- A picture a member shows the assistant, stored before the question that names it is asked.
+CREATE TABLE conversation_pictures (
+  organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL,
+  PRIMARY KEY (organization_id, id),
+  FOREIGN KEY (organization_id, id) REFERENCES stored_files(organization_id, key) ON DELETE CASCADE,
+  FOREIGN KEY (organization_id, member_id) REFERENCES memberships(organization_id, id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE INDEX conversation_pictures_member ON conversation_pictures(organization_id, member_id);
 CREATE TABLE conversation_turns (
   organization_id TEXT NOT NULL, id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_index INTEGER NOT NULL CHECK (turn_index >= 1),
   place TEXT NOT NULL CHECK (json_valid(place)), locale TEXT NOT NULL, question TEXT NOT NULL, about TEXT, reply TEXT NOT NULL,
+  -- The picture shown with the question, which goes with the conversation (tutor/conversation-pictures.ts).
+  picture_id TEXT,
   -- The ids of what the reply rests on, all of which the member must still be able to open to be shown it.
   sources TEXT NOT NULL CHECK (json_valid(sources) AND json_type(sources) = 'array'),
   PRIMARY KEY (organization_id, id), UNIQUE (organization_id, conversation_id, turn_index),
   FOREIGN KEY (organization_id, conversation_id) REFERENCES conversations(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX conversation_turns_picture ON conversation_turns(organization_id, picture_id) WHERE picture_id IS NOT NULL;
 CREATE TABLE assistant_runs (
   -- A run has the id of the turn it answers. The conversation may still have to be made with it.
   organization_id TEXT NOT NULL, id TEXT NOT NULL, member_id TEXT NOT NULL, conversation_id TEXT NOT NULL, job TEXT NOT NULL,

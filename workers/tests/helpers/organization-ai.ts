@@ -48,12 +48,15 @@ export function aiOf(org: TestOrganization, who: TestMember = org.owner) {
   }
 }
 
+/** A model that reads pictures, and who runs it. */
+export const seeing = ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia'] as const
+
 /** Gives the organization a default model directly, for tests that are about something else. */
-export async function giveModel(org: Org, model = 'classroom-model') {
-  const [id, credential] = [newId(), await storeCredential(org)]
+export async function giveModel(org: Org, model = 'classroom-model', provider: HostedAiProvider = 'openai-compatible') {
+  const [id, credential] = [newId(), await storeCredential(org, staffApiKey, hostedAiProviders[provider].baseURL ?? providerEndpoint)]
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO ai_profiles (organization_id, id, name, provider, credential_id, model, max_tokens, top_p, reasoning_effort, timeout_seconds, retries)
-      VALUES (?, ?, ?, 'openai-compatible', ?, ?, 32000, 0.9, 'low', 15, 0)`).bind(org.id, id, `Profile ${id}`, credential, model),
+      VALUES (?, ?, ?, ?, ?, ?, 32000, 0.9, 'low', 15, 0)`).bind(org.id, id, `Profile ${id}`, provider, credential, model),
     env.DB.prepare('UPDATE ai_settings SET default_profile = ? WHERE organization_id = ?').bind(id, org.id),
   ])
   return id

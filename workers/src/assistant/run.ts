@@ -1,6 +1,6 @@
 import { Agent, type AgentTool, type AgentTurnDecision } from '@earendil-works/pi-agent-core'
-import type { AssistantMessage, Message, UserMessage } from '@earendil-works/pi-ai'
-import type { AssistantEvent } from '@testready/shared'
+import type { AssistantMessage, ImageContent, Message, UserMessage } from '@earendil-works/pi-ai'
+import { aiUsageEstimate, type AssistantEvent } from '@testready/shared'
 import type { LearnerModel } from '../ai/learner-model'
 import { failedStop, modelTokenUsage } from '../ai/model'
 import { AiLimitError, AiProviderError } from '../platform/http'
@@ -18,8 +18,10 @@ export interface RunTrace {
 export interface RunInput {
   instructions: string
   /** Earlier turns, oldest first. */
-  history: { question: string; reply: string }[]
+  history: { question: string; picture?: ImageContent; reply: string }[]
   question: string
+  /** What they show with the question. */
+  picture?: ImageContent
   tools: AgentTool[]
   signal: AbortSignal
   /** Asked before each model request; throws to end the run. */
@@ -28,16 +30,26 @@ export interface RunInput {
   bounds: { steps: number; toolCalls: number; tokens: number }
 }
 
-const says = (text: string): UserMessage => ({ role: 'user', content: text, timestamp: Date.now() })
+const says = (text: string, picture?: ImageContent): UserMessage => ({ role: 'user', content: picture ? [{ type: 'text', text }, picture] : text, timestamp: Date.now() })
+/** The characters of messages as an estimate counts them: a picture by what it costs, not by the length of its bytes. */
+function charsOf(messages: readonly unknown[]) {
+  let pictures = 0
+  const text = JSON.stringify(messages, (_key, value: unknown) => {
+    if (typeof value !== 'object' || value === null || !('type' in value) || value.type !== 'image') return value
+    pictures++
+    return null
+  })
+  return text.length + pictures * aiUsageEstimate.pictureTokens * aiUsageEstimate.charsPerToken
+}
 const textOf = (message: AssistantMessage) => message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
 
 /**
  * Answers one question. pi owns the conversation with the model and the tools; this bounds it: each request's tokens count
  * toward the person's allowance as it ends, the last request may call no tool, and a run without a reply throws why.
  */
-export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' | 'record'>, { instructions, history, question, tools, signal, mayGoOn, tell, bounds }: RunInput, trace: RunTrace): Promise<string> {
+export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' | 'record'>, { instructions, history, question, picture, tools, signal, mayGoOn, tell, bounds }: RunInput, trace: RunTrace): Promise<string> {
   const { hosted } = learner
-  const messages: Message[] = history.flatMap(turn => [says(turn.question), {
+  const messages: Message[] = history.flatMap(turn => [says(turn.question, turn.picture), {
     role: 'assistant', content: [{ type: 'text', text: turn.reply }], stopReason: 'stop', timestamp: Date.now(), api: hosted.model.api, provider: hosted.model.provider, model: hosted.model.id,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
   }])
@@ -68,7 +80,7 @@ export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' 
       requests++
       status = undefined
       const budget = Math.min(hosted.limit, left.output, left.today)
-      request = { began: Date.now(), budget, inputChars: () => JSON.stringify(context.messages).length }
+      request = { began: Date.now(), budget, inputChars: () => charsOf(context.messages) }
       return hosted.stream(context, budget, { ...options, onResponse: response => { status = response.status } }, requests === bounds.steps || calls >= bounds.toolCalls ? 'none' : 'auto')
     },
     prepareRequest: kept(async () => {
@@ -112,7 +124,7 @@ export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' 
   signal.addEventListener('abort', abort, { once: true })
   try {
     signal.throwIfAborted()
-    await agent.prompt(says(question)).catch(error => { failure ??= error })
+    await agent.prompt(says(question, picture)).catch(error => { failure ??= error })
   } finally {
     signal.removeEventListener('abort', abort)
   }

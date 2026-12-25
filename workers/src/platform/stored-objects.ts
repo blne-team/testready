@@ -34,7 +34,7 @@ import { notFound } from './request'
  * - Sweeping: `sweepStoredFiles` deletes the claims past their window that nothing uses, with the kinds' rows naming them,
  *   then the objects past the window that no claim names, a bounded part of R2's listing each daily run.
  */
-const kinds = ['question_image', 'material_file', 'lecture_media', 'narration_clip'] as const
+const kinds = ['question_image', 'material_file', 'lecture_media', 'narration_clip', 'conversation_picture'] as const
 export type StoredFileKind = typeof kinds[number]
 
 /** The name in R2 of the file `key` of organization `organization`; `fileOf` reads it back. */
@@ -470,6 +470,17 @@ export class StoredFiles {
     await this.env.FILES.resumeMultipartUpload(this.name(upload.key), upload.uploadId).abort()
     await this.ended(upload).run()
     return true
+  }
+
+  /** The bytes of a small stored file and their media type, for a request that sends them on, such as a picture for a model; null when it is gone. */
+  async read(key: string) {
+    const object = await this.env.FILES.get(this.name(key))
+    return object && { bytes: new Uint8Array(await object.arrayBuffer()), type: object.httpMetadata?.contentType ?? '' }
+  }
+
+  /** Deletes the bytes of files whose claims are gone already, sooner than the sweep would. */
+  async discard(keys: readonly string[]) {
+    if (keys.length) await this.env.FILES.delete(keys.map(key => this.name(key)))
   }
 
   /**

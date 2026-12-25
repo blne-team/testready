@@ -5,7 +5,7 @@ import { materialTranscriptLimits, speechClipFormat } from '@testready/shared'
 
 /**
  * Speech for transcription, decoded and encoded in the browser into the one format every provider reads, a speech clip
- * (`speech-clip.ts`): a learner's spoken question, and the clips of an audio or video material. Mediabunny reads the file
+ * (`speech-clip.ts`): a question someone says, and the clips of an audio or video material. Mediabunny reads the file
  * as a stream, a few decoded samples at a time (WebCodecs), resamples them to mono at the clip's rate, encodes Opus and
  * writes the Ogg pages, so a recording of any length takes the memory of one clip and the cut window, never the whole.
  */
@@ -70,6 +70,13 @@ async function clipWriter() {
       return new Blob([target.buffer!], { type: speechClipFormat.type })
     },
   }
+}
+
+/** The first `ms` of `audio` as one speech clip, or undefined when it has no sound. */
+export async function speechClip(audio: Blob, ms: number) {
+  const writer = await clipWriter()
+  for await (const sample of decodedAudio(audio, ms)) await writer.add(sample, 0)
+  return writer.finish()
 }
 
 /**

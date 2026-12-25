@@ -28,7 +28,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [['list'], ['html', { open: 'never', outputFolder: `${results}/report` }]],
-  use: { baseURL: origin, channel: 'chrome', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  // The browser has a microphone that hears a tone, and lets a page use it when asked.
+  use: { baseURL: origin, channel: 'chrome', launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: {
     command: `pnpm --dir ../frontend exec vite build --logLevel warn && node ../workers/scripts/preview-local.mjs --links ${linksFile} --outbound e2e/provider.ts`,
     env: { TESTREADY_PREVIEW_PORT: String(port) }, timeout: 120_000,

@@ -202,8 +202,8 @@ Set `AI_ALLOWED_ENDPOINTS` in the application configuration to a comma-separated
 AI_ALLOWED_ENDPOINTS = "https://api.openai.com/v1,https://api.anthropic.com"
 ```
 
-Leave it unset to disable external providers. `*` lets staff enter any public HTTPS base URL, such as
-`https://integrate.api.nvidia.com/v1`. Prefer exact URLs in production: with `*`, anyone who can edit AI provider
+Leave it unset to disable external providers. NVIDIA's is `https://integrate.api.nvidia.com/v1`. `*` lets staff enter any
+public HTTPS base URL. Prefer exact URLs in production: with `*`, anyone who can edit AI provider
 settings (`ai.config.write`) can send learner prompts, uploaded study text and tutor context to a host of their choice.
 Endpoints must use HTTPS with a DNS hostname; IP addresses, ports, query strings and embedded credentials are rejected,
 and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` rate limit.

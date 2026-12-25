@@ -596,7 +596,7 @@ is saved; staff can't see it.
 
 How much an account keeps is bounded by its quotas, which the site owner sets (see [Limits and quotas](#limits-and-quotas)):
 its own learnings, its boards in each learning (a lecture's board does not count), the files it stores (its own materials'
-originals, the images on its boards and in the lectures of its own learnings) and the text it adds (its own materials'
+originals, the images in the lectures of its own learnings and the pictures shown to the assistant) and the text it adds (its own materials'
 sections, its boards' items and the lesson pages of its own learnings). When an account reaches a quota, TestReady says
 how much it uses of how much it may. Each account also keeps up to 500 tutor conversations across Search, Practice and
 Learning, each of up to 50 questions.
@@ -620,9 +620,10 @@ now; open one to change it. Until a model is connected, written answers cannot b
 **Connect a model** takes three steps:
 
 1. Who runs it. For a provider that is not listed, choose **Another provider** and enter the address of its
-   OpenAI-compatible API.
+   OpenAI-compatible API. Such a model is used for text only.
 2. Your organization's key for them. A key the provider refuses is not kept.
 3. Which of their models. Type part of a name to find it among what the provider lists, or enter one it does not list.
+   A provider may list models that your account cannot use, or that are slow to answer. TestReady then says which it is.
 
 The model is tried with one small question before it is saved. The first is the one everyone uses. Open a model to change
 it, to try it again, or to make it everyone's. **Advanced AI settings** hold thinking effort, limits, sampling, the
@@ -647,6 +648,10 @@ These are off until you turn them on, each with a provider, a key and a model. F
 speech and transcription, and a pi-image service provides images. Speech has one voice, and may have others for single
 languages, each with its pace. Speech is tried with a short phrase and transcription with a short clip before they are
 saved. **Turn off** can be undone.
+
+With transcription on, people can say a question to their assistant, for up to a minute. What they said is written into the
+box, to read over and send. The recording is not kept. People whose model reads pictures can also attach or paste one, such
+as a photo of their working. Only they can see it, it counts toward their file storage, and it is deleted with the conversation.
 
 ### Instructions
 

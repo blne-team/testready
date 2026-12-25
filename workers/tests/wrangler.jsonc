@@ -7,7 +7,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "APP_ORIGIN": "https://testready.example",
-    "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1,https://api.fish.audio/v1,https://pi-image.example/v1,https://api.openai.com/v1,https://generativelanguage.googleapis.com/v1beta,https://openrouter.ai/api/v1,https://api.fish.audio/v1/tts",
+    "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1,https://api.fish.audio/v1,https://pi-image.example/v1,https://api.openai.com/v1,https://generativelanguage.googleapis.com/v1beta,https://openrouter.ai/api/v1,https://integrate.api.nvidia.com/v1,https://api.fish.audio/v1/tts",
     "CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio="
   },
   "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "FRESH_DB", "database_name": "testready-test-fresh", "database_id": "testready-test-fresh" }],

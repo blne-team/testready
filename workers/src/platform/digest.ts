@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
 
 /**
@@ -8,10 +9,11 @@ import { isoBase64URL } from '@simplewebauthn/server/helpers'
 type Alphabet = 'base64' | 'base64url'
 
 /**
- * Bytes as base64 and back, with SimpleWebAuthn's codec, which passkeys need anyway: standard base64 by default, or
- * base64url without padding for tokens and passkey keys.
+ * Bytes as base64 and back: standard base64 by default, or base64url without padding for tokens and passkey keys. The
+ * runtime's own encoder writes it, since a picture's bytes take one in JavaScript most of a request's CPU time, and
+ * SimpleWebAuthn's codec, which passkeys need anyway, reads it.
  */
-export const toBase64 = (bytes: Uint8Array<ArrayBuffer>, alphabet: Alphabet = 'base64') => isoBase64URL.fromBuffer(bytes, alphabet)
+export const toBase64 = (bytes: Uint8Array<ArrayBuffer>, alphabet: Alphabet = 'base64') => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(alphabet)
 export const fromBase64 = (text: string, alphabet: Alphabet = 'base64') => isoBase64URL.toBuffer(text, alphabet)
 
 const tokenBytes = 32

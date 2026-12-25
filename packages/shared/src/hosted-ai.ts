@@ -40,6 +40,7 @@ export const hostedAiProviders = {
     serves: ['text', 'speech', 'transcription'], voice: 'Kore', speechSpeed: false, wordTimes: [],
   },
   deepseek: { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
+  nvidia: { name: 'NVIDIA', baseURL: 'https://integrate.api.nvidia.com/v1', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
   openrouter: { name: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
   'openai-compatible': { name: 'OpenAI-compatible', baseURL: null, auth: 'bearer', serves: ['text'], voice: null, speechSpeed: false, wordTimes: [] },
   'fish-audio': {
@@ -138,9 +139,10 @@ export const aiTaskLimits = { completionTokens: 8192, probeTokens: 2048, customC
 /**
  * Per-call estimates when the model omits usage. Estimated output also respects the request's token cap. Transcription
  * reports no tokens, so a clip counts `audioTokensPerSecond` of its speech (Gemini's documented rate for audio input) and
- * its transcript's characters as text.
+ * its transcript's characters as text. A picture counts `pictureTokens`, about what the providers count for one of the size the
+ * browser sends.
  */
-export const aiUsageEstimate = { charsPerToken: 4, maxInputTokens: 100_000, audioTokensPerSecond: 32 } as const
+export const aiUsageEstimate = { charsPerToken: 4, maxInputTokens: 100_000, audioTokensPerSecond: 32, pictureTokens: 1600 } as const
 
 /** Synthetic input for testing audio settings without sending learner data. */
 export const aiAudioProbe = { text: 'Hello, world.', language: 'en' } as const

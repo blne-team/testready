@@ -54,11 +54,13 @@ export const hostedErrorCodes = [
   // all it had to say gave away a question they have yet to answer
   'assistant_paused', 'assistant_busy', 'assistant_stopped', 'assistant_gave_away',
   // AI and the tutor; `ai_credential_in_use` when a key to delete is still named by a profile or media capability, and
-  // `ai_profile_in_use` when a profile to delete is the site default or assigned to a group; `tutor_reply_limit` when
+  // `ai_profile_in_use` when a profile to delete is the site default or assigned to a group; `ai_provider_slow` when a provider did not
+  // begin to answer in the profile's time, and `ai_model_unavailable` when it has no such model for the key's account; `ai_no_pictures` when someone
+  // shows a picture to a model that reads none; `tutor_reply_limit` when
   // a run used its steps or its reply's output budget before answering
   'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'ai_endpoint_unavailable', 'ai_endpoint_mismatch',
   'ai_credential_name_taken', 'ai_credential_in_use', 'ai_profile_name_taken', 'ai_profile_in_use', 'ai_provider_auth', 'ai_provider_settings',
-  'ai_provider_failed', 'tutor_reply_limit',
+  'ai_provider_failed', 'ai_provider_slow', 'ai_model_unavailable', 'ai_no_pictures', 'tutor_reply_limit',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',
   // A lecture's narration could not be prepared: the speech provider failed, or a clip could not be claimed yet
   'narration_failed',

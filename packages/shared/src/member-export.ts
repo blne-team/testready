@@ -29,8 +29,8 @@ export type MemberExportRecord =
   | { kind: 'answer'; attemptId: string; position: number; questionId: string; set: SetRelease | null;
     lesson: { lectureId: string; revision: number } | null; response: ItemResponse; correct: boolean | null; answeredAt: number }
   | { kind: 'conversation'; id: string; title: string; updatedAt: number }
-  /** A question to the assistant, and its reply while what that rests on still opens. */
-  | { kind: 'turn'; conversationId: string; index: number; place: AssistantPlace; question: string; about: string | null; reply: string | null }
+  /** A question to the assistant with the id of the picture shown with it, and its reply while what that rests on still opens. */
+  | { kind: 'turn'; conversationId: string; index: number; place: AssistantPlace; question: string; about: string | null; picture: string | null; reply: string | null }
   /** Feedback the member sent on a lecture, and where in its lesson they were. */
   | { kind: 'lectureFeedback'; id: string; lectureId: string; createdAt: number; feedback: LectureFeedbackInput }
 

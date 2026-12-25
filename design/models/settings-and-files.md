@@ -56,7 +56,7 @@ export interface AiConfiguration {
   media: { capability: AiCapability; provider: string; credentialId: string; model: string; voices: AiSpeechVoice[] }[]
 }
 
-export type StoredFileKind = 'question_image' | 'material_file' | 'board_image' | 'lecture_media' | 'narration_clip'
+export type StoredFileKind = 'question_image' | 'material_file' | 'board_image' | 'lecture_media' | 'narration_clip' | 'conversation_picture'
 /** What `request_upload` answers. The token goes in a header, never in the address, so no log keeps it. */
 export interface UploadGrant { url: string; headers: { Authorization: string; 'Content-Type': string; 'X-Content-SHA256': string }; maxBytes: number; expiresAt: number; fileId: string }
 ```

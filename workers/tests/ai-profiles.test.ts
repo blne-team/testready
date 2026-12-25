@@ -1,7 +1,7 @@
 import { http } from 'msw'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { aiSystemPromptLimits, aiUsageLimits, organizationDefaults, hostedAiProviders, newId, pageLimits, requestBodyLimits, type AiGroupAssignment, type ItemPage, type MemberAiAllowance } from '@testready/shared'
+import { aiSystemPromptLimits, aiUsageLimits, organizationDefaults, hostedAiProfileLimits, hostedAiProviders, newId, pageLimits, requestBodyLimits, secondMs, type AiGroupAssignment, type ItemPage, type MemberAiAllowance } from '@testready/shared'
 import { openCredential } from '../src/ai/credentials'
 import { systemInstructions } from '../src/ai/model'
 import { agentSession, asAgent } from './helpers/agents'
@@ -11,7 +11,7 @@ import { count, sql, written } from './helpers/fixtures'
 import { acceptedShortAnswer, defaultFeedback, modelProvider, otherProviderEndpoint, providerEndpoint, redirectingApiKey, replacementApiKey, staffApiKey } from './helpers/model-provider'
 import { network } from './helpers/network'
 import { organization, type TestMember, type TestOrganization } from './helpers/organizations'
-import { aiOf, giveModel, profileOf, storeCredential, usedTokens, useTokens } from './helpers/organization-ai'
+import { aiOf, giveModel, profileOf, seeing, storeCredential, usedTokens, useTokens } from './helpers/organization-ai'
 import { practising, publishSet, shown } from './helpers/practice'
 
 /** An organization with a written question to practise, and what a member's answer to it brings: its request, or why it was not judged. */
@@ -186,6 +186,35 @@ describe('trying a provider', () => {
       body = { [list]: [] }
       expect(await json(await models(ai, provider, credential))).toEqual({ models: [] })
     }
+  })
+
+  it('offers of NVIDIA\'s list only the models it knows, which read pictures when they can', async () => {
+    const org = await organization()
+    const ai = aiOf(org)
+    const endpoint = hostedAiProviders.nvidia.baseURL
+    const credentialId = await storeCredential(org, staffApiKey, endpoint)
+    network.use(http.get(`${endpoint}/models`, () => Response.json({ data: ['nvidia/nemotron-3.5-embed-1b', seeing[0], 'nvidia/nemotron-3.5-lightning-30b-a3b'].map(id => ({ id })) })))
+    expect(await json(await models(ai, 'nvidia', credentialId))).toEqual({ models: ['nvidia/nemotron-3.5-lightning-30b-a3b', seeing[0]] })
+    const learner = await org.member('Alice', 'learner-with-tutor')
+    for (const [model, acceptsImages] of [['nvidia/nemotron-3.5-lightning-30b-a3b', false], [seeing[0], true]] as const) {
+      await ai.profile({ provider: 'nvidia', credentialId, model })
+      expect((await json(await org.call(learner, '/session'))).tutorModel).toEqual({ acceptsImages })
+    }
+  })
+
+  it('says that an account has no such model, and that one did not begin to answer in time', async () => {
+    const org = await organization()
+    const ai = aiOf(org)
+    const profile = profileOf(await storeCredential(org), { timeoutSeconds: hostedAiProfileLimits.timeoutSeconds.min })
+    const before = await ai.read()
+    modelProvider.script(() => Response.json({ detail: 'Not found for account' }, { status: 404 }))
+    expect(await json(await ai.send(`/profiles/${newId()}`, 'PUT', profile), 502)).toEqual({ error: 'ai_model_unavailable' })
+    modelProvider.script(() => new Promise(resolve => { setTimeout(() => resolve({ content: 'Late.' }), (profile.timeoutSeconds + 1) * secondMs) }))
+    expect(await json(await ai.send('/test', 'POST', tested(profile)), 502)).toEqual({ error: 'ai_provider_slow' })
+    expect(await ai.read()).toEqual(before)
+    // A provider that lists nothing has said nothing about a model.
+    network.use(http.get(`${providerEndpoint}/models`, () => new Response(null, { status: 404 })))
+    expect(await json(await models(ai, 'openai-compatible', profile.credentialId), 502)).toEqual({ error: 'ai_provider_failed' })
   })
 
   it('takes a redirect, a refused key and refused settings for a failure, says which, and saves nothing', async () => {

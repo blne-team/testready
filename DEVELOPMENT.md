@@ -114,6 +114,8 @@ language, direction, theme, motion and magnification (`playwright.config.ts`).
 - A journey is something a person would do from beginning to end. A single rule belongs in a Worker test.
 
 A failed run leaves a trace, a picture and a report in `e2e/.results`.
+Their site keeps its database in `TMPDIR` too: where that disk is slow to flush, journeys run past their limits, so point
+it at a faster one ([Faster Worker tests](#faster-worker-tests)).
 
 ### What to run for a change
 

@@ -20,7 +20,7 @@ These records are not resources. They carry `member_id`, every statement matches
 
 **An attempt says what kind it is:** practising a set, a lecture's checkpoint, the mistakes of a learning, an exam, or a lesson as it is studied. Each kind has its own columns, which the table checks, and one entry in [`attemptRules`](../../workers/src/catalog/attempts.ts) for when verdicts show, whether an answer stands, and what a review goes over. A new kind is a new entry there and a class in [origins.ts](../../workers/src/practice/origins.ts), and nothing else branches.
 
-**A conversation is not of a kind or a place.** It is with [the assistant](../platform/assistant.md), and goes on from page to page. Each turn says where it was asked (`place`), the words it was about (`about`), and what the reply rests on (`sources`), all of which the member must still be able to open to be shown the reply.
+**A conversation is not of a kind or a place.** It is with [the assistant](../platform/assistant.md), and goes on from page to page. Each turn says where it was asked (`place`), the words it was about (`about`), and what the reply rests on (`sources`), all of which the member must still be able to open to be shown the reply. A turn may name the picture shown with it (`picture_id`), a stored file of the member's that is deleted with the conversation.
 
 **Turns will not hold drawings** (plan). A turn that suggested something on a board says so. The suggestions stay in the board's room, under the turn's id. Deleting the conversation lists them for removal.
 

@@ -10,9 +10,10 @@ import { requestMessage, type RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { assistantApi } from './api'
 import { useHere } from './place'
+import type { Picture } from './usePicture'
 
 /** A question under way: what it asked, and the answer as far as it has come. */
-export interface Asking { id: string; question: string; about: string | null; text: string; tool: string | null; changes: AssistantChange[] }
+export interface Asking { id: string; question: string; about: string | null; picture: Picture | null; text: string; tool: string | null; changes: AssistantChange[] }
 
 /**
  * The assistant beside the pages (design/platform/assistant.md): one conversation at a time, which stays as the person
@@ -31,7 +32,7 @@ export const useAssistant = defineStore('assistant', () => {
   /** Where the turns before those shown begin; null when all are. */
   const before = ref<number | null>(null)
   const asking = ref<Asking | null>(null)
-  const failed = shallowRef<{ message: RequestMessage; question: string; about: string | null } | null>(null)
+  const failed = shallowRef<{ message: RequestMessage; question: string; about: string | null; picture: Picture | null } | null>(null)
   /** What they pointed at for their next question, and whether that question is about the page at all. */
   const about = ref<string | null>(null)
   const aboutPage = ref(true)
@@ -91,25 +92,27 @@ export const useAssistant = defineStore('assistant', () => {
   /** Why it failed, for the one change it was about, or for the several of an answer it was about `together`. */
   const refused = (changes: readonly AssistantChange[], together: boolean) => settling.value.length > 1 === together && changes.some(({ id }) => settling.value.includes(id)) ? settle.message.value : null
 
-  async function ask(question: string, pointed: string | null = about.value) {
+  async function ask(question: string, pointed: string | null = about.value, picture: Picture | null = null) {
     if (asking.value || !question.trim()) return
     const [controller, id] = [new AbortController(), newId()]
     request = controller
     const { place } = here.value
-    asking.value = { id, question: question.trim(), about: pointed, text: '', tool: null, changes: [] }
+    asking.value = { id, question: question.trim(), about: pointed, picture, text: '', tool: null, changes: [] }
     failed.value = about.value = null
     try {
+      if (picture) await assistantApi.show(picture.id, picture.blob, controller.signal)
+      if (asking.value?.id !== id) return
       await assistantApi.ask(conversation.value, {
-        id, previous: turns.value.at(-1)?.index ?? 0, place: aboutPage.value ? place : { kind: 'page', page: 'none' }, question: question.trim(), locale: i18n.locale, ...pointed && { about: pointed },
+        id, previous: turns.value.at(-1)?.index ?? 0, place: aboutPage.value ? place : { kind: 'page', page: 'none' }, question: question.trim(), locale: i18n.locale, ...pointed && { about: pointed }, ...picture && { picture: picture.id },
       }, controller.signal, hear)
       if (asking.value?.id === id) throw new Error('The answer broke off')
     } catch (error) {
       if (asking.value?.id !== id) return
-      const { question: asked, about: at } = asking.value
+      const { question: asked, about: at, picture: shown } = asking.value
       asking.value = null
       if (!controller.signal.aborted) {
         session.handleDenied(error)
-        failed.value = { message: requestMessage(error, 'assistantFailed'), question: asked, about: at }
+        failed.value = { message: requestMessage(error, 'assistantFailed'), question: asked, about: at, picture: shown }
       }
     }
   }

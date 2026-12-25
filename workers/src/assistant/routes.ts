@@ -8,6 +8,9 @@ import { agentCalls, type AppFetch } from '../mcp/app-call'
 import { badRequest, errorBody, fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
 import { sessionToken } from '../platform/identity'
 import { idParam, keysetCursor, notFound, numberParam, parsed } from '../platform/request'
+import { fileUse } from '../learning/stored-file-uses'
+import { storedFiles, wholeUpload } from '../platform/stored-objects'
+import { ConversationPictures } from '../tutor/conversation-pictures'
 import { enabledSkills } from '../tutor/skills'
 import { readPlace, type PlaceContext } from './context'
 import { Conversations, type AskRefusal } from './conversations'
@@ -15,11 +18,19 @@ import { AssistantChanges } from './changes'
 import { assistantInstructions } from './instructions'
 import { idsIn, knownLinks, withoutIds } from './links'
 import { answer, type RunTrace } from './run'
+import { writeDown } from './speech'
 import { assistantTools, changesSomething, runShared, skillTool } from './tools'
 import { givesAway, questionsWaiting } from './waiting'
 
 const refusalStatus = { not_found: 404, conversation_changed: 409, conversation_full: 409, conversation_limit: 409, assistant_busy: 409 } as const satisfies Record<AskRefusal, number>
 const conversations = (c: RequestContext) => new Conversations(c.get('scope'))
+const pictures = (c: RequestContext) => new ConversationPictures(c, fileUse)
+/** Why someone may not say or show it anything now: they have no assistant on any page, or it sleeps. */
+async function unheard(c: RequestContext) {
+  const [held, exam] = await Promise.all([heldSomewhere(c.get('scope')), takingExam(c.get('scope'))])
+  if (!Object.values(assistantNeeds).flat().some(needed => held.includes(needed))) return fail(c, 'not_allowed', 403)
+  return exam ? fail(c, 'assistant_paused', 403) : null
+}
 
 /**
  * The assistant (design/platform/assistant.md): a member's own conversations, and asking in them. It is a person's, so no
@@ -41,7 +52,15 @@ export function assistantRoutes(app: AppFetch) {
     const page = await conversations(c).read(idParam(c, 'id'), before === undefined ? Number.MAX_SAFE_INTEGER : numberParam(before, 1))
     return page ? c.json(page) : notFound(c)
   })
-  route('DELETE', '/assistant/conversations/:id', 'member', 'organization', async c => await conversations(c).remove(idParam(c, 'id')) ? c.body(null, 204) : notFound(c))
+  route('DELETE', '/assistant/conversations/:id', 'member', 'organization', async c => {
+    const shown = await conversations(c).remove(idParam(c, 'id'))
+    if (!shown) return notFound(c)
+    await storedFiles(c).discard(shown)
+    return c.body(null, 204)
+  })
+  route('PUT', '/assistant/pictures/:id', 'member', 'organization', wholeUpload, async c => await unheard(c) ?? pictures(c).upload(idParam(c, 'id')))
+  route('GET', '/assistant/pictures/:id', 'member', 'organization', c => pictures(c).serve(idParam(c, 'id')))
+  route('POST', '/assistant/speech', 'member', 'organization', requestBodyLimit(limits.spokenBytes), async c => await unheard(c) ?? writeDown(c))
   route('POST', '/assistant/runs/:id/stop', 'member', 'organization', async c => {
     await conversations(c).stop(idParam(c, 'id'))
     return c.body(null, 204)
@@ -87,11 +106,20 @@ export function assistantRoutes(app: AppFetch) {
     if (!here) return notFound(c)
     const learner = await routeCompletion(c)
     if ('response' in learner) return learner.response
+    const readsPictures = learner.hosted.model.input.includes('image')
+    if (question.picture && !readsPictures) return fail(c, 'ai_no_pictures', 400)
+    const picture = question.picture ? (await pictures(c).read([question.picture])).get(question.picture) : undefined
+    if (question.picture && !picture) return notFound(c)
     const refused = await store.begin(id, question, job, learner.trace)
     if (refused) return fail(c, refused, refusalStatus[refused])
 
     return stream(c, question.id, async (tell, stopped) => {
-      const [history, guide, skills] = await Promise.all([store.history(id), here.learningId ? store.guide(here.learningId) : null, enabledSkills(scope)])
+      const [turns, guide, skills] = await Promise.all([store.history(id), here.learningId ? store.guide(here.learningId) : null, enabledSkills(scope)])
+      const earlier = readsPictures ? await pictures(c).read(turns.flatMap(turn => turn.picture ?? []).slice(-limits.historyPictures)) : new Map<string, never>()
+      const history = turns.map(turn => {
+        const seen = turn.picture ? earlier.get(turn.picture) : undefined
+        return { question: turn.picture && !seen ? `${turn.question}\n(They showed a picture with this, which you no longer see.)` : turn.question, picture: seen, reply: turn.reply }
+      })
       const known = new Set(idsIn(JSON.stringify(place) + JSON.stringify(here.page)))
       for (const turn of history) for (const found of idsIn(turn.reply)) known.add(found)
       const sources = new Set(here.sources)
@@ -113,10 +141,10 @@ export function assistantRoutes(app: AppFetch) {
         /** While a question waits, what is said is held back until it is known to give nothing away. */
         const quietly = (event: AssistantEvent) => { if ('tool' in event) tell(event) }
         const run = { instructions, tools: offered, bounds: changes ? limits.work : limits.talk, tell: waiting.length ? quietly : tell, signal: stopped.signal, async mayGoOn() { if (!await store.goesOn(question.id)) stopped.abort() } }
-        let reply = await answer(learner, { ...run, history, question: asked(question, here) }, trace)
+        let reply = await answer(learner, { ...run, history, question: asked(question, here), picture }, trace)
         if (waiting.some(item => givesAway(reply, item))) {
           trace.withheld = 1
-          reply = await answer(learner, { ...run, history: [...history, { question: asked(question, here), reply }], question: 'That gives the answer away, so they will not see it. In three sentences at most, say what to think about, without the result or any step that shows it.' }, trace)
+          reply = await answer(learner, { ...run, history: [...history, { question: asked(question, here), picture, reply }], question: 'That gives the answer away, so they will not see it. In three sentences at most, say what to think about, without the result or any step that shows it.' }, trace)
           if (waiting.some(item => givesAway(reply, item))) {
             await store.finish(question.id, 409, { ...trace, withheld: 2 })
             return { error: { error: 'assistant_gave_away', status: 409 } }

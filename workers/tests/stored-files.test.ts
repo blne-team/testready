@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers() })
 
 /** Every kind's use, for these tests alone: claims are used while `used` holds. */
 const uses = (used: string): Record<StoredFileKind, string> =>
-  ({ question_image: used, material_file: used, lecture_media: used, narration_clip: used })
+  ({ question_image: used, material_file: used, lecture_media: used, narration_clip: used, conversation_picture: used })
 const bytes = (text: string) => new TextEncoder().encode(text)
 const claimOf = (key: string) => env.DB.prepare('SELECT kind, bytes, created_at AS uploaded FROM stored_files WHERE organization_id = ? AND key = ?').bind(org, key).first()
 

@@ -80,6 +80,7 @@ class ModelProvider {
         return new Response(null, { status: 500 })
       }),
       http.post(`${hostedAiProviders.openrouter.baseURL}/chat/completions`, ({ request }) => this.handle(request)),
+      http.all(`${hostedAiProviders.nvidia.baseURL}/*`, ({ request }) => this.handle(request)),
       http.all(`${providerEndpoint}/*`, ({ request }) => this.handle(request)),
     ]
   }

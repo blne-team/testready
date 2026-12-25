@@ -1,5 +1,6 @@
 import { answer, course, lectures, setQuestions } from '../course.ts'
 import { expect, test } from '../people.ts'
+import { heard } from '../provider.ts'
 
 const { title } = lectures[0]!
 
@@ -86,6 +87,70 @@ test('a learner asks about what a lecture shows', async ({ arrive }) => {
   await page.getByRole('button', { name: words('assistantAskThis') }).click()
   await expect(page.getByRole('dialog').getByRole('button', { name: words('assistantAboutOff') })).toBeVisible()
   await learner.audit('asking about picked words')
+})
+
+test('a learner shows their working, and says the next question aloud', async ({ arrive }) => {
+  const learner = await arrive('learner-with-tutor')
+  const { page, words } = learner
+  const panel = page.getByRole('dialog', { name: words('assistantGuide') })
+  const picture = panel.getByRole('img', { name: words('assistantPicture') })
+  const field = panel.getByRole('textbox')
+  const send = panel.getByRole('button', { name: words('assistantSend') })
+  await learner.open()
+  await learner.button(words('assistantAskGuide')).click()
+  await expect(send).toBeDisabled()
+
+  // A photo as a phone takes it, far larger than what is sent.
+  const photo = Buffer.from(await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    ;[canvas.width, canvas.height] = [3000, 2200]
+    const context = canvas.getContext('2d')!
+    const noise = context.createImageData(canvas.width, canvas.height)
+    for (let at = 0; at < noise.data.length; at++) noise.data[at] = at % 4 === 3 ? 255 : 200 + Math.random() * 55
+    context.putImageData(noise, 0, 0)
+    context.font = '200px serif'
+    context.fillText('12 / 4 = 4', 300, 1100)
+    return canvas.toDataURL('image/jpeg', 0.9).split(',')[1]!
+  }), 'base64')
+  const attach = async () => {
+    const chooser = page.waitForEvent('filechooser')
+    await panel.getByRole('button', { name: words('assistantPictureAdd') }).click()
+    await (await chooser).setFiles({ name: 'working.jpg', mimeType: 'image/jpeg', buffer: photo })
+    await expect(picture).toBeVisible()
+  }
+  await attach()
+  await learner.audit('a picture to show')
+  await panel.getByRole('button', { name: words('assistantPictureRemove') }).click()
+  await expect(picture).toBeHidden()
+  await expect(send).toBeDisabled()
+  await attach()
+  // On its own it asks what it is.
+  const stored = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/assistant/pictures/'))
+  await send.click()
+  expect((await (await stored).allHeaders())['content-length']).toMatch(/^[1-6]?\d{1,5}$/)
+  await expect(panel.getByText('I see the picture you show me.')).toBeVisible()
+  await expect(panel.getByText(words('assistantPictureAsk'))).toBeVisible()
+
+  // What they say is written down for them to change, and asked only when they send it.
+  await field.fill('One more:')
+  await panel.getByRole('button', { name: words('assistantDictate') }).click()
+  await expect(panel.getByRole('status').filter({ hasText: words('assistantListening') })).toBeVisible()
+  await expect(send).toBeDisabled()
+  await learner.audit('listening')
+  await panel.getByRole('button', { name: words('assistantDictateStop') }).click()
+  await expect(field).toHaveValue(`One more: ${heard}`)
+  await send.click()
+  await expect(panel.getByText('Go on with your lecture first.')).toBeVisible()
+
+  // The picture is still there when the conversation is opened again.
+  await page.reload()
+  await learner.button(words('assistantAskGuide')).click()
+  await panel.getByRole('button', { name: words('assistantPast') }).click()
+  const past = page.getByRole('dialog', { name: words('assistantPast') })
+  await past.getByRole('button', { name: words('assistantPictureAsk') }).first().click()
+  await expect(picture).toBeVisible()
+  expect(await picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth))).toBeGreaterThan(0)
+  await learner.audit('a conversation with a picture')
 })
 
 test('there is no assistant for someone whose role has none, nor in an exam', async ({ arrive }) => {

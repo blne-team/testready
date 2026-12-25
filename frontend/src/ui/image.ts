@@ -1,7 +1,7 @@
 import { rasterImageType, storedFileLimits } from '@testready/shared'
 
 /** The longest side, in pixels, of an image the app sends to the tutor or renders itself (`full`) and of a thumbnail. */
-export const imageSides = { full: 1600 } as const
+export const imageSides = { full: 1600, thumbnail: 640 } as const
 const jpegQuality = 0.85
 /** The quality of a lossy WebP, which keeps transparency, when a stored image is encoded again. */
 const webpQuality = 0.9
@@ -59,6 +59,9 @@ export function canvasToJpegDataUrl(canvas: HTMLCanvasElement, maxSide: number):
   }
   return target.toDataURL('image/jpeg', jpegQuality)
 }
+
+/** A small JPEG data URL of an image, to show at once. */
+export const thumbnailOf = async (image: Blob) => canvasToJpegDataUrl(onWhite(await fileToCanvas(image, imageSides.thumbnail)), imageSides.thumbnail)
 
 /** The canvas encoded as `type`, or undefined when the browser cannot encode that type (it answers another). */
 const encoded = (canvas: HTMLCanvasElement, type: string, quality?: number) =>

@@ -1,6 +1,10 @@
 import { z } from 'zod'
-import { minuteMs } from './limits.ts'
+import { kibibyte, minuteMs } from './limits.ts'
 import type { Permission } from './permissions.ts'
+import { speechClipBytes } from './speech-clip.ts'
+
+/** How long someone may speak a question: about as many words as a question holds. */
+const spokenMs = minuteMs
 
 /**
  * The assistant on every page (design/platform/assistant.md): what a person asks it, where, and what it answers. A
@@ -20,6 +24,13 @@ export const assistantLimits = {
   /** What goes with a question: earlier turns with this much of each reply, and this much of the page. */
   historyTurns: 6, historyChars: 3000, contextChars: 16_000,
   replyChars: 30_000, sources: 48, contentChars: 1_000_000,
+  /** A question said aloud: its length, and the speech clip that carries it. */
+  spokenMs, spokenBytes: speechClipBytes(spokenMs),
+  /**
+   * A picture shown with a question. The browser makes it fit, which leaves handwriting readable, and every model request
+   * of a run sends it again within the Worker's CPU time. Of earlier turns' pictures the latest `historyPictures` go along.
+   */
+  pictureBytes: 600 * kibibyte, historyPictures: 2,
 } as const
 
 const id = z.uuid()
@@ -55,9 +66,14 @@ export const assistantQuestion = z.strictObject({
   id, previous: z.int().min(0), place: assistantPlace, question: z.string().trim().min(1).max(assistantLimits.questionChars),
   /** What on the page they point at, in its own words, such as a line of the board. */
   about: z.string().trim().min(1).max(assistantLimits.aboutChars).optional(),
+  /** The picture they show with it, which they stored first (`PUT …/assistant/pictures/:id`). */
+  picture: id.optional(),
   locale: z.string(),
 })
 export type AssistantQuestion = z.infer<typeof assistantQuestion>
+
+/** `POST …/assistant/speech?locale=`: what someone said, for them to read over before they ask it; empty when nothing was heard. */
+export interface AssistantSpeech { text: string }
 
 export interface AssistantConversation { id: string; title: string; updatedAt: number }
 export interface AssistantTurn {
@@ -66,6 +82,8 @@ export interface AssistantTurn {
   place: AssistantPlace
   question: string
   about: string | null
+  /** The picture they showed with it (`GET …/assistant/pictures/:id`). */
+  picture: string | null
   /** In Markdown; null once the person can no longer open something it rests on. */
   reply: string | null
   changes: AssistantChange[]

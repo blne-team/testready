@@ -2,6 +2,7 @@ import { normalizeContext, type AssistantMessage, type Context, type Model, type
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek'
 import { googleProvider } from '@earendil-works/pi-ai/providers/google'
+import { nvidiaProvider } from '@earendil-works/pi-ai/providers/nvidia'
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter'
 import { streamSimple as streamCompletions } from '@earendil-works/pi-ai/api/openai-completions'
@@ -42,6 +43,7 @@ const providers = {
     ids: (body: unknown) => googleModelList.parse(body).models.map(entry => entry.name.replace(/^models\//, '')),
   },
   deepseek: { catalog: deepseekProvider().getModels(), ids: listedIds, modelsPath: '/models' },
+  nvidia: { catalog: nvidiaProvider().getModels(), ids: listedIds, modelsPath: '/models' },
   openrouter: {
     catalog: openrouterProvider().getModels(), ids: listedIds, modelsPath: '/models',
     modelEndpoint: (endpoint: string, api: Api) => api === 'anthropic-messages' ? endpoint.replace(/\/v1$/, '') : endpoint,
@@ -88,17 +90,24 @@ const apis = {
 /** Which tools a model request may call: any it chooses, none (it must answer), or one it must call. */
 export type ToolChoice = 'auto' | 'none' | { force: string }
 
+/** The status of a provider that did not begin to answer in time. */
+export const gatewayTimeout = 504
+
 export function hostedModel(model: Model<Api>, settings: AiProfileSettings, apiKey: string) {
   const attemptMs = settings.timeoutSeconds * 1000
   /**
    * Each attempt, the first and every retry, must start its response within the profile's timeout. Applying it here
-   * bounds every provider the same way, including those whose pi adapter takes no timeout.
+   * bounds every provider the same way, including those whose pi adapter takes no timeout. One that does not is answered
+   * as a gateway answers for it, so that whoever waits learns why (`gatewayTimeout`).
    */
   async function attempt(input: RequestInfo | URL, init?: RequestInit) {
     const deadline = new AbortController()
     const timer = setTimeout(() => deadline.abort(new DOMException('The provider did not respond in time', 'TimeoutError')), attemptMs)
     try {
       return await guardedFetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal })
+    } catch (error) {
+      if (!deadline.signal.aborted || init?.signal?.aborted) throw error
+      return new Response(null, { status: gatewayTimeout })
     } finally {
       clearTimeout(timer)
     }
@@ -233,7 +242,8 @@ export async function listModels(provider: HostedAiProvider, endpoint: string, a
     .catch(() => { throw new AiProviderError() })
   if (!response.ok) {
     await response.body?.cancel()
-    throw new AiProviderError(response.status)
+    // A provider without a list has no such page, which says nothing about a model.
+    throw new AiProviderError(response.status === 404 ? undefined : response.status)
   }
   const modelIds = await response.json().then(ids).catch(() => { throw new AiProviderError() })
   const models = new Set<string>()

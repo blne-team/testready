@@ -1,15 +1,21 @@
+import { http } from 'msw'
 import { env } from 'cloudflare:workers'
-import { assistantLimits, newId, type AssistantConversation, type AssistantConversationPage, type AssistantEvent, type AssistantPlace, type AssistantQuestion, type AssistantTurn, type ItemPage } from '@testready/shared'
+import { assistantLimits, hostedAiProviders, newId, speechClipFormat, type AssistantConversation, type AssistantConversationPage, type AssistantEvent, type AssistantPlace, type AssistantQuestion, type AssistantTurn, type ItemPage } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
 import { agentSession, asAgent } from './helpers/agents'
-import { expectStatus, json } from './helpers/api'
+import { transcriptionProbe } from '../src/ai/transcription-probe'
+import { removeUnusedFiles } from '../src/learning/stored-file-uses'
+import { expectStatus, json, streamStatus, upload } from './helpers/api'
 import { citedMaterial, lectureFixture } from './helpers/authoring'
-import { lessonSave, sampleLesson } from './helpers/lessons'
+import { lessonSave, pixel, sampleLesson } from './helpers/lessons'
+import { fishAudioDouble, fishAudioKey } from './helpers/fish-audio'
+import { afterWindow } from './helpers/materials'
 import { messageText, requestTokens, systemPrompt, toolCall, toolResults, type ChatRequest, type Reply } from './helpers/completion'
 import { count, sql } from './helpers/fixtures'
 import { modelProvider } from './helpers/model-provider'
+import { network } from './helpers/network'
 import { organization, type TestMember, type TestOrganization } from './helpers/organizations'
-import { aiOf, giveModel, usedTokens } from './helpers/organization-ai'
+import { aiOf, giveModel, seeing, storeCredential, usedTokens } from './helpers/organization-ai'
 import { choices, practising, publishExam, publishSet } from './helpers/practice'
 
 const home: AssistantPlace = { kind: 'page', page: 'home' }
@@ -203,6 +209,109 @@ describe('coaching', () => {
     modelProvider.duringNextInference(async () => { await practising(org, learner).start({ kind: 'exam', examId: exam, revision: offered!.revision } as never) })
     expect(await talking(org, learner).ask(newId())).toMatchObject({ error: 'assistant_stopped' })
     expect(modelProvider.calls).toHaveLength(1)
+  })
+})
+
+describe('showing a picture', () => {
+  const png = Uint8Array.from(atob(pixel.split(',')[1]!), character => character.charCodeAt(0))
+  const put = (org: TestOrganization, who: TestMember, id: string, bytes: Uint8Array = png) => upload(org.path(`/assistant/pictures/${id}`), who.cookie, 'image/png', bytes.slice(), 'PUT')
+  const seen = (org: TestOrganization, who: TestMember, id: string) => streamStatus(org.call(who, `/assistant/pictures/${id}`))
+  /** The pictures in each message of the last request that has any. */
+  const shown = () => modelProvider.lastChat().body.messages.flatMap(({ content }) => Array.isArray(content) ? content.flatMap(part => part.image_url?.url ?? []) : [])
+
+  it('goes to the model with the question and those after it, and is gone with the conversation', async () => {
+    const org = await organization()
+    await giveModel(org, ...seeing)
+    const [alice, bob] = [await org.member('alice', 'learner-with-tutor'), await org.member('bob', 'learner-with-tutor')]
+    const [talk, conversation, picture] = [talking(org, alice), newId(), newId()]
+    await expectStatus(put(org, alice, picture), 204)
+    says('The second line slips.')
+    expect(await talk.ask(conversation, { question: 'Where did I slip?', picture })).toMatchObject({ turn: { index: 1, picture, reply: 'The second line slips.' } })
+    expect(shown()).toEqual([pixel])
+    expect(told().question).toContain('Where did I slip?')
+    await talk.ask(conversation, { previous: 1, question: 'And after that?' })
+    expect(shown()).toEqual([pixel])
+    expect((await talk.open(conversation)).turns.map(turn => turn.picture)).toEqual([picture, null])
+
+    // It is theirs alone: nobody else sees it, shows it or takes its place.
+    expect([await seen(org, alice, picture), await seen(org, bob, picture), await seen(org, org.owner, picture)]).toEqual([200, 404, 404])
+    expect((await talking(org, bob).post(newId(), { picture })).status).toBe(404)
+    expect(await streamStatus(put(org, bob, picture))).toBe(404)
+    // The day's sweep leaves it while the conversation names it.
+    await afterWindow(() => removeUnusedFiles(env))
+    expect(await seen(org, alice, picture)).toBe(200)
+    await expectStatus(org.call(alice, `/assistant/conversations/${conversation}`, 'DELETE'), 204)
+    expect(await seen(org, alice, picture)).toBe(404)
+    expect(await env.FILES.head(`${org.id}/${picture}`)).toBeNull()
+  })
+
+  it('sends the latest pictures of a conversation, and says of older ones that they were there', async () => {
+    const org = await organization()
+    await giveModel(org, ...seeing)
+    const alice = await org.member('alice', 'learner-with-tutor')
+    const [talk, conversation] = [talking(org, alice), newId()]
+    says('I see.')
+    for (let previous = 0; previous <= assistantLimits.historyPictures; previous++) {
+      const picture = newId()
+      await expectStatus(put(org, alice, picture), 204)
+      await talk.ask(conversation, { previous, question: `Picture ${previous + 1}`, picture })
+    }
+    await talk.ask(conversation, { previous: assistantLimits.historyPictures + 1, question: 'Compare them.' })
+    expect(shown()).toHaveLength(assistantLimits.historyPictures)
+    expect(told().messages.map(messageText).filter(text => text.includes('no longer see'))).toEqual([expect.stringContaining('Picture 1')])
+  })
+
+  it('needs a model that reads pictures, a picture that is there, and room for it', async () => {
+    const org = await organization()
+    await giveModel(org)
+    const [alice, carol, picture] = [await org.member('alice', 'learner-with-tutor'), await org.member('carol', 'learner'), newId()]
+    await expectStatus(put(org, alice, picture), 204)
+    expect(await json(await talking(org, alice).post(newId(), { picture }), 400)).toEqual({ error: 'ai_no_pictures' })
+    await giveModel(org, ...seeing)
+    expect((await talking(org, alice).post(newId(), { picture: newId() })).status).toBe(404)
+    expect(await streamStatus(put(org, alice, newId(), new TextEncoder().encode('not a picture at all')))).toBe(400)
+    const large = new Uint8Array(assistantLimits.pictureBytes + 1)
+    large.set(png)
+    expect(await json(await put(org, alice, newId(), large), 413)).toEqual({ error: 'file_too_large', maxBytes: assistantLimits.pictureBytes })
+    // Someone without an assistant has nobody to show it to.
+    expect(await streamStatus(put(org, carol, newId()))).toBe(403)
+    await sql('UPDATE organization_settings SET file_bytes = ? WHERE organization_id = ?', png.length, org.id)
+    expect(await json(await put(org, alice, newId()), 409)).toEqual({ error: 'file_storage_limit', limit: png.length, used: png.length })
+    // One no question named does not stay.
+    await afterWindow(() => removeUnusedFiles(env))
+    expect(await seen(org, alice, picture)).toBe(404)
+  })
+})
+
+describe('saying a question', () => {
+  const clip = transcriptionProbe()
+  async function hearing() {
+    const org = await organization()
+    await giveModel(org)
+    await sql("INSERT INTO ai_media_settings (organization_id, capability, provider, credential_id, model) VALUES (?, 'transcription', 'fish-audio', ?, 'transcribe-1')", org.id, await storeCredential(org, fishAudioKey, hostedAiProviders['fish-audio'].baseURL))
+    const say = (who: TestMember, { bytes = clip, type = speechClipFormat.type as string, locale = 'zh' } = {}) => upload(org.path(`/assistant/speech?locale=${locale}`), who.cookie, type, bytes)
+    return { org, say, alice: await org.member('alice', 'learner-with-tutor') }
+  }
+
+  it('writes it down in the language of the page, counts it, and asks nothing', async () => {
+    const { org, say, alice } = await hearing()
+    expect(await json(await say(alice))).toEqual({ text: 'How does the turns ratio change voltage?' })
+    expect(fishAudioDouble.calls).toMatchObject([{ path: 'asr', body: { language: 'zh', audioBytes: clip.length } }])
+    expect(await usedTokens(org, alice.id)).toBeGreaterThan(0)
+    expect(modelProvider.calls).toEqual([])
+    expect((await talking(org, alice).list()).items).toEqual([])
+  })
+
+  it('needs a clip of speech, someone with an assistant who has some of their allowance left, and a provider', async () => {
+    const { org, say, alice } = await hearing()
+    for (const wrong of [{ type: 'audio/mpeg' }, { locale: 'xx' }, { bytes: new Uint8Array([1, 2, 3]) }]) expect(await streamStatus(say(alice, wrong)), JSON.stringify(wrong)).toBe(400)
+    expect(await streamStatus(say(await org.member('carol', 'learner')))).toBe(403)
+    network.use(http.post(`${hostedAiProviders['fish-audio'].baseURL}/asr`, () => new Response(null, { status: 503 }), { once: true }))
+    expect(await json(await say(alice), 502)).toEqual({ error: 'ai_completion_failed' })
+    await sql('UPDATE ai_settings SET daily_tokens = 0 WHERE organization_id = ?', org.id)
+    expect(await json(await say(alice), 429)).toEqual({ error: 'ai_daily_limit' })
+    await sql('DELETE FROM ai_media_settings WHERE organization_id = ?', org.id)
+    expect(await json(await say(alice), 503)).toEqual({ error: 'ai_unavailable' })
   })
 })
 

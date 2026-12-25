@@ -1,5 +1,5 @@
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
-import { hostedAiProfileDefaults, newId, practiceSetRequests, type AiConfiguration, type CollectionDetail, type CreatedOrganization, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
+import { hostedAiProfileDefaults, type AiProvider, newId, practiceSetRequests, type AiConfiguration, type CollectionDetail, type CreatedOrganization, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
 import { course, setQuestions } from './course.ts'
 import { createHash } from 'node:crypto'
 import { audit } from './audit.ts'
@@ -122,12 +122,21 @@ export class Staff {
     for (const member of members) await this.send('POST', `/groups/${id}/members`, { member })
     return id
   }
-  /** Connects a model of `provider` for everyone. */
-  async model({ address: endpoint, key: apiKey, models }: { address: string; key: string; models: readonly string[] }) {
+  /** Enters a key for the provider at `address`; its id, and the revision the organization's AI is at then. */
+  private async key({ address: endpoint, key: apiKey }: { address: string; key: string }) {
     const { revision } = await (await this.request.get(`/api/v1/orgs/${this.organization}/ai`)).json() as AiConfiguration
     const credentialId = newId()
     await this.send('POST', '/ai/credentials', { revision, id: credentialId, endpoint, name: 'Key', apiKey })
-    await this.send('PUT', `/ai/profiles/${newId()}`, { ...hostedAiProfileDefaults, revision: revision + 1, name: 'Model', makeDefault: true, provider: 'openai-compatible', credentialId, model: models[0], maxTokens: null, temperature: null, topP: null, reasoningEffort: null })
+    return { credentialId, revision: revision + 1 }
+  }
+  /** Has what people say written down by `provider`. */
+  async hears({ provider, model, ...place }: { provider: AiProvider; address: string; key: string; model: string }) {
+    await this.send('PUT', '/ai/media/transcription', { ...await this.key(place), provider, model, voice: null, voices: [] })
+  }
+  /** Connects a model of `provider` for everyone. */
+  async model({ provider, models, ...place }: { provider: AiProvider; address: string; key: string; models: readonly string[] }) {
+    const { revision, credentialId } = await this.key(place)
+    await this.send('PUT', `/ai/profiles/${newId()}`, { ...hostedAiProfileDefaults, revision, name: 'Model', makeDefault: true, provider, credentialId, model: models[0], maxTokens: null, temperature: null, topP: null, reasoningEffort: null })
   }
   /** Says who can open an item that had nothing of its own to say. */
   open = (item: string, opening: Opening) => this.send('PUT', `/access/${item}/opening`, { opening, expected: null })

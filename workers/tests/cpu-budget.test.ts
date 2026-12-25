@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  agentRequestLimits, itemView, encodeClipTimes, lessonProblems, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
+  agentRequestLimits, assistantLimits, itemView, encodeClipTimes, lessonProblems, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
   materialSectionLimits, narrationLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches,
   learnerLesson, lottieMediaType, pageLimits, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
@@ -244,6 +244,18 @@ describe('the largest animation an agent sends through MCP', () => {
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'add_lesson_media', arguments: { lectureId: newId(), animation } } })
     reported('MCP animation', body.length, addMedia(body, lottieMediaType))
+  })
+})
+
+describe('the largest picture shown to the assistant', () => {
+  it('is made ready for a model and sent with every request of an answer within the budget', () => {
+    const picture = Uint8Array.from({ length: assistantLimits.pictureBytes }, (_, index) => (index * 2_654_435_761 >>> 13) & 0xff)
+    let bytes = 0
+    reported('picture', picture.length, cpu(() => {
+      const url = `data:image/jpeg;base64,${toBase64(picture)}`
+      for (let request = 0; request < assistantLimits.talk.steps; request++) bytes = JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url } }] }] }).length
+    }))
+    expect(bytes).toBeGreaterThan(picture.length)
   })
 })
 

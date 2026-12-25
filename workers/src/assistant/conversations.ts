@@ -14,7 +14,7 @@ const mine = `c.organization_id = ?1 AND c.member_id = ${me}`
 export const readable = `NOT EXISTS (SELECT 1 FROM json_each(t.sources) source WHERE NOT (${allowed('content.read', 'source.value')} OR ${allowed('personal.view', 'source.value')}
   OR (${allowed('learning.view', 'source.value')} AND NOT EXISTS (SELECT 1 FROM resource_scopes above JOIN collections shut ON shut.organization_id = ?1 AND shut.id = above.scope_id
     WHERE above.organization_id = ?1 AND above.resource_id = source.value AND (shut.published_at IS NULL OR shut.archived_at IS NOT NULL)))))`
-const turnFields = `t.id, t.turn_index AS "index", t.place, t.question, t.about, CASE WHEN ${readable} THEN t.reply END AS reply,
+const turnFields = `t.id, t.turn_index AS "index", t.place, t.question, t.about, t.picture_id AS picture, CASE WHEN ${readable} THEN t.reply END AS reply,
   (SELECT json_group_array(json_object('id', id, 'act', act, 'state', state, 'itemKind', itemKind, 'itemId', itemId, 'names', names, 'undoable', undoable))
     FROM (SELECT ${changeFields} FROM assistant_changes change WHERE change.organization_id = ?1 AND change.run_id = t.id ORDER BY change.position)) AS changes`
 const turnOf = ({ place, changes, ...row }: Omit<AssistantTurn, 'place' | 'changes'> & { place: string; changes: string }): AssistantTurn =>
@@ -55,13 +55,16 @@ export class Conversations extends ScopedRepository {
     return { conversation, turns: page.reverse().map(turnOf), before: last?.index ?? null }
   }
 
-  /** Deletes a conversation, with what its runs keep of the changes made in it. */
+  /** Deletes a conversation, with what its runs keep of the changes made in it and the pictures shown in it, whose keys it answers; null when it is not theirs. */
   async remove(id: string) {
-    const [, gone] = await this.db.batch([
+    const [, pictures, gone] = await this.db.batch([
       this.prepare(`DELETE FROM assistant_changes WHERE organization_id = ?1 AND run_id IN (SELECT id FROM assistant_runs WHERE organization_id = ?1 AND conversation_id = ?3 AND member_id = ${actingMember})`, id),
+      this.prepare(`${withMe} DELETE FROM stored_files WHERE organization_id = ?1 AND kind = 'conversation_picture'
+        AND key IN (SELECT t.picture_id FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id WHERE ${mine} AND c.id = ?3)
+        AND NOT EXISTS (SELECT 1 FROM conversation_turns other WHERE other.organization_id = ?1 AND other.picture_id = stored_files.key AND other.conversation_id <> ?3) RETURNING key`, id),
       this.prepare(`${withMe} DELETE FROM conversations AS c WHERE ${mine} AND c.id = ?3 RETURNING id`, id),
     ])
-    return gone!.results.length > 0
+    return gone!.results.length ? (pictures!.results as { key: string }[]).map(({ key }) => key) : null
   }
 
   /** The turn a question was answered with before, when it is sent again. */
@@ -99,10 +102,10 @@ export class Conversations extends ScopedRepository {
   }
 
   /** The latest turns before a question, oldest first, that still open for the member, each with what became of its changes. */
-  async history(id: string): Promise<{ question: string; reply: string }[]> {
-    const { results } = await this.prepare(`${withMe} SELECT t.question, substr(t.reply, 1, ${limits.historyChars}) || IFNULL((SELECT char(10) || '[changes: ' || group_concat(json_object('act', act, 'state', state, 'kind', item_kind, 'id', item_id, 'name', json_extract(names, '$.item')), ', ') || ']'
+  async history(id: string): Promise<{ question: string; picture: string | null; reply: string }[]> {
+    const { results } = await this.prepare(`${withMe} SELECT t.question, t.picture_id AS picture, substr(t.reply, 1, ${limits.historyChars}) || IFNULL((SELECT char(10) || '[changes: ' || group_concat(json_object('act', act, 'state', state, 'kind', item_kind, 'id', item_id, 'name', json_extract(names, '$.item')), ', ') || ']'
         FROM assistant_changes WHERE organization_id = ?1 AND run_id = t.id), '') AS reply FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id
-      WHERE ${mine} AND c.id = ?3 AND ${readable} ORDER BY t.turn_index DESC LIMIT ${limits.historyTurns}`, id).all<{ question: string; reply: string }>()
+      WHERE ${mine} AND c.id = ?3 AND ${readable} ORDER BY t.turn_index DESC LIMIT ${limits.historyTurns}`, id).all<{ question: string; picture: string | null; reply: string }>()
     return results.reverse()
   }
 
@@ -121,15 +124,15 @@ export class Conversations extends ScopedRepository {
    * meanwhile. A turn that changed something is kept however it ended, so that its changes can be seen and undone.
    */
   async keep(id: string, asked: AssistantQuestion, name: string | undefined, reply: string, sources: string[], trace: RunTrace): Promise<Extract<AssistantEvent, { turn: unknown }> | null> {
-    const { id: turn, previous, place, question, about, locale } = asked
+    const { id: turn, previous, place, question, about, picture, locale } = asked
     const now = Date.now()
     const running = `EXISTS (SELECT 1 FROM assistant_runs run WHERE run.organization_id = ?1 AND run.id = ?4 AND run.member_id = ${actingMember} AND (run.status IS NULL OR EXISTS (SELECT 1 FROM assistant_changes WHERE organization_id = ?1 AND run_id = ?4)))`
     const title = titleOf(asked, name)
     const [, kept] = await this.db.batch([
       this.prepare(`INSERT INTO conversations (organization_id, id, member_id, title, updated_at) SELECT ?1, ?3, ${actingMember}, ?5, ?6 WHERE ${running}
         ON CONFLICT (organization_id, id) DO UPDATE SET updated_at = excluded.updated_at`, id, turn, title, now),
-      this.prepare(`INSERT INTO conversation_turns (organization_id, id, conversation_id, turn_index, place, locale, question, about, reply, sources)
-        SELECT ?1, ?4, ?3, ?5, ?6, ?7, ?8, ?9, ?10, ?11 WHERE ${running} RETURNING id`, id, turn, previous + 1, JSON.stringify(place), locale, question, about ?? null, reply.slice(0, limits.replyChars), JSON.stringify(sources)),
+      this.prepare(`INSERT INTO conversation_turns (organization_id, id, conversation_id, turn_index, place, locale, question, about, picture_id, reply, sources)
+        SELECT ?1, ?4, ?3, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE ${running} RETURNING id`, id, turn, previous + 1, JSON.stringify(place), locale, question, about ?? null, picture ?? null, reply.slice(0, limits.replyChars), JSON.stringify(sources)),
       this.finishing(turn, 200, trace),
     ])
     return kept!.results.length ? this.answered(id, turn) : null
