@@ -1,7 +1,7 @@
 import {
-  AudioLines, BookMarked, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Cpu, Dumbbell, FileText, GalleryHorizontalEnd,
-  GraduationCap, IdCard, ImageSparkles, Key, KeyRound, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search,
-  UserRound, Users, UsersRound, WandSparkles,
+  AudioLines, Bot, ChartColumn, ClipboardCheck, Compass, Cpu, DoorOpen, Dumbbell, FileText, Gauge, History, Inbox,
+  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, Library, ListChecks, ListX, MessageSquareWarning, Mic, Presentation, Puzzle, ScrollText, Settings2, ShieldCheck, Tags,
+  Users, UsersRound,
 } from '@lucide/vue'
 
 /**
@@ -11,34 +11,38 @@ import {
  */
 export const domainIcons = {
   // Learner areas
+  home: House,
   exam: GraduationCap,
-  learnings: BookOpen,
+  explore: Compass,
   myPractice: Dumbbell,
   practiceRecords: ChartColumn,
-  generate: WandSparkles,
-  search: Search,
   // Learning
-  learning: BookMarked,
   lecture: Presentation,
   lectureFeedback: MessageSquareWarning,
   checkpoint: ClipboardCheck,
-  checkpointResults: ClipboardList,
-  board: LayoutTemplate,
   mistakeBoard: ListX,
   material: FileText,
-  document: GalleryHorizontalEnd,
-  chats: MessagesSquare,
   // Content and people
   collection: Library,
   practiceSet: ListChecks,
-  account: UserRound,
   accounts: Users,
   group: UsersRound,
+  role: ShieldCheck,
+  request: Inbox,
   passkey: KeyRound,
+  agent: Bot,
+  // An organization's settings
+  organizationSettings: Settings2,
+  languages: Languages,
+  joining: DoorOpen,
+  subject: Tags,
+  limit: Gauge,
+  retention: History,
   linkedIdentity: IdCard,
   // AI
   modelProfile: Cpu,
   aiKey: Key,
+  instructions: ScrollText,
   speech: AudioLines,
   transcription: Mic,
   imageGeneration: ImageSparkles,

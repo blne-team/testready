@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  browserView, clockText, materialAccept, materialFormatOf, materialSignatureFits, materialViewOf, pagedMaterialTypes, pagedView, sectionAt, viewerPage,
-} from '../src/material.ts'
+  browserView, clockText, materialAccept, materialFormatOf, materialSignatureFits, materialViewOf, pagedView, viewerPage,
+} from '../src/content/material.ts'
 
 const pdf = { file: { id: 'f', name: 'a.pdf', type: 'application/pdf', bytes: 1 } }
 const pptx = { file: { id: 'f', name: 'a.pptx', type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', bytes: 1 } }
@@ -26,23 +26,17 @@ test('a viewer pages through a PDF by its pages and any other format by its sect
   assert.equal(viewerPage(pdf, sections[1]!, 1), 5)
   assert.equal(viewerPage(docx, sections[1]!, 1), 2)
   assert.equal(viewerPage({ file: null }, {}, 0), 1)
-  assert.equal(sectionAt({ ...pdf, sections }, 5), sections[1])
-  assert.equal(sectionAt({ ...docx, sections }, 2), sections[1])
-  assert.equal(sectionAt({ ...docx, sections }, 3), undefined)
   // A PDF section without a page is on the first page, both ways.
   const unpaged = [{}, { page: 2 }]
   assert.equal(viewerPage(pdf, unpaged[0]!, 0), 1)
-  assert.equal(sectionAt({ ...pdf, sections: unpaged }, 1), unpaged[0])
 })
 
 test('a presentation is paged like a PDF: its sections on their slides, shown slide by slide and saved, not opened, by a browser', () => {
   assert.equal(materialViewOf(pptx.file.type), 'slides')
   assert.ok(pagedView('slides') && pagedView('pdf') && !pagedView('text') && !pagedView('video'))
-  assert.deepEqual([...pagedMaterialTypes].sort(), [pdf.file.type, pptx.file.type].sort())
   // A long slide read in two sections keeps its slide; the next slide follows it.
   const slides = [{ page: 1 }, { page: 1 }, { page: 2 }]
   assert.deepEqual(slides.map((section, index) => viewerPage(pptx, section, index)), [1, 1, 2])
-  assert.equal(sectionAt({ ...pptx, sections: slides }, 2), slides[2])
   assert.ok(browserView('pdf') && browserView('audio') && !browserView('slides') && !browserView('text'))
 })
 

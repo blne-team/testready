@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 350" width="980" height="350" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<title id="t">Where four phrases of one sentence are said, and where each method puts them</title><desc id="d">Four papers is said at 2.88 seconds and estimated 0.4 seconds early. E equals is said at 5.44 and estimated on time. Mass is said at 8.00 and estimated 0.3 seconds early. Same thing is said at 9.52 and estimated 0.2 seconds late. Word times put all four on their words.</desc>
+<rect width="980" height="350" fill="#f5f6f8"/><rect x="16" y="16" width="948" height="318" rx="8" fill="#fff" stroke="#d5dae1"/>
+<text x="36" y="46" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">“In 1905, Einstein published four papers. One of them says that E equals m c squared,</text>
+<text x="36" y="66" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">so mass and energy are the same thing.”</text>
+<text x="36" y="121" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Said</text>
+<line x1="230" y1="116" x2="937" y2="116" stroke="#d5dae1" stroke-width="2"/>
+<rect x="420" y="100" width="88" height="32" rx="6" fill="#e8effb" stroke="#2f5fb3"/>
+<text x="464" y="121" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="middle">four papers</text>
+<line x1="420" y1="132" x2="420" y2="292" stroke="#2f5fb3" stroke-dasharray="4 4"/>
+<rect x="589" y="100" width="88" height="32" rx="6" fill="#e8effb" stroke="#2f5fb3"/>
+<text x="633" y="121" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="middle">E equals</text>
+<line x1="589" y1="132" x2="589" y2="292" stroke="#2f5fb3" stroke-dasharray="4 4"/>
+<rect x="758" y="100" width="88" height="32" rx="6" fill="#e8effb" stroke="#2f5fb3"/>
+<text x="802" y="121" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="middle">mass</text>
+<line x1="758" y1="132" x2="758" y2="292" stroke="#2f5fb3" stroke-dasharray="4 4"/>
+<rect x="858" y="100" width="88" height="32" rx="6" fill="#e8effb" stroke="#2f5fb3"/>
+<text x="902" y="121" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="middle">same thing</text>
+<line x1="858" y1="132" x2="858" y2="292" stroke="#2f5fb3" stroke-dasharray="4 4"/>
+<text x="36" y="170" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Estimated</text>
+<text x="36" y="188" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">from its place in the text</text>
+<circle cx="391" cy="170" r="7" fill="#b0452f"/>
+<rect x="357" y="182" width="68" height="18" fill="#fff"/>
+<text x="391" y="196" font-size="12.5" fill="#b0452f" font-weight="600" text-anchor="middle">0.4 s early</text>
+<circle cx="592" cy="170" r="7" fill="#b0452f"/>
+<rect x="558" y="182" width="68" height="18" fill="#fff"/>
+<text x="592" y="196" font-size="12.5" fill="#b0452f" font-weight="600" text-anchor="middle">on time</text>
+<circle cx="736" cy="170" r="7" fill="#b0452f"/>
+<rect x="702" y="182" width="68" height="18" fill="#fff"/>
+<text x="736" y="196" font-size="12.5" fill="#b0452f" font-weight="600" text-anchor="middle">0.3 s early</text>
+<circle cx="874" cy="170" r="7" fill="#b0452f"/>
+<rect x="840" y="182" width="68" height="18" fill="#fff"/>
+<text x="874" y="196" font-size="12.5" fill="#b0452f" font-weight="600" text-anchor="middle">0.2 s late</text>
+<text x="36" y="242" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Word times</text>
+<text x="36" y="260" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">from the speech provider</text>
+<circle cx="420" cy="242" r="7" fill="#2b7a4b"/>
+<rect x="386" y="254" width="68" height="18" fill="#fff"/>
+<text x="420" y="268" font-size="12.5" fill="#2b7a4b" font-weight="600" text-anchor="middle">on time</text>
+<circle cx="589" cy="242" r="7" fill="#2b7a4b"/>
+<rect x="555" y="254" width="68" height="18" fill="#fff"/>
+<text x="589" y="268" font-size="12.5" fill="#2b7a4b" font-weight="600" text-anchor="middle">on time</text>
+<circle cx="758" cy="242" r="7" fill="#2b7a4b"/>
+<rect x="724" y="254" width="68" height="18" fill="#fff"/>
+<text x="758" y="268" font-size="12.5" fill="#2b7a4b" font-weight="600" text-anchor="middle">on time</text>
+<circle cx="858" cy="242" r="7" fill="#2b7a4b"/>
+<rect x="824" y="254" width="68" height="18" fill="#fff"/>
+<text x="858" y="268" font-size="12.5" fill="#2b7a4b" font-weight="600" text-anchor="middle">on time</text>
+<text x="230" y="318" font-size="12" fill="#5b6472" font-weight="400" text-anchor="middle">0 s</text>
+<text x="362" y="318" font-size="12" fill="#5b6472" font-weight="400" text-anchor="middle">2 s</text>
+<text x="494" y="318" font-size="12" fill="#5b6472" font-weight="400" text-anchor="middle">4 s</text>
+<text x="626" y="318" font-size="12" fill="#5b6472" font-weight="400" text-anchor="middle">6 s</text>
+<text x="758" y="318" font-size="12" fill="#5b6472" font-weight="400" text-anchor="middle">8 s</text>
+<text x="890" y="318" font-size="12" fill="#5b6472" font-weight="400" text-anchor="middle">10 s</text>
+</svg>

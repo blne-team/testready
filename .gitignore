@@ -1,5 +1,6 @@
 node_modules/
 frontend/dist/
+e2e/.results/
 workers/.wrangler/
 workers/*.local.toml
 # Environment configs (database, bucket and namespace IDs) never belong in this public repository.

@@ -1,42 +1,41 @@
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
-import { aiManagerRoutes } from './ai/routes'
-import { learningRoutes } from './learning/routes'
-import { authoringRoutes } from './learning/authoring-routes'
-import { composingRoutes } from './learning/composing-routes'
-import { removeExpiredProposals } from './learning/board-proposals'
-import { catalogRoutes } from './catalog/routes'
-import { removeUnusedFiles } from './learning/stored-file-uses'
-import { dataRoutes } from './management/data-routes'
-import { contentRoutes } from './management/content-routes'
-import { peopleRoutes } from './management/people-routes'
-import { workspaceRoutes } from './management/workspace'
-import { siteRoutes } from './management/site-routes'
-import { quotaRoutes } from './management/quota-routes'
-import { accountRoutes } from './sign-in/account-routes'
-import { authRoutes } from './sign-in/auth-routes'
-import { providerRoutes } from './sign-in/provider-routes'
-import { hostedRoute } from './platform/authorization'
-import { notFound, RequestValidationError, validationMessages } from './platform/request'
-import { errorBody, fail, type App, type Bindings } from './platform/http'
-import { IdentityRepository } from './platform/identity'
+import { aiRoutes } from './ai/routes'
+import { authoringRoutes } from './learning/authoring/routes'
+import { composingRoutes } from './learning/authoring/composing-routes'
+import { removeUnusedFiles } from './learning/storage/stored-file-uses'
+import { contentRoutes } from './management/content/routes'
+import { materialRoutes } from './management/content/material-routes'
+import { readingRoutes } from './catalog/materials/reading-routes'
+import { ownMaterialRoutes } from './learning/study/own-material-routes'
+import { studyRoutes } from './learning/study/routes'
+import { memberRoutes } from './management/people/member-routes'
+import { platformRoutes } from './management/organizations/platform-routes'
+import { accessRoutes } from './management/people/access-routes'
+import { settingsRoutes } from './management/organizations/settings-routes'
+import { accountRoutes } from './sign-in/accounts/account-routes'
+import { authRoutes } from './sign-in/accounts/auth-routes'
+import { providerRoutes } from './sign-in/providers/routes'
+import { platformRoute } from './access/routes'
+import { answerError, notFound } from './platform/web/request'
+import { fail, type App, type Bindings } from './platform/web/http'
+import { IdentityRepository } from './platform/web/identity'
 import { removeExpiredReceipts } from './practice/attempts'
-import { removeUnfinishedSaves } from './catalog/materials'
+import { removeUnfinishedSaves } from './catalog/materials/materials'
 import { practiceRoutes } from './practice/routes'
-import { removeExpiredTutorRecords } from './tutor/conversations'
-import { tutorSkillRoutes } from './tutor/skill-routes'
-import { learningToolRoutes } from './tools/routes'
-import { tutorConversationRoutes } from './tools/tutor-conversations'
-import { tutorTrialRoutes } from './tools/tutor-trials'
-import { accountExportRoutes } from './tools/account-export'
+import { conversationRuns } from './assistant/answers/conversation-run'
+import { removeOldRuns } from './assistant/conversations/conversations'
+import { assistantRoutes } from './assistant/routes'
+import { tutorSkillRoutes } from './teaching/skill-routes'
+import { exportRoutes } from './export/member-export'
 import OAuthProvider from '@cloudflare/workers-oauth-provider'
-import { agentAccessLevels, agentLimits, dayMs, minuteMs, secondMs } from '@testready/shared'
+import { agentLimits, agentScope, dayMs, minuteMs, secondMs } from '@testready/shared'
 
-import { agentConnectionRoutes } from './mcp/connections'
 import { consentRoutes } from './mcp/consent'
+import { lessonViewRoutes } from './mcp/lesson-view'
 import { mcpHandler } from './mcp/server'
-import { agentEndpoints } from './platform/agent-endpoints'
-import { apiBase } from './platform/auth-endpoints'
+import { agentEndpoints } from './platform/web/agent-endpoints'
+import { apiBase } from './platform/web/auth-endpoints'
 
 /**
  * Scheduled removal of expired records and unused stored files. Each task runs to completion even when another fails;
@@ -48,8 +47,7 @@ async function cleanUp(env: Bindings) {
     attemptReceipts: () => removeExpiredReceipts(env.DB),
     storedFiles: () => removeUnusedFiles(env),
     materialSaves: () => removeUnfinishedSaves(env.DB),
-    tutorRecords: () => removeExpiredTutorRecords(env.DB),
-    proposals: () => removeExpiredProposals(env.DB),
+    assistantRuns: () => removeOldRuns(env.DB),
   }
   const results = await Promise.allSettled(Object.values(tasks).map(task => task()))
   const failures = results.flatMap((result, index) => result.status === 'rejected' ? [{ task: Object.keys(tasks)[index], reason: result.reason }] : [])
@@ -60,8 +58,9 @@ async function cleanUp(env: Bindings) {
   if (failures.length) throw new AggregateError(failures.map(failure => failure.reason), 'TestReady cleanup failed')
 }
 
-const app = new Hono<App>().basePath(apiBase)
-const route = hostedRoute(app)
+/** @internal The tests read which routes it has. */
+export const app = new Hono<App>().basePath(apiBase)
+const route = platformRoute(app)
 
 // Set on the response each route returns, including the stored objects routes serve as their own Response. The public
 // site Worker adds HSTS to everything it forwards.
@@ -78,11 +77,7 @@ app.use('*', async (c, next) => {
   await next()
 })
 
-app.onError((error, c) => {
-  if (error instanceof RequestValidationError) return fail(c, 'invalid_request', 400, { issues: validationMessages(error.issues) })
-  const { status, error: code } = errorBody(c, error)
-  return fail(c, code, status)
-})
+app.onError(answerError)
 app.notFound(notFound)
 
 route('GET', '/health', 'public', c => c.json({ ok: true }))
@@ -90,25 +85,24 @@ route('GET', '/health', 'public', c => c.json({ ok: true }))
 app.route('/', authRoutes)
 app.route('/', providerRoutes)
 app.route('/account', accountRoutes)
-app.route('/account', accountExportRoutes)
-app.route('/catalog', catalogRoutes)
+app.route('/platform', platformRoutes)
+app.route('/', memberRoutes)
+app.route('/', accessRoutes)
+app.route('/', settingsRoutes)
+app.route('/', contentRoutes)
+app.route('/', materialRoutes)
+app.route('/', readingRoutes)
+app.route('/', ownMaterialRoutes)
+app.route('/', studyRoutes)
+app.route('/', exportRoutes)
 app.route('/', practiceRoutes)
-app.route('/manager', workspaceRoutes)
-app.route('/manager', peopleRoutes)
-app.route('/manager', contentRoutes)
-app.route('/manager', aiManagerRoutes)
-app.route('/manager', tutorSkillRoutes)
-app.route('/manager', dataRoutes)
-app.route('/manager', siteRoutes)
-app.route('/manager', quotaRoutes)
-app.route('/tools', learningToolRoutes)
-app.route('/learning/authoring', authoringRoutes)
-app.route('/learning/authoring', composingRoutes)
-app.route('/learning', learningRoutes)
-app.route('/', tutorConversationRoutes)
-app.route('/', tutorTrialRoutes)
+app.route('/', aiRoutes)
+app.route('/', tutorSkillRoutes)
+app.route('/', authoringRoutes)
+app.route('/', composingRoutes)
 app.route('/', consentRoutes)
-app.route('/account', agentConnectionRoutes)
+app.route('/', lessonViewRoutes(app.fetch))
+app.route('/', assistantRoutes(app.fetch))
 
 /**
  * Agents connect through OAuth: the library serves discovery, client registration, tokens and revocation, and admits
@@ -124,8 +118,7 @@ function oauthProvider(env: Bindings) {
     authorizeEndpoint: agentEndpoints.authorize,
     tokenEndpoint: agentEndpoints.token,
     clientRegistrationEndpoint: agentEndpoints.register,
-    // The person connecting the agent picks its access on the consent page, so no scope is required up front.
-    scopesSupported: [...agentAccessLevels],
+    scopesSupported: [agentScope],
     // The library counts in seconds; a refresh token lasts as long as the agent's session.
     accessTokenTTL: agentLimits.accessTokenMinutes * minuteMs / secondMs,
     refreshTokenTTL: agentLimits.sessionDays * dayMs / secondMs,
@@ -133,6 +126,9 @@ function oauthProvider(env: Bindings) {
   })
   return provider
 }
+
+/** The Durable Object that answers in a conversation with the assistant. */
+export const ConversationRun = conversationRuns(app.fetch)
 
 export default {
   fetch: (request, env, ctx) => oauthProvider(env).fetch(request, env, ctx),

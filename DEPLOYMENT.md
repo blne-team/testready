@@ -82,6 +82,8 @@ In the **application** configuration (`app.prod.local.toml`), set:
 | `database_name`, `database_id` | The D1 database from step 1. |
 | `FILES` `bucket_name` | The R2 bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `OAUTH_KV` `id` | The KV namespace from step 1. Agents connect at `<APP_ORIGIN>/api/v1/mcp`; the site forwards the OAuth discovery paths to the application Worker. |
+| `CONVERSATION_RUNS` and `[[migrations]]` | Keep them as they are. They give each conversation with the assistant a Durable Object, in which its answers go on when the page is closed. The first deployment with them creates the class. |
+| `[browser]` | Optional. Cloudflare's Browser Run takes the pictures in which a connected agent sees the lesson it is writing. The Workers Free plan allows 10 minutes of browser time a day and a picture every 10 seconds. Remove the section to do without. |
 | `namespace_id` of each rate limit | A number unique within your Cloudflare account. Give every environment its own numbers. |
 | `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
 
@@ -109,7 +111,7 @@ openssl rand -base64 32 | $WRANGLER secret put CONFIG_ENCRYPTION_KEY --config "$
 ```
 
 Keep a secure copy of `CONFIG_ENCRYPTION_KEY`. Restoring a database backup needs the key that was in use when the
-backup was taken. AI needs no other secret: staff enter provider keys in **Manage → AI → Models**, which stores them in D1 sealed with
+backup was taken. AI needs no other secret: each organization's staff enter provider keys in **Manage → AI**, which stores them in D1 sealed with
 this key; the deployment only approves endpoints with `AI_ALLOWED_ENDPOINTS` ([Configure AI](#configure-ai)).
 
 ## 4. Initialize the database
@@ -201,11 +203,11 @@ Set `AI_ALLOWED_ENDPOINTS` in the application configuration to a comma-separated
 AI_ALLOWED_ENDPOINTS = "https://api.openai.com/v1,https://api.anthropic.com"
 ```
 
-Leave it unset to disable external providers. `*` lets staff enter any public HTTPS base URL, such as
-`https://integrate.api.nvidia.com/v1`. Prefer exact URLs in production: with `*`, anyone who can edit AI provider
+Leave it unset to disable external providers. NVIDIA's is `https://integrate.api.nvidia.com/v1`. `*` lets staff enter any
+public HTTPS base URL. Prefer exact URLs in production: with `*`, anyone who can edit AI provider
 settings (`ai.config.write`) can send learner prompts, uploaded study text and tutor context to a host of their choice.
 Endpoints must use HTTPS with a DNS hostname; IP addresses, ports, query strings and embedded credentials are rejected,
-and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` and `SEARCH_LIMIT` rate limits.
+and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` rate limit.
 
 Staff enter provider keys in **AI → Models**, each for one endpoint, where they are sealed with `CONFIG_ENCRYPTION_KEY`
 and never shown again. A key whose endpoint the deployment no longer approves stays unused.
@@ -225,8 +227,8 @@ editor's **Prepare narration** (which **Publish** runs first for an author who m
 request, and stores them in `FILES`. A step's narration is said in as many clips as its length needs, split between sentences. Publishing synthesizes nothing:
 it is refused (`narration_incomplete`, with the clips that remain) until every clip is prepared, and a site without a
 speech provider publishes without narration. Every learner who can read the lecture plays the clips. A clip is named by
-the provider, model, voice, the lesson's language and its text, so after a change of speech provider, model or voice,
-published lectures play without audio, with captions only, and each lecture's narration must be prepared again before
+the provider, model, voice, the lesson's language, its text and the voice's pace when it is not the voice's own, so after
+a change of speech provider, model, voice or pace, published lectures play without audio, with captions only, and each lecture's narration must be prepared again before
 its next publish.
 
 ### Rotate the encryption key
@@ -294,6 +296,21 @@ For a collection's paid notice, check `PRAGMA table_info(collections)`. If it ha
 `ALTER TABLE collections ADD COLUMN paid_note TEXT NOT NULL DEFAULT ''` before deploying the application Worker; every
 collection then has an empty note, which its staff write in the collection's **Free preview** tab.
 
+For practice sets kept for exams only, check `PRAGMA table_info(practice_set_drafts)` and
+`PRAGMA table_info(catalog_releases)`. To each table that has no `exam_only`, apply
+`ALTER TABLE <table> ADD COLUMN exam_only INTEGER NOT NULL DEFAULT 0 CHECK (exam_only IN (0, 1))` before deploying the
+application Worker; every existing set stays open to practice.
+
+For voices by language, check that `ai_speech_voices` exists. If it does not, apply its `CREATE TABLE` from
+`workers/schema.sql` before deploying the application Worker; it starts empty, so speech keeps the default voice.
+
+For lessons timed to their narration, check that `narration_times` exists. If it does not, apply its `CREATE TABLE` from
+`workers/schema.sql` before deploying the application Worker, which writes it as it prepares narration. Clips prepared
+before then have no word times, so phrases in them are estimated.
+
+If the database has `lecture_images` instead of `lecture_media`, lesson files moved to a new table. This release includes
+no conversion for existing rows: rehearse it on a staging copy, as above.
+
 For lecture feedback, check that `lecture_feedback` exists. If it does not, apply its `CREATE TABLE` and its three
 `CREATE INDEX` statements from `workers/schema.sql` before deploying the application Worker: the account export reads it,
 so without it **Download my data** fails as well as the feedback routes. Nothing else changes; the table starts empty.
@@ -345,8 +362,8 @@ step 6 and send them the link; it works once and expires after a day.
 | The browser offers no passkey, or creating one fails | `APP_ORIGIN`'s host differs from the address in the browser (passkeys belong to that host), or the person's passkey was made for another environment. Issue a recovery link. |
 | **Continue with …** ends with "Sign-in didn't complete" | The provider's redirect URI is not exactly `<APP_ORIGIN>/api/v1/auth/provider/callback`, the client secret is wrong, or the issuer is not the provider's exact issuer. The Worker log's `TestReady provider sign-in failed` entry names the error. Correct the client secret by editing the provider on **Site → Sign-in**. |
 | A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
-| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
+| The tutor reports AI as unavailable | No endpoint is allowed, the organization has no model for everyone or for the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
 | Every AI request fails with `500 internal_error` | An AI deployment setting is invalid, or a stored key no longer opens. The Worker log's `TestReady request failed` entry names `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`, never a value; a key that does not open (because `CONFIG_ENCRYPTION_KEY` changed) is named by its id: enter it again in **AI → Models**. |
-| Lecture narration, materials' original files, board, lesson or question images, or AI requests fail with `500 internal_error` | A required binding (`FILES` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
+| Lecture narration, materials' original files, board, lesson or question images, the assistant or other AI requests fail with `500 internal_error` | A required binding (`FILES`, `LEARNING_AI_LIMIT` or, for the assistant, `CONVERSATION_RUNS`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | The site configuration's `run_worker_first` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | The deploy script stops before deploying | A release check failed; its output names the failing test or type error. |

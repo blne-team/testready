@@ -30,7 +30,7 @@ export interface Reply {
 }
 
 /** The tokens the model doubles report for every request. */
-export const replyUsage = { input: 12, output: 8 } as const
+const replyUsage = { input: 12, output: 8 } as const
 /** The tokens one request counts toward the daily allowance. */
 export const requestTokens = replyUsage.input + replyUsage.output
 
@@ -69,33 +69,6 @@ export function toolResults(messages: ChatMessage[]): Map<string, any> {
       return [message.tool_call_id ?? '', { error: text }]
     }
   }))
-}
-
-const contextBlock = /^<context>\n([^]*)\n<\/context>$/
-const turnBlock = /^<turn_data>\n([^]*?)\n<\/turn_data>\n\n([^]*)$/
-
-/** The learner's latest message: the last user message before any tool round. */
-export function latestUserMessage(request: ChatRequest) {
-  return request.messages.findLast(message => message.role === 'user')
-}
-
-/**
- * The structured input the application sent: the conversation context, this turn's data, and the learner's latest
- * message as `question`.
- */
-export function userInput(request: ChatRequest): any {
-  const users = request.messages.filter(message => message.role === 'user')
-  const context = contextBlock.exec(messageText(users[0]))?.[1]
-  const latest = messageText(users.at(-1))
-  const turn = turnBlock.exec(latest)
-  return { ...(context && users.length > 1 && JSON.parse(context)), ...(turn && JSON.parse(turn[1]!)), question: turn ? turn[2] : latest }
-}
-
-/** The earlier turns the application sent as messages, before the learner's latest message. */
-export function historyTurns(request: ChatRequest) {
-  const latest = request.messages.lastIndexOf(latestUserMessage(request)!)
-  return request.messages.slice(1, latest).filter(message => !contextBlock.test(messageText(message)))
-    .map(message => ({ role: message.role, text: messageText(message) }))
 }
 
 export function systemPrompt(request: ChatRequest) {

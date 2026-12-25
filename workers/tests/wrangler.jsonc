@@ -7,20 +7,22 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "APP_ORIGIN": "https://testready.example",
-    "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1,https://api.fish.audio/v1,https://pi-image.example/v1,https://api.openai.com/v1,https://generativelanguage.googleapis.com/v1beta,https://openrouter.ai/api/v1,https://api.fish.audio/v1/tts",
+    "AI_ALLOWED_ENDPOINTS": "https://model-provider.example/v1,https://other-provider.example/v1,https://api.fish.audio/v1,https://pi-image.example/v1,https://api.openai.com/v1,https://generativelanguage.googleapis.com/v1beta,https://openrouter.ai/api/v1,https://integrate.api.nvidia.com/v1,https://api.fish.audio/v1/tts",
     "CONFIG_ENCRYPTION_KEY": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio="
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "FRESH_DB", "database_name": "testready-test-fresh", "database_id": "testready-test-fresh" }, { "binding": "COURSE_DB", "database_name": "testready-test-course", "database_id": "testready-test-course" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "testready-test", "database_id": "testready-test" }, { "binding": "FRESH_DB", "database_name": "testready-test-fresh", "database_id": "testready-test-fresh" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "testready-test-oauth" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "testready-test-files" }],
+  "durable_objects": { "bindings": [{ "name": "CONVERSATION_RUNS", "class_name": "ConversationRun" }] },
+  "migrations": [{ "tag": "conversation-runs", "new_sqlite_classes": ["ConversationRun"] }],
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
     { "name": "ATTEMPT_START_LIMIT", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },
-    { "name": "LEARNING_AI_LIMIT", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } },
-    { "name": "SEARCH_LIMIT", "namespace_id": "1004", "simple": { "limit": 1000, "period": 60 } }
+    { "name": "LEARNING_AI_LIMIT", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } }
   ],
   "services": [
     { "binding": "SITE", "service": "testready-test", "entrypoint": "PublicSite" },
-    { "binding": "APP", "service": "testready-test" }
+    { "binding": "APP", "service": "testready-test" },
+    { "binding": "BROWSER", "service": "testready-test", "entrypoint": "Browser" }
   ]
 }

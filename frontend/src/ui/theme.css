@@ -5,6 +5,8 @@
 :root {
   /* Height of the sticky site header; layouts below it (such as the staff sidebar) offset by this. */
   --site-header-height: 3.5rem;
+  /* The bar of an area's pages at the bottom of a phone, where there is one (`AppShell`). */
+  --phone-navigation-height: 0px;
   --radius: 0.75rem;
   --background: rgb(var(--md-surface));
   --foreground: rgb(var(--md-on-surface));
@@ -22,6 +24,9 @@
   --accent-foreground: rgb(var(--md-on-surface));
   --destructive: rgb(var(--md-error));
   --destructive-foreground: rgb(var(--md-on-error));
+  /* Something to come back to, such as mistakes to retry: warm, and not an error. */
+  --attention: #ffe2b8;
+  --attention-foreground: #4a2c00;
   --border: rgb(var(--md-outline-variant));
   --input: rgb(var(--md-outline-variant));
   --ring: rgb(var(--md-primary));
@@ -52,6 +57,12 @@
   --board-violet: #d4bcff;
 }
 
+
+.dark {
+  --attention: #5a3d12;
+  --attention-foreground: #ffe2b8;
+}
+
 /*
  * The plain board around a lesson's pages (and a learner's own board) is paper: the same board colours, in shades that
  * read on a light surface.
@@ -71,6 +82,18 @@
 
 @media (min-width: 40rem) {
   :root { --site-header-height: 4rem; }
+}
+
+/* The column a page of the shell stands in, and what lines up with it: the header above, the footer below. */
+@utility page-column {
+  @apply mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8;
+}
+
+/* Motion says what happened: where something came from, what else changed, how far it got. What a key does happens at once. */
+@theme {
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-mark: mark 1.6s ease-out;
+  @keyframes mark { 0%, 40% { background-color: var(--secondary); } }
 }
 
 @theme inline {
@@ -97,6 +120,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -120,6 +145,18 @@
   --color-board-green: var(--board-green);
   --color-board-red: var(--board-red);
   --color-board-violet: var(--board-violet);
+}
+
+/* A button answers the press. */
+[data-slot='button'] { transition-property: color, background-color, border-color, box-shadow, transform; }
+[data-slot='button']:active:not(:disabled) { transform: scale(0.97); }
+
+/* A switch is large enough to hit (WCAG 2.5.8). */
+[data-slot='switch'] { height: 1.5rem; width: 2.75rem; }
+[data-slot='switch-thumb'] { height: 1.25rem; width: 1.25rem; margin-inline: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; }
 }
 
 @layer base {

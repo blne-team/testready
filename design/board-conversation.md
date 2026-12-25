@@ -1,5 +1,7 @@
 # Follow a conversation on the board
 
+> **Planned change.** This document describes the system as built. The agreed [platform redesign](platform-redesign.md) will change how proposals are stored and kept: see [Learning with agents](platform/learning-with-agents.md) and [Board rooms](platform/board-rooms.md). Nothing of it is built yet.
+
 A learner can read their questions in order, replay what the tutor drew for each answer and ask about a paused step. Editing their own copy later leaves the original explanation intact.
 
 ## The reading surface
@@ -30,7 +32,7 @@ The camera follows the streamed answer until the learner moves it. On completion
 
 **Ask about this step** captures a turn index and step number, including on a page the learner has yet to keep. A learner can clear that choice in the input. A single selected page on the editable board uses its item ID and step instead.
 
-The [conversation store](../workers/src/tutor/conversations.ts) resolves the turn within the current account and thread. A focused turn outside recent history displaces an older unfocused turn within the same history and evidence limits. The [learning tutor](../workers/src/learning/tutor-kind.ts) reconstructs visible objects, marks and narration by replaying the authorized page. It rejects mixed selections, document pages, missing drawings and invalid steps. Playing a page in the conversation leaves lecture progress alone.
+The conversation store resolves the turn within the current account and thread. A focused turn outside recent history displaces an older unfocused turn within the same history and evidence limits. The learning tutor reconstructs visible objects, marks and narration by replaying the authorized page. It rejects mixed selections, document pages, missing drawings and invalid steps. Playing a page in the conversation leaves lecture progress alone.
 
 ## Verification
 

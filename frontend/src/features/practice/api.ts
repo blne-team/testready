@@ -1,8 +1,9 @@
-import type { AttemptPage, CatalogSetPage } from '@testready/shared'
-import { hostedRequest, withQuery } from '@/app/http'
+import type { AttemptSummary, LearnerSet } from '@testready/shared'
+import { about } from '@/app/requests/data'
 
+const progress = about('progress')
+/** A practice set, and the attempts a learner made. */
 export const practiceApi = {
-  /** A page of the sets on offer after the page whose `nextCursor` is `cursor`, or with `set` (a slug) only that set. */
-  sets: (cursor: string | null, set: string | null, signal: AbortSignal) => hostedRequest<CatalogSetPage>(withQuery('/catalog/sets', { cursor, set }), signal),
-  history: (cursor: string | null, signal: AbortSignal) => hostedRequest<AttemptPage>(withQuery('/practice/attempts', { cursor }), signal),
+  set: (id: string) => progress.one<{ set: LearnerSet }>(`/practice/sets/${encodeURIComponent(id)}`),
+  history: () => progress.list<AttemptSummary>('/practice/attempts'),
 }

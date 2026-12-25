@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lessonDocument, learnerLesson } from '../src/lesson.ts'
-import { lessonScene } from '../src/lesson-scene.ts'
-import { readAnimation } from '../src/lottie.ts'
-import { lessonMediaFits, lessonMediaKind } from '../src/lesson-media.ts'
+import { lessonDocument, learnerLesson } from '../src/lesson/lesson.ts'
+import { lessonScene } from '../src/lesson/lesson-scene.ts'
+import { readAnimation } from '../src/board/lottie.ts'
+import { lessonMediaFits, lessonMediaKind } from '../src/lesson/lesson-media.ts'
 
 const media = '01928c3a-0000-7000-8000-000000000001'
 const box = { x: 0, y: 0, width: 100, height: 100 }

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<title id="t">The access page of a collection</title><desc id="d">A table lists who has a role at the collection Physics, the role, where it comes from and when it ends. A panel explains one person’s access.</desc>
+<rect width="1100" height="560" fill="#f5f6f8"/>
+<rect x="16" y="16" width="740" height="528" rx="8" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="40" y="54" font-size="19" fill="#1f2937" font-weight="600" text-anchor="start">Physics</text>
+<text x="132" y="54" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Collection</text>
+<text x="40" y="90" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Practice sets</text>
+<text x="162.8" y="90" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Exams</text>
+<text x="224.8" y="90" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Materials</text>
+<text x="317.2" y="90" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Learnings</text>
+<text x="409.59999999999997" y="90" font-size="14" fill="#2f5fb3" font-weight="600" text-anchor="start">Access</text>
+<line x1="409.59999999999997" y1="101" x2="449.19999999999993" y2="101" stroke="#2f5fb3" stroke-width="3" />
+<line x1="17" y1="102" x2="755" y2="102" stroke="#d5dae1" stroke-width="1" />
+<rect x="608" y="118" width="132" height="30" rx="6" fill="#2f5fb3" stroke="#2f5fb3" stroke-width="1"/>
+<text x="674.0" y="137.5" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Give access</text>
+<text x="40" y="139" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Roles here, above and inside</text>
+<text x="40" y="184" font-size="13" fill="#5b6472" font-weight="600" text-anchor="start">Who</text>
+<text x="272" y="184" font-size="13" fill="#5b6472" font-weight="600" text-anchor="start">Role</text>
+<text x="440" y="184" font-size="13" fill="#5b6472" font-weight="600" text-anchor="start">Given at</text>
+<text x="600" y="184" font-size="13" fill="#5b6472" font-weight="600" text-anchor="start">Ends</text>
+<line x1="32" y1="196" x2="740" y2="196" stroke="#d5dae1" stroke-width="1" />
+<text x="40" y="226" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Year 12 Physics</text>
+<text x="40" y="246" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">Group · 28 members</text>
+<text x="272" y="226" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Learner with tutor</text>
+<text x="440" y="226" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Physics</text>
+<text x="600" y="226" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">30 Jun 2027</text>
+<line x1="32" y1="260" x2="740" y2="260" stroke="#d5dae1" stroke-width="1" />
+<text x="40" y="288" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Visitors</text>
+<text x="40" y="308" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">Group · 140 members</text>
+<text x="272" y="288" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Preview visitor</text>
+<text x="440" y="288" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Physics</text>
+<text x="600" y="288" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">—</text>
+<line x1="32" y1="322" x2="740" y2="322" stroke="#d5dae1" stroke-width="1" />
+<text x="40" y="350" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Visitors</text>
+<text x="40" y="370" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">Group · 140 members</text>
+<text x="272" y="350" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Preview reader</text>
+<text x="440" y="350" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Module: Motion</text>
+<text x="600" y="350" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">—</text>
+<line x1="32" y1="384" x2="740" y2="384" stroke="#d5dae1" stroke-width="1" />
+<rect x="24" y="388" width="724" height="58" rx="6" fill="#e8effb" stroke="none" stroke-width="1"/>
+<text x="40" y="412" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Sam Ortiz</text>
+<text x="40" y="432" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">Member</text>
+<text x="272" y="412" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Author</text>
+<text x="440" y="412" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Physics</text>
+<text x="600" y="412" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">—</text>
+<line x1="32" y1="446" x2="740" y2="446" stroke="#d5dae1" stroke-width="1" />
+<text x="40" y="474" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Lee Park</text>
+<text x="40" y="494" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="start">Member</text>
+<text x="272" y="474" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Owner</text>
+<text x="440" y="474" font-size="14" fill="#5b6472" font-weight="400" text-anchor="start">Organization</text>
+<text x="600" y="474" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">—</text>
+<rect x="772" y="16" width="312" height="528" rx="8" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="792" y="50" font-size="16" fill="#1f2937" font-weight="600" text-anchor="start">Explain access</text>
+<text x="792" y="78" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Sam Ortiz</text>
+<text x="792" y="108" font-size="14" fill="#1f2937" font-weight="400" text-anchor="start">Can Sam publish “Motion”?</text>
+<rect x="792" y="122" width="272" height="60" rx="7" fill="#fdf1ef" stroke="#c4553f" stroke-width="1"/>
+<text x="806" y="148" font-size="15" fill="#a03a27" font-weight="600" text-anchor="start">No</text>
+<text x="806" y="170" font-size="13" fill="#1f2937" font-weight="400" text-anchor="start">No role gives content.publish here</text>
+<text x="792" y="218" font-size="13" fill="#5b6472" font-weight="600" text-anchor="start">Roles that reach this module</text>
+<rect x="792" y="230" width="272" height="68" rx="7" fill="#ffffff" stroke="#d5dae1" stroke-width="1"/>
+<text x="806" y="256" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Author</text>
+<text x="806" y="280" font-size="13" fill="#5b6472" font-weight="400" text-anchor="start">at Physics, given to Sam</text>
+<text x="792" y="330" font-size="13" fill="#5b6472" font-weight="600" text-anchor="start">Author allows</text>
+<circle cx="799" cy="351" r="4" fill="#2b7a4b"/>
+<text x="812" y="356" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="start">content.read</text>
+<circle cx="799" cy="377" r="4" fill="#2b7a4b"/>
+<text x="812" y="382" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="start">content.write</text>
+<circle cx="799" cy="403" r="4" fill="#2b7a4b"/>
+<text x="812" y="408" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="start">content.tutor.preview</text>
+<text x="792" y="452" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="start">To allow it, give Sam Publisher</text>
+<text x="792" y="472" font-size="13.5" fill="#1f2937" font-weight="400" text-anchor="start">at this learning or at Physics.</text>
+<rect x="792" y="492" width="150" height="30" rx="6" fill="#2f5fb3" stroke="#2f5fb3" stroke-width="1"/>
+<text x="867.0" y="511.5" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Give Publisher</text>
+</svg>

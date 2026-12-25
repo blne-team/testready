@@ -11,7 +11,7 @@ import { runnerImport } from 'vite'
 const root = `${import.meta.dirname}/..`
 const source = async path => (await runnerImport(path, { configFile: false, root })).module
 const { policies, policyValues } = await source('/src/features/account/policies/index.ts')
-const { product } = await source('/src/app/product.ts')
+const { product } = await source('/src/app/shell/product.ts')
 const known = new Set(Object.keys(policyValues({ t: key => key, n: value => String(value) })))
 const read = (locale, kind) => readFile(`${root}/src/features/account/policies/${locale}/${kind}.md`, 'utf8')
 const placeholders = text => new Set([...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]))

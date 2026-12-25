@@ -31,14 +31,22 @@ id = "<testready-oauth-kv-id>"
 binding = "FILES"
 bucket_name = "<testready-private-files>"
 
+# Optional: Browser Run takes the pictures connected agents see their draft lessons in (the MCP view_page). Without it they see none.
+[browser]
+binding = "BROWSER"
+
+# Answers of the assistant are made in an object for each conversation, so that they go on when the page is closed.
+[[durable_objects.bindings]]
+name = "CONVERSATION_RUNS"
+class_name = "ConversationRun"
+
+[[migrations]]
+tag = "conversation-runs"
+new_sqlite_classes = ["ConversationRun"]
+
 [[ratelimits]]
 name = "ATTEMPT_START_LIMIT"
 namespace_id = "1002"
-simple = { limit = 30, period = 60 }
-
-[[ratelimits]]
-name = "SEARCH_LIMIT"
-namespace_id = "1004"
 simple = { limit = 30, period = 60 }
 
 [[ratelimits]]

@@ -23,9 +23,9 @@ that file:
 
 | Setting | Why it goes in the configuration file |
 | --- | --- |
-| Rate limits (`LOGIN_LIMIT`, `ATTEMPT_START_LIMIT`, `SEARCH_LIMIT`, `LEARNING_AI_LIMIT`) | Rate limiting bindings are [configured only in the Wrangler configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) and are not shown in the dashboard. |
+| Rate limits (`LOGIN_LIMIT`, `ATTEMPT_START_LIMIT`, `LEARNING_AI_LIMIT`) | Rate limiting bindings are [configured only in the Wrangler configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) and are not shown in the dashboard. |
 | Static assets and `run_worker_first` | [Static assets](https://developers.cloudflare.com/workers/static-assets/) are uploaded by `wrangler deploy` from the `[assets]` section. |
-| D1, R2, KV and Service bindings, `nodejs_compat`, the cron trigger, logs, `workers_dev = false`, `preview_urls = false` | Each deploy applies them from the file. Adding them in the dashboard instead would be replaced or drift from the repository. |
+| D1, R2, KV, Durable Object and Service bindings, `nodejs_compat`, the cron trigger, logs, `workers_dev = false`, `preview_urls = false` | Each deploy applies them from the file. Adding them in the dashboard instead would be replaced or drift from the repository. |
 | Plain variables (`APP_ORIGIN`, `AI_ALLOWED_ENDPOINTS`) | A deploy [overrides variables changed in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth). |
 
 Secrets are the exception: you store them in the dashboard, and deploys keep them.
@@ -92,6 +92,8 @@ upstream repository; the web editor commits them anyway, and a local clone needs
 | `database_name`, `database_id` | `testready-prod` and its ID from step 1. |
 | `bucket_name` of `FILES` | The bucket from step 1, for every stored file. Give it to this application alone: the daily cleanup removes the objects in it that the database does not claim, a bounded part of the bucket each day. |
 | `id` of `OAUTH_KV` | The namespace ID from step 1. |
+| `CONVERSATION_RUNS` and `[[migrations]]` | Keep them as they are. They give each conversation with the assistant a Durable Object, in which its answers go on when the page is closed. The first deployment with them creates the class. |
+| `[browser]` | Optional. Cloudflare's Browser Run takes the pictures in which a connected agent sees the lesson it is writing. The Workers Free plan allows 10 minutes of browser time a day and a picture every 10 seconds. Remove the section to do without. |
 | `namespace_id` of each `[[ratelimits]]` | A number unique within your Cloudflare account, as a string such as `"2002"`. Give every environment its own numbers. |
 | `AI_ALLOWED_ENDPOINTS` | Optional; see [Configure AI](#configure-ai). |
 
@@ -343,7 +345,7 @@ Follow [DEPLOYMENT.md → Hand over or recover the owner](DEPLOYMENT.md#hand-ove
 | A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
 | The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
 | Every AI request fails with `500 internal_error` | An AI setting is invalid, or a stored key no longer opens. The application Worker's **Observability** log entry `TestReady request failed` names `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`, never a value; a key that does not open (because `CONFIG_ENCRYPTION_KEY` changed) is named by its id: enter it again in **AI → Models**. |
-| Lecture narration, materials' original files, board, lesson or question images, or AI requests fail with `500 internal_error` | A required binding (`FILES` or `LEARNING_AI_LIMIT`) is missing from `workers/app.prod.toml`; copy them from `workers/wrangler.app.example.toml`. |
+| Lecture narration, materials' original files, board, lesson or question images, the assistant or other AI requests fail with `500 internal_error` | A required binding (`FILES`, `LEARNING_AI_LIMIT` or, for the assistant, `CONVERSATION_RUNS`) is missing from `workers/app.prod.toml`; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | `run_worker_first` in `workers/site.prod.toml` lacks the discovery paths; copy it from `workers/wrangler.toml`. |
 | A build stops before deploying | A release check failed; the build log names the failing test or type error. |
 | The build fails while installing dependencies | `PNPM_VERSION` is not set on that Worker's build. |

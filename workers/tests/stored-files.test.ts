@@ -1,88 +1,110 @@
 import { env } from 'cloudflare:workers'
 import { newId, storedFileLimits } from '@testready/shared'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { claimStatement, storeObject, sweepStoredFiles, uploadedAt, type StoredFileKind } from '../src/platform/stored-objects'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { StoredFiles, sweepStoredFiles, type StoredFileKind } from '../src/platform/storage/stored-objects'
+import { organization } from './helpers/organizations'
 
+let [org, files]: [string, StoredFiles] = ['', new StoredFiles(env, '')]
+beforeAll(async () => {
+  org = (await organization()).id
+  files = new StoredFiles(env, org)
+})
 afterEach(() => { vi.useRealTimers() })
 
 /** Every kind's use, for these tests alone: claims are used while `used` holds. */
 const uses = (used: string): Record<StoredFileKind, string> =>
-  ({ question_image: used, material_file: used, own_material_file: used, board_image: used, lecture_media: used, narration_clip: used })
+  ({ question_image: used, material_file: used, lecture_media: used, narration_clip: used, conversation_picture: used })
 const bytes = (text: string) => new TextEncoder().encode(text)
-const claimOf = (key: string) => env.DB.prepare('SELECT kind, bytes, created_at AS uploaded FROM stored_files WHERE key = ?').bind(key).first()
+const claimOf = (key: string) => env.DB.prepare('SELECT kind, bytes, created_at AS uploaded FROM stored_files WHERE organization_id = ? AND key = ?').bind(org, key).first()
 
 describe('stored files', () => {
+  it('are each organization\'s own, under the same key too', async () => {
+    const other = new StoredFiles(env, (await organization()).id)
+    const key = newId()
+    const mine = await files.store(key, bytes('mine'), 'image/png')
+    expect(await other.stored(key)).toBeNull()
+    await other.store(key, bytes('theirs'), 'image/png')
+    await env.DB.batch([files.claim('question_image', [{ key, ...mine }])])
+    expect(await (await env.FILES.get(`${org}/${key}`))!.text()).toBe('mine')
+    // The sweep tells them apart: only the one nobody claimed goes.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
+    await sweepStoredFiles(env, uses('1'))
+    expect(await files.stored(key)).toEqual(mine)
+    expect(await other.stored(key)).toBeNull()
+  })
+
   it('fix the bytes the Worker makes under a key: a second store keeps the bytes the key holds', async () => {
     const key = newId()
-    const stored = await storeObject(env, key, bytes('first'), 'image/png')
-    expect(stored).toEqual({ uploaded: expect.any(Number), bytes: 5 })
-    expect(await storeObject(env, key, bytes('first'), 'image/png')).toEqual(stored)
-    expect(await storeObject(env, key, bytes('other!'), 'image/png')).toEqual(stored)
-    const object = await env.FILES.get(key)
+    const stored = await files.store(key, bytes('first'), 'image/png')
+    expect(stored).toEqual({ uploaded: expect.any(Number), bytes: 5, metadata: {} })
+    expect(await files.store(key, bytes('first'), 'image/png')).toEqual(stored)
+    expect(await files.store(key, bytes('other!'), 'image/png')).toEqual(stored)
+    const object = await env.FILES.get(`${org}/${key}`)
     expect([await object!.text(), object!.httpMetadata?.contentType]).toEqual(['first', 'image/png'])
   })
 
   it('claim bytes once, with their kind, size and upload time, and only within their claim window', async () => {
     const [key, late] = [newId(), newId()]
-    const stored = await storeObject(env, key, bytes('claimed'), 'image/png')
-    await env.DB.batch([claimStatement(env.DB, 'board_image', [{ key, ...stored }])])
+    const stored = await files.store(key, bytes('claimed'), 'image/png')
+    await env.DB.batch([files.claim('lecture_media', [{ key, ...stored }])])
     // A retry keeps the claim as it was.
-    await env.DB.batch([claimStatement(env.DB, 'lecture_media', [{ key, uploaded: stored.uploaded + 1, bytes: 1 }])])
-    expect(await claimOf(key)).toEqual({ kind: 'board_image', ...stored })
+    await env.DB.batch([files.claim('question_image', [{ key, uploaded: stored.uploaded + 1, bytes: 1 }])])
+    expect(await claimOf(key)).toEqual({ kind: 'lecture_media', uploaded: stored.uploaded, bytes: stored.bytes })
 
-    await storeObject(env, late, bytes('late'), 'image/png')
+    await files.store(late, bytes('late'), 'image/png')
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
-    await env.DB.batch([claimStatement(env.DB, 'board_image', [{ key: late, uploaded: Date.now() - storedFileLimits.claimMs - 1, bytes: 4 }])])
+    await env.DB.batch([files.claim('lecture_media', [{ key: late, uploaded: Date.now() - storedFileLimits.claimMs - 1, bytes: 4 }])])
     expect(await claimOf(late)).toBeNull()
   })
 
   it('replace expired bytes, stored and never claimed within their claim window, and keep claimed ones', async () => {
     const [expired, retried, claimed] = [newId(), newId(), newId()]
-    await storeObject(env, expired, bytes('crashed'), 'image/png')
-    await storeObject(env, retried, bytes('same'), 'image/png')
-    const stored = await storeObject(env, claimed, bytes('claimed'), 'image/png')
-    await env.DB.batch([claimStatement(env.DB, 'narration_clip', [{ key: claimed, ...stored }])])
-    expect(await uploadedAt(env, expired)).toEqual({ uploaded: expect.any(Number), bytes: 7 })
+    await files.store(expired, bytes('crashed'), 'image/png')
+    await files.store(retried, bytes('same'), 'image/png')
+    const stored = await files.store(claimed, bytes('claimed'), 'image/png')
+    await env.DB.batch([files.claim('narration_clip', [{ key: claimed, ...stored }])])
+    expect(await files.stored(expired)).toEqual({ uploaded: expect.any(Number), bytes: 7, metadata: {} })
 
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
     // Expired bytes no longer count as stored, and the key takes new bytes, or the same bytes again, in a new claim window.
-    expect(await uploadedAt(env, expired)).toBeNull()
-    const replaced = await storeObject(env, expired, bytes('new take'), 'audio/mpeg')
-    expect(await (await env.FILES.get(expired))!.text()).toBe('new take')
-    await env.DB.batch([claimStatement(env.DB, 'narration_clip', [{ key: expired, ...replaced }])])
-    expect(await claimOf(expired)).toEqual({ kind: 'narration_clip', ...replaced })
-    const again = await storeObject(env, retried, bytes('same'), 'image/png')
-    await env.DB.batch([claimStatement(env.DB, 'board_image', [{ key: retried, ...again }])])
-    expect(await claimOf(retried)).toEqual({ kind: 'board_image', ...again })
+    expect(await files.stored(expired)).toBeNull()
+    const replaced = await files.store(expired, bytes('new take'), 'audio/mpeg')
+    expect(await (await env.FILES.get(`${org}/${expired}`))!.text()).toBe('new take')
+    await env.DB.batch([files.claim('narration_clip', [{ key: expired, ...replaced }])])
+    expect(await claimOf(expired)).toEqual({ kind: 'narration_clip', uploaded: replaced.uploaded, bytes: replaced.bytes })
+    const again = await files.store(retried, bytes('same'), 'image/png')
+    await env.DB.batch([files.claim('lecture_media', [{ key: retried, ...again }])])
+    expect(await claimOf(retried)).toEqual({ kind: 'lecture_media', uploaded: again.uploaded, bytes: again.bytes })
 
     // Claimed bytes never expire or change: another store keeps them with their upload time.
-    expect(await uploadedAt(env, claimed)).toEqual(stored)
-    expect(await storeObject(env, claimed, bytes('other'), 'image/png')).toEqual(stored)
-    expect(await (await env.FILES.get(claimed))!.text()).toBe('claimed')
+    expect(await files.stored(claimed)).toEqual(stored)
+    expect(await files.store(claimed, bytes('other'), 'image/png')).toEqual(stored)
+    expect(await (await env.FILES.get(`${org}/${claimed}`))!.text()).toBe('claimed')
   })
 
   it('sweep the objects no claim names once their claim window has passed, and not before', async () => {
     const [claimed, unclaimed] = [newId(), newId()]
-    const stored = await storeObject(env, claimed, bytes('claimed'), 'image/png')
-    await env.DB.batch([claimStatement(env.DB, 'question_image', [{ key: claimed, ...stored }])])
-    await storeObject(env, unclaimed, bytes('unclaimed'), 'image/png')
+    const stored = await files.store(claimed, bytes('claimed'), 'image/png')
+    await env.DB.batch([files.claim('question_image', [{ key: claimed, ...stored }])])
+    await files.store(unclaimed, bytes('unclaimed'), 'image/png')
 
     await sweepStoredFiles(env, uses('1'))
-    expect(await env.FILES.head(claimed)).not.toBeNull()
-    expect(await env.FILES.head(unclaimed)).not.toBeNull()
+    expect(await env.FILES.head(`${org}/${claimed}`)).not.toBeNull()
+    expect(await env.FILES.head(`${org}/${unclaimed}`)).not.toBeNull()
 
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
     await sweepStoredFiles(env, uses('1'))
-    expect(await env.FILES.head(claimed)).not.toBeNull()
-    expect(await env.FILES.head(unclaimed)).toBeNull()
+    expect(await env.FILES.head(`${org}/${claimed}`)).not.toBeNull()
+    expect(await env.FILES.head(`${org}/${unclaimed}`)).toBeNull()
   })
 
   it('list a bounded part of the objects each run, going on from the key the last run stopped at', async () => {
     const unclaimed = Array.from({ length: storedFileLimits.sweptListings + 2 }, () => newId())
-    for (const key of unclaimed) await storeObject(env, key, bytes('unclaimed'), 'image/png')
+    for (const key of unclaimed) await files.store(key, bytes('unclaimed'), 'image/png')
     const position = () => env.DB.prepare('SELECT after FROM stored_file_sweep').first<string | null>('after')
     // A listing of one object a page stands in for R2's pages of a thousand.
     const list = env.FILES.list.bind(env.FILES)
@@ -95,19 +117,19 @@ describe('stored files', () => {
     // The run judged the first keys in key order, and only those: the unclaimed among them are gone, the rest wait.
     const judged = keys.slice(0, storedFileLimits.sweptListings)
     expect(await position()).toBe(judged.at(-1))
-    for (const key of unclaimed) expect(await env.FILES.head(key) === null).toBe(judged.includes(key))
+    for (const key of unclaimed) expect(await env.FILES.head(`${org}/${key}`) === null).toBe(judged.includes(`${org}/${key}`))
     const objects = keys.length
     // Later runs go on from there until a listing ends, and the run after starts again from the first key.
     for (let runs = 0; await position() !== null && runs < objects; runs++) await sweepStoredFiles(env, uses('1'))
     expect(await position()).toBeNull()
-    for (const key of unclaimed) expect(await env.FILES.head(key)).toBeNull()
+    for (const key of unclaimed) expect(await env.FILES.head(`${org}/${key}`)).toBeNull()
     listed.mockRestore()
   })
 
   it('drop the claims nothing uses once their claim window has passed, then their objects', async () => {
     const key = newId()
-    const stored = await storeObject(env, key, bytes('unused'), 'image/png')
-    await env.DB.batch([claimStatement(env.DB, 'material_file', [{ key, ...stored }])])
+    const stored = await files.store(key, bytes('unused'), 'image/png')
+    await env.DB.batch([files.claim('material_file', [{ key, ...stored }])])
 
     await sweepStoredFiles(env, uses('0'))
     expect(await claimOf(key)).not.toBeNull()
@@ -115,6 +137,6 @@ describe('stored files', () => {
     vi.setSystemTime(Date.now() + storedFileLimits.claimMs + 1)
     await sweepStoredFiles(env, uses('0'))
     expect(await claimOf(key)).toBeNull()
-    expect(await env.FILES.head(key)).toBeNull()
+    expect(await env.FILES.head(`${org}/${key}`)).toBeNull()
   })
 })

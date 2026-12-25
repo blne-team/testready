@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hasFormat, practiceSetBatch, practiceSetFileSchema, practiceSetRequests } from '../src/draft-question.ts'
-import { itemLimits, optionLetters } from '../src/item.ts'
-import { practiceSetLimits } from '../src/limits.ts'
+import { practiceSetBatch, practiceSetFileSchema, practiceSetRequests } from '../src/questions/draft-question.ts'
+import { itemLimits, optionLetters } from '../src/questions/item.ts'
+import { practiceSetLimits } from '../src/base/limits.ts'
 
 /** A request body's size in UTF-8 bytes, as the Worker's body limit counts it. */
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
@@ -29,7 +29,6 @@ test('an imported practice set reads each question as an item, with its option i
     image: { data: png, description: '' },
   })
   assert.equal(parsed.questions[1]!.item.explanation, 'Because.')
-  assert.equal(hasFormat('true_false', parsed.questions[1]!.item), true)
 })
 
 test('an import names the question and field of each problem', () => {

@@ -104,7 +104,7 @@ questions inside lessons): a `prompt` in Markdown, an `interaction`, and an opti
   reads when they choose it. With `multiple` unset the learner chooses one, and any correct option is right; with
   `"multiple": true` they choose several, and must choose exactly the correct ones. True or false is a choice of two.
 - `textEntry` lists, for each blank of the prompt, the answers it `accepted`; a typed answer matches regardless of case,
-  full-width letters, spacing and trailing punctuation.
+  full-width letters, spacing and trailing punctuation. A `!` or `?` that ends the accepted answer counts, as in `n!`.
 - `extendedText` gives a `reference` answer; the learner's assigned model judges a written answer against it.
 - The browser checks every question before anything is saved and names the question number of each problem; it lists
   the first 10 problems and how many more there are.
@@ -143,7 +143,7 @@ original** takes it off. Learners read the original on the material's page and o
 presentation slide by slide as the deck lays it out, a recording in a player from a section's moment, and other formats
 by section. Each section stays searchable and citable, and a citation or a question to the tutor about a slide finds the
 slide's text. The browser draws a deck's slides itself, so a slide drawn imperfectly (an unusual chart or effect) can be
-checked against the original with **Open file**; slides never run scripts or follow links.
+checked against the original with **Open the original**; slides never run scripts or follow links.
 
 Learners find a material only once its collection is published too. A collection may contain study materials without
 practice sets.
@@ -167,12 +167,12 @@ of modules and lectures there, or let a [connected agent](#connect-an-agent) dra
 Each lecture teaches one **lesson**: a board its author builds up in steps, under the lecture's title. A lesson has
 pages, shown side by side in a row. Each page has regions: a figure region places its objects at positions, and a flow region stacks them in order.
 Objects are headings and Markdown text (both with math), labels, callouts, drawings (rectangles, ellipses, lines, arrows and
-paths), plots, images, illustrations, controls, scenarios and questions, coloured from one palette: ink, yellow, green, blue, red and violet. A question holds one
+paths), plots, images, illustrations, animations, controls, scenarios and questions, coloured from one palette: ink, yellow, green, blue, red and violet. A question holds one
 item, written as in a [practice set file](#import-a-question-bank). Each page has its own steps; a step adds, emphasizes
 (underline, circle or highlight) or erases objects of its page while its narration plays. A step can ask one of its
 page's questions (its `ask`); the lesson then waits until the learner answers it correctly. TestReady grades each
 answer and shows your feedback for it.
-The [lesson format](packages/shared/src/lesson.ts) and the [board objects](packages/shared/src/board-object.ts) it places
+The [lesson format](packages/shared/src/lesson/lesson.ts) and the [board objects](packages/shared/src/board/board-object.ts) it places
 define every field and limit.
 
 A plot sits in a figure region and draws graphs on one pair of axes: `x` is the range it shows, `y` fixes the other axis
@@ -191,7 +191,7 @@ function of `x` or a set of points, in a palette colour (blue by default):
 An expression is arithmetic of `x`: numbers, `pi`, `e`, `+ - * / ^`, brackets, and the functions sin, cos, tan, asin,
 acos, atan, sinh, cosh, tanh, exp, log (natural, or `log(x, base)`), log10, log2, sqrt, cbrt, abs, floor, ceil, round,
 sign, min and max. Where a function has no value (`sqrt(x)` below zero) its curve has a gap. The [plot
-limits](packages/shared/src/plot.ts) bound its expressions, graphs and points.
+limits](packages/shared/src/board/plot.ts) bound its expressions, graphs and points.
 
 #### Animate a figure or let the learner operate it
 
@@ -204,22 +204,38 @@ For motion alone, add a `cues` array to a step. This step highlights a path alre
 
 ```json
 { "id": "follow", "say": "Follow the lower branch.", "ops": [],
-  "cues": [{ "object": "wire", "track": "trace", "at": 0.2, "until": 0.9, "from": 0, "to": 1 }] }
+  "cues": [{ "object": "wire", "track": "trace", "at": { "said": "the lower branch" }, "from": 0, "to": 1 }] }
 ```
 
-Times run from 0 to 1 across the step. Each narration clip gets an equal share, and silent steps use reading time.
+It starts when the voice says "the lower branch" and ends with that phrase. An operation takes an `at` too, so an object
+can appear, or be marked, as it is named: `{ "op": "add", "id": "lamp", "at": { "said": "the lamp" } }`.
+
+- Copy the phrase exactly from `say`. Add `"nth": 2` for the second time it is said, or `"edge": "end"` for when it is over.
+- `until` ends a movement at another phrase.
+- Write `say` as it is spoken, without symbols, units or long numbers: "twelve point five percent". Put the written form
+  in `caption`, which learners read.
+- A number from 0 to 1 also works, as a share of the step. Use one way or the other in a step.
+- List a step's operations in the order they happen.
+
+To point at one thing on a full page, give the step a `focus`. Everything else steps back from that moment to the end of
+the step, and comes forward when the learner moves something:
+`"focus": [{ "objects": ["lamp"], "at": { "said": "the lamp" } }]`. An entry with no objects ends it earlier.
+
+Moves, turns and growth start and stop gently. Add `"ease": "steady"` for one speed. The **Narration** card says when some
+moments are estimated, because the site's speech provider gives no word times for the language. Silent steps use reading time.
 Keep intervals on each track in order without overlap. The figure holds its final pose until another cue changes it
-or the step erases the object. Reduced motion shows the settled pose. Use words to explain changes that matter.
+or the step erases the object. What first fades in from `opacity` 0 is hidden until then. Reduced motion shows the settled pose. Use words to explain changes that matter.
 
 | Track | Values |
 | --- | --- |
 | `x`, `y` | Translation in percent of the object's own width or height, from −100 to 100 |
 | `rotate` | Degrees from −3600 to 3600, optionally around a `pivot` given as two percentages, default `[50, 50]` |
-| `scale`, `opacity` | Size factor from 0 to 8, or opacity from 0 to 1 |
-| `scaleX`, `scaleY` | Width from the left or height from the bottom, factor from 0 to 8. A rotation pivot sets the shared origin when combined. |
+| `scale`, `opacity` | Size factor from −8 to 8, where a negative one mirrors, or opacity from 0 to 1 |
+| `scaleX`, `scaleY` | Width from the left or height from the bottom, factor from −8 to 8. A rotation pivot sets the shared origin when combined. |
 | `trace` | Fraction of a line, arrow or path to highlight, from 0 to 1 |
 | `value` | A slider or switch position from 0 to 1. Switches turn on at 0.5. |
 | `state` | An available destination state of a scenario. Give only `object`, `track`, `at` and `to`. |
+| `view` | One of a [model's](#show-something-in-3d) views, as `to` |
 
 To let learners rotate a drawing called `arm`, place this object in a flow region called `notes`.
 Add both objects in the same step or add the arm first.
@@ -234,14 +250,73 @@ Use `input: "switch"` for two positions. To demonstrate the movement, animate th
 Each binding drives one property of a visible drawing, label, plot, image or illustration in a figure on that page.
 While the control is visible, it owns that property. Erase it before or alongside its target.
 
+#### Let learners take hold of things, and show the numbers behind them
+
+Add `"drag": true` to a binding that turns or moves a whole object (`rotate`, `x` or `y`), and learners can pull the
+object itself. The control stays on the page. It shows the value, and people who use a keyboard move it there.
+
+Give the control a `range`, and it stands for a quantity that the rest of the page can calculate with, by the control's `id`:
+
+```json
+[
+  { "id": "ohms", "kind": "control", "region": "notes", "text": "Resistance", "input": "slider", "initial": 0.5,
+    "range": [10, 100], "unit": "Ω", "bindings": [] },
+  { "id": "amps", "kind": "readout", "region": "notes", "text": "Current", "value": "12 / ohms", "unit": "A", "decimals": 2 },
+  { "id": "law", "kind": "plot", "region": "figure", "box": { "x": 5, "y": 5, "width": 90, "height": 80 },
+    "x": [10, 100], "y": [0, 1.3], "xLabel": "Ω", "yLabel": "A",
+    "graphs": [{ "fn": "12 / x" }, { "at": ["ohms", "amps"], "color": "red", "drag": true }] }
+]
+```
+
+- A `readout` shows a number the page works out. Later expressions can use it by its `id` too.
+- An `at` graph is a point that stands where two expressions put it. With `drag` learners pull it along each axis that is
+  the name of a control and nothing else.
+- When something does not follow the slider evenly, list it under the control's `computed`:
+  `{ "object": "arrow", "track": "scaleY", "value": "amps / 1.2" }`, in the track's own units.
+- Names use letters, digits and `_`. Expressions take the arithmetic and functions of plots. Angles are in radians, so
+  write `sin(angle pi / 180)` for degrees.
+- Everything an expression names is on the board while it is used, and a plot that names quantities has its own `y`.
+
+The sample course's lesson *How a turning coil makes electricity* uses all of these.
+
 For actions that depend on earlier choices, use a `scenario`. Its first state is the starting point. Each state has
 an `id`, a description in `text` and a list of `actions` with button text and a destination `to`. Each binding
 adds a `when` list of state IDs. It uses `to` in those states and `from` in all others.
-See the [shared limits and track definitions](packages/shared/src/lesson-motion.ts).
+See the [shared limits and track definitions](packages/shared/src/lesson/lesson-motion.ts).
 
-Operating a control pauses playback. **Reset control** restores that control to the paused demonstration.
+Operating a control pauses playback. **Reset** with the control's name restores it to the paused demonstration.
 Play resumes the explanation. Replaying or moving to a step clears local experiments.
 A downloaded lesson file includes the authored controls and cues. Import it into TestReady to play it again.
+
+#### Show something in 3D
+
+Use a `model` for something learners should turn round and look into: how parts fit, what is behind, which way something
+turns. When one side shows it all, an illustration is clearer. A model is made of simple shapes, so it suits machines,
+circuits, solids and molecules, and not a heart or a leaf.
+
+```json
+{ "id": "hinge", "kind": "model", "region": "figure", "box": { "x": 0, "y": 0, "width": 100, "height": 100 },
+  "alt": "A door on a hinge",
+  "parts": [
+    { "id": "post", "text": "Post", "shapes": [
+      { "shape": "rod", "radius": 0.15, "from": [0, 0, 0], "to": [0, 4, 0], "color": "steel" }] },
+    { "id": "door", "text": "Door", "turns": { "axis": "y" }, "shapes": [
+      { "shape": "box", "size": [2.4, 3.6, 0.15], "at": [1.4, 2, 0], "color": "wood" }] }],
+  "views": [{ "id": "front", "text": "Front", "yaw": 25, "tilt": 15 }, { "id": "above", "text": "Above", "yaw": 0, "tilt": 85 }] }
+```
+
+- Lengths are in any unit, as the model is fitted to its box. `x` runs to the right, `y` up and `z` towards the reader.
+- `parts` are what learners can name and point at. A part turns about its own line when it has `turns`, and slides when
+  it has `slides`, how far along `x`, `y` and `z`.
+- Shapes are `box`, `ball`, `rod` (a cone with `tip`), `ring` and `plate`, a flat outline with a thickness.
+- `views` are places to look from. The model opens at the first, and a cue goes to another:
+  `{ "object": "hinge", "track": "view", "at": { "said": "from above" }, "to": "above" }`.
+- Cues and controls move a part by its `part` id: `rotate` in degrees, clockwise as seen from the end the axis
+  points to (from the right, from above or from the reader), `value` from 0 to 1 to slide it, and `opacity` to
+  look inside.
+
+Learners turn a model by pulling it or with the arrow keys, which pauses the lesson, and choose a part by its name.
+**Reset** goes back to the lesson's own view. The sample course's lesson *How a turning coil makes electricity* opens with a model.
 
 #### Animate part of an illustration
 
@@ -272,7 +347,7 @@ definitions they refer to: gradients, patterns, clip paths, masks, filters (blur
 blend, composite, merge, morphology, turbulence and displacement), markers such as arrowheads, and symbols to reuse.
 Every reference is local, `url(#id)` or `href="#id"`, and names a definition of the right kind. Trace a `path`, `line`
 or `polyline`. Give the illustration meaningful `alt` text. Scripts, style sheets and `style` attributes, links,
-embedded or external files, `feImage` and SVG animations are excluded. The [drawing vocabulary](packages/shared/src/illustration.ts) limits each drawing
+embedded or external files, `feImage` and SVG animations are excluded. The [drawing vocabulary](packages/shared/src/board/illustration.ts) limits each drawing
 to 48,000 characters, 800 elements and 24 levels. The whole page must still fit one lesson save.
 
 #### Point at parts of a photo or slide
@@ -310,8 +385,8 @@ file to add narration, mark parts or put questions beside it, then import it aga
 - **An SVG figure**, such as a diagram exported from Inkscape, Illustrator, Figma or draw.io, stays a drawing: it is sharp
   at any size, and each element with an id is a part that steps can mark, move or trace by name, as in an illustration written
   in the lesson file. The browser writes its styles as attributes and leaves out editors' data, and the figure's
-  `<title>` becomes its alt text. A drawing that needs clips, masks, filters or embedded pictures is added as a picture
-  instead, and the editor says so.
+  `<title>` becomes its alt text. A drawing that needs an embedded picture, a file from elsewhere or styles the
+  browser cannot write as attributes, or that is too large, is added as a picture instead, and the editor says so.
 - **A picture** (a photo or a scan) is stored as a lesson image; name its parts in the lesson file as above.
 - **A Lottie animation** (Bodymovin JSON, as After Effects, Figma plugins and LottieFiles export it) is stored as a
   lesson file and shown by an `animation` object. Its images must be embedded, and its fonts must name no file.
@@ -349,7 +424,7 @@ The lecture editor plays the draft lesson as learners see it. There you can:
   voice, and listen before publishing. It voices a long lesson in rounds, and the **Narration** card shows how many
   spoken steps are ready. **Publish** first prepares any narration still missing, then publishes; a lecture is published
   only with every step voiced. If the speech provider fails, the lecture stays unpublished; try again. Changing
-  a step's narration, or the site's voice, means preparing again before the next publication. On a site without speech,
+  a step's narration, or the site's voice or its pace, means preparing again before the next publication. On a site without speech,
   lectures publish without narration.
 
 A connected agent can also write the lesson. Everything it writes is a draft for you to review.
@@ -367,6 +442,7 @@ Under **Details**, set the lecture's title, objectives, cited sections and check
 
 Publish the learning, each module and each lecture to show them to the collection's audience.
 
+- Someone who already has the site open sees the change within ten minutes, or at once when they reload the page.
 - Withdrawing a module hides its lectures.
 - A published learning or lecture can't be deleted, nor can a module that is published or holds a published lecture.
   Withdraw them first.
@@ -380,7 +456,8 @@ A learner opens a lecture and chooses **Start the lesson**. The learner sets the
 
 - **Next step** and **Previous step**, or the → and ← keys, move one step at a time. **Play** goes on by itself,
   **Replay this step** says the current step again, and the learner can change the speed and turn captions on or off.
-  The timeline slider reads "Page 2 of 3 · Step 4 of 6" and moves to any step up to the next unanswered question.
+  The timeline slider moves to any step up to the next unanswered question. Beside it, on wider screens, is the step on the
+  current page, such as "4/6"; a screen reader hears "Page 2 of 3 · Step 4 of 6".
 - Each step plays its narration from clips voiced once, before the lecture was published. When the site has no speech
   provider, narration shows as captions.
 - At a step that asks a question, the lesson waits until the learner answers it on the board correctly. TestReady grades
@@ -520,7 +597,7 @@ is saved; staff can't see it.
 
 How much an account keeps is bounded by its quotas, which the site owner sets (see [Limits and quotas](#limits-and-quotas)):
 its own learnings, its boards in each learning (a lecture's board does not count), the files it stores (its own materials'
-originals, the images on its boards and in the lectures of its own learnings) and the text it adds (its own materials'
+originals, the images in the lectures of its own learnings and the pictures shown to the assistant) and the text it adds (its own materials'
 sections, its boards' items and the lesson pages of its own learnings). When an account reaches a quota, TestReady says
 how much it uses of how much it may. Each account also keeps up to 500 tutor conversations across Search, Practice and
 Learning, each of up to 50 questions.
@@ -528,92 +605,65 @@ Learning, each of up to 50 questions.
 **Download my data** under **Settings → Privacy & data** downloads everything your account keeps in one JSON file: your
 learnings with their lessons, your boards (your own and those on lectures, with the tutor notes and drawings you kept),
 materials and progress, your practice and exam attempts with your answers, and your tutor conversations of every kind
-(Search, Practice and Learning) with your questions and saved follow-up messages. The download works after feature
+(Search, Practice and Learning) with your questions and saved follow-up messages, and the feedback you sent on lectures.
+The download works after feature
 access ends and includes each tutor reply while you can still open it in the conversation.
 
 ## AI settings
 
-The deployment decides which provider endpoints staff may use and holds the key that encrypts saved provider keys; see
-[Configure AI](DEPLOYMENT.md#configure-ai). Everything else is set in TestReady. AI stays unavailable until a model
-profile is saved as the site default or assigned to the learner's group.
+Each organization runs its AI on its own keys, and no other organization can use them. The deployment decides which
+provider addresses may be used and holds the key that encrypts what you save ([Configure AI](DEPLOYMENT.md#configure-ai)).
+Everything else is under **Manage → AI**, for owners and the role **AI manager**. The page lists each part with how it stands
+now; open one to change it. Until a model is connected, written answers cannot be marked.
 
-Sign in as an owner, or as a manager with **View AI configuration** and **Edit AI provider settings and rotate the API
-key**. Expand **AI → Models** in the manager sidebar. Each panel has its own link. When the sidebar shows only
-icons, select the Models icon to open the same menu.
+### Models
 
-Start in **Model profiles**. On a new site, select **Add a new API key**. Once you save the key, the same page
-offers **Create a model profile**. The list marks the site default and profiles assigned to groups.
+**Connect a model** takes three steps:
 
-### System prompt
+1. Who runs it. For a provider that is not listed, choose **Another provider** and enter the address of its
+   OpenAI-compatible API. Such a model is used for text only.
+2. Your organization's key for them. A key the provider refuses is not kept.
+3. Which of their models. Type part of a name to find it among what the provider lists, or enter one it does not list.
+   A provider may list models that your account cannot use, or that are slow to answer. TestReady then says which it is.
 
-The **System prompt** is the site's own instructions for every AI request it makes: tutor replies of every kind,
-question generation and written-answer grading. Write there what every answer must follow, such as the audience, tone,
-language rules or your institution's policies; TestReady sends no such rules of its own. The system prompt comes first in
-each request, ahead of the task's instructions, and the teaching guides and tutor skills apply within it. A new site has
-none, and an empty system prompt sends nothing. It holds up to 4,000 characters.
+The model is tried with one small question before it is saved. The first is the one everyone uses. Open a model to change
+it, to try it again, or to make it everyone's. **Advanced AI settings** hold thinking effort, limits, sampling, the
+timeout and retries; what is left empty is the provider's own. A model that everyone or a group uses cannot be deleted.
 
-Before saving, expand **Try it on the tutor** under the text. The tutor answers a sample question as it answers learners,
-with the draft in place of the saved system prompt, on your own model and daily allowance; nothing is saved. **Save system
-prompt** applies it to the next request; the change is recorded in **Audit history**. Reading it needs **View AI
-configuration**, and changing or trying it **Edit AI provider settings and rotate the API key**.
+### Who may use how much
 
-### API keys
+What someone asks and what they are answered counts toward their tokens for the day, which start again at midnight UTC.
+0 means no AI. The amount comes from the first of these that says something:
 
-Under **API keys**, select **Add a new API key**, choose a provider and enter a name and the key. TestReady supplies
-the provider's API root. For OpenAI-compatible models and pi-image, choose or enter a deployment-approved base URL.
-TestReady encrypts the key and never shows it again. Several profiles and media capabilities can share a key.
+1. the person's own, on their page under **Manage → People**, which also shows what they used today;
+2. their group's, when the group has a model of its own;
+3. the amount for everyone.
 
-- **Replace key** stores a new key under the same name. TestReady checks each linked model profile, speech service
-  and transcription service. If any check fails, the current key stays active.
-- **Delete key** removes a key that nothing uses. A key that a model profile or a media capability uses cannot be
-  deleted: give them another key first.
-
-### Model profiles
-
-1. Select **Create a model profile** and choose the provider, the API key (which decides the endpoint) and the model.
-   - **Fetch models** lists the models available to the key and supported by the provider's pi catalogue.
-     OpenAI-compatible profiles take the endpoint's own model IDs and use text input.
-   - Advanced settings include reasoning effort, token budget, temperature, Top P, a timeout and retries.
-2. **Save profile** verifies that the selected model can return a result through a tool call.
-3. When there is no usable default or saved profile, the first profile suggests **Use as the site default**. Clear that
-   option to save a profile for group assignment only.
-
-**Delete profile** removes a profile that is neither the site default nor assigned to a group; its API key stays.
+Under **Groups with a model of their own**, a group gets a model, an amount and a number. Someone in several of these
+groups gets the model and the amount of the one with the lowest number; at the same number, the group made first.
+**Take away** can be undone.
 
 ### Speech, transcription and images
 
-Voice and images are optional. Learners can always type and read. Open **Media** and expand the service you want
-to configure. Choose a provider, an API key and a model. Speech and transcription support Fish Audio, OpenAI and
-Google. Images use a pi-image gateway. Leave the voice empty for the provider's default. Saving speech synthesizes a short phrase.
-Saving transcription sends a synthetic voice clip. A failed test leaves the previous setting in place.
-**Turn off** removes a capability. The deployment must approve each key's endpoint, as for model profiles. Learners also need the **Listen to
-tutor replies read aloud** (`speech.use`) or **Let the tutor create images** (`images.generate`) grant. Voice questions
-use the existing tutor grants.
+These are off until you turn them on, each with a provider, a key and a model. Fish Audio, OpenAI and Google provide
+speech and transcription, and a pi-image service provides images. Speech has one voice, and may have others for single
+languages, each with its pace. Speech is tried with a short phrase and transcription with a short clip before they are
+saved. **Turn off** can be undone.
 
-### Daily tutor allowances
+With transcription on, people can say a question to their assistant, for up to a minute. What they said is written into the
+box, to read over and send. The recording is not kept. People whose model reads pictures can also attach or paste one, such
+as a photo of their working. Only they can see it, it counts toward their file storage, and it is deleted with the conversation.
 
-Every request on a learner's model (tutor questions, generation, short-answer grading) counts the tokens it sends and
-receives toward the learner's daily allowance, which resets at midnight UTC. An allowance of 0 means no tutor. Each learner
-has one allowance:
+### Instructions
 
-1. their own, set under **Users** on the account by an AI configuration editor who can read the accounts;
-2. otherwise the allowance of their group assignment (below), the same assignment that gives them their model;
-3. otherwise the default under **AI → Models → Daily tutor allowance**, for learners without a group or personal allowance.
+What you write here is sent before everything your organization's AI is asked: whom it speaks to, in what tone, and the rules
+it keeps. TestReady sends no such rules of its own. It holds up to 4,000 characters.
 
-### Group assignments
+### API keys
 
-Open **Group assignments** from the manager navigation, or select **Assign to a group** on a saved profile. The page
-lists each visible learner group with its profile, priority and daily allowance, and the profile list shows whether a
-profile is assigned to a group.
-
-- Select a learner group, choose a saved model profile, a priority and a daily allowance, or choose **Uses site default**
-  to clear the assignment.
-- Generation, explanations and short-answer grading use the assigned profile. If several of a learner's groups are
-  assigned, the lowest priority number decides both the model and the allowance; between equal numbers, the group
-  created first decides. Learners without a matching assignment use the site default.
-- Viewing the page needs AI configuration read access and learner group read access. Assigning a profile needs AI
-  configuration edit access and edit access to that group.
-- The groups and accounts still need the learning-tool permissions for each operation.
+Keys are encrypted and never shown again. The page says what uses each one. **Replace key** first tries the new key with
+everything that uses it, and keeps the old one if any of that fails. A key in use cannot be deleted. Only people enter,
+replace and delete keys; an agent cannot, whatever roles it holds.
 
 ### Tutor skills
 
@@ -665,8 +715,8 @@ check the agent's name and where its access goes, and choose its access:
 
 - **Read:** the learnings, collections, materials and question banks available to your account.
 - **Read and draft:** also create learnings, write drafts of their syllabus and lectures, write each lecture's lesson
-  (`write_lesson` returns validation problems and layout warnings for the agent to fix), upload or generate lesson
-  images, prepare narration, and bring sources as materials: the text of a collection's material draft (with content
+  (`lesson_guide` says how to write a good one, `check_lesson` lists what to improve, and `view_page` shows the agent
+  a page as learners see it, where the site has a browser for it), upload or generate lesson images, prepare narration, and bring sources as materials: the text of a collection's material draft (with content
   rights on the collection) or of your own material in a learning. Agents send text and images up to 1 MB; you
   attach original files and larger images in the editor.
 
@@ -680,7 +730,7 @@ lists your agents, and **Disconnect** ends an agent's access at once. See
 Every supported language translates the whole interface. The owner chooses the languages offered to visitors and the
 default under **Site → Languages** in the manager workspace; until then all are offered.
 
-- Visitors change the interface language from the header's language menu; signed-in accounts choose the theme and accent under **Settings → Appearance**. A visitor whose saved language is turned off
+- Visitors change the interface language from the header's language menu, and signed-in accounts from their account menu; accounts choose the theme and accent under **Settings → Appearance**. A visitor whose saved language is turned off
   sees the default, and visitors without a saved choice get their browser language when it is offered.
 - The setting is stored in D1, audited, and delivered with the session, so it applies before sign-in.
 - Study content isn't translated. The same page sets the site's single **content language**, the language every exam,

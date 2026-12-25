@@ -8,7 +8,7 @@ import * as XLSX from 'xlsx'
 import { materialSectionLimits, supportedLocales } from '@testready/shared'
 
 /**
- * How the browser reads each document format into a material's sections (`src/ui/documentText.ts`, `pdfText.ts`,
+ * How the browser reads each document format into a material's sections (`src/ui/documents/documentText.ts`, `pdfText.ts`,
  * `ocr.ts`), on small documents built here: their structure, a deck's order and notes, equations, tables, images, the
  * splitting of documents without structure, and the offer and loading of text recognition for scanned PDF pages.
  */
@@ -31,12 +31,12 @@ const server = await createServer({
   },
 })
 after(() => server.close())
-const { readSections, textSections } = await server.ssrLoadModule('/src/ui/documentText.ts')
-await server.ssrLoadModule('/src/ui/pdfText.ts')
+const { readSections } = await server.ssrLoadModule('/src/ui/documents/documentText.ts')
+await server.ssrLoadModule('/src/ui/documents/pdfText.ts')
 const { GlobalWorkerOptions } = await import('pdfjs-dist/legacy/build/pdf.mjs')
 GlobalWorkerOptions.workerSrc = require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
-const { textRecognizer } = await server.ssrLoadModule('/src/ui/ocr.ts')
-const { ocrLanguages } = await server.ssrLoadModule('/src/ui/ocrFiles.ts')
+const { textRecognizer } = await server.ssrLoadModule('/src/ui/documents/ocr.ts')
+const { ocrLanguages } = await server.ssrLoadModule('/src/ui/documents/ocrFiles.ts')
 const tesseract = await server.ssrLoadModule('/tests/fixtures/tesseract.mjs')
 
 const labels = {
@@ -154,6 +154,23 @@ test('an EPUB book is read in spine order, its MathML as LaTeX, its tables as Ma
   ])
 })
 
+test('an EPUB book keeps every chapter, wherever it is in the file and however its elements are closed', async () => {
+  const book = (chapters, files) => zipped('book.epub', {
+    'META-INF/container.xml': '<container><rootfiles><rootfile full-path="OEBPS/package/book.opf"/></rootfiles></container>',
+    'OEBPS/package/book.opf': `<package><manifest>${chapters.map(([href, type = 'application/xhtml+xml'], index) => `<item id="c${index}" href="${href}" media-type="${type}"/>`).join('')}</manifest><spine>${chapters.map((_, index) => `<itemref idref="c${index}"/>`).join('')}</spine></package>`,
+    ...files,
+  })
+  const chapter = (head, body) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`
+  const files = {
+    'OEBPS/text/one 1.xhtml': chapter('<title/><script src="a > b.js"/>', '<h1>One</h1><p>First.<br/>Line &nbsp;two.</p><p><a id="x"/>After an anchor.</p>'),
+    'OEBPS/package/two.xml': chapter('<title>Two</title>', '<h1>Two</h1><p>Second.</p>'),
+  }
+  assert.deepEqual((await read(book([['cover.svg', 'image/svg+xml'], ['../text/one%201.xhtml#start'], ['two.xml']], files))).map(({ locator, text }) => [locator, text]),
+    [['One', 'First.\nLine two.\n\nAfter an anchor.'], ['Two', 'Second.']])
+  // Part of a book is not passed off as the whole.
+  await assert.rejects(read(book([['../text/one%201.xhtml'], ['gone.xhtml']], files)))
+})
+
 test('Markdown and HTML documents are Markdown sections by their headings, their tables as Markdown tables', async () => {
   assert.deepEqual(await read(new File(['# Ohm\n\nVoltage is $V = IR$.\n\n| Quantity | Unit |\n| --- | --- |\n| Voltage | V |\n'], 'ohm.md')),
     [{ locator: 'Ohm', text: 'Voltage is $V = IR$.\n\n| Quantity | Unit |\n| --- | --- |\n| Voltage | V |', format: 'markdown' }])
@@ -173,8 +190,6 @@ test('plain text is split at paragraph ends into sections of about the target si
   assert.equal(ranges[0][0], 1)
   assert.equal(ranges.at(-1)[1], paragraphs.length * 3 - 1)
   ranges.slice(1).forEach(([from], index) => assert.equal(from, ranges[index][1] + 2))
-  // Pasted text takes the same path.
-  assert.deepEqual(textSections(paragraphs.join('\n\n'), labels), sections)
 })
 
 test('a CSV file is split into row ranges, each section a Markdown table under the header row', async () => {

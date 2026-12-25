@@ -1,10 +1,10 @@
-import type { CoursePack } from '../../../scripts/catalog/learning-pack.ts'
+import type { CoursePack } from '../../../scripts/course-pack.ts'
 
-/** The smallest course pack: one practice set, one study guide, one exam, and a learning in `learning.json`. */
+/** A small course: two practice sets, a study guide, an exam, and a learning of four lessons in `learning.json`. */
 export const coursePack: CoursePack = {
-  collection: { id: '01a25000-0000-7000-8000-000000000001', title: 'Course pack fixture' },
+  collection: { title: 'Sample course', summary: 'Where water goes, and how a circuit works: a short course to try the site with.', subject: 'Science' },
   practiceSets: [{
-    slug: '01a25000-0000-7000-8000-000000000010',
+    id: '01a25000-0000-7000-8000-000000000010',
     title: 'Circuit basics',
     questions: [
       {
@@ -37,13 +37,42 @@ export const coursePack: CoursePack = {
         },
       },
     ],
+  }, {
+    id: '01a25000-0000-7000-8000-000000000050',
+    title: 'The water cycle',
+    questions: [
+      {
+        id: '01a25000-0000-7000-8000-000000000051',
+        item: {
+          prompt: 'What turns liquid water at the sea’s surface into vapour?',
+          interaction: { kind: 'choice', options: [{ text: 'Cold air' }, { text: 'Energy from the sun', correct: true }, { text: 'The pull of the moon' }] },
+          explanation: 'The sun warms the surface, and the fastest molecules leave as vapour: **evaporation**.',
+        },
+      },
+      {
+        id: '01a25000-0000-7000-8000-000000000052',
+        item: {
+          prompt: 'Water vapour rises and cools. What does it become?',
+          interaction: { kind: 'choice', options: [{ text: 'Tiny droplets in a cloud', correct: true }, { text: 'Salt' }, { text: 'Warm wind' }] },
+          explanation: 'Cool air holds less vapour, so some of it **condenses** into droplets.',
+        },
+      },
+      {
+        id: '01a25000-0000-7000-8000-000000000053',
+        item: {
+          prompt: 'Where does most rain over land start?',
+          interaction: { kind: 'choice', options: [{ text: 'In rivers' }, { text: 'In the ocean', correct: true }, { text: 'Underground' }] },
+          explanation: 'Most evaporation is over the ocean, and wind carries the vapour inland.',
+        },
+      },
+    ],
   }],
   materials: [{
     id: '01a25000-0000-7000-8000-000000000020',
     title: 'Circuit basics guide',
     edition: 'Course pack fixture',
     sourceUrl: '',
-    bankSlugs: ['01a25000-0000-7000-8000-000000000010'],
+    practiceSetIds: ['01a25000-0000-7000-8000-000000000010'],
     sections: [
       { id: '01a25000-0000-7000-8000-000000000021', locator: '1 Current', text: 'Current is the rate at which charge flows. Ohm’s law gives the current through a resistor: the voltage across it divided by its resistance.', format: 'plain' },
       { id: '01a25000-0000-7000-8000-000000000022', locator: '2 Power', text: 'Power is the rate at which a load uses energy. For a resistive load it is the voltage across the load times the current through it.', format: 'plain' },
@@ -51,6 +80,6 @@ export const coursePack: CoursePack = {
   }],
   exams: [{
     id: '01a25000-0000-7000-8000-000000000030', title: 'Circuit basics check', minutes: 10, passPercent: 50,
-    sections: [{ slug: '01a25000-0000-7000-8000-000000000010', count: 2 }],
+    sections: [{ setId: '01a25000-0000-7000-8000-000000000010', count: 2 }],
   }],
 }

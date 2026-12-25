@@ -1,4 +1,4 @@
-import { agentLimits, aiTraceRetentionLimits, minuteMs, tutorConversationLimits, type Locale } from '@testready/shared'
+import { agentLimits, aiTraceRetentionLimits, type Locale } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
 import type { useI18nStore } from '@/i18n/store'
 
@@ -26,15 +26,10 @@ const policyLabels = {
   privacyData: 'settingsPrivacyHeading',
   connectedAgents: 'settingsAgentsHeading',
   downloadMyData: 'accountExport',
-  saveConversations: 'settingsSaveAiConversations',
-  reportAnswer: 'workspaceTutorReport',
+  saveConversations: 'assistantKeep',
+  pastConversations: 'assistantPast',
   lectureFeedback: 'lectureFeedback',
-  readAloud: 'tutorVoiceRead',
   disconnect: 'settingsAgentDisconnect',
-  agentRead: 'agentAccessRead',
-  agentAuthor: 'agentAccessAuthor',
-  search: 'navSearch',
-  practice: 'savedPracticeTitle',
   learning: 'learningTitle',
 } as const satisfies Record<string, TextKey>
 
@@ -44,12 +39,10 @@ const policyLabels = {
  */
 export function policyValues(i18n: Pick<ReturnType<typeof useI18nStore>, 't' | 'n'>): Record<string, string> {
   const days = (count: number) => i18n.t('settingsSaveAiConversationsDays', { n: i18n.n(count) }, count)
-  const minutes = (count: number) => i18n.t('examStartMinutes', { n: i18n.n(count) }, count)
   return {
     appName: i18n.t('appName'),
     retentionDefault: days(aiTraceRetentionLimits.defaultDays),
     retentionMax: days(aiTraceRetentionLimits.maxDays),
-    searchContinuity: minutes(tutorConversationLimits.searchTtlMs / minuteMs),
     agentConnection: days(agentLimits.sessionDays),
     ...Object.fromEntries(Object.entries(policyLabels).map(([name, key]) => [name, i18n.t(key)])),
   }

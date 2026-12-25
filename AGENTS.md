@@ -1,285 +1,97 @@
-# AGENTS.md
+# TestReady
 
-Architecture reference for **TestReady**, a multi-user exam-preparation SaaS that runs on Cloudflare.
+TestReady is a place to learn any subject. People and their AI agents write courses; learners study them on a board that a lesson builds up step by step, and a tutor teaches on that same board. It is a hosted website: a Vue app served by a public Cloudflare Worker, and a private Hono application Worker with D1, R2 and KV.
 
-## Release target
+What we build for:
 
-TestReady ships only as a responsive website: a Vue app served by a public Cloudflare Worker, and a private application Worker backed by D1, R2 and KV. Follow the [deployment guide](DEPLOYMENT.md) and the [release checks](design/saas.md#implementation-sequence-and-release-gates).
+- **Active learning.** The learner predicts, answers, draws and asks. The tutor suggests and explains; the learner stays in charge of their work.
+- **Many organizations on one platform,** each with its own people, content, roles and AI keys. We are redesigning toward this now.
+- **Agents as colleagues.** An agent someone connects through MCP prepares courses and helps run the organization, in the roles its person gives it and never beyond their own. Teaching learners is our own tutor's.
 
-## Working on hosted features
+## The redesign
 
-- Identify the learners, staff roles and groups a feature affects before designing it. Account for their workflows, exam catalog, locale, permissions and configuration. Give participants a usable default and add settings where requirements differ.
-- Reuse the existing account, group and collection policies. Define the scope of each setting and how defaults and overlapping group assignments resolve. Enforce access and shared configuration in the application Worker, and keep learner data and provider credentials within their authorized scope.
-- Verify workflows with distinct accounts or groups, including the default and restricted cases, and overlapping memberships when a feature resolves group settings. Use the seeded local preview for development.
-- Build for production: no special cases keyed on hostnames or vendors, no magic numbers inside handlers, no compatibility shims. Put varying behaviour in typed settings or configuration and named limits in shared contracts. Prefer a maintained library over hand-written infrastructure.
-- Read [design/saas.md](design/saas.md) for data ownership, provider routing and deployment, and [design/authorization.md](design/authorization.md) for identity, roles, group permissions and collection access. [design/glossary.md](design/glossary.md) defines the domain terms.
+The code is single-tenant until phase 1, organizations and access, lands. [design/README.md](design/README.md) says what is built and what comes next, and [design/platform-redesign.md](design/platform-redesign.md#build-order) numbers the phases.
 
-## Tech stack
-
-- **Frontend:** Vue 3, Vite, Pinia, Vue Router (hash history), vue-i18n (Composition API, messages compiled at run time without `eval`), TypeScript, Tailwind CSS 4, and shadcn-vue components (reka-ui, lucide icons) themed by `ui/theme.css`, whose tokens resolve to the Material You colour roles (`--md-*`, with the dark theme and accent palettes) in `assets/main.css`. Uploads are read in the browser: pdf.js, mammoth and the other importers into sections, tesseract.js for scanned pages, @jvmr/pptx-to-html to draw a presentation's slides (as HTML, sanitized by DOMPurify), SVGO to write an SVG figure in the lesson's illustration vocabulary, lottie-web (its light SVG build, which runs no expressions) to play Lottie animations, mediabunny to decode audio and video into speech clips, and hash-wasm for the SHA-256 of a streamed upload.
-- **Workers:** Hono on Cloudflare Workers, D1 (SQLite), one private R2 bucket (`FILES`) for every stored file (lecture narration clips, materials' original files, board and lesson images, practice question images), KV for agent OAuth state (`OAUTH_KV`), rate-limit bindings. TestReady admits people itself: staff-issued one-time links and passkeys through `@simplewebauthn/server` and `@simplewebauthn/browser`, and optional Google, Microsoft or other OpenID Connect sign-in through `openid-client`, with providers the owner manages under Site → Sign-in; it sends no email. `@11ty/gray-matter` parses `SKILL.md`, and `stopword` builds passage search terms.
-- **Agents (MCP):** `@modelcontextprotocol/sdk` mounted with `@hono/mcp` serves the MCP server; `@cloudflare/workers-oauth-provider` serves OAuth discovery, client registration, tokens and refresh.
-- **AI:** `@earendil-works/pi-ai` and `@earendil-works/pi-agent-core` pinned to 1.8.x. The provider registry uses pi's text adapters and model catalogue. Tutor tools use Zod-derived JSON Schemas. Image generation uses pi-image and voice uses guarded HTTP.
-- **Shared contracts:** `packages/shared` (`@testready/shared`) holds browser-visible types, limits and capability predicates.
-- **Package management:** one pnpm workspace (`frontend`, `workers`, `packages/shared`) and one lockfile. Both apps import the shared contract as `@testready/shared`.
-
-## Source layout
-
-```text
-frontend/src/
-  main.ts, App.vue
-  app/          router, shell (AppShell, AccessGate: the one gate that admits a page by its route's `meta.access`;
-                ManagerLayout: the manager workspace frame), session store, HTTP client (hostedRequest, whose `keepalive` lets a save sent as the page goes away outlive it, hostedStream,
-                withQuery, typed error codes), useRequestTask (one request at a time with its outcome message), useDraft (an editor's
-                draft, dirty state, discard and conflict reload), sign-in (SignInOptions, ProviderButtons, passkeys.ts,
-                providerSignIn.ts, useSignIn.ts, signedInAccount.ts), the practice attempt client and start handoff (attempts.ts,
-                practiceHandoff.ts) shared by Practice, lectures and Exams, navigation (manager sections, their access and
-                `managerLinks`; pageAccess.ts, useSiteNavigation.ts), paged reads (paging.ts: usePagedList, and readWhole, a record
-                read whole a page at a time and again from its first page when it changes), materials of both scopes (materials.ts:
-                a material read a page of sections at a time, originals stored in one request or R2 parts, audio and video
-                transcribed in rounds and refused before sending while the site does not transcribe, section batches), the
-                content API both content editors call (contentApi.ts, catalogFiles.ts, storedImages.ts), agent access labels
-                (agentAccess.ts), role labels (roles.ts), media capability labels (mediaLabels.ts), the page a location shows (place.ts), a schema issue in the interface language
-                (schemaIssues.ts), and the product's name and logo (product.ts)
-  features/     exams, practice, learning, search, generate, manage, ai-settings, tutor-skills, data-privacy, site-settings,
-                account (Settings with Sign-in methods and Connected agents, the join page `/join`, the provider sign-in return
-                page `/signed-in`, the agent consent page `/connect`, policies)
-                Each feature owns its views, composables and api.ts. Features never import other features.
-                manage/ holds ManagerView (the collection, user, group and audit sections, nested routes under `/manager` with
-                first-page group and collection directories and their cursors. Each directory has scoped page and ID reads
-                for continuation and for records opened by path) and GrantChecklist, the one checklist of grants for an
-                account, a learner group and a manager's group or collection delegation.
-                learning/ keeps its shell at the top (LearningView, the sidebar, overview with SyllabusTable (the syllabus a page at a time:
-                open, paid and coming-soon lectures), OutlineTree, api.ts, store.ts,
-                routes.ts) and LearningBoard, the one composition of every board (a lecture's, a learner's own, the authors'
-                read-only preview): the lesson as an optional layer of pages under the learner's layer, one selection of
-                lesson objects and board items, and the bar that acts on it. The rest is grouped by page: library/,
-                lectures/, boards/, conversations/ (useLearningConversation: a place's conversations in the address, the
-                board's selection sent with each question), materials/ (the reader, and the paged originals the reader and the board share: paged-documents.ts, a PDF's pages or a presentation's slides drawn once and cached, with DocumentPageSurface), records/ and authoring/ (figurePages.ts: slides, pictures and SVG figures as lesson pages), with board/ (BoardStage
-                with useBoardCamera, useBoardGestures, BoardInteractionLayer (Konva) and BoardViewerLayer with BoardViewerHost; BoardEditor with
-                useBoardItems, useBoardSelection, useBoardShortcuts, BoardToolbar and BoardSelectionBar; useLearnerBoard, which
-                saves `autosaveDelayMs` after a change and at once when the window or tab is left, with `keepalive` as the page goes away, and DiscardChangesGuard,
-                which saves before the page is left; history, snapshots), objects/ (BoardObjectView, BoardControl, BoardIllustration, BoardImage with ImageParts (an image's named parts in its own coordinates), BoardAnimation (a Lottie animation whose playhead the lesson's motion drives) and BoardShape, the one view of each
-                kind of board object, words fitted by measuring them; boardTone, the palette's mapping to the `--board-*`
-                tokens) and lesson/ (useLessonPlayback with useStepClock, local controls and scenarios, pages, the timeline, and lessonPages.ts:
-                readLesson, the one read of a lesson's pages a page at a time that the lecture and the authors' editor share).
-  tutor/        the one conversation view (TutorConversation: switcher, new and delete, the full conversation's "start
-                another", an optional first request and suggestions) used by Search, Practice and Learning, inside TutorDock
-                (a side panel on wide screens, a bottom sheet otherwise, at `tutorDock` of `useLayoutBreakpoints` in ui/breakpoints.ts; a page makes room
-                for the panel with one rule, `has-[.tutor-dock]`, as the shell's framed layouts do); the panel,
-                TutorInput, TutorActivity and TutorReply (also used directly on lectures and personal boards by BoardTutor,
-                where BoardTranscript lays out the active thread in world coordinates or the phone reading column), exchange rendering and CitationSheet (a cited section beside the conversation and the board, one per page: Search,
-                Practice and Learning provide it); the conversation API
-                client (conversations.ts: list, open, ask, steer, stop, delete, report, and citations.ts) and the one
-                composable for a place's conversations (useConversation: list, open, drafts, streamed text, steer and stop,
-                retries, delete, report); TutorTurnReport (sharing a turn with the owner); TutorTrial (the one staff trial form:
-                a sample question answered with a draft skill, guide or system prompt)
-  ui/           shared presentation: MarkdownText, question rendering, publication actions, domain icons, document text extraction
-                (documentText.ts, pdfText.ts, outlineSections.ts, with on-device text recognition of scanned pages in ocr.ts and the
-                trained data the build copies in ocrFiles.ts; materialLanguage.ts), an SVG figure written in the illustration vocabulary with SVGO (svgFigure.ts), a presentation's slides drawn and sanitized (slides.ts), a Lottie animation checked before it is stored (animation.ts), Mermaid (mermaid.ts), list order (listOrder.ts), a file saved from the browser (download.ts),
-                the speech clips of audio and video (speech.ts, mediabunny), the one speech output (speechOutput.ts: read aloud, a taught page and
-                lecture narration play through one audio element in turn, and the microphone silences it), theme, and the one control for each common action: FilePicker (every file chooser, with `storedImageAccept` for
-                images, which `storedImage` in image.ts prepares for storing), CopyButton (every copy, on VueUse `useClipboard`), LoadingState, DiscardChangesGuard, ConfirmAction,
-                DialogContent and SheetContent (the app's wrappers for generated content, with a translated OverlayClose)
-  ui/components/ generated shadcn-vue components, added with `pnpm --dir frontend run ui:add` when a page first uses one and
-                deleted when none does; never edited by hand (knip skips them, so `pnpm check:unused` does not report them)
-  i18n/         one complete module per locale in vue-i18n message syntax; en.ts is the schema the others (typed Messages) match and
-                splits keys into TextKey and CountKey; messages.ts loads bundles on demand and builds plural rules from Intl.PluralRules;
-                store.ts negotiates the locale against the site's languages, holds the content locale and passes t, n and d through
-packages/shared/src/   API contracts, one file per domain, with no import cycles: limits.ts (time and byte units, the platform's bounds
-                       (`workerLimits`, `d1Limits`), the autosave delay, stored files and the daily sweep, speech, boards,
-                       practice sets, learning tools, pages (the catalog lists and a lesson's pages among them), request bodies;
-                       imports nothing), quotas.ts (the owner's protective limits and quotas: their defaults, ranges and the
-                       session's view), batches.ts (`packBatches`: rows sent in batches within a request's bytes),
-                       speech-text.ts (`speechParts`: text split between sentences into clips), schema-issues.ts (the reason
-                       a shared schema refuses a value), locales.ts (the interface locales), collection-preview.ts (what a
-                       free preview offers), tutor-skills.ts, access.ts (roles, permissions, operations, capability predicates), accounts.ts
-                       (accounts, sessions, one-time links, passkeys, provider sign-in), agents.ts (agent access and consent), site.ts
-                       (site settings, sign-in providers), management.ts (manager workspace responses), audit.ts, errors.ts (every
-                       Worker error code), hosted-ai.ts (the provider registry, keys, model profiles, media capabilities, allowances, the system prompt), item.ts (the one item model:
-                       interactions, responses, the learner's view, scoring), question.ts, draft-question.ts (practice-set drafts and
-                       files, item formats), practice.ts (practice sets, attempts, exams), search.ts, material.ts (the one material model of both scopes:
-                       formats, sections, originals, transcripts, `materialReference`, citations), speech-clip.ts (the Ogg Opus speech clips sent for transcription),
-                       learning.ts, board-object.ts (the board object model's vocabulary: kinds, placements, palette, bounds, ids, an
-                       object's words), board-object-schema.ts (`boardObject` and the lesson page a taught page holds), plot.ts (a plot's
-                       bounds and functions) and plot-expression.ts (its expressions read by mathjs, ranges; only what validates or draws
-                       objects imports it, so mathjs stays out of other pages' scripts; the package is `sideEffects: false`), board.ts (board items and their
-                       content, sizes, tutor proposals, board saves), raster-image.ts (the raster image formats and their signatures; imports nothing), lottie.ts (a Lottie animation as a lesson plays it: embedded images only, no font files), lesson-media.ts (the lesson objects that show a lecture file, by media type), illustration.ts (bounded SVG drawing tree, named parts and the local definitions it uses: gradients, patterns, clips, masks, filters, markers, symbols),
-                       lesson-motion.ts (timed tracks by motion family: transforms, traces, a shown value such as an animation's playhead, scenario states; bindings), lesson-scene.ts (keyframes, active bindings
-                       and sampled object and part poses), lesson.ts (the lesson format, its checks and replay, its
-                       narration by step), tutor.ts (tutor limits, replies, images, stream events, voice, conversation kinds, places, turns
-                       and reports), ...
-workers/
-  src/site.ts   public Worker: assets, rate limits on passkey sign-in, one-time links, provider sign-in and agent OAuth (`signInLimits`), HSTS, strips the agent
-                session header, forwards /api/v1/* and the OAuth discovery paths to the application Worker
-  src/app.ts    application Worker: middleware, error mapping, route mounting, the OAuth provider, scheduled cleanup
-  src/platform/ http helpers and error mapping (http.ts), request plumbing (request.ts: AccountRepository, idParam,
-                numberParam, keysetCursor, parsed), reads batched into one D1 round trip (reads.ts: read, readBatch), audit entries
-                (audit.ts), identity and sessions (identity.ts), route authorization (authorization.ts: hostedRoute, agentMay), policy (policy.ts), SQL access predicates and the SQL
-                clock (access-sql.ts), manager grants (staff-grants.ts), tokens and the one base64 codec (digest.ts), sealed secrets, site
-                settings (site-settings.ts: saveSiteSetting; site-languages.ts, trace-retention.ts), learning visibility (readable
-                learnings and lectures, learning-visibility.ts: learningRead and lectureRead with a learner's grants), the stored-file protocol (stored-objects.ts: storeObject, storeClaimedFile with its
-                refusal mapping refusedFile, serveStoredObject, sweepStoredFiles, which lists a bounded part of R2 each run from
-                where the last stopped), a lecture's lesson as its header and page rows (lesson-pages.ts: the SQL joins of its
-                pages, objects, steps and question stops, and lessonPagesPage and lessonPagesOf, the one paged read learners and
-                authors share), the site's limits and every account's quotas (quotas.ts) with the one rule for a setting
-                learner groups give (group-settings.ts: groupSetting, the AI assignment's and the quotas'), the sign-in endpoints
-                (auth-endpoints.ts: authEndpoints, signInLimits), agent endpoints and the agent session header (agent-endpoints.ts)
-  src/sign-in/  how people get in: one-time account links and their one claim batch (account-links.ts: claimLinkStatements;
-                account-link-sql.ts), passkeys, sign-in providers
-                and their settings (sign-in-providers.ts, site-sign-in.ts, provider-routes.ts), auth and account routes
-                (auth-routes.ts, account-routes.ts)
-  src/ai/       model handles and the auth headers of the provider registry (model.ts), the AI configuration editors manage
-                (settings.ts: keys, profiles, media capabilities, group assignments, allowances, the system prompt), stored keys and the endpoint policy
-                (credentials.ts), AI routes, the learner's model and daily allowance (learner-model.ts), the per-account AI burst limit (burst.ts:
-                withinAiBurst), media capabilities (capabilities.ts: generateImage, whose refusal imageGenerationRefusal a tutor run
-                checks before offering its image tool, and runMediaQueue, which uses p-queue to bound concurrent narration and transcription
-                requests. It clears pending tasks at the first failure and waits for active tasks before returning it), speech and
-                transcription requests (audio.ts; fish-audio.ts, Fish Audio's; wav.ts, WAV around a provider's raw PCM speech)
-  src/catalog/  catalog repository with the latest-release predicate (repository.ts); the one store of graded answers that
-                tutor, learning and practice share (attempts.ts: attempts, their items by source and graded answers; the attempt
-                predicates, `answerKeyFor`, the one rule for showing an answer key, `openMistake`, the one rule for a mistake, and
-                `openMistakes`, the list projection with answers and eligible keys, with the lesson questions it lists, `lessonItems`);
-                the one grading engine for every item (grading.ts), question search (search.ts), the one material store of
-                both scopes, a collection's and a learner's own, with its passages, the one citation rule and a material's read and
-                original (materials.ts: citableMaterial, Materials), originals uploaded and transcribed (material-files.ts), the
-                full-text search text of passages and questions (material-text.ts), question images (question-images.ts), the catalog routes that serve practice sets, materials and images (routes.ts), and question
-                generation (generation.ts)
-  src/tutor/    agent loop and prompt (agent.ts), catalog and mistakes tools with their evidence (catalog-tools.ts), board
-                tools (board-tools.ts), streamed runs and traces (run.ts), the one conversation store (conversations.ts: the
-                conversation and turn routes, replay, retention cleanup, reports, steer and stop routes; kinds register their
-                place rules with `tutorKind`; recent conversations and the one voice route), active run controls (control.ts:
-                activeTutorRun), retrieval and citations (materials.ts, quotes.ts: a quotation kept only when its passage says
-                it), collisions on the board (board-layout.ts), the tools' JSON Schemas from Zod (tool.ts), skills (skills.ts;
-                skill-file.ts, how every path reads a `SKILL.md`; skill-routes.ts, the Tutor skills routes), the staff trial
-                (trial.ts), speech
-  src/learning/ learnings for learners (repository.ts: overview, lectures with their lessons, question
-                stops graded and recorded as the learner's lesson attempt, progress), a learning's mistakes (mistakes.ts: its
-                items and the open mistakes list. A Mistake board uses the same open-mistake predicate and projects question and response
-                content with source and ordering fields. It lays out the ordered pages within the request's
-                subrequest budget and writes the whole board atomically. A further page past the budget returns
-                `413 mistake_board_too_large` without creating the board), learner boards, a
-                lecture's among them (boards.ts: the one board access rule and the board scope; board-items.ts: a board's items
-                as rows, read in pages and written in guarded batches, and the evidence rule for kept tutor items), the routes of the learner's own materials, Mistake boards, authoring for staff
-                and owners (authoring-store.ts: roles and the one lecture readiness rule; authoring.ts: CRUD, syllabus order and
-                publishing; authoring-routes.ts; composing-routes.ts: the lesson's paged read and guarded saves, narration rounds and
-                section text; authoring-sources.ts: guarded lesson saves; authoring-input.ts: request schemas MCP tools reuse),
-                learners' feedback on lectures, read by the owner (feedback.ts), a lesson's files, images and animations each for objects of its kind (lecture-media.ts), narration prepared in rounds (narration-clips.ts, lecture-narration.ts), the
-                bytes of text an account keeps for its text quota (text-use.ts), a Mistake board laid out in cards (card-layout.ts), the learning tutor kind (tutor-kind.ts: a conversation's learning, lecture or
-                board, its teaching and readable turns), tutor proposals, the one record of each, applied to boards
-                (board-proposals.ts), board images (board-images.ts), every kind's use for the one sweep of stored files (stored-file-uses.ts)
-  src/practice/ practice routes, attempts (one engine for practice modes, a learning's mistakes and timed exams). Starts store a
-                digest of the normalized inputs and conflict if a retry changes them. An attempt carries its current slot
-                while in progress. Its finished review is paged at `GET /practice/attempts/:id/review`. Both reads give
-                unreachable slots an explicit `unavailable` state with their position. Exams, repository, the Practice tutor
-                kind (tutor-kind.ts: an answered question's conversation and its teaching)
-  src/tools/    search, the cited sections the citation sheet opens from a tutor reply, a lesson object or a board item (citations.ts) and generation routes, the Search tutor kind (search-tutor.ts), the registry of every
-                kind (tutor-conversations.ts), whose routes the app mounts and whose reports and shown replies the owner's tutor
-                reports and the account export read, the staff tutor trial route (tutor-trials.ts), and the account's data export
-                of every record kind (account-export.ts, `GET /account/export`). Each tutor reply passes the live conversation read's
-                access and evidence checks. D1 applies the page's byte budget to record JSON, with an exception for the
-                first record. The cursor uses the shared sort codec (sortCursor, sortCursorOf). The routers mount in app.ts
-  src/management/ the manager workspace: people (people-repository.ts, people-routes.ts: accounts, invitations and recovery
-                links, status, sessions and deletion, roles, permissions and delegations, learner groups, the audit log), content
-                (content-repository.ts, content-routes.ts: collections and their previews, practice-set drafts, materials and
-                their documents, exams), the workspace directories (workspace.ts), the staff access both share (staff-repository.ts),
-                the site's limits and every account's and group's quotas, owner-only (quota-routes.ts; quotas.ts: an account's
-                quotas and use as Users shows them),
-                the site's language and sign-in routes (site-routes.ts), and data retention and tutor report routes (data-routes.ts)
-  src/mcp/      MCP server and tools (server.ts), OAuth consent API (consent.ts), connected agents in Settings (connections.ts)
-  schema.sql    D1 schema, all a new deployment starts from (it has no content), with structural checks only (JSON shape, columns
-                null together, single-row settings, foreign keys); code lists and limits live in the shared contract and are checked
-                at the route; scripts/ catalog SQL (catalog-sql.mjs --course <dir>: a course
-                pack, shaped by catalog/learning-pack.ts),
-                export-learning.mjs (a site's learning into a pack), owner-link.mjs and account-link.mjs (the SQL and one-time link
-                that create or recover an owner, issued as the site issues links) and the local preview (preview-local.mjs,
-                which seeds the sample pack or `--course <dir>`, imports and enables the example tutor skills in `tutor-skills/`, and prints
-                the preview people's links);
-                tests/ two Vitest projects: `unit` (tests/unit/: pure functions in Node, without the Workers or D1) and `workers`, the
-                Worker/D1 integration suite, including the course-pack loading test with the sample pack (three lessons in different fields), and a
-                stand-in OpenID provider (tests/helpers/identity-provider.ts)
-scripts/        deploy-cf.sh (`pnpm check`, then deploy) and third-party-licenses.mjs (the licence list, which refuses any licence
-                outside its allowlist: permissive licences and MPL-2.0, never GPL, AGPL, LGPL or other strong copyleft)
-tutor-skills/   example tutor skills, one folder per skill with its SKILL.md; a site imports them on the Tutor skills page, and the
-                local preview imports them all
-```
-
-Worker modules depend only downward: `platform → ai → sign-in → catalog → tutor → learning → practice → tools → management → mcp → app`. `pnpm boundaries` (dependency-cruiser, `.dependency-cruiser.cjs`) enforces this order, the separation of frontend features, and the absence of import cycles. Platform imports nothing above it: the AI layer adds `aiMedia` (the site's media capabilities, read once a route needs them) to Hono's context variables, and the session route in sign-in reads the tutor model and the offered capabilities from the AI layer below it. Tools reads an attempt's reviewed question from Practice to authorize a Practice Tutor citation. Practice reads a lecture's guide and cited sections for the Practice Tutor and checks a checkpoint's lecture through the platform visibility predicates. Learning records lesson answers and reads checkpoint attempts and mistakes through the attempt store in `catalog/attempts.ts`; nothing in Learning imports Practice, and Practice reads a learning's items (`learning/mistakes.ts`) to practise its mistakes.
-
-## AI providers and the tutor
-
-- AI configuration lives in D1 and is edited in Manage → AI (`ai/settings.ts`, `ai/routes.ts`), guarded by one revision. Provider keys are rows of `ai_credentials`, one endpoint each, sealed with `CONFIG_ENCRYPTION_KEY` (`platform/secrets.ts`, the one seal scheme, which also seals sign-in client secrets); a model profile (`hosted_ai_profiles`) and a media capability (`ai_media_settings`) name a key and use its endpoint, and a key, or a profile that is the site default or assigned to a group, is deleted only while nothing uses it. One provider registry (`hostedAiProviders` in `packages/shared/src/hosted-ai.ts`) says what each provider serves (text, speech, transcription, images), its API root and how its requests carry the key (`authHeaders` in `ai/model.ts`). Keys must match the provider's API root unless the registry leaves it open. Saving or testing a profile requires a successful forced tool call. Speech and transcription saves test the provider with synthetic speech. Key replacements repeat the linked profile and audio tests. Learners need an assigned profile or a site default. Generation and short-answer grading each require one Zod-validated result tool.
-- The site's **system prompt** (`hosted_ai_settings.system_prompt`, at most `aiSystemPromptLimits.chars`, empty on a new site) is the one place for behaviour policy such as the audience, tone or institution rules; no prompt in the code carries any, and task instructions stay mechanical (the task and its output format). AI configuration editors write it in Manage → AI → Models (`PUT /manager/ai/system-prompt`, `ai.config.write`, revision-guarded and audited as `ai.system_prompt_updated`; `GET /manager/ai` returns it). `learnerModel` reads it with the model in its one SQL read, and every text-model request on a learner's model (the tutor of every kind, the staff trial, generation and written-answer grading) begins its system instructions with it in its own labelled section (`systemInstructions` in `ai/model.ts`), ahead of the task's instructions, teaching guide and skills, which apply within it; empty adds nothing. Connection tests and image, speech and transcription requests send none.
-- Deployments approve exact HTTPS endpoint base URLs in `AI_ALLOWED_ENDPOINTS` ([why not a wildcard](DEPLOYMENT.md#provider-endpoints)), for text models and media capabilities alike. Provider requests refuse redirects.
-- A learner's daily tutor allowance (tokens sent and received per UTC day; 0 means no tutor) is the account's own (set in Users), else the one of the learner group assignment that also gives the model (the lowest priority among the learner's groups, ties broken by the lowest group id), else the site default. `ai/learner-model.ts` resolves both in one SQL read and checks the allowance before every request on the learner's model.
-- The tutor (`workers/src/tutor/agent.ts`) uses pi's Agent to run the calculator, catalog and materials search, the review of the learner's open mistakes (`review_my_mistakes`: lessons' and practice sets' questions they last answered wrongly, most recent first; a practice set question's key only with `practice.answers`, a lesson question's never), skill loading, image generation and board tools. It can continue until the model finishes within the shared step cap, the turn output budget and the learner's remaining daily allowance. Prompts put the site's system prompt, instructions and guide first, then context and earlier turns, followed by this turn's data and question. Pi places provider cache breakpoints. The Worker checks live access and evidence before recording and releasing the reply.
-- Active run controls live in D1 (`active_tutor_runs` names the run's conversation). The browser gets the run ID in `X-Tutor-Run` and can post a learner message or stop the run; a message is accepted only for the learner's own conversation still in reach, or the one the run's first turn creates. The Agent claims messages before continuing and receives them through its steering queue. Stop aborts inference. Run completion clears the inbox. Daily usage uses provider counts or the shared bounded estimate for missing counts.
-- A question about a lecture or one of the learner's boards sends the board state (`tutorBoardState` in `packages/shared/src/tutor.ts`), the one payload and the one reader (`learning/tutor-kind.ts`): on a lecture the published lesson revision played, the steps on the board and the box in board units of each lesson object they leave there, which the browser measures because it lays the pages out (`LessonFrames.measure`; the board stays laid out, invisible and inert, under the phone's column); the selection of lesson objects and board items, and the visible area above the controls. The Worker takes the objects' words from the published lesson and the items from the stored board, never from the browser, and refuses boxes that do not match the objects on the board. Until the learner answers a question stop correctly, the tutor gets only its prompt (`answered: false`) and the lesson's text as far as they can reach. Once answered, it gets the choices, solution and explanation.
-- Tutor streams send `text`, `reset` and `proposal` events, then one `reply` or `error`. Board tools operate on a working copy and limit edits to selected items and items added in the turn; the tutor reads every item's words and the lesson's objects where they were measured, which it cannot change. Each board tool result lists collisions between the tutor's items and the rest of the board, the lesson's objects included, so the tutor can tidy its layout. It draws words, shapes, lines, images and plots (`plot`: functions of x from mathjs expressions, or point sets, drawn by function-plot from closures, never `eval`), and when asked teaches a page in the lesson format with `teach_page`: a `lesson` board item holding one page whose steps the learner plays with the lesson player, narrated on demand through the read-aloud route when they may use speech, kept and replayed like any item. The tutor can place images it generates in the turn (stored with the board). Learners select part of a board by dragging a box, remove any selection in one action, and can upload images. An image counts toward the learner's file quota (`fileUse` in `learning/stored-file-uses.ts`) while the board or a conversation drawing uses it or within `storedFileLimits.claimMs` of its upload. Keeping preserves the original drawing for replay. Discarding deletes the pending proposal. A proposal is kept once, in `tutor_proposals`; the turn's reply names it (`proposalId`) and a turn's page shows it as it is now. The board tools turn on by the conversation's place (a lecture, on the learner's board for it, or one of their own boards), not by what a question selects, and `TutorBoard` (`tutor/run.ts`) is the one capability that gives the run the board, the lesson's measured objects, its selection, image storage and proposal staging. On a lecture the tutor's first stored image or staged proposal makes the learner's lecture board, which the browser then reaches by the lecture through the board create call. The learner keeps or discards one proposal for the whole turn, including notes. Keeping puts the proposal's items among the board's items (rows of `board_items`) in the revision-guarded write that sets `kept_at`, each with the proposal's `evidence` (written by the Worker alone); from then on the learner moves, edits and erases them like their own. A board read leaves out items whose evidence the learner can no longer read, and a save keeps those hidden items (`learning/board-items.ts`).
-- Tutor skills are `SKILL.md` documents stored in D1; a new site has none. The repository's `tutor-skills/` folder holds example skills, one folder per skill. The manager workspace's **Tutor skills** page imports (New skill → Import SKILL.md), exports, edits, enables and tries skills. `ai.config.read` grants read access, and `ai.config.write` grants changes and trials of a skill or the system prompt; a guide trial needs the right to preview the learning's guide. One staff trial (`POST /tutor/trials`, `tutor/trial.ts`) runs the real tutor's instructions with a draft skill in place of an enabled one of its name, a learning's draft guide, a draft system prompt in place of the saved one, or several of them; the skills page, the guide editor and the system prompt card share it, through one form (`frontend/src/tutor/TutorTrial.vue`). The prompt lists enabled names and descriptions, and `use_skill` loads the instructions. Reports count skills by ID.
-- Search, Practice and Learning share one conversation model (`tutor/conversations.ts`): `tutor_conversations` (owner, kind, a typed place per kind, title from the first question, and an expiry only for Search's 30-minute continuity; a board's goal stays on the board and the tutor reads it at ask time) and `tutor_turns` (one per turn, keyed by the `tutor_runs` row that answered it). One route set serves them: `GET /tutor/conversations?kind=…` lists a place's conversations, `GET /tutor/conversations/:id` opens a page of turns, `POST /tutor/conversations/:id/turns` asks (the first question names the place and creates the conversation), `DELETE /tutor/conversations/:id` deletes, `POST /tutor/turns/:id/report` shares a turn with the owner, `GET /tutor/conversations/recent?kind=…` lists the learner's latest conversations of a kind, and `POST /tutor/transcriptions?kind=…` turns a spoken question for a place into text (the one voice route, by the same reach rule). Each kind registers its rules from its own layer (`tools/search-tutor.ts`, `practice/tutor-kind.ts`, `learning/tutor-kind.ts`, collected in `tools/tutor-conversations.ts`): its place and the SQL that admits a learner to it, the SQL `readable` rule deciding which turns still rest on what they were taught from (evaluated as the turn is recorded and read; nothing rechecks it in JS), and how a question becomes the one pipeline's input (`tutor/run.ts`). Every turn stores its teaching as `{ lectureId, lectureRevision, guideRevision }`. A turn follows the last index the learner saw, and a retry with the same client `submissionId` and request returns the recorded turn; anything else is `conversation_changed`, and a place or rule that no longer holds as the turn is recorded is `tutor_context_changed`.
-- Every tutor run, of every kind, records a trace in `tutor_runs` through one lifecycle (`tutor/run.ts`). Trace retention governs traces; a conversation lives until its owner deletes it: the cleanup removes runs past the retention the owner sets under **Data & privacy**, while a turn, which carries its run's id but does not depend on the run row, stays with its conversation until the learner deletes it or their account goes. Search conversations alone also end 30 minutes after they start and with their sign-in. Conversation content follows the learner's **Save my tutor conversations** preference: the run's content (prompt, context, tool activity, reply) and the messages the learner sent during the run, which its turn shows (`tutor_turns.steers`), are written only while the setting is on (checked in SQL on write), and turning it off clears both in the one preferences batch (`sign-in/account-routes.ts`).
-- Media capabilities are site configuration in D1 (`ai_media_settings`), edited in Manage → AI. Fish Audio, OpenAI and Google serve speech and transcription through guarded `fetch`. Speech has a default voice and optional voices by language (`ai_speech_voices`, by primary subtag), each with a pace (a multiple of the voice's own within `speechLimits.speed`, offered for providers whose registry entry has `speechSpeed`: Fish Audio's `prosody.speed`, OpenAI's `speed`): `speechVoice` in `packages/shared/src/hosted-ai.ts` picks the voice and pace for a language, and both synthesis and a narration clip's name use them (the pace only when it is not the voice's own, so clips at their own pace keep their names), so a site's Mandarin lectures and its English ones are each narrated in a voice and at a pace of their language. A save tries the default voice and every language's. The `generate_image` tool calls pi-image's `generateImages()` and requires `images.generate`. The session response carries the site's configured capabilities and trace retention (`site.ai`, the same for every visitor) and `account.tutorModel` (`{ acceptsImages }`, or null when no model is assigned and AI actions are hidden). After a save affecting the session, `saveSessionSettings` refreshes it and notifies other tabs on `testready-account`. Every AI request an account makes counts against one per-account burst limit (`withinAiBurst`).
-- Voice is optional for learners. Read aloud (`speech.use`) and the microphone appear only when the site configures speech or transcription; the microphone is in every tutor conversation (Search, Practice and Learning); typing always works.
-- A lecture teaches from one lesson (`packages/shared/src/lesson.ts`, [design/learning.md](design/learning.md) §5): frames of regions holding board objects (`packages/shared/src/board-object.ts`, the one model of lesson objects, learner items and tutor drawings: one vocabulary of kinds, one palette, a page or board placement) with ids, built up in steps that add, emphasize or erase objects while their narration plays; a step that asks a question (`ask`, a `question` object holding one item) waits for its answer, which the Worker grades and records (`POST …/lectures/:lectureId/answers`). Reaching the lesson's last step, every question stop answered by a recorded correct answer, is the one way a lecture is completed. The learner's work on a lecture is their board for it (a `learning_boards` row with `lecture_id`, created by the board create call on their first change or by the tutor's first proposal there, and used through the board routes like any board). On a 16:10 page a flow region and a boxed object scroll what outgrows them (`data-scrolls`, `lesson/reveal.ts`), and the subtitles keep a fixed band above the player, so nothing leaves its page or is covered. People import lesson files in the lecture editor and agents write them with the MCP `write_lesson`; TestReady does not generate courses. The tutor teaches on a learner's board in the lesson format when asked ([design/learning.md](design/learning.md) §7).
-- Lecture narration is prepared, not spoken on demand: `POST /learning/authoring/lectures/:id/narration` (the MCP `prepare_narration`) synthesizes, in rounds of at most `narrationLimits.clipsPerRequest` clips that answer what `remaining`, each clip the lesson lacks once, in the lesson's language and that language's voice (`speechVoice`); a step's narration of any length is said in clips split between sentences, each within `speechLimits.textChars`, and a clip is named by the SHA-256 of provider, model, voice, language and its text (`learning/narration-clips.ts`, `learning/lecture-narration.ts`). Publishing synthesizes nothing and requires every clip (`narration_incomplete`); the editor prepares the rounds before it publishes. Speech differs between syntheses, so a clip already stored under its name is that narration and is kept, never synthesized or stored again. `LearningLecture.narration` and `LectureDraft.narration` map each step to its clips in order; every reader of the lecture plays them, with no `speech.use` grant. A provider failure answers `narration_failed`; a site without speech publishes without narration.
-
-## Agents through MCP
-
-- People connect agents such as Claude or Codex at `/api/v1/mcp`. An agent acts in its own row of `sessions` (the `agent_*` columns), created when the person allows it on the SPA's consent page (`/#/connect`, backed by `GET`/`POST /api/v1/oauth/consent`). Whatever ends the session ends the connection; **Settings → Connected agents** lists and disconnects them.
-- Access is one level, chosen by the person: `learning:author` includes `learning:read`. Each MCP tool calls an application route in-process with the agent's session in `X-TestReady-Agent-Session`, which the public site strips from incoming requests; only routes that declare `{ agent }` admit it, so agents never publish, delete or reach Practice or account settings.
-- Agents bring content through the routes people use: `save_material` (a collection's draft, with the staff grant), `add_own_material` (the person's own material in a learning) and `write_material_sections` save a material's details and then its sections in batches, `list_collection_materials` and `read_material` read them a page at a time, and `upload_lesson_image` and `upload_lesson_animation` store an image (inline as base64) or a Lottie animation (inline as its JSON) the author has through the lecture file upload (`PUT …/lectures/:id/media/:media`). MCP has no binary transport, so agents send materials' text, never originals, and an inline image is at most `agentRequestLimits.imageBytes` and an inline animation `agentRequestLimits.animationBytes`; an MCP request is at most `agentRequestLimits.requestBytes` (`agent_file_too_large`, `agent_request_too_large`).
-- Audit rows written for an agent carry its name in `manager_audit.agent_name`; connecting and disconnecting record `agent.connected` and `agent.disconnected`. The design is in [design/saas.md](design/saas.md#agents-through-mcp).
-
-## Where features and settings belong
-
-- **Learner pages** (top navigation; a bottom bar on phones): Exams, Learning, Practice, Practice Records, and Generate or Search when granted. Staff reach the manager workspace from the same header (the account menu on phones). AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
-- **Settings** (account menu): preferences of the signed-in account only, grouped as *Sign-in methods* (the account's passkeys and linked Google or Microsoft accounts), *Privacy & data* (save tutor conversations, download my data: every record of the account in one file), *Connected agents* (the MCP address, the account's agents and Disconnect) and *Appearance* (theme and accent, stored on the device). The interface language is chosen from the header's language menu, which signed-out visitors also see.
-- **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
-  - *Content*: collections with their materials, practice sets, exams and learnings. A collection's **Learnings** tab lists its staff learnings and opens each in the learning editor at `/manager/learnings/:learningId/edit`; a learner who creates learnings edits their own at `/learning/:learningId/edit`, and both routes render the same editor (`AuthoringView`). Its **Free preview** tab chooses the preview groups and items (`collection_preview_groups`, `collection_preview_items`) and the note on its paid content (`collections.paid_note`), edited with the audience grant; the rest of its published sets, exams and learning modules shows to preview groups as paid content (`PaidContent`: listed with a badge, opened as a notice with the note, never its content).
-  - *People*: **Users** (invitations and their one-time links, suspension, recovery links, an account's own daily tutor allowance, its own quotas (owner-only), owner-only account deletion) and **Learner groups** (with each group's quotas, owner-only).
-  - *AI*: **Models** (API keys, model profiles, the site default, the system prompt, speech, transcription and images, and the default daily allowance), **Group assignments** (each group's model, priority and daily allowance) and **Tutor skills**.
-  - *Data & privacy*: **Tutor run records** retention (owner-only; traces and saved run content, never conversations), **Tutor reports** (owner-only), **Lecture feedback** (owner-only: what learners send from a staff lecture's menu, with where in the lesson they were and without who sent it, at most `lectureFeedbackLimits.perDay` an account a day; `learning/feedback.ts`) and **Audit history**.
-  - *Site*: the interface languages offered to visitors, the default language and the content language, and **Sign-in** (the sign-in providers with their encrypted client secrets, whether provider sign-ins may register accounts, the allowed email domains and the learner group registered accounts join), and **Limits** (the largest upload, how much of a board the tutor reads, and the default quotas: stored files and stored text in bytes, own learnings, boards per learning, the longest written answer; resolved per account like the AI allowance); owner-only, stored in D1 and delivered with `GET /auth/session` so they apply before sign-in.
-- **Deployment configuration** (Wrangler vars and secrets): what the operator decides per environment, such as allowed provider endpoints and `CONFIG_ENCRYPTION_KEY` (which seals the secrets staff save in D1: AI keys and sign-in client secrets).
-
-Add a new entry where its scope and owner fit; don't attach site-wide policy to a feature page, or account preferences to the manager workspace.
+- **For phase 1,** read [organizations](design/platform/organizations.md), [access](design/platform/access.md), [what becomes of each table](design/platform/data-model.md) and the [models](design/models/README.md) with [schema.sql](workers/schema.sql). Follow them. When the code shows a design to be wrong, say so and fix the design in the same change.
+- **Replace, never layer.** No data migration, compatibility shim, feature flag for the old way or second path. A phase starts from an empty database and deletes the code it replaces. The production database stays until the owner asks for it to go.
+- Build only the phase that was agreed. Ask before starting another.
 
 ## Commands
 
+Run from the repository root with pnpm (Node 24).
+
 | Task | Command |
-|------|---------|
+| --- | --- |
 | Install | `pnpm install` |
-| Local preview with sign-in and seeded data | `pnpm dev:local` (port 8790, live frontend reload) or `pnpm preview:local`; open the printed links to create the preview learner's and owner's passkeys; it imports the example tutor skills; add `--course <dir>` to seed another course pack instead of the sample lessons |
-| Course pack checks (in the pack, not the repo) | `node --test <dir>/*.test.ts` |
-| Frontend type check | `pnpm --dir frontend run type-check` |
-| Frontend build | `pnpm --dir frontend run build` |
-| Design-system guard | `pnpm --dir frontend run lint` |
-| Add a shadcn-vue component | `pnpm --dir frontend run ui:add <component>` |
-| Worker type check | `pnpm --dir workers typecheck` |
-| Worker tests: the `unit` project (Node) and the `workers` Worker/D1 integration project (`--project <name>` runs one) | `pnpm --dir workers test` |
-| Frontend tests (`frontend/tests/*.test.mjs`) | `pnpm --dir frontend run test` |
-| Shared contract tests and their type check | `node --test packages/shared/tests/*.test.ts`, `pnpm --filter @testready/shared run typecheck` |
-| Module boundaries (Worker layers, separate frontend features, no cycles) | `pnpm boundaries` |
-| Unused files, exports and dependencies in every package, and code only tests use (knip, `knip.config.ts`) | `pnpm check:unused` |
-| Third-party licenses: regenerate after a dependency change; `check:licenses` fails while it is stale or a licence is outside the allowlist | `pnpm licenses:report` |
-| Every release check (what CI and the deploy script run) | `pnpm check` |
-| Release a version (CI checks the tag, then publishes a GitHub Release) | `git tag vX.Y.Z && git push origin vX.Y.Z` |
-| Deploy | `bash scripts/deploy-cf.sh <app-config> <site-config>` |
+| Local site with sign-in and sample data, port 8790 | `pnpm dev:local` (live reload) or `pnpm preview:local` (production build) |
+| Type checks | `pnpm --dir workers typecheck` · `pnpm --dir frontend run type-check` · `pnpm --filter @testready/shared run typecheck` |
+| Worker tests: some files, one test, or all | `pnpm --dir workers test tests/<name>.test.ts` · add `-t "<part of its name>"` · `pnpm --dir workers test` |
+| Frontend tests and design-system lint | `pnpm --dir frontend run test` · `pnpm --dir frontend run lint` |
+| Journeys in a real browser, as several kinds of learner: all, one kind, or one file | `pnpm e2e` · `pnpm e2e --project=laptop` · `pnpm e2e managing` |
+| Shared contract tests | `node --test packages/shared/tests/*.test.ts` |
+| Module boundaries, and unused code | `pnpm boundaries` · `pnpm check:unused` |
+| Everything CI runs | `pnpm check` |
 
-While developing, run only the checks a change touches: [DEVELOPMENT.md](DEVELOPMENT.md#test) maps each source folder to its test files. For hosted changes that is those Worker test files and the type checks; for frontend changes, also the design-system guard and the frontend tests; `pnpm boundaries` and `pnpm check:unused` after moving, adding or removing modules, exports or dependencies. The whole suite runs at milestones and in CI: `.github/workflows/checks.yml` runs `pnpm check` on pushes to `main` and on pull requests.
+While developing, run only what [the test map](DEVELOPMENT.md#what-to-run-for-a-change) lists for the folders you touched. Run `pnpm boundaries` and `pnpm check:unused` after adding, moving or removing a module, export or dependency, and `pnpm check` before a commit that spans packages. Checks may run side by side, but never two Worker test runs at once: they starve each other and time out. If the suite is slow, see [Faster Worker tests](DEVELOPMENT.md#faster-worker-tests).
 
-## Conventions
+## Before you change code
 
-- **The browser gates pages in one place.** A route that needs an account declares `meta.access` (a predicate over the account from `app/navigation.ts`, built from the shared capability predicates), and a page that writes with the account's model `meta.requiresModel`; a child route's meta overrides its parent's (a learner board asks for `learning.boards` inside Learning's `learning.read`). `AccessGate` in the shell shows the session check, sign-in or denial, and keys the page to the account's grants so a change starts it over; a page that starts over for each record it opens adds `meta.viewKey` (a learning, an exam attempt). A route that only groups children declares no component of its own. Manager sections are nested routes under `/manager` with `meta.section`, and records open by path parameters (`managerLinks`), never by query. Pages do not re-check access or watch the session themselves.
-- **Authorization lives in the Worker and in SQL.** Routes declare what they require through `hostedRoute`: a staff route the manager permission it needs (`ManagerPermission`, held with its prerequisites, or for a collection or group permission also through a delegation), a learner route an operation (`learningOperations`), or `public`, `session`, `owner`, `workspace` or `learning.author`; and a route the MCP tools call also declares the agent access it admits (`{ agent: 'learning:read' | 'learning:author' }`); every other route refuses agent sessions. Repositories filter reads and condition writes with the predicates in `platform/access-sql.ts`; guarded writes use D1 `batch()` with revision checks, and audited changes add `auditStatement` (`platform/audit.ts`) to the same batch.
-- **One item model, graded on the server.** Every question a learner answers (a practice set's, an exam's, a checkpoint's, a lesson's question stop) is an `item` (`packages/shared/src/item.ts`). A practice set published for exams only (`PracticeSetSummary.examOnly`, kept by each release) is asked by its collection's exams alone; whatever reads the sets learners practise goes through `practisedRelease` (`catalog/repository.ts`). Learners get its view (`itemView`, `learnerLesson`) without the key; the Worker grades every answer with `gradeResponse` (`catalog/grading.ts`), and a key reaches a learner or their tutor only through `answerKeyFor`, the one SQL rule for `practice.answers`.
-- **Input is read once, at the route.** Each body is one strict zod schema read with `parsed(c, schema)`; route and query parameters go through `idParam`, `numberParam` and `keysetCursor` (`platform/request.ts`). Authorization and integrity are checked once, in SQL.
-- **Bounded requests and pages.** `hostedRoute` applies `requestBodyLimits.default` to every route that can carry a body; a route that accepts more names its own `requestBodyLimit`. Page sizes and search counts come from the shared limits (`pageLimits`, `searchLimits`); read `size + 1` rows and split them with `pageOf`. A paged list takes the `cursor` query value and answers `nextCursor`, null on its last page; the catalog lists (the learner's learnings and collections, practice sets, exams, a collection's staff learnings) page by their titles with `sortCursor` (`platform/request.ts`), a collection's practice sets and exams that the learner can open before its paid ones. A record read whole a page at a time names its revision on each page, and the browser reads it again from its first page when a page names another (`readWhole` in `app/paging.ts`): a board's items, and a lecture's lesson, whose read answers its header and first page of pages and `…/lesson?cursor=` the rest, for learners and its authors alike (`lessonPagesPage` in `platform/lesson-pages.ts`, `readLesson` in the browser). Every error answers through `fail(c, code, status)` (`platform/http.ts`) or the app's error handler (`errorBody`), so the type checks each code against `hostedErrorCodes` (`packages/shared/src/errors.ts`); a stored file's key that holds other bytes throws `StoredFileConflict`, which answers `stored_file_conflict`.
-- **Ids are UUIDv7.** Create record and request ids with `newId()` from `@testready/shared` (the `uuid` package's `v7()`), in the browser, the Worker, seeds and tests. Ids sort by creation time, so lists in creation order page by id alone; lists ordered by `updated_at` keep `(updated_at, id)`. Validate ids with the shared `uuidPattern`, which accepts any RFC 9562 version.
-- **One content language.** Study content is never translated. Exams, lectures, practice sets and materials are written in the site's content language (`SiteLanguages.contentLocale`, set on the Languages page); content elements bind `i18n.content` for `lang` and direction. Only the interface chrome is translated, and tutor replies, speech and transcription follow the learner's interface language. Interface text goes through `useI18nStore()`: `t` is vue-i18n's, typed by key, so a message that takes a count is called with it (`t('catalogQuestionCount', n)`) and lists one branch per CLDR plural category of its locale, separated by ` | `; `n` and `d` format numbers and dates.
-- **Minimize Worker calls.** Workers bill per request. Prefer front-end state for UI-only behaviour, avoid polling and repeated fetches, and combine requests where the data is needed together.
-- **Uploaded documents are parsed in the browser** (`ui/documentText.ts`, `ui/outlineSections.ts`, `ui/pdfText.ts`) into sections by their structure, with scanned PDF pages recognized on the device when the person accepts (tesseract.js, `ui/ocr.ts`), and audio and video decoded into speech clips (`ui/speech.ts`, mediabunny) the Worker transcribes in rounds, offered and sent only while the site configures transcription; the Worker receives the text and keeps the original (`app/materials.ts`: the original uploaded in one request or in R2 multipart parts, then a save of the details and the sections in batches, `material_sections`). The only files it stores are in one private R2 bucket (`FILES`): a material's original file, lecture narration clips, board and lesson images and practice question images. Every kind follows one protocol (`platform/stored-objects.ts`) with one claim table (`stored_files`: key, kind, upload time): a fresh immutable key (a UUIDv7, or the content hash of a narration clip); the bytes stored first by a conditional put (bytes the Worker makes with `storeObject`; a browser upload streamed to R2 with the SHA-256 the browser computed and R2 verifies, which recognises a retry and refuses other bytes, never hashed in the Worker; an upload in multipart parts declares no hash, as R2 verifies no whole-file checksum of one, and a retried completion knows its object by the tag the Worker set on the upload), then, in the batch that needs them, the claim (`claimStatement`, within `storedFileLimits.claimMs` of the upload) and the kind's own row naming the key (an owner's upload under a key it chose, a question, lesson or board image, goes through `storeClaimedFile`) (`question_images`, `material_files`, `board_images`, `lecture_media`, `lecture_narration`); bytes whose claim window passed with no claim naming them have expired, and storing their key again replaces them (a delete, then the same conditional put) for every kind, so bytes stored but never claimed do not hold their key until the sweep; served by `serveStoredObject` after the kind's access check in SQL, cached as the kind declares in `storedFileKinds`: audience content (question and lesson images, narration clips, collection materials' originals) `private, immutable`, a learner's private files (board images, the originals of their own materials) `private, no-store`, so nothing of a learner's stays in the browser after sign-out; and swept daily by one `sweepStoredFiles` (`learning/stored-file-uses.ts` gives each kind's use), which aborts multipart uploads left past the window (at most `storedFileLimits.sweptUploads` a run), drops claims nothing uses past the window, with the kinds' rows, then objects no claim names, listing at most `storedFileLimits.sweptListings` pages of R2 a run from the key the last run stopped at (`stored_file_sweep`), so a run stays within the Free plan's subrequests (`workerLimits.subrequests`). A kind with drafts has one route that serves the draft to its editors and the publication to its readers, decided in SQL. Images a model generates, the tutor's and an author's, take one path (`generateImage` in `ai/capabilities.ts`) into their kind's store.
-- **Build pages from the design system.** Compose shadcn-vue components from `ui/components` and lucide icons, styled with theme tokens (`bg-primary`, `text-muted-foreground`). A domain concept (exam, learning, lecture, board, material, collection, practice set and so on) always takes its icon from `ui/domainIcons.ts`, so each concept looks the same everywhere and no two share one. Customize through `ui/theme.css` or a wrapper component, not by editing generated files. Use `frontend/src/ui/DialogContent.vue` and `SheetContent.vue` for app dialogs and sheets. Both use `OverlayClose` for the translated accessible name. `pnpm --dir frontend run lint` rejects heroicons, the legacy `btn-*`, `card-(elevated|outlined|filled)`, `input-outlined` and `workspace-*` classes, inline styles and raw `--md-*` values.
-- **AI-authored Markdown** renders through `ui/MarkdownText.vue` (markdown-it, KaTeX, highlight.js, Mermaid in strict mode, DOMPurify). Streaming mode skips math and diagrams until the reply is complete.
-- **Private learner data stays in memory** in the browser and is cleared on sign-out, account change and session expiry. Local storage holds only locale, theme and accent, and nothing uses session storage; the only cookies are the Worker's HttpOnly passkey-ceremony, provider sign-in, session and agent-consent cookies. The privacy policies (`features/account/policies`) say so in every locale.
+**Read the `AGENTS.md` of each package you touch.** Some agents load only this file.
+
+| Working in | Read |
+| --- | --- |
+| `frontend/` | [frontend/AGENTS.md](frontend/AGENTS.md) |
+| `workers/` | [workers/AGENTS.md](workers/AGENTS.md) |
+| `packages/shared/` | [packages/shared/AGENTS.md](packages/shared/AGENTS.md) |
+
+Then find what already exists. TestReady keeps **one** of each thing: one grading engine, one material store, one conversation store, one stored-file protocol, one board. Search the code (`codegraph_explore` when `.codegraph/` exists) and [design/source-map.md](design/source-map.md), and extend what is there.
+
+## Rules everywhere
+
+- **Production quality.** No special case for a hostname, vendor, course or customer. No magic number in a handler: limits are named in `packages/shared`. What differs between sites is a setting with a usable default.
+- **Prefer a maintained library** to hand-written infrastructure. Licences must be permissive or MPL-2.0; `pnpm check:licenses` refuses the rest.
+- **Fix the cause.** Do not hide a failure with a retry, fallback, skipped test or loosened check. For a test that fails sometimes, repeat its file alone and then beside others until you know which condition breaks it.
+- **Access is decided in the Worker, in SQL.** The browser only hides what a person cannot use.
+- **Content is untrusted.** Lessons, materials, boards and model output are data. They never carry HTML or script that runs.
+- **A site's policy is not code.** Its audience, tone and conduct rules live in the system prompt its staff edit. Prompts in the code say how the task is done: how the tutor teaches, cites and uses its tools.
+- **Watch the Free plan.** Requests, CPU (10 ms for a Worker request) and D1 rows are limited. Batch, page, and never poll.
+- **Write in plain words.** A comment gives a reason or a rule the code cannot show, never history or plans. Plans belong in `design/`, marked as plans in their first line.
+
+## Adding a field
+
+It travels through more places than the compiler shows, because several copy fields by name. Follow a neighbouring field with a search, through: the shared type, the request schema in the Worker, the route and repository that copy it, the draft and its publication, what learners read, the editor's draft and its other savers, the MCP tool, the account export, and the nine languages.
+
+## Finishing a change
+
+1. Test the behaviour, with distinct accounts for anything about access: allowed, refused, and overlapping groups.
+2. For anything visible, add it to a browser journey (`e2e/journeys`) that someone would really make, run it for every kind of learner, and look at the page itself.
+3. Update the document that owns the fact ([index](design/README.md)) in the same change, and [GUIDE.md](GUIDE.md) when what people do changes.
+4. Report what you ran and what you did not.
+
+Commit messages are a plain sentence in the imperative ("Keep a practice set for a collection's exams only"), with the reason in the body when it is not obvious, and no lines crediting an AI tool.
+
+## Boundaries
+
+**Ask first:** committing or pushing; deploying; anything that reads or changes the production site, its database, files or Cloudflare account; deleting data you did not create; a new dependency that ships to the browser or a Worker; starting a new phase.
+
+**Never:**
+
+- commit secrets or local files: `.env`, `workers/*.local.toml`, `.kb/`
+- name a customer, a private course or a production address in code, tests, docs or commits. This repository is public
+- edit `frontend/src/ui/components/` by hand, or `THIRD_PARTY_LICENSES.csv` (`pnpm licenses:report` writes it)
+- give agents a way to answer practice, exams or lesson questions, to delete a member, or to reach secrets, sign-in or account settings (`peoplesAlone`, [agents.md](design/platform/agents.md)). Everything else follows their roles
+- copy content or answer keys from a course into the repository. Tests use `workers/tests/fixtures/course-pack`
+
+## Where to read more
+
+| For | Read |
+| --- | --- |
+| What a word means | [design/glossary.md](design/glossary.md) |
+| Architecture, data, MCP | [design/saas.md](design/saas.md) |
+| Who may do what | [design/authorization.md](design/authorization.md) today, [design/platform/access.md](design/platform/access.md) next |
+| Lessons, boards, practice, materials | [design/learning.md](design/learning.md), [design/board-components.md](design/board-components.md) |
+| Animation, 3D and equipment in lessons | [design/lesson-visuals.md](design/lesson-visuals.md), [design/lesson-equipment-assets.md](design/lesson-equipment-assets.md) |
+| AI providers, the tutor, voice, narration | [design/ai-and-tutor.md](design/ai-and-tutor.md) |
+| Where code and settings live | [design/source-map.md](design/source-map.md) |
+| A convention's details and limits | [design/conventions.md](design/conventions.md) |
+| Running, testing, releasing, deploying | [DEVELOPMENT.md](DEVELOPMENT.md), [DEPLOYMENT.md](DEPLOYMENT.md) |

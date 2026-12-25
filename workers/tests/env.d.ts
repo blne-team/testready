@@ -1,5 +1,5 @@
 import type { D1Migration } from 'cloudflare:test'
-import type { Bindings } from '../src/platform/http'
+import type { Bindings } from '../src/platform/web/http'
 
 declare global {
   namespace Cloudflare {
@@ -13,10 +13,6 @@ declare global {
       SCHEMA_MIGRATIONS: D1Migration[]
       /** A database with only the schema, for reading the settings a new deployment starts with. */
       FRESH_DB: D1Database
-      /** A database for loading a course pack into a fresh schema. */
-      COURSE_DB: D1Database
-      /** The schema, then the statements of `catalog-sql.mjs --course` for the fixture pack in `fixtures/course-pack/`. */
-      COURSE_MIGRATIONS: D1Migration[]
     }
   }
 }

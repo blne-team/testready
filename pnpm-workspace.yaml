@@ -2,6 +2,7 @@ packages:
   - 'packages/*'
   - 'frontend'
   - 'workers'
+  - 'e2e'
 allowBuilds:
   # Its install script checks the platform's native binary, fetching it when the optional package is missing; Vite and
   # the Worker build run it.

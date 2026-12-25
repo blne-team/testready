@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { packBatches } from '../src/batches.ts'
+import { packBatches } from '../src/base/batches.ts'
 
 test('entries pack in order into batches within the size and the count, an oversized entry alone', () => {
   const entries = ['aaaa', 'bb', 'cccccccccccccccccccc', 'd', 'e', 'f']

@@ -1,18 +1,16 @@
-import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { z } from 'zod'
 import {
-  agentRequestLimits, boardChangesFields, changesEachItemOnce, itemView, lessonLayoutWarnings, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
-  materialSectionLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches, withinPlotBudget,
-  learnerLesson, pageLimits, type BoardItem, type LessonHeader, type LessonObject, type LessonPage,
+  agentRequestLimits, assistantLimits, itemView, encodeClipTimes, lessonProblems, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
+  materialSectionLimits, narrationLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches,
+  learnerLesson, lottieMediaType, pageLimits, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
-import { lessonPagesOf } from '../src/platform/lesson-pages'
-import { inlineLessonAnimation, inlineLessonImage, lessonSaveBody } from '../src/learning/authoring-input'
-import { itemWrites } from '../src/learning/board-items'
-import { materialPassages, questionTerms } from '../src/catalog/material-text'
-import { revisionField } from '../src/platform/request'
-import { digest, fromBase64, toBase64 } from '../src/platform/digest'
-import { rasterImageContentType } from '../src/platform/stored-objects'
+import { timedSpeechOf } from '../src/ai/media/timed-speech'
+import { lessonPagesOf } from '../src/platform/storage/lesson-pages'
+import { lessonSaveBody } from '../src/learning/authoring/input'
+import { prepareTools } from '../src/mcp/tools/prepare'
+import type { ToolContext } from '../src/mcp/tools/tool'
+import { materialPassages } from '../src/catalog/materials/material-text'
+import { digest, toBase64 } from '../src/platform/crypto/digest'
 
 /**
  * The CPU the largest request of each batched save takes on the Workers runtime: its synchronous work, from the body's
@@ -20,20 +18,26 @@ import { rasterImageContentType } from '../src/platform/stored-objects'
  * CPU, so each save's work stays within `budgetMs` of it, with room for the rest of the request.
  *
  * The runtime's clock moves in whole milliseconds, and each test file runs in an isolate of its own: a path's first run
- * is cold (its schemas and code never ran before in the file's isolate), and the mean of later runs is warm. Run one test
+ * is cold (its schemas and code never ran before in the file's isolate), and later runs are warm (`cpu`). Run one test
  * alone (`-t`) to read its path's cold time in a fresh isolate, as a request on a new isolate meets it.
  */
 
 const budgetMs = 7
+/** The custom metadata R2 keeps with an object, which holds a clip's word times. */
+const r2MetadataBytes = 8_192
 
-/** The milliseconds `work` takes: its first run, and the mean of `runs` runs after it. */
-function cpu(work: () => unknown, runs = 20) {
-  const started = performance.now()
-  work()
-  const cold = performance.now() - started
-  const warmStart = performance.now()
-  for (let run = 0; run < runs; run++) work()
-  return { cold, warm: (performance.now() - warmStart) / runs }
+/**
+ * The milliseconds `work` takes: its first run, and the mean of later runs. The clock goes on while the machine runs
+ * something else, so the later runs come in batches and the quickest batch counts, the one least disturbed.
+ */
+function cpu(work: () => unknown, { batches = 5, runs = 8 } = {}) {
+  const taken = (times: number) => {
+    const started = performance.now()
+    for (let run = 0; run < times; run++) work()
+    return (performance.now() - started) / times
+  }
+  const cold = taken(1)
+  return { cold, warm: Math.min(...Array.from({ length: batches }, () => taken(runs))) }
 }
 
 /** The JSON of the largest body `body(units)` of `unit(0)`, `unit(1)` … that stays within `bytes` and `count` units. */
@@ -84,11 +88,11 @@ describe('the largest lesson page save', () => {
       steps: objects.map((object, index) => ({ id: `s${index}`, say, ops: [{ op: 'add', id: object.id }] })),
     }],
   })
-  /** The route's synchronous work: the body read and validated, the page's layout warnings, and its rows' JSON. */
+  /** The route's synchronous work: the body read and validated, what the checks find, and its rows' JSON. */
   const save = (body: string) => () => {
     const { lang, macros, order, pages } = lessonSaveBody.parse(JSON.parse(body))
     const header: LessonHeader = { version: lessonSchemaVersion, lang, ...macros && { macros } }
-    lessonLayoutWarnings({ ...header, pages })
+    lessonProblems({ pages })
     return [JSON.stringify(header), JSON.stringify(order), JSON.stringify(pages)]
   }
   const label = (index: number, box = { x: index % 40 * 2.5, y: Math.floor(index / 40) % 50 * 2, width: 2, height: 1.5 }): LessonObject =>
@@ -150,7 +154,7 @@ describe('the largest section batch', () => {
   /** The route's synchronous work: the batch read and validated, and its searchable passages and terms. */
   const save = (body: string) => () => {
     const batch = materialSectionBatch.parse(JSON.parse(body))
-    return [JSON.stringify(materialPassages({ title: 'Measured book', edition: 'First', sections: batch.sections })), JSON.stringify(batch.sections)]
+    return [JSON.stringify(materialPassages(batch.sections)), JSON.stringify(batch.sections)]
   }
   /** A full batch of `count` sections of `text` in `format`, as the browser sends it. */
   function fullBatch(text: string, count: number, format: 'plain' | 'markdown') {
@@ -176,12 +180,12 @@ describe('the largest section batch', () => {
 })
 
 describe('the largest practice-set batch', () => {
-  /** The route's synchronous work: the batch read and validated, and each question's view and search terms as rows. */
+  /** The route's synchronous work: the batch read and validated, and each question's view as rows. */
   const save = (body: string) => () => {
     const { questions } = practiceSetBatch.parse(JSON.parse(body))
     return JSON.stringify(questions.map(({ id, position, item }) => {
       const view = itemView(item)
-      return { id, position, item, view, terms: questionTerms(view) }
+      return { id, position, item, view }
     }))
   }
   const request = (questions: unknown[]) => ({ collectionId: newId(), title: 'Largest batch', examOnly: false, revision: 0, questions, moved: [], removed: [] })
@@ -201,26 +205,21 @@ describe('the largest practice-set batch', () => {
   })
 })
 
-describe('the largest board save', () => {
-  // The items route's body (`itemsBody` in learning/routes.ts).
-  const schema = withinPlotBudget(body => body.put,
-    z.strictObject({ revision: revisionField, ...boardChangesFields }).refine(changesEachItemOnce))
-  /** The route's synchronous work: the body read and validated, and the item rows bound to the save's statements. */
-  const save = (body: string) => () => itemWrites(env.DB, newId(), newId(), schema.parse(JSON.parse(body)))
-  const request = (put: BoardItem[]) => ({ revision: 0, put, remove: [] })
-  const box = { x: 10, y: 10, width: 900, height: 600 }
-  const note = (): BoardItem => ({ id: newId(), kind: 'note', box, text: 'A note', color: 'yellow' })
-
-  it.each([
-    ['long pen strokes', (): BoardItem => ({ id: newId(), kind: 'stroke', box, color: 'ink',
-      points: Array.from({ length: 600 }, (_, index) => Number(((index * 37) % 10000 / 100).toFixed(2))) })],
-    ['small notes', note],
-    ['plots of long expressions as far as one save takes them, and notes', plotsThenFiller((): BoardItem => ({ id: newId(), box, ...plotOf(20, 24) }), note)],
-  ])('of %s', (name, item) => {
-    const body = filled(requestBodyLimits.board, item, request)
-    reported(`board save (${name})`, body.length, cpu(save(body)))
-  })
-})
+/**
+ * `add_lesson_media`'s work before the file streams to R2: the request read, the tool's input checked, the file taken from
+ * it, and its SHA-256 (`digest`, which hashes as it is called).
+ */
+function addMedia(body: string, type: string) {
+  const { input, run } = prepareTools.find(({ name }) => name === 'add_lesson_media')!
+  const calls = { json: ({ file }: { file: { bytes: Uint8Array<ArrayBuffer>; type: string } }) => {
+    sent.push(file.type)
+    return digest(file.bytes).then(() => ({ status: 200, body: {} }))
+  } }
+  const sent: string[] = []
+  const times = cpu(() => run(input.parse(JSON.parse(body).params.arguments), { calls } as unknown as ToolContext))
+  expect(new Set(sent)).toEqual(new Set([type]))
+  return times
+}
 
 describe('the largest image an agent sends through MCP', () => {
   it('is read, decoded, recognised and hashed within the budget', () => {
@@ -228,17 +227,8 @@ describe('the largest image an agent sends through MCP', () => {
     const image = Uint8Array.from({ length: agentRequestLimits.imageBytes }, (_, index) => (index * 2_654_435_761 >>> 13) & 0xff)
     image.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'upload_lesson_image', arguments: { lectureId: newId(), image: toBase64(image) } } })
-    /**
-     * `upload_lesson_image`'s work before the image streams to R2: the request read, the tool's input checked, the image
-     * decoded, its type found and its SHA-256 taken (`digest`, which hashes as it is called).
-     */
-    const upload = () => {
-      const bytes = fromBase64(inlineLessonImage.parse(JSON.parse(body).params.arguments).image)
-      expect(rasterImageContentType(bytes)).toBe('image/png')
-      return digest(bytes)
-    }
-    reported('MCP image', body.length, cpu(upload))
+      params: { name: 'add_lesson_media', arguments: { lectureId: newId(), image: toBase64(image) } } })
+    reported('MCP image', body.length, addMedia(body, 'image/png'))
   })
 })
 
@@ -252,14 +242,42 @@ describe('the largest animation an agent sends through MCP', () => {
     const animation = { v: '5.7.4', fr: 30, ip: 0, op: 120, w: 512, h: 512, layers: [] as object[] }
     while (JSON.stringify(animation).length < agentRequestLimits.animationBytes - 4_000) animation.layers.push(layer(animation.layers.length + 1))
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'upload_lesson_animation', arguments: { lectureId: newId(), animation } } })
-    /** `upload_lesson_animation`'s work before the file streams to R2: the request read, the animation checked, serialized and hashed. */
-    const upload = () => {
-      const { animation: checked } = inlineLessonAnimation.parse(JSON.parse(body).params.arguments)
-      const bytes = new TextEncoder().encode(JSON.stringify(checked)) as Uint8Array<ArrayBuffer>
-      expect(bytes.byteLength).toBeLessThanOrEqual(agentRequestLimits.animationBytes)
-      return digest(bytes)
+      params: { name: 'add_lesson_media', arguments: { lectureId: newId(), animation } } })
+    reported('MCP animation', body.length, addMedia(body, lottieMediaType))
+  })
+})
+
+describe('the largest picture shown to the assistant', () => {
+  it('is made ready for a model and sent with every request of an answer within the budget', () => {
+    const picture = Uint8Array.from({ length: assistantLimits.pictureBytes }, (_, index) => (index * 2_654_435_761 >>> 13) & 0xff)
+    let bytes = 0
+    reported('picture', picture.length, cpu(() => {
+      const url = `data:image/jpeg;base64,${toBase64(picture)}`
+      for (let request = 0; request < assistantLimits.talk.steps; request++) bytes = JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url } }] }] }).length
+    }))
+    expect(bytes).toBeGreaterThan(picture.length)
+  })
+})
+
+describe('a round of lesson narration with word times', () => {
+  it('is decoded, and its words found in what they say, within the budget', () => {
+    // The longest clip in Han characters, the most a round says: two minutes of speech, in events of three seconds that
+    // each repeat every character timed before them, as Fish Audio sends it.
+    const [seconds, every, bytesPerSecond] = [120, 3, 8_000]
+    const text = Array.from({ length: narrationLimits.clipChars }, (_, index) => String.fromCodePoint(0x4e00 + index)).join('')
+    expect(new TextEncoder().encode(text).length).toBe(narrationLimits.textBytes)
+    const pace = seconds / text.length
+    const words = [...text].map((character, index) => ({ text: character, start: index * pace, end: (index + 0.8) * pace }))
+    const piece = toBase64(new Uint8Array(bytesPerSecond * every).map((_, index) => index * 37) as Uint8Array<ArrayBuffer>)
+    const body = Array.from({ length: seconds / every }, (_, index) => {
+      const until = (index + 1) * every
+      return `event: message\ndata: ${JSON.stringify({ audio_base64: piece, content: text, chunk_seq: 0, chunk_audio_offset_sec: 0,
+        alignment: { audio_duration: until, segments: words.filter(word => word.end <= until) } })}\n\n`
+    }).join('')
+    const read = () => {
+      const { times } = timedSpeechOf(text, body)
+      expect(new TextEncoder().encode(encodeClipTimes(times!)).length).toBeLessThan(r2MetadataBytes)
     }
-    reported('MCP animation', body.length, cpu(upload))
+    reported('narration round', body.length, cpu(read))
   })
 })

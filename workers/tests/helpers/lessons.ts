@@ -49,3 +49,6 @@ export const lottie = new TextEncoder().encode(JSON.stringify({ v: '5.7.4', fr: 
 /** The body of `PUT …/lectures/:id/lesson` that saves `lesson` whole in one request, at `revision`. */
 export const lessonSave = (revision: number, { lang, macros, pages }: LessonDocument) =>
   ({ revision, lang, ...macros && { macros }, order: pages.map(page => page.id), pages })
+
+/** A one-pixel PNG, the smallest raster image a lesson shows. */
+export const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2b00AAAAASUVORK5CYII='

@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { runnerImport } from 'vite'
 import { materialLimits, materialSectionLimits } from '@testready/shared'
 
-/** How the browser splits a structured document into a material's sections (`src/ui/outlineSections.ts`). */
-const { fittedDraftSections, fittedSections, outlineSections } = (await runnerImport('/src/ui/outlineSections.ts', { configFile: false, root: `${import.meta.dirname}/..` })).module
+/** How the browser splits a structured document into a material's sections (`src/ui/documents/outlineSections.ts`). */
+const { fittedDraftSections, fittedSections, outlineSections } = (await runnerImport('/src/ui/documents/outlineSections.ts', { configFile: false, root: `${import.meta.dirname}/..` })).module
 
 test('a document is split into sections at its headings, each named by its heading path', () => {
   const blocks = [

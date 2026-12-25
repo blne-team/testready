@@ -1,7 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { expect } from 'vitest'
-import { accountPages, type AgentAccess, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
-import { api, cookieOf, cookies, origin, rawCall } from './api'
+import { accountPages, agentScope, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest, type AgentRolesInput } from '@testready/shared'
+import { AgentConnections } from '../../src/access/accounts/agents'
+import { AGENT_SESSION_HEADER } from '../../src/platform/web/agent-endpoints'
+import { api, call, cookieOf, cookies, origin } from './api'
+import { sessionDigestOf, type TestMember } from './organizations'
 
 export const redirectUri = 'https://agent.example/callback'
 
@@ -16,7 +19,7 @@ export async function pkce() {
 
 /** Registers an MCP client the way agents do, by dynamic client registration. */
 export async function registerClient(name = 'Study Agent') {
-  const response = await rawCall(`${api}/oauth/register`, {
+  const response = await call(`${api}/oauth/register`, {
     method: 'POST', body: { client_name: name, redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] },
   })
   expect(response.status).toBe(201)
@@ -24,7 +27,7 @@ export async function registerClient(name = 'Study Agent') {
 }
 
 /** The authorize URL path a client sends the person to. */
-export function authorizePath(clientId: string, challenge: string, scope: string, state = 'agent-state') {
+export function authorizePath(clientId: string, challenge: string, scope: string = agentScope, state = 'agent-state') {
   return `${api}/oauth/authorize?${new URLSearchParams({
     response_type: 'code', client_id: clientId, redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256',
     resource: `${origin}${api}/mcp`,
@@ -33,7 +36,7 @@ export function authorizePath(clientId: string, challenge: string, scope: string
 
 /** The agent's authorization request the app's connect page receives, from where the authorization endpoint sends the person. */
 export async function connectRequest(path: string) {
-  const response = await rawCall(path)
+  const response = await call(path)
   expect(response.status).toBe(302)
   const location = new URL(response.headers.get('Location')!, origin)
   expect(location.pathname + location.hash.split('?')[0]).toBe(`/#${accountPages.connect}`)
@@ -45,16 +48,16 @@ export async function connectRequest(path: string) {
  * the person is asked, the response, and the cookies with the one that binds the handle to this browser.
  */
 export async function openConsent(cookie: string, path: string) {
-  const response = await rawCall(`${api}/oauth/consent?${await connectRequest(path)}`, { cookie })
+  const response = await call(`${api}/oauth/consent?${await connectRequest(path)}`, { cookie })
   const text = await response.clone().text()
   expect(response.status, text).toBe(200)
   const consent = JSON.parse(text) as AgentConsentRequest
   return { response, consent, handle: consent.handle, cookie: cookies(cookie, cookieOf(response, '__Host-oauth-'))! }
 }
 
-/** Answers consent with `decision` and the access the person chose, as the connect page posts it. */
-export function answerConsent(cookie: string, handle: string, decision: AgentConsentDecision['decision'], access: AgentAccess = 'learning:read') {
-  return rawCall(`${api}/oauth/consent`, { cookie, method: 'POST', body: { handle, decision, access } satisfies AgentConsentDecision })
+/** Answers consent as the connect page posts it: denied, or allowed in the organization at the access the person chose. */
+export function answerConsent(cookie: string, handle: string, allowed: { organization: string; roles: AgentRolesInput } | null) {
+  return call(`${api}/oauth/consent`, { cookie, method: 'POST', body: (allowed ? { handle, decision: 'allow', ...allowed } : { handle, decision: 'deny' }) satisfies AgentConsentDecision })
 }
 
 /** Exchanges an authorization code for tokens, as the client does. */
@@ -77,12 +80,12 @@ export function refreshTokens(clientId: string, refreshToken: string) {
   }))
 }
 
-/** Connects an agent for the signed-in `cookie` at `access`, end to end, and returns its access token. */
-export async function connectAgent(cookie: string, access: AgentAccess, name = 'Study Agent') {
+/** Connects an agent of `who` to `organization` with `roles` (null: all its person may do), end to end, and returns its access token. */
+export async function connectAgent(organization: { id: string }, { cookie }: { cookie: string }, roles: AgentRolesInput = null, name = 'Study Agent') {
   const clientId = await registerClient(name)
   const { verifier, challenge } = await pkce()
-  const consent = await openConsent(cookie, authorizePath(clientId, challenge, access))
-  const approved = await answerConsent(consent.cookie, consent.handle, 'allow', access)
+  const consent = await openConsent(cookie, authorizePath(clientId, challenge))
+  const approved = await answerConsent(consent.cookie, consent.handle, { organization: organization.id, roles })
   const text = await approved.text()
   expect(approved.status, text).toBe(200)
   const location = new URL((JSON.parse(text) as AgentConsentOutcome).redirectTo)
@@ -117,3 +120,19 @@ export async function callTool(token: string, tool: string, args: object) {
 export const initialize = (token: string) => mcp(token, 'initialize', {
   protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test-agent', version: '1.0.0' },
 })
+
+/**
+ * Connects an agent of `who` without the OAuth ceremony, and answers its id and the token of its session. Agents only ever
+ * get this token inside the OAuth library's encrypted props, so a test uses it to call the API as the MCP server does.
+ */
+export async function agentSession(organization: { id: string }, who: TestMember, roles: AgentRolesInput = null) {
+  return (await new AgentConnections(env.DB).connect(organization.id, await sessionDigestOf(who), { name: 'Direct agent', redirectHost: 'agent.example' }, roles))!
+}
+
+/** A request to the application Worker as the MCP server makes it, carrying `token` in the agent session header. */
+export function asAgent(token: string, path: string, method = 'GET', body?: unknown) {
+  return env.APP.fetch(new Request(`${origin}${api}${path}`, {
+    method, headers: { Origin: origin, 'Content-Type': 'application/json', [AGENT_SESSION_HEADER]: token },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  }))
+}

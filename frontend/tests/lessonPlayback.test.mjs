@@ -5,9 +5,11 @@ import { effectScope, ref } from 'vue'
 import { runnerImport } from 'vite'
 import { lessonPlaybackPace } from '@testready/shared'
 
-const { useLessonPlayback } = (await runnerImport('/src/features/learning/lesson/useLessonPlayback.ts', {
+const load = async file => (await runnerImport(`/src/lesson/player/${file}`, {
   configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
 })).module
+const { useLessonPlayback } = await load('useLessonPlayback.ts')
+const { authorPosition } = await load('authorPosition.ts')
 
 const frames = new Set()
 globalThis.requestAnimationFrame = callback => { frames.add(callback); return callback }
@@ -27,13 +29,13 @@ globalThis.Audio = class {
 }
 const scopes = []
 const arm = { id: 'arm', kind: 'rectangle', region: 'figure', box: { x: 0, y: 0, width: 50, height: 10 }, color: 'ink', fill: false, dashed: false }
-const step = { id: 'show', ops: [{ op: 'add', id: 'arm' }], say: 'Turn', cues: [{ object: 'arm', track: 'rotate', at: 0, until: 1, from: 0, to: 90 }] }
+const step = { id: 'show', ops: [{ op: 'add', id: 'arm' }], say: 'Turn', cues: [{ object: 'arm', track: 'rotate', at: 0, until: 1, from: 0, to: 90, ease: 'steady' }] }
 /** How far through the step the arm has turned, as the learner sees it: the share of its 90° turn. */
 const turned = lesson => (lesson.frame.value.presentation('arm')?.().rotate ?? 0) / 90
-function player(source, steps = [step], check, objects = [arm]) {
+function player(source, steps = [step], check, objects = [arm], options = {}) {
   const scope = effectScope()
   scopes.push(scope)
-  const playback = scope.run(() => useLessonPlayback(ref({ pages: [{ id: 'diagram', steps, objects }] }), source, check))
+  const playback = scope.run(() => useLessonPlayback(ref({ pages: [{ id: 'diagram', steps, objects }] }), { audio: source, check, ...options }))
   playback.setRate(1)
   return playback
 }
@@ -141,6 +143,34 @@ test('manual control freezes the explanation, stays local, and releases on reset
   assert.equal(lesson.frame.value.control(control.id).value, 1)
 })
 
+test('a quantity set by hand moves its control, within its range, and what the page works out follows', () => {
+  const control = { kind: 'control', id: 'ohms', input: 'slider', initial: 0, range: [10, 20], bindings: [] }
+  const readout = { kind: 'readout', id: 'volts', text: 'Voltage', value: '2 ohms' }
+  const lesson = player(undefined, [{ ...step, ops: [{ op: 'add', id: 'ohms' }, { op: 'add', id: 'volts' }], cues: undefined }], undefined, [control, readout])
+  lesson.seek(1)
+  assert.equal(lesson.frame.value.quantities().volts, 20)
+  assert.equal(lesson.setQuantity('ohms', 15), true)
+  assert.equal(lesson.frame.value.quantities().volts, 30)
+  lesson.setQuantity('ohms', 99)
+  assert.equal(lesson.frame.value.quantities().volts, 40)
+  assert.equal(lesson.setQuantity('volts', 1), false)
+  assert.equal(lesson.exploring.value, true)
+})
+
+test('the page steps back from what a step points at, and comes forward once the learner moves something', () => {
+  const control = { kind: 'control', id: 'turn', input: 'slider', initial: 0, bindings: [{ object: 'arm', track: 'rotate', from: 0, to: 90 }] }
+  const lesson = player(() => ['clip'], [{ ...step, ops: [{ op: 'add', id: 'arm' }, { op: 'add', id: 'turn' }], cues: undefined, focus: [{ objects: ['arm'], at: 0.5 }] }], undefined, [control, arm])
+  lesson.play()
+  assert.equal(lesson.focus.value, undefined)
+  audio.currentTime = 6
+  paint()
+  assert.deepEqual(lesson.focus.value, ['arm'])
+  lesson.interact('turn', 1)
+  assert.equal(lesson.focus.value, undefined)
+  lesson.resetControl('turn')
+  assert.deepEqual(lesson.focus.value, ['arm'])
+})
+
 test('releasing START after a fault changes the result, and reset returns to the narrated state', () => {
   const file = new URL('../../packages/shared/tests/fixtures/holding-circuit.lesson.json', import.meta.url)
   const page = JSON.parse(readFileSync(file, 'utf8')).pages[0]
@@ -165,4 +195,107 @@ test('releasing START after a fault changes the result, and reset returns to the
   lesson.resetControl(scenario.id)
   assert.equal(lesson.exploring.value, false)
   assert.equal(state(), 'running')
+})
+
+/** A step that says "Then the arm turns": its rest is there from the start, and its arm once it is named, at .4 of it. */
+const reveal = { id: 'reveal', say: 'Then the arm turns', ops: [{ op: 'add', id: 'rest' }, { op: 'add', id: 'arm', at: { said: 'the arm' } }] }
+const narration = () => ({ reveal: { clips: ['clip'], phrases: [{ said: 'the arm', nth: 1, start: .4, end: .6 }] } })
+const rest = { ...arm, id: 'rest' }
+const waits = lesson => [...lesson.stage.value.waiting]
+
+test('an object named by the narration waits for its words, and holds its place until then', () => {
+  const lesson = player(() => ['clip'], [reveal], undefined, [arm, rest], { narration })
+  lesson.play()
+  audio.currentTime = 3.9
+  paint()
+  assert.deepEqual(waits(lesson), ['arm'])
+  // Its place on the board is there to be laid out and measured.
+  assert.deepEqual(lesson.board.value.visible, ['rest', 'arm'])
+  audio.currentTime = 4
+  paint()
+  assert.deepEqual(waits(lesson), [])
+  lesson.pause()
+  assert.deepEqual(waits(lesson), [])
+  lesson.replay()
+  assert.deepEqual(waits(lesson), ['arm'])
+})
+
+test('Next shows the rest of a step the learner cannot go past yet, and then has nothing more to do', async () => {
+  const ask = { ...reveal, ask: 'q' }
+  const lesson = player(() => ['clip'], [ask, { ...step, id: 'end', ops: [] }], async () => ({ correct: true }), [arm, rest], { narration })
+  lesson.play()
+  audio.currentTime = 1
+  paint()
+  assert.equal(lesson.canGoOn.value, true)
+  lesson.next()
+  assert.deepEqual([lesson.applied.value, lesson.playing.value, waits(lesson)], [1, false, []])
+  assert.equal(lesson.canGoOn.value, false)
+  // It was playing on its own, so it goes on once the question is answered.
+  await lesson.answer('q', {})
+  assert.deepEqual([lesson.applied.value, lesson.playing.value], [2, true])
+  audio.onended()
+  assert.equal(lesson.canGoOn.value, false)
+})
+
+test('asking about a step shows it as it ends, and Play says the rest without taking anything back', () => {
+  const lesson = player(() => ['clip'], [reveal], undefined, [arm, rest], { narration })
+  lesson.play()
+  audio.currentTime = 2
+  paint()
+  lesson.settle()
+  assert.deepEqual([lesson.playing.value, waits(lesson)], [false, []])
+  lesson.play()
+  paint()
+  assert.equal(audio.currentTime, 2)
+  assert.deepEqual(waits(lesson), [])
+  lesson.replay()
+  assert.deepEqual(waits(lesson), ['arm'])
+})
+
+test('a step without a voice stays for as long as its words take, whatever script they are in', t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  /** The share of the step that has passed after `seconds`. */
+  const passed = (say, seconds) => {
+    now = 0
+    const lesson = player(() => undefined, [{ ...step, say }])
+    lesson.play()
+    now = seconds * 1000
+    paint()
+    return turned(lesson)
+  }
+  // The same sentence, about a dozen words long, is far from said after the shortest time a step stays.
+  for (const say of ['The current through a resistor grows with the voltage and falls with resistance.', '通过电阻的电流随电压增大而增大，随电阻增大而减小。', '抵抗を流れる電流は、電圧が大きいほど大きく、抵抗が大きいほど小さくなります。', '저항에 흐르는 전류는 전압이 클수록 커지고 저항이 클수록 작아집니다.']) {
+    const share = passed(say, 2.4)
+    assert.ok(share > .3 && share < .7, `${say}: ${share}`)
+  }
+  assert.equal(passed('Turn', 2.4), 1)
+})
+
+test('a step without known times shows its objects by estimate, in its reading time', t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const lesson = player(() => undefined, [reveal], undefined, [arm, rest])
+  lesson.play()
+  paint()
+  assert.deepEqual(waits(lesson), ['arm'])
+  now = lessonPlaybackPace.minStepMs * .5
+  paint()
+  assert.deepEqual(waits(lesson), [])
+})
+
+test('a picture of a step holds it at its moment and starts nothing', () => {
+  assert.equal(turned(player(() => ['clip'], [step], undefined, [arm], { start: { step: 1, answers: {} }, still: .5 })), .5)
+  assert.equal(turned(player(() => ['clip'], [step], undefined, [arm], { start: { step: 1, answers: {} }, still: 1 })), 1)
+})
+
+test('an author opens any step with the questions before it answered', () => {
+  const ask = id => ({ id, region: 'figure', kind: 'question', item: { prompt: id, interaction: { kind: 'choice', multiple: false, options: [{ id: 'a', text: 'No', correct: false }, { id: 'b', text: 'Yes', correct: true }] } } })
+  const steps = ['first', 'second'].map(id => ({ id: `ask-${id}`, say: '', ops: [{ op: 'add', id }], ask: id }))
+  const objects = [ask('first'), ask('second')]
+  const lesson = { lang: 'en', pages: [{ id: 'diagram', regions: [], steps: [...steps, { id: 'end', say: '', ops: [] }], objects }] }
+  const at = number => player(() => undefined, lesson.pages[0].steps, undefined, objects, { start: authorPosition(lesson, number) })
+  assert.deepEqual([at(2).applied.value, at(2).settled.value, at(2).asking.value], [2, ['first'], 'second'])
+  assert.deepEqual([at(3).applied.value, at(3).settled.value], [3, ['first', 'second']])
+  assert.deepEqual(authorPosition(lesson, 2).answers.first.response, { kind: 'choice', selected: ['b'] })
 })

@@ -9,7 +9,7 @@ const { window } = new JSDOM('<!DOCTYPE html>')
 for (const name of ['window', 'document', 'DOMParser', 'XMLSerializer', 'Node', 'Element', 'HTMLElement', 'DocumentFragment', 'NodeFilter']) {
   Object.defineProperty(globalThis, name, { value: window[name], configurable: true, writable: true })
 }
-const { presentationSlides } = (await runnerImport('/src/ui/slides.ts', {
+const { presentationSlides } = (await runnerImport('/src/ui/documents/slides.ts', {
   configFile: false, root: `${import.meta.dirname}/..`, resolve: { alias: { '@': `${import.meta.dirname}/../src` } },
 })).module
 

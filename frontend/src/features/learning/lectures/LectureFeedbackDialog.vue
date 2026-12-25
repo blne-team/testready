@@ -2,18 +2,18 @@
 import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { lectureFeedbackKinds, lectureFeedbackLimits, newId, type LectureFeedbackKind } from '@testready/shared'
-import { lectureFeedbackKindLabels as kindLabels } from '@/app/lectureFeedback'
-import { useRequestTask } from '@/app/useRequestTask'
+import { lectureFeedbackKindLabels as kindLabels } from '@/app/content/lectureFeedback'
+import { useRequestTask } from '@/app/requests/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
-import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
+import WorkspaceNotice from '@/ui/notices/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
-import DialogContent from '@/ui/DialogContent.vue'
+import DialogContent from '@/ui/overlays/DialogContent.vue'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/components/dialog'
 import { Field, FieldContent, FieldLabel, FieldLegend, FieldSet } from '@/ui/components/field'
 import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Spinner } from '@/ui/components/spinner'
 import { Textarea } from '@/ui/components/textarea'
-import { learning } from '../api'
+import { studyApi } from '../studyApi'
 
 /**
  * The learner tells the site about a lecture: what kind of problem or suggestion it is, in their words, sent with where in
@@ -35,7 +35,7 @@ function send() {
   const text = message.value.trim()
   if (!text) return
   return run(async signal => {
-    await learning.feedback(props.learningId, props.lectureId, draftId, { kind: kind.value, message: text, ...props.where }, signal)
+    await studyApi.feedback(props.learningId, props.lectureId, draftId, { kind: kind.value, message: text, ...props.where }, signal)
     if (signal.aborted) return
     draftId = newId()
     message.value = ''

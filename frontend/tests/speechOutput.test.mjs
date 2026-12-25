@@ -22,12 +22,12 @@ class FakeAudio {
   removeAttribute(name) { if (name === 'src') this.src = '' }
 }
 globalThis.Audio = FakeAudio
-const { claimSpeech, silenceSpeech } = (await runnerImport('/src/ui/speechOutput.ts', { configFile: false, root: `${import.meta.dirname}/..` })).module
+const { claimSpeech } = (await runnerImport('/src/ui/audio/speechOutput.ts', { configFile: false, root: `${import.meta.dirname}/..` })).module
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
 beforeEach(() => {
   FakeAudio.outcome = 'plays'
-  silenceSpeech()
+  claimSpeech(() => {}).release()
 })
 
 test('a player that takes the speech output stops the one that held it', () => {
@@ -40,14 +40,6 @@ test('a player that takes the speech output stops the one that held it', () => {
   // The stopped player's sound no longer plays, nor do its late plays.
   narration.play('clip-2', 1, { ended() {}, failed() {} })
   assert.equal(FakeAudio.last.src, '')
-})
-
-test('the microphone silences whatever plays', () => {
-  let stopped = 0
-  claimSpeech(() => stopped++).play('clip', 1, { ended() {}, failed() {} })
-  silenceSpeech()
-  assert.equal(stopped, 1)
-  assert.equal(FakeAudio.last.paused, true)
 })
 
 test('a play interrupted by the next step is not a failure', async () => {

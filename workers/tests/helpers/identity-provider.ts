@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { newId } from '@testready/shared'
 import { http } from 'msw'
-import { sealClientSecret } from '../../src/sign-in/sign-in-providers'
+import { sealClientSecret } from '../../src/sign-in/providers/sign-in-providers'
 
 /** Claims the provider puts in an ID token, and ways to make the token invalid. */
 export interface IdentityClaims {

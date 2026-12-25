@@ -1,9 +1,9 @@
 import { onScopeDispose } from 'vue'
 import type { PDFDocumentLoadingTask } from 'pdfjs-dist'
 import { mebibyte, type PagedView } from '@testready/shared'
-import { storedFile } from '@/app/http'
-import { imageSides } from '@/ui/image'
-import type { Slide } from '@/ui/slides'
+import { storedFile } from '@/app/requests/http'
+import { imageSides } from '@/ui/documents/image'
+import type { Slide } from '@/ui/documents/slides'
 
 const cachedDocuments = 2
 const cachedPages = 8
@@ -23,7 +23,7 @@ type Page = { document: OpenDocument; drawn: Promise<DocumentPage> }
 
 /** A PDF read in ranges as its pages are needed, each page drawn at the size the app renders images. */
 function openPdf(url: string): Opened {
-  const pdfText = import('@/ui/pdfText')
+  const pdfText = import('@/ui/documents/pdfText')
   const task = pdfText.then(({ openPdf }) => openPdf({ url, disableStream: true, disableAutoFetch: true, rangeChunkSize: pdfRangeBytes }))
   const pdf = task.then(loading => loading.promise)
   return {
@@ -43,7 +43,7 @@ function openPdf(url: string): Opened {
 /** A presentation read whole and drawn once, slide by slide (`presentationSlides`); closing it stops its reading. */
 function openSlides(url: string): Opened {
   const reading = new AbortController()
-  const slides = Promise.all([import('@/ui/slides'), storedFile(url, reading.signal).then(response => response.arrayBuffer())])
+  const slides = Promise.all([import('@/ui/documents/slides'), storedFile(url, reading.signal).then(response => response.arrayBuffer())])
     .then(([{ presentationSlides }, data]) => presentationSlides(data))
   return {
     pages: slides.then(drawn => drawn.length),
