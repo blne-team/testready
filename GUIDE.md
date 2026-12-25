@@ -442,6 +442,7 @@ Under **Details**, set the lecture's title, objectives, cited sections and check
 
 Publish the learning, each module and each lecture to show them to the collection's audience.
 
+- Someone who already has the site open sees the change within ten minutes, or at once when they reload the page.
 - Withdrawing a module hides its lectures.
 - A published learning or lecture can't be deleted, nor can a module that is published or holds a published lecture.
   Withdraw them first.

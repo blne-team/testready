@@ -1,24 +1,31 @@
-import type { Course, CourseFilter, CourseList, CoursePage, FoundLecture, ItemPage, LearnerExam, LearnerMaterial, LearnerSet, LearningPlace, StudiedLearning } from '@testready/shared'
+import type { CollectionDetail, CollectionList, Course, CourseFilter, CourseList, CoursePage, FoundLecture, LearnerExam, LearnerMaterial, LearnerSet, LearningPlace, ManagedCollection, StudiedLearning } from '@testready/shared'
 import type { Translate } from '@/i18n/store'
 import type { Crumb } from '@/ui/PageTrail.vue'
-import { withQuery } from './http'
-import { orgRequest } from './organization'
+import { about, type List } from './data'
+import type { withQuery } from './http'
+
+const [progress, courses, library, reach, teaching] = [about('progress'), about('courses'), about('library'), about('reach'), about('teaching')]
 
 /** Courses and what is in them, each a list the same filter keeps to a course, a subject, one's Home or words in the title. */
-const lists = { courses: '/courses', paths: '/learnings', lectures: '/lectures', sets: '/practice/sets', exams: '/practice/exams', materials: '/materials' } as const
+const lists = {
+  courses: query => courses.list<Course, CourseList>('/courses', query), paths: query => courses.list<StudiedLearning>('/learnings', query), lectures: query => library.list<FoundLecture>('/lectures', query),
+  sets: query => progress.list<LearnerSet>('/practice/sets', query), exams: query => progress.list<LearnerExam>('/practice/exams', query), materials: query => library.list<LearnerMaterial>('/materials', query),
+} satisfies Record<string, (query: Parameters<typeof withQuery>[1]) => List<unknown>>
 export type ListKind = keyof typeof lists
-interface Listed { courses: Course; paths: StudiedLearning; lectures: FoundLecture; sets: LearnerSet; exams: LearnerExam; materials: LearnerMaterial }
-type ListPage<Kind extends ListKind> = Kind extends 'courses' ? CourseList : ItemPage<Listed[Kind]>
 export const listKinds = Object.keys(lists) as ListKind[]
 
-/** Reads list `kind` a page at a time, within `filter`. */
-export const readList = <Kind extends ListKind>(kind: Kind, { home, ...filter }: CourseFilter = {}) => (cursor: string | null, signal: AbortSignal) =>
-  orgRequest<ListPage<Kind>>(withQuery(lists[kind], { ...filter, home: home ? 1 : undefined, cursor }), signal)
+/** List `kind`, within `filter`. */
+export const courseList = <Kind extends ListKind>(kind: Kind, { home, ...filter }: CourseFilter = {}) => lists[kind]({ ...filter, home: home ? 1 : undefined }) as ReturnType<typeof lists[Kind]>
 
 const path = (id: string) => `/courses/${encodeURIComponent(id)}`
-export const readCourse = (id: string, signal: AbortSignal) => orgRequest<CoursePage>(path(id), signal)
+/** It has the course's exams, one of which may be running. */
+export const coursePage = (id: string) => progress.one<CoursePage>(path(id))
 /** Puts a course on the person's Home, or takes it off. */
-export const showOnHome = (id: string, shown: boolean, signal: AbortSignal) => orgRequest<{ course: Course }>(`${path(id)}/home`, signal, 'PUT', { shown })
+export const showOnHome = (id: string, shown: boolean, signal: AbortSignal) => reach.send<{ course: Course }>(`${path(id)}/home`, signal, 'PUT', { shown })
+
+/** The courses someone prepares or manages, and one of them. */
+export const preparedCourses = () => teaching.list<ManagedCollection, CollectionList>('/collections')
+export const preparedCourse = (id: string) => teaching.one<{ collection: CollectionDetail }>(`/collections/${encodeURIComponent(id)}`)
 
 /** The page of a learning: its course's, when it is the only path there. */
 export const learningPage = ({ id, course, alone }: LearningPlace) => alone ? { name: 'course', params: { courseId: course.id } } : { name: 'learning', params: { learningId: id } }

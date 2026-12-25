@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, useTemplateRef } from 'vue'
 import { useElementVisibility } from '@vueuse/core'
+import type { LecturePicture } from '@testready/shared'
+import { useRead } from '@/app/data'
 import { domainIcons as domain } from '@/ui/domainIcons'
-import { useLecturePictures } from './lecturePictures'
-import { lectureMedia } from './studyApi'
+import { lectureMedia, studyApi } from './studyApi'
 
 /**
  * A lecture's board, which is its picture wherever it is named: read once it comes near the window, and a blank board
  * until then, for a lecture that does not open and where there is none. What draws a lesson is large, so the page around it
- * does not wait for it. It is only a picture: the lecture's title stands beside it.
+ * does not wait for it. It is only a picture: the lecture's title
+ * stands beside it. `given` is one the page read with the rest of it.
  */
-const props = defineProps<{ lecture: string | null }>()
+const props = defineProps<{ lecture: string | null; given?: LecturePicture }>()
 const LessonPicture = defineAsyncComponent(() => import('./lesson/LessonPicture.vue'))
-const { pictures, want } = useLecturePictures()
-const picture = computed(() => props.lecture === null ? undefined : pictures.get(props.lecture))
 const near = useElementVisibility(useTemplateRef<HTMLElement>('board'), { once: true, rootMargin: '600px' })
-watch([near, () => props.lecture], ([is, lecture]) => { if (is && lecture !== null) want(lecture) })
+const { value: read } = useRead(() => near.value && props.lecture !== null && !props.given ? studyApi.picture(props.lecture) : null)
+const picture = computed(() => props.given ?? read.value)
 </script>
 
 <template>

@@ -3,7 +3,7 @@ import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { toast } from 'vue-sonner'
 import { Sparkles } from '@lucide/vue'
 import { learningLimits, type LearningWorkspace, type PublishedLearning, type PublishedPart, type SyllabusOrder } from '@testready/shared'
-import { useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import { useAssistant } from '@/assistant/useAssistant'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -37,7 +37,7 @@ const list = useTemplateRef<HTMLElement>('list')
 /** Where the last part moved to, for people who do not see it move. */
 const said = ref('')
 const arranging = useSave(({ order }: { order: SyllabusOrder; done: () => void }, signal) => authoring.arrange(learningId, order, signal), {
-  onSaved(syllabus, { done }) {
+  takes(syllabus, { done }) {
     emit('take', syllabus)
     done()
   },
@@ -89,7 +89,7 @@ const ending = useSave(async ({ kind, id, act }: Row & { act: 'withdraw' | 'remo
   const { modules, lectures } = props.workspace
   return { modules: modules.filter(module => module.id !== id), lectures: lectures.filter(lecture => lecture.id !== id && lecture.moduleId !== id) }
 }, {
-  onSaved(parts, { act, title }) {
+  takes(parts, { act, title }) {
     withdrawOpen.value = removeOpen.value = false
     emit('take', parts)
     toast.success(i18n.t(act === 'withdraw' ? 'syllabusWithdrawn' : 'syllabusDeleted', { title }))

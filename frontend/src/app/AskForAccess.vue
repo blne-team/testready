@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useId } from 'vue'
-import { accessRequestLimits, type OwnAccessRequest } from '@testready/shared'
+import { computed, ref, useId, watch } from 'vue'
+import { accessRequestLimits } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import ContentName from '@/ui/ContentName.vue'
 import { Button } from '@/ui/components/button'
@@ -9,37 +9,33 @@ import { Spinner } from '@/ui/components/spinner'
 import { Textarea } from '@/ui/components/textarea'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { accessRequests } from './accessRequests'
-import { useRequestTask } from './useRequestTask'
+import { useKept, useRead, useSave } from './data'
 
 /**
  * Asking for an item that is closed to the person, wherever they meet it: the Worker says what they would be given, its
  * course or the item itself. Then it shows that the request waits, and can be taken back, or why it was declined.
- * `opened` says that the item opens for them by now.
+ * When the item opens for them by now, the page around it is read again, and `opened` says so.
  */
 const props = defineProps<{ item: string }>()
 const emit = defineEmits<{ opened: [] }>()
 const i18n = useI18nStore()
 const id = useId()
-const own = shallowRef<OwnAccessRequest>()
+const kept = useKept()
+const { value: own, message: unread } = useRead(() => accessRequests.own(props.item))
 const writing = ref(false)
 const words = ref('')
-const { busy, message, run } = useRequestTask()
-
-function show(read: OwnAccessRequest, signal: AbortSignal) {
-  if (signal.aborted) return
-  own.value = read
-  writing.value = false
-  if (!read.place) emit('opened')
-}
-onMounted(() => run(async signal => {
-  const read = await accessRequests.own(props.item, signal)
-  if (!signal.aborted) own.value = read
-}, 'requestLoadFailed'))
-const ask = () => run(async signal => show(await accessRequests.ask(props.item, words.value.trim(), signal), signal), 'askFailed')
-const withdraw = () => run(async signal => {
-  await accessRequests.withdraw(own.value!.place!.id, signal)
-  show(await accessRequests.own(props.item, signal), signal)
-}, 'askFailed')
+const asking = useSave((_nothing: void, signal) => accessRequests.ask(props.item, words.value.trim(), signal), {
+  takes: answer => kept.put(accessRequests.own(props.item), answer), onSaved: () => { writing.value = false }, fallback: 'askFailed',
+})
+const withdrawing = useSave((_nothing: void, signal) => accessRequests.withdraw(own.value!.place!.id, signal), { fallback: 'askFailed' })
+const busy = computed(() => asking.busy.value || withdrawing.busy.value)
+const message = computed(() => unread.value ?? asking.message.value ?? withdrawing.message.value)
+watch(() => own.value && !own.value.place, (opens, before) => {
+  if (!opens || before !== false) return
+  accessRequests.opened()
+  void kept.renew()
+  emit('opened')
+})
 
 const request = computed(() => own.value?.request)
 const declined = computed(() => request.value?.declined)
@@ -59,7 +55,7 @@ const day = (time: number) => i18n.d(time, 'date')
         <p v-if="declined.reason" class="whitespace-pre-line wrap-anywhere"><ContentName>{{ declined.reason }}</ContentName></p>
         <p v-if="!mayAsk" class="text-sm text-muted-foreground">{{ i18n.t('askAgain', { date: day(declined.againAt) }) }}</p>
       </div>
-      <form v-if="writing" class="grid w-full max-w-prose gap-3" @submit.prevent="ask">
+      <form v-if="writing" class="grid w-full max-w-prose gap-3" @submit.prevent="asking.save()">
         <p><ContentName class="font-medium">{{ own.place.name }}</ContentName></p>
         <Field>
           <FieldLabel :for="`${id}-words`">{{ i18n.t('askWords') }}</FieldLabel>
@@ -68,7 +64,7 @@ const day = (time: number) => i18n.d(time, 'date')
         <Button type="submit" class="justify-self-start" :disabled="busy"><Spinner v-if="busy" aria-hidden="true" />{{ i18n.t('askSend') }}</Button>
       </form>
       <Button v-else-if="mayAsk" type="button" @click="writing = true">{{ i18n.t('askAccess') }}</Button>
-      <Button v-else-if="!declined" type="button" variant="outline" size="sm" class="pointer-coarse:h-11" :disabled="busy" @click="withdraw">{{ i18n.t('askWithdraw') }}</Button>
+      <Button v-else-if="!declined" type="button" variant="outline" size="sm" class="pointer-coarse:h-11" :disabled="busy" @click="withdrawing.save()">{{ i18n.t('askWithdraw') }}</Button>
     </template>
     <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
   </div>

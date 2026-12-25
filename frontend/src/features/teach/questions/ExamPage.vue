@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useOrganizationQuery } from '@/app/queries'
+import { useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
 import PageFrame from '@/ui/PageFrame.vue'
@@ -12,7 +12,7 @@ import { useCourseTrail } from '../useCourseTrail'
 /** An exam as those who prepare it see it, or a new one of the course in the address. */
 const props = defineProps<{ examId?: string; courseId?: string }>()
 const i18n = useI18nStore()
-const found = props.examId ? useOrganizationQuery(['teach', 'exam', props.examId], signal => questionsApi.exam(props.examId!, signal)) : undefined
+const found = props.examId ? useRead(() => questionsApi.exam(props.examId!)) : undefined
 const making = props.courseId ? useCourseTrail(props.courseId, 'exams') : undefined
 const read = found ?? making!.read
 const exam = computed(() => found?.value.value?.exam)

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import type { MemberAction, MemberDetail } from '@testready/shared'
+import type { MemberAction } from '@testready/shared'
+import { useRead, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
-import { useRequestTask } from '@/app/useRequestTask'
 import AgentRoleWords from '@/app/AgentRoleWords.vue'
 import ReadState from '@/app/ReadState.vue'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -26,33 +25,18 @@ import StatusBadge from './StatusBadge.vue'
 
 /** One person: who they are, what they can reach and why, their groups and storage, and what may be done now. */
 const props = defineProps<{ memberId: string }>()
-const emit = defineEmits<{ changed: [] }>()
 const i18n = useI18nStore()
-const router = useRouter()
 const organization = useOrganization()
-const person = shallowRef<MemberDetail>()
-const { message, failure, run } = useRequestTask()
-const roles = useTemplateRef('roles')
-const load = () => run(async signal => {
-  const read = await peopleApi.member(props.memberId, signal)
-  if (!signal.aborted) person.value = read
-}, 'requestLoadFailed')
-onMounted(load)
+const { value: person, message, failure, retry } = useRead(() => peopleApi.member(props.memberId))
 
 const asking = ref<MemberAction | null>(null)
-async function done(ended: boolean) {
-  emit('changed')
-  if (ended) await router.replace({ name: 'people', params: { memberId: '' } })
-  else await load()
-}
-const ending = useRequestTask()
-const disconnect = (agent: string, closed: () => void) => ending.run(async signal => {
-  await peopleApi.endAgent(props.memberId, agent, signal)
-  if (signal.aborted) return
-  closed()
-  toast.success(i18n.t('settingsAgentDisconnected'))
-  await load()
-}, 'settingsAgentDisconnectError')
+const ending = useSave(({ agent }: { agent: string; closed: () => void }, signal) => peopleApi.endAgent(props.memberId, agent, signal), {
+  onSaved(_ended, { closed }) {
+    closed()
+    toast.success(i18n.t('settingsAgentDisconnected'))
+  },
+  fallback: 'settingsAgentDisconnectError',
+})
 /** A person does not give themself a role. */
 const givable = computed(() => person.value?.access && organization.may('access.assign') && props.memberId !== organization.current?.member.id)
 </script>
@@ -60,7 +44,7 @@ const givable = computed(() => person.value?.access && organization.may('access.
 <template>
   <div class="grid gap-6">
     <BackLink class="lg:hidden" :to="{ name: 'people', params: { memberId: '' } }" :label="i18n.t('navPeople')" />
-    <ReadState v-slot="{ value: read }" :value="person" :message="failure?.status === 404 ? 'personUnavailable' : message" @retry="load">
+    <ReadState v-slot="{ value: read }" :value="person" :message="failure?.status === 404 ? 'personUnavailable' : message" @retry="retry">
       <header class="grid gap-3">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
@@ -76,8 +60,8 @@ const givable = computed(() => person.value?.access && organization.may('access.
       </header>
 
       <PageSection v-if="read.access" panel :title="i18n.t('personReach', { name: read.member.name })">
-        <template #actions><GiveRoleDialog v-if="givable" :to="{ id: memberId, kind: 'space', name: read.member.name }" @given="roles?.load()" /></template>
-        <HeldRoles ref="roles" :holder="memberId" :first="read.access" :read="(cursor, signal) => peopleApi.memberAccess(memberId, cursor, signal)" :empty="i18n.t('personReachNothing')" />
+        <template #actions><GiveRoleDialog v-if="givable" :to="{ id: memberId, kind: 'space', name: read.member.name }" /></template>
+        <HeldRoles :holder="memberId" :first="read.access" :list="peopleApi.memberAccess(memberId)" :empty="i18n.t('personReachNothing')" />
       </PageSection>
 
       <PageSection v-if="read.groups" panel :title="i18n.t('navGroups')">
@@ -92,7 +76,7 @@ const givable = computed(() => person.value?.access && organization.may('access.
         <p class="text-sm text-muted-foreground tabular-nums">{{ i18n.t('quotaUsed', { used: i18n.formatFileSize(read.storage.used.fileBytes), limit: i18n.formatFileSize(read.storage.quotas.fileBytes) }) }}</p>
       </PageSection>
 
-      <PersonAllowance v-if="read.ai" :member="read.member" :allowance="read.ai" @changed="ai => person = { ...read, ai }" />
+      <PersonAllowance v-if="read.ai" :member="read.member" :allowance="read.ai" />
 
       <PageSection v-if="read.agents.length" panel :title="i18n.t('personAgents')">
         <MovingList>
@@ -104,13 +88,13 @@ const givable = computed(() => person.value?.access && organization.may('access.
             </div>
             <ConfirmAction v-if="read.endsAgents" :title="i18n.t('settingsAgentDisconnectTitle', { name: agent.name })" :description="i18n.t('personAgentDisconnect', { name: read.member.name })"
               :confirm-label="i18n.t('settingsAgentDisconnect')" :busy="ending.busy.value" :error="ending.message.value && i18n.t(ending.message.value)" destructive
-              @confirm="closed => disconnect(agent.id, closed)" @update:open="ending.message.value = null">
+              @confirm="closed => ending.save({ agent: agent.id, closed })" @update:open="ending.clear()">
               <Button type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :aria-label="`${i18n.t('settingsAgentDisconnect')} · ${agent.name}`">{{ i18n.t('settingsAgentDisconnect') }}</Button>
             </ConfirmAction>
           </li>
         </MovingList>
       </PageSection>
-      <MemberActionDialog v-model="asking" :member="read.member" @done="done" />
+      <MemberActionDialog v-model="asking" :member="read.member" />
     </ReadState>
   </div>
 </template>

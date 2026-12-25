@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useQueryCache } from '@pinia/colada'
 import { ExternalLink, Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { learningLimits, practiceSetLimits } from '@testready/shared'
-import { useOrganization } from '@/app/organization'
-import { organizationKey, useOrganizationQuery, useSave } from '@/app/queries'
+import { preparedCourse } from '@/app/courses'
+import { useRead, useSave } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import StateBadge from '@/app/StateBadge.vue'
 import { useAssistantPlace } from '@/assistant/place'
@@ -28,18 +27,14 @@ type Tab = keyof typeof tabs
 const props = defineProps<{ courseId: string; tab?: string }>()
 const i18n = useI18nStore()
 const router = useRouter()
-const organization = useOrganization()
-const queries = useQueryCache()
-const { value: read, busy, message, failure, retry } = useOrganizationQuery(['teach', 'course', props.courseId], signal => teachApi.course(props.courseId, signal))
+const { value: read, busy, message, failure, retry } = useRead(() => preparedCourse(props.courseId))
 const course = computed(() => read.value?.collection)
 const shown = computed<Tab>(() => props.tab && props.tab in tabs ? props.tab as Tab : 'lessons')
 const may = (permission: 'content.write' | 'content.publish') => !!course.value?.can.includes(permission)
 useAssistantPlace(() => ({ place: { kind: 'preparing', what: 'course', id: props.courseId }, label: course.value?.title }))
 
-const renew = () => queries.invalidateQueries({ key: organizationKey(organization.current?.organization.id, ['teach']) })
 const opening = useSave((open: boolean, signal) => teachApi.open(props.courseId, open, signal), {
   onSaved(_course, open) {
-    void renew()
     toast.success(i18n.t(open ? 'teachCourseOpen' : 'teachCourseClosed'), open ? { action: { label: i18n.t('commonUndo'), onClick: () => opening.save(false) } } : undefined)
   },
 })
@@ -72,22 +67,22 @@ const to = (name: string, params: Record<string, string>) => ({ name, params })
         <section v-if="shown === 'lessons'" class="grid gap-4" :aria-label="i18n.t('teachLessons')">
           <NameDialog v-if="may('content.write')" :label="i18n.t('teachNewPath')" :intro="i18n.t('teachNoPaths')" :max="learningLimits.title" :make="(name, signal) => teachApi.addLearning(courseId, name, signal)"
             @made="({ learning }) => router.push(to('teach-learning', { learningId: learning.id }))" />
-          <CourseItems :read="teachApi.learnings(courseId)" :to="row => to('teach-learning', { learningId: row.id })" :says="row => i18n.t('teachLive', { done: i18n.n(row.publishedLectures), n: i18n.n(row.lectures) })" none="teachNoPaths" />
+          <CourseItems :list="teachApi.learnings(courseId)" :to="row => to('teach-learning', { learningId: row.id })" :says="row => i18n.t('teachLive', { done: i18n.n(row.publishedLectures), n: i18n.n(row.lectures) })" none="teachNoPaths" />
         </section>
         <section v-else-if="shown === 'questions'" class="grid gap-4" :aria-label="i18n.t('teachQuestions')">
           <NameDialog v-if="may('content.write')" :label="i18n.t('teachNewSet')" :intro="i18n.t('teachCourseIntro')" :max="practiceSetLimits.title" :make="(name, signal) => teachApi.addSet(courseId, name, signal)"
             @made="({ practiceSet }) => router.push(to('teach-set', { setId: practiceSet.id }))" />
-          <CourseItems :read="teachApi.sets(courseId)" :to="row => to('teach-set', { setId: row.id })" :says="row => i18n.t('teachAsked', { n: i18n.n(row.questionCount) }, row.questionCount)" none="teachNoSets" />
+          <CourseItems :list="teachApi.sets(courseId)" :to="row => to('teach-set', { setId: row.id })" :says="row => i18n.t('teachAsked', { n: i18n.n(row.questionCount) }, row.questionCount)" none="teachNoSets" />
         </section>
         <section v-else-if="shown === 'exams'" class="grid gap-4" :aria-label="i18n.t('navExams')">
           <Button v-if="may('content.write')" variant="outline" class="justify-self-start" as-child><RouterLink :to="to('teach-exam-new', { courseId })"><Plus aria-hidden="true" />{{ i18n.t('teachNewExam') }}</RouterLink></Button>
-          <CourseItems :read="teachApi.exams(courseId)" :to="row => to('teach-exam', { examId: row.id })" :says="row => i18n.t('teachAsked', { n: i18n.n(row.questionCount) }, row.questionCount)" none="teachNoExams" />
+          <CourseItems :list="teachApi.exams(courseId)" :to="row => to('teach-exam', { examId: row.id })" :says="row => i18n.t('teachAsked', { n: i18n.n(row.questionCount) }, row.questionCount)" none="teachNoExams" />
         </section>
         <section v-else-if="shown === 'materials'" class="grid gap-4" :aria-label="i18n.t('teachMaterials')">
           <Button v-if="may('content.write')" variant="outline" class="justify-self-start" as-child><RouterLink :to="to('teach-material-new', { courseId })"><Plus aria-hidden="true" />{{ i18n.t('teachNewMaterial') }}</RouterLink></Button>
-          <CourseItems :read="teachApi.materials(courseId)" :to="row => to('teach-material', { materialId: row.id })" none="teachNoMaterials" />
+          <CourseItems :list="teachApi.materials(courseId)" :to="row => to('teach-material', { materialId: row.id })" none="teachNoMaterials" />
         </section>
-        <CourseAbout v-else :course="value" :locked="!may('content.write')" @saved="renew" />
+        <CourseAbout v-else :course="value" :locked="!may('content.write')" />
       </div>
     </ReadState>
   </PageFrame>

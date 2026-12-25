@@ -5,7 +5,8 @@ import {
 } from '@testready/shared'
 import type { useI18nStore } from '@/i18n/store'
 import { readSections, type DocumentReading } from '@/ui/documentText'
-import { orgFile, orgRequest, orgUrl, useOrganization } from './organization'
+import { about } from './data'
+import { orgFile, orgRead, orgUrl, useOrganization } from './organization'
 
 /**
  * Materials of both scopes as every page reads them and stores their originals (design/learning.md §8): one route reads a material at a
@@ -14,13 +15,17 @@ import { orgFile, orgRequest, orgUrl, useOrganization } from './organization'
  * original is transcribed in rounds of speech clips.
  */
 
+const teaching = about('teaching')
 const revisionPath = ({ materialId, revision }: DocumentRef) => `/materials/${encodeURIComponent(materialId)}/revisions/${revision}`
 
 /** A material's original at a revision: its draft's for staff, its publication's for readers, a learner's own for them. */
 export const materialFileUrl = (document: DocumentRef) => orgUrl(`${revisionPath(document)}/file`)
 
-/** The published material of a course, or that it is there and locked. */
-export const readPublishedMaterial = (id: string, signal: AbortSignal) => orgRequest<{ material: LearnerMaterial }>(`/materials/${encodeURIComponent(id)}/published`, signal)
+/** The published material of a course, whole, or that it is there and locked. */
+export const publishedMaterial = (id: string) => about('library').one(`/materials/${encodeURIComponent(id)}/published`, async signal => {
+  const { material: published } = await orgRead<{ material: LearnerMaterial }>(`/materials/${encodeURIComponent(id)}/published`, signal)
+  return { published, material: published.locked ? undefined : await readMaterial({ materialId: published.id, revision: published.revision }, signal) }
+})
 
 /** A material at a revision, with all its sections, read a page at a time, and its original. */
 export async function readMaterial(document: DocumentRef, signal: AbortSignal): Promise<Material> {
@@ -28,7 +33,7 @@ export async function readMaterial(document: DocumentRef, signal: AbortSignal): 
   let from: number | null = 0
   let material: MaterialRead['material'] | undefined
   while (from !== null) {
-    const read: MaterialRead = await orgRequest<MaterialRead>(`${revisionPath(document)}?from=${from}`, signal)
+    const read: MaterialRead = await orgRead<MaterialRead>(`${revisionPath(document)}?from=${from}`, signal)
     material = read.material
     sections.push(...read.sections)
     from = read.next
@@ -92,14 +97,14 @@ async function storeOriginal(file: File, key: string, uploads: string, signal: A
   if (file.size <= materialFileLimits.partBytes) {
     return (await orgFile<{ file: MaterialFile }>(`${path}?${new URLSearchParams({ name: file.name })}`, new Blob([file], { type }), signal)).file
   }
-  const { parts: count } = await orgRequest<MaterialPartUpload>(`${path}/uploads`, signal, 'POST', { name: file.name, type, bytes: file.size })
+  const { parts: count } = await teaching.send<MaterialPartUpload>(`${path}/uploads`, signal, 'POST', { name: file.name, type, bytes: file.size })
   try {
     const parts: UploadedPart[] = []
     for (let number = 1; number <= count; number++) {
       const part = file.slice((number - 1) * materialFileLimits.partBytes, number * materialFileLimits.partBytes, 'application/octet-stream')
       for (let attempt = 1; ; attempt++) {
         try {
-          parts.push(await orgRequest<UploadedPart>(`${path}/uploads/parts/${number}`, signal, 'PUT', part))
+          parts.push(await teaching.send<UploadedPart>(`${path}/uploads/parts/${number}`, signal, 'PUT', part))
           break
         } catch (error) {
           if (attempt >= partAttempts || signal.aborted) throw error
@@ -107,9 +112,9 @@ async function storeOriginal(file: File, key: string, uploads: string, signal: A
       }
       progress({ stage: 'storing', sent: Math.min(number * materialFileLimits.partBytes, file.size), bytes: file.size })
     }
-    return (await orgRequest<{ file: MaterialFile }>(`${path}/uploads/complete`, signal, 'POST', { parts })).file
+    return (await teaching.send<{ file: MaterialFile }>(`${path}/uploads/complete`, signal, 'POST', { parts })).file
   } catch (error) {
-    await orgRequest(`${path}/uploads`, new AbortController().signal, 'DELETE').catch(() => undefined)
+    await teaching.send(`${path}/uploads`, new AbortController().signal, 'DELETE').catch(() => undefined)
     throw error
   }
 }
@@ -125,7 +130,7 @@ async function transcribeOriginal(file: File, key: string, uploads: string, sign
   let clips = 0
   const send = async () => {
     if (!clips) return
-    const { sections } = await orgRequest<MaterialTranscript>(path, signal, 'POST', form)
+    const { sections } = await teaching.send<MaterialTranscript>(path, signal, 'POST', form)
     form = new FormData()
     clips = 0
     round(sections)

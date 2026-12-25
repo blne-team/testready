@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useId, useTemplateRef } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { peopleLimits, type GroupDetail, type GroupMember, type Member } from '@testready/shared'
+import { peopleLimits, type GroupMember, type Member } from '@testready/shared'
+import { useKept, useList, useRead, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
-import { usePagedList } from '@/app/paging'
-import { useRequestTask } from '@/app/useRequestTask'
 import ReadState from '@/app/ReadState.vue'
 import PageSection from '@/ui/PageSection.vue'
 import MovingList from '@/ui/MovingList.vue'
@@ -23,60 +22,40 @@ import StatusBadge from './StatusBadge.vue'
 
 /** One group: the roles it gives, and who is in it. */
 const props = defineProps<{ groupId: string }>()
-const emit = defineEmits<{ changed: [] }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const id = useId()
 const organization = useOrganization()
-const detail = shallowRef<GroupDetail>()
-const roles = useTemplateRef('roles')
-const reading = useRequestTask()
-const { busy, message, run } = useRequestTask()
-const members = usePagedList('items', (cursor, signal) => peopleApi.groupMembers(props.groupId, cursor, signal))
-const name = ref('')
-const load = () => reading.run(async signal => {
-  const read = await peopleApi.group(props.groupId, signal)
-  if (signal.aborted) return
-  detail.value = read
-  name.value = read.group.name
-  if (read.members) members.show(read.members)
-}, 'requestLoadFailed')
-onMounted(load)
+const kept = useKept()
+const { value: detail, message: unread, failure, retry } = useRead(() => peopleApi.group(props.groupId))
+const members = useList(() => peopleApi.groupMembers(props.groupId), { first: () => detail.value?.members })
 const may = computed(() => new Set(detail.value?.group.can))
+const name = ref('')
+watch(() => detail.value?.group.name, called => { name.value = called ?? '' }, { immediate: true })
 
-const rename = () => run(async signal => {
-  const group = await peopleApi.renameGroup(detail.value!.group, name.value.trim(), signal)
-  if (signal.aborted) return
-  detail.value = { ...detail.value!, group }
-  emit('changed')
-  toast.success(i18n.t('managerSaved'))
-}, 'commonSaveError')
-const remove = (done: () => void) => run(async signal => {
-  await peopleApi.deleteGroup(props.groupId, signal)
-  if (signal.aborted) return
-  done()
-  emit('changed')
-  await router.replace({ name: 'groups', params: { groupId: '' } })
-}, 'commonSaveError')
-
-const add = (person: Pick<Member, 'id' | 'name'>) => run(async signal => {
-  await peopleApi.addToGroup(props.groupId, person.id, signal)
-  if (signal.aborted) return
-  toast.success(i18n.t('groupAdded', { name: person.name }))
-  if (may.value.has('groups.members.read')) await members.load()
-}, 'commonSaveError')
-const take = (person: GroupMember) => run(async signal => {
-  await peopleApi.takeFromGroup(props.groupId, person.id, signal)
-  if (signal.aborted) return
-  toast.success(i18n.t('groupTaken', { name: person.name }), { action: { label: i18n.t('commonUndo'), onClick: () => void add(person) } })
-  await members.load()
-}, 'commonSaveError')
+/** One change to the group at a time, and what is said or done once it is made. */
+interface Change { run: (signal: AbortSignal) => Promise<unknown>; then: () => unknown }
+const { busy, message, save } = useSave((change: Change, signal) => change.run(signal), { onSaved: (_answer, change) => change.then() })
+const rename = () => save({ run: signal => peopleApi.renameGroup(detail.value!.group, name.value.trim(), signal), then: () => toast.success(i18n.t('managerSaved')) })
+const remove = (done: () => void) => save({
+  run: signal => peopleApi.deleteGroup(props.groupId, signal),
+  async then() {
+    done()
+    await router.replace({ name: 'groups', params: { groupId: '' } })
+    await kept.drop(peopleApi.group(props.groupId))
+  },
+})
+const add = (person: Pick<Member, 'id' | 'name'>) => save({ run: signal => peopleApi.addToGroup(props.groupId, person.id, signal), then: () => toast.success(i18n.t('groupAdded', { name: person.name })) })
+const take = (person: GroupMember) => save({
+  run: signal => peopleApi.takeFromGroup(props.groupId, person.id, signal),
+  then: () => toast.success(i18n.t('groupTaken', { name: person.name }), { action: { label: i18n.t('commonUndo'), onClick: () => add(person) } }),
+})
 </script>
 
 <template>
   <div class="grid gap-6">
     <BackLink class="lg:hidden" :to="{ name: 'groups', params: { groupId: '' } }" :label="i18n.t('navGroups')" />
-    <ReadState v-slot="{ value: read }" :value="detail" :message="reading.failure.value?.status === 404 ? 'groupUnavailable' : reading.message.value" @retry="load">
+    <ReadState v-slot="{ value: read }" :value="detail" :message="failure?.status === 404 ? 'groupUnavailable' : unread" @retry="retry">
       <form v-if="may.has('groups.write')" class="flex flex-wrap items-end gap-2" @submit.prevent="name.trim() && rename()">
         <div class="grid min-w-0 flex-1 basis-48 gap-1.5">
           <label :for="`${id}-name`" class="text-sm font-medium">{{ i18n.t('managerGroupName') }}</label>
@@ -91,8 +70,8 @@ const take = (person: GroupMember) => run(async signal => {
       <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
 
       <PageSection v-if="read.access" panel :title="i18n.t('groupRoles')">
-        <template #actions><GiveRoleDialog v-if="organization.may('access.assign')" :to="{ id: groupId, kind: 'group', name: read.group.name }" @given="roles?.load()" /></template>
-        <HeldRoles ref="roles" :holder="groupId" :first="read.access" :read="(cursor, signal) => peopleApi.groupAccess(groupId, cursor, signal)" :empty="i18n.t('groupRolesNone')" />
+        <template #actions><GiveRoleDialog v-if="organization.may('access.assign')" :to="{ id: groupId, kind: 'group', name: read.group.name }" /></template>
+        <HeldRoles :holder="groupId" :first="read.access" :list="peopleApi.groupAccess(groupId)" :empty="i18n.t('groupRolesNone')" />
       </PageSection>
 
       <PageSection panel :title="i18n.t('managerGroupMembers')">
@@ -106,7 +85,7 @@ const take = (person: GroupMember) => run(async signal => {
             <Button v-if="may.has('groups.members.write')" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: person.name })" @click="take(person)">{{ i18n.t('managerRemoveGroupMember') }}</Button>
           </li>
         </MovingList>
-        <Button v-if="members.cursor.value" type="button" variant="outline" size="sm" class="justify-self-start" @click="members.more">{{ i18n.t('savedMore') }}</Button>
+        <Button v-if="members.more.value" type="button" variant="outline" size="sm" class="justify-self-start" @click="members.next">{{ i18n.t('savedMore') }}</Button>
       </PageSection>
     </ReadState>
   </div>

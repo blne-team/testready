@@ -1,35 +1,15 @@
 import { ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
-import { useQueryCache, type EntryKey } from '@pinia/colada'
 import type { Problem } from '@testready/shared'
-import { useOrganization } from '@/app/organization'
-import { organizationKey, useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import type { TextKey } from '@/i18n/messages'
 import { useI18nStore } from '@/i18n/store'
 
-/** Something done with a whole record: what it is called, what it leads to, and what is said once it is done. */
-export interface Act { label: string; effect: string; said: TextKey; run: (signal: AbortSignal) => Promise<unknown> }
-
 /**
- * What a page keeps of the record it read as `key`. `changed` takes what a save answered, `gone` lets go of it, and each has the
- * course's other pages read again as they open: this page has read nothing that changed.
+ * Something done with a whole record: what it is called, what it leads to, and what is said once it is done. What it `run`s also
+ * puts the answer in place of what was read, or, of a record that is gone, leaves its page and lets go of it.
  */
-export function useRecordCache<Value>(key: EntryKey) {
-  const [queries, organization] = [useQueryCache(), useOrganization()]
-  const here = (inside: EntryKey) => organizationKey(organization.current?.organization.id, inside)
-  const renewOthers = () => { void queries.invalidateQueries({ key: here(['teach']) }, false) }
-  return {
-    changed(value: Value) {
-      renewOthers()
-      queries.setQueryData<Value>(here(key), value)
-    },
-    gone() {
-      renewOthers()
-      const entry = queries.get(here(key))
-      if (entry) queries.remove(entry)
-    },
-  }
-}
+export interface Act { label: string; effect: string; said: TextKey; run: (signal: AbortSignal) => Promise<unknown> }
 
 /**
  * Publishing, withdrawing and deleting a record, one at a time. One that is not ready says what is missing (`problems`), and of
@@ -41,7 +21,7 @@ export function useActs(renew: () => unknown) {
   const moved = ref(false)
   let close = () => {}
   const acting = useSave((act: Act, signal) => act.run(signal), {
-    onSaved(_answer, act) {
+    takes(_answer, act) {
       close()
       toast.success(i18n.t(act.said))
     },

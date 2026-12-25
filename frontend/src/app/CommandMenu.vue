@@ -4,17 +4,17 @@ import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { Building2, Search } from '@lucide/vue'
 import { ListboxContent, ListboxFilter, ListboxGroup, ListboxGroupLabel, ListboxItem, ListboxRoot, useFilter } from 'reka-ui'
-import { courseLimits, type Course } from '@testready/shared'
+import { courseLimits } from '@testready/shared'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
 import { Dialog, DialogDescription, DialogTitle } from '@/ui/components/dialog'
 import { commandMenuOpen as open } from './commandMenu'
-import { readList } from './courses'
+import { courseList } from './courses'
+import { useList } from './data'
 import { useOrganization } from './organization'
 import { useSession } from './session'
 import { useNavigation } from './useNavigation'
-import { useRequestTask } from './useRequestTask'
 
 /**
  * Goes anywhere by typing part of its name: every page the person may open, the courses on their Home, and
@@ -26,20 +26,11 @@ const session = useSession()
 const organization = useOrganization()
 const { areas, to } = useNavigation()
 const { contains } = useFilter({ sensitivity: 'base' })
-const { run } = useRequestTask()
 
 const query = ref('')
-const courses = ref<{ organization: string; items: Course[] }>()
+const { rows: courses } = useList(() => open.value ? courseList('courses', { home: true }) : null)
 const id = computed(() => organization.current?.organization.id)
-watch([open, id], ([isOpen, current]) => {
-  if (!isOpen) return
-  query.value = ''
-  if (!current || courses.value?.organization === current) return
-  void run(async signal => {
-    const { items } = await readList('courses', { home: true })(null, signal)
-    if (!signal.aborted) courses.value = { organization: current, items }
-  })
-})
+watch(open, isOpen => { if (isOpen) query.value = '' })
 
 const here = computed(() => ({ organization: organization.current?.organization.slug }))
 const explores = computed(() => areas.value.some(area => area.pages.some(page => page.route === 'explore')))
@@ -47,8 +38,7 @@ interface Entry { key: string; label: string; icon: Component; to: RouteLocation
 const groups = computed(() => {
   const all: { id: string; label: string; entries: Entry[] }[] = [
     ...areas.value.map(area => ({ id: area.id, label: i18n.t(area.label), entries: area.pages.map(page => ({ key: page.route, label: i18n.t(page.label), icon: page.icon, to: to(page) })) })),
-    { id: 'courses', label: i18n.t('homeCourses'), entries: (courses.value?.organization === id.value ? courses.value?.items ?? [] : [])
-      .map(({ id: courseId, title }) => ({ key: courseId, label: title, icon: domain.collection, to: { name: 'course', params: { ...here.value, courseId } } })) },
+    { id: 'courses', label: i18n.t('homeCourses'), entries: (courses.value ?? []).map(({ id: courseId, title }) => ({ key: courseId, label: title, icon: domain.collection, to: { name: 'course', params: { ...here.value, courseId } } })) },
     { id: 'organizations', label: i18n.t('organizationsYours'), entries: session.memberships.filter(membership => membership.organization.id !== id.value)
       .map(membership => ({ key: membership.organization.id, label: membership.organization.name, icon: Building2, to: { name: 'home', params: { organization: membership.organization.slug } } })) },
   ]

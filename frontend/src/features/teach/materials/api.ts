@@ -1,8 +1,9 @@
 import equal from 'fast-deep-equal'
 import { newId, sectionBatches, type ManagedMaterial, type MaterialDraft, type MaterialSave, type MaterialSection } from '@testready/shared'
+import { about } from '@/app/data'
 import { HostedRequestError } from '@/app/http'
 import { readMaterial } from '@/app/materials'
-import { orgRequest } from '@/app/organization'
+import { orgRead } from '@/app/organization'
 import { fittedDraftSections } from '@/ui/outlineSections'
 
 /** A material as its page works on it: its draft with all its sections. One not saved yet has no revision. */
@@ -11,9 +12,7 @@ export interface MaterialRecord extends Omit<MaterialDraft, 'revision'> { revisi
 export type MaterialEdit = Pick<MaterialRecord, 'title' | 'edition' | 'sourceUrl' | 'practiceSets' | 'file' | 'sections'>
 export const editOf = ({ title, edition, sourceUrl, practiceSets, file, sections }: MaterialRecord): MaterialEdit => ({ title, edition, sourceUrl, practiceSets, file, sections })
 
-/** Where what was read of a material is kept. */
-export const materialKey = (id: string) => ['teach', 'material', id]
-
+const teaching = about('teaching')
 const at = (id: string) => `/materials/${encodeURIComponent(id)}`
 
 /** An edit as the Worker keeps it: without the space around its texts, and each section within what one request takes. */
@@ -23,7 +22,7 @@ const tidied = (edit: MaterialEdit): MaterialEdit => ({
 })
 
 async function read(id: string, signal: AbortSignal): Promise<MaterialRecord> {
-  const { material } = await orgRequest<{ material: MaterialDraft }>(at(id), signal)
+  const { material } = await orgRead<{ material: MaterialDraft }>(at(id), signal)
   const { sections } = await readMaterial({ materialId: id, revision: material.revision }, signal)
   return { ...material, sections }
 }
@@ -33,12 +32,12 @@ const standing = async (record: MaterialRecord, { material: now }: { material: M
   now.revision === record.revision ? { ...record, ...now } : read(record.id, signal)
 
 export const materialsApi = {
-  read,
-  /** A material of `course` before its first save. */
-  begin: (id: string, course: string): MaterialRecord => ({
+  one: (id: string) => teaching.one(at(id), signal => read(id, signal)),
+  /** A material of `course` before its first save, kept where it is read once it is saved. */
+  begun: (id: string, course: string) => teaching.one(at(id), async (): Promise<MaterialRecord> => ({
     id, collectionId: course, title: '', edition: '', sourceUrl: '', practiceSetIds: [], practiceSets: [], file: null, sections: [],
     revision: null, publishedRevision: null, state: 'draft', changed: null, can: [],
-  }),
+  })),
   /** Where the originals of a course's materials are stored (`importOriginal`). */
   originals: (course: string) => `/collections/${encodeURIComponent(course)}/material-files`,
   /**
@@ -54,15 +53,15 @@ export const materialsApi = {
     const details = { collectionId: record.collectionId, title: next.title, edition: next.edition, sourceUrl: next.sourceUrl, practiceSetIds, file: next.file?.id ?? null, revision: record.revision }
     try {
       if (record.revision !== null && equal(next.sections, record.sections)) {
-        const { material } = await orgRequest<{ material: ManagedMaterial }>(at(record.id), signal, 'PUT', { ...details, keepSections: true })
+        const { material } = await teaching.send<{ material: ManagedMaterial }>(at(record.id), signal, 'PUT', { ...details, keepSections: true })
         return { ...record, ...next, practiceSetIds, ...material }
       }
-      const { save } = await orgRequest<MaterialSave>(at(record.id), signal, 'PUT', details)
+      const { save } = await teaching.send<MaterialSave>(at(record.id), signal, 'PUT', details)
       const batches = sectionBatches(next.sections)
       let from = 0
       let saved: { material: ManagedMaterial }
       for (const [index, sections] of batches.entries()) {
-        saved = await orgRequest(`${at(record.id)}/sections`, signal, 'PUT', { save, from, sections, last: index === batches.length - 1 })
+        saved = await teaching.send(`${at(record.id)}/sections`, signal, 'PUT', { save, from, sections, last: index === batches.length - 1 })
         written(from += sections.length, next.sections.length)
       }
       return { ...record, ...next, practiceSetIds, ...saved!.material }
@@ -75,10 +74,10 @@ export const materialsApi = {
     }
   },
   publish: async (record: MaterialRecord, signal: AbortSignal) =>
-    standing(record, await orgRequest<{ material: ManagedMaterial }>(`${at(record.id)}/publication`, signal, 'PUT', { revision: record.revision }), signal),
+    standing(record, await teaching.send<{ material: ManagedMaterial }>(`${at(record.id)}/publication`, signal, 'PUT', { revision: record.revision }), signal),
   withdraw: async (record: MaterialRecord, signal: AbortSignal) =>
-    standing(record, await orgRequest<{ material: ManagedMaterial }>(`${at(record.id)}/publication`, signal, 'DELETE'), signal),
-  remove: (id: string, signal: AbortSignal) => orgRequest<void>(at(id), signal, 'DELETE'),
+    standing(record, await teaching.send<{ material: ManagedMaterial }>(`${at(record.id)}/publication`, signal, 'DELETE'), signal),
+  remove: (id: string, signal: AbortSignal) => teaching.send<void>(at(id), signal, 'DELETE'),
 }
 
 /** A section to write by hand. */

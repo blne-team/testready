@@ -6,7 +6,8 @@ import { toast } from 'vue-sonner'
 import { browserView, isSourceUrl, materialLimits, materialViewOf, type MaterialFile, type MaterialSection } from '@testready/shared'
 import DraftForm from '@/app/DraftForm.vue'
 import { materialFileUrl } from '@/app/materials'
-import { useOrganizationQuery } from '@/app/queries'
+import { preparedCourse } from '@/app/courses'
+import { useKept, useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import { useEditedPart } from '@/app/useEditedPart'
 import { useI18nStore } from '@/i18n/store'
@@ -18,11 +19,10 @@ import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import { teachApi } from '../api'
 import RecordActions from '../RecordActions.vue'
 import RecordStanding from '../RecordStanding.vue'
-import { useActs, useRecordCache } from '../useRecord'
-import { editOf, materialKey, materialsApi, newSection, type MaterialEdit, type MaterialRecord } from './api'
+import { useActs } from '../useRecord'
+import { editOf, materialsApi, newSection, type MaterialEdit, type MaterialRecord } from './api'
 import LinkedSets from './LinkedSets.vue'
 import OriginalFile from './OriginalFile.vue'
 import SectionList from './SectionList.vue'
@@ -31,13 +31,13 @@ import SectionList from './SectionList.vue'
  * A material being prepared. A new one begins with its file: the text read from it, or written here, is checked with how
  * the material is cited, saved as a draft, and published. Learners go on reading what was published until the next time.
  */
-const props = defineProps<{ record: MaterialRecord; read: Pick<ReturnType<typeof useOrganizationQuery>, 'message' | 'busy' | 'retry'> }>()
+const props = defineProps<{ record: MaterialRecord; read: Pick<ReturnType<typeof useRead>, 'message' | 'busy' | 'retry'> }>()
 const i18n = useI18nStore()
 const [route, router] = [useRoute(), useRouter()]
 const id = useId()
-const cache = useRecordCache<MaterialRecord>(materialKey(props.record.id))
-const { value: found, message: courseMessage, busy: courseBusy, retry: readCourse } = useOrganizationQuery(['teach', 'course', props.record.collectionId],
-  signal => teachApi.course(props.record.collectionId, signal))
+const kept = useKept()
+const keep = (now: MaterialRecord) => kept.put(materialsApi.one(props.record.id), now)
+const { value: found, message: courseMessage, busy: courseBusy, retry: readCourse } = useRead(() => preparedCourse(props.record.collectionId))
 const course = computed(() => found.value?.collection)
 
 /** Not saved yet, so what may be done with it is what may be done in its course. */
@@ -55,11 +55,11 @@ const part = useEditedPart<MaterialEdit, MaterialRecord>(() => editOf(props.reco
   current(refusal) {
     if (refusal.code !== 'management_conflict') return null
     const now = refusal.details.current as MaterialRecord
-    cache.changed(now)
+    keep(now)
     return editOf(now)
   },
   async onSaved(_edit, now) {
-    cache.changed(now)
+    keep(now)
     // The guard of unsaved edits learns that they are saved before the page moves to the material's own address.
     await nextTick()
     if (route.name === 'teach-material-new') await router.replace({ name: 'teach-material', params: { materialId: now.id } })
@@ -116,11 +116,11 @@ const doing = useActs(props.read.retry)
 const acts = computed(() => ({
   publish: {
     label: i18n.t('materialPublish'), effect: i18n.t('teachMaterialPublishEffect'), said: 'materialPublished',
-    run: async (signal: AbortSignal) => cache.changed(await materialsApi.publish(props.record, signal)),
+    run: async (signal: AbortSignal) => keep(await materialsApi.publish(props.record, signal)),
   },
   withdraw: {
     label: i18n.t('materialWithdraw'), effect: i18n.t('materialWithdrawEffect'), said: 'materialWithdrawn',
-    run: async (signal: AbortSignal) => cache.changed(await materialsApi.withdraw(props.record, signal)),
+    run: async (signal: AbortSignal) => keep(await materialsApi.withdraw(props.record, signal)),
   },
   remove: {
     label: i18n.t('teachMaterialDelete'), effect: i18n.t('teachMaterialDeleteEffect'), said: 'teachMaterialDeleted',
@@ -129,7 +129,8 @@ const acts = computed(() => ({
       part.discard()
       await nextTick()
       await router.replace(materials.value)
-      cache.gone()
+      await kept.drop(materialsApi.one(props.record.id))
+      void kept.renew()
     },
   },
 } as const))

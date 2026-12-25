@@ -8,14 +8,12 @@ import PageFrame from '@/ui/PageFrame.vue'
 import { useLearning } from './learningContext'
 import LearningNext from './LearningNext.vue'
 import LearningParts from './LearningParts.vue'
-import { provideLecturePictures } from './lecturePictures'
 import { placeOf } from './outline'
 
 /** A learning path's own page, for a course that has several. The only path of a course is on the course's page, which its address leads to. */
-const { overview, reload } = useLearning()
+const { overview } = useLearning()
 const i18n = useI18nStore()
 const router = useRouter()
-provideLecturePictures()
 const place = computed(() => placeOf(overview.value))
 onMounted(() => { if (place.value.alone) void router.replace(learningPage(place.value)) })
 </script>
@@ -27,6 +25,6 @@ onMounted(() => { if (place.value.alone) void router.replace(learningPage(place.
       <MarkdownText v-if="overview.description" :text="overview.description" class="max-w-prose" v-bind="i18n.content" />
       <LearningNext :overview="overview" />
     </template>
-    <LearningParts :overview="overview" @opened="reload" />
+    <LearningParts :overview="overview" />
   </PageFrame>
 </template>

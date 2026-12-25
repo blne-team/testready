@@ -54,7 +54,7 @@ One file per domain, with no import cycles. What the browser and the Worker both
 
 | Folder | What it holds |
 | --- | --- |
-| `app/` | The frame every page stands in. Who and where: `session.ts`, `organization.ts` (with `orgRequest`, which every call of an organization's pages goes through), `pageAccess.ts` with `AccessGate`. Where to go: `areas.ts`, `router.ts`, the sidebar, the command menu, phone navigation. Shared by features: `http.ts`, `queries.ts` (Pinia Colada), `useRequestTask.ts` (one request with its message), `paging.ts`, `useDraft.ts`, `attempts.ts`, `courses.ts`, `accessWords.ts` |
+| `app/` | The frame every page stands in. Who and where: `session.ts`, `organization.ts`, `pageAccess.ts` with `AccessGate`. Where to go: `areas.ts`, `router.ts`, the sidebar, the command menu, phone navigation. Shared by features: `data.ts` (what an organization's pages read and save, and how long it is kept), `http.ts`, `useRequestTask.ts` (one request with its message), `paging.ts` (a record read whole), `useDraft.ts`, `attempts.ts`, `courses.ts`, `accessWords.ts` |
 | `assistant/` | The assistant beside every page, and what a page tells it (`place.ts`) |
 | `features/learning/` | `home/`, `explore/`, `course/`, `path/`, `lectures/` and `materials/` for learners; `lesson/` plays a lesson for everyone; `board/` is the surface under it, with its camera and drawing tools; `objects/` draws each kind of object; `authoring/` is the learning and lecture editor |
 | `features/practice/` | Sets, exams, records, and one page for every attempt |

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
 import { responseText, solutionText, type LearningMistake } from '@testready/shared'
 import { questionImageUrl, useAttemptStart } from '@/app/attempts'
-import { usePagedList } from '@/app/paging'
+import { useList } from '@/app/data'
 import PagedRows from '@/app/PagedRows.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import RowList from '@/ui/RowList.vue'
@@ -22,8 +21,7 @@ import ContentName from '@/ui/ContentName.vue'
 const { overview } = useLearning()
 const i18n = useI18nStore()
 const learningId = overview.value.id
-const mistakes = usePagedList('items', (cursor, signal) => studyApi.mistakes(learningId, cursor, signal), { idOf: ({ source, lecture, question }) => `${source}:${lecture.id}:${question.id}` })
-onMounted(mistakes.load)
+const mistakes = useList(() => studyApi.mistakes(learningId), { idOf: ({ source, lecture, question }) => `${source}:${lecture.id}:${question.id}` })
 const { busy, message, start } = useAttemptStart()
 const sources = {
   lesson: { icon: domain.lecture, label: 'learningMistakeFromLesson' }, checkpoint: { icon: domain.checkpoint, label: 'learningMistakeFromCheckpoint' },

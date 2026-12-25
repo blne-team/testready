@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryValue } from 'vue-router'
 import { Search } from '@lucide/vue'
 import { refDebounced } from '@vueuse/core'
-import { courseLimits, noSubject, type CourseFilter, type SubjectCourses } from '@testready/shared'
-import { listKinds, readList, type ListKind } from '@/app/courses'
-import { useRequestTask } from '@/app/useRequestTask'
+import { courseLimits, noSubject, type CourseFilter } from '@testready/shared'
+import { courseList, listKinds, type ListKind } from '@/app/courses'
+import { useList } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import type { TextKey } from '@/i18n/messages'
 import PageFrame from '@/ui/PageFrame.vue'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/components/input-group'
 import { Toggle } from '@/ui/components/toggle'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
-import { provideLecturePictures } from '../lecturePictures'
 import ExploreList from './ExploreList.vue'
 
 /**
@@ -22,7 +21,6 @@ import ExploreList from './ExploreList.vue'
 const i18n = useI18nStore()
 const route = useRoute()
 const router = useRouter()
-provideLecturePictures()
 const searchPauseMs = 300
 
 const one = (value: LocationQueryValue | LocationQueryValue[] | undefined) => (Array.isArray(value) ? value[0] : value) || undefined
@@ -43,10 +41,9 @@ const showKind = () => (kindRow.value?.$el as HTMLElement | undefined)?.querySel
 watch(kind, showKind, { flush: 'post' })
 onMounted(showKind)
 
-const subjects = shallowRef<SubjectCourses[]>([])
-const { run } = useRequestTask()
-// Every first page of courses names the subjects; a visit that begins with another kind asks for them alone.
-onMounted(() => { if (kind.value !== 'courses') void run(async signal => { subjects.value = (await readList('courses')(null, signal)).subjects ?? [] }) })
+/** Every first page of courses names the subjects: the one listed below, or, for another kind, that of all courses. */
+const courses = useList(() => courseList('courses', kind.value === 'courses' ? filter.value : {}))
+const subjects = computed(() => courses.first.value?.subjects ?? [])
 
 const kinds = { courses: 'exploreCourses', lectures: 'exploreLectures', paths: 'learningPlural', sets: 'savedPracticeTitle', exams: 'navExams', materials: 'materialLibrary' } as const satisfies Record<ListKind, TextKey>
 </script>
@@ -72,6 +69,6 @@ const kinds = { courses: 'exploreCourses', lectures: 'exploreLectures', paths: '
         <ToggleGroupItem v-for="(label, entry) in kinds" :key="entry" :value="entry" class="px-3 pointer-coarse:h-11">{{ i18n.t(label) }}</ToggleGroupItem>
       </ToggleGroup>
     </div>
-    <ExploreList :key="JSON.stringify([kind, filter])" :kind="kind" :filter="filter" @subjects="subjects = $event" />
+    <ExploreList :key="JSON.stringify([kind, filter])" :kind="kind" :filter="filter" />
   </PageFrame>
 </template>

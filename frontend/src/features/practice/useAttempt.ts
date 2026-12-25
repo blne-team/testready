@@ -2,8 +2,8 @@ import { computed, onMounted, ref, shallowRef } from 'vue'
 import equal from 'fast-deep-equal'
 import { newId, type AttemptAction, type AttemptCommand, type AttemptSource, type ItemResponse, type SavedAttempt } from '@testready/shared'
 import { attemptsApi, mayHaveApplied, useStartedAttempt } from '@/app/attempts'
+import { useList } from '@/app/data'
 import { HostedRequestError } from '@/app/http'
-import { usePagedList } from '@/app/paging'
 import { useRequestTask } from '@/app/useRequestTask'
 
 /**
@@ -18,7 +18,7 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
   /** What the learner typed and has not submitted, by question, kept while they look at others. */
   const drafts = ref<Record<number, ItemResponse | null>>({})
   const { busy, message, failure, run } = useRequestTask()
-  const review = usePagedList('items', (cursor, signal) => attemptsApi.review(id, cursor, signal), { idOf: question => String(question.position) })
+  const review = useList(() => attempt.value?.status === 'completed' ? attemptsApi.review(id) : null, { idOf: question => String(question.position) })
 
   const active = computed(() => attempt.value?.status === 'in_progress')
   const current = computed(() => attempt.value?.currentQuestion?.state === 'available' ? attempt.value.currentQuestion : null)
@@ -27,10 +27,7 @@ export function useAttempt(id: string, onAdopt: (attempt: SavedAttempt, received
   function adopt(saved: SavedAttempt, receivedAt = performance.now()) {
     attempt.value = saved
     pending.value = undefined
-    if (saved.status === 'completed') {
-      drafts.value = {}
-      if (!review.rows.value) void review.load()
-    }
+    if (saved.status === 'completed') drafts.value = {}
     onAdopt(saved, receivedAt)
   }
 

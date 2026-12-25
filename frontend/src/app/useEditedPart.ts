@@ -2,14 +2,15 @@ import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import equal from 'fast-deep-equal'
 import { toast } from 'vue-sonner'
 import { useI18nStore } from '@/i18n/store'
+import { useSave } from './data'
 import type { HostedRequestError } from './http'
-import { useSave } from './queries'
 import { useDraft } from './useDraft'
 
 /**
  * Part of a record staff share, as its editor works on it, for `DraftForm`: a draft of what `read` answers, and saving it
  * over that. When someone else changed the part meanwhile, `current` finds what they saved in the refusal: it becomes what
- * the draft is compared with and saved over, the draft stays, and `overtaken` says so.
+ * the draft is compared with and saved over, the draft stays, and `overtaken` says so. `onSaved` puts the answer in place of
+ * what was read.
  */
 export function useEditedPart<Part, Answer>(read: () => Part, { save, part, current, onSaved }: {
   save: (value: Part, saved: Part, signal: AbortSignal) => Promise<Answer>
@@ -31,7 +32,7 @@ export function useEditedPart<Part, Answer>(read: () => Part, { save, part, curr
   onScopeDispose(() => { here = false })
 
   const saving = useSave((value: Part, signal) => save(value, saved.value, signal), {
-    onSaved(answer) {
+    takes(answer) {
       const value = part(answer)
       toast.success(i18n.t('managerSaved'))
       if (here) {

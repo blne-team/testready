@@ -22,6 +22,18 @@ test('someone finds a course in Explore, keeps it on their Home, and changes the
   await expect(page.getByText(words('courseAdded', { title: course.title }))).toBeVisible()
   await expect(card(course.title).getByRole('button')).toHaveText(new RegExp(words('courseOnHome')))
 
+  // Pages that were read are there at once when they go back to them, and ask for nothing.
+  await learner.link(course.title).click()
+  await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  const requests: string[] = []
+  page.on('request', request => { if (request.url().includes('/api/')) requests.push(`${request.method()} ${request.url()}`) })
+  await page.goBack()
+  await expect(card(course.title)).toBeVisible()
+  await page.goForward()
+  await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeVisible()
+  expect(requests).toEqual([])
+
   await learner.open()
   await expect(page.getByRole('heading', { name: words('homeCourses') })).toBeVisible()
   await expect(page.getByRole('heading', { name: lectures[0]!.title })).toBeVisible()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useOrganizationQuery } from '@/app/queries'
+import { useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
 import { Checkbox } from '@/ui/components/checkbox'
@@ -13,8 +13,7 @@ const emit = defineEmits<{ cite: [section: { id: string; locator: string }, cite
 const i18n = useI18nStore()
 /** As many sections are seen at a glance. */
 const glance = 8
-const { value: sections, message, busy, retry } = useOrganizationQuery(['teach', 'sections', props.learningId, props.material.id, String(props.material.revision)],
-  signal => authoring.sections(props.learningId, props.material, signal), 'lectureSectionsLoadError')
+const { value: sections, message, busy, retry } = useRead(() => authoring.sections(props.learningId, props.material), 'lectureSectionsLoadError')
 const words = ref('')
 const named = computed(() => sections.value?.map((section, index) => ({ ...section, name: section.locator || i18n.t('materialSectionNumber', { n: i18n.n(index + 1) }) })) ?? [])
 const found = computed(() => {

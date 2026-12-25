@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { ArrowRight, ListOrdered, RotateCcw, Shuffle } from '@lucide/vue'
-import { practiceDrawSizes, type LearnerSet, type PracticeMode } from '@testready/shared'
+import { practiceDrawSizes, type PracticeMode } from '@testready/shared'
 import { useAttemptStart } from '@/app/attempts'
-import { useRequestTask } from '@/app/useRequestTask'
+import { useRead } from '@/app/data'
 import type { TextKey } from '@/i18n/messages'
 import LockedNotice from '@/app/LockedNotice.vue'
 import { useOrganization } from '@/app/organization'
@@ -22,22 +22,14 @@ const props = defineProps<{ setId: string }>()
 const i18n = useI18nStore()
 const organization = useOrganization()
 const id = useId()
-const offered = shallowRef<LearnerSet>()
-const { message, run } = useRequestTask()
+const { value: read, message, retry } = useRead(() => practiceApi.set(props.setId), 'savedSetUnavailable')
+const offered = computed(() => read.value?.set)
 const start = useAttemptStart()
-const mode = ref<PracticeMode>('sequential')
-/** How many questions a random draw asks; `all` for the whole set. */
-const draw = ref('all')
+/** How to begin, and how many questions a random draw asks (`all` for the whole set): what suits them until they choose. */
+const chosen = ref<{ mode?: PracticeMode; draw?: string }>({})
+const mode = computed({ get: () => chosen.value.mode ?? (offered.value?.mistakeCount ? 'mistakes' : 'sequential'), set: value => { chosen.value.mode = value } })
 const sizes = computed(() => practiceDrawSizes.filter(size => size < (offered.value?.questionCount ?? 0)))
-
-const load = () => run(async signal => {
-  const { set: found } = await practiceApi.set(props.setId, signal)
-  if (signal.aborted) return
-  offered.value = found
-  mode.value = found.mistakeCount ? 'mistakes' : 'sequential'
-  draw.value = String(sizes.value[0] ?? 'all')
-}, 'savedSetUnavailable')
-onMounted(load)
+const draw = computed({ get: () => chosen.value.draw ?? String(sizes.value[0] ?? 'all'), set: value => { chosen.value.draw = value } })
 
 const modes = computed(() => offered.value ? [
   { value: 'sequential', icon: ListOrdered, label: 'practiceModeSequential', detail: i18n.t('practiceModeSequentialDetail', offered.value.questionCount), offered: true },
@@ -56,8 +48,8 @@ function begin() {
 <template>
   <PageFrame width="reading" :trail="[{ to: { name: 'practice' }, label: i18n.t('savedPracticeTitle') }]" :title="offered?.title" content
     :description="offered && `${offered.collection.title} · ${i18n.t('catalogQuestionCount', offered.questionCount)}`">
-    <ReadState v-slot="{ value: set }" :value="offered" :message="message" @retry="load">
-      <LockedNotice v-if="set.locked" :item="set.id" :locked="set.locked" @opened="load" />
+    <ReadState v-slot="{ value: set }" :value="offered" :message="message" @retry="retry">
+      <LockedNotice v-if="set.locked" :item="set.id" :locked="set.locked" />
       <WorkspaceNotice v-else-if="!set.can.practise" :text="i18n.t('practiceViewOnly')" />
       <template v-else>
         <section v-if="set.running" class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary p-5 text-secondary-foreground">

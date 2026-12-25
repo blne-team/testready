@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { ref, shallowRef, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { accessRequestLimits, type AccessRequest } from '@testready/shared'
+import { useList, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
-import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
-import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import ListRow from '@/ui/ListRow.vue'
@@ -26,31 +25,25 @@ const i18n = useI18nStore()
 const organization = useOrganization()
 const id = useId()
 const keyOf = ({ member, item }: AccessRequest) => `${member.id} ${item.id}`
-const list = usePagedList('items', peopleApi.requests, { idOf: keyOf })
-onMounted(list.load)
-
-const answered = (request: AccessRequest) => { list.rows.value = list.rows.value?.filter(row => keyOf(row) !== keyOf(request)) }
+const list = useList(peopleApi.requests, { idOf: keyOf })
 // The count beside the page's name was read as the organization opened: it follows what is listed here.
-watch(list.rows, rows => { if (rows) organization.countRequests(rows.length, !list.cursor.value) })
+watch(list.rows, rows => { if (rows) organization.countRequests(rows.length, !list.more.value) }, { immediate: true })
 
 const declining = shallowRef<AccessRequest>()
 const asking = ref(false)
 const reason = ref('')
-const { busy, message, run } = useRequestTask()
+const { busy, message, save, clear } = useSave((request: AccessRequest, signal) => peopleApi.decline(request, reason.value.trim(), signal), {
+  onSaved() {
+    asking.value = false
+    toast.success(i18n.t('requestWasDeclined'))
+  },
+})
 function consider(request: AccessRequest) {
   declining.value = request
   reason.value = ''
-  message.value = null
+  clear()
   asking.value = true
 }
-const decline = () => run(async signal => {
-  const request = declining.value!
-  await peopleApi.decline(request, reason.value.trim(), signal)
-  if (signal.aborted) return
-  asking.value = false
-  toast.success(i18n.t('requestWasDeclined'))
-  answered(request)
-}, 'commonSaveError')
 </script>
 
 <template>
@@ -66,7 +59,7 @@ const decline = () => run(async signal => {
             </template>
             <template #end>
               <div class="flex flex-wrap gap-2">
-                <GiveRoleDialog :to="{ id: request.member.id, kind: 'space', name: request.member.name }" :at="request.item" @given="answered(request)" />
+                <GiveRoleDialog :to="{ id: request.member.id, kind: 'space', name: request.member.name }" :at="request.item" />
                 <Button type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" @click="consider(request)">{{ i18n.t('requestDecline') }}<span class="sr-only">: {{ request.member.name }}</span></Button>
               </div>
             </template>
@@ -76,7 +69,7 @@ const decline = () => run(async signal => {
     </PagedRows>
     <Dialog v-model:open="asking">
       <DialogContent v-if="declining" class="sm:max-w-md">
-        <form class="grid gap-5" @submit.prevent="decline">
+        <form class="grid gap-5" @submit.prevent="save(declining)">
           <DialogHeader>
             <DialogTitle>{{ i18n.t('requestDeclineNamed', { name: declining.member.name }) }}</DialogTitle>
             <DialogDescription>{{ i18n.t('requestDeclineEffect', accessRequestLimits.againAfterDays) }}</DialogDescription>

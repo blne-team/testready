@@ -4,7 +4,7 @@ import { ArrowRight, CircleCheck, CircleX } from '@lucide/vue'
 import type { AttemptSlot, SavedAttempt } from '@testready/shared'
 import { formatExamClock, scoreOf, useAttemptStart } from '@/app/attempts'
 import { useOrganization } from '@/app/organization'
-import type { usePagedList } from '@/app/paging'
+import type { useList } from '@/app/data'
 import RetryNotice from '@/app/RetryNotice.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
@@ -16,11 +16,11 @@ import AttemptReview from './AttemptReview.vue'
 import { examOf } from './useAttempt'
 
 /** How a finished attempt went, what to do about it, and its questions with their verdicts. */
-const props = defineProps<{ attempt: SavedAttempt; review: ReturnType<typeof usePagedList<'items', AttemptSlot>> }>()
+const props = defineProps<{ attempt: SavedAttempt; review: ReturnType<typeof useList<AttemptSlot>> }>()
 const i18n = useI18nStore()
 const { may } = useOrganization()
 const again = useAttemptStart()
-const { rows, cursor, task } = props.review
+const { rows, more, busy, message } = props.review
 const exam = computed(() => examOf(props.attempt.source))
 const score = computed(() => scoreOf(props.attempt, !!exam.value))
 const percent = (ratio: number) => i18n.n(ratio, { style: 'percent', maximumFractionDigits: 0 })
@@ -58,9 +58,9 @@ const retry = computed(() => {
         <Button variant="outline" as-child><RouterLink :to="{ name: 'records' }">{{ i18n.t('learningRecords') }}</RouterLink></Button>
       </div>
     </section>
-    <AttemptReview v-if="rows?.length" :entries="rows" :more="!!cursor" />
-    <LoadingState v-if="task.busy.value" />
-    <RetryNotice v-if="task.message.value" :message="task.message.value" :busy="task.busy.value" @retry="review.retry" />
-    <Button v-else-if="cursor" variant="outline" class="justify-self-center" :disabled="task.busy.value" @click="review.more">{{ i18n.t('savedMore') }}</Button>
+    <AttemptReview v-if="rows?.length" :entries="rows" :more="more" />
+    <LoadingState v-if="busy" />
+    <RetryNotice v-if="message" :message="message" :busy="busy" @retry="review.retry" />
+    <Button v-else-if="more" variant="outline" class="justify-self-center" :disabled="busy" @click="review.next">{{ i18n.t('savedMore') }}</Button>
   </PageFrame>
 </template>

@@ -11,11 +11,10 @@ import LearningPath from './path/LearningPath.vue'
 
 /**
  * A learning as the learner works through it, on its own page or its course's: its path, what they got wrong and how their
- * checkpoints went. The slot is for what stands beside the path. `opened` says that something in it opens by now.
+ * checkpoints went. The slot is for what stands beside the path.
  */
 const props = defineProps<{ overview: LearningOverview }>()
 const i18n = useI18nStore()
-const emit = defineEmits<{ opened: [] }>()
 /** The locked lecture the learner chose, whose dialog is open. */
 const locked = ref<{ item: string; note: string } | null>(null)
 const next = computed(() => nextLecture(props.overview))
@@ -32,6 +31,6 @@ const next = computed(() => nextLecture(props.overview))
       <CheckpointResults v-if="overview.attempts.length" :overview="overview" />
     </div>
     <div v-if="$slots.default" class="grid min-w-0 gap-8 lg:col-start-2"><slot /></div>
-    <LockedContentDialog v-model="locked" @opened="emit('opened')" />
+    <LockedContentDialog v-model="locked" />
   </div>
 </template>

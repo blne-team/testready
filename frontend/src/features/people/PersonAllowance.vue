@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { aiUsageLimits, type Member, type MemberAiAllowance } from '@testready/shared'
 import { useOrganization } from '@/app/organization'
-import { useSave } from '@/app/queries'
+import { useKept, useSave } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import type { TextKey } from '@/i18n/messages'
 import DialogContent from '@/ui/DialogContent.vue'
@@ -18,22 +18,21 @@ import { peopleApi } from './api'
 
 /** What a person used of their AI today, how much they may, and why; and giving them an allowance of their own. */
 const props = defineProps<{ member: Pick<Member, 'id' | 'name'>; allowance: MemberAiAllowance }>()
-const emit = defineEmits<{ changed: [allowance: MemberAiAllowance] }>()
 const i18n = useI18nStore()
 const organization = useOrganization()
+const kept = useKept()
+const take = (ai: MemberAiAllowance) => kept.amend(peopleApi.member(props.member.id), person => ({ ...person, ai }))
 const from = { member: 'aiAllowanceOwn', group: 'aiAllowanceGroup', organization: 'aiAllowanceEveryone' } as const satisfies Record<MemberAiAllowance['source'], TextKey>
 const range = { min: aiUsageLimits.minDailyTokens, max: aiUsageLimits.maxDailyTokens }
 const open = ref(false)
 const submitted = ref(false)
 const tokens = ref(0)
 const { busy, message, save, clear } = useSave((dailyTokens: number | null, signal) => peopleApi.setAllowance(props.member.id, { dailyTokens, expected: props.allowance.own }, signal), {
-  onSaved(saved) {
-    open.value = false
-    emit('changed', saved)
-  },
+  takes: take,
+  onSaved: () => { open.value = false },
   onRefused(error) {
     const now = error.status === 409 ? error.details.current as MemberAiAllowance | null | undefined : null
-    if (now) emit('changed', now)
+    if (now) take(now)
   },
 })
 function begin() {

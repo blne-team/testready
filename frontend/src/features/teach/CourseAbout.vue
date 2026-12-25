@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import type { CollectionDetail } from '@testready/shared'
+import { preparedCourse } from '@/app/courses'
+import { useKept, useSave } from '@/app/data'
 import DraftForm from '@/app/DraftForm.vue'
-import { useSave } from '@/app/queries'
 import { useEditedPart } from '@/app/useEditedPart'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -12,21 +13,22 @@ import CourseFields from './CourseFields.vue'
 
 /** What a course says of itself, and deleting one that is empty and was never open. */
 const props = defineProps<{ course: CollectionDetail; locked: boolean }>()
-const emit = defineEmits<{ saved: [] }>()
 const i18n = useI18nStore()
 const router = useRouter()
+const kept = useKept()
 const about = ({ title, summary, subjectId, revision }: CollectionDetail) => ({ title, summary, subjectId, revision })
 const part = useEditedPart(() => about(props.course), {
-  save: ({ revision: _read, ...value }, saved, signal) => teachApi.describe(props.course.id, value, saved.revision, signal) as Promise<{ collection: CollectionDetail }>,
+  save: ({ revision: _read, ...value }, saved, signal) => teachApi.describe(props.course.id, value, saved.revision, signal),
   part: ({ collection }) => about(collection),
   current: refusal => (refusal.details as { current?: CollectionDetail }).current && about((refusal.details as { current: CollectionDetail }).current),
-  onSaved: () => emit('saved'),
+  onSaved: (_about, course) => kept.put(preparedCourse(props.course.id), course),
 })
 const { draft, busy } = part
 const removing = useSave((_done: () => void, signal) => teachApi.remove(props.course.id, signal), {
-  onSaved(_gone, done) {
+  async onSaved(_gone, done) {
     done()
-    void router.push({ name: 'teaching' })
+    await router.push({ name: 'teaching' })
+    await kept.drop(preparedCourse(props.course.id))
   },
 })
 const empty = () => Object.values(props.course.counts).every(count => !count)

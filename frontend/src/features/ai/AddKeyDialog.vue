@@ -2,7 +2,7 @@
 import { computed, ref, useId, useTemplateRef } from 'vue'
 import { toast } from 'vue-sonner'
 import { aiFieldLimits, aiProviderIds, allowsAiEndpoint, hostedAiProviders, newId, type AiConfiguration, type AiProvider } from '@testready/shared'
-import { useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'

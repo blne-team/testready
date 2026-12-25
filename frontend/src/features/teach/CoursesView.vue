@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Sparkles } from '@lucide/vue'
-import type { ManagedCollection, Subject } from '@testready/shared'
 import ChangedBy from '@/app/ChangedBy.vue'
+import { preparedCourses } from '@/app/courses'
+import { useList, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
 import PagedRows from '@/app/PagedRows.vue'
-import { usePagedList } from '@/app/paging'
-import { useSave } from '@/app/queries'
 import StateBadge from '@/app/StateBadge.vue'
 import { useAssistant } from '@/assistant/useAssistant'
 import { useI18nStore } from '@/i18n/store'
@@ -28,22 +27,16 @@ const i18n = useI18nStore()
 const router = useRouter()
 const organization = useOrganization()
 const assistant = useAssistant()
-const subjects = shallowRef<Subject[]>([])
-const courses = usePagedList<'items', ManagedCollection>('items', async (cursor, signal) => {
-  const page = await teachApi.courses(cursor, signal)
-  if (!signal.aborted) subjects.value = page.subjects
-  return page
-})
-onMounted(courses.load)
-watch(() => assistant.lastChange, change => { if (change?.item?.kind === 'course') void courses.load() })
+const courses = useList(preparedCourses)
+const subjects = computed(() => courses.first.value?.subjects ?? [])
 
 const fresh = (): CourseAbout => ({ title: '', summary: '', subjectId: null })
 const making = ref(false)
 const about = ref(fresh())
 const { busy, message, save, clear } = useSave((course: CourseAbout, signal) => teachApi.create(course, signal), {
-  onSaved({ collection }) {
+  async onSaved({ collection }) {
     making.value = false
-    void router.push({ name: 'teach-course', params: { courseId: collection.id } })
+    await router.push({ name: 'teach-course', params: { courseId: collection.id } })
   },
 })
 </script>

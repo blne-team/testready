@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { createSSRApp, h, nextTick } from 'vue'
+import { createSSRApp, effectScope, h, nextTick } from 'vue'
+import { PiniaColada } from '@pinia/colada'
 import { routerKey } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 import { DialogRoot } from 'reka-ui'
@@ -12,9 +13,8 @@ import { createServer } from 'vite'
 /**
  * How the browser talks to the Worker (`src/app`): every failure says its error code's message with the details the
  * Worker sent (`requestMessage`), a schema's issues say what is wrong in the interface language (`schemaIssueText`),
- * every paged list adds a page's rows once each and drops an abandoned read (`usePagedList`), a record read whole starts
- * over when it changes between pages (`readWhole`), as a lecture's lesson does (`readLesson`), only the save sent as the page goes away asks to outlive it
- * (`keepalive`), and a stored file's upload declares the SHA-256 of its bytes, read as a stream (`putStoredFile`).
+ * a record read whole starts over when it changes between pages (`readWhole`), as a lecture's lesson does (`readLesson`),
+ * only the save sent as the page goes away asks to outlive it (`keepalive`), and a stored file's upload declares the SHA-256 of its bytes, read as a stream (`putStoredFile`).
  */
 const root = `${import.meta.dirname}/..`
 const { window } = new JSDOM('<!DOCTYPE html>', { url: 'http://localhost/' })
@@ -33,7 +33,7 @@ setActivePinia(pinia)
 const { HostedRequestError } = await load('/src/app/http.ts')
 const { requestMessage } = await load('/src/app/useRequestTask.ts')
 const { schemaIssueText } = await load('/src/app/schemaIssues.ts')
-const { readWhole, usePagedList } = await load('/src/app/paging.ts')
+const { readWhole } = await load('/src/app/paging.ts')
 const { useI18nStore } = await load('/src/i18n/store.ts')
 const { item, lessonDocument, lessonSchemaVersion } = await load('@testready/shared')
 const i18n = useI18nStore()
@@ -65,40 +65,6 @@ test('a schema issue says what is wrong by its reason, not the schema\'s English
   assert.deepEqual(lesson.error.issues.map(issue => schemaIssueText(issue, i18n)), ['This page has no object “missing”.'])
   const typed = lessonDocument.safeParse({ version: lessonSchemaVersion, lang: 'en', pages: [{ id: 'p', regions: [], objects: [], steps: [{ id: 's', ops: [] }] }] })
   assert.deepEqual(typed.error.issues.map(issue => schemaIssueText(issue, i18n)), ['List at least 1 entry.', 'Expected a value of type string here.'])
-})
-
-/** A request task as `useRequestTask` runs one, without a view: each run with its own signal, failures kept. */
-function task() {
-  const failures = []
-  let controller = new AbortController()
-  return {
-    failures,
-    abandon() { controller.abort(); controller = new AbortController() },
-    run: async (work, error) => {
-      const { signal } = controller
-      try { await work(signal) } catch (cause) { if (!signal.aborted) failures.push(error, cause) }
-    },
-  }
-}
-
-test('a paged list adds each page after the rows listed, each row once, and drops a read the view abandoned', async () => {
-  const pages = { null: { rows: [{ id: 'a' }, { id: 'b' }], nextCursor: 'b' }, b: { rows: [{ id: 'b' }, { id: 'c' }], nextCursor: null } }
-  const runner = task()
-  const list = usePagedList('rows', async cursor => pages[cursor], { task: runner })
-  await list.load()
-  assert.deepEqual(list.rows.value.map(row => row.id), ['a', 'b'])
-  await list.more()
-  assert.deepEqual(list.rows.value.map(row => row.id), ['a', 'b', 'c'])
-  assert.equal(list.cursor.value, null)
-  // A read the view moves on from changes nothing.
-  let release
-  const slow = usePagedList('rows', () => new Promise(resolve => { release = resolve }), { task: runner })
-  const reading = slow.load()
-  runner.abandon()
-  release(pages.null)
-  await reading
-  assert.equal(slow.rows.value, undefined)
-  assert.deepEqual(runner.failures, [])
 })
 
 test('a record read whole starts over from its first page when it changes between pages', async () => {
@@ -257,8 +223,12 @@ test('an attempt takes over what changed elsewhere, and sends a lost command aga
   const { organization } = await inOrganization(t)
   await organization.open('acme')
   const { useAttempt } = await load('/src/features/practice/useAttempt.ts')
-  let attempt
-  await renderToString(createSSRApp({ setup() { attempt = useAttempt('one', () => {}); return () => null } }))
+  // Its page stays open: what an attempt's review reads is read for a page that shows it.
+  const page = effectScope()
+  t.after(() => page.stop())
+  // Without the timers that drop what is not used, which would keep this process waiting.
+  const app = createSSRApp({}).use(pinia).use(PiniaColada, { queryOptions: { gcTime: Infinity } })
+  const attempt = app.runWithContext(() => page.run(() => useAttempt('one', () => {})))
   const at = (revision, status = 'in_progress') => ({ id: 'one', revision, status, position: 0, source: { kind: 'mistakes' }, currentQuestion: status === 'completed' ? null : { state: 'available', position: 0, question: { id: 'q' }, response: null } })
   const commands = []
   const answers = [Response.json({ attempt: at(0) }), new Error('lost'), Response.json({ attempt: at(1) }), Response.json({ error: 'attempt_conflict', current: at(5) }, { status: 409 }), Response.json({ error: 'attempt_conflict', current: at(6, 'completed') }, { status: 409 }), Response.json({ items: [], nextCursor: null })]

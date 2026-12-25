@@ -2,7 +2,7 @@
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { Plus } from '@lucide/vue'
 import { learningLimits, newId } from '@testready/shared'
-import { useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
@@ -19,7 +19,7 @@ const field = () => form.value?.querySelector('input')?.focus()
 /** Sending the same one again after a lost answer adds it once. */
 let id = newId()
 const { busy, message, save, clear } = useSave((name: string, signal) => props.add(id, name, signal), {
-  async onSaved(show) {
+  async takes(show) {
     show()
     id = newId()
     title.value = ''

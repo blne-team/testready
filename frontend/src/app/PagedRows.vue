@@ -4,14 +4,14 @@ import { useI18nStore } from '@/i18n/store'
 import { Button } from '@/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/ui/components/empty'
 import LoadingState from '@/ui/LoadingState.vue'
-import type { usePagedList } from './paging'
+import type { useList } from './data'
 import RetryNotice from './RetryNotice.vue'
 
 /**
  * A list read a page at a time, in each of its states: loading, failed with a way to try again, empty with what to do
  * about it (`empty`, and the `empty` slot for an action), and its rows with more to show.
  */
-defineProps<{ list: ReturnType<typeof usePagedList<'items', Row>>; empty: { title: TextKey; detail?: TextKey } }>()
+defineProps<{ list: ReturnType<typeof useList<Row>>; empty: { title: TextKey; detail?: TextKey } }>()
 defineSlots<{ default: (props: { rows: Row[] }) => unknown; empty?: () => unknown }>()
 const i18n = useI18nStore()
 </script>
@@ -28,8 +28,8 @@ const i18n = useI18nStore()
         <slot name="empty" />
       </Empty>
     </template>
-    <RetryNotice v-if="list.task.message.value" :message="list.task.message.value" :busy="list.task.busy.value" @retry="list.retry" />
+    <RetryNotice v-if="list.message.value" :message="list.message.value" :busy="list.busy.value" @retry="list.retry" />
     <LoadingState v-else-if="!list.rows.value" />
-    <Button v-else-if="list.cursor.value" variant="outline" class="justify-self-start pointer-coarse:h-11" :disabled="list.task.busy.value" @click="list.more">{{ i18n.t('savedMore') }}</Button>
+    <Button v-else-if="list.more.value" variant="outline" class="justify-self-start pointer-coarse:h-11" :disabled="list.busy.value" @click="list.next">{{ i18n.t('savedMore') }}</Button>
   </div>
 </template>

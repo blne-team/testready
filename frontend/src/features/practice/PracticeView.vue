@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { readList } from '@/app/courses'
+import { courseList } from '@/app/courses'
+import { useList } from '@/app/data'
 import SetRows from '@/app/SetRows.vue'
-import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
 import { useI18nStore } from '@/i18n/store'
 import { grouped } from '@/ui/grouped'
@@ -13,8 +12,7 @@ import { Button } from '@/ui/components/button'
 
 /** The practice sets of the courses on the learner's Home. Explore has the others. */
 const i18n = useI18nStore()
-const sets = usePagedList('items', readList('sets', { home: true }))
-onMounted(sets.load)
+const sets = useList(() => courseList('sets', { home: true }))
 </script>
 
 <template>

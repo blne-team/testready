@@ -5,7 +5,7 @@ import { aiEndpointError, aiFieldLimits, aiProvidersFor, hostedAiProviders, spee
 import DraftForm from '@/app/DraftForm.vue'
 import { mediaLabels } from '@/app/mediaLabels'
 import { useOrganization } from '@/app/organization'
-import { useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'

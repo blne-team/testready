@@ -1,12 +1,12 @@
 import { computed } from 'vue'
-import { useOrganizationQuery } from '@/app/queries'
+import { preparedCourse } from '@/app/courses'
+import { useRead } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
-import { teachApi } from './api'
 
 /** The course something is in, as its own page reads it, and the places above that something. Until the course's name is read it is called a course. */
 export function useCourseTrail(courseId: string, tab: 'questions' | 'exams' | 'materials') {
   const i18n = useI18nStore()
-  const read = useOrganizationQuery(['teach', 'course', courseId], signal => teachApi.course(courseId, signal))
+  const read = useRead(() => preparedCourse(courseId))
   const course = computed(() => read.value.value?.collection)
   const trail = computed(() => [
     { to: { name: 'teaching' }, label: i18n.t('teachCourses') },

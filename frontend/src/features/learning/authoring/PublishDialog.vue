@@ -4,7 +4,7 @@ import { toast } from 'vue-sonner'
 import type { LearningWorkspace, Problem, PublishedLearning } from '@testready/shared'
 import ChangedBy from '@/app/ChangedBy.vue'
 import ProblemList from '@/app/ProblemList.vue'
-import { useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import StateBadge from '@/app/StateBadge.vue'
 import { useI18nStore } from '@/i18n/store'
 import ContentName from '@/ui/ContentName.vue'
@@ -40,7 +40,7 @@ const chooseAll = (taken: boolean) => { chosen.value = new Set(taken ? ready.val
 
 const problems = ref<Problem[]>([])
 const { busy, message, failure, save, clear } = useSave((items: ChangedPart[], signal) => authoring.publish(props.workspace.learning.id, items.map(({ kind, id, revision }) => ({ kind, id, revision })), signal), {
-  onSaved(learning, { length }) {
+  takes(learning, { length }) {
     open.value = false
     emit('take', learning)
     toast.success(i18n.t('publishDone', { n: i18n.n(length) }, length))

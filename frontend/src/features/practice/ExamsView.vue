@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { readList } from '@/app/courses'
+import { courseList } from '@/app/courses'
+import { useList } from '@/app/data'
 import ExamRows from '@/app/ExamRows.vue'
-import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
 import { useI18nStore } from '@/i18n/store'
 import { grouped } from '@/ui/grouped'
@@ -13,8 +12,7 @@ import { Button } from '@/ui/components/button'
 
 /** The exams of the courses on the learner's Home. Explore has the others. */
 const i18n = useI18nStore()
-const exams = usePagedList('items', readList('exams', { home: true }))
-onMounted(exams.load)
+const exams = useList(() => courseList('exams', { home: true }))
 </script>
 
 <template>
@@ -23,7 +21,7 @@ onMounted(exams.load)
     <PagedRows v-slot="{ rows }" :list="exams" :empty="{ title: 'examEmpty', detail: 'courseItemsEmpty' }">
       <PageSection v-for="{ group, rows: listed } in grouped(rows, exam => exam.collection)" :key="group.id">
         <template #title><RouterLink class="hover:underline" :to="{ name: 'course', params: { courseId: group.id } }"><ContentName>{{ group.title }}</ContentName></RouterLink></template>
-        <ExamRows :exams="listed" @changed="exams.load" />
+        <ExamRows :exams="listed" />
       </PageSection>
     </PagedRows>
   </PageFrame>

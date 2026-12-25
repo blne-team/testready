@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 import { Ellipsis, ExternalLink, EyeOff, Pencil, Send, Trash2 } from '@lucide/vue'
 import type { PublishedPart } from '@testready/shared'
 import ChangedBy from '@/app/ChangedBy.vue'
-import { useSave } from '@/app/queries'
+import { useKept, useSave } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import StateBadge from '@/app/StateBadge.vue'
 import { useAssistantPlace } from '@/assistant/place'
@@ -16,24 +16,22 @@ import PageFrame from '@/ui/PageFrame.vue'
 import PageSection from '@/ui/PageSection.vue'
 import { Button } from '@/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/components/dropdown-menu'
-import { provideLecturePictures } from '../lecturePictures'
 import { authoring } from './api'
 import GuideSheet from './GuideSheet.vue'
 import LearningDetailsSheet from './LearningDetailsSheet.vue'
 import PublishDialog from './PublishDialog.vue'
 import { changedParts } from './publishing'
 import SyllabusEditor from './SyllabusEditor.vue'
-import { useTeachCache, useTrail, useWorkspace } from './workspace'
+import { useTrail, useWorkspace } from './workspace'
 
 /** A learning as those who prepare it work on it: its syllabus, what it says of itself, how it is taught, and what of it is not live yet. */
 const props = defineProps<{ learningId: string }>()
 const i18n = useI18nStore()
 const router = useRouter()
-const cache = useTeachCache()
+const kept = useKept()
 const { value: workspace, message, failure, busy, retry, take } = useWorkspace(props.learningId)
 const learning = computed(() => workspace.value?.learning)
 const trail = useTrail(() => learning.value)
-provideLecturePictures()
 useAssistantPlace(() => ({ place: { kind: 'preparing', what: 'learning', id: props.learningId }, label: learning.value?.title }))
 
 const publishes = computed(() => !!workspace.value?.can.publish && !learning.value!.owned)
@@ -49,7 +47,7 @@ function publish(part?: Pick<PublishedPart, 'kind' | 'id'>) {
 
 const [withdrawOpen, removeOpen, guideWithdrawOpen] = [ref(false), ref(false), ref(false)]
 const withdrawing = useSave((kind: 'learning' | 'guide', signal) => authoring.withdraw(kind, props.learningId, signal), {
-  onSaved(parts, kind) {
+  takes(parts, kind) {
     withdrawOpen.value = guideWithdrawOpen.value = false
     take(parts)
     toast.success(kind === 'guide' ? i18n.t('tutorGuideWithdrawn') : i18n.t('syllabusWithdrawn', { title: parts.learning.title }))
@@ -59,7 +57,7 @@ const removing = useSave((_nothing: void, signal) => authoring.remove('learning'
   async onSaved() {
     const { owned, collectionId, title } = learning.value!
     await router.replace(owned ? { name: 'home' } : { name: 'teach-course', params: { courseId: collectionId, tab: 'lessons' } })
-    cache.renew()
+    await kept.drop(authoring.workspace(props.learningId))
     toast.success(i18n.t('syllabusDeleted', { title }))
   },
 })

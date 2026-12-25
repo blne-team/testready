@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed } from 'vue'
 import { toast } from 'vue-sonner'
 import type { Assignment, ItemPage } from '@testready/shared'
-import { usePagedList } from '@/app/paging'
-import { useRequestTask } from '@/app/useRequestTask'
+import { useList, useSave, type List } from '@/app/data'
 import MovingList from '@/ui/MovingList.vue'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
@@ -15,30 +14,23 @@ import { placeWords, useRoleNames, type RolePlace } from '@/app/accessWords'
  * The roles a person or a group holds: where, through whom, and until when. One given to them here can be taken away, and
  * given back at once if that was a mistake; one that comes through a group is the group's.
  */
-const props = defineProps<{ holder: string; read: (cursor: string | null, signal: AbortSignal) => Promise<ItemPage<Assignment>>; first: ItemPage<Assignment>; empty: string }>()
+const props = defineProps<{ holder: string; list: List<Assignment>; first: ItemPage<Assignment>; empty: string }>()
 const i18n = useI18nStore()
 const { nameOf } = useRoleNames()
-const { busy, message, run } = useRequestTask()
 const keyOf = ({ principal, scope, roleId }: Assignment) => [principal.id, scope.id, roleId].join()
-const { rows, cursor, load, more } = usePagedList('items', props.read, { first: props.first, idOf: keyOf })
-defineExpose({ load })
-onMounted(() => { if (!rows.value) void load() })
+const { rows, more, next } = useList(() => props.list, { first: () => props.first, idOf: keyOf })
 
 const through: { [Kind in Assignment['principal']['kind']]: (principal: Assignment['principal']) => string } = {
   organization: () => i18n.t('reachEveryone'), group: ({ name }) => i18n.t('reachThrough', { group: name }), space: () => '',
 }
 const source = ({ principal }: Assignment) => principal.id === props.holder ? '' : through[principal.kind](principal)
 
-const take = (given: Assignment) => run(async signal => {
-  await peopleApi.take(given, signal)
-  if (signal.aborted) return
-  toast.success(i18n.t('roleWasTaken'), { action: { label: i18n.t('commonUndo'), onClick: () => void giveBack(given) } })
-  await load()
-}, 'commonSaveError')
-const giveBack = (given: Assignment) => run(async signal => {
-  await peopleApi.give(given, signal)
-  if (!signal.aborted) await load()
-}, 'giveError')
+const taking = useSave((given: Assignment, signal) => peopleApi.take(given, signal), {
+  onSaved: (_taken, given) => { toast.success(i18n.t('roleWasTaken'), { action: { label: i18n.t('commonUndo'), onClick: () => givingBack.save(given) } }) },
+})
+const givingBack = useSave((given: Assignment, signal) => peopleApi.give(given, signal), { fallback: 'giveError' })
+const busy = computed(() => taking.busy.value || givingBack.busy.value)
+const message = computed(() => taking.message.value ?? givingBack.message.value)
 </script>
 
 <template>
@@ -56,9 +48,9 @@ const giveBack = (given: Assignment) => run(async signal => {
           </p>
         </div>
         <Button v-if="given.removable && given.principal.id === holder" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :disabled="busy"
-          :aria-label="i18n.t('roleTakeNamed', { role: nameOf(given.roleId, given.roleName) })" @click="take(given)">{{ i18n.t('roleTake') }}</Button>
+          :aria-label="i18n.t('roleTakeNamed', { role: nameOf(given.roleId, given.roleName) })" @click="taking.save(given)">{{ i18n.t('roleTake') }}</Button>
       </li>
     </MovingList>
-    <Button v-if="cursor" type="button" variant="outline" size="sm" class="justify-self-start" @click="more">{{ i18n.t('savedMore') }}</Button>
+    <Button v-if="more" type="button" variant="outline" size="sm" class="justify-self-start" @click="next">{{ i18n.t('savedMore') }}</Button>
   </div>
 </template>

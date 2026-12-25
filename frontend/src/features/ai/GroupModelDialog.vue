@@ -2,8 +2,8 @@
 import { computed, ref, useId } from 'vue'
 import { Plus } from '@lucide/vue'
 import { aiUsageLimits, groupPriority, type AiConfiguration, type AiGroupAssignment } from '@testready/shared'
-import { useGroups } from '@/app/groups'
-import { useSave } from '@/app/queries'
+import { memberGroups } from '@/app/groups'
+import { useRead, useSave, whole } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import NumberField, { inRange } from '@/ui/NumberField.vue'
@@ -23,7 +23,7 @@ const id = useId()
 const change = useAiChange()
 const open = ref(false)
 const submitted = ref(false)
-const { value: groups } = useGroups()
+const { value: groups } = useRead(() => whole(memberGroups()))
 const free = computed(() => groups.value?.filter(({ id: own }) => !props.assigned.some(group => group.id === own)))
 const tokens = { min: aiUsageLimits.minDailyTokens, max: aiUsageLimits.maxDailyTokens }
 const draft = ref({ group: '', profileId: '', priority: 0, dailyTokens: 0 })

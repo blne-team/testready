@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 import { Ellipsis, ExternalLink, EyeOff, Send, SlidersHorizontal, Sparkles, Trash2 } from '@lucide/vue'
 import { lessonProblems, type AuthoredLecture, type LectureDraft, type PublishedLearning } from '@testready/shared'
 import ChangedBy from '@/app/ChangedBy.vue'
-import { useSave } from '@/app/queries'
+import { useKept, useSave } from '@/app/data'
 import RetryNotice from '@/app/RetryNotice.vue'
 import StateBadge from '@/app/StateBadge.vue'
 import { useAssistantPlace } from '@/assistant/place'
@@ -29,7 +29,7 @@ import LectureStatus from './LectureStatus.vue'
 import LessonStoryboard from './LessonStoryboard.vue'
 import PublishDialog from './PublishDialog.vue'
 import { useNarration } from './useNarration'
-import { useLectureDraft, useTeachCache, useTrail, useWorkspace } from './workspace'
+import { useLectureDraft, useTrail, useWorkspace } from './workspace'
 
 /**
  * A lecture on its author's desk: its lesson step by step with what the checks found, or played as learners will see it,
@@ -41,7 +41,7 @@ const { id, learningId } = props.lecture
 const i18n = useI18nStore()
 const router = useRouter()
 const assistant = useAssistant()
-const cache = useTeachCache()
+const kept = useKept()
 const { change, retry: reload } = useLectureDraft(id)
 const { value: workspace, message: unread, busy: reading, retry, take: takeParts } = useWorkspace(learningId)
 const learning = computed(() => workspace.value?.learning)
@@ -79,7 +79,7 @@ const publishes = computed(() => !!workspace.value?.can.publish && !learning.val
 const live = computed(() => props.lecture.publishedRevision !== null)
 const [detailsOpen, publishOpen, withdrawOpen, removeOpen] = [ref(false), ref(false), ref(false), ref(false)]
 const withdrawing = useSave((_nothing: void, signal) => authoring.withdraw('lecture', id, signal), {
-  onSaved(parts) {
+  takes(parts) {
     withdrawOpen.value = false
     take(parts)
     toast.success(i18n.t('syllabusWithdrawn', { title: props.lecture.title }))
@@ -89,7 +89,7 @@ const removing = useSave((_nothing: void, signal) => authoring.remove('lecture',
   async onSaved() {
     const { title } = props.lecture
     await router.replace({ name: 'teach-learning', params: { learningId } })
-    cache.renew()
+    await kept.drop(authoring.lecture(id))
     toast.success(i18n.t('syllabusDeleted', { title }))
   },
 })

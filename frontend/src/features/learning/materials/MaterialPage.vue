@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ExternalLink } from '@lucide/vue'
-import { materialViewOf, transcribedView, viewerPage, type LearnerMaterial, type Material, type MaterialSection } from '@testready/shared'
+import { materialViewOf, transcribedView, viewerPage, type MaterialSection } from '@testready/shared'
+import { useRead } from '@/app/data'
 import LockedNotice from '@/app/LockedNotice.vue'
-import { materialFileUrl, readMaterial, readPublishedMaterial } from '@/app/materials'
+import { materialFileUrl, publishedMaterial } from '@/app/materials'
 import ReadState from '@/app/ReadState.vue'
-import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import PageFrame from '@/ui/PageFrame.vue'
 import { Button } from '@/ui/components/button'
@@ -22,22 +22,16 @@ import MaterialSections from './MaterialSections.vue'
 const props = defineProps<{ materialId: string }>()
 const route = useRoute()
 const i18n = useI18nStore()
-const found = shallowRef<LearnerMaterial>()
-const material = shallowRef<Material>()
-const { message, failure, run } = useRequestTask()
+const { value: read, message, failure, retry } = useRead(() => publishedMaterial(props.materialId))
+const found = computed(() => read.value?.published)
+const material = computed(() => read.value?.material)
 const current = computed(() => typeof route.query.section === 'string' ? route.query.section : undefined)
 /** The page of the original shown: at first the one the section the reader came for is on. */
 const page = ref(1)
-const load = () => run(async signal => {
-  const { material: published } = await readPublishedMaterial(props.materialId, signal)
-  const read = published.locked ? undefined : await readMaterial({ materialId: published.id, revision: published.revision }, signal)
-  if (signal.aborted) return
-  const index = read?.sections.findIndex(section => section.id === current.value) ?? -1
-  page.value = read && index >= 0 ? viewerPage(read, read.sections[index]!, index) : 1
-  material.value = read
-  found.value = published
-}, 'requestLoadFailed')
-onMounted(load)
+watch(() => material.value?.revision, () => {
+  const index = material.value?.sections.findIndex(section => section.id === current.value) ?? -1
+  page.value = index >= 0 ? viewerPage(material.value!, material.value!.sections[index]!, index) : 1
+}, { immediate: true })
 
 const original = useTemplateRef<InstanceType<typeof MaterialOriginal>>('original')
 const view = computed(() => material.value?.file ? materialViewOf(material.value.file.type) : undefined)
@@ -57,8 +51,8 @@ const trail = computed(() => [{ to: { name: 'explore' }, label: i18n.t('navExplo
         <a :href="material.sourceUrl" target="_blank" rel="noopener noreferrer">{{ i18n.t('lectureOriginalSource') }}<ExternalLink aria-hidden="true" /></a>
       </Button>
     </template>
-    <ReadState v-slot="{ value }" :value="found" :message="failure?.status === 404 ? 'materialUnavailable' : message" @retry="load">
-      <LockedNotice v-if="value.locked" :item="value.id" :locked="value.locked" @opened="load" />
+    <ReadState v-slot="{ value }" :value="found" :message="failure?.status === 404 ? 'materialUnavailable' : message" @retry="retry">
+      <LockedNotice v-if="value.locked" :item="value.id" :locked="value.locked" />
       <template v-else-if="material">
         <MaterialOriginal v-if="view && src" ref="original" v-model:page="page" :src="src" :view="view" />
         <MaterialSections :sections="material.sections" :current="current" :playable="transcribedView(view)" v-bind="materialLanguage(material.own)" @play="play" />

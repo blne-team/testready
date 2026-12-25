@@ -4,7 +4,7 @@ import ChangedBy from '@/app/ChangedBy.vue'
 import ProblemList from '@/app/ProblemList.vue'
 import RetryNotice from '@/app/RetryNotice.vue'
 import StateBadge from '@/app/StateBadge.vue'
-import type { useOrganizationQuery } from '@/app/queries'
+import type { useRead } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import type { useActs } from './useRecord'
@@ -13,7 +13,7 @@ import type { useActs } from './useRecord'
  * Where a record stands with its learners, what is in it (default slot) and who changed it last; then what came of publishing
  * it, and of reading it again (`read`). With unsaved edits (`dirty`) it says why publishing waits.
  */
-const props = defineProps<{ record: Authoring; dirty: boolean; doing: ReturnType<typeof useActs>; read: Pick<ReturnType<typeof useOrganizationQuery>, 'message' | 'busy' | 'retry'> }>()
+const props = defineProps<{ record: Authoring; dirty: boolean; doing: ReturnType<typeof useActs>; read: Pick<ReturnType<typeof useRead>, 'message' | 'busy' | 'retry'> }>()
 const i18n = useI18nStore()
 const { problems, moved } = props.doing
 const { message, busy, retry } = props.read

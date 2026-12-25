@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { toast } from 'vue-sonner'
-import { useQueryCache } from '@pinia/colada'
 import { Download, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { newId, tutorSkillLimits, type TutorSkill, type TutorSkillInput } from '@testready/shared'
+import { useKept, useRead, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
-import { organizationKey, useOrganizationQuery, useSave } from '@/app/queries'
 import ReadState from '@/app/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
 import ConfirmAction from '@/ui/ConfirmAction.vue'
@@ -27,9 +26,8 @@ const i18n = useI18nStore()
 const id = useId()
 const organization = useOrganization()
 const locked = !organization.may('ai.config.write')
-const { value: skills, busy, message, retry } = useOrganizationQuery(['ai-skills'], aiApi.skills)
-const queries = useQueryCache()
-const renew = () => Promise.all(['ai-skills', 'ai'].map(key => queries.invalidateQueries({ key: organizationKey(organization.current?.organization.id, [key]) })))
+const { value: skills, busy, message, retry } = useRead(aiApi.skills)
+const { renew } = useKept()
 
 /** The skill being written, kept while its dialog closes; a new one has no revision yet. */
 const edited = ref<{ id: string } & TutorSkillInput>({ id: '', markdown: '', enabled: true, revision: null })
@@ -41,15 +39,14 @@ const writing = useSave(save, {
   onSaved() {
     open.value = false
     toast.success(i18n.t('managerSaved'))
-    return renew()
   },
   // It becomes what the save goes over; the text stays, for its writer to look at.
   onRefused({ status, details }) {
     if (status === 409 && details.current) edited.value.revision = (details.current as TutorSkill).revision
   }, fallback: 'tutorSkillSaveError',
 })
-const switching = useSave(save, { onSaved: renew, onRefused: () => void renew(), fallback: 'tutorSkillSaveError' })
-const removing = useSave(({ skill }: { skill: TutorSkill; close: () => void }, signal) => aiApi.removeSkill(skill, signal), { onSaved: (_gone, { close }) => { close(); return renew() }, onRefused: () => void renew() })
+const switching = useSave(save, { onRefused: renew, fallback: 'tutorSkillSaveError' })
+const removing = useSave(({ skill }: { skill: TutorSkill; close: () => void }, signal) => aiApi.removeSkill(skill, signal), { onSaved: (_gone, { close }) => close(), onRefused: renew })
 
 function begin(skill?: TutorSkill) {
   edited.value = skill ? { id: skill.id, markdown: skill.markdown, enabled: skill.enabled, revision: skill.revision } : { id: newId(), markdown: '---\nname: \ndescription: \n---\n\n', enabled: true, revision: null }

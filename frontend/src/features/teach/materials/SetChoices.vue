@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { useOrganizationQuery } from '@/app/queries'
+import { useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
 import ContentName from '@/ui/ContentName.vue'
@@ -14,7 +14,7 @@ const linked = defineModel<MaterialEdit['practiceSets']>({ required: true })
 const i18n = useI18nStore()
 const id = useId()
 const already = linked.value
-const { value: sets, message, busy, retry } = useOrganizationQuery(['teach', 'course', props.courseId, 'every-set'], signal => questionsApi.sets(props.courseId, signal))
+const { value: sets, message, busy, retry } = useRead(() => questionsApi.sets(props.courseId))
 const choices = computed(() => sets.value && [
   ...already.filter(set => !sets.value!.some(({ id: other, examOnly }) => other === set.id && !examOnly)),
   ...sets.value.filter(({ examOnly }) => !examOnly).map(({ id: own, title }) => ({ id: own, title })),

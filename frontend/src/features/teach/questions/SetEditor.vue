@@ -7,7 +7,7 @@ import { practiceSetLimits, questionSchema, type Question } from '@testready/sha
 import { questionImageUrl } from '@/app/attempts'
 import DraftForm from '@/app/DraftForm.vue'
 import { HostedRequestError } from '@/app/http'
-import type { useOrganizationQuery } from '@/app/queries'
+import { useKept, type useRead } from '@/app/data'
 import { useEditedPart } from '@/app/useEditedPart'
 import { useAssistantPlace } from '@/assistant/place'
 import { useI18nStore } from '@/i18n/store'
@@ -35,13 +35,13 @@ import RecordActions from '../RecordActions.vue'
 import RecordStanding from '../RecordStanding.vue'
 import { useCourseTrail } from '../useCourseTrail'
 import { useQuestionImages } from './useQuestionImages'
-import { useActs, useRecordCache } from '../useRecord'
+import { useActs } from '../useRecord'
 
 /**
  * A practice set's draft: its name and whom it is for, and its questions, of which one is open beside the list, or in its place
  * on a phone. The open one is in the address (`question`). Everything is saved together, and published as it was saved.
  */
-const props = defineProps<{ whole: WholeSet; read: Pick<ReturnType<typeof useOrganizationQuery>, 'message' | 'busy' | 'retry'> }>()
+const props = defineProps<{ whole: WholeSet; read: Pick<ReturnType<typeof useRead>, 'message' | 'busy' | 'retry'> }>()
 const i18n = useI18nStore()
 const [route, router] = [useRoute(), useRouter()]
 const id = useId()
@@ -49,7 +49,8 @@ const { id: setId, collectionId: courseId } = props.whole.practiceSet
 const set = computed(() => props.whole.practiceSet)
 const locked = computed(() => !set.value.can.includes('content.write'))
 const { trail } = useCourseTrail(courseId, 'questions')
-const cache = useRecordCache<WholeSet>(['teach', 'set', setId])
+const kept = useKept()
+const keep = (now: WholeSet) => kept.put(questionsApi.set(setId), now)
 useAssistantPlace(() => ({ place: { kind: 'preparing', what: 'practice_set', id: setId }, label: set.value.title }))
 
 /** The revision the next request of a save is over: a save that failed midway reached a later one than was read. */
@@ -65,18 +66,18 @@ const part = useEditedPart(() => contentOf(props.whole), {
     } catch (error) {
       if (!(error instanceof HostedRequestError) || error.code !== 'management_conflict') throw error
       // The refusal names the set alone, and the draft is compared with its questions.
-      throw new HostedRequestError(error.status, { error: error.code, current: await questionsApi.set(setId, signal) })
+      throw new HostedRequestError(error.status, { error: error.code, current: await questionsApi.readSet(setId, signal) })
     }
   },
   part: contentOf,
   current(refusal) {
     const now = refusal.details.current as WholeSet | undefined
     if (!now) return null
-    cache.changed(now)
+    keep(now)
     revision = now.practiceSet.revision
     return contentOf(now)
   },
-  onSaved: (_content, whole) => cache.changed(whole),
+  onSaved: (_content, whole) => keep(whole),
 })
 const { draft, dirty } = part
 const images = useQuestionImages(courseId, (questionId, imageId) => {
@@ -162,7 +163,7 @@ const acts = computed(() => ({
     effect: i18n.t(set.value.examOnly ? 'practiceSetPublishConfirmExamOnly' : 'practiceSetPublishConfirm', { questions: i18n.t('practiceSetPublishQuestions', set.value.questionCount) }),
     async run(signal: AbortSignal) {
       const { practiceSet } = await questionsApi.publishSet(setId, set.value.revision, signal)
-      cache.changed({ ...props.whole, practiceSet })
+      keep({ ...props.whole, practiceSet })
     },
   },
   remove: {
@@ -172,7 +173,8 @@ const acts = computed(() => ({
       part.discard()
       await nextTick()
       await router.replace({ name: 'teach-course', params: { courseId, tab: 'questions' } })
-      cache.gone()
+      await kept.drop(questionsApi.set(setId))
+      void kept.renew()
     },
   },
 }))

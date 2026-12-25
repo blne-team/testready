@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { Plus, X } from '@lucide/vue'
 import { examDefaults, examLimits, newId, type ExamDraft, type ExamInput, type PracticeSetSummary } from '@testready/shared'
 import DraftForm from '@/app/DraftForm.vue'
-import { useOrganizationQuery } from '@/app/queries'
+import { useKept, useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import StateBadge from '@/app/StateBadge.vue'
 import { useEditedPart } from '@/app/useEditedPart'
@@ -28,18 +28,19 @@ import { questionsApi } from './api'
 import RecordActions from '../RecordActions.vue'
 import RecordStanding from '../RecordStanding.vue'
 import { useCourseTrail } from '../useCourseTrail'
-import { useActs, useRecordCache } from '../useRecord'
+import { useActs } from '../useRecord'
 
 /** An exam's draft, or a new exam of a course: its time and pass mark, and how many questions it asks from which of the course's practice sets. */
-const props = defineProps<{ exam?: ExamDraft; courseId: string; read: Pick<ReturnType<typeof useOrganizationQuery>, 'message' | 'busy' | 'retry'> }>()
+const props = defineProps<{ exam?: ExamDraft; courseId: string; read: Pick<ReturnType<typeof useRead>, 'message' | 'busy' | 'retry'> }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const id = useId()
 const examId = props.exam?.id ?? newId()
 const locked = computed(() => !!props.exam && !props.exam.can.includes('content.write'))
 const { trail } = useCourseTrail(props.courseId, 'exams')
-const sets = useOrganizationQuery(['teach', 'course', props.courseId, 'every-set'], signal => questionsApi.sets(props.courseId, signal))
-const cache = useRecordCache<{ exam: ExamDraft }>(['teach', 'exam', examId])
+const sets = useRead(() => questionsApi.sets(props.courseId))
+const kept = useKept()
+const keep = (now: { exam: ExamDraft }) => kept.put(questionsApi.exam(examId), now)
 useAssistantPlace(() => ({ place: { kind: 'preparing', what: 'exam', id: props.exam?.id ?? null }, label: props.exam?.title }))
 
 let revision = props.exam?.revision ?? null
@@ -51,12 +52,12 @@ const part = useEditedPart(() => contentOf(props.exam ?? { title: '', ...examDef
   current(refusal) {
     const now = refusal.details.current as ExamDraft | null | undefined
     if (!now) return null
-    cache.changed({ exam: now })
+    keep({ exam: now })
     revision = now.revision
     return contentOf(now)
   },
   async onSaved(_content, answer) {
-    cache.changed(answer)
+    keep(answer)
     if (props.exam) return
     // The form lets go of the draft first, so that nobody is asked whether to leave it.
     await nextTick()
@@ -94,11 +95,11 @@ watch(() => props.exam?.revision, () => { doing.problems.value = [] })
 const acts = computed(() => ({
   publish: {
     label: i18n.t('examPublish'), effect: i18n.t('examPublishEffect'), said: 'examPublished' as const,
-    run: async (signal: AbortSignal) => cache.changed(await questionsApi.publishExam(examId, props.exam!.revision, signal)),
+    run: async (signal: AbortSignal) => keep(await questionsApi.publishExam(examId, props.exam!.revision, signal)),
   },
   withdraw: {
     label: i18n.t('learningWithdraw'), effect: i18n.t('examWithdrawConfirm'), said: 'examWithdrawn' as const,
-    run: async (signal: AbortSignal) => cache.changed(await questionsApi.withdrawExam(examId, signal)),
+    run: async (signal: AbortSignal) => keep(await questionsApi.withdrawExam(examId, signal)),
   },
   remove: {
     label: i18n.t('examDelete'), effect: i18n.t('teachDeleteUnseen'), said: 'examDeleted' as const,
@@ -107,7 +108,8 @@ const acts = computed(() => ({
       part.discard()
       await nextTick()
       await router.replace({ name: 'teach-course', params: { courseId: props.courseId, tab: 'exams' } })
-      cache.gone()
+      await kept.drop(questionsApi.exam(examId))
+      void kept.renew()
     },
   },
 }))

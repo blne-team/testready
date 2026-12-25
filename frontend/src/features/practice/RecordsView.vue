@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
 import type { AttemptSummary } from '@testready/shared'
 import { scoreOf } from '@/app/attempts'
-import { usePagedList } from '@/app/paging'
+import { useList } from '@/app/data'
 import PagedRows from '@/app/PagedRows.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import ListRow from '@/ui/ListRow.vue'
@@ -16,8 +15,7 @@ import ContentName from '@/ui/ContentName.vue'
 
 /** Everything the learner has practised and taken here, last changed first. It stays when what it came from closes. */
 const i18n = useI18nStore()
-const attempts = usePagedList('items', practiceApi.history)
-onMounted(attempts.load)
+const attempts = useList(practiceApi.history)
 function score(attempt: AttemptSummary) {
   const { key, named } = scoreOf(attempt, !!examOf(attempt.source))
   return i18n.t(key, named)

@@ -2,7 +2,8 @@
 import { computed, ref, useId, watch } from 'vue'
 import { emailDomainPattern, type OrganizationSettings } from '@testready/shared'
 import DraftForm from '@/app/DraftForm.vue'
-import { useGroups } from '@/app/groups'
+import { useRead, whole } from '@/app/data'
+import { memberGroups } from '@/app/groups'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
@@ -17,7 +18,7 @@ const props = defineProps<{ saved: OrganizationSettings['registration'] }>()
 const i18n = useI18nStore()
 const id = useId()
 const session = useSession()
-const { value: groups } = useGroups()
+const { value: groups } = useRead(() => whole(memberGroups()))
 const section = useSection('registration', () => props.saved)
 const { draft, busy } = section
 

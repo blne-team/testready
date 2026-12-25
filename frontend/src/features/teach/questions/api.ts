@@ -1,7 +1,8 @@
 import equal from 'fast-deep-equal'
-import { practiceSetRequests, type ExamDraft, type ExamInput, type ItemPage, type PracticeSetChanges, type PracticeSetPage, type PracticeSetSummary, type Question } from '@testready/shared'
+import { practiceSetRequests, type ExamDraft, type ExamInput, type PracticeSetChanges, type PracticeSetPage, type PracticeSetSummary, type Question } from '@testready/shared'
+import { about, whole } from '@/app/data'
 import { withQuery } from '@/app/http'
-import { orgFile, orgRequest } from '@/app/organization'
+import { orgFile, orgRead } from '@/app/organization'
 import { readWhole } from '@/app/paging'
 import { teachApi } from '../api'
 
@@ -27,14 +28,16 @@ function changesOf(questions: readonly Question[], saved: readonly Question[]): 
   return changes
 }
 
+const teaching = about('teaching')
 const setAt = (id: string) => `/practice-sets/${encodeURIComponent(id)}`
 const examAt = (id: string) => `/exams/${encodeURIComponent(id)}`
 
 /** Practice sets and exams as their staff write and publish them. */
 export const questionsApi = {
+  set: (id: string) => teaching.one(setAt(id), signal => questionsApi.readSet(id, signal)),
   /** A set whole. A save between two pages starts the read over. */
-  async set(id: string, signal: AbortSignal): Promise<WholeSet> {
-    const { first, rows } = await readWhole((cursor, abort) => orgRequest<PracticeSetPage>(withQuery(setAt(id), { cursor }), abort),
+  async readSet(id: string, signal: AbortSignal): Promise<WholeSet> {
+    const { first, rows } = await readWhole((cursor, abort) => orgRead<PracticeSetPage>(withQuery(setAt(id), { cursor }), abort),
       ({ practiceSet, items }) => ({ revision: practiceSet.revision, rows: items }), signal)
     return { practiceSet: first.practiceSet, questions: rows }
   },
@@ -47,25 +50,24 @@ export const questionsApi = {
     let practiceSet: PracticeSetSummary | undefined
     let revision = from
     for (const request of practiceSetRequests({ collectionId: set.collectionId, title: content.title, examOnly: content.examOnly }, changesOf(content.questions, saved))) {
-      ({ practiceSet } = await orgRequest<{ practiceSet: PracticeSetSummary }>(setAt(set.id), signal, 'PUT', { ...request, revision }))
+      ({ practiceSet } = await teaching.send<{ practiceSet: PracticeSetSummary }>(setAt(set.id), signal, 'PUT', { ...request, revision }))
       revision = practiceSet.revision
       reached(revision)
     }
     return { practiceSet: practiceSet!, questions: content.questions }
   },
-  publishSet: (id: string, revision: number, signal: AbortSignal) => orgRequest<{ practiceSet: PracticeSetSummary }>(`${setAt(id)}/publication`, signal, 'PUT', { revision }),
-  removeSet: (id: string, signal: AbortSignal) => orgRequest<void>(setAt(id), signal, 'DELETE'),
+  publishSet: (id: string, revision: number, signal: AbortSignal) => teaching.send<{ practiceSet: PracticeSetSummary }>(`${setAt(id)}/publication`, signal, 'PUT', { revision }),
+  removeSet: (id: string, signal: AbortSignal) => teaching.send<void>(setAt(id), signal, 'DELETE'),
   /** Stores an image under an id the browser chose, before the draft that shows it is saved. */
   storeImage: (course: string, id: string, image: Blob, signal: AbortSignal) =>
     orgFile<void>(`/collections/${encodeURIComponent(course)}/question-images/${encodeURIComponent(id)}`, image, signal),
 
   /** Every practice set of a course, for an exam to draw from. */
-  sets: async (course: string, signal: AbortSignal) =>
-    (await readWhole<ItemPage<PracticeSetSummary>, PracticeSetSummary>(teachApi.sets(course), ({ items }) => ({ rows: items }), signal)).rows,
-  exam: (id: string, signal: AbortSignal) => orgRequest<{ exam: ExamDraft }>(examAt(id), signal),
+  sets: (course: string) => whole(teachApi.sets(course)),
+  exam: (id: string) => teaching.one<{ exam: ExamDraft }>(examAt(id)),
   /** Saves an exam over `revision`; null for a new one. */
-  saveExam: (id: string, exam: ExamInput & { collectionId: string; revision: number | null }, signal: AbortSignal) => orgRequest<{ exam: ExamDraft }>(examAt(id), signal, 'PUT', exam),
-  publishExam: (id: string, revision: number, signal: AbortSignal) => orgRequest<{ exam: ExamDraft }>(`${examAt(id)}/publication`, signal, 'PUT', { revision }),
-  withdrawExam: (id: string, signal: AbortSignal) => orgRequest<{ exam: ExamDraft }>(`${examAt(id)}/publication`, signal, 'DELETE'),
-  removeExam: (id: string, signal: AbortSignal) => orgRequest<void>(examAt(id), signal, 'DELETE'),
+  saveExam: (id: string, exam: ExamInput & { collectionId: string; revision: number | null }, signal: AbortSignal) => teaching.send<{ exam: ExamDraft }>(examAt(id), signal, 'PUT', exam),
+  publishExam: (id: string, revision: number, signal: AbortSignal) => teaching.send<{ exam: ExamDraft }>(`${examAt(id)}/publication`, signal, 'PUT', { revision }),
+  withdrawExam: (id: string, signal: AbortSignal) => teaching.send<{ exam: ExamDraft }>(`${examAt(id)}/publication`, signal, 'DELETE'),
+  removeExam: (id: string, signal: AbortSignal) => teaching.send<void>(examAt(id), signal, 'DELETE'),
 }

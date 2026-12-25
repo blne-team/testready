@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useOrganizationQuery } from '@/app/queries'
+import { useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
 import PageFrame from '@/ui/PageFrame.vue'
@@ -9,7 +9,7 @@ import SetEditor from './SetEditor.vue'
 /** A practice set as those who prepare it see it, once every question of it is read. */
 const props = defineProps<{ setId: string }>()
 const i18n = useI18nStore()
-const read = useOrganizationQuery(['teach', 'set', props.setId], signal => questionsApi.set(props.setId, signal))
+const read = useRead(() => questionsApi.set(props.setId))
 const { value: whole, busy, message, failure } = read
 </script>
 

@@ -8,16 +8,11 @@ import AskForAccess from './AskForAccess.vue'
 
 /**
  * What opening something locked in a list shows: that it does not open for them, the note its course's staff wrote, and the
- * way to ask for it. Open while `locked` holds the item; closing clears it. `opened` says that it opens for them by now.
+ * way to ask for it. Open while `locked` holds the item; closing clears it.
  */
 const locked = defineModel<{ item: string; note: string } | null>({ required: true })
-const emit = defineEmits<{ opened: [] }>()
 const i18n = useI18nStore()
 const open = computed({ get: () => locked.value !== null, set: value => { if (!value) locked.value = null } })
-function opened() {
-  locked.value = null
-  emit('opened')
-}
 </script>
 
 <template>
@@ -28,7 +23,7 @@ function opened() {
         <DialogDescription>{{ i18n.t('lockedContentBody') }}</DialogDescription>
       </DialogHeader>
       <p v-if="locked?.note" class="text-sm whitespace-pre-line wrap-anywhere"><ContentName>{{ locked.note }}</ContentName></p>
-      <AskForAccess v-if="locked" :item="locked.item" @opened="opened" />
+      <AskForAccess v-if="locked" :item="locked.item" @opened="locked = null" />
     </DialogContent>
   </Dialog>
 </template>

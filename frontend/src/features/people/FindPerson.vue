@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { Plus } from '@lucide/vue'
 import { peopleLimits, type Member } from '@testready/shared'
-import { usePagedList } from '@/app/paging'
+import { useList } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
@@ -18,20 +18,16 @@ const id = useId()
 const searchPauseMs = 250
 const query = ref('')
 const search = refDebounced(computed(() => query.value.trim()), searchPauseMs)
-const found = usePagedList('items', (cursor, signal) => peopleApi.members(search.value, null, cursor, signal))
-watch(search, term => {
-  found.task.cancel()
-  if (term) void found.load()
-})
-const offered = computed(() => found.rows.value?.filter(person => !props.without.includes(person.id)) ?? [])
+const { rows, message } = useList(() => search.value ? peopleApi.members(search.value, null) : null)
+const offered = computed(() => rows.value?.filter(person => !props.without.includes(person.id)) ?? [])
 </script>
 
 <template>
   <div class="grid gap-2">
     <label :for="id" class="text-sm font-medium">{{ label }}</label>
     <Input :id="id" v-model="query" type="search" autocomplete="off" :maxlength="peopleLimits.accountSearch" :placeholder="i18n.t('peopleSearch')" />
-    <WorkspaceNotice v-if="found.task.message.value" tone="error" :text="i18n.t(found.task.message.value)" />
-    <template v-else-if="search && found.rows.value">
+    <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
+    <template v-else-if="search && rows">
       <ul v-if="offered.length" class="grid max-h-60 gap-1 overflow-y-auto rounded-lg border p-1">
         <li v-for="person in offered" :key="person.id">
           <Button type="button" variant="ghost" class="h-auto min-h-11 w-full justify-start text-start whitespace-normal" :disabled="disabled" @click="emit('pick', person)">

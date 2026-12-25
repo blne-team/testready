@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { membershipStatuses, peopleLimits, type MembershipStatus } from '@testready/shared'
 import { refDebounced } from '@vueuse/core'
+import { useList } from '@/app/data'
 import { useOrganization } from '@/app/organization'
-import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import ListRow from '@/ui/ListRow.vue'
@@ -27,17 +27,13 @@ const searchPauseMs = 250
 const query = ref('')
 const search = refDebounced(computed(() => query.value.trim()), searchPauseMs)
 const status = ref<MembershipStatus | 'all'>('all')
-const people = usePagedList('items', (cursor, signal) => peopleApi.members(search.value, status.value === 'all' ? null : status.value, cursor, signal))
-watch([search, status], () => {
-  people.task.cancel()
-  void people.load()
-}, { immediate: true })
+const people = useList(() => peopleApi.members(search.value, status.value === 'all' ? null : status.value))
 const initial = (name: string) => name.trim().charAt(0).toLocaleUpperCase(i18n.locale)
 </script>
 
 <template>
   <PageFrame :title="i18n.t('navPeople')" :description="i18n.t('peopleIntro')" :covered="!!memberId">
-    <template #actions><InviteDialog v-if="organization.may('members.invite')" @invited="people.load()" /></template>
+    <template #actions><InviteDialog v-if="organization.may('members.invite')" /></template>
     <ListDetail :open="!!memberId" :label="i18n.t('navPeople')">
       <div class="grid gap-3">
         <div class="flex flex-wrap items-center gap-3">
@@ -60,7 +56,7 @@ const initial = (name: string) => name.trim().charAt(0).toLocaleUpperCase(i18n.l
           </RowList>
         </PagedRows>
       </div>
-      <template #detail><PersonPanel v-if="memberId" :key="memberId" :member-id="memberId" @changed="people.load()" /></template>
+      <template #detail><PersonPanel v-if="memberId" :key="memberId" :member-id="memberId" /></template>
     </ListDetail>
   </PageFrame>
 </template>

@@ -7,7 +7,6 @@ import AskForAccess from './AskForAccess.vue'
 
 /** What the page of a locked item shows in its place: that it does not open, the note its course's staff wrote, and the way to ask for it. */
 defineProps<{ item: string; locked: LockedContent }>()
-const emit = defineEmits<{ opened: [] }>()
 const i18n = useI18nStore()
 </script>
 
@@ -16,6 +15,6 @@ const i18n = useI18nStore()
     <LockedBadge />
     <p>{{ i18n.t('lockedContentBody') }}</p>
     <p v-if="locked.note" class="whitespace-pre-line wrap-anywhere"><ContentName>{{ locked.note }}</ContentName></p>
-    <AskForAccess :item="item" @opened="emit('opened')" />
+    <AskForAccess :item="item" />
   </section>
 </template>

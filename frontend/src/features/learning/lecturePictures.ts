@@ -1,51 +1,48 @@
-import { inject, provide, reactive, shallowReactive, watchEffect, type InjectionKey } from 'vue'
-import { courseLimits, type LecturePicture } from '@testready/shared'
-import { useRequestTask } from '@/app/useRequestTask'
-import { studyApi } from './studyApi'
+import { courseLimits, type LecturePicture, type LecturePictures } from '@testready/shared'
+import { withQuery } from '@/app/http'
+import { orgRead } from '@/app/organization'
 
-interface LecturePictures {
-  pictures: ReadonlyMap<string, LecturePicture>
-  /** Asks for a lecture's picture, which is read together with the others asked for meanwhile. */
-  want: (lecture: string) => void
+interface Asked { promise: Promise<LecturePicture | null>; resolve: (picture: LecturePicture | null) => void; reject: (error: unknown) => void }
+function newlyAsked() {
+  const asked = {} as Asked
+  asked.promise = new Promise((resolve, reject) => { Object.assign(asked, { resolve, reject }) })
+  return asked
 }
-const key: InjectionKey<LecturePictures> = Symbol('lecture pictures')
+/** Who waits for the picture of each lecture asked for and not read yet. */
+const waiting = new Map<string, Asked>()
+let reading = false
 
 /**
- * The boards a page pictures its lectures with (`LectureBoard`), each read once, as it comes near the window. One that
- * cannot be read stays blank: it is only a picture. `have` takes one the page read with the rest of it.
+ * A lecture's picture, null when it does not open or has none. A page pictures many, each as it comes near the window: those
+ * asked for in one turn, or while others are read, are read together.
  */
-export function provideLecturePictures(): { have: (picture: LecturePicture) => void } {
-  const pictures = shallowReactive(new Map<string, LecturePicture>())
-  const asked = new Set<string>()
-  const waiting = reactive(new Set<string>())
-  const { busy, message, run } = useRequestTask()
-  watchEffect(() => {
-    if (busy.value || message.value || !waiting.size) return
-    const batch = [...waiting].slice(0, courseLimits.page)
-    void run(async signal => {
-      const { items, rest } = await studyApi.pictures(batch, signal)
-      if (signal.aborted) return
-      for (const picture of items) pictures.set(picture.lecture, picture)
-      for (const lecture of batch) if (!rest.includes(lecture)) waiting.delete(lecture)
-    })
-  }, { flush: 'post' })
-  provide(key, {
-    pictures,
-    want(lecture) {
-      if (asked.has(lecture)) return
-      asked.add(lecture)
-      waiting.add(lecture)
-    },
-  })
-  return {
-    have(picture) {
-      asked.add(picture.lecture)
-      pictures.set(picture.lecture, picture)
-    },
-  }
+export function lecturePicture(lecture: string): Promise<LecturePicture | null> {
+  const asked = waiting.get(lecture) ?? newlyAsked()
+  waiting.set(lecture, asked)
+  if (!reading) void readWaiting()
+  return asked.promise
 }
-export function useLecturePictures() {
-  const provided = inject(key)
-  if (!provided) throw new Error('A page provides the pictures of its lectures')
-  return provided
+
+async function readWaiting() {
+  reading = true
+  // Every board that came near the window at once has asked by the next turn.
+  await new Promise(done => { setTimeout(done) })
+  while (waiting.size) {
+    const batch = [...waiting].slice(0, courseLimits.page)
+    try {
+      const { items, rest } = await orgRead<LecturePictures>(withQuery('/lecture-pictures', { of: batch.map(([lecture]) => lecture).join() }), new AbortController().signal)
+      for (const [lecture, asked] of batch) {
+        // One answer holds only so much; the rest are asked for again.
+        if (rest.includes(lecture)) continue
+        waiting.delete(lecture)
+        asked.resolve(items.find(picture => picture.lecture === lecture) ?? null)
+      }
+    } catch (error) {
+      for (const [lecture, asked] of batch) {
+        waiting.delete(lecture)
+        asked.reject(error)
+      }
+    }
+  }
+  reading = false
 }

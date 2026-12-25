@@ -11,7 +11,7 @@ export type OrganizationRefusal = 'signed-out' | 'not-a-member' | 'suspended'
 
 /**
  * The organization in the address, as its member sees it (`GET /orgs/:organization/session`): who they are there and
- * what they may do. One organization is open at a time, and every call its pages make is a call to it (`orgRequest`).
+ * what they may do. One organization is open at a time, and every call its pages make is a call to it (`inOrganization`).
  */
 export const useOrganization = defineStore('organization', () => {
   const session = useSession()
@@ -85,15 +85,18 @@ export const useOrganization = defineStore('organization', () => {
   return { current, open, close, may, countRequests, setLanguages, setSaveConversations }
 })
 
-/** The path of `path` in the open organization. Only its pages call this, and they are shown once it is open. */
-function inOrganization(path: string) {
+/** The path of `path` in the open organization. Only its pages need one, and they are shown once it is open. */
+export function inOrganization(path: string) {
   const open = useOrganization().current
   if (!open) throw new Error('No organization is open')
   return `/orgs/${open.organization.id}${path}`
 }
 
-/** The calls of an organization's pages, each as its counterpart in `http.ts` makes it. */
+/**
+ * The calls an `api.ts` makes to the open organization besides those `about` keeps (`data.ts`): a read a page works in or makes a
+ * record of, events as they come, and the bytes of a file, which nothing shows until a save names it.
+ */
 export const orgUrl = (path: string) => apiUrl(inOrganization(path))
-export const orgRequest = <T>(path: string, ...rest: Parameters<typeof hostedRequest> extends [string, ...infer Rest] ? Rest : never) => hostedRequest<T>(inOrganization(path), ...rest)
+export const orgRead = <T>(path: string, signal: AbortSignal) => hostedRequest<T>(inOrganization(path), signal)
 export const orgEvents = <Event>(path: string, signal: AbortSignal, payload: unknown, on: (event: Event) => void) => followEvents<Event>(inOrganization(path), signal, payload, on)
 export const orgFile = <T>(path: string, file: Blob, signal: AbortSignal) => putStoredFile<T>(inOrganization(path), file, signal)

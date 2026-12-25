@@ -10,18 +10,19 @@ import RowList from '@/ui/RowList.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import LockedContentDialog from './LockedContentDialog.vue'
+import { useKept } from './data'
 import { useOrganization } from './organization'
 import { formatExamClock, useAttemptStart } from './attempts'
 
 /**
  * Exams, wherever they are listed, with how the last attempt at each went or how long one under way has left, and the way
- * to begin one. `course` names where each is from. `changed` says an exam's terms are no longer those listed.
+ * to begin one. `course` names where each is from.
  */
 defineProps<{ exams: readonly LearnerExam[]; course?: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
 const i18n = useI18nStore()
 const organization = useOrganization()
 const { busy, message, failure, start } = useAttemptStart()
+const { renew } = useKept()
 /** The exam the learner is about to start: the clock does not wait for them, so they say yes first. */
 const chosen = shallowRef<LearnerExam>()
 const asking = ref(false)
@@ -41,7 +42,7 @@ async function begin() {
   // Its terms changed since they were read: show the exams as they are now.
   if (failure.value?.code === 'exam_changed') {
     asking.value = false
-    emit('changed')
+    void renew()
   }
 }
 </script>
@@ -76,7 +77,7 @@ async function begin() {
         </ListRow>
       </li>
     </RowList>
-    <LockedContentDialog v-model="locked" @opened="emit('changed')" />
+    <LockedContentDialog v-model="locked" />
     <ConfirmAction v-if="chosen" v-model:open="asking" :title="i18n.t('examStartTitle')" :target="chosen.title" :description="i18n.t('examStartRules', { minutes: minutes(chosen) })"
       :confirm-label="i18n.t('examStart')" :busy="busy" :error="message && i18n.t(message)" @confirm="begin" />
   </div>

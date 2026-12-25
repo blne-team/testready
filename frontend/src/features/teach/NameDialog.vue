@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="Made">
 import { ref, useId } from 'vue'
 import { Plus } from '@lucide/vue'
-import { useSave } from '@/app/queries'
+import { useSave } from '@/app/data'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'

@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { onMounted, ref, useId, watch } from 'vue'
+import { ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import { peopleLimits } from '@testready/shared'
+import { useList, useSave } from '@/app/data'
+import { memberGroups } from '@/app/groups'
 import { useOrganization } from '@/app/organization'
-import { usePagedList } from '@/app/paging'
 import PagedRows from '@/app/PagedRows.vue'
-import { useRequestTask } from '@/app/useRequestTask'
 import PageFrame from '@/ui/PageFrame.vue'
 import ListRow from '@/ui/ListRow.vue'
 import RowList from '@/ui/RowList.vue'
-import { useAssistant } from '@/assistant/useAssistant'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import { domainIcons as domain } from '@/ui/domainIcons'
@@ -28,24 +27,18 @@ defineProps<{ groupId?: string }>()
 const i18n = useI18nStore()
 const router = useRouter()
 const organization = useOrganization()
-const assistant = useAssistant()
 const id = useId()
-const groups = usePagedList('items', peopleApi.groups)
-onMounted(groups.load)
-// One the assistant made on the person's word is listed as soon as it is there.
-watch(() => assistant.lastChange, change => { if (change?.act.startsWith('group_') && change.state === 'done') void groups.load() })
+const groups = useList(memberGroups)
 
-const { busy, message, run } = useRequestTask()
 const making = ref(false)
 const name = ref('')
-const create = () => run(async signal => {
-  const group = await peopleApi.createGroup(name.value.trim(), signal)
-  if (signal.aborted) return
-  making.value = false
-  name.value = ''
-  void groups.load()
-  await router.push({ name: 'groups', params: { groupId: group.id } })
-}, 'commonSaveError')
+const { busy, message, save } = useSave((called: string, signal) => peopleApi.createGroup(called, signal), {
+  async onSaved({ id: groupId }) {
+    making.value = false
+    name.value = ''
+    await router.push({ name: 'groups', params: { groupId } })
+  },
+})
 </script>
 
 <template>
@@ -54,7 +47,7 @@ const create = () => run(async signal => {
       <Dialog v-if="organization.may('groups.create')" v-model:open="making">
         <DialogTrigger as-child><Button type="button"><Plus aria-hidden="true" />{{ i18n.t('managerNewGroup') }}</Button></DialogTrigger>
         <DialogContent>
-          <form class="grid gap-5" @submit.prevent="name.trim() && create()">
+          <form class="grid gap-5" @submit.prevent="name.trim() && save(name.trim())">
             <DialogHeader><DialogTitle>{{ i18n.t('managerNewGroup') }}</DialogTitle><DialogDescription>{{ i18n.t('groupsNoneDetail') }}</DialogDescription></DialogHeader>
             <Field><FieldLabel :for="`${id}-name`">{{ i18n.t('managerGroupName') }}</FieldLabel><Input :id="`${id}-name`" v-model="name" dir="auto" autocomplete="off" required :maxlength="peopleLimits.groupName" :disabled="busy" /></Field>
             <WorkspaceNotice v-if="message" tone="error" :text="i18n.t(message)" />
@@ -74,7 +67,7 @@ const create = () => run(async signal => {
           </li>
         </RowList>
       </PagedRows>
-      <template #detail><GroupPanel v-if="groupId" :key="groupId" :group-id="groupId" @changed="groups.load()" /></template>
+      <template #detail><GroupPanel v-if="groupId" :key="groupId" :group-id="groupId" /></template>
     </ListDetail>
   </PageFrame>
 </template>

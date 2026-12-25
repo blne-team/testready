@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { learningLimits, type SetRelease } from '@testready/shared'
-import { useOrganizationQuery } from '@/app/queries'
+import { useRead } from '@/app/data'
 import ReadState from '@/app/ReadState.vue'
 import { useI18nStore } from '@/i18n/store'
 import MarkdownText from '@/ui/MarkdownText.vue'
@@ -13,8 +13,7 @@ import { authoring } from './api'
 const props = defineProps<{ learningId: string; set: SetRelease; readonly?: boolean }>()
 const chosen = defineModel<string[]>({ required: true })
 const i18n = useI18nStore()
-const { setId, version } = props.set
-const { value: questions, message, busy, retry } = useOrganizationQuery(['teach', 'questions', props.learningId, setId, String(version)], signal => authoring.questions(props.learningId, { setId, version }, signal), 'lectureQuestionsLoadError')
+const { value: questions, message, busy, retry } = useRead(() => authoring.questions(props.learningId, props.set), 'lectureQuestionsLoadError')
 // A newer version may no longer hold a question chosen from the one before it, and saving it would be refused.
 watch(questions, there => {
   const kept = there && chosen.value.filter(id => there.some(question => question.id === id))

@@ -1,16 +1,17 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useQueryCache } from '@pinia/colada'
 import { assistantJob, assistantNeeds, newId, type AssistantChange, type AssistantEvent, type AssistantTurn } from '@testready/shared'
+import { about, useKept, useSave } from '@/app/data'
 import { useOrganization } from '@/app/organization'
-import { organizationKey, useSave } from '@/app/queries'
 import { useSession } from '@/app/session'
 import { requestMessage, type RequestMessage } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import { assistantApi } from './api'
 import { useHere } from './place'
 import type { Picture } from './usePicture'
+
+const prepared = about('teaching')
 
 /** A question under way: what it asked, and the answer as far as it has come. */
 export interface Asking { id: string; question: string; about: string | null; picture: Picture | null; text: string; tool: string | null; changes: AssistantChange[] }
@@ -39,12 +40,12 @@ export const useAssistant = defineStore('assistant', () => {
   watch(() => here.value.label, () => { aboutPage.value = true })
   let request: AbortController | undefined
 
-  /** The latest thing it changed, for a page that shows it. What pages keep of it is read again. */
-  const lastChange = shallowRef<AssistantChange>()
-  const queries = useQueryCache()
-  function changed(change: AssistantChange) {
-    lastChange.value = change
-    if (change.state !== 'waiting' && change.state !== 'declined') void queries.invalidateQueries({ key: organizationKey(organization.current?.organization.id, []) })
+  const kept = useKept()
+  /** It changed something people prepare or manage, which the page they are on shows as it is now. */
+  function changed({ state }: AssistantChange) {
+    if (state === 'waiting' || state === 'declined') return
+    prepared.changed()
+    void kept.renew()
   }
   const replaced = (changes: readonly AssistantChange[], change: AssistantChange) =>
     changes.some(entry => entry.id === change.id) ? changes.map(entry => entry.id === change.id ? change : entry) : [...changes, change]
@@ -88,7 +89,7 @@ export const useAssistant = defineStore('assistant', () => {
   const settle = useSave(async ({ changes, how }: { changes: readonly AssistantChange[]; how: 'undo' | 'press' | 'decline' }, signal) => {
     settling.value = changes.map(({ id }) => id)
     for (const { id } of changes) settled(await assistantApi.settle(id, how, signal))
-  }, { onSaved: () => undefined })
+  })
   /** Why it failed, for the one change it was about, or for the several of an answer it was about `together`. */
   const refused = (changes: readonly AssistantChange[], together: boolean) => settling.value.length > 1 === together && changes.some(({ id }) => settling.value.includes(id)) ? settle.message.value : null
 
@@ -147,5 +148,5 @@ export const useAssistant = defineStore('assistant', () => {
     about.value = words
     open.value = true
   }
-  return { available, open, shown, job, here, conversation, turns, before, asking, failed, about, aboutPage, lastChange, begin, ask, stop, read, point, settle: settle.save, busy: settle.busy, refused }
+  return { available, open, shown, job, here, conversation, turns, before, asking, failed, about, aboutPage, begin, ask, stop, read, point, settle: settle.save, busy: settle.busy, refused }
 })

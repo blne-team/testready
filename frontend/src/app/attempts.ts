@@ -1,19 +1,21 @@
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { hourMs, minuteMs, newId, secondMs, type AttemptCommand, type AttemptReviewPage, type AttemptStart, type SavedAttempt } from '@testready/shared'
+import { hourMs, minuteMs, newId, secondMs, type AttemptCommand, type AttemptSlot, type AttemptStart, type SavedAttempt } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
-import { HostedRequestError, withQuery } from './http'
-import { orgRequest, orgUrl } from './organization'
+import { about } from './data'
+import { HostedRequestError } from './http'
+import { orgRead, orgUrl } from './organization'
 import { useRequestTask } from './useRequestTask'
 
+const progress = about('progress')
 /** The learner's attempts, which one engine runs whatever they ask from. */
 const path = (id: string) => `/practice/attempts/${encodeURIComponent(id)}`
 export const attemptsApi = {
-  start: (id: string, start: AttemptStart, signal: AbortSignal) => orgRequest<{ attempt: SavedAttempt }>(path(id), signal, 'PUT', start),
-  attempt: (id: string, signal: AbortSignal) => orgRequest<{ attempt: SavedAttempt }>(path(id), signal),
-  change: (id: string, command: AttemptCommand, signal: AbortSignal) => orgRequest<{ attempt: SavedAttempt }>(path(id), signal, 'PATCH', command),
-  review: (id: string, cursor: string | null, signal: AbortSignal) => orgRequest<AttemptReviewPage>(withQuery(`${path(id)}/review`, { cursor }), signal),
+  start: (id: string, start: AttemptStart, signal: AbortSignal) => progress.send<{ attempt: SavedAttempt }>(path(id), signal, 'PUT', start),
+  attempt: (id: string, signal: AbortSignal) => orgRead<{ attempt: SavedAttempt }>(path(id), signal),
+  change: (id: string, command: AttemptCommand, signal: AbortSignal) => progress.send<{ attempt: SavedAttempt }>(path(id), signal, 'PATCH', command),
+  review: (id: string) => progress.list<AttemptSlot>(`${path(id)}/review`),
 }
 
 /** A question's image, at one address for everyone who may see it. */

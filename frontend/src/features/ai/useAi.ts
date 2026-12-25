@@ -1,17 +1,12 @@
-import { useQueryCache } from '@pinia/colada'
 import equal from 'fast-deep-equal'
 import type { AiConfiguration } from '@testready/shared'
+import { useKept, useRead } from '@/app/data'
 import { HostedRequestError } from '@/app/http'
-import { useOrganization } from '@/app/organization'
-import { organizationKey, useOrganizationQuery } from '@/app/queries'
 import { useEditedPart } from '@/app/useEditedPart'
 import { aiApi } from './api'
 
-const key = ['ai']
-const groupsKey = ['ai-groups']
-export const useAi = () => useOrganizationQuery(key, aiApi.read)
-/** The groups with a model of their own, in the order they apply. */
-export const useAiGroups = () => useOrganizationQuery(groupsKey, aiApi.groups)
+export const useAi = () => useRead(aiApi.read)
+export const useAiGroups = () => useRead(aiApi.groups)
 
 /** The configuration as a refusal of a change made too late answers it. */
 const currentOf = (error: unknown) => error instanceof HostedRequestError && error.status === 409 ? error.details.current as AiConfiguration | null | undefined : null
@@ -22,14 +17,13 @@ const currentOf = (error: unknown) => error instanceof HostedRequestError && err
  * sent again over the rest.
  */
 export function useAiChange() {
-  const [cache, organization] = [useQueryCache(), useOrganization()]
+  const kept = useKept()
   return async (send: (revision: number, signal: AbortSignal) => Promise<AiConfiguration>, signal: AbortSignal, touches?: (ai: AiConfiguration) => unknown) => {
-    const id = organization.current?.organization.id
     const keep = (now: AiConfiguration) => {
-      cache.setQueryData(organizationKey(id, key), now)
+      kept.put(aiApi.read(), now)
       return now
     }
-    const before = cache.getQueryData<AiConfiguration>(organizationKey(id, key))!
+    const before = kept.get(aiApi.read())!
     try {
       return keep(await send(before.revision, signal))
     } catch (error) {
@@ -39,7 +33,8 @@ export function useAiChange() {
       if (!touches || !equal(touches(now), touches(before))) throw error
       return keep(await send(now.revision, signal))
     } finally {
-      void cache.invalidateQueries({ key: organizationKey(id, groupsKey) })
+      // The groups say which model each has.
+      void kept.renew()
     }
   }
 }

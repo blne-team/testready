@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import type { Assignment, NamedResource, PlaceAccess } from '@testready/shared'
+import type { Assignment, NamedResource } from '@testready/shared'
 import RoleChoice from '@/app/RoleChoice.vue'
+import { preparedCourses } from '@/app/courses'
+import { useRead, useSave, whole } from '@/app/data'
+import { memberGroups } from '@/app/groups'
 import { useOrganization } from '@/app/organization'
-import { readWhole } from '@/app/paging'
-import { useRequestTask } from '@/app/useRequestTask'
 import { useI18nStore } from '@/i18n/store'
 import DialogContent from '@/ui/DialogContent.vue'
 import LoadingState from '@/ui/LoadingState.vue'
@@ -23,46 +24,38 @@ import { peopleApi } from './api'
  * before it is given. With `at` the place is settled, as when someone asked for it, and a learner's role is offered first.
  */
 const props = defineProps<{ to: Assignment['principal']; at?: NamedResource }>()
-const emit = defineEmits<{ given: [] }>()
 const i18n = useI18nStore()
 const id = useId()
 const organization = useOrganization()
 const open = ref(false)
-const places = useRequestTask()
-const offer = useRequestTask()
-const giving = useRequestTask()
-const listed = shallowRef<{ label: 'navGroups' | 'exploreCourses'; places: { id: string; name: string }[] }[]>([])
 const place = ref('')
-const access = shallowRef<PlaceAccess>()
 const chosen = ref('')
 const expiresAt = ref<number | null>(null)
+const { value: courses, message: coursesUnread } = useRead(() => open.value && !props.at ? whole(preparedCourses()) : null)
+const { value: groups, message: groupsUnread } = useRead(() => open.value && !props.at ? whole(memberGroups()) : null)
+const listed = computed(() => [
+  { label: 'exploreCourses' as const, places: courses.value?.map(({ id: key, title }) => ({ id: key, name: title })) ?? [] },
+  { label: 'navGroups' as const, places: groups.value?.map(({ id: key, name }) => ({ id: key, name })) ?? [] },
+].filter(entry => entry.places.length))
+const { value: access, message: accessUnread } = useRead(() => open.value && place.value ? peopleApi.place(place.value) : null)
+const unread = computed(() => accessUnread.value ?? coursesUnread.value ?? groupsUnread.value)
+const giving = useSave((given: Parameters<typeof peopleApi.give>[0], signal) => peopleApi.give(given, signal), {
+  onSaved() {
+    open.value = false
+    toast.success(i18n.t('roleWasGiven'))
+  },
+  fallback: 'giveError',
+})
 
 watch(open, shown => {
   if (!shown) return
   chosen.value = ''
   expiresAt.value = null
-  giving.message.value = null
+  giving.clear()
   place.value = props.at?.id ?? organization.current!.organization.id
-  if (!props.at) void places.run(async signal => {
-    const [collections, groups] = await Promise.all([
-      readWhole(peopleApi.collections, page => ({ rows: page.items }), signal), readWhole(peopleApi.groups, page => ({ rows: page.items }), signal),
-    ])
-    if (signal.aborted) return
-    listed.value = [
-      { label: 'exploreCourses' as const, places: collections.rows.map(({ id: key, title }) => ({ id: key, name: title })) },
-      { label: 'navGroups' as const, places: groups.rows.map(({ id: key, name }) => ({ id: key, name })) },
-    ].filter(entry => entry.places.length)
-  }, 'requestLoadFailed')
 })
-watch([open, place], ([shown, id]) => {
-  offer.cancel()
-  access.value = undefined
-  if (shown && id) void offer.run(async signal => {
-    const read = await peopleApi.place(id, signal)
-    if (signal.aborted) return
-    access.value = read
-    if (!read.roles.some(role => role.id === chosen.value)) chosen.value = props.at && read.roles.some(role => role.id === 'learner') ? 'learner' : ''
-  }, 'requestLoadFailed')
+watch(access, offered => {
+  if (offered && !offered.roles.some(({ id: key }) => key === chosen.value)) chosen.value = props.at && offered.roles.some(({ id: key }) => key === 'learner') ? 'learner' : ''
 })
 
 const role = computed(() => access.value?.roles.find(entry => entry.id === chosen.value))
@@ -70,15 +63,7 @@ const role = computed(() => access.value?.roles.find(entry => entry.id === chose
 const widens = computed(() => role.value?.permissions.some(name => name === 'learning.view' || name === 'practice.view') ? access.value?.courses : null)
 
 function give() {
-  if (!role.value || !access.value) return
-  const given = { principal: props.to, scope: access.value.place, roleId: role.value.id, expiresAt: expiresAt.value }
-  return giving.run(async signal => {
-    await peopleApi.give(given, signal)
-    if (signal.aborted) return
-    open.value = false
-    toast.success(i18n.t('roleWasGiven'))
-    emit('given')
-  }, 'giveError')
+  if (role.value && access.value) giving.save({ principal: props.to, scope: access.value.place, roleId: role.value.id, expiresAt: expiresAt.value })
 }
 </script>
 
@@ -101,7 +86,7 @@ function give() {
             </NativeSelectOptGroup>
           </NativeSelect>
         </Field>
-        <WorkspaceNotice v-if="offer.message.value ?? places.message.value" tone="error" :text="i18n.t((offer.message.value ?? places.message.value)!)" />
+        <WorkspaceNotice v-if="unread" tone="error" :text="i18n.t(unread)" />
         <LoadingState v-else-if="!access" />
         <WorkspaceNotice v-else-if="!access.roles.length" :text="i18n.t('giveNone')" />
         <RoleChoice v-else v-model="chosen" v-model:expires-at="expiresAt" :roles="access.roles" :disabled="giving.busy.value">

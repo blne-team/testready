@@ -34,6 +34,8 @@ test('a suspended member is told so, and comes back to what they had', async ({ 
   const person = await arrive('learner')
   const { page, words } = person
   await expect(person.link(words('homeBegin'))).toBeVisible()
+  // Home has all it asks for, down to its pictures, which it would be refused from then on.
+  await page.waitForLoadState('networkidle')
   await staff.suspend(person.member, true)
   await page.reload()
   await expect(page.getByText(words('organizationSuspended'))).toBeVisible()
