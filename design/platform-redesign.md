@@ -18,6 +18,7 @@ The rest stays: Vue, Hono, D1, R2, the Konva board, the board object model, the 
 | [Access](platform/access.md) | Roles, scopes, conditions, the SQL rule and delegation |
 | [Pages](platform/pages.md) | What each page is for, and so what the API answers |
 | [Agents that prepare and manage](platform/agents.md) | What agents that people connect may do, and their tools |
+| [One assistant on every page](platform/assistant.md) | Our own agent, on every page, for whatever the person could do there themself |
 | [Learning with agents](platform/learning-with-agents.md) | What learners and the tutor do together on a board, with screens |
 | [Board rooms and tutor runs](platform/board-rooms.md) | How live boards and agent runs work underneath |
 | [Data model](platform/data-model.md) | How each current table changes, and how a new deployment starts |
