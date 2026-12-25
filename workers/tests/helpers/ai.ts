@@ -56,7 +56,7 @@ export function defaultProfile(configuration: { defaultProfileId: string; profil
 export async function storeCredential(apiKey: string, endpoint = providerEndpoint) {
   const id = newId()
   await sql(`INSERT INTO ai_credentials (id, endpoint, name, sealed_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-    id, endpoint, unique('Fixture key'), await sealCredential(env, id, endpoint, apiKey), Date.now(), Date.now())
+    id, endpoint, unique('Fixture key'), await sealCredential(env, { organization: '', credentialId: id, endpoint }, apiKey), Date.now(), Date.now())
   return id
 }
 

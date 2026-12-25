@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { emailDomainPattern, type OrganizationSettings } from '@testready/shared'
+import DraftForm from '@/app/DraftForm.vue'
+import { useGroups } from '@/app/groups'
 import { useI18nStore } from '@/i18n/store'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/components/field'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Textarea } from '@/ui/components/textarea'
 import { useSession } from '@/app/session'
-import SectionForm from './SectionForm.vue'
-import SwitchField from './SwitchField.vue'
-import { useGroups, useSection } from './useSettings'
+import SwitchField from '@/ui/SwitchField.vue'
+import { useSection } from './useSettings'
 
 /** Whether people may join without an invitation, by a provider's sign-in, from which email domains, and into which group. */
 const props = defineProps<{ saved: OrganizationSettings['registration'] }>()
@@ -29,7 +30,7 @@ const wrong = computed(() => draft.value.domains.find(domain => !emailDomainPatt
 </script>
 
 <template>
-  <SectionForm v-slot="{ submitted }" :section="section" :valid="!wrong">
+  <DraftForm v-slot="{ submitted }" :part="section" :valid="!wrong">
     <SwitchField v-model="draft.open" :label="i18n.t('settingsJoiningLet')" :hint="i18n.t('settingsJoiningLetHint')" :disabled="busy" />
     <WorkspaceNotice v-if="draft.open && !session.providers.length" :text="i18n.t('settingsJoiningNoProvider')" />
     <template v-if="draft.open">
@@ -49,5 +50,5 @@ const wrong = computed(() => draft.value.domains.find(domain => !emailDomainPatt
         <FieldDescription :id="`${id}-group-hint`">{{ i18n.t('settingsJoiningGroupHint') }}</FieldDescription>
       </Field>
     </template>
-  </SectionForm>
+  </DraftForm>
 </template>

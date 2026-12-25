@@ -11,10 +11,10 @@ const unitTests = 'tests/unit/**/*.test.ts'
  * is gone, so each waits here until its area moves, and then runs again. The phase is done when the list is empty.
  */
 const waiting = [
-  'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'board-items', 'board-media', 'catalog-lists',
+  'access', 'ai-skills', 'ai-unmoved', 'board-items', 'board-media', 'catalog-lists',
   'collection-preview', 'conversations', 'cpu-budget', 'data', 'learning', 'learning-data',
   'learning-integrity', 'material-uses', 'media-queue', 'pi-tutor', 'practice-unmoved', 'quotas',
-  'site-languages', 'tutor', 'tutor-board',
+  'tutor', 'tutor-board',
 ]
 
 export default defineConfig(async () => {

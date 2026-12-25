@@ -115,9 +115,9 @@ export function suggestedAiEndpoints(policy: AiEndpointPolicy) {
 export const aiTraceRetentionLimits = { defaultDays: 30, minDays: 1, maxDays: 365 } as const
 
 /**
- * A daily tutor allowance: the tokens (sent and received) an account may use per UTC day. 0 means no tutor. An account's
- * own allowance applies first, then the one of its group assignment with the lowest priority (ties to the lowest group
- * id), then the site default.
+ * A daily allowance: the tokens (sent and received) a member may use of the organization's text models per UTC day. 0 means
+ * none. A member's own applies first, then the one of their group with the lowest priority (ties to the lowest group id),
+ * then the organization's.
  */
 export const aiUsageLimits = { defaultDailyTokens: 200_000, minDailyTokens: 0, maxDailyTokens: 10_000_000 } as const
 
@@ -125,9 +125,9 @@ export const aiUsageLimits = { defaultDailyTokens: 200_000, minDailyTokens: 0, m
 export const aiFieldLimits = { modelChars: 200, nameChars: 80, apiKeyChars: 2048, voiceChars: 200 } as const
 
 /**
- * The site's system prompt, which leads the instructions of every text-model request: at most `chars` characters. That is
+ * The organization's system prompt, which leads the instructions of every text-model request: at most `chars` characters. That is
  * about 1,000 tokens of English and at most about 4,000 in scripts that take a token per character, a small part of the
- * smallest context the site assumes (`aiTaskLimits.customContextTokens`) and a modest cost on every request; the same size
+ * smallest context we assume (`aiTaskLimits.customContextTokens`) and a modest cost on every request; the same size
  * as a teaching guide or a skill's instructions, and well within a D1 row and the default request body.
  */
 export const aiSystemPromptLimits = { chars: 4000 } as const
@@ -148,11 +148,6 @@ export const aiAudioProbe = { text: 'Hello, world.', language: 'en' } as const
 /** Provider timeouts in milliseconds for media capabilities and model listing, and the most models a listing returns. */
 export const aiCapabilityLimits = { speechMs: 30_000, transcriptionMs: 30_000, imageMs: 60_000, modelListMs: 15_000, modelListCount: 250 } as const
 
-export interface AiTraceRetention {
-  days: number
-  revision: number
-}
-
 /** The thinking levels a profile may request, pi's levels; a profile's `reasoningEffort` of null turns thinking off. */
 export const hostedAiReasoningEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 type ReasoningEffort = typeof hostedAiReasoningEfforts[number]
@@ -165,7 +160,7 @@ export const hostedAiProfileLimits = {
 export const hostedAiProfileDefaults = { timeoutSeconds: 30, retries: 0 } as const
 
 /** The request settings of a model profile: its provider, the key it connects with (whose endpoint it uses) and its model. */
-export interface HostedAiSettings {
+export interface AiProfileSettings {
   provider: HostedAiProvider
   credentialId: string
   model: string
@@ -177,24 +172,26 @@ export interface HostedAiSettings {
   retries: number
 }
 
-/** `GET /manager/ai`: the site's AI configuration as an AI configuration reader sees it, at its revision. */
-export interface HostedAiSettingsView {
-  defaultProfileId: string | null
+/**
+ * `GET …/ai`: an organization's AI as staff who may read it see it, at one revision, which every change names and moves
+ * on. Which groups have a model of their own is a list beside it (`AiGroupAssignment`).
+ */
+export interface AiConfiguration {
   revision: number
-  /** Whether the site default profile can run: its model is in pi's catalogue and the deployment approves its key's endpoint. */
+  defaultProfileId: string | null
+  /** Whether the default profile can run: its model is in pi's catalogue and the deployment approves its key's endpoint. */
   available: boolean
   endpointPolicy: AiEndpointPolicy
   credentials: AiCredential[]
-  profiles: HostedAiProfile[]
+  profiles: AiProfile[]
   media: AiMediaSetting[]
-  groups: HostedAiGroupRoute[]
-  /** The site default allowance: the daily tutor tokens of learners without a group or personal allowance. */
+  /** The daily tokens of a member with no allowance of their own or from a group. */
   dailyTokens: number
-  /** The site's system prompt, sent first with every text-model request; empty when the site sends none. */
+  /** Sent first with every request to a text model; empty when the organization sends none. */
   systemPrompt: string
 }
 
-/** A provider API key staff entered, sealed in D1 and never returned; profiles and media capabilities name it. */
+/** A provider API key a person of staff entered, sealed in D1 and never returned; profiles and media name it. */
 export interface AiCredential {
   id: string
   endpoint: string
@@ -203,13 +200,13 @@ export interface AiCredential {
   updatedAt: number
 }
 
-export interface HostedAiProfile extends HostedAiSettings {
+export interface AiProfile extends AiProfileSettings {
   id: string
   name: string
   /** The endpoint of its key. */
   endpoint: string
-  /** Whether a learner group's assignment names it. */
-  assigned: boolean
+  /** How many groups are given it. */
+  groups: number
 }
 
 /**
@@ -225,8 +222,8 @@ export interface AiSpeechVoice {
 }
 
 /**
- * A media capability the site offers, with the provider, key (whose endpoint it uses), model and, for speech, the default
- * voice and the voices of particular languages (`voices`, empty for other capabilities).
+ * A media capability an organization offers, with the provider, key (whose endpoint it uses), model and, for speech, the
+ * default voice and the voices of particular languages (`voices`, empty for other capabilities).
  */
 export interface AiMediaSetting {
   capability: AiCapability
@@ -252,41 +249,37 @@ export function speechVoice(setting: Pick<AiMediaSetting, 'voice' | 'voices'>, l
 export const timesWords = (provider: AiProvider, language: string) =>
   (hostedAiProviders[provider].wordTimes as readonly string[]).includes(language.split('-')[0]!.toLowerCase())
 
-/** A group's model profile, its priority among overlapping groups and its daily allowance; all null when it has none. */
-export interface HostedAiGroupRoute {
-  id: string
-  name: string
-  canAssign: boolean
-  profileId: string | null
-  priority: number | null
-  dailyTokens: number | null
-}
-
 /**
- * An account's daily tutor allowance as AI configuration readers see it in Users: its own (`personal`, null when it has
- * none), and the one that applies now with where it comes from.
+ * `GET …/ai/groups`: the model profile and daily allowance a group gives its members, in the order they apply: of a
+ * member's groups, the one with the lowest `priority`.
  */
-export interface AccountAiAllowance {
-  personal: number | null
+export interface AiGroupAssignment { id: string; name: string; profileId: string; priority: number; dailyTokens: number }
+
+/** A member's daily allowance: their own (null when they have none), the one that applies and where it is from, and what they used of it today. */
+export interface MemberAiAllowance {
+  own: number | null
   effective: number
-  source: 'account' | 'group' | 'site'
+  source: 'member' | 'group' | 'organization'
+  usedToday: number
 }
 
-/** `POST /manager/ai/credentials`: a new key for `endpoint`, sealed before it is stored. */
-export interface AiCredentialInput { revision: number; id: string; endpoint: string; name: string; apiKey: string }
-/** `PUT /manager/ai/credentials/:id`: a replacement key, verified with every profile and audio capability that uses it. */
-export type AiCredentialRotationInput = { revision: number; apiKey: string }
-/** `PUT /manager/ai/profiles/:id`; `POST /manager/ai/test` takes the settings alone. */
-export type HostedAiProfileInput = HostedAiSettings & { revision: number; name: string; makeDefault: boolean }
-export type HostedAiTestInput = HostedAiSettings & { revision: number }
-/** `POST /manager/ai/models`: the models a provider lists for a key. */
-export type HostedAiConnectionInput = Pick<HostedAiSettings, 'provider' | 'credentialId'> & { revision: number }
-/** `PUT /manager/ai/media/:capability`. */
-export type AiMediaInput = Pick<AiMediaSetting, 'provider' | 'credentialId' | 'model' | 'voice' | 'voices'> & { revision: number }
-/** `PUT /manager/ai/groups/:id`: the group's assignment, or all null to remove it. */
-export type HostedAiGroupRouteInput = Pick<HostedAiGroupRoute, 'profileId' | 'priority' | 'dailyTokens'> & { revision: number }
-export type HostedAiUsageInput = { revision: number; dailyTokens: number }
-/** `PUT /manager/ai/system-prompt`: the site's system prompt, within `aiSystemPromptLimits`; empty sends none. */
-export type HostedAiSystemPromptInput = { revision: number; systemPrompt: string }
-/** `PUT /manager/ai/accounts/:id`: the account's own allowance (null removes it), if it still is `expected`. */
-export type AccountAiAllowanceInput = { dailyTokens: number | null; expected: number | null }
+/** Every change of the configuration names the revision it was read at. */
+type AtRevision<T> = T & { revision: number }
+/** `POST …/ai/credentials`: a new key for `endpoint`, sealed before it is stored. */
+export type AiCredentialInput = AtRevision<{ id: string; endpoint: string; name: string; apiKey: string }>
+/** `PUT …/ai/credentials/:id`: a replacement key, verified with every profile and audio capability that uses it. */
+export type AiCredentialRotationInput = AtRevision<{ apiKey: string }>
+/** `PUT …/ai/profiles/:id`; `POST …/ai/test` takes the settings alone. */
+export type AiProfileInput = AtRevision<AiProfileSettings & { name: string; makeDefault: boolean }>
+export type AiTestInput = AtRevision<AiProfileSettings>
+/** `POST …/ai/models`: the models a provider lists for a key. */
+export type AiConnectionInput = AtRevision<Pick<AiProfileSettings, 'provider' | 'credentialId'>>
+/** `PUT …/ai/media/:capability`. */
+export type AiMediaInput = AtRevision<Pick<AiMediaSetting, 'provider' | 'credentialId' | 'model' | 'voice' | 'voices'>>
+/** `PUT …/ai/groups/:id`. */
+export type AiGroupAssignmentInput = AtRevision<Pick<AiGroupAssignment, 'profileId' | 'priority' | 'dailyTokens'>>
+export type AiDailyTokensInput = AtRevision<{ dailyTokens: number }>
+/** `PUT …/ai/system-prompt`: within `aiSystemPromptLimits`; empty sends none. */
+export type AiSystemPromptInput = AtRevision<{ systemPrompt: string }>
+/** `PUT …/ai/members/:id`: the member's own allowance (null removes it), if it still is `expected`. */
+export type MemberAiAllowanceInput = { dailyTokens: number | null; expected: number | null }

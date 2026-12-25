@@ -610,87 +610,54 @@ access ends and includes each tutor reply while you can still open it in the con
 
 ## AI settings
 
-The deployment decides which provider endpoints staff may use and holds the key that encrypts saved provider keys; see
-[Configure AI](DEPLOYMENT.md#configure-ai). Everything else is set in TestReady. AI stays unavailable until a model
-profile is saved as the site default or assigned to the learner's group.
+Each organization runs its AI on its own keys, and no other organization can use them. The deployment decides which
+provider addresses may be used and holds the key that encrypts what you save ([Configure AI](DEPLOYMENT.md#configure-ai)).
+Everything else is under **Manage → AI**, for owners and the role **AI manager**. The page lists each part with how it stands
+now; open one to change it. Until a model is connected, written answers cannot be marked.
 
-Sign in as an owner, or as a manager with **View AI configuration** and **Edit AI provider settings and rotate the API
-key**. Expand **AI → Models** in the manager sidebar. Each panel has its own link. When the sidebar shows only
-icons, select the Models icon to open the same menu.
+### Models
 
-Start in **Model profiles**. On a new site, select **Add a new API key**. Once you save the key, the same page
-offers **Create a model profile**. The list marks the site default and profiles assigned to groups.
+**Connect a model** takes three steps:
 
-### System prompt
+1. Who runs it. For a provider that is not listed, choose **Another provider** and enter the address of its
+   OpenAI-compatible API.
+2. Your organization's key for them. A key the provider refuses is not kept.
+3. Which of their models. Type part of a name to find it among what the provider lists, or enter one it does not list.
 
-The **System prompt** is the site's own instructions for every AI request it makes: tutor replies of every kind,
-question generation and written-answer grading. Write there what every answer must follow, such as the audience, tone,
-language rules or your institution's policies; TestReady sends no such rules of its own. The system prompt comes first in
-each request, ahead of the task's instructions, and the teaching guides and tutor skills apply within it. A new site has
-none, and an empty system prompt sends nothing. It holds up to 4,000 characters.
+The model is tried with one small question before it is saved. The first is the one everyone uses. Open a model to change
+it, to try it again, or to make it everyone's. **Advanced AI settings** hold thinking effort, limits, sampling, the
+timeout and retries; what is left empty is the provider's own. A model that everyone or a group uses cannot be deleted.
 
-Before saving, expand **Try it on the tutor** under the text. The tutor answers a sample question as it answers learners,
-with the draft in place of the saved system prompt, on your own model and daily allowance; nothing is saved. **Save system
-prompt** applies it to the next request; the change is recorded in **Audit history**. Reading it needs **View AI
-configuration**, and changing or trying it **Edit AI provider settings and rotate the API key**.
+### Who may use how much
 
-### API keys
+What someone asks and what they are answered counts toward their tokens for the day, which start again at midnight UTC.
+0 means no AI. The amount comes from the first of these that says something:
 
-Under **API keys**, select **Add a new API key**, choose a provider and enter a name and the key. TestReady supplies
-the provider's API root. For OpenAI-compatible models and pi-image, choose or enter a deployment-approved base URL.
-TestReady encrypts the key and never shows it again. Several profiles and media capabilities can share a key.
+1. the person's own, on their page under **Manage → People**, which also shows what they used today;
+2. their group's, when the group has a model of its own;
+3. the amount for everyone.
 
-- **Replace key** stores a new key under the same name. TestReady checks each linked model profile, speech service
-  and transcription service. If any check fails, the current key stays active.
-- **Delete key** removes a key that nothing uses. A key that a model profile or a media capability uses cannot be
-  deleted: give them another key first.
-
-### Model profiles
-
-1. Select **Create a model profile** and choose the provider, the API key (which decides the endpoint) and the model.
-   - **Fetch models** lists the models available to the key and supported by the provider's pi catalogue.
-     OpenAI-compatible profiles take the endpoint's own model IDs and use text input.
-   - Advanced settings include reasoning effort, token budget, temperature, Top P, a timeout and retries.
-2. **Save profile** verifies that the selected model can return a result through a tool call.
-3. When there is no usable default or saved profile, the first profile suggests **Use as the site default**. Clear that
-   option to save a profile for group assignment only.
-
-**Delete profile** removes a profile that is neither the site default nor assigned to a group; its API key stays.
+Under **Groups with a model of their own**, a group gets a model, an amount and a number. Someone in several of these
+groups gets the model and the amount of the one with the lowest number; at the same number, the group made first.
+**Take away** can be undone.
 
 ### Speech, transcription and images
 
-Voice and images are optional. Learners can always type and read. Open **Media** and expand the service you want
-to configure. Choose a provider, an API key and a model. Speech and transcription support Fish Audio, OpenAI and
-Google. Images use a pi-image gateway. Leave the voice empty for the provider's default. Saving speech synthesizes a short phrase.
-Saving transcription sends a synthetic voice clip. A failed test leaves the previous setting in place.
-**Turn off** removes a capability. The deployment must approve each key's endpoint, as for model profiles. Learners also need the **Listen to
-tutor replies read aloud** (`speech.use`) or **Let the tutor create images** (`images.generate`) grant. Voice questions
-use the existing tutor grants.
+These are off until you turn them on, each with a provider, a key and a model. Fish Audio, OpenAI and Google provide
+speech and transcription, and a pi-image service provides images. Speech has one voice, and may have others for single
+languages, each with its pace. Speech is tried with a short phrase and transcription with a short clip before they are
+saved. **Turn off** can be undone.
 
-### Daily tutor allowances
+### Instructions
 
-Every request on a learner's model (tutor questions, generation, short-answer grading) counts the tokens it sends and
-receives toward the learner's daily allowance, which resets at midnight UTC. An allowance of 0 means no tutor. Each learner
-has one allowance:
+What you write here is sent before everything your organization's AI is asked: whom it speaks to, in what tone, and the rules
+it keeps. TestReady sends no such rules of its own. It holds up to 4,000 characters.
 
-1. their own, set under **Users** on the account by an AI configuration editor who can read the accounts;
-2. otherwise the allowance of their group assignment (below), the same assignment that gives them their model;
-3. otherwise the default under **AI → Models → Daily tutor allowance**, for learners without a group or personal allowance.
+### API keys
 
-### Group assignments
-
-Open **Group assignments** from the manager navigation, or select **Assign to a group** on a saved profile. The page
-lists each visible learner group with its profile, priority and daily allowance, and the profile list shows whether a
-profile is assigned to a group.
-
-- Select a learner group, choose a saved model profile, a priority and a daily allowance, or choose **Uses site default**
-  to clear the assignment.
-- Generation, explanations and short-answer grading use the assigned profile. If several of a learner's groups are
-  assigned, the lowest priority number decides both the model and the allowance; between equal numbers, the group
-  created first decides. Learners without a matching assignment use the site default.
-- Viewing the page needs AI configuration read access and learner group read access. Assigning a profile needs AI
-  configuration edit access and edit access to that group.
-- The groups and accounts still need the learning-tool permissions for each operation.
+Keys are encrypted and never shown again. The page says what uses each one. **Replace key** first tries the new key with
+everything that uses it, and keeps the old one if any of that fails. A key in use cannot be deleted. Only people enter,
+replace and delete keys; an agent cannot, whatever roles it holds.
 
 ### Tutor skills
 

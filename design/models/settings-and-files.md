@@ -1,6 +1,6 @@
 # Settings and files
 
-**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/settings.ts) and [stored files](../../workers/src/platform/stored-objects.ts) are built and tested. AI settings are not. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
+**Status: being built in phase 1.** [Organization settings and quotas](../../workers/src/management/settings.ts) and [stored files](../../workers/src/platform/stored-objects.ts) are built and tested, and so is [an organization's AI](../../workers/src/ai/settings.ts), but for the platform's default and skills. Upload grants come after the phase. Part of the [models](README.md). Design: [Organizations](../platform/organizations.md#settings).
 
 ## Tables
 
@@ -18,7 +18,7 @@
 | `upload_grants` | New: a one-time address an agent may send a file to |
 | `audit_log`, `platform_audit` | An event in an organization, or on the platform |
 
-The five site settings tables become `organization_settings` and `ai_settings`. Today's `hosted_ai_*` names lose their prefix.
+The five site settings tables become `organization_settings` and `ai_settings`.
 
 ## How a value is found
 
@@ -50,8 +50,10 @@ export interface SavedSection<T> { value: T; expected: T }
 export interface OrganizationLimits { members: number | null; fileBytes: number | null; textBytes: number | null; platformAiTokens: number | null }
 
 export interface AiConfiguration {
-  revision: number; systemPrompt: string; dailyTokens: number; defaultProfileId: string | null
-  media: Partial<Record<AiCapability, { provider: string; credentialId: string; model: string; voices: AiSpeechVoice[] }>>
+  revision: number; systemPrompt: string; dailyTokens: number; defaultProfileId: string | null; available: boolean
+  /** Never the keys themselves. `groups` is how many groups are given the profile. */
+  credentials: { id: string; endpoint: string; name: string }[]; profiles: { id: string; name: string; model: string; groups: number }[]
+  media: { capability: AiCapability; provider: string; credentialId: string; model: string; voices: AiSpeechVoice[] }[]
 }
 
 export type StoredFileKind = 'question_image' | 'material_file' | 'board_image' | 'lecture_media' | 'narration_clip'
@@ -70,12 +72,18 @@ classDiagram
     +lessonGuide(topic)
   }
   class AiConfigurationRepository {
-    +configuration()
-    +saveCredential(input)
-    +saveProfile(input)
-    +saveMedia(input)
-    +assignGroup(group, profile)
-    +setAllowance(member, tokens)
+    +read() whole, at one revision
+    +addCredential(input)
+    +replaceKey(credential, key)
+    +saveProfile(id, input)
+    +saveMedia(setting)
+    +assignGroup(group, input)
+    +saveDailyTokens(tokens)
+    +saveSystemPrompt(text)
+  }
+  class MemberAllowances {
+    +of(member)
+    +set(member, tokens, expected)
   }
   class StoredFiles {
     +storeFor(owner, kind, key, source)
@@ -123,7 +131,8 @@ The organization's own page of the lesson guide comes with phase 1. Until then `
 
 | Rule | Kept by |
 | --- | --- |
-| A key or profile in use is not deleted | Foreign keys that only check |
+| A key or profile in use is not deleted | What was read at the revision the change names, and behind it foreign keys that only check |
+| Only people enter, replace and delete keys | `inPersonOnly`, beside the routes' permission |
 | A sealed key opens only for its record | The organization, id and endpoint are part of the seal |
 | A file is served only through its kind's access rule | The statement that answers its key to `StoredFiles.serve` |
 | Organizations share no file | An object's name in R2 begins with the organization's id |

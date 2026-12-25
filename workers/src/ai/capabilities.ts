@@ -1,13 +1,13 @@
 import PQueue from 'p-queue'
 import { generateImages } from '@earendil-works/pi-ai/api/pi-image'
 import { aiAudioProbe, aiCapabilities, aiCapabilityLimits, aiUsageEstimate, inlineTutorImage, newId, speechVoice, timesWords, type AiCapability, type AiMediaSetting, type AiProviderFor, type AiSpeechVoice } from '@testready/shared'
-import { authorize, memberOf } from '../access/access'
+import { authorize } from '../access/access'
 import type { Bindings, RequestContext } from '../platform/http'
 import { read, readAlone, type Read } from '../platform/reads'
 import { fishAudio } from './fish-audio'
 import { googleAudio, openAiAudio, type AudioAdapter } from './audio'
 import { guardedFetch } from './model'
-import { withinAiBurst, type AiAdmission } from './burst'
+import { admitRequest, type AiAdmission } from './burst'
 import { transcriptionProbe } from './transcription-probe'
 import { approvedEndpoint, openCredential, sealedCredentialColumns, type SealedCredential } from './credentials'
 import { fromBase64 } from '../platform/digest'
@@ -17,7 +17,7 @@ import { AiProviderError } from '../platform/http'
 const audioAdapters = { 'fish-audio': fishAudio, openai: openAiAudio, google: googleAudio } satisfies Record<AiProviderFor<'speech' | 'transcription'>, AudioAdapter>
 
 /**
- * A media capability as the site configures it (`ai_media_settings`): its provider, model, voice and, for speech, the
+ * A media capability as an organization configures it (`ai_media_settings`): its provider, model, voice and, for speech, the
  * voices of particular languages (`ai_speech_voices`), and its key.
  */
 interface MediaSetting<C extends AiCapability> {
@@ -30,7 +30,7 @@ interface MediaSetting<C extends AiCapability> {
   apiKey(): Promise<string>
 }
 
-/** The media capabilities the site offers: each one configured on an endpoint the deployment still approves. */
+/** The media capabilities an organization offers: each one configured on an endpoint the deployment still approves. */
 export type AiMedia = { [C in AiCapability]?: MediaSetting<C> }
 
 declare module 'hono' {
@@ -51,13 +51,13 @@ function mediaRead(env: Bindings, organization: string): Read<AiMedia> {
     .map(row => [row.capability, { ...row, voices: JSON.parse(row.voices) as AiSpeechVoice[], apiKey: () => openCredential(env, row) }])) as AiMedia)
 }
 
-/** The read of the media capabilities the site offers, as every visitor's session reports them. */
+/** The read of the media capabilities an organization offers, as its members' sessions report them. */
 export const offeredCapabilitiesRead = (env: Bindings, organization: string): Read<AiCapability[]> => {
   const media = mediaRead(env, organization)
   return read(media.statement, rows => aiCapabilities.filter(capability => media.value(rows)[capability]))
 }
 
-/** The site's media capabilities, read once per request when a route first needs them. */
+/** The organization's media capabilities, read once per request when a route first needs them. */
 export function siteMedia(c: RequestContext): Promise<AiMedia> {
   let media = c.get('aiMedia')
   if (!media) c.set('aiMedia', media = readAlone(mediaRead(c.env, c.get('scope').organization)))
@@ -66,16 +66,16 @@ export function siteMedia(c: RequestContext): Promise<AiMedia> {
 
 const deadline = (milliseconds: number, signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(milliseconds)])
 
-/** Every media call, including a configuration test, needs the account's burst admission. */
+/** Every media call, including a configuration test, needs the member's burst admission. */
 type AdmittedMedia<C extends AiCapability> = MediaSetting<C> & { admission: AiAdmission }
 
 /**
- * Admits `setting` for the request's account when it is within its AI burst limit (`withinAiBurst`), counting the
+ * Admits `setting` for the member who made the request when they are within the AI burst limit, counting the
  * request; null when the limit refuses. One admission covers the provider calls one request makes with it, such as a
  * lesson's narration clips or a recording's segments.
  */
 export async function admitMedia<C extends AiCapability>(c: RequestContext, setting: MediaSetting<C>): Promise<AdmittedMedia<C> | null> {
-  const admission = await withinAiBurst(c.env, await memberOf(c.get('scope')) ?? '')
+  const admission = await admitRequest(c)
   return admission ? { ...setting, admission } : null
 }
 

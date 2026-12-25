@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
 import type { AccountLink, AccountStatus } from './accounts.ts'
-import type { AccountAiAllowance } from './hosted-ai.ts'
 import type { Authoring } from './authored.ts'
 import type { AccountQuotas, GroupQuotas } from './quotas.ts'
 
@@ -26,8 +25,6 @@ export interface ManagedAccount {
   accessRevision: number | null
   groupDelegations: GroupDelegation[] | null
   collectionDelegations: CollectionDelegation[] | null
-  /** The account's daily tutor allowance, for readers of the AI configuration; null for others. */
-  aiAllowance: AccountAiAllowance | null
   /** The account's quotas and the storage it uses, for the owner; null for others. */
   quotas: AccountQuotas | null
 }

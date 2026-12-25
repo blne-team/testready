@@ -1,4 +1,5 @@
 import type { AgentRole } from './agents.ts'
+import type { MemberAiAllowance } from './hosted-ai.ts'
 import type { ItemPage } from './authored.ts'
 import type { Member } from './organizations.ts'
 import type { LearnerQuotas } from './quotas.ts'
@@ -16,6 +17,8 @@ export interface MemberDetail {
   groups: { id: string; name: string }[] | null
   access: ItemPage<Assignment> | null
   storage: MemberStorage | null
+  /** Their daily AI allowance, for staff who may read the organization's AI. */
+  ai: MemberAiAllowance | null
   /** The agents they connected. `roles` is null for one that may do everything they may, and left out for staff who may not see roles. */
   agents: { id: string; name: string; connectedAt: number; roles?: AgentRole[] | null }[]
   /** Whether this person may disconnect them. */

@@ -4,10 +4,12 @@ import { memberInvitationInput, membershipStatuses, peopleLimits, permissionsOfS
 import { authorize, capabilities, heldSomewhere } from '../access/access'
 import { organizationRoute, unchanged } from '../access/routes'
 import { actingMember } from '../access/rule'
+import { MemberAllowances } from '../ai/allowance'
 import { offeredCapabilitiesRead } from '../ai/capabilities'
+import { tutorModelRead } from '../ai/learner-model'
 import { revokeAgentGrants } from '../platform/agent-endpoints'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
-import { readAlone } from '../platform/reads'
+import { readBatch } from '../platform/reads'
 import { idCursor, idParam, notFound, optionalTrimmedField, parsed, parseValue } from '../platform/request'
 import { languageFields, languagesOf, type LanguageRow } from '../sign-in/organization-door'
 import { MemberRepository } from './members'
@@ -29,19 +31,19 @@ const bodies = {
 
 route('GET', '/session', 'member', 'organization', async c => {
   const scope = c.get('scope')
-  const [row, held, somewhere, media] = await Promise.all([
+  const [row, held, somewhere, [media, tutorModel]] = await Promise.all([
     scope.db.prepare(`SELECT organization.id, organization.slug, organization.name, member.id AS memberId, member.name AS memberName, member.email, member.save_conversations AS saves, settings.upload_bytes AS uploadBytes, ${languageFields}
       FROM organizations organization JOIN organization_settings settings ON settings.organization_id = organization.id
       JOIN memberships member ON member.organization_id = organization.id AND member.id = ${actingMember} WHERE organization.id = ?1`).bind(scope.organization, scope.session)
       .first<LanguageRow & { id: string; slug: string; name: string; memberId: string; memberName: string; email: string | null; saves: number; uploadBytes: number }>(),
-    capabilities(scope, [scope.organization]), heldSomewhere(scope), readAlone(offeredCapabilitiesRead(c.env, scope.organization)),
+    capabilities(scope, [scope.organization]), heldSomewhere(scope), readBatch(scope.db, [offeredCapabilitiesRead(c.env, scope.organization), tutorModelRead(c.env, scope)]),
   ])
   if (!row) return notFound(c)
   const answers = permissionsOfStaffPages.requests.some(permission => somewhere.includes(permission))
   return c.json({
     organization: { id: row.id, slug: row.slug, name: row.name },
     member: { id: row.memberId, name: row.memberName, email: row.email, saveConversations: row.saves === 1 },
-    held: held.get(scope.organization) ?? [], heldSomewhere: somewhere, accessRequests: answers ? await new AccessRequests(scope).count() : 0, languages: languagesOf(row), media, uploadBytes: row.uploadBytes,
+    held: held.get(scope.organization) ?? [], heldSomewhere: somewhere, accessRequests: answers ? await new AccessRequests(scope).count() : 0, languages: languagesOf(row), media, tutorModel, uploadBytes: row.uploadBytes,
   } satisfies OrganizationSession)
 })
 
@@ -60,8 +62,8 @@ route('GET', '/members/:id', 'members.read', 'organization', async c => {
   const [id, scope] = [idParam(c, 'id'), c.get('scope')]
   const [detail, seesRoles] = await Promise.all([store(c).detail(id), authorize(scope, 'access.read', scope.organization)])
   if (!detail) return notFound(c)
-  const [access, storage] = await Promise.all([seesRoles.allowed ? new AccessRepository(scope).of(id, null) : null, new SettingsRepository(scope).storage(id)])
-  return c.json({ ...detail, access, storage } satisfies MemberDetail)
+  const [access, storage, ai] = await Promise.all([seesRoles.allowed ? new AccessRepository(scope).of(id, null) : null, new SettingsRepository(scope).storage(id), new MemberAllowances(scope).of(id)])
+  return c.json({ ...detail, access, storage, ai } satisfies MemberDetail)
 })
 
 route('POST', '/members', 'members.invite', 'organization', bodySize, async c => {

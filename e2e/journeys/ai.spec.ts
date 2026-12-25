@@ -1,0 +1,152 @@
+import { provider, wanted } from '../provider.ts'
+import { expect, Staff, test } from '../people.ts'
+
+const written = { prompt: 'Why must a circuit be closed for current to flow?', interaction: { kind: 'extendedText', reference: `Current needs a ${wanted}.` } }
+
+test('a founder connects a model and says how it is used and by whom', async ({ staff, accept }) => {
+  const { slug, link } = await staff.found('Lakeside School')
+  const founder = await accept('Fay Founder', link)
+  const { page, words } = founder
+  const school = await Staff.open(page.request, slug)
+  await school.group('Evening class')
+  const go = (path: string) => page.goto(`/#/o/${slug}${path}`)
+  const row = (title: string) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name: new RegExp(`^${title}`) }) })
+  const dialog = page.getByRole('dialog')
+  const saved = () => expect(page.getByText(words('managerSaved')).last()).toBeVisible()
+
+  // On a phone, what does not fit in the bar under the thumb is behind its last place.
+  await go('/manage/people')
+  const more = founder.button(words('navMore'))
+  await expect(founder.link(words('aiTitle')).or(more)).toBeVisible()
+  if (await more.isVisible()) await more.click()
+  await founder.link(words('aiTitle')).click()
+  await expect(page.getByText(words('aiNoModelMeans'))).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await founder.audit('no AI yet')
+  await founder.button(words('aiConnect')).click()
+  await founder.audit('who runs the model')
+  await dialog.getByRole('radio', { name: words('aiProviderOther') }).click()
+  await dialog.getByRole('button', { name: words('commonNext') }).click()
+  // Nothing goes on without an address and a key.
+  await dialog.getByRole('button', { name: words('commonNext') }).click()
+  await expect(dialog.getByText(words('contentFieldRequired'))).toBeVisible()
+  await founder.audit('the key, with mistakes')
+  await dialog.getByLabel(words('aiAddress')).fill(provider.address)
+  await dialog.getByLabel(words('workspaceAiKeyLabel'), { exact: true }).fill('mistyped')
+  founder.expects(502)
+  await dialog.getByRole('button', { name: words('commonNext') }).click()
+  await expect(dialog.getByText(words('workspaceAiProviderAuth'))).toBeVisible()
+  await dialog.getByLabel(words('workspaceAiKeyLabel'), { exact: true }).fill(provider.key)
+  await dialog.getByRole('button', { name: words('commonNext') }).click()
+  // The provider's own list, found by a part of the name, with the keyboard alone.
+  await dialog.getByRole('textbox', { name: words('configSectionModel'), exact: true }).fill('teacher')
+  await expect(dialog.getByRole('option')).toHaveCount(1)
+  await founder.audit('which model')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('textbox', { name: words('configSectionModel'), exact: true })).toHaveValue('northern/large-teacher')
+  await dialog.getByRole('button', { name: words('aiConnect') }).click()
+  await expect(page.getByRole('heading', { name: 'large-teacher' })).toBeVisible()
+  await founder.audit('a model')
+  await founder.button(words('workspaceAiTest')).click()
+  await expect(page.getByText(words('workspaceAiTestOk'))).toBeVisible()
+
+  // The refused key was not kept, and the other one says what it is for.
+  await go('/manage/ai/keys')
+  await expect(page.getByText(words('aiKeyUsedBy', { names: 'large-teacher' }))).toHaveCount(1)
+  await expect(founder.button(new RegExp(words('workspaceAiRotateKey')))).toHaveCount(1)
+  await founder.audit('the keys')
+
+  await go('/manage/ai/instructions')
+  await page.getByRole('textbox').fill('Speak plainly to beginners.')
+  await founder.button(words('learningSave')).click()
+  await saved()
+  await founder.audit('the instructions')
+
+  await go('/manage/ai/allowance')
+  await founder.button(words('aiGroupAdd')).click()
+  await dialog.getByLabel(words('workspaceAiGroup'), { exact: true }).selectOption({ label: 'Evening class' })
+  await dialog.getByLabel(words('workspaceAiGroupAllowance')).fill('9000')
+  await founder.audit('a group with its own')
+  await dialog.getByRole('button', { name: words('learningSave') }).click()
+  await expect(page.getByText('Evening class')).toBeVisible()
+  await founder.audit('who may use how much')
+  // Taken away, it can be had back.
+  await founder.button(new RegExp(`${words('aiGroupTake')} · Evening class`)).click()
+  await expect(page.getByText(words('aiGroupsNone'))).toBeVisible()
+  await founder.button(words('commonUndo')).click()
+  await expect(founder.button(new RegExp(`${words('aiGroupTake')} · Evening class`))).toBeVisible()
+
+  await go('/manage/ai/media')
+  await founder.audit('media')
+  await founder.link(new RegExp(words('aiSpeechFor'))).click()
+  await founder.audit('speech')
+
+  await go('/manage/ai')
+  await expect(row(words('managerAiModels'))).toContainText('large-teacher')
+  await expect(row(words('aiSystemPromptLabel'))).toContainText('Speak plainly to beginners.')
+  await expect(page.getByText(words('aiNoModelMeans'))).toBeHidden()
+})
+
+test('a learner\'s written answer is marked once there is a model, within what they may use', async ({ staff, accept }) => {
+  const { slug, link } = await staff.found('Riverbank School')
+  const founder = await accept('Fay Founder', link)
+  const { page, words } = founder
+  const school = await Staff.open(page.request, slug)
+  const { collection, set } = await school.course('Circuits', [written])
+  const { member, link: invitation } = await school.invite('Lee Learner')
+  await school.give(member.id, 'learner', collection)
+  const learner = await accept('Lee Learner', invitation.url)
+  await learner.page.goto(`/#/o/${slug}/practice/${set}`)
+  await expect(learner.page.getByText(words('practiceNoAi'))).toBeVisible()
+  await learner.audit('written answers nobody can mark')
+
+  await school.model(provider)
+  await learner.page.reload()
+  await expect(learner.page.getByText(words('practiceRequiresAiGrading'))).toBeVisible()
+  await learner.button(words('savedStart')).click()
+  await learner.page.getByRole('textbox').fill(`Because current needs a ${wanted}.`)
+  await learner.button(words('practiceAiJudge')).click()
+  await expect(learner.page.getByText('You said why current needs a way back.')).toBeVisible()
+  await learner.audit('a written answer, marked')
+
+  // Their page says what that used, and why they may use as much; staff give them more.
+  await page.goto(`/#/o/${slug}/manage/people/${member.id}`)
+  const section = page.getByRole('region', { name: words('aiToday') })
+  await expect(section).toContainText(words('aiAllowanceEveryone'))
+  await section.getByRole('button', { name: words('aiChange') }).click()
+  await page.getByRole('dialog').getByLabel(words('workspaceAiGroupAllowance')).fill('20000')
+  await page.getByRole('dialog').getByRole('button', { name: words('learningSave') }).click()
+  await expect(section).toContainText(words('aiAllowanceOwn'))
+  await founder.audit('what one person may use')
+})
+
+test('two colleagues change different parts of the AI at once, and neither loses anything', async ({ staff, accept }) => {
+  const { slug, link } = await staff.found('Hillside School')
+  const founder = await accept('Fay Founder', link)
+  const { words } = founder
+  const colleague = await founder.elsewhere()
+  await colleague.page.goto(`/#/o/${slug}`)
+  await colleague.page.getByRole('main').getByRole('button', { name: words('savedSignIn') }).click()
+  await founder.page.goto(`/#/o/${slug}/manage/ai/instructions`)
+  await founder.page.getByRole('textbox').fill('Be brief.')
+  await colleague.page.goto(`/#/o/${slug}/manage/ai/allowance`)
+  await colleague.page.getByLabel(words('workspaceAiGroupAllowance')).fill('5000')
+  await colleague.button(words('learningSave')).click()
+  await expect(colleague.page.getByText(words('managerSaved'))).toBeVisible()
+  // The founder's page is behind, but on another part, so it is saved over the rest without a word.
+  founder.expects(409)
+  await founder.button(words('learningSave')).click()
+  await expect(founder.page.getByText(words('managerSaved'))).toBeVisible()
+  // On the same part, they are told before anything is replaced.
+  await colleague.page.goto(`/#/o/${slug}/manage/ai/instructions`)
+  colleague.expects(409)
+  await colleague.page.getByRole('textbox').fill('Be thorough.')
+  await founder.page.getByRole('textbox').fill('Be very brief.')
+  await founder.button(words('learningSave')).click()
+  await colleague.button(words('learningSave')).click()
+  await expect(colleague.page.getByText(words('settingsOvertaken'))).toBeVisible()
+  await expect(colleague.page.getByRole('textbox')).toHaveValue('Be thorough.')
+  await colleague.button(words('commonDiscardChanges')).click()
+  await expect(colleague.page.getByRole('textbox')).toHaveValue('Be very brief.')
+})

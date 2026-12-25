@@ -3,7 +3,6 @@ import { z } from 'zod'
 import {
   answerBodyBytes, courseLimits, dayMs, homeLimits, itemResponse, lectureFeedbackKinds, lectureFeedbackLimits, lessonId, requestBodyLimits, type CourseList, type LearnerHome, type LearnerLessonPages, type LecturePictures, type LectureRead, type LessonAnswer,
 } from '@testready/shared'
-import { memberOf } from '../access/access'
 import { organizationRoute } from '../access/routes'
 import { courseFilter } from '../catalog/courses'
 import { judgeRefusalStatus, writtenAnswerJudge } from '../catalog/grading'
@@ -76,7 +75,7 @@ own('PUT', `${lecture}/progress`, size, async c => {
 /** Grades an answer to a question stop and records it; answers what the lesson says to it. A written answer is judged by the learner's model. */
 own('POST', `${lecture}/answers`, requestBodyLimit(answerBodyBytes), async c => {
   const { revision, questionId, response } = await parsed(c, answerBody)
-  const answer = await study(c).answer(...lectureOf(c), revision, questionId, response, writtenAnswerJudge(c.env, await memberOf(c.get('scope')) ?? ''))
+  const answer = await study(c).answer(...lectureOf(c), revision, questionId, response, writtenAnswerJudge(c.env, c.get('scope')))
   if (answer !== null && typeof answer === 'object') return c.json({ answer } satisfies { answer: LessonAnswer })
   if (answer === 'invalid') return badRequest()
   if (answer === 'changed') return fail(c, 'lecture_changed', 409)

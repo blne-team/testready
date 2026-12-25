@@ -133,7 +133,7 @@ export const pageLimits = {
   mistakeBoardItems: 100, mistakeBoardBytes: 256 * kibibyte,
   // A Mistake board's one request also needs identity, quota, the atomic write and its follow-up checks.
   mistakeBoardPages: workerLimits.subrequests - 8,
-  managerGroups: 50, managerCollections: 50, managerMaterials: 50, organizations: 50, agentPlaces: 100, collectionPreviewChoices: 50,
+  managerGroups: 50, aiGroups: 50, managerCollections: 50, managerMaterials: 50, organizations: 50, agentPlaces: 100, collectionPreviewChoices: 50,
   cursorChars: 2048,
 } as const
 

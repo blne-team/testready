@@ -31,7 +31,7 @@ export const defaultFeedback = 'Graded by the configured provider.'
 const resultTool = (value: unknown) => ({ tool_calls: [toolCall('result', 'submit_result', value)] })
 
 /** A system prompt's task instructions: what follows the site's system prompt, when the site sets one. */
-const taskInstructions = (system: string) => system.replace(/^<site_instructions>\n[\s\S]*?\n<\/site_instructions>\n\n/, '')
+const taskInstructions = (system: string) => system.replace(/^<organization_instructions>\n[\s\S]*?\n<\/organization_instructions>\n\n/, '')
 
 function defaultReply(request: ChatRequest): Reply {
   const system = taskInstructions(systemPrompt(request))

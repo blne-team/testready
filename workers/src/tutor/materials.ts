@@ -4,7 +4,7 @@ import {
 } from '@testready/shared'
 import type { RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
-import { contentLanguage } from '../platform/site-languages'
+import { contentLanguage } from '../platform/languages'
 import { materialQuery } from '../catalog/material-text'
 import { verifiedQuotations } from './quotes'
 import {
@@ -91,7 +91,7 @@ export function tutorMaterials(c: RequestContext, source: TutorSource) {
 
   /** The passages that best match `query`, each material's best first, from the one index of both scopes. */
   async function lookup(query: string, limit: number) {
-    const terms = materialQuery(query, (await (language ??= contentLanguage(c.env.DB))).code)
+    const terms = materialQuery(query, (await (language ??= contentLanguage(c.get('scope')))).code)
     if (!terms || passages.size >= tutorPassageLimits.total) return []
     const { results } = await c.env.DB.prepare(`SELECT ${passageFields} FROM materials m ${passageJoin} ${passageSearchJoin}
       WHERE ${access} AND material_search MATCH ?6 ORDER BY bm25(material_search), m.id, s.position LIMIT ?7`)

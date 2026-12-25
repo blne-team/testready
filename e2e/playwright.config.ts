@@ -30,7 +30,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: `${results}/report` }]],
   use: { baseURL: origin, channel: 'chrome', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: {
-    command: `pnpm --dir ../frontend exec vite build --logLevel warn && node ../workers/scripts/preview-local.mjs --links ${linksFile}`,
+    command: `pnpm --dir ../frontend exec vite build --logLevel warn && node ../workers/scripts/preview-local.mjs --links ${linksFile} --outbound e2e/provider.ts`,
     env: { TESTREADY_PREVIEW_PORT: String(port) }, timeout: 120_000,
     // It answers requests while it is still being set up, and says when everyone in it exists.
     wait: { stdout: /TestReady local preview: / },

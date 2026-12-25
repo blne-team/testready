@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { mebibyte, siteLimitRanges, type OrganizationSettings, type SiteLimitValues } from '@testready/shared'
+import DraftForm from '@/app/DraftForm.vue'
 import { useI18nStore } from '@/i18n/store'
 import type { TextKey } from '@/i18n/messages'
 import NumberField, { inRange } from '@/ui/NumberField.vue'
 import QuotaFields, { quotasValid } from '@/ui/QuotaFields.vue'
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from '@/ui/components/field'
-import SectionForm from './SectionForm.vue'
 import { useSection } from './useSettings'
 
 /** What each person may keep when neither they nor a group of theirs has quotas, and the limits that hold for everyone. */
@@ -23,7 +23,7 @@ const valid = computed(() => quotasValid(draft.value.quotas) && fields.every(({ 
 </script>
 
 <template>
-  <SectionForm v-slot="{ submitted }" :section="section" :valid="valid">
+  <DraftForm v-slot="{ submitted }" :part="section" :valid="valid">
     <FieldSet class="min-w-0 gap-2">
       <FieldLegend variant="label">{{ i18n.t('siteLimitsQuotas') }}</FieldLegend>
       <FieldDescription>{{ i18n.t('settingsLimitsQuotasHint') }}</FieldDescription>
@@ -35,5 +35,5 @@ const valid = computed(() => quotasValid(draft.value.quotas) && fields.every(({ 
         <NumberField v-for="field in fields" :key="field.key" v-model="draft.limits[field.key]" :label="i18n.t(field.label)" :hint="i18n.t(field.hint)" :range="siteLimitRanges[field.key]" :scale="field.scale" :disabled="busy" :submitted="submitted" />
       </FieldGroup>
     </FieldSet>
-  </SectionForm>
+  </DraftForm>
 </template>

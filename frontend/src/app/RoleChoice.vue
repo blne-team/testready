@@ -40,7 +40,7 @@ watch(lastDay, chosenDay => {
     <RadioGroup v-model="chosen" class="grid gap-2 sm:grid-cols-2" :disabled="disabled">
       <label v-for="entry in roles" :key="entry.id" class="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors has-data-[state=checked]:border-primary has-data-[state=checked]:bg-secondary has-data-[state=checked]:text-secondary-foreground">
         <RadioGroupItem :value="entry.id" class="mt-0.5" />
-        <span class="grid min-w-0 gap-0.5"><bdi class="font-medium wrap-anywhere">{{ roleName(entry) }}</bdi><span class="text-xs">{{ about(entry) }}</span></span>
+        <span class="grid min-w-0 gap-0.5"><span class="font-medium wrap-anywhere"><bdi>{{ roleName(entry) }}</bdi></span><span class="text-xs">{{ about(entry) }}</span></span>
       </label>
     </RadioGroup>
   </FieldSet>

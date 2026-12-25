@@ -2,7 +2,7 @@ import { searchLimits, type ItemView, type QuestionMatch } from '@testready/shar
 import type { RequestContext } from '../platform/http'
 import { learningAccess, liveAccount } from '../platform/access-sql'
 import { sessionDigest } from '../platform/identity'
-import { contentLanguage } from '../platform/site-languages'
+import { contentLanguage } from '../platform/languages'
 import { searchQuery } from './material-text'
 import { visibleQuestion } from './repository'
 
@@ -32,7 +32,7 @@ function questionMatch({ releaseId, ...row }: QuestionMatchRow) {
  */
 export async function findQuestions(c: RequestContext, query: string, limit: number, operation: 'catalog.search' | 'ai.explain',
   observeReferences?: (references: CatalogReference[]) => void) {
-  const terms = searchQuery(query, (await contentLanguage(c.env.DB)).code, searchLimits.catalogTerms)
+  const terms = searchQuery(query, (await contentLanguage(c.get('scope'))).code, searchLimits.catalogTerms)
   const { results } = terms ? await c.env.DB.prepare(`
     SELECT ${questionMatchFields} FROM catalog_question_search
     JOIN catalog_questions q ON q.rowid = catalog_question_search.rowid

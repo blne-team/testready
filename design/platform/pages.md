@@ -1,6 +1,6 @@
 # Pages and the API they need
 
-**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups, roles and settings in Manage. AI, Teach and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
+**Status: the rules are built into the API moved so far. The pages of Learn are built (Home, Explore, courses, lectures, mistakes, practice, exams, records), and people, groups, roles, AI and settings in Manage. The tutor, Teach and Platform follow. 25 December 2026.** What each page is for, what it shows, and so what the API must answer. It leads the API: a call exists because a page, an agent or a script needs it. Part of the [platform redesign](../platform-redesign.md). Who may do what is in [access](access.md).
 
 ## Three areas
 
@@ -103,14 +103,14 @@ The calls of settings, people, groups, roles, collections, practice sets, exams,
 
 The address names the organization (`/#/o/<slug>/…`). [areas.ts](../../frontend/src/app/areas.ts) lists each area's pages with the permissions that open them, and one gate ([pageAccess.ts](../../frontend/src/app/pageAccess.ts)) decides for all of them.
 
-- **One frame holds every page** ([AreaLayout.vue](../../frontend/src/app/AreaLayout.vue)): the sidebar, which folds to icons while a lesson or an attempt needs the room and is a sheet on phones, where the area's pages are also in the bar at the bottom. Ctrl or ⌘ with K goes to any page, learning or organization by name.
+- **One frame holds every page** ([AreaLayout.vue](../../frontend/src/app/AreaLayout.vue)): the sidebar, which folds to icons while a lesson or an attempt needs the room and is a sheet on phones, where the area's pages are also in the bar at the bottom, the last place of which opens the sheet when there are more than five. Ctrl or ⌘ with K goes to any page, learning or organization by name.
 - **Pages share their templates** ([frontend/AGENTS.md](../../frontend/AGENTS.md#building-a-page)): one header, three widths, one kind of list and one way to load or fail, so that a page only says what it holds.
 - **A learning is a path** through its modules. A long one opens at the module the learner is in.
 - **Practice is chosen, then checked,** so a slip of the finger is not an answer. The verdict says why, the focus moves on to the next question, and the last one leads to the results without asking.
 - **Every attempt has one page,** whatever it asks from. An exam adds a clock and keeps its verdicts to itself.
 - **The lesson has a surface of its own.** Boards and the tutor will lie over it when they move, so a lecture never waits for them.
 - **Not there yet from the prototype:** a tile for every question met in a learning, and all of Teach (a collection's overview, ordering by dragging, publishing in steps).
-- **Not there yet in Learn:** boards, own materials and learnings, the tutor, search, and written answers, which need the organization's AI.
+- **Not there yet in Learn:** boards, own materials and learnings, the tutor and search.
 
 ## How pages behave
 

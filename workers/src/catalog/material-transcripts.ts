@@ -1,9 +1,9 @@
 import { clockText, materialTranscriptBodyBytes, materialTranscriptLimits, materialViewOf, newId, speechClipDuration, speechClipFormat, transcribedView, type MaterialFile, type MaterialTranscript } from '@testready/shared'
 import { admitMedia, runMediaQueue, siteMedia, transcribeAudio, transcriptionTokens } from '../ai/capabilities'
-import { mediaAllowance } from '../ai/learner-model'
+import { mediaAllowance } from '../ai/allowance'
 import { badRequest, fail, requestBodyLimit, type RequestContext } from '../platform/http'
 import { notFound } from '../platform/request'
-import { contentLanguage } from '../platform/site-languages'
+import { contentLanguage } from '../platform/languages'
 
 /** The body limit of a transcription round. */
 export const transcriptUpload = requestBodyLimit(materialTranscriptBodyBytes, 'transcript_round_too_large')
@@ -34,11 +34,11 @@ export async function transcribeOriginal(c: RequestContext, original: () => Prom
   if (!transcribedView(materialViewOf(file.type) ?? 'text')) return badRequest()
   const setting = (await siteMedia(c)).transcription
   if (!setting) return fail(c, 'ai_unavailable', 503)
-  const allowance = own ? await mediaAllowance(c.env, c.get('actor').id) : null
+  const allowance = own ? await mediaAllowance(c.get('scope')) : null
   if (allowance === 'ai_daily_limit') return fail(c, allowance, 429)
   const transcription = await admitMedia(c, setting)
   if (!transcription) return fail(c, 'rate_limited', 429)
-  const locale = (await contentLanguage(c.env.DB)).code
+  const locale = (await contentLanguage(c.get('scope'))).code
   const texts: string[] = []
   const failure = await runMediaQueue([...audio.keys()], materialTranscriptLimits.concurrency, async index => {
     texts[index] = (await transcribeAudio(transcription, { audio: audio[index]!, locale, abortSignal: c.req.raw.signal })).trim()

@@ -1,6 +1,6 @@
 # Organizations
 
-**Status: being built in phase 1.** Accounts, memberships, signing in, joining, registering, recovery, creating an organization, its members, groups, roles and settings are built, with their pages, on a branch. The platform's pages, suspending and closing are not. Part of the [platform redesign](../platform-redesign.md).
+**Status: being built in phase 1.** Accounts, memberships, signing in, joining, registering, recovery, creating an organization, its members, groups, roles, AI and settings are built, with their pages, on a branch. The platform's pages, suspending and closing are not. Part of the [platform redesign](../platform-redesign.md).
 
 An organization is a tenant: a school, a training company or a team. It has its own members, groups, content, AI setup, settings and audit history. Nothing crosses from one organization to another except the person who belongs to both.
 
@@ -131,7 +131,7 @@ flowchart LR
   PD -->|No| N[No tutor]
 ```
 
-A member's own allowance still comes before the group's and the organization's. An allowance of 0 still means no tutor. Usage is counted per member and day. Use of the platform's key is also counted for the whole organization (`platform_ai_usage`).
+The platform's default model is not built: without a group's or the organization's, there is none. A member's own allowance still comes before the group's and the organization's. An allowance of 0 still means no tutor. Usage is counted per member and day. Use of the platform's key is also counted for the whole organization (`platform_ai_usage`).
 
 ## Isolation
 

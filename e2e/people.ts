@@ -1,5 +1,5 @@
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Page } from '@playwright/test'
-import { newId, practiceSetRequests, type CollectionDetail, type CreatedOrganization, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
+import { hostedAiProfileDefaults, newId, practiceSetRequests, type AiConfiguration, type CollectionDetail, type CreatedOrganization, type ItemPage, type MemberInvitation, type Opening, type OrganizationSession, type Question } from '@testready/shared'
 import { course, setQuestions } from './course.ts'
 import { createHash } from 'node:crypto'
 import { audit } from './audit.ts'
@@ -60,16 +60,17 @@ export class Person {
 }
 
 /** What the organization's staff do through the API, as the pages for it do. */
-class Staff {
+export class Staff {
   constructor(private readonly request: APIRequestContext, readonly organization: string, readonly collection: string) {}
 
-  static async open(request: APIRequestContext) {
+  /** What someone may do for the organization `slug`, in their own session. */
+  static async open(request: APIRequestContext, slug = organizationSlug) {
     const read = async <T>(path: string) => (await request.get(`/api/v1${path}`)).json() as Promise<T>
     const { memberships } = await read<{ memberships: { organization: { id: string; slug: string } }[] }>('/auth/session')
-    const { id } = memberships.find(({ organization }) => organization.slug === organizationSlug)!.organization
+    const { id } = memberships.find(({ organization }) => organization.slug === slug)!.organization
     await read<OrganizationSession>(`/orgs/${id}/session`)
     const { items } = await read<ItemPage<CollectionDetail>>(`/orgs/${id}/collections`)
-    return new Staff(request, id, items.find(({ title }) => title === course.title)!.id)
+    return new Staff(request, id, items.find(({ title }) => title === course.title)?.id ?? '')
   }
 
   private async send<T>(method: string, path: string, data?: unknown): Promise<T> {
@@ -81,11 +82,11 @@ class Staff {
   /** Gives a role, in the course unless it is for the whole organization. */
   give = (member: string, role: string, place = this.collection) => this.send('PUT', `/access/${place}/${member}/${role}`, { expiresAt: null })
   take = (member: string, role: string) => this.send('DELETE', `/access/${this.collection}/${member}/${role}`)
-  /** Opens another course of this title, with one practice set of that name and the sample's questions, in no subject. Answers the ids of both. */
-  async course(title: string) {
+  /** Opens another course of this title, with one practice set of that name and the sample's questions, or those it `asks`, in no subject. Answers the ids of both. */
+  async course(title: string, asks: readonly unknown[] = setQuestions) {
     const { collection: { id: collection } } = await this.send<{ collection: { id: string } }>('POST', '/collections', { title })
     const set = newId()
-    const questions = setQuestions.map((item, position) => ({ id: newId(), item, position }) as unknown as Question & { position: number })
+    const questions = asks.map((item, position) => ({ id: newId(), item, position }) as unknown as Question & { position: number })
     let revision: number | null = null
     for (const request of practiceSetRequests({ collectionId: collection, title, examOnly: false }, { questions, moved: [], removed: [] })) {
       revision = (await this.send<{ practiceSet: { revision: number } }>('PUT', `/practice-sets/${set}`, { ...request, revision })).practiceSet.revision
@@ -114,6 +115,19 @@ class Staff {
     expect(response.status(), `founding ${name}`).toBe(201)
     const { ownerLink } = await response.json() as CreatedOrganization
     return { slug, link: ownerLink.url }
+  }
+  /** Makes a group of these members; its id. */
+  async group(name: string, ...members: string[]) {
+    const { id } = await this.send<{ id: string }>('POST', '/groups', { name })
+    for (const member of members) await this.send('POST', `/groups/${id}/members`, { member })
+    return id
+  }
+  /** Connects a model of `provider` for everyone. */
+  async model({ address: endpoint, key: apiKey, models }: { address: string; key: string; models: readonly string[] }) {
+    const { revision } = await (await this.request.get(`/api/v1/orgs/${this.organization}/ai`)).json() as AiConfiguration
+    const credentialId = newId()
+    await this.send('POST', '/ai/credentials', { revision, id: credentialId, endpoint, name: 'Key', apiKey })
+    await this.send('PUT', `/ai/profiles/${newId()}`, { ...hostedAiProfileDefaults, revision: revision + 1, name: 'Model', makeDefault: true, provider: 'openai-compatible', credentialId, model: models[0], maxTokens: null, temperature: null, topP: null, reasoningEffort: null })
   }
   /** Says who can open an item that had nothing of its own to say. */
   open = (item: string, opening: Opening) => this.send('PUT', `/access/${item}/opening`, { opening, expected: null })

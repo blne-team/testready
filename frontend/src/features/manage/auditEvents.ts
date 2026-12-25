@@ -1,9 +1,8 @@
-import { hostedAiProviders, isAccountPermission, previewItemKinds, type AuditAction, type AuditEvent, type LearnerQuotas, type Locale, type ManagerWorkspace, type PreviewItem, type PreviewItemKind } from '@testready/shared'
+import { isAccountPermission, previewItemKinds, type AuditAction, type AuditEvent, type LearnerQuotas, type Locale, type ManagerWorkspace, type PreviewItem, type PreviewItemKind } from '@testready/shared'
 import { roleLabels } from '@/app/roles'
 import type { TextKey } from '@/i18n/messages'
 import type { Translate } from '@/i18n/store'
 import { permissionLabels } from './permissionLabels'
-import { mediaLabels } from '@/app/mediaLabels'
 
 /** What audit entries are worded with: the interface language's messages, numbers and language names. */
 export interface AuditWords {
@@ -98,17 +97,6 @@ const actionLabels = {
   'site.limits_updated': 'auditActionSiteLimitsUpdated',
   'site.group_quotas_updated': 'auditActionSiteGroupQuotasUpdated',
   'site.account_quotas_updated': 'auditActionSiteAccountQuotasUpdated',
-  'ai.configuration_updated': 'auditActionAiConfigurationUpdated',
-  'ai.profile_deleted': 'auditActionAiProfileDeleted',
-  'ai.daily_tokens_updated': 'auditActionAiDailyTokensUpdated',
-  'ai.system_prompt_updated': 'auditActionAiSystemPromptUpdated',
-  'ai.credential_added': 'auditActionAiCredentialAdded',
-  'ai.credential_rotated': 'auditActionAiCredentialRotated',
-  'ai.credential_deleted': 'auditActionAiCredentialDeleted',
-  'ai.media_saved': 'auditActionAiMediaSaved',
-  'ai.media_removed': 'auditActionAiMediaRemoved',
-  'ai.group_assignment_updated': 'auditActionAiGroupAssignmentUpdated',
-  'ai.account_allowance_updated': 'auditActionAiAccountAllowanceUpdated',
   'ai.tutor_skill_saved': 'auditActionAiTutorSkillSaved',
   'tutor.report_read': 'auditActionTutorReportRead',
 } as const satisfies Record<AuditAction, TextKey>
@@ -121,8 +109,7 @@ export const previewKindLabels = {
 } as const satisfies Record<PreviewItemKind, TextKey>
 /** Actions on site settings and AI configuration, whose target ids mean nothing to staff. */
 const settings = new Set<AuditAction>([
-  'site.languages_updated', 'site.sign_in_updated', 'site.limits_updated', 'ai.trace_retention_updated', 'ai.daily_tokens_updated', 'ai.system_prompt_updated',
-  'ai.configuration_updated', 'ai.profile_deleted', 'ai.credential_added', 'ai.credential_rotated', 'ai.credential_deleted', 'ai.media_saved', 'ai.media_removed',
+  'site.languages_updated', 'site.sign_in_updated', 'site.limits_updated', 'ai.trace_retention_updated',
 ])
 
 /**
@@ -252,38 +239,6 @@ export function auditEntries(events: readonly AuditEvent[], workspace: ManagerWo
           ? [fact('quotaPriority', words.n(event.detail.quotas.priority)), ...quotas(event.detail.quotas)] : [fact('', t('quotaGroupNone'))] }
       case 'site.account_quotas_updated':
         return { target: account(event), details: event.detail.quotas ? quotas(event.detail.quotas) : [fact('', t('quotaFromGroupOrSite'))] }
-      case 'ai.daily_tokens_updated':
-        return { target: null, details: [fact('aiDailyTokensLabel', words.n(event.detail.dailyTokens))] }
-      case 'ai.system_prompt_updated':
-        return { target: null, details: [event.detail.chars ? fact('aiSystemPromptLength', words.n(event.detail.chars)) : fact('', t('aiSystemPromptNone'))] }
-      case 'ai.configuration_updated': {
-        const { provider, endpoint, model, makeDefault } = event.detail
-        return { target: null, details: [
-          fact('workspaceAiProvider', hostedAiProviders[provider].name), fact('configSectionEndpoint', endpoint), fact('configSectionModel', model),
-          ...makeDefault ? [fact('', t('workspaceAiSiteDefault'))] : [],
-        ] }
-      }
-      case 'ai.profile_deleted':
-        return { target: event.detail.name, details: [] }
-      case 'ai.credential_added': case 'ai.credential_deleted':
-        return { target: event.detail.name, details: [fact('configSectionEndpoint', event.detail.endpoint)] }
-      case 'ai.media_saved': {
-        const { capability, provider, endpoint, model, voice } = event.detail
-        return { target: t(mediaLabels[capability]), details: [
-          fact('workspaceAiProvider', hostedAiProviders[provider].name), fact('configSectionEndpoint', endpoint), fact('configSectionModel', model),
-          ...voice ? [fact('workspaceAiVoice', voice)] : [],
-        ] }
-      }
-      case 'ai.media_removed':
-        return { target: t(mediaLabels[event.detail.capability]), details: [] }
-      case 'ai.group_assignment_updated': {
-        const { priority, dailyTokens } = event.detail
-        return { target: group(event.targetId), details: priority === null ? [fact('', t('workspaceAiUsesDefault'))]
-          : [fact('workspaceAiPriority', words.n(priority)), fact('workspaceAiGroupAllowance', words.n(dailyTokens!))] }
-      }
-      case 'ai.account_allowance_updated':
-        return { target: account(event), details: [event.detail.dailyTokens === null ? fact('', t('managerAiAllowanceInherited'))
-          : fact('managerAiAllowancePersonal', words.n(event.detail.dailyTokens))] }
       case 'ai.tutor_skill_saved':
         return { target: event.detail.name, details: [fact('', t(event.detail.enabled ? 'auditSkillOn' : 'tutorSkillOff'))] }
       default:

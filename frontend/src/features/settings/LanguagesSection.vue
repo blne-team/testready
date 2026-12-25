@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { supportedLocales, type Locale, type OrganizationSettings } from '@testready/shared'
+import DraftForm from '@/app/DraftForm.vue'
 import { useOrganization } from '@/app/organization'
 import { useI18nStore } from '@/i18n/store'
 import PageSection from '@/ui/PageSection.vue'
@@ -8,7 +9,6 @@ import { Badge } from '@/ui/components/badge'
 import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
 import { Switch } from '@/ui/components/switch'
-import SectionForm from './SectionForm.vue'
 import { useSection } from './useSettings'
 
 /**
@@ -28,7 +28,7 @@ const offer = (code: Locale, on: boolean) => {
 </script>
 
 <template>
-  <SectionForm :section="section" valid>
+  <DraftForm :part="section" valid>
     <PageSection panel :title="i18n.t('siteLanguagesOffered')">
       <ul class="divide-y rounded-lg border">
         <li v-for="row in supportedLocales" :key="row.code" class="flex min-h-14 items-center gap-3 px-4 py-2">
@@ -54,5 +54,5 @@ const offer = (code: Locale, on: boolean) => {
       </NativeSelect>
       <FieldDescription :id="`${id}-content-hint`">{{ i18n.t('siteContentLanguageHint') }}</FieldDescription>
     </Field>
-  </SectionForm>
+  </DraftForm>
 </template>

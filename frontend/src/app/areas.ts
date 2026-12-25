@@ -41,6 +41,7 @@ const manage = {
     { route: 'groups', label: 'navGroups', icon: domainIcons.group, needs: ['groups.read'] },
     { route: 'roles', label: 'navRoles', icon: domainIcons.role, needs: ['access.read', 'roles.manage'] },
     { route: 'requests', label: 'navRequests', icon: domainIcons.request, needs: permissionsOfStaffPages.requests, waiting: 'accessRequests' },
+    { route: 'ai', label: 'aiTitle', icon: domainIcons.modelProfile, needs: ['ai.config.read'] },
     { route: 'organization-settings', label: 'settingsTitle', icon: domainIcons.organizationSettings, needs: [...new Set(Object.values(settingsPermissions))] },
   ],
 } as const satisfies Area

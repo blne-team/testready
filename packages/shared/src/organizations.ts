@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Locale } from './locales.ts'
-import type { AccountLink } from './accounts.ts'
+import type { AccountLink, TutorModel } from './accounts.ts'
 import type { AiCapability } from './hosted-ai.ts'
 import type { Permission } from './permissions.ts'
 import type { SignInProvider } from './site.ts'
@@ -64,6 +64,8 @@ export interface OrganizationSession {
   languages: OrganizationLanguages
   /** The media the organization's AI provides: spoken narration, transcripts of recordings, drawn images. */
   media: AiCapability[]
+  /** What the member's AI help runs on; null when they have no model or no allowance, so nothing that needs one is offered. */
+  tutorModel: TutorModel | null
   /** The largest file anyone uploads here. */
   uploadBytes: number
 }

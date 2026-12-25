@@ -74,14 +74,23 @@ export const organizationRoute = (router: Hono<App>) => {
   return at
 }
 
+/** For a route that takes a secret or sets what agents may do, beside its permission: an agent is refused, whatever roles it holds. */
+export const inPersonOnly: Handler<App> = async (c, next) => agentSession(c) ? refuse(c, 403) : next()
+
+/** The refusal when what admitted the route has ended since, such as while a provider answered; null while it still holds. */
+export async function lostAccess(c: RequestContext) {
+  const decision = await c.get('decide')()
+  return decision.allowed ? null : refuse(c, decision.status)
+}
+
 /**
  * The answer to a guarded write that changed nothing: the refusal when access ended since the route admitted it; else 404
  * when `there` says the record is not there or not the actor's to change, and 409 when it moved on, with the record as it is
  * now when the caller read it.
  */
 export async function unchanged(c: RequestContext, there?: () => Promise<boolean>, current?: object | null) {
-  const decision = await c.get('decide')()
-  if (!decision.allowed) return refuse(c, decision.status)
+  const refused = await lostAccess(c)
+  if (refused) return refused
   return !there || await there() ? fail(c, 'management_conflict', 409, current === undefined ? {} : { current }) : refuse(c, 404)
 }
 

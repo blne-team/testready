@@ -1,5 +1,5 @@
 import type {
-  AccessRequest, AccessRequestPage, AccountLink, Assignment, CollectionDetail, GroupDetail, GroupMember, ItemPage, Member, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
+  AccessRequest, AccessRequestPage, AccountLink, Assignment, CollectionDetail, GroupDetail, GroupMember, ItemPage, Member, MemberAiAllowance, MemberAiAllowanceInput, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
 } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgRequest } from '@/app/organization'
@@ -19,6 +19,7 @@ export const peopleApi = {
   recover: (id: string, removeSignInMethods: boolean, signal: AbortSignal) => orgRequest<AccountLink>(`${at('members', id)}/recovery`, signal, 'POST', { removeSignInMethods }),
   endSessions: (id: string, signal: AbortSignal) => orgRequest<void>(`${at('members', id)}/sessions`, signal, 'DELETE'),
   endAgent: (id: string, agent: string, signal: AbortSignal) => orgRequest<void>(`${at('members', id)}${at('agents', agent)}`, signal, 'DELETE'),
+  setAllowance: (id: string, input: MemberAiAllowanceInput, signal: AbortSignal) => orgRequest<MemberAiAllowance>(`/ai${at('members', id)}`, signal, 'PUT', input),
   remove: (id: string, signal: AbortSignal) => orgRequest<void>(at('members', id), signal, 'DELETE'),
 
   groups: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<MemberGroup>>(withQuery('/groups', { cursor }), signal),

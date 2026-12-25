@@ -2,7 +2,7 @@ import { fromBase64, toBase64 } from './digest'
 import type { Bindings } from './http'
 
 /**
- * Secrets the site stores in D1, AI provider keys and sign-in providers' client secrets, sealed with AES-GCM under the
+ * Secrets kept in D1, organizations' AI provider keys and sign-in providers' client secrets, sealed with AES-GCM under the
  * deployment's `CONFIG_ENCRYPTION_KEY` (32 random bytes in base64). Every sealed secret is bound to its owner: the kind
  * of record, the record's id and what the secret is good for (an AI key's endpoint, a client secret's issuer), so a
  * sealed value opens for no other record and no other endpoint or issuer. A lesson view's ticket, which only the site's own
@@ -10,6 +10,7 @@ import type { Bindings } from './http'
  */
 export interface SecretOwner {
   kind: 'ai_credential' | 'sign_in_provider' | 'lesson_view'
+  /** The record's id; for one of an organization, after the organization's. */
   id: string
   /** What the secret is sent to: an AI key's endpoint, or a sign-in provider's issuer. */
   audience: string

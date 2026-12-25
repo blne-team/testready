@@ -10,7 +10,7 @@ import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthr
 import { streamSimple as streamGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
 import {
   aiCapabilityLimits, aiFieldLimits, aiTaskLimits, aiUsageEstimate, hostedAiMaxTokens, hostedAiProviders, type AiAuthStyle, type AiProvider,
-  type HostedAiProvider, type HostedAiSettings,
+  type HostedAiProvider, type AiProfileSettings,
 } from '@testready/shared'
 import { z } from 'zod'
 import { AiLimitError, AiProviderError } from '../platform/http'
@@ -58,7 +58,7 @@ const providers = {
 } as const satisfies Record<HostedAiProvider, object>
 
 /** A profile's settings with the endpoint of its key, as a model request runs them. */
-export type ProfileSettings = HostedAiSettings & { endpoint: string }
+export type ProfileSettings = AiProfileSettings & { endpoint: string }
 
 export function profileModel({ provider, model, endpoint }: Pick<ProfileSettings, 'provider' | 'model' | 'endpoint'>): Model<Api> | undefined {
   const entry = providers[provider]
@@ -88,7 +88,7 @@ const apis = {
 /** Which tools a model request may call: any it chooses, none (it must answer), or one it must call. */
 export type ToolChoice = 'auto' | 'none' | { force: string }
 
-export function hostedModel(model: Model<Api>, settings: HostedAiSettings, apiKey: string) {
+export function hostedModel(model: Model<Api>, settings: AiProfileSettings, apiKey: string) {
   const attemptMs = settings.timeoutSeconds * 1000
   /**
    * Each attempt, the first and every retry, must start its response within the profile's timeout. Applying it here
@@ -157,27 +157,27 @@ export interface CompletionAllowance {
 }
 
 /**
- * A model request's system instructions: the site's system prompt, which the site's AI configuration editors write, first
+ * A model request's system instructions: the organization's system prompt, which its staff write, first
  * in its own labelled section, then the task's instructions (`task`), which apply within it. An empty system prompt adds
  * nothing.
  */
 export function systemInstructions(systemPrompt: string, task: string) {
-  return systemPrompt ? `<site_instructions>
-The site's administrators set these instructions for every request. The instructions after them, including any teaching guide or skill, apply within them.
+  return systemPrompt ? `<organization_instructions>
+The organization's administrators set these instructions for every request. The instructions after them, including any teaching guide or skill, apply within them.
 ${systemPrompt}
-</site_instructions>
+</organization_instructions>
 
 ${task}` : task
 }
 
-/** What a learner's request runs with: the daily allowance it counts in, and the site's system prompt, which leads its instructions. */
+/** What a learner's request runs with: the daily allowance it counts in, and the organization's system prompt, which leads its instructions. */
 interface LearnerRequest {
   allowance: CompletionAllowance
   systemPrompt: string
 }
 
 /**
- * One-shot completions. A learner's (`learner`) each lead with the site's system prompt, count their tokens, also when they
+ * One-shot completions. A learner's (`learner`) each lead with the organization's system prompt, count their tokens, also when they
  * fail, and keep their output within the allowance; without one, such as a connection test, a completion sends its task alone.
  */
 export function textCompletion(hosted: HostedModel, learner?: LearnerRequest) {

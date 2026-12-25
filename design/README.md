@@ -20,7 +20,7 @@ Each fact lives in one place. This page says which.
 
 ## What comes next
 
-Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, everything but the tutor, boards, AI settings, the search of questions and the export is built in the Worker, on a branch, and with it the pages of the Learn area and those of people, groups and roles. There the documents of today, [GUIDE.md](../GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) still describe the released version, until the phase is complete and rewrites them. Nothing else below is. Build in this order:
+Lesson timing is built, and of the second step the guide, the checks, the storyboard and pictures for agents. Of organizations and access, everything but the tutor, boards, the search of questions and the export is built in the Worker, on a branch, and with it the pages of the Learn area and those of people, groups and roles. There the documents of today, [GUIDE.md](../GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) still describe the released version, until the phase is complete and rewrites them. Nothing else below is. Build in this order:
 
 | Order | Why and how it behaves | Tables, types and classes |
 | --- | --- | --- |

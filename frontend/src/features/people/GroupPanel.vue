@@ -101,7 +101,7 @@ const take = (person: GroupMember) => run(async signal => {
         <p v-else-if="!members.rows.value?.length" class="text-sm text-muted-foreground">{{ i18n.t('groupEmpty') }}</p>
         <MovingList v-else>
           <li v-for="person in members.rows.value" :key="person.id" class="flex min-h-13 items-center gap-3 py-2">
-            <span class="grid min-w-0 flex-1"><bdi class="font-medium wrap-anywhere">{{ person.name }}</bdi><span v-if="person.email" class="truncate text-sm text-muted-foreground" dir="ltr">{{ person.email }}</span></span>
+            <span class="grid min-w-0 flex-1"><span class="font-medium wrap-anywhere"><bdi>{{ person.name }}</bdi></span><span v-if="person.email" class="truncate text-sm text-muted-foreground" dir="ltr">{{ person.email }}</span></span>
             <StatusBadge v-if="person.status !== 'active'" :status="person.status" />
             <Button v-if="may.has('groups.members.write')" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" :disabled="busy" :aria-label="i18n.t('managerRemoveMember', { member: person.name })" @click="take(person)">{{ i18n.t('managerRemoveGroupMember') }}</Button>
           </li>

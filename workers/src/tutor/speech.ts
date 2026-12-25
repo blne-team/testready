@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { speechClipDuration, speechClipFormat, speechLimits, tutorLimits, tutorRecordingLimits, type TutorTranscription } from '@testready/shared'
 import { admitMedia, siteMedia, synthesizeSpeech, transcribeAudio, transcriptionTokens } from '../ai/capabilities'
-import { mediaAllowance } from '../ai/learner-model'
+import { mediaAllowance } from '../ai/allowance'
 import { reauthorize } from '../platform/authorization'
 import { badRequest, fail, requestBodyLimit, type RequestContext } from '../platform/http'
 import { localeField, notFound, parsed, parseValue, trimmedField } from '../platform/request'
@@ -25,7 +25,7 @@ export async function transcribeTutorQuestion(c: RequestContext, canAccess: () =
   // `speechLimit` on the route bounds the size; the clip's own pages give its length.
   const duration = speechClipDuration(bytes)
   if (!duration || duration > tutorRecordingLimits.durationMs + speechClipFormat.frameMs) return badRequest()
-  const allowance = await mediaAllowance(c.env, c.get('actor').id)
+  const allowance = await mediaAllowance(c.get('scope'))
   if (allowance === 'ai_daily_limit') return fail(c, allowance, 429)
   const transcription = await admitMedia(c, config)
   if (!transcription) return fail(c, 'rate_limited', 429)

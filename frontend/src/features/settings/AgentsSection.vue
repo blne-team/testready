@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { permissions, roleable, type OrganizationSettings } from '@testready/shared'
+import DraftForm from '@/app/DraftForm.vue'
 import { permissionWords, useRoleNames } from '@/app/accessWords'
 import { useI18nStore } from '@/i18n/store'
 import { Field, FieldDescription, FieldLabel } from '@/ui/components/field'
 import { NativeSelect, NativeSelectOption } from '@/ui/components/native-select'
-import SectionForm from './SectionForm.vue'
-import SwitchField from './SwitchField.vue'
+import SwitchField from '@/ui/SwitchField.vue'
 import { useRoles, useSection } from './useSettings'
 
 /**
@@ -27,7 +27,7 @@ const allows = computed(() => staff.filter(name => most.value?.permissions.inclu
 </script>
 
 <template>
-  <SectionForm :section="section" valid>
+  <DraftForm :part="section" valid>
     <SwitchField v-model="draft.allowed" :label="i18n.t('settingsAgentsLet')" :hint="i18n.t('settingsAgentsLetHint')" :disabled="busy" />
     <Field v-if="draft.allowed">
       <FieldLabel :for="`${id}-most`">{{ i18n.t('settingsAgentsMost') }}</FieldLabel>
@@ -41,5 +41,5 @@ const allows = computed(() => staff.filter(name => most.value?.permissions.inclu
         <ul class="list-disc ps-5"><li v-for="name in allows" :key="name">{{ i18n.t(permissionWords[name]) }}</li></ul>
       </div>
     </Field>
-  </SectionForm>
+  </DraftForm>
 </template>

@@ -1,6 +1,6 @@
 import {
   AudioLines, BookMarked, Bot, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, DoorOpen, Dumbbell, FileText, GalleryHorizontalEnd, Gauge, History, Inbox,
-  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, Search, Settings2, ShieldCheck, Tags,
+  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, ScrollText, Search, Settings2, ShieldCheck, Tags,
   UserRound, Users, UsersRound, WandSparkles,
 } from '@lucide/vue'
 
@@ -50,6 +50,7 @@ export const domainIcons = {
   // AI
   modelProfile: Cpu,
   aiKey: Key,
+  instructions: ScrollText,
   speech: AudioLines,
   transcription: Mic,
   imageGeneration: ImageSparkles,

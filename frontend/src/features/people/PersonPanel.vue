@@ -21,6 +21,7 @@ import GiveRoleDialog from './GiveRoleDialog.vue'
 import HeldRoles from './HeldRoles.vue'
 import MemberActionDialog from './MemberActionDialog.vue'
 import { actions } from './memberActions'
+import PersonAllowance from './PersonAllowance.vue'
 import StatusBadge from './StatusBadge.vue'
 
 /** One person: who they are, what they can reach and why, their groups and storage, and what may be done now. */
@@ -90,6 +91,8 @@ const givable = computed(() => person.value?.access && organization.may('access.
         <ProgressBar :value="read.storage.used.fileBytes" :max="Math.max(1, read.storage.quotas.fileBytes)" :label="i18n.t('quotaFiles')" />
         <p class="text-sm text-muted-foreground tabular-nums">{{ i18n.t('quotaUsed', { used: i18n.formatFileSize(read.storage.used.fileBytes), limit: i18n.formatFileSize(read.storage.quotas.fileBytes) }) }}</p>
       </PageSection>
+
+      <PersonAllowance v-if="read.ai" :member="read.member" :allowance="read.ai" @changed="ai => person = { ...read, ai }" />
 
       <PageSection v-if="read.agents.length" panel :title="i18n.t('personAgents')">
         <MovingList>

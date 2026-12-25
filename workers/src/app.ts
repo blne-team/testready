@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
-import { aiManagerRoutes } from './ai/routes'
+import { aiRoutes } from './ai/routes'
 import { learningRoutes } from './learning/routes'
 import { authoringRoutes } from './learning/authoring-routes'
 import { composingRoutes } from './learning/composing-routes'
@@ -105,7 +105,7 @@ app.route('/', ownMaterialRoutes)
 app.route('/', studyRoutes)
 app.route('/account', accountExportRoutes)
 app.route('/', practiceRoutes)
-app.route('/manager', aiManagerRoutes)
+app.route('/', aiRoutes)
 app.route('/manager', tutorSkillRoutes)
 app.route('/manager', dataRoutes)
 app.route('/tools', learningToolRoutes)

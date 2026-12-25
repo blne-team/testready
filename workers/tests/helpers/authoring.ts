@@ -1,21 +1,13 @@
 import { env } from 'cloudflare:workers'
 import { newId, type LectureDraft, type LectureDraftRead, type LessonNarration, type MaterialReference, type PublishedPart } from '@testready/shared'
 import { expect } from 'vitest'
-import { sealCredential } from '../../src/ai/credentials'
 import { expectStatus, json } from './api'
 import { fishAudioKey } from './fish-audio'
 import { imageProviderEndpoint, imageProviderKey } from './image-provider'
 import { lessonSave, sampleLesson } from './lessons'
 import { saveMaterial } from './materials'
+import { storeCredential } from './organization-ai'
 import { organization, type TestMember, type TestOrganization } from './organizations'
-
-/** Stores a key for `endpoint` in the organization directly; its id. */
-export async function storeCredential(org: { id: string }, apiKey: string, endpoint: string) {
-  const id = newId()
-  await env.DB.prepare('INSERT INTO ai_credentials (organization_id, id, endpoint, name, sealed_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)')
-    .bind(org.id, id, endpoint, `Key ${id}`, await sealCredential(env, id, endpoint, apiKey)).run()
-  return id
-}
 
 /** Gives the organization speech, transcription and images: Fish Audio's, and pi-image's. */
 export async function offerMedia(org: { id: string }) {

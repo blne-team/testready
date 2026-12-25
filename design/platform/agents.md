@@ -33,7 +33,7 @@ Three examples:
 
 ### What has no tool
 
-An agent works only through our tools, so some things stay with people whatever roles it holds. The Worker also refuses an agent's session there (`peoplesAlone`):
+An agent works only through our tools, so some things stay with people whatever roles it holds. The Worker also refuses an agent's session there (`peoplesAlone`, `inPersonOnly`):
 
 | Left to the person | Because |
 | --- | --- |

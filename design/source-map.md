@@ -18,8 +18,9 @@ frontend/src/
   main.ts, App.vue
   features/people/  Manage's people, groups and roles: memberActions.ts says what may be done to a member; GiveRoleDialog gives a person or a group a role.
   features/settings/  an organization's settings: sections.ts lists each with how it stands, useSettings.ts reads them once and saves one
+  features/ai/  an organization's AI: parts.ts lists each part with how it stands, useAi.ts reads it once and sends each change at its revision, ConnectModelDialog connects a model
   app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here
-                is moved, and features/ manage, ai-settings, site-settings, tutor-skills, data-privacy, search and generate, a
+                is moved, and features/ manage, site-settings, tutor-skills, data-privacy, search and generate, a
                 learning's boards, conversations, own materials and editor, and tutor/ wait for their turn, unreachable until then.
                 Who and where: session.ts (the person and their organizations), organization.ts (the open organization, what its
                 member may do, and `orgRequest`, which every call of its pages goes through), pageAccess.ts with AccessGate (the
@@ -98,8 +99,8 @@ workers/
   src/platform/ http helpers and error mapping (http.ts), request plumbing (request.ts: AccountRepository, idParam,
                 numberParam, keysetCursor, parsed), reads batched into one D1 round trip (reads.ts: read, readBatch), audit entries
                 (audit.ts), identity and sessions (identity.ts), route authorization (authorization.ts: hostedRoute), policy (policy.ts), SQL access predicates and the SQL
-                clock (access-sql.ts), manager grants (staff-grants.ts), tokens and the one base64 codec (digest.ts), sealed secrets, site
-                settings (site-settings.ts: saveSiteSetting; site-languages.ts, trace-retention.ts), learning visibility (readable
+                clock (access-sql.ts), manager grants (staff-grants.ts), tokens and the one base64 codec (digest.ts), sealed secrets, an
+                organization's content language (languages.ts), learning visibility (readable
                 learnings and lectures, learning-visibility.ts: learningRead and lectureRead with a learner's grants), the stored-file protocol (stored-objects.ts: StoredFiles, one organization's files,
                 stored, claimed and served, refusedFile, and sweepStoredFiles, which lists a bounded part of R2 each run from
                 where the last stopped), a lecture's lesson as its header and page rows (lesson-pages.ts: the SQL joins of its

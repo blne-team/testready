@@ -1,7 +1,7 @@
 import type { PreviewItem } from './collection-preview.ts'
 import type { SiteLanguages } from './locales.ts'
 import type { AccountPermission, AccountRole, CollectionDelegation, GroupDelegation, LearnerPermission } from './access.ts'
-import type { AiCapability, AiMediaSetting, HostedAiSettings } from './hosted-ai.ts'
+import type { AiCapability, AiMediaSetting, AiProfileSettings } from './hosted-ai.ts'
 import type { Opening } from './roles.ts'
 import type { SiteRegistration } from './site.ts'
 import type { GroupQuotas, LearnerQuotas, SiteLimits } from './quotas.ts'
@@ -84,22 +84,6 @@ export interface AuditDetails extends Publications, ContentChanges {
   'site.group_quotas_updated': { quotas: GroupQuotas | null }
   /** The account's own quotas after the change; null when it follows its group or the site default again. */
   'site.account_quotas_updated': { quotas: LearnerQuotas | null }
-  'ai.configuration_updated': Pick<HostedAiSettings, 'provider' | 'model' | 'credentialId'> & { endpoint: string; makeDefault: boolean }
-  'ai.profile_deleted': { name: string }
-  'ai.daily_tokens_updated': { dailyTokens: number }
-  /** The length of the site's system prompt after the change, in characters; 0 when it was cleared. */
-  'ai.system_prompt_updated': { chars: number }
-  /** A key staff added or deleted, by its name and endpoint; the key itself is never recorded. */
-  'ai.credential_added': { name: string; endpoint: string }
-  'ai.credential_rotated': null
-  'ai.credential_deleted': { name: string; endpoint: string }
-  /** A media capability the site now offers with these settings, or no longer offers. */
-  'ai.media_saved': Pick<AiMediaSetting, 'capability' | 'provider' | 'credentialId' | 'endpoint' | 'model' | 'voice' | 'voices'>
-  'ai.media_removed': { capability: AiCapability }
-  /** The group's profile, priority and daily allowance after the change; all null when the assignment was removed. */
-  'ai.group_assignment_updated': { profileId: string | null; priority: number | null; dailyTokens: number | null }
-  /** The account's own daily allowance after the change; null when it follows its group or the site default again. */
-  'ai.account_allowance_updated': { dailyTokens: number | null }
   'ai.tutor_skill_saved': { name: string; enabled: boolean }
   'tutor.report_read': null
 }
@@ -184,6 +168,21 @@ export interface OrganizationAuditDetails extends Publications, ContentChanges {
   'settings.retention_changed': OrganizationSettings['retention']
   'settings.agents_changed': OrganizationSettings['agents']
   'settings.subjects_changed': OrganizationSettings['subjects']
+  /** The target of an `ai.*` action is the key, profile, capability, group or member, else the organization. A key itself is never recorded. */
+  'ai.credential_added': { name: string; endpoint: string }
+  'ai.credential_replaced': { name: string; endpoint: string }
+  'ai.credential_deleted': { name: string; endpoint: string }
+  'ai.profile_saved': Pick<AiProfileSettings, 'provider' | 'model' | 'credentialId'> & { name: string; endpoint: string; makeDefault: boolean }
+  'ai.profile_deleted': { name: string }
+  'ai.media_saved': AiMediaSetting
+  'ai.media_removed': { capability: AiCapability }
+  'ai.group_assigned': { profileId: string; priority: number; dailyTokens: number }
+  'ai.group_unassigned': null
+  'ai.daily_tokens_changed': { dailyTokens: number }
+  /** How long the system prompt is now, in characters; 0 when it was cleared. */
+  'ai.system_prompt_changed': { chars: number }
+  /** The member's own allowance; null when it was taken away. */
+  'ai.member_allowance_changed': { dailyTokens: number | null }
   /** The target is the member or group; null when the quotas of its own were taken away. */
   'quotas.changed': { quotas: LearnerQuotas | GroupQuotas | null }
   /** The target is the member, group or organization (everyone) the role was given to or taken from. */

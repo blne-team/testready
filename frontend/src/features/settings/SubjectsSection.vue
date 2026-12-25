@@ -2,12 +2,12 @@
 import { computed, nextTick } from 'vue'
 import { ChevronDown, ChevronUp, Plus, X } from '@lucide/vue'
 import { courseLimits, newId, type OrganizationSettings } from '@testready/shared'
+import DraftForm from '@/app/DraftForm.vue'
 import { useI18nStore } from '@/i18n/store'
 import MovingList from '@/ui/MovingList.vue'
 import { Button } from '@/ui/components/button'
 import { FieldError } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
-import SectionForm from './SectionForm.vue'
 import { useSection } from './useSettings'
 
 /** What the organization's courses are about, in its own words and order: Explore lists them so, and a course names one. */
@@ -32,7 +32,7 @@ function move(from: number, by: number) {
 </script>
 
 <template>
-  <SectionForm v-slot="{ submitted }" :section="section" :valid="!wrong.size">
+  <DraftForm v-slot="{ submitted }" :part="section" :valid="!wrong.size">
     <p class="text-sm text-muted-foreground">{{ i18n.t('settingsSubjectsIntro') }}</p>
     <MovingList v-if="draft.length">
       <li v-for="(subject, index) in draft" :key="subject.id" class="grid gap-1 py-2">
@@ -47,5 +47,5 @@ function move(from: number, by: number) {
       </li>
     </MovingList>
     <Button v-if="draft.length < courseLimits.subjects" type="button" variant="outline" size="sm" class="justify-self-start pointer-coarse:h-11" :disabled="busy" @click="add"><Plus aria-hidden="true" />{{ i18n.t('settingsSubjectAdd') }}</Button>
-  </SectionForm>
+  </DraftForm>
 </template>

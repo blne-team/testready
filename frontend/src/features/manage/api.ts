@@ -1,5 +1,5 @@
 import type {
-  AccountAccessChange, AccountAiAllowance, AccountAiAllowanceInput, AccountQuotas, AccountQuotasInput, GroupQuotas, GroupQuotasInput, AccountAction, AccountLink, AccountStatus, Invitation, InvitationInput, AccountPermission, AuditLogPage, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
+  AccountAccessChange, AccountQuotas, AccountQuotasInput, GroupQuotas, GroupQuotasInput, AccountAction, AccountLink, AccountStatus, Invitation, InvitationInput, AccountPermission, AuditLogPage, CollectionManagementPermission, GroupManagementPermission, GroupPolicyChange,
   CollectionPreview, PreviewChoicePage, PreviewItemKind, SelectedPreviewChoice,
   LearnerGroup, LearnerPermission, ExamDraft, ExamInput, ExamSetChoice, ExamSummary, ManagedAccount, ManagedCollection, ManagedGroupMember,
   ManagerWorkspace, RecoveryRequest, PracticeSetPage, PracticeSetSummary, SavedExam, ManagedMaterial, MaterialBank, MaterialContent, MaterialDraft, MaterialSave,
@@ -54,8 +54,6 @@ export const managerApi = {
     request<AccountAccessChange>(`/accounts/${encodeURIComponent(id)}/role`, signal, 'PUT', { role: action === 'grant_manager' ? 'manager' : 'learner', revision }),
   deleteAccount: (id: string, signal: AbortSignal) => request<void>(`/accounts/${encodeURIComponent(id)}`, signal, 'DELETE'),
   /** Sets the account's own daily tutor allowance, or removes it with null, if it still is `expected`. */
-  aiAllowance: (id: string, input: AccountAiAllowanceInput, signal: AbortSignal) =>
-    saveSessionSettings<AccountAiAllowance>(`/manager/ai/accounts/${encodeURIComponent(id)}`, signal, 'PUT', input),
   accountQuotas: (id: string, input: AccountQuotasInput, signal: AbortSignal) =>
     saveSessionSettings<AccountQuotas>(`/manager/quotas/accounts/${encodeURIComponent(id)}`, signal, 'PUT', input),
   groupQuotas: (id: string, input: GroupQuotasInput, signal: AbortSignal) =>

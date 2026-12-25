@@ -110,7 +110,7 @@ openssl rand -base64 32 | $WRANGLER secret put CONFIG_ENCRYPTION_KEY --config "$
 ```
 
 Keep a secure copy of `CONFIG_ENCRYPTION_KEY`. Restoring a database backup needs the key that was in use when the
-backup was taken. AI needs no other secret: staff enter provider keys in **Manage → AI → Models**, which stores them in D1 sealed with
+backup was taken. AI needs no other secret: each organization's staff enter provider keys in **Manage → AI**, which stores them in D1 sealed with
 this key; the deployment only approves endpoints with `AI_ALLOWED_ENDPOINTS` ([Configure AI](#configure-ai)).
 
 ## 4. Initialize the database
@@ -361,7 +361,7 @@ step 6 and send them the link; it works once and expires after a day.
 | The browser offers no passkey, or creating one fails | `APP_ORIGIN`'s host differs from the address in the browser (passkeys belong to that host), or the person's passkey was made for another environment. Issue a recovery link. |
 | **Continue with …** ends with "Sign-in didn't complete" | The provider's redirect URI is not exactly `<APP_ORIGIN>/api/v1/auth/provider/callback`, the client secret is wrong, or the issuer is not the provider's exact issuer. The Worker log's `TestReady provider sign-in failed` entry names the error. Correct the client secret by editing the provider on **Site → Sign-in**. |
 | A link says it expired or was already used | Links work once and expire. Issue a new invitation or recovery link; for an owner, run `owner-link.mjs` again. |
-| The tutor reports AI as unavailable | No endpoint is allowed, no model profile is saved as the site default or assigned to the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
+| The tutor reports AI as unavailable | No endpoint is allowed, the organization has no model for everyone or for the learner's group, `CONFIG_ENCRYPTION_KEY` is not set, or the learner's daily AI allowance is 0. |
 | Every AI request fails with `500 internal_error` | An AI deployment setting is invalid, or a stored key no longer opens. The Worker log's `TestReady request failed` entry names `AI_ALLOWED_ENDPOINTS` or `CONFIG_ENCRYPTION_KEY`, never a value; a key that does not open (because `CONFIG_ENCRYPTION_KEY` changed) is named by its id: enter it again in **AI → Models**. |
 | Lecture narration, materials' original files, board, lesson or question images, or AI requests fail with `500 internal_error` | A required binding (`FILES` or `LEARNING_AI_LIMIT`) is missing from the application configuration; copy them from `workers/wrangler.app.example.toml`. |
 | An agent cannot find the authorization server, or `/.well-known/oauth-*` returns the app's page | The site configuration's `run_worker_first` lacks the discovery paths; copy it from `workers/wrangler.toml`. |

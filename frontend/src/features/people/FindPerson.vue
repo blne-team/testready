@@ -35,7 +35,7 @@ const offered = computed(() => found.rows.value?.filter(person => !props.without
       <ul v-if="offered.length" class="grid max-h-60 gap-1 overflow-y-auto rounded-lg border p-1">
         <li v-for="person in offered" :key="person.id">
           <Button type="button" variant="ghost" class="h-auto min-h-11 w-full justify-start text-start whitespace-normal" :disabled="disabled" @click="emit('pick', person)">
-            <Plus aria-hidden="true" /><span class="grid min-w-0"><bdi class="wrap-anywhere">{{ person.name }}</bdi><span v-if="person.email" class="truncate text-sm font-normal text-muted-foreground" dir="ltr">{{ person.email }}</span></span>
+            <Plus aria-hidden="true" /><span class="grid min-w-0"><span class="wrap-anywhere"><bdi>{{ person.name }}</bdi></span><span v-if="person.email" class="truncate text-sm font-normal text-muted-foreground" dir="ltr">{{ person.email }}</span></span>
           </Button>
         </li>
       </ul>

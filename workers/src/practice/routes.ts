@@ -91,7 +91,7 @@ route('PUT', '/practice/attempts/:id', async c => {
 })
 route('PATCH', '/practice/attempts/:id', requestBodyLimit(answerBodyBytes), async c => {
   const command = await parsed(c, commandBody)
-  const result = await applyCommand(attempts(c), param(c, 'id'), command, writtenAnswerJudge(c.env, (await memberOf(c.get('scope')))!))
+  const result = await applyCommand(attempts(c), param(c, 'id'), command, writtenAnswerJudge(c.env, c.get('scope')))
   return 'error' in result ? fail(c, result.error, result.status, result.current ? { current: result.current } : {}) : c.json({ attempt: result.attempt })
 })
 route('GET', '/practice/attempts/:id/review', async c => {

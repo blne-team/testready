@@ -6,6 +6,7 @@ import { useAttemptStart } from '@/app/attempts'
 import { useRequestTask } from '@/app/useRequestTask'
 import type { TextKey } from '@/i18n/messages'
 import LockedNotice from '@/app/LockedNotice.vue'
+import { useOrganization } from '@/app/organization'
 import ReadState from '@/app/ReadState.vue'
 import PageFrame from '@/ui/PageFrame.vue'
 import { useI18nStore } from '@/i18n/store'
@@ -19,6 +20,7 @@ import { practiceApi } from './api'
 /** A practice set before it is practised: go on with what was left, or choose how to begin. */
 const props = defineProps<{ setId: string }>()
 const i18n = useI18nStore()
+const organization = useOrganization()
 const id = useId()
 const offered = shallowRef<LearnerSet>()
 const { message, run } = useRequestTask()
@@ -81,7 +83,7 @@ function begin() {
               </NativeSelect>
             </div>
           </fieldset>
-          <p v-if="set.requiresAiGrading" class="text-sm text-muted-foreground">{{ i18n.t('practiceRequiresAiGrading') }}</p>
+          <p v-if="set.requiresAiGrading" class="text-sm text-muted-foreground">{{ i18n.t(organization.current?.tutorModel ? 'practiceRequiresAiGrading' : 'practiceNoAi') }}</p>
           <WorkspaceNotice v-if="start.message.value" tone="error" :text="i18n.t(start.message.value)" />
           <Button type="submit" class="justify-self-start" :variant="set.running ? 'outline' : 'default'" :disabled="start.busy.value"><Spinner v-if="start.busy.value" />{{ i18n.t('savedStart') }}</Button>
         </form>

@@ -8,7 +8,7 @@ import { findQuestions } from '../catalog/search'
 import { routeCompletion } from '../ai/learner-model'
 import { speakText } from '../tutor/speech'
 import { toolsRequestLimit } from '../tutor/run'
-import { contentLanguage } from '../platform/site-languages'
+import { contentLanguage } from '../platform/languages'
 import { citationSourceBody, citedSection } from './citations'
 import { notFound, optionalTrimmedField, parsed, parseValue, trimmedField } from '../platform/request'
 
@@ -49,7 +49,7 @@ route('POST', '/generate', 'ai.generate', toolsRequestLimit, async c => {
   const model = await routeCompletion(c)
   if ('response' in model) return model.response
   const generated = await generateQuestions(model, {
-    source, sourceName, typeCounts, difficulty, language: (await contentLanguage(c.env.DB)).name,
+    source, sourceName, typeCounts, difficulty, language: (await contentLanguage(c.get('scope'))).name,
   })
   const authorization = await reauthorize(c, 'ai.generate')
   if (!authorization.account) return authorization.response

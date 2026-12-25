@@ -21,17 +21,19 @@ function option(name) {
   if (flag < 0) return undefined
   const value = process.argv[flag + 1]
   if (value && !value.startsWith('--')) return value
-  console.error('usage: preview-local.mjs [--watch] [--persist <dir>] [--course <dir>] [--links <file>]')
+  console.error('usage: preview-local.mjs [--watch] [--persist <dir>] [--course <dir>] [--links <file>] [--outbound <module>]')
   process.exit(2)
 }
 // `--persist <dir>` keeps the site's database, stored objects and agent OAuth state in `dir` between runs; a run seeds it
 // until a seed has succeeded. `--course <dir>` names the course pack the site opens with (see `course-pack.ts`), by
 // default the tests' sample, whose learning holds four lessons. `--links <file>` also writes each person's one-time link to
-// `file`, as JSON by their part, for the browser tests, which sign in with them.
+// `file`, as JSON by their part, for the browser tests, which sign in with them. `--outbound <module>` names a module whose
+// default export answers the site's requests to providers the tests stand in for, and leaves the rest to the network.
 const persistDir = option('--persist')
 const persist = persistDir && resolve(root, persistDir)
 const course = resolve(root, option('--course') ?? 'workers/tests/fixtures/course-pack')
 const linksFile = option('--links')
+const standIn = option('--outbound') && (await import(pathToFileURL(resolve(root, option('--outbound'))).href)).default
 const port = Number(process.env.TESTREADY_PREVIEW_PORT ?? 8790)
 const host = '127.0.0.1'
 const origin = `http://localhost:${port}`
@@ -85,6 +87,8 @@ async function configKey() {
 }
 
 async function outbound(request) {
+  const answered = await standIn?.(request)
+  if (answered) return answered
   const url = new URL(request.url)
   const headers = new Headers(request.headers)
   headers.delete('host')

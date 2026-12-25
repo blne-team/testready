@@ -10,6 +10,7 @@ import RowList from '@/ui/RowList.vue'
 import WorkspaceNotice from '@/ui/WorkspaceNotice.vue'
 import { Button } from '@/ui/components/button'
 import LockedContentDialog from './LockedContentDialog.vue'
+import { useOrganization } from './organization'
 import { formatExamClock, useAttemptStart } from './attempts'
 
 /**
@@ -19,6 +20,7 @@ import { formatExamClock, useAttemptStart } from './attempts'
 defineProps<{ exams: readonly LearnerExam[]; course?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const i18n = useI18nStore()
+const organization = useOrganization()
 const { busy, message, failure, start } = useAttemptStart()
 /** The exam the learner is about to start: the clock does not wait for them, so they say yes first. */
 const chosen = shallowRef<LearnerExam>()
@@ -57,7 +59,7 @@ async function begin() {
             <p v-if="exam.latestAttempt?.status === 'completed'" class="tabular-nums" :class="exam.latestAttempt.passed ? 'text-primary' : 'text-destructive'">
               {{ i18n.t('examLatestResult', { result: i18n.t(exam.latestAttempt.passed ? 'examPassed' : 'examFailed') }) }} · {{ i18n.t('savedScore', { correct: exam.latestAttempt.correct, total: exam.latestAttempt.questionCount }) }}
             </p>
-            <p v-if="exam.requiresAiGrading && !exam.locked">{{ i18n.t('practiceRequiresAiGrading') }}</p>
+            <p v-if="exam.requiresAiGrading && !exam.locked">{{ i18n.t(organization.current?.tutorModel ? 'practiceRequiresAiGrading' : 'practiceNoAi') }}</p>
           </template>
           <template #end>
             <LockedBadge v-if="exam.locked" />
