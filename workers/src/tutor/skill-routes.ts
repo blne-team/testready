@@ -1,32 +1,32 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { hostedRoute, reauthorize } from '../platform/authorization'
-import { tutorSkillBodyBytes } from '@testready/shared'
+import { tutorSkillBodyBytes, type ItemPage, type TutorSkill } from '@testready/shared'
+import { organizationRoute, unchanged } from '../access/routes'
 import { fail, requestBodyLimit, type App, type RequestContext } from '../platform/http'
+import { idParam, numberParam, parsed, revisionField } from '../platform/request'
 import { skillMarkdownField } from './skill-file'
-import { TutorSkillRepository } from './skills'
-import { idParam, parsed, revisionField } from '../platform/request'
+import { TutorSkills } from './skills'
 
-/**
- * Tutor skills under AI configuration: readers list them with usage, editors create, change and enable them. Editors try
- * a draft with the tutor trial (`POST /tutor/trials`).
- */
+/** The ways of teaching an organization gives its assistant. */
 export const tutorSkillRoutes = new Hono<App>()
-const route = hostedRoute(tutorSkillRoutes)
-
-const repository = (c: RequestContext) => new TutorSkillRepository(c)
-
+const route = organizationRoute(tutorSkillRoutes)
+const skills = (c: RequestContext) => new TutorSkills(c.get('scope'))
 const saveBody = z.strictObject({ markdown: skillMarkdownField, enabled: z.boolean(), revision: revisionField.nullable() })
+/** The answer when someone else changed the skill meanwhile. */
+const movedOn = async (c: RequestContext, id: string) => {
+  const now = await skills(c).one(id)
+  return unchanged(c, undefined, now)
+}
 
-route('GET', '/ai/skills', 'ai.config.read', async c => c.json({ skills: await repository(c).list() }))
-
-route('PUT', '/ai/skills/:id', 'ai.config.write', requestBodyLimit(tutorSkillBodyBytes), async c => {
+route('GET', '/ai/skills', 'ai.config.read', 'organization', async c => c.json({ items: await skills(c).list(), nextCursor: null } satisfies ItemPage<TutorSkill>))
+route('PUT', '/ai/skills/:id', 'ai.config.write', 'organization', requestBodyLimit(tutorSkillBodyBytes), async c => {
   const id = idParam(c, 'id')
   const { markdown, enabled, revision } = await parsed(c, saveBody)
-  const skills = repository(c)
-  const result = await skills.save(id, { ...markdown, enabled, revision })
-  if (result === 'saved') return c.json({ skills: await skills.list() })
-  const authorization = await reauthorize(c, 'ai.config.write')
-  if (authorization.response) return authorization.response
-  return fail(c, result === 'conflict' ? 'management_conflict' : result, 409)
+  const saved = await skills(c).save(id, { ...markdown, enabled, revision })
+  if (typeof saved === 'string') return fail(c, saved, 409)
+  return saved ? c.json(saved) : movedOn(c, id)
+})
+route('DELETE', '/ai/skills/:id', 'ai.config.write', 'organization', async c => {
+  const id = idParam(c, 'id')
+  return await skills(c).remove(id, numberParam(c.req.query('revision'), 0)) ? c.body(null, 204) : movedOn(c, id)
 })

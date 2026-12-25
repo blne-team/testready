@@ -1,52 +1,13 @@
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { findLocale, pageLimits, uuidPattern, type AuditAction, type HostedErrorCode } from '@testready/shared'
-import { auditStatement, type AuditChange, type AuditCondition } from './audit'
+import { pageLimits, uuidPattern, type HostedErrorCode } from '@testready/shared'
 import { badRequest, fail, LimitRefusal, type RequestContext } from './http'
-import { sessionDigest } from './identity'
 import { fromBase64, toBase64 } from './digest'
 
 /**
- * Request plumbing shared by every route: reading a route's parameters and body, answering for a missing record, and
- * the base of repositories that act for the signed-in account. Untrusted input is read once, here, at the route.
+ * Request plumbing shared by every route: reading a route's parameters and body, and answering for a missing
+ * record. Untrusted input is read once, here, at the route.
  */
-
-/**
- * The account a repository acts for, the digest of the session it acts in, and the database: a request's signed-in
- * account (`RequestContext`), or named directly where there is no request, as the integration tests do to intercept the
- * database.
- */
-export interface AccountScope {
-  db: D1Database
-  actor: string
-  session: Promise<string>
-}
-
-/**
- * A repository that acts for the signed-in account. Its statements bind the account as ?1 and the digest of its session
- * as ?2 (`args()`), so every read and write rechecks in SQL that the session is still live and the account still holds
- * its grants. `session` is the same digest, for statements that bind it elsewhere, such as `auditStatement`.
- */
-export abstract class AccountRepository {
-  protected readonly actor: string
-  protected readonly db: D1Database
-  protected readonly session: Promise<string>
-
-  constructor(scope: RequestContext | AccountScope) {
-    const { db, actor, session } = 'req' in scope ? { db: scope.env.DB, actor: scope.get('actor').id, session: sessionDigest(scope) } : scope
-    this.actor = actor
-    this.session = session
-    this.db = db
-  }
-
-  /** ?1 and ?2: the account and its session digest. */
-  protected async args() { return [this.actor, await this.session] as const }
-
-  /** The audit log entry for a change the account made, to run beside it in a batch (see `auditStatement`). */
-  protected async audit<A extends AuditAction>(change: AuditChange<A>, when?: AuditCondition) {
-    return auditStatement(this.db, { ...change, actor: this.actor, session: await this.session }, when)
-  }
-}
 
 /** The answer for an item that does not exist or is out of the account's reach; the two are not told apart. */
 export const notFound = (c: RequestContext) => fail(c, 'not_found', 404)
@@ -121,8 +82,6 @@ export const revisionField = z.number().int().min(0)
 /** A body string, trimmed, of at most `max` characters: required (`trimmedField`) or possibly empty (`optionalTrimmedField`). */
 export const trimmedField = (max: number) => z.string().trim().min(1).max(max)
 export const optionalTrimmedField = (max: number) => z.string().trim().max(max)
-/** A supported interface locale, read as its entry: the code and the language's name. */
-export const localeField = z.string().transform((code, context) => findLocale(code) ?? (context.addIssue({ code: 'custom', message: 'Unsupported locale' }), z.NEVER))
 /** A list of distinct ids of at most `max` entries. */
 export const idsField = (max: number) => z.array(idField).max(max).refine(ids => new Set(ids).size === ids.length)
 

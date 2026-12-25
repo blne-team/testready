@@ -6,7 +6,7 @@ import { toBase64 } from '../../src/platform/digest'
 const fishAudio = 'https://api.fish.audio/v1'
 /** The key the Fish Audio double accepts, which the test site's media capabilities store. */
 export const fishAudioKey = 'test-fish-key'
-export const transcript = 'How does the turns ratio change voltage?'
+const transcript = 'How does the turns ratio change voltage?'
 /** An MP3 frame header followed by padding, standing in for synthesized speech. */
 export const spokenAudio = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
 

@@ -597,7 +597,7 @@ const boardLessonPage = lessonPageOf(z.discriminatedUnion('kind', pageObjects.op
   .superRefine(checkLessonPage)
 
 /** What the tutor writes of a taught page: the page, and the TeX macros of its formulas. */
-export const taughtPageFields = { page: boardLessonPage, macros: lessonMacros.optional() }
+const taughtPageFields = { page: boardLessonPage, macros: lessonMacros.optional() }
 /**
  * A page in the lesson format on the board layer (a page the tutor taught, kept by the learner): one page with its steps,
  * which the player plays and replays, and its macros. Its `lang` is the language it is written in, the learner's.

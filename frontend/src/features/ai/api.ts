@@ -1,6 +1,6 @@
 import type {
   AiCapability, AiConfiguration, AiConnectionInput, AiCredentialInput, AiCredentialRotationInput, AiDailyTokensInput, AiGroupAssignment, AiGroupAssignmentInput, AiMediaInput, AiProfileInput,
-  AiSystemPromptInput, AiTestInput, ItemPage,
+  AiSystemPromptInput, AiTestInput, ItemPage, TutorSkill, TutorSkillInput,
 } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgRequest } from '@/app/organization'
@@ -25,5 +25,8 @@ export const aiApi = {
   assign: (group: string, input: AiGroupAssignmentInput, signal: AbortSignal) => change(`/groups/${group}`, 'PUT', input, signal),
   unassign: (group: string, revision: number, signal: AbortSignal) => remove(`/groups/${group}`, revision, signal),
   saveDailyTokens: (input: AiDailyTokensInput, signal: AbortSignal) => change('/daily-tokens', 'PUT', input, signal),
+  skills: async (signal: AbortSignal) => (await orgRequest<ItemPage<TutorSkill>>('/ai/skills', signal)).items,
+  saveSkill: (id: string, input: TutorSkillInput, signal: AbortSignal) => orgRequest<TutorSkill>(`/ai/skills/${id}`, signal, 'PUT', input),
+  removeSkill: ({ id, revision }: TutorSkill, signal: AbortSignal) => orgRequest<void>(withQuery(`/ai/skills/${id}`, { revision: String(revision) }), signal, 'DELETE'),
   saveSystemPrompt: (input: AiSystemPromptInput, signal: AbortSignal) => change('/system-prompt', 'PUT', input, signal),
 }

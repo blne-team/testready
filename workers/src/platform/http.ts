@@ -3,8 +3,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { requestBodyLimits, type HostedAccount, type HostedErrorCode } from '@testready/shared'
-import type { Operation } from './policy'
+import { requestBodyLimits, type HostedErrorCode } from '@testready/shared'
 
 export interface Bindings {
   /** The site's origin, such as `https://learn.example.com`: the only origin the API answers, and its passkeys' domain. */
@@ -13,23 +12,20 @@ export interface Bindings {
   /** The private R2 bucket of every stored file; see platform/stored-objects.ts. */
   FILES: R2Bucket
   ATTEMPT_START_LIMIT: RateLimit
-  SEARCH_LIMIT: RateLimit
   AI_ALLOWED_ENDPOINTS?: string
   /** Seals the secrets the site stores in D1; see platform/secrets.ts. */
   CONFIG_ENCRYPTION_KEY?: string
   /** Browser Run, which takes the pictures agents see their lessons in; without it they see none. */
   BROWSER?: BrowserRun
-  /** The per-account burst limit on AI requests: tutor turns, grading, speech and provider tests. */
+  /** The per-account burst limit on AI requests: questions to the assistant, grading, narration and provider tests. */
   LEARNING_AI_LIMIT: RateLimit
   /** The OAuth library's store of agent clients, grants and tokens. */
   OAUTH_KV: KVNamespace
   /** The OAuth library's helpers for the consent flow, which it provides to the app. */
   OAUTH_PROVIDER: OAuthHelpers
 }
-/** The account a request acts for. */
-export type Actor = HostedAccount
 /** Request variables; `ai/capabilities.ts` adds the site's media capabilities, read once a route needs them (`aiMedia`), to Hono's `ContextVariableMap`. */
-export type App = { Bindings: Bindings; Variables: { actor: Actor; operation: Operation } }
+export type App = { Bindings: Bindings }
 export type RequestContext = Context<App>
 
 /**
@@ -110,7 +106,7 @@ export function errorBody(c: RequestContext, error: unknown): { status: 400 | 40
   if (error instanceof StoredFileConflict) return { status: 409, error: 'stored_file_conflict' }
   const requestId = c.req.header('CF-Ray')
   if (error instanceof AiProviderError) {
-    console.warn('TestReady inference failed', { operation: c.get('operation'), providerStatus: error.status, requestId })
+    console.warn('TestReady inference failed', { route: c.req.routePath, providerStatus: error.status, requestId })
     return { status: 502, error: 'ai_completion_failed' }
   }
   const failed = error instanceof Error ? error : new Error(String(error))

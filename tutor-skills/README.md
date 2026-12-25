@@ -1,6 +1,6 @@
-# Tutor skills
+# Ways of teaching
 
-The tutor sees the name and description of each enabled skill. It can load the full method with `use_skill`.
+The assistant sees the name and description of each enabled skill. It can load the full method with `use_skill`.
 Choose the skill by what the learner wants to do next. A learner working on a graph might want a hint, a
 correction to their drawing or a complete demonstration.
 
@@ -17,23 +17,12 @@ correction to their drawing or a complete demonstration.
 | “What should I review?” | [study-review](study-review/SKILL.md) | A concise summary or a plan grounded in available evidence |
 | “Where is this rule?” | [reference-lookup](reference-lookup/SKILL.md) | A cited location, or a clear account of what could be verified |
 
-## Use on a site
+## Use in an organization
 
-A new site starts with no skills. The seeded local preview imports and enables the examples.
-In **Manage → AI → Tutor skills**, open **New skill** or edit an existing skill, choose **Import SKILL.md**,
-select one file, enable it and save. Up to 12 skills can be enabled. The files here never overwrite a site's edits.
+A new organization starts with none. The local preview imports and enables the examples.
+In **Manage → AI → Ways of teaching**, choose **New way** or edit one, choose **Import SKILL.md**, select a file and save. Up to 12 skills can be enabled. The files here never overwrite an organization's edits.
 
-When updating the earlier examples, export any customized copies first. Edit the four renamed skills in place.
-
-| Previous name | Import from |
-| --- | --- |
-| `find-the-rule` | `reference-lookup` |
-| `key-concepts` | `study-review` |
-| `work-through-mistakes` | `review-mistakes` |
-| `worked-solution` | `worked-example` |
-
-Update the four unchanged names in place and add `explain-concept` and `guided-practice` as new skills.
-Keep site-wide rules in the system prompt and course-specific methods in the learning's teaching guide.
+Keep rules for the whole organization in its instructions and course-specific methods in the learning's teaching guide.
 A skill cannot grant access to tools, records or answer keys.
 
 To try a skill, enable it and ask as a learner: check follow-ups, a question that waits for its answer, and a reply

@@ -34,7 +34,7 @@ import { notFound } from './request'
  * - Sweeping: `sweepStoredFiles` deletes the claims past their window that nothing uses, with the kinds' rows naming them,
  *   then the objects past the window that no claim names, a bounded part of R2's listing each daily run.
  */
-const kinds = ['question_image', 'material_file', 'board_image', 'lecture_media', 'narration_clip'] as const
+const kinds = ['question_image', 'material_file', 'lecture_media', 'narration_clip'] as const
 export type StoredFileKind = typeof kinds[number]
 
 /** The name in R2 of the file `key` of organization `organization`; `fileOf` reads it back. */

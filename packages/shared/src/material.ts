@@ -145,9 +145,6 @@ export const materialSignatureFits = (type: string, head: string) =>
 /** The `accept` value of a file chooser for materials: every format, with audio and video only when the site transcribes. */
 export const materialAccept = (transcription: boolean) => Object.entries(materialFormats)
   .filter(([, format]) => transcription || !transcribedView(format.view)).map(([extension]) => `.${extension}`).join(',')
-/** A file chooser's `accept` for the formats shown as `view`, such as a PDF. */
-export const viewAccept = (view: MaterialView) => Object.entries(materialFormats)
-  .filter(([, format]) => format.view === view).map(([extension]) => `.${extension}`).join(',')
 
 /** A section as the browser reads it from a file, before it has an id. */
 export type ReadSection = Omit<MaterialSection, 'id'>
@@ -200,20 +197,13 @@ export interface MaterialSection {
   start?: number
 }
 
-/** The media types of the formats whose originals are paged (`pagedView`). */
-export const pagedMaterialTypes = (Object.values(materialFormats) as MaterialFormat[]).filter(format => pagedView(format.view)).map(format => format.type)
-
 /**
  * The page a document viewer shows a material's section at, from 1: for a paged original the page or slide its text comes
  * from (the first, when it names none), or for any other format (and a material without an original) its number among the
- * material's sections. `sectionAt` is the reverse.
+ * material's sections.
  */
 export const viewerPage = (material: { file: MaterialFile | null }, section: Pick<MaterialSection, 'page'>, index: number) =>
   material.file && pagedView(materialViewOf(material.file.type)) ? section.page ?? 1 : index + 1
-
-/** The section a document viewer shows at `page`: the first whose `viewerPage` it is. */
-export const sectionAt = <S extends Pick<MaterialSection, 'page'>>(material: { file: MaterialFile | null; sections: S[] }, page: number) =>
-  material.sections.find((section, index) => viewerPage(material, section, index) === page)
 
 /** A material's original file, stored as uploaded: its name, media type (one of `materialFormats`) and size. */
 export interface MaterialFile {
@@ -396,54 +386,3 @@ export interface OwnMaterial {
   title: string
   file: MaterialFile | null
 }
-
-/**
- * The place a citation is opened from, which decides who may open it: a tutor conversation (Search, a reviewed question
- * of the learner's practice attempt, or a learning, about one of its lectures or not; a board's conversation cites as its
- * learning does), an object of a lecture's published lesson, or an item on one of the learner's boards.
- */
-export type CitationPlace =
-  | { kind: 'search' }
-  | { kind: 'practice'; attemptId: string; questionId: string }
-  | { kind: 'learning'; learningId: string; lectureId: string | null }
-  | { kind: 'lesson'; learningId: string; lectureId: string }
-  | { kind: 'board'; learningId: string; boardId: string }
-
-/** A cited section and the place it is opened from (`POST /tools/citations`). */
-export type CitationSource = MaterialReference & { place: CitationPlace }
-
-/** A passage a tutor reply cites, shown as `[number]` in its text; `source` opens its section (`CitedSection`). */
-export interface TutorCitation {
-  number: number
-  title: string
-  edition: string
-  locator: string
-  source: CitationSource
-}
-
-/**
- * A cited section as the reader sees it, answered by `POST /tools/citations` for a `CitationSource`: its material's details
- * and the section's text in its format. A learner's own material (`own`) has no edition or source URL and is in no set language.
- */
-export interface CitedSection {
-  title: string
-  edition: string
-  locator: string
-  text: string
-  format: MaterialTextFormat
-  sourceUrl: string
-  own: boolean
-}
-
-/**
- * How a tutor reply cites passages. While it writes, the tutor puts `[[source:N]]` after a claim from passage N, as its
- * prompt shows (`source`); the Worker checks the quotation before each marker (`sources`, N as the group) and records it
- * as `[N]` (`cited`, found again by `citations`) with the passage among the reply's `TutorCitation`s. Streamed text hides
- * the markers until the reply is recorded.
- */
-export const tutorCitationMarks = {
-  source: '[[source:N]]',
-  sources: /\[\[source:(\d+)\]\]/gi,
-  cited: (number: number) => `[${number}]`,
-  citations: /\[\d+\]/g,
-} as const

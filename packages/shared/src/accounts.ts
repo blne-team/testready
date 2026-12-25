@@ -1,43 +1,9 @@
-import type { AccountGrants, AccountRole } from './access.ts'
 import { dayMs, hourMs, minuteMs } from './limits.ts'
-import type { HostedSite } from './site.ts'
-import type { LearnerQuotas } from './quotas.ts'
-
-export interface AccountPreferences {
-  /** Save full tutor conversations, including prompts, tool activity and replies, to help improve the tutor. */
-  saveAiConversations: boolean
-}
-
-export interface HostedAccount extends AccountGrants {
-  id: string
-  name: string
-  email: string | null
-  role: AccountRole
-  expiresAt: number
-  preferences: AccountPreferences
-}
 
 /** The model an account's AI help runs on: whether it reads images the learner attaches. */
 export interface TutorModel {
   acceptsImages: boolean
 }
-
-/**
- * `GET /auth/session`: the signed-in account, if any, and the site settings the browser applies before sign-in. The
- * account's `tutorModel` is null when no model is assigned to it and the site has no default, so AI help cannot run;
- * `quotas` are the ones that apply to it.
- */
-export interface HostedSession {
-  account: (HostedAccount & { tutorModel: TutorModel | null; quotas: LearnerQuotas }) | null
-  site: HostedSite
-}
-
-/**
- * Where an account is in its lifecycle: `invited` until its invitation link is claimed, then `active`, or `suspended` by
- * staff. Only an active account can hold a session.
- */
-export const accountStatuses = ['invited', 'active', 'suspended'] as const
-export type AccountStatus = typeof accountStatuses[number]
 
 /**
  * How long a one-time link stays claimable: an invitation, which activates an invited account, and a recovery link, which
@@ -78,23 +44,6 @@ export interface AccountLink {
 
 /** Whom a one-time link is for, shown before the person claims it: an invitation to an organization, or recovery of an account. */
 export type AccountLinkPreview = { name: string } & ({ purpose: 'invitation'; organization: string } | { purpose: 'recovery' })
-
-/**
- * One page of the signed-in account's own data, as the account export (`GET /account/export`) returns it: the account the
- * rows belong to, the rows in key order, and the cursor of the next page (null on the last).
- */
-export interface AccountExportPage<Row> {
-  accountId: string
-  records: Row[]
-  nextCursor: string | null
-}
-
-/** A downloaded export of the account's own data: whose it is, when it was made, and every record. */
-export interface AccountExport<Row> {
-  accountId: string
-  exportedAt: string
-  records: Row[]
-}
 
 /** A passkey of the signed-in account, as Settings lists it. */
 export interface Passkey {

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LessonPageTooLarge, lessonSaves, lessonSchemaVersion, requestBodyLimits } from '../src/index.ts'
+import { LessonPageTooLarge, lessonSaves, lessonSchemaVersion, requestBodyLimits, type LessonPage } from '../src/index.ts'
 
 /**
  * A lesson file saved in as many saves as its pages take (`lessonSaves`): each save within the lesson body limit with its
  * order of the pages saved so far, the last ordering them all; a page no save carries is named.
  */
 
-const page = (id, words) => ({
+const page = (id: string, words: string) => ({
   id, regions: [{ id: `${id}-r`, kind: 'flow', box: { x: 0, y: 0, width: 100, height: 100 } }],
   objects: [{ id: `${id}-t`, kind: 'text', region: `${id}-r`, text: words }], steps: [{ id: `${id}-s`, say: 'Read.', ops: [{ op: 'add', id: `${id}-t` }] }],
-})
+}) as LessonPage
 
 test('a lesson\'s pages are saved in order, each save within the limit and ordering every page saved so far', () => {
   const pages = Array.from({ length: 40 }, (_, index) => page(`page${index}`, 'word '.repeat(600)))

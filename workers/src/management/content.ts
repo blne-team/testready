@@ -6,7 +6,6 @@ import { authored, lastChange, stateOf } from '../access/authored'
 import { ScopedRepository } from '../access/repository'
 import { kindOf, resourceName } from '../access/names'
 import { allowed, learnersAt } from '../access/rule'
-import { organizationTerm, questionTerms, releasedTerms, searchTerms } from '../catalog/material-text'
 import { subjects } from '../catalog/courses'
 import { examQuestions, sectionsInCollection, sectionsReleased } from '../catalog/releases'
 import { AuditSql } from '../platform/audit'
@@ -148,13 +147,13 @@ export class ContentRepository extends ScopedRepository {
   /**
    * Saves one request of a practice set's save (`PracticeSetBatch`): creates the draft (`revision` null) or advances it
    * from `revision`, with its title and whether it is for exams only, and applies the request's changes to its question
-   * rows, keeping each question's view and search terms. Every image a question names must be uploaded to the collection.
+   * rows, keeping each question's view. Every image a question names must be uploaded to the collection.
    */
   async savePracticeSet(id: string, { collectionId, title, examOnly, revision, questions, moved, removed }: PracticeSetBatch): Promise<PracticeSetSummary | null> {
     const token = newId()
     const rows = JSON.stringify(questions.map(({ id: question, position, item, image }) => {
       const view = itemView(item)
-      return { id: question, position, item, view, terms: questionTerms(view), imageId: image?.id ?? null, imageDescription: image?.description ?? null }
+      return { id: question, position, item, view, imageId: image?.id ?? null, imageDescription: image?.description ?? null }
     }))
     const imagesUploaded = (from: string) => `NOT EXISTS (SELECT 1 FROM json_each(${from}) j WHERE json_extract(j.value, '$.imageId') IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM question_images i WHERE i.organization_id = ?1 AND i.id = json_extract(j.value, '$.imageId') AND i.collection_id = ?4))`
@@ -172,10 +171,10 @@ export class ContentRepository extends ScopedRepository {
     const results = await this.db.batch([
       ...write,
       this.audit({ action: revision === null ? 'practice_set.created' : 'practice_set.updated', target: id }, { sql: written, args: [id, token] }),
-      this.prepare(`INSERT INTO practice_set_questions (organization_id, practice_set_id, id, position, item, view, terms, image_id, image_description)
-        SELECT ?1, ?3, ${['id', 'position', 'item', 'view', 'terms', 'imageId', 'imageDescription'].map(field).join(', ')} FROM json_each(?5) j WHERE ${written}
+      this.prepare(`INSERT INTO practice_set_questions (organization_id, practice_set_id, id, position, item, view, image_id, image_description)
+        SELECT ?1, ?3, ${['id', 'position', 'item', 'view', 'imageId', 'imageDescription'].map(field).join(', ')} FROM json_each(?5) j WHERE ${written}
         ON CONFLICT (organization_id, practice_set_id, id) DO UPDATE SET position = excluded.position, item = excluded.item, view = excluded.view,
-          terms = excluded.terms, image_id = excluded.image_id, image_description = excluded.image_description`, id, token, rows),
+          image_id = excluded.image_id, image_description = excluded.image_description`, id, token, rows),
       this.prepare(`UPDATE practice_set_questions SET position = ${field('position')} FROM json_each(?5) j
         WHERE practice_set_questions.organization_id = ?1 AND practice_set_questions.practice_set_id = ?3 AND practice_set_questions.id = ${field('id')} AND ${written}`, id, token, JSON.stringify(moved)),
       this.prepare(`DELETE FROM practice_set_questions WHERE organization_id = ?1 AND practice_set_id = ?3 AND id IN (SELECT value FROM json_each(?5)) AND ${written}`, id, token, JSON.stringify(removed)),
@@ -193,14 +192,10 @@ export class ContentRepository extends ScopedRepository {
 
   /**
    * Publishes a practice set's draft at `revision`, which holds a question, as its next release: copies each question's
-   * view for learners with its search terms, after the set's title, and its whole item as its answer key, and keeps
-   * whether the set is for exams only.
+   * view for learners and its whole item as its answer key, and keeps whether the set is for exams only.
    */
   async publishPracticeSet(id: string, revision: number): Promise<PracticeSetSummary | null> {
     const token = newId()
-    // The draft at `revision` never changes, so the title read here is the one the batch publishes.
-    const title = await this.prepare(`SELECT title FROM practice_sets WHERE organization_id = ?1 AND id = ?3 AND revision = ?4 AND ${allowed('content.publish', '?3')}`, id, revision).first<string>('title')
-    if (title === null) return null
     const released = 'FROM catalog_releases r JOIN practice_set_questions q ON q.organization_id = ?1 AND q.practice_set_id = r.practice_set_id WHERE r.organization_id = ?1 AND r.publication_id = ?3'
     const results = await this.db.batch([
       this.prepare(`INSERT INTO catalog_releases (organization_id, practice_set_id, version, title, exam_only, publication_id, question_count, judged)
@@ -209,9 +204,8 @@ export class ContentRepository extends ScopedRepository {
             FROM practice_set_questions WHERE organization_id = ?1 AND practice_set_id = ?3) asked ON asked.questions > 0
         WHERE d.organization_id = ?1 AND d.id = ?3 AND d.revision = ?4 AND d.published_revision IS NOT d.revision AND ${allowed('content.publish', '?3')}`, id, revision, token),
       this.audit({ action: 'practice_set.published', target: id, detail: { revision } }),
-      this.prepare(`INSERT INTO catalog_questions (organization_id, practice_set_id, version, id, position, item, image_id, image_description, terms)
-        SELECT ?1, r.practice_set_id, r.version, q.id, ROW_NUMBER() OVER (ORDER BY q.position, q.id) - 1, q.view, q.image_id, q.image_description, ${releasedTerms('?4', 'q.terms')} ${released}`,
-      token, `${organizationTerm(this.scope.organization)} ${searchTerms(title)}`),
+      this.prepare(`INSERT INTO catalog_questions (organization_id, practice_set_id, version, id, position, item, image_id, image_description)
+        SELECT ?1, r.practice_set_id, r.version, q.id, ROW_NUMBER() OVER (ORDER BY q.position, q.id) - 1, q.view, q.image_id, q.image_description ${released}`, token),
       this.prepare(`INSERT INTO catalog_answer_keys (organization_id, practice_set_id, version, question_id, item) SELECT ?1, r.practice_set_id, r.version, q.id, q.item ${released}`, token),
       this.prepare(`UPDATE practice_sets SET published_revision = revision WHERE organization_id = ?1 AND id = ?3 AND EXISTS (SELECT 1 FROM catalog_releases WHERE organization_id = ?1 AND publication_id = ?4)`, id, token),
       this.prepare(`SELECT ${setFields} FROM practice_sets d WHERE d.organization_id = ?1 AND d.id = ?3 AND EXISTS (SELECT 1 FROM catalog_releases WHERE organization_id = ?1 AND publication_id = ?4)`, id, token),

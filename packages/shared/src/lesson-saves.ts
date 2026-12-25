@@ -11,7 +11,10 @@ export interface LessonSave {
   pages: LessonPage[]
 }
 
-/** A page larger than one save can carry on its own (`requestBodyLimits.lesson`), which the author makes smaller. */
+/**
+ * A page larger than one save can carry on its own (`requestBodyLimits.lesson`), which the author makes smaller.
+ * @internal The tests tell it from another error.
+ */
 export class LessonPageTooLarge extends Error {
   readonly page: string
 

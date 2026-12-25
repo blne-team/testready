@@ -27,12 +27,6 @@ export const quotaOf = (member: string, quota: keyof LearnerQuotas) => {
   return `COALESCE(${personalQuota(member, column)}, ${groupSetting('group_quotas', column, member)}, ${siteLimit(column)})`
 }
 
-/** How much of a board the tutor reads with each question in organization `organization`. */
-export async function tutorLimitsOf(db: D1Database, organization: string) {
-  return (await db.prepare('SELECT tutor_board_tokens AS tutorBoardTokens, tutor_object_chars AS tutorObjectChars FROM organization_settings WHERE organization_id = ?')
-    .bind(organization).first<Pick<SiteLimitValues, 'tutorBoardTokens' | 'tutorObjectChars'>>())!
-}
-
 /**
  * SQL over a member (`member`) and the start of the claim window (`windowStart`): the bytes of files the member
  * keeps in R2, which the layer that gathers every kind of them gives (`fileUse` in learning/stored-file-uses.ts); a

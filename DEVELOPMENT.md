@@ -97,9 +97,9 @@ every pull request ([checks.yml](.github/workflows/checks.yml)), and `scripts/de
 
 The Worker integration tests (every Worker test outside `tests/unit/`) run both Workers in workerd against a fresh D1
 database per test file; the unit tests in `tests/unit/` test pure functions in Node, without the Workers, their storage or
-the network doubles. A test signs its accounts in with
-sessions it creates directly (`signedIn` in `workers/tests/helpers/fixtures.ts`); tests about sign-in itself pass
-`{ passkey: true }` to go through the passkey ceremony with a software authenticator.
+the network doubles. A test makes its own organization and people (`workers/tests/helpers/organizations.ts`), signed in with
+sessions it creates directly; tests about sign-in itself go through the passkey ceremony with a software authenticator.
+The CPU budget runs last and alone, since its clock goes on while other tests hold the processor.
 
 ### Browser journeys
 
@@ -123,50 +123,40 @@ contracts needs both apps' type checks.
 
 | Source | Tests and checks |
 | --- | --- |
-| `workers/src/platform` | `access`, `security`, `identity`, `stored-files`, `data`, `mcp`, `ai-profiles`, `ai-capabilities`; `quotas.ts` and `group-settings.ts` `quotas`, `ai-profiles`; `lesson-pages.ts` `learning`, `authoring`, `lecture-narration`, `cpu-budget`; `stored-objects.ts` also `question-images`, `materials`, `own-materials`; `digest.ts` `cpu-budget`, `board-media`; `access-sql.ts`, `authorization.ts`, `http.ts` and `request.ts` serve every route: the whole suite; a new or removed error code also needs shared `hostedErrorCodes` |
+| `workers/src/platform` | `security`, `isolation`, `stored-files`; `quotas.ts` and `group-settings.ts` also `settings`, `own-materials`, `ai-profiles`; `lesson-pages.ts` also `study`, `authoring`, `lecture-narration`, `cpu-budget`; `stored-objects.ts` also `question-images`, `materials`, `own-materials`; `http.ts` and `request.ts` serve every route: the whole suite |
+| `workers/src/access`, `packages/shared/src/permissions.ts`, `roles.ts` | `access-rule`, `opening`, `courses`, `study`, `members`, `groups-and-roles`, `isolation`, `mcp` (`agents.ts`); shared `permissions`; browser journey `managing` |
+| `workers/src/ai`, `packages/shared/src/hosted-ai.ts` | `ai-profiles`, `ai-capabilities`, `media-queue` (concurrency and failure in workerd), `lecture-narration`, `materials`, `practice`; shared `hostedAiEndpoint` |
 | `workers/src/sign-in` | `sign-in`, `members`, `security`, `isolation` |
-| `workers/src/access`, `packages/shared/src/permissions.ts` | `access-rule`, `opening`, `mcp` (`agents.ts`), `courses`, `study` (what opens), `members`, `groups-and-roles`, `isolation`; shared `permissions` |
-| `workers/src/ai` | `ai-profiles`, `ai-capabilities`, [`media-queue`](workers/tests/media-queue.test.ts) (concurrency and failure in workerd), `ai-skills`, `ai-unmoved`, `lecture-narration`, `materials`, `practice` |
-| `workers/src/catalog` | `courses`, `practice`, `catalog-lists`, `exams`, `mistakes`, `learning` (lesson answers), `question-images`, `materials` (saves, reads and originals), `material-search`, `own-materials`, `course-pack`, `unit/material-query`, `data`, `collection-preview`, `ai-profiles`, `quotas`, `cpu-budget` (material text) |
-| `workers/src/tutor` | `ai-skills`, `lecture-narration`, `ai-unmoved` (read aloud), `unit/board-tools`, `unit/board-layout`; the rest waits for boards |
-| `workers/src/assistant`, `packages/shared/src/assistant.ts` | `assistant`, `unit/gives-away`, `unit/links`; browser journey `assistant`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) after a change of `instructions.ts` |
-| `workers/src/learning` | `study`, `courses`, `learning`, `board-items`, `unit/card-layout`, `unit/narration-clips`, `quotas`, `cpu-budget`, `stored-files`, `catalog-lists`, `tutor-board`, `learning-data`, `learning-integrity`, `authoring`, `mistakes`, `lecture-narration`, `board-media`, `own-materials`, `collection-preview`, `question-images`, `data`, `mcp` |
-| `workers/src/practice` | `courses`, `practice`, `exams`, `mistakes` (checkpoints and Home too), `study`, `question-images`, `isolation` |
-| `workers/src/tools` | read aloud `ai-unmoved`; the account export `learning-data`, `board-items`, `practice`, `exams`, `learning`, `materials`, `mcp`, `study` |
-| `workers/src/management` | `members`, `groups-and-roles`, `opening`, `settings`, `content`, `isolation` |
-| `workers/src/mcp` | `mcp`, `assistant` (`tools.ts`, `app-call.ts`), `security`; browser journey `connecting` |
-| `workers/src/app.ts`, `workers/src/site.ts` | `security`, `data`; every integration test passes through both |
+| `workers/src/catalog` | `courses`, `practice`, `exams`, `mistakes`, `study`, `question-images`, `materials`, `material-search`, `own-materials`, `course-pack`, `unit/material-query`; `material-text.ts` also `cpu-budget` |
+| `workers/src/tutor`, `tutor-skills/` | `skills`, `unit/skill-files` (loads every `SKILL.md`), `assistant`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) |
+| `workers/src/learning` | `study`, `courses`, `authoring`, `mistakes`, `lecture-narration`, `own-materials`, `stored-files`, `unit/narration-clips`, `mcp`; `authoring-input.ts` also `cpu-budget` |
+| `workers/src/practice` | `practice`, `exams`, `mistakes`, `courses`, `study`, `question-images`, `isolation` |
+| `workers/src/management` | `members`, `groups-and-roles`, `opening`, `settings`, `content`, `materials`, `exams`, `isolation` |
+| `workers/src/mcp` | `mcp`, `assistant`, `security`, `unit/guide`; browser journey `connecting` |
+| `workers/src/assistant`, `packages/shared/src/assistant.ts` | `assistant`, `unit/gives-away`, `unit/links`; browser journeys `assistant`, `teaching`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) after a change of `instructions.ts` |
+| `workers/src/export` | `export` |
+| `workers/src/app.ts`, `workers/src/site.ts` | `security`; every integration test passes through both |
 | `workers/schema.sql` | the whole suite |
 | `workers/scripts/course-pack.ts` | `course-pack`, and the local site, which loads one |
 | `workers/scripts/operator-link.mjs`, `account-link.mjs`, `preview-local.mjs`, `frontend/scripts/preview-dev.mjs` | run the script (`pnpm preview:local` or `pnpm dev:local` for the preview) |
-| `tutor-skills/` | Worker `ai-skills` (loads every `SKILL.md`), the preview and [synthetic tutor cases](tutor-skills/README.md#evaluate-changes-in-the-repository) |
-| `frontend/src/app`, `tutor`, `ui` | frontend type check, design-system guard and frontend tests (`requests`, `place`, `speechOutput`, `readAloud`, `materialText`, `outlineSections`, `documentText`, `slides`); for `app/router.ts`, `AccessGate.vue` or `pageAccess.ts`, open the gated pages signed out, as a learner and as staff in the preview |
+| `frontend/src/app`, `ui` | frontend type check, lint and tests; browser journeys `access`, `finding`, `keyboard`; `ui/documentText.ts` and what it reads with also a DOCX, PDF and audio upload in the preview |
 | `frontend/src/assistant` | frontend checks; Worker `assistant`; browser journeys `assistant`, `keyboard`, and look at a lecture with it open on a phone |
 | `frontend/src/i18n` | frontend type check (every locale complete), frontend `plurals` |
-| `frontend/src/features/account/policies` | frontend type check, frontend `policies` |
+| `frontend/src/features/account` | frontend checks, frontend `policies`; browser journeys `access`, `connecting`, `studying` (own data); Worker `sign-in`, `mcp`, `export` |
+| `frontend/src/features/ai` | frontend checks; Worker `ai-profiles`, `ai-capabilities`, `skills`; the journey `ai`, whose model provider is `e2e/provider.ts` |
+| `frontend/src/features/learning` | frontend checks and tests; Worker `study`, `courses`, `authoring`, `mistakes`, `lecture-narration`; browser journeys `studying`, `exploring`, `finding`, `reading`, `teaching`; for `lesson/`, `objects/` and `board/`, a lecture on desktop and phone in the preview |
 | `frontend/src/features/people` | frontend checks; browser journeys `managing`, `access`, `asking`; Worker `members`, `groups-and-roles`, `opening` |
 | `frontend/src/features/practice` | frontend checks, frontend `requests` (starting, answering, conflicts); browser journeys `practising`, `keyboard`; Worker `practice`, `exams`, `mistakes` |
-| `frontend/src/features/learning` | frontend checks, frontend `authoring`, `boardItems`, `boardSnapshot`, `lessonPlayback`, `lessonSaves`, `svgFigure`, `requests` (lesson and board reads); Worker `learning`, `board-items`, `tutor-board`, `learning-data`, `authoring`, `mistakes`, `board-media`, `materials`, `lecture-narration`, `learning-integrity`, `study` (Home, pictures and the week too), `courses`; browser journeys `studying`, `exploring`, `finding`, `reading`, `teaching`; for `lesson/`, `objects/` and `board/`, a lecture and a board on desktop and phone in the preview |
-| `frontend/src/features/manage` | frontend checks, frontend `requests` (directory lookups and preview choices); Worker `quotas`, `collection-preview`, `question-images`, `materials`, `exams`, `identity` |
-| `frontend/src/features/teach` | frontend checks, frontend `materialSave`; Worker `content`, `materials`, `exams`; browser journey `teaching` |
-| `frontend/src/features/ai` | frontend checks; Worker `ai-profiles`, `ai-capabilities`; the journey `ai`, whose model provider is `e2e/provider.ts` |
-| `frontend/src/features/tutor-skills` | frontend checks; Worker `ai-skills` |
-| `frontend/src/features/data-privacy` | frontend checks; Worker `data`, `ai-capabilities`, `study` |
 | `frontend/src/features/settings` | frontend checks; Worker `settings`; the journey `setting-up` |
-| `frontend/src/features/site-settings` | frontend checks; Worker `sign-in` |
-| `frontend/src/features/account` | frontend checks, frontend `policies`; browser journeys `access`, `connecting`; Worker `sign-in`, `mcp` |
-| `packages/shared/src/board-object.ts`, `board-object-schema.ts`, `board-model.ts`, `board.ts`, `lesson.ts`, `lesson-moments.ts`, `lesson-motion.ts`, `lesson-scene.ts`, `illustration.ts`, `lottie.ts`, `lesson-media.ts`, `raster-image.ts`, `plot.ts`, `plot-expression.ts` | shared `boardObject`, `lesson`, `lessonMoments`, `lessonTiming`, `illustration`, `imageParts`, `animation`, `model`; frontend `lessonPlayback`; Worker `authoring`, `unit/board-tools`, `unit/board-layout`, `tutor-board`, `learning`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
-| `packages/shared/src/material.ts`, `speech-clip.ts`, `frontend/src/ui/documentText.ts`, `ui/pdfText.ts`, `ui/ocr.ts`, `ui/ocrFiles.ts`, `ui/outlineSections.ts`, `ui/speech.ts`, `ui/svgFigure.ts`, `app/materials.ts` | shared `material`, frontend `outlineSections`, `svgFigure`, `documentText`, `materialText` and `requests`; Worker `materials`, `learning`; a DOCX, PDF and audio upload in the preview |
-| `packages/shared/src/item.ts`, `draft-question.ts`, `question.ts` | shared `item`, `practiceSetFile`, `lesson`; Worker `practice`, `exams`, `learning`, `mistakes`, `course-pack` |
-| `packages/shared/src/permissions.ts`, `roles.ts` | shared `permissions`; Worker `access-rule`, `groups-and-roles`; both type checks; browser journey `managing` |
-| `packages/shared/src/access.ts` | shared `access`; Worker `access`, `identity`; both apps' type checks |
-| `packages/shared/src/hosted-ai.ts` | shared `hostedAiEndpoint`; Worker `ai-profiles`, `ai-capabilities` |
+| `frontend/src/features/teach` | frontend checks, frontend `materialSave`; Worker `content`, `materials`, `exams`; browser journey `teaching` |
+| `packages/shared/src/board*.ts`, `lesson*.ts`, `plot*.ts`, `storyboard.ts`, `illustration.ts`, `lottie.ts`, `raster-image.ts` | every shared test; frontend `lessonPlayback`, `boardItems`, `boardSnapshot`; Worker `authoring`, `study`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
+| `packages/shared/src/material.ts`, `speech-clip.ts` | shared `material`; frontend `outlineSections`, `documentText`, `materialText`; Worker `materials`, `own-materials` |
+| `packages/shared/src/item.ts`, `draft-question.ts`, `question.ts` | shared `item`, `practiceSetFile`, `lesson`; Worker `practice`, `exams`, `study`, `mistakes`, `course-pack` |
 | `packages/shared/src/errors.ts` | shared `hostedErrorCodes` |
-| `packages/shared/src/ids.ts`, `limits.ts` | shared `ids`, `practiceSetFile`, `lesson`; Worker `cpu-budget`, `quotas`; both type checks |
-| `packages/shared/src/batches.ts` | shared `batches`; Worker `cpu-budget`, `materials`, `content`, `board-items` |
+| `packages/shared/src/ids.ts`, `limits.ts`, `batches.ts` | shared `ids`, `batches`, `practiceSetFile`, `lesson`; Worker `cpu-budget`, `materials`, `content` |
 | `packages/shared/src/speech-text.ts` | shared `speech-text`; Worker `unit/narration-clips`, `lecture-narration` |
-| `packages/shared/src/quotas.ts` | Worker `quotas`, `own-materials`, `board-items`, `authoring`; both apps' type checks |
-| other `packages/shared/src` files | shared type check, both apps' type checks, and the Worker tests of their domain (for example `tutor-skills.ts` → `ai-skills`; `locales.ts` → `settings`; `agents.ts` → `mcp`; `accounts.ts` → `identity`; `account-export.ts` → `learning-data`) |
+| `packages/shared/src/quotas.ts`, `settings.ts` | Worker `settings`, `own-materials`, `authoring` |
+| other `packages/shared/src` files | both apps' type checks, and the Worker tests of their domain (for example `agents.ts` → `mcp`; `accounts.ts` → `sign-in`; `member-export.ts` → `export`) |
 
 Test files are in `workers/tests/<name>.test.ts` (integration), `workers/tests/unit/<name>.test.ts` (unit),
 `packages/shared/tests/<name>.test.ts` and `frontend/tests/<name>.test.mjs`. After moving, adding or
@@ -202,8 +192,8 @@ lists the commits since the previous version tag. Releasing doesn't deploy: depl
 | Privacy policy and terms, one folder per language | [policies](frontend/src/features/account/policies) |
 | The sample course pack the local preview seeds | [course-pack](workers/tests/fixtures/course-pack) |
 | Example tutor skills the local preview imports | [tutor-skills](tutor-skills) |
-| Languages offered to visitors, the default language and the content language | Manager workspace → **Site → Languages** (owner) |
-| The largest upload, how much of a board the tutor reads, and the default quotas | Manager workspace → **Site → Limits** (owner); an account's own quotas under **People → Users**, a group's under **People → Learner groups** |
+| Languages offered to visitors, the default language and the content language | An organization's **Manage → Settings → Languages** |
+| The largest upload and the default quotas | An organization's **Manage → Settings → Limits** |
 
 To change a label, edit its key in every language module under `frontend/src/i18n`. English (`en.ts`) defines the keys,
 and each other module is typed `Messages`, so the type check fails until every language translates a new or renamed key.

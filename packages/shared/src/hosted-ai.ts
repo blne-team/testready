@@ -119,7 +119,7 @@ export const aiTraceRetentionLimits = { defaultDays: 30, minDays: 1, maxDays: 36
  * none. A member's own applies first, then the one of their group with the lowest priority (ties to the lowest group id),
  * then the organization's.
  */
-export const aiUsageLimits = { defaultDailyTokens: 200_000, minDailyTokens: 0, maxDailyTokens: 10_000_000 } as const
+export const aiUsageLimits = { minDailyTokens: 0, maxDailyTokens: 10_000_000 } as const
 
 /** The longest model id, profile or API key name, API key and speech voice the AI configuration accepts. */
 export const aiFieldLimits = { modelChars: 200, nameChars: 80, apiKeyChars: 2048, voiceChars: 200 } as const
@@ -189,6 +189,8 @@ export interface AiConfiguration {
   dailyTokens: number
   /** Sent first with every request to a text model; empty when the organization sends none. */
   systemPrompt: string
+  /** The names of the ways of teaching its assistant can choose from. */
+  skills: string[]
 }
 
 /** A provider API key a person of staff entered, sealed in D1 and never returned; profiles and media name it. */

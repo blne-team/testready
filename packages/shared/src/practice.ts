@@ -48,12 +48,6 @@ export type AttemptStart =
   | { kind: 'mistakes'; learningId: string; count?: number }
   | { kind: 'exam'; examId: string; revision: number }
 
-/**
- * A learner's mistake on a question is open while their latest graded answer to it, in any attempt, is wrong; a later
- * right answer closes it. A Mistake board's notes name where each is from with a label of at most `sourceLabelChars`.
- */
-export const mistakeLimits = { sourceLabelChars: 80 } as const
-
 /** How long the receipt of an attempt command answers a retry with the same mutation ID; a later retry is a new command. */
 export const attemptReceiptLimits = { keptMs: 7 * dayMs } as const
 

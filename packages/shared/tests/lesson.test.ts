@@ -3,16 +3,15 @@ import { lessonScene } from '../src/lesson-scene.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  learnerLesson, lessonBoardAt, lessonDocument, lessonQuestion, lessonQuestionIds, lessonPageText, lessonReachable, lessonSteps, reachedOnPage, type LessonDocument,
+  learnerLesson, lessonDocument, lessonQuestion, lessonQuestionIds, lessonPageText, lessonReachable, lessonSteps, type LessonDocument,
 } from '../src/lesson.ts'
 import { lessonProblems } from '../src/lesson-checks.ts'
 import { boardObjectLimits, stepWords } from '../src/board-object.ts'
 import { plotLimits } from '../src/plot.ts'
 import { narrationLimits } from '../src/lesson.ts'
-import { speechLimits, workerLimits } from '../src/limits.ts'
+import { workerLimits } from '../src/limits.ts'
 
-test('a narration clip is one speech request, and a round of clips fits a request\'s subrequests', () => {
-  assert.ok(narrationLimits.clipChars <= speechLimits.textChars)
+test('a round of narration clips fits a request\'s subrequests', () => {
   assert.ok(narrationLimits.clipsPerRequest >= 1 && narrationLimits.clipsPerRequest * 3 < workerLimits.subrequests)
 })
 
@@ -75,12 +74,12 @@ test('steps play page by page, and the board keeps earlier pages as they were le
   const parsed = lessonDocument.parse(lesson()) as LessonDocument
   assert.deepEqual(lessonSteps(parsed).map(({ step, page, number, count }) => `${page}:${step.id}:${number}/${count}`),
     ['p1:s1:1/4', 'p1:s2:2/4', 'p1:s3:3/4', 'p1:s4:4/4', 'p2:s5:1/1'])
-  assert.deepEqual(lessonBoardAt(parsed, 0), { applied: 0, visible: [], marks: {}, fresh: [], page: 'p1' })
-  const second = lessonBoardAt(parsed, 2)
+  assert.deepEqual(lessonScene(learnerLesson(parsed)).at(0, () => 0).board, { applied: 0, visible: [], marks: {}, fresh: [], page: 'p1' })
+  const second = lessonScene(learnerLesson(parsed)).at(2, () => 0).board
   assert.deepEqual(second.visible.sort(), ['a', 'b', 'line', 'title'])
   assert.deepEqual(second.marks, { title: [{ mark: 'underline' }] })
   assert.deepEqual(second.fresh, ['a', 'b'])
-  const last = lessonBoardAt(parsed, 5)
+  const last = lessonScene(learnerLesson(parsed)).at(5, () => 0).board
   assert.equal(last.visible.includes('a'), false)
   assert.equal(last.visible.includes('title'), true)
   assert.equal(last.page, 'p2')
@@ -107,7 +106,7 @@ test('a step can emphasize a tagged part of a formula, and a lesson can define m
   tagged.pages[1]!.objects[0] = { id: 'later', region: 'more', kind: 'text', text: '$A = \\tfrac12 b\\,\\htmlData{part=height}{h}$' }
   tagged.pages[1]!.steps.push({ id: 's6', say: 'The height', ops: [{ op: 'emphasize', id: 'later', mark: 'circle', part: 'height' }] } as never)
   const parsed = lessonDocument.parse({ ...tagged, macros: { '\\R': '\\mathbb{R}' } }) as LessonDocument
-  assert.deepEqual(lessonBoardAt(parsed, 6).marks.later, [{ mark: 'circle', part: 'height' }])
+  assert.deepEqual(lessonScene(learnerLesson(parsed)).at(6, () => 0).board.marks.later, [{ mark: 'circle', part: 'height' }])
   tagged.pages[1]!.steps[1]!.ops[0] = { op: 'emphasize', id: 'later', mark: 'circle', part: 'base' } as never
   const messages = (lessonDocument.safeParse(tagged).error?.issues ?? []).map(issue => issue.path.join('.'))
   assert.deepEqual(messages, ['pages.1.steps.1.ops.0.part'])
@@ -196,12 +195,11 @@ test('a plot belongs in a figure region, and the lesson reads as text only as fa
   const [first, second] = parsed.pages
   const blocked = lessonReachable(parsed, () => false)
   assert.equal(blocked, 3)
-  assert.match(lessonPageText(first!, reachedOnPage(first!.steps.length, 0, blocked)), /^Start\nTitle\n\nLabels\nA\nB\n\nYour turn\nPick$/)
-  assert.equal(reachedOnPage(second!.steps.length, first!.steps.length, blocked), 0)
+  assert.match(lessonPageText(first!, blocked), /^Start\nTitle\n\nLabels\nA\nB\n\nYour turn\nPick$/)
   const answered = lessonReachable(parsed, question => question === 'q')
   assert.equal(answered, 5)
-  assert.match(lessonPageText(first!, reachedOnPage(first!.steps.length, 0, answered), ['q']), /Your turn[^]*No[^]*Tidy up$/)
-  assert.equal(lessonPageText(second!, reachedOnPage(second!.steps.length, first!.steps.length, answered)), 'Next page\nLater')
+  assert.match(lessonPageText(first!, first!.steps.length, ['q']), /Your turn[^]*No[^]*Tidy up$/)
+  assert.equal(lessonPageText(second!, second!.steps.length), 'Next page\nLater')
 })
 
 test('a page holds the expressions of one save\'s plots, and refuses more by name', () => {

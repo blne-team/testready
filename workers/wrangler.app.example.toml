@@ -41,11 +41,6 @@ namespace_id = "1002"
 simple = { limit = 30, period = 60 }
 
 [[ratelimits]]
-name = "SEARCH_LIMIT"
-namespace_id = "1004"
-simple = { limit = 30, period = 60 }
-
-[[ratelimits]]
 name = "LEARNING_AI_LIMIT"
 namespace_id = "1003"
 simple = { limit = 6, period = 60 }

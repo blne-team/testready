@@ -21,7 +21,7 @@ const definitions: Readonly<Record<string, 'paint' | 'clip' | 'mask' | 'filter' 
   clipPath: 'clip', mask: 'mask', filter: 'filter', marker: 'marker', symbol: 'symbol',
 }
 /** Whether an element `tag` may carry an id: a drawn element (a part when it stands outside the definitions) or a definition. */
-export const illustrationIdHolder = (tag: string) => drawn.has(tag) || tag in definitions
+const illustrationIdHolder = (tag: string) => drawn.has(tag) || tag in definitions
 const described = ['title', 'desc']
 /** What a container holds: drawing, its definitions and their descriptions. */
 const content = new Set([...drawn, ...described, 'defs', ...Object.keys(definitions)])
@@ -59,8 +59,6 @@ const attributes = new Set([
   'type', 'values', 'tableValues', 'slope', 'intercept', 'amplitude', 'exponent', 'radius', 'scale',
   'xChannelSelector', 'yChannelSelector', 'baseFrequency', 'numOctaves', 'seed', 'stitchTiles',
 ])
-/** Whether the vocabulary draws attribute `name`, so a style declaration of that name can be written as one. */
-export const illustrationAttribute = (name: string) => attributes.has(name)
 /** Attributes that name a definition by `url(#id)`, and the kinds of definition each may name. */
 const urlReferences: Readonly<Record<string, ReadonlySet<string>>> = {
   fill: new Set(['paint']), stroke: new Set(['paint']), 'clip-path': new Set(['clip']), mask: new Set(['mask']),

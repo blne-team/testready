@@ -2,7 +2,7 @@ import { itemView, type AttemptKind, type Item, type ItemResponse, type ItemView
 import { collectionOpen, learnerMay, learningOpens, lectureOpens } from '../access/conditions'
 import { me } from '../access/repository'
 import { allowed } from '../access/rule'
-import { sqlNow } from '../platform/access-sql'
+import { sqlNow } from '../platform/clock'
 import { lessonStopsOf } from '../platform/lesson-pages'
 import { newestRelease } from './releases'
 
@@ -124,7 +124,7 @@ export function itemQuestion({ id, item, image, lessonItem }: ItemQuestionRow): 
  * reads what they got wrong and never the whole of a practice set. A question keeps its id across a set's releases, and
  * an object across a lesson's revisions, so a mistake names neither.
  */
-export const openMistakes = `open_mistakes AS MATERIALIZED (SELECT i.practice_set_id, i.lecture_id, i.question_id, x.response, x.ai_feedback, x.answered_at, x.submission_order
+export const openMistakes = `open_mistakes AS MATERIALIZED (SELECT i.practice_set_id, i.lecture_id, i.question_id, x.response, x.ai_feedback, x.submission_order
   FROM attempt_answers x JOIN attempt_items i ON (i.organization_id, i.member_id, i.attempt_id, i.position) = (x.organization_id, x.member_id, x.attempt_id, x.position)
     JOIN attempts a ON (a.organization_id, a.member_id, a.id) = (x.organization_id, x.member_id, x.attempt_id)
   WHERE x.organization_id = ?1 AND x.member_id = ${me} AND x.correct = 0 AND ${verdictsShown('a')} AND NOT EXISTS (
@@ -155,7 +155,7 @@ export const learningMistakes = (opens: string, asks: (set: string, collection: 
   const places = `l.id AS in_lecture, l.learning_id, json_extract(l.publication, '$.title') AS title, json_extract(shelf.publication, '$.position') AS module_position, shelf.id AS module_id,
       json_extract(l.publication, '$.position') AS lecture_position`
   const lectures = `JOIN learnings g ON g.organization_id = ?1 AND g.id = l.learning_id JOIN learning_modules shelf ON shelf.organization_id = ?1 AND shelf.id = l.published_module_id`
-  const answer = 'm.response, m.ai_feedback, m.answered_at, m.submission_order'
+  const answer = 'm.response, m.ai_feedback, m.submission_order'
   return `learning_mistakes AS (SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY learning_id, practice_set_id, lecture_id, question_id ORDER BY ${mistakeOrder.join(', ')}) AS met FROM (
     SELECT ${places}, 0 AS checkpoint, NULL AS practice_set_id, NULL AS version, l.id AS lecture_id, l.published_revision AS lecture_revision, m.question_id, MIN(${stopOrder}) AS item_order, ${answer}
       FROM open_mistakes m CROSS JOIN learning_lectures l ON l.organization_id = ?1 AND l.id = m.lecture_id ${lectures} JOIN ${lessonStopsOf('l.id', 'publication')} AND json_extract(stop.value, '$.id') = m.question_id
@@ -167,8 +167,8 @@ export const learningMistakes = (opens: string, asks: (set: string, collection: 
       WHERE ${opens} AND ${asks('m.practice_set_id', 'g.collection_id')})) WHERE met = 1)`
 }
 
-export type MistakeAnswerRow = { response: string; ai_feedback: string | null; answered_at: number; key: string | null }
+export type MistakeAnswerRow = { response: string; ai_feedback: string | null; key: string | null }
 /** An open mistake's answer and, when the learner may see them, its key and the tutor's judgement of it. */
-export const mistakeAnswer = ({ response, ai_feedback: aiFeedback, answered_at: answeredAt, key }: MistakeAnswerRow) => ({
-  response: JSON.parse(response) as ItemResponse, answeredAt, key: key === null ? null : JSON.parse(key) as Item, ...key !== null && aiFeedback !== null && { aiFeedback },
+export const mistakeAnswer = ({ response, ai_feedback: aiFeedback, key }: MistakeAnswerRow) => ({
+  response: JSON.parse(response) as ItemResponse, key: key === null ? null : JSON.parse(key) as Item, ...key !== null && aiFeedback !== null && { aiFeedback },
 })

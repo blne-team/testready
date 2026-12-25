@@ -8,9 +8,8 @@ import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 /**
- * How material text reads (`src/ui/MaterialText.vue`, `plainMarkdown` in `src/ui/markdown.ts`): a Markdown section with
- * its tables and math rendered, a plain one (a PDF's) as written, and plain text taken onto the board as Markdown that
- * still reads as written.
+ * How material text reads (`src/ui/MaterialText.vue`): a Markdown section with its tables and math rendered, and a plain one (a PDF's) as
+ * written.
  */
 const root = `${import.meta.dirname}/..`
 const { window } = new JSDOM('<!DOCTYPE html>', { url: 'http://localhost/' })
@@ -25,7 +24,6 @@ const server = await createServer({
 })
 after(() => server.close())
 const { default: MaterialText } = await server.ssrLoadModule('/src/ui/MaterialText.vue')
-const { plainMarkdown, renderMarkdown } = await server.ssrLoadModule('/src/ui/markdown.ts')
 
 /** The HTML of a section's text (`MaterialText` with `props`), on Vue's server renderer. */
 const rendered = props => renderToString(createSSRApp({ render: () => h(MaterialText, props) }).use(createPinia()))
@@ -57,15 +55,4 @@ test('a plain section, such as a PDF page, shows its "1." lines and asterisks as
   const page = new JSDOM(html).window.document
   assert.equal(page.querySelector('p').textContent, text)
   assert.equal(page.querySelectorAll('ol, em, h1, .katex').length, 0)
-})
-
-test('plain text taken onto the board as Markdown reads as written', async () => {
-  const text = '1. Charge is *conserved* and _kept_.\n2) Q = I·t [in C]\n- not a list\n# not a heading\n> not a quote\n'
-    + 'Costs $5 and $10, a|b, ==mark==, ~sub~, ^sup^, `code`, <https://example.org>, &amp; \\(x\\) and \\[y\\]\n    indented'
-  const html = renderMarkdown(plainMarkdown(text), { copyLabel: 'Copy' })
-  const page = new JSDOM(html).window.document
-  // Only a bare web address becomes a link, which shows it as written.
-  assert.deepEqual([...page.querySelectorAll('ol, ul, em, strong, h1, blockquote, table, mark, sub, sup, code, pre, a, [data-md-math]')].map(element => element.outerHTML),
-    ['<a href="https://example.org" target="_blank" rel="noopener noreferrer">https://example.org</a>'])
-  assert.equal(words(html), text.replace(/\s+/g, ' '))
 })

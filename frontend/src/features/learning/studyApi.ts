@@ -1,4 +1,4 @@
-import type { ItemPage, ItemResponse, LearnerLessonPages, LearnerHome, LearningCollection, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LecturePictures, LectureRead, LessonAnswer, LessonPosition } from '@testready/shared'
+import type { ItemPage, ItemResponse, LearnerLessonPages, LearnerHome, LearningLecture, LearningMistake, LearningOverview, LectureFeedbackInput, LecturePictures, LectureRead, LessonAnswer, LessonPosition } from '@testready/shared'
 import { withQuery } from '@/app/http'
 import { orgRequest, orgUrl } from '@/app/organization'
 import { readLesson } from './lesson/lessonPages'
@@ -17,8 +17,6 @@ export interface StudiedLecture { lecture: LearningLecture; position: LessonPosi
 export const studyApi = {
   /** Home, with the learner's week up to the day that began at `today` where they are. */
   home: (today: number, signal: AbortSignal) => orgRequest<LearnerHome>(withQuery('/home', { today }), signal),
-  /** The collections the member can make a learning of their own from. */
-  places: (cursor: string | null, signal: AbortSignal) => orgRequest<ItemPage<LearningCollection>>(withQuery('/learning-places', { cursor }), signal),
   overview: (id: string, signal: AbortSignal) => orgRequest<{ learning: LearningOverview }>(learningPath(id), signal),
   /** The boards of these lectures, as many as one answer holds. */
   pictures: (lectures: string[], signal: AbortSignal) => orgRequest<LecturePictures>(withQuery('/lecture-pictures', { of: lectures.join() }), signal),

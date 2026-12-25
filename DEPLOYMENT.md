@@ -206,7 +206,7 @@ Leave it unset to disable external providers. `*` lets staff enter any public HT
 `https://integrate.api.nvidia.com/v1`. Prefer exact URLs in production: with `*`, anyone who can edit AI provider
 settings (`ai.config.write`) can send learner prompts, uploaded study text and tutor context to a host of their choice.
 Endpoints must use HTTPS with a DNS hostname; IP addresses, ports, query strings and embedded credentials are rejected,
-and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` and `SEARCH_LIMIT` rate limits.
+and provider redirects are not followed. Keep the `LEARNING_AI_LIMIT` rate limit.
 
 Staff enter provider keys in **AI → Models**, each for one endpoint, where they are sealed with `CONFIG_ENCRYPTION_KEY`
 and never shown again. A key whose endpoint the deployment no longer approves stays unused.

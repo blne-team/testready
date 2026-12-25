@@ -37,11 +37,6 @@ export interface SiteLanguages {
   contentLocale: Locale
 }
 
-export interface SiteLanguageSettings extends SiteLanguages {
-  /** 0 until an owner first saves the setting. */
-  revision: number
-}
-
 /**
  * Until an owner saves the setting, the site offers every supported interface language, each of which translates the whole
  * interface, with the source language as the default and content language.

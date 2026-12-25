@@ -2,7 +2,6 @@ import { onUnmounted, ref } from 'vue'
 import { materialLimits, type HostedErrorCode } from '@testready/shared'
 import { useSession } from './session'
 import { HostedRequestError, type HostedErrorDetails } from './http'
-import { StoredAnimationError } from '@/ui/animation'
 import { StoredImageError } from '@/ui/image'
 import type { TextKey } from '@/i18n/messages'
 import { useI18nStore, type NamedMessage } from '@/i18n/store'
@@ -75,20 +74,15 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   attempt_conflict: 'savedConflict',
   invalid_action: 'practiceInvalidAction',
   no_mistakes: 'practiceNoMistakes',
-  mistake_board_too_large: 'mistakeBoardTooLarge',
   exam_changed: 'examChanged',
   feedback_limit: 'lectureFeedbackLimit',
   lecture_changed: 'lectureChanged',
   answer_limit: 'lessonAnswerLimit',
-  board_changed: 'boardConflict',
-  board_save_too_large: 'boardSaveTooLarge',
   plot_expressions_too_long: 'plotExpressionsTooLong',
-  details_changed: 'boardDetailsChanged',
   syllabus_limit: 'syllabusLimit',
   file_storage_limit: quotaMessage('fileQuotaFull', true),
   text_storage_limit: quotaMessage('textQuotaFull', true),
   learning_limit: quotaMessage('learningQuotaFull', false),
-  board_limit: quotaMessage('boardQuotaFull', false),
   answer_too_long: 'answerTooLong',
   lesson_media_unknown: listMessage('lessonMediaUnknown', 'media'),
   lesson_id_taken: listMessage('lessonIdTaken', 'ids'),
@@ -154,7 +148,6 @@ export function codeMessage(code: string, details: HostedErrorDetails = {}, stat
  */
 export function requestMessage(error: unknown, fallback: TextKey): RequestMessage {
   if (error instanceof StoredImageError) return storedImageMessages[error.reason]
-  if (error instanceof StoredAnimationError) return 'lessonAnimationInvalid'
   if (!(error instanceof HostedRequestError)) return fallback
   return (error.code && codeMessage(error.code, error.details, error.status)) || statusMessages[error.status] || fallback
 }

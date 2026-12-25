@@ -29,7 +29,6 @@ export const roles = {
   edit: (g: string) => `(${staff(g, 'content.write')} OR ${owner(g, 'personal.manage')})`,
   publish: (g: string) => staff(g, 'content.publish'),
   narrate: (g: string) => `(${staff(g, 'content.write')} OR (${owner(g, 'personal.manage')} AND ${allowed('speech.use', '?1')}))`,
-  previewGuide: (g: string) => staff(g, 'content.tutor.preview'),
 }
 export type Role = keyof typeof roles
 
@@ -200,14 +199,14 @@ export const learningFields = `g.id, g.collection_id AS collectionId, g.owner_id
   g.draft, ${removable('learning')} AS removable, ${lastChange('g.id')} AS changed`
 // The editor lists modules and lectures with their editable details (`details`, the draft without the lesson), so a
 // details edit saves without reading the item first.
-export const moduleFields = `m.id, m.learning_id AS learningId, m.revision, ${publishedRevision('module', 'm')} AS publishedRevision,
+const moduleFields = `m.id, m.learning_id AS learningId, m.revision, ${publishedRevision('module', 'm')} AS publishedRevision,
   m.draft AS details, ${removable('module')} AS removable, ${lastChange('m.id')} AS changed`
-export const lectureFields = `l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision, ${publishedRevision('lecture', 'l')} AS publishedRevision,
+const lectureFields = `l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision, ${publishedRevision('lecture', 'l')} AS publishedRevision,
   json_remove(l.draft, '$.lesson') AS details, ${removable('lecture')} AS removable, ${lastChange('l.id')} AS changed,
   (SELECT COUNT(*) FROM lecture_pages page WHERE ${onLessonPage('page', 'l.id', 'draft')}) AS pages`
 /** The syllabus order the editor lists modules and lectures in. */
-export const moduleOrder = `json_extract(m.draft, '$.position'), json_extract(m.draft, '$.title') COLLATE NOCASE, m.id`
-export const lectureOrder = `json_extract(l.draft, '$.position'), json_extract(l.draft, '$.title') COLLATE NOCASE, l.id`
+const moduleOrder = `json_extract(m.draft, '$.position'), json_extract(m.draft, '$.title') COLLATE NOCASE, m.id`
+const lectureOrder = `json_extract(l.draft, '$.position'), json_extract(l.draft, '$.title') COLLATE NOCASE, l.id`
 
 type Standing = 'state' | 'changed'
 /** Where a row stands and who changed it last, from its revisions and `lastChange`. */

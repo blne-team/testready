@@ -1,7 +1,7 @@
 import {
-  AudioLines, BookMarked, Bot, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, DoorOpen, Dumbbell, FileText, GalleryHorizontalEnd, Gauge, History, Inbox,
-  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, ScrollText, Search, Settings2, ShieldCheck, Tags,
-  UserRound, Users, UsersRound,
+  AudioLines, Bot, ChartColumn, ClipboardCheck, Compass, Cpu, DoorOpen, Dumbbell, FileText, Gauge, History, Inbox,
+  GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, Library, ListChecks, ListX, MessageSquareWarning, Mic, Presentation, Puzzle, ScrollText, Settings2, ShieldCheck, Tags,
+  Users, UsersRound,
 } from '@lucide/vue'
 
 /**
@@ -16,22 +16,15 @@ export const domainIcons = {
   explore: Compass,
   myPractice: Dumbbell,
   practiceRecords: ChartColumn,
-  search: Search,
   // Learning
-  learning: BookMarked,
   lecture: Presentation,
   lectureFeedback: MessageSquareWarning,
   checkpoint: ClipboardCheck,
-  checkpointResults: ClipboardList,
-  board: LayoutTemplate,
   mistakeBoard: ListX,
   material: FileText,
-  document: GalleryHorizontalEnd,
-  chats: MessagesSquare,
   // Content and people
   collection: Library,
   practiceSet: ListChecks,
-  account: UserRound,
   accounts: Users,
   group: UsersRound,
   role: ShieldCheck,

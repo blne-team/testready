@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import type { Course, GivenCourse, LearningPlace, SubjectCourses, LockedContent } from './course.ts'
 import type { Authoring, ItemPage } from './authored.ts'
-import type { BoardItemsPage } from './board.ts'
 import type { LearnerLesson, LessonAnswer, LessonDocument, LessonHeader, LessonNarration } from './lesson.ts'
 import type { LessonProblem } from './lesson-checks.ts'
 import type { Item, ItemResponse } from './item.ts'
@@ -11,14 +10,13 @@ import type { MaterialFile, MaterialReference, MaterialSection, OwnMaterial } fr
 
 /**
  * Learning bounds. A syllabus has two levels: modules, each holding lectures. `modules` and `lectures` cap one learning,
- * and `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists, of which its front
- * page shows the latest `recentCheckpoints` completed ones, and its path opened out whole up to `pathWhole` lectures. A learning or lecture cites at most `references` sections,
+ * and `checkpointAttempts` the learner's most recent checkpoint attempts a learning's overview lists, and its path opened out whole up to `pathWhole` lectures. A learning or lecture cites at most `references` sections,
  * whose text an author or agent reads `sectionReads` at a time. How many learnings and boards an account keeps, and how
  * much it stores, are its quotas (`LearnerQuotas`).
  */
 export const learningLimits = {
-  title: 150, description: 4000, objectives: 2000, goal: 2000, references: 300, sectionReads: 16, questions: 200, guide: 4000,
-  modules: 200, lectures: 2000, checkpointAttempts: 100, recentCheckpoints: 3, pathWhole: 12,
+  title: 150, description: 4000, objectives: 2000, references: 300, sectionReads: 16, questions: 200, guide: 4000,
+  modules: 200, lectures: 2000, checkpointAttempts: 100, pathWhole: 12,
 } as const
 
 /**
@@ -28,29 +26,14 @@ export const learningLimits = {
 const syllabusEntryBytes = 96
 export const syllabusBodyBytes = (learningLimits.modules + learningLimits.lectures) * syllabusEntryBytes
 
-/**
- * A cited section as a learning's overview lists it, without its text, which its reader and document viewer read with
- * the material: a learning cites up to `learningLimits.references` sections.
- */
-export interface LearningMaterial extends Omit<MaterialSection, 'text' | 'format'> {
-  materialId: string
-  revision: number
-  title: string
-  edition: string
-  sourceUrl: string
-  /** The material's original, which a document viewer shows at the section's page (`viewerPage`). */
-  file: MaterialFile | null
-  viewerPage: number
-}
-
 export interface LearningInput {
   title: string
   description: string
-  /** The sections the whole learning draws on; chats about the learning or a learner's board use them. */
+  /** The sections the whole learning draws on. */
   references: MaterialReference[]
 }
 
-export interface LearningSummary {
+interface LearningSummary {
   id: string
   collectionId: string
   collectionTitle: string
@@ -105,26 +88,6 @@ export interface LectureSummary {
   revision: number
 }
 
-/** A learner's board inside a learning. */
-export interface LearningBoardSummary {
-  id: string
-  title: string
-  goal: string
-  detailsRevision: number
-}
-
-/**
- * A learner's board with the learning it belongs to. A lecture's board (`lectureId`) takes the lecture's title and has no
- * goal; it is not renamed or deleted on its own, and goes with its lecture. A Mistake board (`mistakes`) is one of the
- * learner's own, laid out from their open mistakes in the learning when they made it.
- */
-export interface LearningBoard extends LearningBoardSummary {
-  learningId: string
-  learningTitle: string
-  lectureId: string | null
-  mistakes: boolean
-}
-
 /** A practice attempt a lecture's checkpoint started. */
 export interface LectureAttempt {
   id: string
@@ -147,7 +110,6 @@ export interface LearningMistake {
   source: 'lesson' | 'checkpoint'
   question: LearnerQuestion
   response: ItemResponse
-  answeredAt: number
   key: Item | null
   aiFeedback?: string
 }
@@ -170,17 +132,12 @@ export interface LearningOverview extends LearningSummary {
    * their titles and places as their drafts have them, listed as coming soon, which the learner cannot open.
    */
   upcoming: LectureSummary[]
-  /** The sections the learning cites that the learner can read. */
-  sections: LearningMaterial[]
-  boards: LearningBoardSummary[]
   /** The learner's own materials in the learning. */
   materials: OwnMaterial[]
   /** How many open mistakes the learner has in the learning. */
   mistakes: number
   /** The learner's checkpoint attempts in the learning, newest first: at most `learningLimits.checkpointAttempts`. */
   attempts: LectureAttempt[]
-  /** What the member can do here: open its editor, keep boards and materials of their own in it, and ask its tutor. */
-  can: { edit: boolean; keepWork: boolean; ask: boolean }
 }
 
 export interface LearningLecture extends Omit<LectureInput, 'references' | 'practice'>, LectureSummary {
@@ -370,7 +327,7 @@ export interface LearningWorkspace {
    * live as saved); prepare lecture narration with the site's speech provider (staff editors, or the owner with
    * read-aloud granted); and preview the guide with the tutor.
    */
-  can: { edit: boolean; publish: boolean; narrate: boolean; previewGuide: boolean }
+  can: { edit: boolean; publish: boolean; narrate: boolean }
 }
 
 /**
@@ -435,19 +392,6 @@ export interface LecturePicture { lecture: string; lesson: LearnerLesson; positi
 export interface LecturePictures { items: LecturePicture[]; rest: string[] }
 
 /**
- * A published lecture as the browser plays it, made from its read (`LectureRead`) and the rest of its lesson's pages
- * (`LearnerLessonPages`): the lecture with its whole lesson and narration, and the learner's board on it, the board its
- * lesson's pages sit on, once the learner has one. The learner's first change creates it with the board create call
- * naming the lecture; from then on it is read and saved as any of their boards. `content` is a page of its items.
- */
-export interface LecturePage {
-  lecture: LearningLecture
-  board: { id: string; content: BoardItemsPage } | null
-  /** Where the learner left the lesson at the lecture's published revision; null when they have not started it. */
-  position: LessonPosition | null
-}
-
-/**
  * A page of a published lesson's pages as a learner reads them, in order, at the published revision `revision`: at most
  * `pageLimits.lessonPages` pages, fewer once they hold `pageLimits.lessonBytes` (at least one), with the prepared
  * narration of their steps (null when the site has no speech provider or none is prepared) and the learner's answers to
@@ -463,15 +407,13 @@ export interface LearnerLessonPages {
 }
 
 /**
- * `GET /learning/learnings/:id/lectures/:lectureId` as it answers: the lecture with its lesson's header and first page of
- * pages (`lesson`), the learner's board on it, and the step they left the lesson at (null when they have not started it).
- * The browser reads the rest of the pages and makes the `LecturePage` it plays.
+ * `GET …/learnings/:id/lectures/:lectureId` as it answers: the lecture with its lesson's header and first page of
+ * pages (`lesson`), and the step they left the lesson at (null when they have not started it). The browser reads the rest
+ * of the pages.
  */
 export interface LectureRead {
   lecture: Omit<LearningLecture, 'lesson' | 'narration'> & { lesson: Omit<LearnerLesson, 'pages'> }
   lesson: LearnerLessonPages
-  /** The member's board on the lecture, once they have one. */
-  board: string | null
   step: number | null
 }
 
@@ -508,7 +450,7 @@ export interface LectureFeedbackInput {
 }
 
 /**
- * A learner's feedback as the site's owner reads it (`GET /manager/data/lecture-feedback`), newest first, without who
+ * A learner's feedback as staff read it (`GET …/lecture-feedback`), newest first, without who
  * sent it: the lecture and its learning by their current titles, and where in the lesson the learner was.
  */
 export interface LectureFeedback extends LectureFeedbackInput {

@@ -1,5 +1,5 @@
 import { sessionLimits } from '@testready/shared'
-import { sqlNow } from '../platform/access-sql'
+import { sqlNow } from '../platform/clock'
 import { digest } from '../platform/digest'
 
 /** The person signed in to this browser. */

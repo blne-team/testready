@@ -3,7 +3,6 @@ import type { FileUse } from '../platform/quotas'
 import { sweepStoredFiles, type StoredFileKind } from '../platform/stored-objects'
 import { materialFileUse } from '../catalog/materials'
 import { questionImageUse } from '../catalog/question-images'
-import { boardImageUse } from './board-images'
 import { lectureMediaUse } from './lecture-media'
 import { narrationClipUse } from './narration-clips'
 
@@ -14,7 +13,6 @@ import { narrationClipUse } from './narration-clips'
 const fileUses = {
   question_image: questionImageUse,
   material_file: materialFileUse,
-  board_image: boardImageUse,
   lecture_media: lectureMediaUse,
   narration_clip: narrationClipUse,
 } as const satisfies Record<StoredFileKind, string>
@@ -23,15 +21,14 @@ const fileUses = {
 export const removeUnusedFiles = (env: Bindings) => sweepStoredFiles(env, fileUses)
 
 /**
- * SQL: the bytes of files member `member` keeps (`FileUse`), which their file quota bounds: the images on their boards, the
+ * SQL: the bytes of files member `member` keeps (`FileUse`), which their file quota bounds: the
  * originals of their own materials and the files of the lectures of their own learnings, each while it is within its claim
  * window or used (`fileUses`, the sweep's rule).
  */
 export const fileUse: FileUse = (member, windowStart, except = 'NULL') => `COALESCE((SELECT SUM(file.bytes) FROM stored_files file
     WHERE file.organization_id = ?1 AND file.key IS NOT ${except} AND file.key IN (
-      SELECT id FROM board_images WHERE organization_id = ?1 AND member_id = ${member}
-      UNION ALL SELECT id FROM material_files WHERE organization_id = ?1 AND owner_id = ${member}
+      SELECT id FROM material_files WHERE organization_id = ?1 AND owner_id = ${member}
       UNION ALL SELECT m.id FROM learnings g JOIN learning_lectures l ON l.organization_id = ?1 AND l.learning_id = g.id
         JOIN lecture_media m ON m.organization_id = ?1 AND m.lecture_id = l.id WHERE g.organization_id = ?1 AND g.owner_id = ${member})
     AND (file.created_at >= ${windowStart} OR CASE file.kind
-      ${(['board_image', 'material_file', 'lecture_media'] as const).map(kind => `WHEN '${kind}' THEN ${fileUses[kind]}`).join(' ')} END)), 0)`
+      ${(['material_file', 'lecture_media'] as const).map(kind => `WHEN '${kind}' THEN ${fileUses[kind]}`).join(' ')} END)), 0)`

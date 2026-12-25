@@ -132,22 +132,10 @@ export type BoardBox = z.infer<typeof boardBox>
  * place on its page, which only the browser knows (a flow region stacks its objects by their rendered size). It may be
  * smaller than an item, down to nothing for an object scrolled out of its region.
  */
-export const measuredBox = z.strictObject({
+const measuredBox = z.strictObject({
   x: coordinate, y: coordinate, width: z.number().min(0).max(boardObjectLimits.dimension), height: z.number().min(0).max(boardObjectLimits.dimension),
 })
 export type MeasuredBox = z.infer<typeof measuredBox>
-/** The part of a board in view, in board units: any size, as a board zoomed out shows much of it at once. */
-export const boardView = z.strictObject({
-  x: coordinate, y: coordinate, width: z.number().min(0).max(2 * boardObjectLimits.coordinate), height: z.number().min(0).max(2 * boardObjectLimits.coordinate),
-})
-export type BoardView = z.infer<typeof boardView>
-/** An area of the board as a `BoardView`, within the board's bounds. */
-export function boardViewOf({ x, y, width, height }: { x: number; y: number; width: number; height: number }): BoardView {
-  const { coordinate } = boardObjectLimits
-  const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
-  return { x: clamp(x, -coordinate, coordinate), y: clamp(y, -coordinate, coordinate), width: clamp(width, 0, 2 * coordinate), height: clamp(height, 0, 2 * coordinate) }
-}
-
 
 /**
  * A published material revision whose original a document viewer shows, and a page of it, from 1: a PDF's page, or the
@@ -156,14 +144,10 @@ export function boardViewOf({ x, y, width, height }: { x: number; y: number; wid
 export const documentRef = materialReference.pick({ materialId: true, revision: true })
 /** A page of a material's original, from 1; a document has as many pages as its file holds. */
 export const documentPageNumber = z.int().min(1)
-/** One page of a material's original: what a document viewer shows, and what a learner may ask the tutor about. */
-export const documentPageRef = documentRef.extend({ page: documentPageNumber }).strict()
 export type DocumentRef = z.infer<typeof documentRef>
-export type DocumentPageRef = z.infer<typeof documentPageRef>
 
 /** A language tag, such as `en` or `pt-BR`. */
 export const languageTag = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
-
 
 /**
  * A lesson's own bounds. A lesson holds any number of pages, regions, objects and steps; each object keeps the bounds of
@@ -213,33 +197,3 @@ export function boardObjectText(item: ObjectWords): string {
     default: return item.alt ?? ''
   }
 }
-
-/**
- * Pieces of `text` of at most `max` characters, in order, joined back into `text`: whole segments of `granularity` (in
- * `language`) packed together, and a segment longer than `max` in pieces of the next finer granularity, down to characters.
- */
-function packed(text: string, max: number, language: string | undefined, granularity: 'sentence' | 'word' | 'grapheme'): string[] {
-  if (text.length <= max) return [text]
-  const finer = { sentence: 'word', word: 'grapheme', grapheme: undefined } as const
-  const parts: string[] = []
-  let part = ''
-  for (const { segment } of new Intl.Segmenter(language, { granularity }).segment(text)) {
-    const pieces = segment.length > max && finer[granularity] ? packed(segment, max, language, finer[granularity]) : [segment]
-    for (const piece of pieces) {
-      if (part.length + piece.length > max) {
-        parts.push(part)
-        part = ''
-      }
-      part += piece
-    }
-  }
-  return part ? [...parts, part] : parts
-}
-
-/**
- * Words for the board as the text items or notes they take, in order: one when they fit one item
- * (`boardObjectLimits.textChars`), else as many as they need, split between sentences of their `language`, so none of
- * them is left out. An excerpt the learner takes and a Mistake board's cards are laid out with it.
- */
-export const boardTextParts = (text: string, language?: string) =>
-  packed(text, boardObjectLimits.textChars, language, 'sentence').map(part => part.trim()).filter(Boolean)

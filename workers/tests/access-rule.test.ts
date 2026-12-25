@@ -338,7 +338,7 @@ describe('the access rule', () => {
     const [mine, hidden] = [await org.resource('collection'), await org.resource('collection')]
     await org.give(person.space, mine, 'author')
     await org.give(person.space, mine, 'preview-visitor')
-    expect(await capabilities(person.scope, [mine, hidden])).toEqual(new Map([[mine, ['content.discover', 'content.read', 'content.write', 'content.tutor.preview']]]))
+    expect(await capabilities(person.scope, [mine, hidden])).toEqual(new Map([[mine, ['content.discover', 'content.read', 'content.write']]]))
     const agent = await org.agent(person)
     await org.give(agent.id, org.id, 'preview-visitor')
     await org.give(agent.id, org.id, 'publisher')

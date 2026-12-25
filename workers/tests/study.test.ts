@@ -74,7 +74,7 @@ describe('studying', () => {
     const status = async () => [(await org.call(alice, `/learnings/${learning}`)).status, (await read()).status]
     expect(await status()).toEqual([404, 404])
     await expectStatus(publish(['learning', learning, 0]), 200)
-    expect(await overview()).toMatchObject({ title: 'Foundations', modules: [], lectures: [], locked: null, can: { edit: false, keepWork: true, ask: false } })
+    expect(await overview()).toMatchObject({ title: 'Foundations', modules: [], lectures: [], locked: null })
     await expectStatus(publish(['lecture', lecture, 1]), 200)
     expect(await status()).toEqual([200, 404])
     await expectStatus(publish(['module', module, 0]), 200)
@@ -105,7 +105,7 @@ describe('studying', () => {
     const visitor = await org.member('visitor')
     await org.letIn(visitor.id, module)
     const { overview, read, place } = studying(fixture, visitor)
-    expect(await overview()).toMatchObject({ modules: [{ id: module }], lectures: [{ id: lecture }], locked: null, upcoming: [{ id: coming, title: 'Coming' }], can: { keepWork: false } })
+    expect(await overview()).toMatchObject({ modules: [{ id: module }], lectures: [{ id: lecture }], locked: null, upcoming: [{ id: coming, title: 'Coming' }] })
     await org.give(visitor.id, 'preview-visitor', collection)
     expect((await overview()).locked).toMatchObject({ note: 'Ask us.', modules: [{ id: locked, title: 'The rest' }], lectures: [{ id: closed, title: 'Closed' }] })
     expect([(await read()).status, (await read(closed)).status, (await read(coming)).status]).toEqual([200, 404, 404])
@@ -122,13 +122,12 @@ describe('studying', () => {
     const fixture = await lectureFixture({ references }, org, collection)
     await fixture.publishAll()
     const alice = await org.member('alice', 'learner')
-    const { lecture, overview, answer } = studying(fixture, alice)
+    const { lecture, answer } = studying(fixture, alice)
     const read = await lecture()
-    expect(read).toMatchObject({ lecture: { title: 'Study and practise', objectives: 'Explain the method.', practice: null, revision: 1 }, board: null, step: null, lesson: { revision: 1, answers: {}, nextCursor: null } })
+    expect(read).toMatchObject({ lecture: { title: 'Study and practise', objectives: 'Explain the method.', practice: null, revision: 1 }, step: null, lesson: { revision: 1, answers: {}, nextCursor: null } })
     expect(read.lesson.pages).toEqual(learnerLesson(fixture.lesson).pages)
     expect(JSON.stringify(read)).not.toContain('The supply side is the primary.')
     expect(Object.keys(read.lesson.narration!)).toEqual(['s1', 's2'])
-    expect((await overview()).sections).toMatchObject([{ id: references[0]!.sectionId, title: 'Reference', locator: 'Page 1' }])
 
     // Each answer is graded and kept, and the same one again answers as it did.
     for (let times = 0; times < 2; times++) expect((await json(await answer(wrong))).answer.correct).toBe(false)
@@ -137,12 +136,8 @@ describe('studying', () => {
     expect(await count('SELECT COUNT(*) AS count FROM attempt_answers WHERE member_id = ?', alice.id)).toBe(2)
     expect((await answer(right, 'missing')).status).toBe(400)
     expect((await answer({ kind: 'choice', selected: ['z'] })).status).toBe(400)
-    const board = newId()
-    await sql(`INSERT INTO resources (organization_id, id, kind, parent_id) VALUES (?, ?, 'board', ?)`, org.id, board, alice.id)
-    await sql('INSERT INTO boards (organization_id, id, member_id, learning_id, lecture_id, updated_at) VALUES (?, ?, ?, ?, ?, 0)', org.id, board, alice.id, fixture.learning, fixture.lecture)
-    expect((await lecture()).board).toBe(board)
-    // Another learner has their own place, answers and board.
-    expect(await studying(fixture, await org.member('bob', 'learner')).lecture()).toMatchObject({ board: null, step: null, lesson: { answers: {} } })
+    // Another learner has their own place and answers.
+    expect(await studying(fixture, await org.member('bob', 'learner')).lecture()).toMatchObject({ step: null, lesson: { answers: {} } })
   })
 
   it('shows a lecture as its board: the page the learner is on, or the first, and no key', async () => {
@@ -266,7 +261,7 @@ describe('studying', () => {
     await expectStatus(mine(`/lectures/${lecture}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
     const { home, overview, answer, place } = studying({ org, learning, lecture } as LectureFixture, alice)
     expect((await json(await org.call(alice, '/learnings'))).items).toMatchObject([{ id: learning, owned: true, lectures: 1 }])
-    expect(await overview()).toMatchObject({ owned: true, can: { edit: true }, lectures: [{ id: lecture }] })
+    expect(await overview()).toMatchObject({ owned: true, lectures: [{ id: lecture }] })
     await expectStatus(answer(right), 200)
     await expectStatus(place(3), 204)
     expect((await org.call(org.owner, `/learnings/${learning}`)).status).toBe(404)

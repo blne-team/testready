@@ -151,7 +151,7 @@ export type ImageRefusal = 'not_allowed' | 'unavailable' | 'rate_limited'
  * Why the request's account cannot generate images with the site's image provider, or null when it can: the check
  * `generateImage` makes first, and a tutor run makes before offering its image tool.
  */
-export async function imageGenerationRefusal(c: RequestContext): Promise<Exclude<ImageRefusal, 'rate_limited'> | null> {
+async function imageGenerationRefusal(c: RequestContext): Promise<Exclude<ImageRefusal, 'rate_limited'> | null> {
   const scope = c.get('scope')
   if (!(await authorize(scope, 'images.generate', scope.organization)).allowed) return 'not_allowed'
   return (await siteMedia(c)).image ? null : 'unavailable'

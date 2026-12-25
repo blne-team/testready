@@ -10,7 +10,7 @@ import { uuidPattern } from './ids.ts'
 
 /**
  * A practice set's draft in the manager workspace, and the revision learners practise when it is published. The draft's
- * questions are rows, which `GET /manager/practice-sets/:id` reads a page at a time (`PracticeSetPage`).
+ * questions are rows, which `GET …/practice-sets/:id` reads a page at a time (`PracticeSetPage`).
  */
 export interface PracticeSetSummary extends Authoring {
   id: string
@@ -29,11 +29,6 @@ export interface PracticeSetSummary extends Authoring {
 export interface PracticeSetPage extends ItemPage<Question> {
   practiceSet: PracticeSetSummary
 }
-/** A practice set as the browser edits it, every question in order: `revision` is null for a new draft. */
-export interface PracticeSetForm extends Omit<PracticeSetSummary, 'revision' | 'questionCount'> {
-  revision: number | null
-  questions: Question[]
-}
 
 const imageDescription = z.string().trim().max(questionImageLimits.descriptionChars)
 
@@ -46,7 +41,7 @@ export const questionSchema = z.strictObject({ id: questionId, item, image: ques
 const position = z.number().int().min(0)
 
 /**
- * One request of a practice set's save (`PUT /manager/practice-sets/:id`), at most `practiceSetLimits.batchBytes` of JSON
+ * One request of a practice set's save (`PUT …/practice-sets/:id`), at most `practiceSetLimits.batchBytes` of JSON
  * and `practiceSetLimits.batchQuestions` questions:
  * the title, whether the set is for exams only, and changes to the draft's question rows, each at its position in the set: `questions` added or changed,
  * `moved` to another position, `removed`. `revision` is null for the request that creates the draft, else the revision the

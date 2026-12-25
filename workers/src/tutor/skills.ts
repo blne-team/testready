@@ -1,22 +1,13 @@
-import { tutorSkillLimits, type TutorSkill, type TutorSkillInput, dayMs } from '@testready/shared'
-import { liveAccount, siteStaffAccess } from '../platform/access-sql'
-
-import { auditStatement } from '../platform/audit'
-import { AccountRepository } from '../platform/request'
-import { decodeSkill, enabledRoom } from './skill-file'
+import { tutorSkillLimits, type TutorSkill, type TutorSkillInput } from '@testready/shared'
+import { ScopedRepository } from '../access/repository'
+import { allowed } from '../access/rule'
+import { decodeSkill } from './skill-file'
 
 /**
- * Tutor skills follow the Agent Skills pattern: the agent sees each enabled skill's name and description, and loads the
- * full instructions with the `use_skill` tool only when the learner's request calls for it. Skills shape how the tutor
- * answers; they never widen what it may read, which stays limited to the turn's authorized context and tools.
- * AI configuration editors manage the skills in D1.
+ * Ways of teaching follow the Agent Skills pattern: the assistant sees each enabled skill's name and description, and loads
+ * the full instructions with `use_skill` only when a request calls for it. Skills shape how it teaches; they never widen
+ * what it may read.
  */
-export interface TutorSkillEntry {
-  id: string
-  name: string
-  description: string
-  instructions: string
-}
 
 /** An organization's enabled skills, read once per run. */
 export async function enabledSkills({ db, organization }: { db: D1Database; organization: string }) {
@@ -28,65 +19,48 @@ export async function enabledSkills({ db, organization }: { db: D1Database; orga
   })
 }
 
-/** The skill catalogue as it appears in the tutor's instructions. */
-export function skillCatalog(skills: TutorSkillEntry[]) {
-  return skills.map(skill => `- ${skill.name}: ${skill.description}`).join('\n')
-}
-
-/** The skills tutor runs `r` loaded, one row (`skill`, the skill's id) per `use_skill` call their traces record. */
-const loadedSkills = `json_each(r.trace, '$.toolCalls') call ON json_extract(call.value, '$.name') = 'use_skill'`
-/**
- * How often the tutor loaded each skill in runs started since ?3, and how many replies reported since then came from runs
- * that loaded it: each counted once, over every skill, by skill id.
- */
-const skillUsage = `uses AS (SELECT json_extract(call.value, '$.skillId') AS skill, COUNT(*) AS count
-    FROM tutor_runs r JOIN ${loadedSkills} WHERE r.started_at > ?3 GROUP BY skill),
-  reports AS (SELECT json_extract(call.value, '$.skillId') AS skill, COUNT(DISTINCT t.id) AS count
-    FROM tutor_turns t JOIN tutor_runs r ON r.id = t.id JOIN ${loadedSkills} WHERE t.reported_at > ?3 GROUP BY skill)`
-
 type SkillRow = Omit<TutorSkill, 'enabled' | 'description'> & { enabled: number }
-type SkillSaveResult = 'saved' | 'conflict' | 'tutor_skill_name_taken' | 'tutor_skill_limit'
+const skillFields = 's.id, s.name, s.markdown, s.enabled, s.revision, s.updated_at AS updatedAt'
+const skillOf = (row: SkillRow): TutorSkill => ({ ...row, description: decodeSkill(row.markdown).description as string, enabled: row.enabled === 1 })
+/** Why a skill was not saved, though it is as its editor read it. */
+type SkillRefusal = 'tutor_skill_name_taken' | 'tutor_skill_limit'
 
-/** Skills as AI configuration readers see them, with how often the tutor used each and how many such replies were reported. */
-export class TutorSkillRepository extends AccountRepository {
-
+/** The skills of an organization, as those who set its AI up keep them. */
+export class TutorSkills extends ScopedRepository {
   async list(): Promise<TutorSkill[]> {
-    const since = Date.now() - tutorSkillLimits.usageDays * dayMs
-    const { results } = await this.db.prepare(`WITH ${skillUsage}
-      SELECT s.id, s.name, s.markdown, s.enabled, s.revision, s.updated_at AS updatedAt,
-        COALESCE(uses.count, 0) AS uses, COALESCE(reports.count, 0) AS reports
-      FROM tutor_skills s LEFT JOIN uses ON uses.skill = s.id LEFT JOIN reports ON reports.skill = s.id
-      WHERE ${liveAccount('?1', siteStaffAccess('ai.config.read'), '?2')} ORDER BY s.name`).bind(...await this.args(), since).all<SkillRow>()
-    return results.map(row => ({ ...row, description: decodeSkill(row.markdown).description as string, enabled: row.enabled === 1 }))
+    const { results } = await this.prepare(`SELECT ${skillFields} FROM tutor_skills s WHERE s.organization_id = ?1 AND ${allowed('ai.config.read', '?1')} ORDER BY s.name`).all<SkillRow>()
+    return results.map(skillOf)
   }
 
-  /** Creates (`revision` null) or replaces a skill, checking its revision, unique name and the enabled limit; audited. */
-  async save(id: string, input: TutorSkillInput & { name: string }): Promise<SkillSaveResult> {
-    const access = liveAccount('?6', siteStaffAccess('ai.config.write'), '?7')
-    const capacity = `(?4 = 0 OR ${enabledRoom})`
-    const uniqueName = 'NOT EXISTS (SELECT 1 FROM tutor_skills WHERE name = ?2 AND id <> ?1)'
-    const write = input.revision === null
-      ? `INSERT INTO tutor_skills (id, name, markdown, enabled, revision, updated_at)
-          SELECT ?1, ?2, ?3, ?4, 0, ?5 WHERE ?8 IS NULL AND ${access} AND ${capacity} AND ${uniqueName}
-          ON CONFLICT(id) DO NOTHING`
-      : `UPDATE tutor_skills SET name = ?2, markdown = ?3, enabled = ?4, revision = revision + 1,
-          updated_at = ?5 WHERE id = ?1 AND revision = ?8 AND ${access} AND ${capacity} AND ${uniqueName}`
-    const { name, markdown, enabled, revision } = input
-    const [actor, token] = await this.args()
-    const [result] = await this.db.batch([
-      this.db.prepare(write).bind(id, name, markdown, enabled ? 1 : 0, Date.now(), actor, token, revision),
-      auditStatement(this.db, { actor, session: token, action: 'ai.tutor_skill_saved', target: id, detail: { name, enabled } }),
+  async one(id: string) {
+    const row = await this.prepare(`SELECT ${skillFields} FROM tutor_skills s WHERE s.organization_id = ?1 AND s.id = ?3 AND ${allowed('ai.config.read', '?1')}`, id).first<SkillRow>()
+    return row && skillOf(row)
+  }
+
+  /** Creates a skill (`revision` null) or replaces it at the revision read, within the number enabled at once; null when it moved on. */
+  async save(id: string, { name, markdown, enabled, revision }: TutorSkillInput & { name: string }): Promise<TutorSkill | SkillRefusal | null> {
+    const taken = '(SELECT COUNT(*) FROM tutor_skills WHERE organization_id = ?1 AND name = ?4 AND id <> ?3)'
+    const others = '(SELECT COUNT(*) FROM tutor_skills WHERE organization_id = ?1 AND enabled = 1 AND id <> ?3)'
+    const fits = `${allowed('ai.config.write', '?1')} AND ${taken} = 0 AND (?6 = 0 OR ${others} < ${tutorSkillLimits.enabled})`
+    const [saved, , state] = await this.db.batch([
+      revision === null
+        ? this.prepare(`INSERT INTO tutor_skills (organization_id, id, name, markdown, enabled, revision, updated_at) SELECT ?1, ?3, ?4, ?5, ?6, 0, ?7 WHERE ${fits} ON CONFLICT DO NOTHING RETURNING id`, id, name, markdown, Number(enabled), Date.now())
+        : this.prepare(`UPDATE tutor_skills SET name = ?4, markdown = ?5, enabled = ?6, revision = revision + 1, updated_at = ?7 WHERE organization_id = ?1 AND id = ?3 AND revision = ?8 AND ${fits} RETURNING id`,
+          id, name, markdown, Number(enabled), Date.now(), revision),
+      this.audit({ action: 'ai.skill_saved', target: id, detail: { name, enabled } }),
+      this.prepare(`SELECT ${taken} AS taken, ${others} AS others, (SELECT revision FROM tutor_skills WHERE organization_id = ?1 AND id = ?3) AS revision`, id, name),
     ])
-    if (result!.meta.changes === 1) return 'saved'
-    const state = await this.db.prepare(`SELECT
-        EXISTS (SELECT 1 FROM tutor_skills WHERE name = ?2 AND id <> ?1) AS taken,
-        ?3 = 1 AND (SELECT COUNT(*) FROM tutor_skills WHERE enabled = 1 AND id <> ?1) >= ?4 AS full,
-        (SELECT revision FROM tutor_skills WHERE id = ?1) AS current`)
-      .bind(id, name, enabled ? 1 : 0, tutorSkillLimits.enabled).first<{ taken: number; full: number; current: number | null }>()
-    const current = state?.current ?? null
-    if (current !== revision) return 'conflict'
-    if (state?.taken) return 'tutor_skill_name_taken'
-    if (state?.full) return 'tutor_skill_limit'
-    return 'conflict'
+    if (saved!.results.length) return this.one(id)
+    const now = state!.results[0] as { taken: number; others: number; revision: number | null }
+    if (now.revision !== revision) return null
+    return now.taken ? 'tutor_skill_name_taken' : enabled && now.others >= tutorSkillLimits.enabled ? 'tutor_skill_limit' : null
+  }
+
+  async remove(id: string, revision: number) {
+    const [gone] = await this.db.batch([
+      this.prepare(`DELETE FROM tutor_skills WHERE organization_id = ?1 AND id = ?3 AND revision = ?4 AND ${allowed('ai.config.write', '?1')} RETURNING id`, id, revision),
+      this.audit({ action: 'ai.skill_deleted', target: id, detail: null }),
+    ])
+    return gone!.results.length > 0
   }
 }

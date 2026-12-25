@@ -300,20 +300,6 @@ export function markdownWords(markdown: string): string {
   return words.join('')
 }
 
-/** The characters `plainMarkdown` writes as character references, which no Markdown rule nor `normalizeMathDelimiters` reads. */
-const literalReferences: Readonly<Record<string, string>> = { '\\': '&#92;', '[': '&#91;' }
-
-/**
- * Plain text as Markdown that reads as written, as the board's text items take it: every character that is markup
- * anywhere in a line (emphasis, code, links, math, tables, the marks of `markdown-it-mark`, `-sub` and `-sup`, entities)
- * escaped, and a line's opening `#`, `>`, `-`, `+` and `1.` or `1)` too. A backslash and a `[` become character references,
- * since `\[` and `\(` open math to `normalizeMathDelimiters`; each line's indent goes, which would make it a code block.
- */
-export const plainMarkdown = (text: string) => text.split('\n').map(line => line.trimStart()
-  .replace(/[\\[`*_<$~^=|&]/g, character => literalReferences[character] ?? `\\${character}`)
-  .replace(/^[#>+-]/, '\\$&')
-  .replace(/^(\d+)([.)])/, '$1\\$2')).join('\n')
-
 /** Render a single line (option text, short answer) without block wrappers. */
 export function renderInlineMarkdown(text: string, options: MarkdownRenderOptions): string {
   if (!text) return ''

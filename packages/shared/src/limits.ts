@@ -14,7 +14,7 @@ export const kibibyte = 1024
 export const mebibyte = 1024 * kibibyte
 export const gibibyte = 1024 * mebibyte
 /**
- * How long a learner's work (the items of a board, their place in a lesson) waits after their last change before it is
+ * How long a learner's place in a lesson waits after their last change before it is
  * saved, so a run of changes is one request; leaving the page or the tab saves at once.
  */
 export const autosaveDelayMs = 2000
@@ -41,16 +41,8 @@ export const storedFileLimits = {
  */
 export const groupPriority = { min: 0, max: 1000 } as const
 
-/**
- * The longest text read aloud in one speech request, which also bounds each clip of a lesson's narration. It fits every
- * speech provider of the registry: OpenAI takes 4,096 characters, Gemini's speech models 8,192 tokens of input, and Fish
- * Audio documents no maximum.
- */
-/**
- * Speech: the text of one request, and the pace a language's voice may take, as a multiple of the voice's own (the range
- * every provider that takes a pace accepts).
- */
-export const speechLimits = { textChars: 4000, speed: { min: 0.5, max: 2, step: 0.05, normal: 1 } } as const
+/** The pace a language's voice may take, as a multiple of the voice's own: the range every provider that takes a pace accepts. */
+export const speechLimits = { speed: { min: 0.5, max: 2, step: 0.05, normal: 1 } } as const
 /**
  * A clip of lesson narration: at most `chars` characters, so that a Worker can read speech of it with its word times, two
  * minutes in Mandarin, within the Free plan's CPU time, and the times fit the metadata of its stored file (R2's 8,192 bytes
@@ -67,25 +59,8 @@ export const narrationClipLimits = { chars: 600, phraseChars: 200, trusted: { ga
  */
 export const workerLimits = { subrequests: 50, requestBytes: 100_000_000 } as const
 
-/**
- * Board bounds. A board holds any number of items, each one row within the bounds of its kind (`boardObjectLimits`).
- * `selected` items go with a question; a tutor proposal adds or edits at most `proposal` items. A proposal whose turn
- * is never recorded expires after `proposalTtlMs`. Each board tool
- * result lists up to `collisions` overlapping item pairs.
- */
-export const boardLimits = {
-  selected: 24, pageSpots: 4, proposal: 32, collisions: 20, layoutGap: 24, proposalTtlMs: 30 * minuteMs,
-} as const
-
-/** D1's largest string or row (Cloudflare's published limit). */
-const d1ValueBytes = 2_000_000
-/**
- * D1's bounds (Cloudflare's published limits): a SQL statement is at most `statementBytes`, and a database at most
- * `databaseBytes` (on a paid plan; 500 MB on the Free plan). A Worker binds a list of rows as one JSON value of at most
- * half of D1's largest value, as `chunkBytes`, so a write of many rows (a board's items) takes as many statements of one
- * batch as its rows need.
- */
-export const d1Limits = { statementBytes: 100_000, chunkBytes: d1ValueBytes / 2, databaseBytes: 10_000_000_000 } as const
+/** The largest D1 database (Cloudflare's published limit, on a paid plan; 500 MB on the Free plan). */
+export const d1DatabaseBytes = 10_000_000_000
 
 /**
  * A practice set's draft holds its questions as rows, so a set holds any number of them. Its editor and importer save them
@@ -100,17 +75,14 @@ export const practiceSetLimits = { title: 150, batchBytes: 192 * kibibyte, batch
  */
 export const practiceSetImportLimits = { uploadConcurrency: 4, shownIssues: 10 } as const
 
-
 /**
- * Page sizes for hosted lists. `tutorConversations` pages one place's conversations and `tutorTurns` a conversation's
- * turns. The account export pages at most `exportRecords` records and stops adding records once a page passes
+ * Page sizes for hosted lists. A member's export pages at most `exportRecords` records and stops adding records once a page passes
  * `exportBytes` of JSON, as one record (a lecture's lesson) can be large. The catalog lists page too: the learner's
  * `learnings` and the `learningCollections` they may start one in, the `practiceSets` on Practice, the `exams` on Exams
  * and a collection's staff learnings (`collectionLearnings`); a practice set's editor reads its draft's questions
- * `practiceSetQuestions` at a time, fewer once a page holds `practiceSetBytes` of them (at least one). A board's items
- * are read `boardItems` at a time, fewer once a page holds `boardBytes` of stored JSON (at least one item), and a
- * published lesson's pages `lessonPages` at a time, fewer once they hold `lessonBytes`, so reading a page stays within
- * the Free plan's CPU time however large the board or the lesson. A finished attempt's review
+ * `practiceSetQuestions` at a time, fewer once a page holds `practiceSetBytes` of them (at least one). A published
+ * lesson's pages are read `lessonPages` at a time, fewer once they hold `lessonBytes`, so reading a page stays within
+ * the Free plan's CPU time however large the lesson. A finished attempt's review
  * reads `reviewQuestions` questions at a time, fewer once a page holds `reviewBytes` of them; a learning's editor lists a
  * material's sections (ids and locators) `materialSections` at a time, and a practice set release's questions for a
  * checkpoint `releaseQuestions` at a time, fewer once a page holds `releaseQuestionBytes` of prompts. A list's `cursor`
@@ -118,15 +90,11 @@ export const practiceSetImportLimits = { uploadConcurrency: 4, shownIssues: 10 }
  */
 export const pageLimits = {
   accounts: 25, groupMembers: 25, assignments: 50, auditEvents: 50, lectureFeedback: 50, practiceAttempts: 20, exportRecords: 100, exportBytes: 1_000_000,
-  tutorConversations: 24, tutorTurns: 20,
   learnings: 50, learningCollections: 50, practiceSets: 50, exams: 24, collectionLearnings: 50, practiceSetQuestions: 100,
-  practiceSetBytes: 256 * kibibyte, boardItems: 500, boardBytes: 256 * kibibyte, lessonPages: 20, lessonBytes: 256 * kibibyte,
+  practiceSetBytes: 256 * kibibyte, lessonPages: 20, lessonBytes: 256 * kibibyte,
   foundLectures: 50, accessRequests: 50, courseMaterials: 50, lecturePictures: 12, lecturePictureBytes: 128 * kibibyte,
   reviewQuestions: 50, reviewBytes: 256 * kibibyte, materialSections: 100, materialBytes: 64 * kibibyte, releaseQuestions: 100, releaseQuestionBytes: 256 * kibibyte,
-  mistakeBoardItems: 100, mistakeBoardBytes: 256 * kibibyte,
-  // A Mistake board's one request also needs identity, quota, the atomic write and its follow-up checks.
-  mistakeBoardPages: workerLimits.subrequests - 8,
-  managerGroups: 50, aiGroups: 50, managerCollections: 50, managerMaterials: 50, organizations: 50, agentPlaces: 100, collectionPreviewChoices: 50,
+  managerGroups: 50, aiGroups: 50, managerCollections: 50, managerMaterials: 50, organizations: 50, agentPlaces: 100,
   cursorChars: 2048,
 } as const
 
@@ -150,19 +118,14 @@ export const withEnvelope = (bytes: number) => bytes + kibibyte
 export const textBodyBytes = (chars: number) => withEnvelope(chars * 4)
 /**
  * Largest JSON request body, in bytes, by kind of request. Routes without their own limit use `default`; uploads have
- * their own limits next to their file contracts, as a material's section batches do (`materialBatchBodyBytes`). `board`
- * one save of changes to a learner's board (the browser sends a larger change in several saves), sized so validating it
- * and binding its rows takes at most about 3 ms of CPU on a new isolate, 9 ms with a plot of the largest size
- * (`tests/cpu-budget.test.ts`), within the Free plan's 10 ms; and `lesson` one save of a lesson's pages (an MCP request's
- * own bound is `agentRequestLimits`). `speech` is the longest text to read aloud in UTF-8, with framing.
+ * their own limits next to their file contracts, as a material's section batches do (`materialBatchBodyBytes`). `lesson`
+ * is one save of a lesson's pages (an MCP request's own bound is `agentRequestLimits`).
  */
 export const requestBodyLimits = {
   default: defaultBodyBytes,
   management: 128 * kibibyte,
   learning: 64 * kibibyte,
-  board: 64 * kibibyte,
   lesson: lessonBodyBytes,
   practiceSet: practiceSetLimits.batchBytes,
   tools: 96 * kibibyte,
-  speech: textBodyBytes(speechLimits.textChars),
 } as const

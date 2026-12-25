@@ -1,6 +1,6 @@
 import { boardObjectLimits } from './board-object.ts'
 import { itemLimits } from './item.ts'
-import { d1Limits, gibibyte, mebibyte, workerLimits } from './limits.ts'
+import { d1DatabaseBytes, gibibyte, mebibyte, workerLimits } from './limits.ts'
 import { materialFileLimits } from './material.ts'
 
 /**
@@ -29,7 +29,6 @@ export interface LearnerQuotas {
 }
 export const learnerQuotaKeys = ['fileBytes', 'textBytes', 'learnings', 'boards', 'answerChars'] as const satisfies readonly (keyof LearnerQuotas)[]
 
-
 /**
  * The quotas a new site starts with as its default: the counts the site kept before they were settings; 256 MiB of files,
  * about ten originals of the largest size a new site takes; and 4 MiB of text. A D1 database holds 500 MB on the Free
@@ -44,45 +43,18 @@ export const learnerQuotaDefaults = {
 
 /**
  * The range of each quota the owner may set; 0 keeps an account from adding any. Text is at most a whole D1 database
- * (`d1Limits.databaseBytes`); a written answer at most `itemLimits.responseChars`, the longest answer any request carries.
+ * (`d1DatabaseBytes`); a written answer at most `itemLimits.responseChars`, the longest answer any request carries.
  */
 export const learnerQuotaRanges = {
   fileBytes: { min: 0, max: 1024 * gibibyte },
-  textBytes: { min: 0, max: d1Limits.databaseBytes },
+  textBytes: { min: 0, max: d1DatabaseBytes },
   learnings: { min: 0, max: 10_000 },
   boards: { min: 0, max: 10_000 },
   answerChars: { min: 1, max: itemLimits.responseChars },
 } as const satisfies Record<keyof LearnerQuotas, { min: number; max: number }>
 
-/** Where an account's quotas come from: its own, its learner group's, or the site default. */
-type QuotaSource = 'account' | 'group' | 'site'
-
-/**
- * An account's quotas as Users shows them to the owner: its own (`personal`, null when it follows its group or the site),
- * the ones that apply (`effective`) and where they come from, and the bytes of files and of text it keeps now.
- */
-export interface AccountQuotas {
-  personal: LearnerQuotas | null
-  effective: LearnerQuotas
-  source: QuotaSource
-  fileUsed: number
-  textUsed: number
-}
-
-/** `PUT /manager/quotas/accounts/:id`: the account's own quotas (null removes them), guarded by the ones the owner read. */
-export interface AccountQuotasInput {
-  quotas: LearnerQuotas | null
-  expected: LearnerQuotas | null
-}
-
 /** A learner group's quotas, with its priority among the groups of an account in several. */
 export type GroupQuotas = LearnerQuotas & { priority: number }
-
-/** `PUT /manager/quotas/groups/:id`: the group's quotas (null removes them), guarded by the ones the owner read. */
-export interface GroupQuotasInput {
-  quotas: GroupQuotas | null
-  expected: GroupQuotas | null
-}
 
 /**
  * The site's own limits: `uploadBytes`, the largest file anyone uploads (a material's original, an image on a board or a
@@ -96,16 +68,6 @@ export interface SiteLimitValues {
   uploadBytes: number
   tutorBoardTokens: number
   tutorObjectChars: number
-}
-
-/**
- * The site's limits as Site → Limits edits them: its own and the default quotas of every account, at their revision;
- * `PUT /manager/site/limits` saves them at the revision the owner read.
- */
-export interface SiteLimits {
-  limits: SiteLimitValues
-  quotas: LearnerQuotas
-  revision: number
 }
 
 /** The site's limits a new site starts with: the largest original it took before this was a setting, and the tutor's reading. */

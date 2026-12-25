@@ -1,7 +1,7 @@
 import { http } from 'msw'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { aiSystemPromptLimits, aiUsageLimits, hostedAiProviders, newId, pageLimits, requestBodyLimits, type AiGroupAssignment, type ItemPage, type MemberAiAllowance } from '@testready/shared'
+import { aiSystemPromptLimits, aiUsageLimits, organizationDefaults, hostedAiProviders, newId, pageLimits, requestBodyLimits, type AiGroupAssignment, type ItemPage, type MemberAiAllowance } from '@testready/shared'
 import { openCredential } from '../src/ai/credentials'
 import { systemInstructions } from '../src/ai/model'
 import { agentSession, asAgent } from './helpers/agents'
@@ -36,7 +36,7 @@ const languageOf = () => JSON.parse(messageText(modelProvider.lastChat().body.me
 describe('the configuration', () => {
   it('starts empty, and is an organization\'s own', async () => {
     const [org, other] = [await organization(), await organization()]
-    const empty = { revision: 0, defaultProfileId: null, available: false, credentials: [], profiles: [], media: [], dailyTokens: aiUsageLimits.defaultDailyTokens, systemPrompt: '' }
+    const empty = { revision: 0, defaultProfileId: null, available: false, credentials: [], profiles: [], media: [], dailyTokens: organizationDefaults.dailyTokens, systemPrompt: '' }
     expect(await aiOf(org).read()).toMatchObject(empty)
     const { id, credentialId } = await aiOf(org).profile()
     expect(await aiOf(org).read()).toMatchObject({ available: true, defaultProfileId: id, profiles: [{ id, credentialId, endpoint: providerEndpoint, groups: 0 }] })

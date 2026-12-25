@@ -2,7 +2,6 @@ import { createRouter, createWebHashHistory, type RouteLocationNormalizedLoaded 
 import { accountPages, type Permission } from '@testready/shared'
 import type { TextKey } from '@/i18n/messages'
 import { pageNeeds } from './areas'
-import { samePlace } from './place'
 
 /**
  * How the shell frames a page: `page` is a centered reading column, `study` a full-height surface that brings its own
@@ -33,7 +32,7 @@ const teaching = { needs: pageNeeds('teaching'), partOf: 'teaching' } as const
 /** Learnings are written by staff, and by anyone who may make private ones of their own. */
 const writing = [...pageNeeds('teaching'), 'learning.create'] as const satisfies readonly Permission[]
 
-export const router = createRouter({
+const router = createRouter({
   history: createWebHashHistory(),
   // Back and forward restore the scroll position, a link to a section scrolls to it, and a new page starts at the top. A
   // change of query alone keeps the position.
@@ -41,7 +40,7 @@ export const router = createRouter({
     if (saved) return saved
     const target = document.getElementById(to.hash.slice(1))
     if (target) return { el: target, top: Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0 }
-    return to.path === from.path || samePlace(to, from) ? undefined : { top: 0 }
+    return to.path === from.path ? undefined : { top: 0 }
   },
   routes: [
     { path: '/', name: 'start', component: () => import('@/features/account/StartView.vue') },

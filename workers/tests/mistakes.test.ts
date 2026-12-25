@@ -79,8 +79,8 @@ describe('mistakes in a learning', () => {
     // Wrong wherever it was asked: this was practising the whole set. A question no checkpoint asks is the set's alone.
     await alice.answer(await alice.move(await alice.answer(await whole(), 'A'), 1), 'A')
     const from = { id: lecture, title: 'Study and practise' }
-    const lessonMistake = { lecture: from, source: 'lesson', question: { id: 'check', item: itemView(lessonItem) }, response: choose('B'), answeredAt: expect.any(Number), key: lessonItem }
-    const setMistake = { lecture: from, source: 'checkpoint', question: { id: questions[0]!.id, item: itemView(questions[0]!.item) }, response: choose('A'), answeredAt: expect.any(Number), key: questions[0]!.item }
+    const lessonMistake = { lecture: from, source: 'lesson', question: { id: 'check', item: itemView(lessonItem) }, response: choose('B'), key: lessonItem }
+    const setMistake = { lecture: from, source: 'checkpoint', question: { id: questions[0]!.id, item: itemView(questions[0]!.item) }, response: choose('A'), key: questions[0]!.item }
     expect(await alice.mistakes(learning)).toEqual([lessonMistake, setMistake])
     // Another lecture's checkpoint asks the same question: it is one mistake still.
     await addPublished('Later', { practice })

@@ -74,7 +74,6 @@ Learner permissions keep today's names. They now apply at a scope instead of the
 | **Content staff** | | |
 | `content.read`, `content.write`, `content.publish` | Read drafts and keys, edit, publish and archive. Creating a collection needs `content.write` at the organization | Organization, collection, learning |
 | `content.audience.write` | See, give and remove learner roles on this content, say who can open each item, answer requests for it, and edit its note on getting access. It needs no right to read drafts. The holder can look up groups by name, but not their members | Organization, collection |
-| `content.tutor.preview` | Try the tutor on a draft guide, which needs `content.read` | Organization, collection, learning |
 | **People staff** | | |
 | `members.read`, `members.invite`, `members.suspend` | See, invite and suspend members. Inviting includes withdrawing an invitation | Organization |
 | `members.recover`, `members.sessions.revoke` | Recovery links and ending sessions, within the [recovery rule](organizations.md#recovering-an-account) | Organization |
@@ -110,7 +109,7 @@ Prerequisites stay as today: for example, `practice.submit` works only together 
 | **Auditor** | Organization | `audit.view` |
 | **Group manager** | Group | `groups.read`, `groups.members.read`, `groups.members.write` |
 | **Content manager** | Collection | All five content staff permissions |
-| **Author** | Collection or learning | `content.read`, `content.write`, `content.tutor.preview` |
+| **Author** | Collection or learning | `content.read`, `content.write` |
 | **Publisher** | Collection or learning | `content.read`, `content.publish` |
 | **Learner** | Collection | `content.discover`, `learning.view`, `learning.boards`, `practice.view`, `practice.submit`, `practice.answers` |
 | **Learner with tutor** | Collection | As Learner, plus `learning.explain` and `practice.explain` |
@@ -308,7 +307,7 @@ All three are built from the one rule. The TypeScript copy of the decision disap
 | Accounts, invitations, status, recovery | The `members.*` permissions |
 | Groups and members | The `groups.*` permissions |
 | Roles, permissions, delegations | `access.assign`, `roles.manage` |
-| AI configuration, skills, trials | `ai.config.read`, `ai.config.write`. A guide trial needs `content.tutor.preview` |
+| AI configuration, skills | `ai.config.read`, `ai.config.write` |
 | Languages, registration, limits, quotas | `settings.write`, `limits.write` |
 | Retention, tutor reports, lecture feedback, audit | `privacy.manage`, `reports.read`, `audit.view` |
 | Sign-in providers, organizations, platform limits | Operator |

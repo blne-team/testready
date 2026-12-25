@@ -1,10 +1,8 @@
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import { aiRoutes } from './ai/routes'
-import { learningRoutes } from './learning/routes'
 import { authoringRoutes } from './learning/authoring-routes'
 import { composingRoutes } from './learning/composing-routes'
-import { removeExpiredProposals } from './learning/board-proposals'
 import { removeUnusedFiles } from './learning/stored-file-uses'
 import { contentRoutes } from './management/content-routes'
 import { materialRoutes } from './management/material-routes'
@@ -18,7 +16,7 @@ import { settingsRoutes } from './management/settings-routes'
 import { accountRoutes } from './sign-in/account-routes'
 import { authRoutes } from './sign-in/auth-routes'
 import { providerRoutes } from './sign-in/provider-routes'
-import { hostedRoute } from './platform/authorization'
+import { platformRoute } from './access/routes'
 import { notFound, RequestValidationError, validationMessages } from './platform/request'
 import { errorBody, fail, type App, type Bindings } from './platform/http'
 import { IdentityRepository } from './platform/identity'
@@ -28,8 +26,7 @@ import { practiceRoutes } from './practice/routes'
 import { removeOldRuns } from './assistant/conversations'
 import { assistantRoutes } from './assistant/routes'
 import { tutorSkillRoutes } from './tutor/skill-routes'
-import { learningToolRoutes } from './tools/routes'
-import { accountExportRoutes } from './tools/account-export'
+import { exportRoutes } from './export/member-export'
 import OAuthProvider from '@cloudflare/workers-oauth-provider'
 import { agentLimits, agentScope, dayMs, minuteMs, secondMs } from '@testready/shared'
 
@@ -50,7 +47,6 @@ async function cleanUp(env: Bindings) {
     storedFiles: () => removeUnusedFiles(env),
     materialSaves: () => removeUnfinishedSaves(env.DB),
     assistantRuns: () => removeOldRuns(env.DB),
-    proposals: () => removeExpiredProposals(env.DB),
   }
   const results = await Promise.allSettled(Object.values(tasks).map(task => task()))
   const failures = results.flatMap((result, index) => result.status === 'rejected' ? [{ task: Object.keys(tasks)[index], reason: result.reason }] : [])
@@ -63,7 +59,7 @@ async function cleanUp(env: Bindings) {
 
 /** @internal The tests read which routes it has. */
 export const app = new Hono<App>().basePath(apiBase)
-const route = hostedRoute(app)
+const route = platformRoute(app)
 
 // Set on the response each route returns, including the stored objects routes serve as their own Response. The public
 // site Worker adds HSTS to everything it forwards.
@@ -101,14 +97,12 @@ app.route('/', materialRoutes)
 app.route('/', readingRoutes)
 app.route('/', ownMaterialRoutes)
 app.route('/', studyRoutes)
-app.route('/account', accountExportRoutes)
+app.route('/', exportRoutes)
 app.route('/', practiceRoutes)
 app.route('/', aiRoutes)
-app.route('/manager', tutorSkillRoutes)
-app.route('/tools', learningToolRoutes)
+app.route('/', tutorSkillRoutes)
 app.route('/', authoringRoutes)
 app.route('/', composingRoutes)
-app.route('/learning', learningRoutes)
 app.route('/', consentRoutes)
 app.route('/', lessonViewRoutes(app.fetch))
 app.route('/', assistantRoutes(app.fetch))

@@ -31,7 +31,7 @@ const server = await createServer({
   },
 })
 after(() => server.close())
-const { readSections, textSections } = await server.ssrLoadModule('/src/ui/documentText.ts')
+const { readSections } = await server.ssrLoadModule('/src/ui/documentText.ts')
 await server.ssrLoadModule('/src/ui/pdfText.ts')
 const { GlobalWorkerOptions } = await import('pdfjs-dist/legacy/build/pdf.mjs')
 GlobalWorkerOptions.workerSrc = require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
@@ -173,8 +173,6 @@ test('plain text is split at paragraph ends into sections of about the target si
   assert.equal(ranges[0][0], 1)
   assert.equal(ranges.at(-1)[1], paragraphs.length * 3 - 1)
   ranges.slice(1).forEach(([from], index) => assert.equal(from, ranges[index][1] + 2))
-  // Pasted text takes the same path.
-  assert.deepEqual(textSections(paragraphs.join('\n\n'), labels), sections)
 })
 
 test('a CSV file is split into row ranges, each section a Markdown table under the header row', async () => {

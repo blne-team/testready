@@ -1,10 +1,7 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { createSHA256 } from 'hash-wasm'
 import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser'
-import {
-  kibibyte, type AccountSession, type HostedErrorCode, type Problem, type ProviderSignInStart, type PublicOrganization, type QuotaUse, type TutorStreamError,
-  type TutorStreamEvent,
-} from '@testready/shared'
+import { kibibyte, type AccountSession, type HostedErrorCode, type Problem, type ProviderSignInStart, type PublicOrganization, type QuotaUse } from '@testready/shared'
 const apiPrefix = '/api/v1'
 export const apiUrl = (path: string) => `${apiPrefix}${path}`
 
@@ -13,7 +10,6 @@ export function withQuery(path: string, query: Record<string, string | number | 
   const entries = Object.entries(query).filter((entry): entry is [string, string | number] => entry[1] !== undefined && entry[1] !== null && entry[1] !== '')
   return entries.length ? `${path}?${new URLSearchParams(entries.map(([key, value]) => [key, String(value)]))}` : path
 }
-
 
 /**
  * What an error body carries besides its code: the record as it is now on a conflict (`current`), what keeps a draft from
@@ -108,16 +104,6 @@ export async function storedFile(url: string, signal: AbortSignal): Promise<Resp
   return response
 }
 
-/** Posts JSON and returns a binary response body, such as synthesized audio. */
-export async function hostedBinary(path: string, signal: AbortSignal, payload: unknown): Promise<Blob> {
-  const response = await fetch(apiUrl(path), {
-    signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-  })
-  if (!response.ok) throw await requestError(response)
-  return response.blob()
-}
-
 async function requestError(response: Response) {
   const body: { error?: HostedErrorCode } & HostedErrorDetails | undefined =
     response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined
@@ -141,38 +127,6 @@ export async function followEvents<Event>(path: string, signal: AbortSignal, pay
   } finally {
     reader.releaseLock()
   }
-}
-
-export type TutorStreamUpdate = TutorStreamEvent | { runId: string }
-
-/**
- * Posts a tutor request and follows the reply as it streams. Requests that fail before the model answers come back as
- * ordinary JSON errors; once streaming, the final `reply` event resolves and an `error` event rejects.
- */
-export async function hostedStream<T>(path: string, signal: AbortSignal, payload: unknown, onText: (event: TutorStreamUpdate) => void): Promise<T> {
-  const response = await fetch(apiUrl(path), {
-    signal, method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload),
-  })
-  if (!response.ok) throw await requestError(response)
-  if (!response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) return response.json()
-  const runId = response.headers.get('X-Tutor-Run')
-  if (runId) onText({ runId })
-  const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader()
-  try {
-    for (let next = await reader.read(); !next.done; next = await reader.read()) {
-      const { event, data } = next.value
-      if (event === 'text' || event === 'reset' || event === 'proposal') onText(JSON.parse(data) as TutorStreamEvent)
-      if (event === 'reply') return JSON.parse(data) as T
-      if (event === 'error') {
-        const { status, error } = JSON.parse(data) as TutorStreamError
-        throw new HostedRequestError(status, { error })
-      }
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  throw new HostedRequestError(503, { error: 'service_unavailable' })
 }
 
 export const auth = {

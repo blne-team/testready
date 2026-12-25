@@ -1,10 +1,10 @@
-import { searchLimits, type ItemView, type Locale, type MaterialContent, type MaterialSection, type MaterialTextFormat } from '@testready/shared'
+import { searchLimits, type Locale, type MaterialContent, type MaterialSection, type MaterialTextFormat } from '@testready/shared'
 import { ara, deu, eng, fra, jpn, kor, rus, spa, zho } from 'stopword'
 
 /**
- * The text of the catalog's full-text search, for material passages and practice questions alike: each index keeps
- * the words of its text as `Intl.Segmenter` splits them in any language (Chinese and Japanese included), and a search asks
- * for any of the words of its query except the common words of the site's content language, ranked by bm25.
+ * The text of the full-text search of material passages: the index keeps the words of its text as `Intl.Segmenter` splits
+ * them in any language (Chinese and Japanese included), and a search asks for any of the words of its query except the
+ * common words of the organization's content language, ranked by bm25.
  */
 
 const segmenter = new Intl.Segmenter('und', { granularity: 'word' })
@@ -20,13 +20,13 @@ function words(text: string) {
 }
 
 /** The terms an index keeps for `texts`: their words, lowercased, separated by spaces. */
-export const searchTerms = (...texts: string[]) => words(texts.join(' ')).join(' ')
+const searchTerms = (...texts: string[]) => words(texts.join(' ')).join(' ')
 
 /**
  * An FTS query for at most `maxTerms` distinct words of `text`, leaving out the common words of the site's content
  * language; empty when none is left.
  */
-export function searchQuery(text: string, contentLocale: Locale, maxTerms: number) {
+function searchQuery(text: string, contentLocale: Locale, maxTerms: number) {
   const ignored = commonWords[contentLocale]
   const terms = [...new Set(words(text).filter(term => !ignored.has(term)))].slice(0, maxTerms)
   return terms.map(term => '"' + term.replaceAll('"', '""') + '"').join(' OR ')
@@ -35,22 +35,8 @@ export function searchQuery(text: string, contentLocale: Locale, maxTerms: numbe
 /** An FTS query for material passages (`searchQuery`). */
 export const materialQuery = (text: string, contentLocale: Locale) => searchQuery(text, contentLocale, searchLimits.materialTerms)
 
-/**
- * The terms of a practice question's own text, its prompt and a choice's options, kept with the draft's question; Search
- * finds a released question by its set's title (`searchTerms`) followed by these (`releasedTerms`).
- */
-export const questionTerms = ({ prompt, interaction }: ItemView) =>
-  searchTerms(prompt, ...interaction.kind === 'choice' ? interaction.options.map(option => option.text) : [])
-
 /** The search term every indexed text of organization `organization` begins with, so a query for it reads no other's. */
 export const organizationTerm = (organization: string) => `org${organization.replaceAll('-', '')}`
-
-/**
- * SQL: the terms Search finds a released question by, beginning with its organization's own (`organizationTerm`) and its
- * set's title terms (both in `titleTerms`, a SQL expression), followed by the question's own (`questionTerms`, a SQL
- * expression).
- */
-export const releasedTerms = (titleTerms: string, terms: string) => `trim(${titleTerms} || ' ' || ${terms})`
 
 const { passageChars, passageOverlap, passageBreakShare } = searchLimits
 

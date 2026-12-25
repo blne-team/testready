@@ -2,7 +2,7 @@
 import { onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Sparkles } from '@lucide/vue'
-import type { Subject } from '@testready/shared'
+import type { ManagedCollection, Subject } from '@testready/shared'
 import ChangedBy from '@/app/ChangedBy.vue'
 import { useOrganization } from '@/app/organization'
 import PagedRows from '@/app/PagedRows.vue'
@@ -29,7 +29,7 @@ const router = useRouter()
 const organization = useOrganization()
 const assistant = useAssistant()
 const subjects = shallowRef<Subject[]>([])
-const courses = usePagedList('items', async (cursor, signal) => {
+const courses = usePagedList<'items', ManagedCollection>('items', async (cursor, signal) => {
   const page = await teachApi.courses(cursor, signal)
   if (!signal.aborted) subjects.value = page.subjects
   return page

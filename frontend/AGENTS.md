@@ -9,7 +9,6 @@ Vue 3 with `<script setup lang="ts">`, Pinia, Vue Router (hash history), Tailwin
 | `src/features/<name>/` | One workflow: its views, composables and `api.ts`. Features never import each other |
 | `src/app/` | Shell, router, session, HTTP client, and what several features call |
 | `src/assistant/` | [The assistant](../design/platform/assistant.md) on every page. A page says what is open on it with `useAssistantPlace` |
-| `src/tutor/` | The released tutor's view, which boards still wait with. Nothing new goes here |
 | `src/ui/` | Shared presentation. `ui/components/` is generated: add with `pnpm --dir frontend run ui:add <name>`, customize through `ui/theme.css` or a wrapper |
 | `src/i18n/` | One complete module per language |
 

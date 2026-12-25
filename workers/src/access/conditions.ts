@@ -1,5 +1,5 @@
 import type { Permission } from '@testready/shared'
-import { sqlNow } from '../platform/access-sql'
+import { sqlNow } from '../platform/clock'
 import { actingMember, allowed, mayOpenInside, personMay } from './rule'
 
 /**

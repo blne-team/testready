@@ -1,5 +1,5 @@
 import type { PublicKeyCredentialCreationOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser'
-import type { AccountLinkPreview, AccountSignInMethods, AgentConnection, AgentConsentDecision, AgentConsentOutcome, AgentConsentRequest, AgentPlaces, AgentRole, AgentRolesInput, Passkey, Role } from '@testready/shared'
+import type { AccountLinkPreview, AccountSignInMethods, AgentConnection, AgentConsentDecision, AgentConsentOutcome, AgentConsentRequest, AgentPlaces, AgentRole, AgentRolesInput, MemberExportPage, Passkey, Role } from '@testready/shared'
 import { hostedRequest, withQuery } from '@/app/http'
 
 /** The roles of an agent as they are saved. */
@@ -33,5 +33,7 @@ export const accountApi = {
   agentRoles: (organization: string, place: string, signal: AbortSignal) => hostedRequest<{ roles: Pick<Role, 'id' | 'name' | 'permissions'>[] }>(`/account/agent-places/${organization}/${place}`, signal),
   setAgentRoles: ({ organization, id }: AgentConnection, roles: AgentRole[] | null, signal: AbortSignal) =>
     hostedRequest<void>(`/account/agents/${organization.id}/${id}/roles`, signal, 'PUT', { roles: rolesInput(roles) }),
+  /** A page of everything the person has in an organization. */
+  ownData: (organization: string, cursor: string | null, signal: AbortSignal) => hostedRequest<MemberExportPage>(withQuery(`/orgs/${organization}/export`, { cursor }), signal),
   disconnectAgent: ({ organization, id }: AgentConnection, signal: AbortSignal) => hostedRequest<void>(`/account/agents/${organization.id}/${id}`, signal, 'DELETE'),
 }

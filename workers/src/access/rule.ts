@@ -1,5 +1,5 @@
 import { permissions, permissionsNeeded, personalRole, type Permission } from '@testready/shared'
-import { sqlNow } from '../platform/access-sql'
+import { sqlNow } from '../platform/clock'
 
 /**
  * The access rule (design/platform/access.md): may the member behind this session do this, here? Every statement that uses

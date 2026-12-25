@@ -11,10 +11,10 @@ const summary = 'c.id, c.title, c.updated_at AS updatedAt'
 /** Conversation `c` is the member's own. */
 const mine = `c.organization_id = ?1 AND c.member_id = ${me}`
 /** Everything turn `t` rests on still opens for the member: as staff, as their own, or as a learner while its course is open. */
-const opens = `NOT EXISTS (SELECT 1 FROM json_each(t.sources) source WHERE NOT (${allowed('content.read', 'source.value')} OR ${allowed('personal.view', 'source.value')}
+export const readable = `NOT EXISTS (SELECT 1 FROM json_each(t.sources) source WHERE NOT (${allowed('content.read', 'source.value')} OR ${allowed('personal.view', 'source.value')}
   OR (${allowed('learning.view', 'source.value')} AND NOT EXISTS (SELECT 1 FROM resource_scopes above JOIN collections shut ON shut.organization_id = ?1 AND shut.id = above.scope_id
     WHERE above.organization_id = ?1 AND above.resource_id = source.value AND (shut.published_at IS NULL OR shut.archived_at IS NOT NULL)))))`
-const turnFields = `t.id, t.turn_index AS "index", t.place, t.question, t.about, CASE WHEN ${opens} THEN t.reply END AS reply,
+const turnFields = `t.id, t.turn_index AS "index", t.place, t.question, t.about, CASE WHEN ${readable} THEN t.reply END AS reply,
   (SELECT json_group_array(json_object('id', id, 'act', act, 'state', state, 'itemKind', itemKind, 'itemId', itemId, 'names', names, 'undoable', undoable))
     FROM (SELECT ${changeFields} FROM assistant_changes change WHERE change.organization_id = ?1 AND change.run_id = t.id ORDER BY change.position)) AS changes`
 const turnOf = ({ place, changes, ...row }: Omit<AssistantTurn, 'place' | 'changes'> & { place: string; changes: string }): AssistantTurn =>
@@ -102,7 +102,7 @@ export class Conversations extends ScopedRepository {
   async history(id: string): Promise<{ question: string; reply: string }[]> {
     const { results } = await this.prepare(`${withMe} SELECT t.question, substr(t.reply, 1, ${limits.historyChars}) || IFNULL((SELECT char(10) || '[changes: ' || group_concat(json_object('act', act, 'state', state, 'kind', item_kind, 'id', item_id, 'name', json_extract(names, '$.item')), ', ') || ']'
         FROM assistant_changes WHERE organization_id = ?1 AND run_id = t.id), '') AS reply FROM conversations c JOIN conversation_turns t ON t.organization_id = ?1 AND t.conversation_id = c.id
-      WHERE ${mine} AND c.id = ?3 AND ${opens} ORDER BY t.turn_index DESC LIMIT ${limits.historyTurns}`, id).all<{ question: string; reply: string }>()
+      WHERE ${mine} AND c.id = ?3 AND ${readable} ORDER BY t.turn_index DESC LIMIT ${limits.historyTurns}`, id).all<{ question: string; reply: string }>()
     return results.reverse()
   }
 

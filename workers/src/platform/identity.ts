@@ -1,11 +1,8 @@
-import { accountPermissions, learnerPermissions, secondMs, sessionLimits, type AccountPermission, type HostedAccount } from '@testready/shared'
+import { secondMs, sessionLimits } from '@testready/shared'
 import { getCookie, setCookie } from 'hono/cookie'
-import type { Actor, RequestContext } from './http'
+import type { RequestContext } from './http'
 import { AGENT_SESSION_HEADER } from './agent-endpoints'
 import { digest } from './digest'
-import { collectionDelegations, grantColumns, groupDelegations, managerGrants } from './staff-grants'
-import { activeAccount, activeSession, browserSession, learningGrantRows } from './access-sql'
-import { read, readAlone, type Read } from './reads'
 
 export const SESSION_COOKIE = '__Host-testready_session'
 export const sessionCookie = { secure: true, httpOnly: true, sameSite: 'Lax', path: '/' } as const
@@ -28,47 +25,8 @@ export async function startSession(c: RequestContext, token: string) {
   setCookie(c, SESSION_COOKIE, token, { ...sessionCookie, maxAge: sessionLimits.browserMs / secondMs })
 }
 
-type SessionRow = Pick<HostedAccount, 'id' | 'name' | 'email' | 'role' | 'expiresAt'> & {
-  saveAiConversations: number
-  learningGrants: string
-  globalGrants: string
-  scopedGrants: string
-  collectionGrants: string
-}
-
 export class IdentityRepository {
   constructor(private readonly db: D1Database) {}
-
-  /**
-   * The read of the signed-in account of the browser session whose token digest is `tokenDigest`.
-   */
-  actorRead(tokenDigest: string): Read<Actor | null> {
-    return read(this.db.prepare(`
-      SELECT u.id, u.name, u.email, u.role, s.expires_at AS expiresAt, u.save_ai_conversations AS saveAiConversations,
-        ${grantColumns.global('u.id')} AS globalGrants, ${grantColumns.groups('u.id')} AS scopedGrants,
-        ${grantColumns.collections('u.id')} AS collectionGrants,
-        (SELECT json_group_array(DISTINCT permission) FROM (${learningGrantRows('u.id')})) AS learningGrants
-      FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_digest = ? AND ${activeSession('s')} AND ${activeAccount('u')} AND ${browserSession('s')}
-    `).bind(tokenDigest), ([row]: SessionRow[]) => row ? this.account(row) : null)
-  }
-
-  /** The signed-in account of session `token` (`actorRead`). */
-  async actor(token: string) {
-    return readAlone(this.actorRead(await digest(token)))
-  }
-
-  private account(row: SessionRow): HostedAccount {
-    const { id, name, email, role, expiresAt } = row
-    const preferences = { saveAiConversations: row.saveAiConversations === 1 }
-    if (role === 'owner') return { id, name, email, role, expiresAt, preferences, permissions: [...accountPermissions] }
-    const learning: readonly AccountPermission[] = JSON.parse(row.learningGrants)
-    const permissions: AccountPermission[] = [...learnerPermissions.filter(permission => learning.includes(permission)), ...managerGrants(role, row.globalGrants)]
-    const scoped = groupDelegations(role, row.scopedGrants)
-    const collections = collectionDelegations(role, row.collectionGrants)
-    return { id, name, email, role, expiresAt, preferences, permissions, ...(scoped.length ? { groupDelegations: scoped } : {}),
-      ...(collections.length ? { collectionDelegations: collections } : {}) }
-  }
 
   async revoke(token: string) {
     await this.db.prepare('DELETE FROM sessions WHERE token_digest = ?').bind(await digest(token)).run()

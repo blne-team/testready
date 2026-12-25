@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { boardObject } from '../src/board-object-schema.ts'
 import { boardObjectText } from '../src/board-object.ts'
-import { learnerLesson, lessonBoardAt, lessonDocument } from '../src/lesson.ts'
+import { learnerLesson, lessonDocument } from '../src/lesson.ts'
 import { lessonScene } from '../src/lesson-scene.ts'
 
 const media = '0193f6b2-6c1e-7a00-8000-000000000001'
@@ -41,7 +41,7 @@ const issues = (value: unknown) => {
 
 test('an image names parts that steps mark and cues and controls present, in the image’s own coordinates', () => {
   const lesson = learnerLesson(lessonDocument.parse(photoLesson()))
-  assert.deepEqual(lessonBoardAt(lesson, 1).marks.photo, [{ mark: 'circle', part: 'coil' }])
+  assert.deepEqual(lessonScene(lesson).at(1, () => 0).board.marks.photo, [{ mark: 'circle', part: 'coil' }])
   const scene = lessonScene(lesson)
   const step = scene.at(2, () => 0.5)
   assert.equal(step.presentation('photo', 'coil')!().scale, 1.1)

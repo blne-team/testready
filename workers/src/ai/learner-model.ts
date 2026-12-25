@@ -29,7 +29,7 @@ export const learnerModelErrorStatus = { ai_daily_limit: 429, rate_limited: 429,
 type TraceConfiguration = Omit<ProfileSettings, 'credentialId' | 'endpoint'> & { profileId: string }
 
 /** A single completion on the member's model; each one counts its tokens in their daily allowance. */
-export interface LearnerCompletion {
+interface LearnerCompletion {
   text(request: TextRequest): Promise<string>
   object<T>(request: TextRequest & { schema: z.ZodType<T> }): Promise<T>
 }

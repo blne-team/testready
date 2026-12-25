@@ -95,32 +95,6 @@ function pageImage(page: pdfjsLib.PDFPageProxy) {
 
 export const openPdf = pdfjsLib.getDocument
 
-/**
- * A PDF's pages as slides, read one at a time: each drawn at `side` pixels on its longest side as a PNG, with the text of
- * its text layer (empty for a scanned page).
- */
-export async function* pdfSlides(file: Blob, side: number, signal: AbortSignal) {
-  const loadingTask = openPdf({ data: await file.arrayBuffer() })
-  try {
-    const pdf = await loadingTask.promise
-    for (let number = 1; number <= pdf.numPages; number++) {
-      signal.throwIfAborted()
-      const page = await pdf.getPage(number)
-      try {
-        const canvas = await drawnPage(page, sideScale(page, side))
-        const image = await new Promise<Blob>((resolve, reject) =>
-          canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('The slide could not be drawn')), 'image/png'))
-        canvas.width = canvas.height = 0
-        yield { number, count: pdf.numPages, image, text: pageText(await textItems(page)) }
-      } finally {
-        page.cleanup()
-      }
-    }
-  } finally {
-    await loadingTask.destroy()
-  }
-}
-
 /** Text recognition for a PDF's pages without text: offered once for all of them, and started only when accepted. */
 export interface PageRecognition {
   /** Asked once when a PDF has `pages` pages without text: whether to recognize their text on this device. */

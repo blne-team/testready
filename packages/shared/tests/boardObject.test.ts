@@ -1,14 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boardColors, boardComponents, boardObjectKinds, boardObjectLimits, boardObjectText } from '../src/board-object.ts'
+import { boardColors, boardComponents, boardObjectKinds, boardObjectText } from '../src/board-object.ts'
 import { boardObject } from '../src/board-object-schema.ts'
 import { plotFunction, plotRanges } from '../src/plot-expression.ts'
 import { plotLimits } from '../src/plot.ts'
-import { boardChangesFields, boardSizes, changesEachItemOnce, inBoardOrder, lessonFrame, lessonPlayerBands, taughtPageFits, taughtPageSpots } from '../src/board.ts'
-import { boardLimits } from '../src/limits.ts'
-import { lessonPageRatio } from '../src/lesson.ts'
-import { newId } from '../src/ids.ts'
-import { z } from 'zod'
 
 const id = '01a25000-0000-7000-8000-000000000001'
 const media = '01a25000-0000-7000-8000-000000000002'
@@ -122,21 +117,6 @@ test('points are x, y pairs in percent of the box, and a question needs a correc
   assert.equal(boardObjectText(lessonObject.parse({ ...onPage, ...example('question') })), 'Which?\n\n- A. This\n- B. That')
 })
 
-test('a board save takes board objects without evidence and ids removed, changing each item once', () => {
-  const save = z.strictObject(boardChangesFields).refine(changesEachItemOnce)
-  const items = [{ ...onBoard, ...example('note') }, { ...onBoard, id: media, ...example('stroke') }]
-  assert.equal(save.safeParse({ put: items, remove: [] }).success, true)
-  assert.equal(save.safeParse({ put: [items[0]], remove: [items[0]!.id] }).success, false)
-  assert.equal(save.safeParse({ put: [items[0], items[0]], remove: [] }).success, false)
-  assert.equal(save.safeParse({ put: [{ ...items[0], evidence: [] }], remove: [] }).success, false)
-  assert.equal(save.safeParse({ put: [], remove: ['not an id'] }).success, false)
-})
-
-test('a board\'s items are in the order they were made', () => {
-  const [first, second, third] = [newId(), newId(), newId()]
-  assert.deepEqual(inBoardOrder([{ id: third }, { id: first }, { id: second }]).map(item => item.id), [first, second, third])
-})
-
 test('a plot draws arithmetic of x over a range, and reads as its functions and points', () => {
   const plot = (fields: object) => boardObject('board').safeParse({ ...onBoard, ...example('plot'), ...fields })
   for (const fn of ['sin(2 pi x) / x', 'log(x, 2) + e^x', 'max(abs(x), 1)', '2x']) assert.equal(plot({ graphs: [{ fn }] }).success, true, fn)
@@ -170,29 +150,4 @@ test('a taught page is one page of the lesson format, checked like a lesson, wit
   assert.equal(taught({ objects: [...lesson.page.objects, { id: 'ask', region: 'words', ...example('question') }] }).success, false)
   assert.equal(taught({ objects: [...lesson.page.objects, { id: 'pic', region: 'words', ...example('image') }] }).success, false)
   assert.equal(boardObjectText(boardObject('board').parse({ ...onBoard, ...lesson })), 'Here it is.')
-})
-
-test('a taught page is its 16:10 page with the bands the browser lays out around it', () => {
-  const { caption, subtitles, controls } = lessonPlayerBands
-  assert.equal(boardSizes.lesson.height, boardSizes.lesson.width / lessonPageRatio + caption + subtitles + controls)
-})
-
-test('page placement keeps the learner’s view, selection, and the whole lecture row clear', () => {
-  const view = { x: -500, y: -500, width: 1000, height: 1000 }
-  const { width, height } = boardSizes.lesson
-  const gap = boardLimits.layoutGap
-  const blank = taughtPageSpots([], [], view)
-  assert.deepEqual(blank[0], { x: -width / 2, y: -height / 2 })
-  const frame = { x: 2400, y: 0, width: lessonFrame.width, height: lessonFrame.height }
-  const first = taughtPageSpots([], [], view, frame)[0]!
-  assert.deepEqual(first, { x: frame.x, y: frame.height + gap })
-  const kept = boardObject('board').parse({ ...example('lesson'), id, box: { ...first, width, height } })
-  const next = taughtPageSpots([kept], [id], view, frame)
-  assert.deepEqual(next[0], { x: first.x + width + gap, y: first.y })
-  assert.ok(next.length <= boardLimits.pageSpots)
-  assert.equal(new Set(next.map(spot => JSON.stringify(spot))).size, next.length)
-  assert.ok(next.every(spot => taughtPageFits(spot, true)))
-  assert.equal(taughtPageFits({ x: 9600, y: 80 }, true), false)
-  assert.equal(taughtPageFits({ x: 0, y: -height - lessonFrame.title }, true), false)
-  assert.equal(taughtPageFits({ x: boardObjectLimits.coordinate, y: 0 }, false), false)
 })

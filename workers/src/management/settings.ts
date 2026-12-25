@@ -27,7 +27,7 @@ const sections: { [S in SettingsSection]: { action: `settings.${S}_changed`; val
   subjects: { action: 'settings.subjects_changed', values: value => ({ subjects: JSON.stringify(value) }) },
 }
 /** What changes any section, which reads them all. */
-export const settingsReaders = [...new Set(Object.values(settingsPermissions))]
+const settingsReaders = [...new Set(Object.values(settingsPermissions))]
 
 /** The table of members or groups, and who may see row ?3 of it. */
 const holders = {

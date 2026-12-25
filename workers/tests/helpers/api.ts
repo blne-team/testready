@@ -37,11 +37,6 @@ export async function upload(path: string, cookie: string, type: string, body: B
   return env.SITE.fetch(new Request(`${origin}${path}`, { method, headers: { Origin: origin, Cookie: cookie, 'Content-Type': type, ...digest }, body }))
 }
 
-/** Calls a staff route under `/api/v1/manager`. */
-export function manage(cookie: string, path: string, method = 'GET', body?: unknown) {
-  return call(`${api}/manager${path}`, { cookie, method, body })
-}
-
 /** Reads a JSON response body after checking its status, so a failure shows the response. */
 export async function json(response: Response, status = 200): Promise<any> {
   const text = await response.text()

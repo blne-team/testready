@@ -1,5 +1,5 @@
 import type { useI18nStore } from '@/i18n/store'
-import { materialAccept, materialFormatOf, type ReadSection } from '@testready/shared'
+import { materialFormatOf, type ReadSection } from '@testready/shared'
 import type { PageRecognition } from './pdfText'
 import { fittedSections, outlineSections, paragraphUnits, sizedSections, type DocumentBlock, type DocumentUnit } from './outlineSections'
 
@@ -15,7 +15,7 @@ import { fittedSections, outlineSections, paragraphUnits, sizedSections, type Do
  */
 
 /** How the sections and notes read from a document are named, in the interface language. */
-export interface SectionLabels {
+interface SectionLabels {
   page: (page: number) => string
   slide: (slide: number) => string
   hiddenSlide: (slide: number) => string
@@ -50,16 +50,13 @@ export const documentReading = (i18n: ReturnType<typeof useI18nStore>, offerReco
   recognizer: async () => (await import('./ocr')).textRecognizer(i18n.contentLocale),
 })
 
-/** The `accept` value of a file chooser for documents whose text is read: every material format but audio and video. */
-export const documentAccept = materialAccept(false)
-
 type Reader = (file: File, reading: DocumentReading, signal: AbortSignal) => Promise<ReadSection[]>
 
 const markdown: Reader = async file => outlineSections(await markdownBlocks(await file.text()))
 const html: Reader = async (file, { labels }) => outlineSections(await htmlBlocks(await file.text(), labels))
 const workbook: Reader = async (file, { labels }) => sheetSections(await file.arrayBuffer(), labels, true)
 /** Plain text (a file's, or pasted) in plain sections of whole paragraphs named by their lines, each long one in parts that fit a batch. */
-export const textSections = (source: string, labels: SectionLabels) => fittedSections(sizedSections(paragraphUnits(source), labels.lines, '\n\n', 'plain'))
+const textSections = (source: string, labels: SectionLabels) => fittedSections(sizedSections(paragraphUnits(source), labels.lines, '\n\n', 'plain'))
 
 /** How the browser reads each document format, by extension. */
 const readers: Record<string, Reader> = {

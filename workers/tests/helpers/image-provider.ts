@@ -1,11 +1,11 @@
 import { http } from 'msw'
-import { tutorImage } from './tutor'
+import { pixel } from './lessons'
 
 /** The pi-image backend's base URL, and the key it accepts, which the test site's image capability stores. */
 export const imageProviderEndpoint = 'https://pi-image.example/v1'
 export const imageProviderKey = 'test-image-key'
 const imagesEndpoint = `${imageProviderEndpoint}/image`
-export const generatedImage = tutorImage
+const generatedImage = pixel
 
 class ImageProvider {
   prompts: string[] = []

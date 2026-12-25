@@ -72,13 +72,6 @@ async function clipWriter() {
   }
 }
 
-/** The first `ms` of `audio` (any audio or video the browser plays) as one speech clip, or undefined when it has no sound. */
-export async function speechClip(audio: Blob, ms: number) {
-  const writer = await clipWriter()
-  for await (const sample of decodedAudio(audio, ms)) await writer.add(sample, 0)
-  return writer.finish()
-}
-
 /**
  * Where the quietest `materialTranscriptLimits.cutFrameMs` of `held` between `from` and `to` seconds is centred, its
  * energy summed over every channel: a pause, where a clip can end mid-recording; `to` when no whole frame fits.

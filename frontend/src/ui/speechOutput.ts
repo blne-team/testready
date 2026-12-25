@@ -1,15 +1,13 @@
 /**
- * The page's one speech output: a lecture's narration, a taught page's and a tutor reply read aloud all play through it,
- * one at a time. A player claims it while it plays, with or without sound (a lesson step shown for its reading time
- * holds it too), and plays its clips in the one audio element; claiming it stops the player that held it, and the
- * microphone silences whichever plays.
+ * The page's one speech output, which plays one narration at a time. A player claims it while it plays, with or without
+ * sound (a lesson step shown for its reading time holds it too), and plays its clips in the one audio element; claiming it
+ * stops the player that held it.
  */
 
 export interface SpeechClaim {
   /**
-   * Plays `source` (a clip's address, or the object URL of a clip just synthesized) at `rate`, while this claim holds the
-   * output: `ended` when it has been said, `failed` when it cannot play or breaks off. A play interrupted by the next one,
-   * or by a release, is neither.
+   * Plays `source` (a clip's address) at `rate`, while this claim holds the output: `ended` when it has been said, `failed`
+   * when it cannot play or breaks off. A play interrupted by the next one, or by a release, is neither.
    */
   play(source: string, rate: number, handlers: { ended: () => void; failed: () => void }, offsetSeconds?: number): void
   /** Sample the active clip, including the final position when another player interrupted it. */
@@ -32,7 +30,7 @@ function quiet() {
   player.removeAttribute('src')
 }
 
-/** Takes the output for a player, stopping the one that held it; `stopped` is called when another takes it or it is silenced. */
+/** Takes the output for a player, stopping the one that held it; `stopped` is called when another takes it. */
 export function claimSpeech(stopped: () => void): SpeechClaim {
   let last = { seconds: 0, duration: 0 }
   const sample = () => ({ seconds: audio().currentTime, duration: audio().duration })
@@ -68,11 +66,4 @@ export function claimSpeech(stopped: () => void): SpeechClaim {
       quiet()
     },
   }
-}
-
-/** Stops whatever plays, as the microphone opens. */
-export function silenceSpeech() {
-  const previous = holder
-  holder = undefined
-  previous?.stopped()
 }

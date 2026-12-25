@@ -1,6 +1,6 @@
 import type { LearningOverview, LearningPlace, LectureSummary, ModuleSummary } from '@testready/shared'
 
-export function inSyllabusOrder<T extends { position: number; id: string }>(items: readonly T[]) {
+function inSyllabusOrder<T extends { position: number; id: string }>(items: readonly T[]) {
   return [...items].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
 }
 

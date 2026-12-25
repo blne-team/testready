@@ -23,7 +23,7 @@ that file:
 
 | Setting | Why it goes in the configuration file |
 | --- | --- |
-| Rate limits (`LOGIN_LIMIT`, `ATTEMPT_START_LIMIT`, `SEARCH_LIMIT`, `LEARNING_AI_LIMIT`) | Rate limiting bindings are [configured only in the Wrangler configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) and are not shown in the dashboard. |
+| Rate limits (`LOGIN_LIMIT`, `ATTEMPT_START_LIMIT`, `LEARNING_AI_LIMIT`) | Rate limiting bindings are [configured only in the Wrangler configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) and are not shown in the dashboard. |
 | Static assets and `run_worker_first` | [Static assets](https://developers.cloudflare.com/workers/static-assets/) are uploaded by `wrangler deploy` from the `[assets]` section. |
 | D1, R2, KV and Service bindings, `nodejs_compat`, the cron trigger, logs, `workers_dev = false`, `preview_urls = false` | Each deploy applies them from the file. Adding them in the dashboard instead would be replaced or drift from the repository. |
 | Plain variables (`APP_ORIGIN`, `AI_ALLOWED_ENDPOINTS`) | A deploy [overrides variables changed in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth). |

@@ -25,7 +25,10 @@ export interface GroupMember { id: string; name: string; email: string | null; s
 
 export const groupInput = z.strictObject({ name: z.string().trim().min(1).max(roleLimits.groupName) })
 
-/** The roles the platform builds in for staff to give, by their ids, in the order they are listed. The schema creates them. */
+/**
+ * The roles the platform builds in for staff to give, by their ids, in the order they are listed. The schema creates them.
+ * @internal The tests hold the schema to them.
+ */
 export const builtInRoles = [
   'owner', 'administrator', 'people-manager', 'account-recovery', 'ai-manager', 'auditor', 'group-manager', 'content-manager', 'author', 'publisher',
   'learner', 'learner-with-tutor', 'practice-learner', 'preview-visitor',

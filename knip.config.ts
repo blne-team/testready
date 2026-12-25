@@ -24,6 +24,8 @@ export default {
       project: ['src/**/*.ts!', 'scripts/**/*.{mjs,ts}!', 'tests/fixtures/course-pack/*.ts!', 'tests/**/*.ts'],
     },
     e2e: {
+      // The local site loads the model double by its file's name.
+      entry: ['provider.ts'],
       project: ['**/*.ts'],
     },
     'packages/shared': {

@@ -96,7 +96,7 @@ describe('collections', () => {
     await org.give(author.id, 'author', physics)
     await org.give(author.id, 'publisher', algebra)
     expect((await collections(org, author)).map(collection => [collection.title, collection.can])).toEqual([
-      ['algebra', ['content.read', 'content.publish']], ['Physics', ['content.read', 'content.write', 'content.tutor.preview']]])
+      ['algebra', ['content.read', 'content.publish']], ['Physics', ['content.read', 'content.write']]])
     expect((await json(await org.call(author, '/collections?can=content.write'))).items.map((collection: ManagedCollection) => collection.id)).toEqual([physics])
     expect((await org.call(author, '/collections?can=content.publish')).status).toBe(400)
     // Someone who decides only who learns there finds the collection, and reads nothing in it.
@@ -128,9 +128,8 @@ describe('practice sets', () => {
     expect(read.questions.map(entry => entry.id)).toEqual(questions.map(entry => entry.id))
     expect(await savedSet(org.call(org.owner, `/practice-sets/${set}/publication`, 'PUT', { revision: saved.revision }))).toMatchObject({ publishedRevision: saved.revision })
     expect(await env.DB.prepare('SELECT COUNT(*) AS count, MIN(position) AS first, MAX(position) AS last FROM catalog_questions WHERE practice_set_id = ? AND version = 1').bind(set).first()).toEqual({ count: 2000, first: 0, last: 1999 })
-    // A released question is found by its organization's own term, its set's title and its words, and its key is kept apart.
-    const row = await env.DB.prepare('SELECT terms, item FROM catalog_questions WHERE practice_set_id = ? AND position = 1999').bind(set).first<{ terms: string; item: string }>()
-    expect(row!.terms).toMatch(new RegExp(`^org${org.id.replaceAll('-', '')} two thousand question 2000 which reading`))
+    // A released question is what learners see, and its key is kept apart.
+    const row = await env.DB.prepare('SELECT item FROM catalog_questions WHERE practice_set_id = ? AND position = 1999').bind(set).first<{ item: string }>()
     expect(row!.item).not.toContain('correct')
     expect(await count('SELECT COUNT(*) AS count FROM catalog_answer_keys WHERE practice_set_id = ?', set)).toBe(2000)
   })

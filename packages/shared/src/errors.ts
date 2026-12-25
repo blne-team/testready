@@ -30,20 +30,19 @@ export const hostedErrorCodes = [
   'name_taken', 'role_in_use', 'role_does_not_fit',
   // A sign-in provider whose issuer another provider of the site has, or whose OpenID Connect metadata could not be read
   'sign_in_provider_taken', 'sign_in_provider_unreachable',
-  // Practice; `no_mistakes` when a learner practises their mistakes, or makes a Mistake board, with none open; `exam_changed` when an exam was
+  // Practice; `no_mistakes` when a learner practises their mistakes with none open; `exam_changed` when an exam was
   // withdrawn or republished since the learner opened it
-  'attempt_conflict', 'invalid_action', 'no_mistakes', 'mistake_board_too_large', 'exam_changed',
+  'attempt_conflict', 'invalid_action', 'no_mistakes', 'exam_changed',
   // Learning; `answer_limit` when a learner gave a question stop as many answers as one revision of a lesson takes;
-  // `board_save_too_large` when one save of a board's changes exceeds `requestBodyLimits.board`, and
   // `plot_expressions_too_long` when the plot expressions of one save or one lesson page exceed
   // `plotLimits.saveExpressionChars`; `feedback_limit` when an account sent its day's lecture feedback
   // (`lectureFeedbackLimits.perDay`)
-  'feedback_limit', 'lecture_changed', 'answer_limit', 'board_changed', 'board_save_too_large', 'plot_expressions_too_long', 'details_changed',
+  'feedback_limit', 'lecture_changed', 'answer_limit', 'plot_expressions_too_long',
   'syllabus_limit',
   // An account's quotas (`LearnerQuotas`), each answered with the quota (`limit`) and how much is used (`used`, `QuotaUse`):
-  // its stored files and its stored text in bytes, its own learnings, its own boards in a learning; and a written answer
+  // its stored files and its stored text in bytes, its own learnings; and a written answer
   // longer than the account's model grades
-  'file_storage_limit', 'text_storage_limit', 'learning_limit', 'board_limit', 'answer_too_long',
+  'file_storage_limit', 'text_storage_limit', 'learning_limit', 'answer_too_long',
   // A lesson save that shows a file the lecture does not hold for an object of its kind (`media`), repeats an id within the
   // lesson (`ids`), or orders a page it neither writes nor has (`pages`); one larger than a lesson save's body (`maxBytes`,
   // `requestBodyLimits.lesson`)

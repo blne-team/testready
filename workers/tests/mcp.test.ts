@@ -9,8 +9,7 @@ import { browserDouble } from './helpers/browser'
 import { count, sql } from './helpers/fixtures'
 import { longSections } from './helpers/materials'
 import { choices, practising, publishExam, publishSet } from './helpers/practice'
-import { tutorImage } from './helpers/tutor'
-import { firstPage, lessonAnimation, lessonImage, lottie, sampleLesson, lessonSave } from './helpers/lessons'
+import { firstPage, lessonAnimation, lessonImage, lottie, sampleLesson, lessonSave, pixel } from './helpers/lessons'
 import { imageProvider } from './helpers/image-provider'
 import { organization, type TestMember, type TestOrganization } from './helpers/organizations'
 import {
@@ -249,7 +248,7 @@ describe('what an agent may do', () => {
     const [anything, drafts, none] = [{ allowed: true, roleId: null }, { allowed: true, roleId: 'author' }, { allowed: false, roleId: null }]
     await expectStatus(save({ allowed: true, roleId: 'personal' }, anything), 409)
     await expectStatus(save(drafts, anything), 200)
-    expect(await can()).toEqual(['content.read', 'content.write', 'content.tutor.preview'])
+    expect(await can()).toEqual(['content.read', 'content.write'])
     await expectStatus(save(none, drafts), 200)
     expect((await mcp(token, 'tools/list')).status).toBe(401)
     expect(await agentSession(org, writer)).toBeNull()
@@ -562,7 +561,7 @@ describe('agents authoring through MCP', () => {
     expect((await readMaterialAsAgent(token, materialId, 1)).flatMap(page => page.sections)).toEqual([sections[1]])
 
     // An image the author has, sent inline: stored as the editor's upload is, and shown by the lesson.
-    const image = await callTool(token, 'add_lesson_media', { lectureId, image: tutorImage.split(',')[1] })
+    const image = await callTool(token, 'add_lesson_media', { lectureId, image: pixel.split(',')[1] })
     expect(image).toEqual({ isError: false, body: { id: expect.any(String) } })
     const lesson = sampleLesson(lessonImage(image.body.id))
     expect((await callTool(token, 'write_lesson', { lectureId, ...lessonSave(revision, lesson) })).isError).toBe(false)
@@ -572,7 +571,7 @@ describe('agents authoring through MCP', () => {
     expect(await callTool(token, 'add_lesson_media', { lectureId, image: btoa('Not an image, only words.') }))
       .toMatchObject({ isError: true, body: { error: 'invalid_request' } })
     const large = new Uint8Array(agentRequestLimits.imageBytes + 1)
-    large.set(Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0)))
+    large.set(Uint8Array.from(atob(pixel.split(',')[1]!), character => character.charCodeAt(0)))
     expect(await callTool(token, 'add_lesson_media', { lectureId, image: btoa(Array.from(large, byte => String.fromCharCode(byte)).join('')) }))
       .toMatchObject({ isError: true, body: { error: 'agent_file_too_large', maxBytes: agentRequestLimits.imageBytes } })
     const tooLarge = await mcp(token, 'tools/call', { name: 'add_lesson_media', arguments: { lectureId, image: 'A'.repeat(agentRequestLimits.requestBytes) } })
@@ -793,7 +792,7 @@ describe('what stays with people', () => {
       ['save_lecture', { ...lecture, moduleId: newId() }], ['save_lecture', { ...lecture, lectureId: newId(), revision: 0 }],
       ['order_syllabus', { learningId: newId(), modules: [] }],
       ['write_lesson', { lectureId: newId(), revision: 0, lang: 'en', order: ['p1'], pages: [] }],
-      ['add_lesson_media', { lectureId: newId(), image: tutorImage.split(',')[1] }], ['add_lesson_media', { lectureId: newId(), animation: JSON.parse(new TextDecoder().decode(lottie)) }],
+      ['add_lesson_media', { lectureId: newId(), image: pixel.split(',')[1] }], ['add_lesson_media', { lectureId: newId(), animation: JSON.parse(new TextDecoder().decode(lottie)) }],
       ['add_lesson_media', { lectureId: newId(), prompt: 'A diagram' }], ['prepare_narration', { lectureId: newId() }],
       ['save_material', { courseId: newId(), title: 'Notes' }], ['save_material', { learningId: newId(), title: 'Mine' }],
       ['write_material_sections', batch], ['write_material_sections', { ...batch, learningId: newId() }],

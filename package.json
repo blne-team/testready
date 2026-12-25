@@ -13,7 +13,7 @@
     "licenses:report": "node scripts/third-party-licenses.mjs",
     "e2e": "pnpm --dir e2e test",
     "boundaries": "depcruise --config .dependency-cruiser.cjs --output-type err workers/src frontend/src packages/shared/src",
-    "e2e:typecheck": "pnpm --dir e2e typecheck",
+    "e2e:typecheck": "pnpm --dir e2e run typecheck",
     "check:unused": "knip && knip --production",
     "check:licenses": "node scripts/third-party-licenses.mjs --check",
     "check": "pnpm --filter @testready/shared run test && pnpm --filter @testready/shared run typecheck && pnpm --filter testready-workers run typecheck && pnpm boundaries && pnpm --filter frontend run lint && pnpm --filter frontend run test && pnpm check:unused && pnpm check:licenses && pnpm --filter frontend run build && pnpm --filter testready-workers run test && pnpm e2e:typecheck && pnpm e2e"

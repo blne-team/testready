@@ -9,6 +9,7 @@ import InstructionsPart from './InstructionsPart.vue'
 import KeysPart from './KeysPart.vue'
 import MediaPart from './MediaPart.vue'
 import ModelsPart from './ModelsPart.vue'
+import SkillsPart from './SkillsPart.vue'
 
 interface Part {
   title: TextKey
@@ -38,6 +39,10 @@ export const parts = {
   instructions: {
     title: 'aiSystemPromptLabel', icon: domainIcons.instructions, editor: InstructionsPart,
     now: ({ systemPrompt }, i18n) => systemPrompt.split('\n')[0] || i18n.t('aiSystemPromptNone'),
+  },
+  skills: {
+    title: 'tutorSkillsTitle', icon: domainIcons.tutorSkill, editor: SkillsPart,
+    now: ({ skills }, i18n) => skills.length ? i18n.formatList(skills, 'conjunction') : i18n.t('tutorSkillsNoneOn'),
   },
   keys: {
     title: 'workspaceAiKeys', icon: domainIcons.aiKey, editor: KeysPart,

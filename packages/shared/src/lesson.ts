@@ -87,7 +87,10 @@ export type LessonQuestion = BoardObjectOf<'question', 'page'>
 export type LessonPage = z.infer<typeof page>
 export type LessonStep = LessonPage['steps'][number]
 
-/** A whole lesson, with ids unique across every page. */
+/**
+ * A whole lesson, with ids unique across every page.
+ * @internal The Worker saves a lesson page by page; the tests check one whole.
+ */
 export const lessonDocument = lessonHeader.extend({ pages: z.array(page).min(1) }).superRefine((value, context) => {
   const ids = new Set<string>()
   value.pages.forEach((current, p) => checkLessonPage(current, context, ids, ['pages', p]))
@@ -164,13 +167,9 @@ export interface LessonBoardState {
   page: string
 }
 
-/** The board after the first `applied` steps of `lesson` (0 is the empty board). Earlier pages stay as they were left. */
-export const lessonBoardAt = (lesson: AnyLesson, applied: number): LessonBoardState =>
-  boardAfterSteps(lessonSteps(lesson).map(({ step, page }) => ({ page, ops: step.ops })), applied, lesson.pages[0]!.id)
-
 /**
- * `lessonBoardAt` from the lesson's steps alone, in playing order, each with its page's id and its actions, as the Worker
- * reads them without their pages; `first` is the lesson's first page.
+ * The board after the first `applied` of a lesson's steps (0 is the empty board), given in playing order, each with its page's
+ * id and its actions; `first` is the lesson's first page. Earlier pages stay as they were left.
  */
 export function boardAfterSteps(steps: readonly { page: string; ops: LessonStep['ops'] }[], applied: number, first: string): LessonBoardState {
   const visible = new Set<string>()
@@ -206,15 +205,8 @@ export function reachableSteps(steps: readonly { ask?: string | null }[], solved
   return blocked === -1 ? steps.length : blocked + 1
 }
 
-/**
- * How many steps of a page the learner reaches: of its `steps` steps, those among the lesson's first `reachable`
- * (`lessonReachable`) once the pages before it hold `before` steps. The tutor reads a lesson a page at a time this far
- * (`lessonPageText`), so nothing past a question stop the learner has not answered reaches it.
- */
-export const reachedOnPage = (steps: number, before: number, reachable: number) => Math.min(steps, Math.max(0, reachable - before))
-
 /** The tutor reads a question's prompt without its choices until the learner answers it correctly. */
-export const tutorLessonText = (object: LessonObject | LearnerObject<'page'>, solved: boolean) =>
+const tutorLessonText = (object: LessonObject | LearnerObject<'page'>, solved: boolean) =>
   object.kind === 'question' && !solved ? object.item.prompt : boardObjectText(object)
 
 /** A page's first `steps` steps as text in the order they build it, each step's words (`stepWords`) followed by what it adds. */
@@ -226,14 +218,8 @@ export function lessonPageText(page: AnyLesson['pages'][number], steps: number, 
   ].filter(Boolean).join('\n')).join('\n\n')
 }
 
-/** A page the tutor taught on the board, as a lesson of one page, which the player plays like any lesson. */
-export const taughtLesson = ({ lang, macros, page: taught }: BoardObjectOf<'lesson', 'board'>): LessonDocument =>
-  ({ version: lessonSchemaVersion, lang, ...macros && { macros }, pages: [taught] })
-
 /** Every object of the lesson, page by page. */
-export function lessonObjects(lesson: LessonDocument): LessonObject[]
-export function lessonObjects(lesson: AnyLesson): (LessonObject | LearnerObject<'page'>)[]
-export function lessonObjects(lesson: AnyLesson) {
+function lessonObjects(lesson: AnyLesson) {
   return lesson.pages.flatMap((current: { objects: (LessonObject | LearnerObject<'page'>)[] }) => current.objects)
 }
 

@@ -101,7 +101,3 @@ export function schemaIssueText(issue: SchemaIssue, i18n: I18n): string {
   if (code === 'invalid_format') return i18n.t('schemaFormat')
   return i18n.t('schemaInvalid')
 }
-
-/** `issue` with where it is in the value, such as "pages.0.objects.3.box: …". */
-export const schemaIssueLine = (issue: SchemaIssue, i18n: I18n) =>
-  i18n.t('schemaIssueAt', { path: issue.path.map(String).join('.') || '—', problem: schemaIssueText(issue, i18n) })

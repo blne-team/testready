@@ -205,15 +205,15 @@ INSERT INTO roles (id, name, kind) VALUES
   ('personal', 'Personal', 'personal'),
   ('board-editor', 'Board editor', 'board'),
   ('board-viewer', 'Board viewer', 'board');
-INSERT INTO role_permissions (role_id, permission) SELECT 'owner', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","members.delete","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view","privacy.manage","reports.read","organization.close"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'administrator', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","content.tutor.preview","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view"]');
+INSERT INTO role_permissions (role_id, permission) SELECT 'owner', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","members.delete","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view","privacy.manage","reports.read","organization.close"]');
+INSERT INTO role_permissions (role_id, permission) SELECT 'administrator', value FROM json_each('["content.discover","learning.view","learning.boards","learning.create","learning.explain","practice.view","practice.submit","practice.answers","practice.explain","speech.use","images.generate","content.read","content.write","content.publish","content.audience.write","members.read","members.invite","members.suspend","members.recover","members.sessions.revoke","groups.create","groups.read","groups.members.read","groups.write","groups.members.write","access.read","access.assign","roles.manage","ai.config.read","ai.config.write","settings.write","limits.write","audit.view"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'people-manager', value FROM json_each('["members.read","members.invite","members.suspend","access.read","groups.read","groups.members.read","groups.members.write"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'account-recovery', value FROM json_each('["members.read","members.recover","members.sessions.revoke"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'ai-manager', value FROM json_each('["ai.config.read","ai.config.write","groups.read","members.read"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'auditor', value FROM json_each('["audit.view"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'group-manager', value FROM json_each('["groups.read","groups.members.read","groups.members.write"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'content-manager', value FROM json_each('["content.read","content.write","content.publish","content.audience.write","content.tutor.preview"]');
-INSERT INTO role_permissions (role_id, permission) SELECT 'author', value FROM json_each('["content.read","content.write","content.tutor.preview"]');
+INSERT INTO role_permissions (role_id, permission) SELECT 'content-manager', value FROM json_each('["content.read","content.write","content.publish","content.audience.write"]');
+INSERT INTO role_permissions (role_id, permission) SELECT 'author', value FROM json_each('["content.read","content.write"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'publisher', value FROM json_each('["content.read","content.publish"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'learner', value FROM json_each('["content.discover","learning.view","learning.boards","practice.view","practice.submit","practice.answers"]');
 INSERT INTO role_permissions (role_id, permission) SELECT 'learner-with-tutor', value FROM json_each('["content.discover","learning.view","learning.boards","practice.view","practice.submit","practice.answers","learning.explain","practice.explain"]');
@@ -625,7 +625,7 @@ CREATE INDEX question_images_collection ON question_images(organization_id, coll
 CREATE TABLE practice_set_questions (
   organization_id TEXT NOT NULL, practice_set_id TEXT NOT NULL, id TEXT NOT NULL,
   position INTEGER NOT NULL CHECK (position >= 0),
-  item TEXT NOT NULL CHECK (json_valid(item)), view TEXT NOT NULL CHECK (json_valid(view)), terms TEXT NOT NULL,
+  item TEXT NOT NULL CHECK (json_valid(item)), view TEXT NOT NULL CHECK (json_valid(view)),
   image_id TEXT, image_description TEXT,
   CHECK ((image_id IS NULL) = (image_description IS NULL)),
   PRIMARY KEY (organization_id, practice_set_id, id),
@@ -641,17 +641,14 @@ CREATE TABLE catalog_releases (
   PRIMARY KEY (organization_id, practice_set_id, version), UNIQUE (organization_id, publication_id),
   FOREIGN KEY (organization_id, practice_set_id) REFERENCES practice_sets(organization_id, id)
 ) STRICT, WITHOUT ROWID;
--- Keeps a rowid, which its search index refers to.
 CREATE TABLE catalog_questions (
   organization_id TEXT NOT NULL, practice_set_id TEXT NOT NULL, version INTEGER NOT NULL, id TEXT NOT NULL,
   position INTEGER NOT NULL CHECK (position >= 0),
   item TEXT NOT NULL CHECK (json_valid(item)), image_id TEXT, image_description TEXT,
-  -- Words to search, beginning with the organization's own search term.
-  terms TEXT NOT NULL,
   CHECK ((image_id IS NULL) = (image_description IS NULL)),
   PRIMARY KEY (organization_id, practice_set_id, version, id), UNIQUE (organization_id, practice_set_id, version, position),
   FOREIGN KEY (organization_id, practice_set_id, version) REFERENCES catalog_releases(organization_id, practice_set_id, version)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE INDEX catalog_questions_image ON catalog_questions(organization_id, image_id) WHERE image_id IS NOT NULL;
 CREATE TABLE catalog_answer_keys (
   organization_id TEXT NOT NULL, practice_set_id TEXT NOT NULL, version INTEGER NOT NULL, question_id TEXT NOT NULL,
@@ -659,10 +656,6 @@ CREATE TABLE catalog_answer_keys (
   PRIMARY KEY (organization_id, practice_set_id, version, question_id),
   FOREIGN KEY (organization_id, practice_set_id, version, question_id) REFERENCES catalog_questions(organization_id, practice_set_id, version, id)
 ) STRICT, WITHOUT ROWID;
-CREATE VIRTUAL TABLE catalog_question_search USING fts5(terms, content = 'catalog_questions');
-CREATE TRIGGER catalog_questions_indexed AFTER INSERT ON catalog_questions BEGIN INSERT INTO catalog_question_search (rowid, terms) VALUES (new.rowid, new.terms); END;
-CREATE TRIGGER catalog_questions_unindexed AFTER DELETE ON catalog_questions BEGIN INSERT INTO catalog_question_search (catalog_question_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); END;
-CREATE TRIGGER catalog_questions_reindexed AFTER UPDATE ON catalog_questions BEGIN INSERT INTO catalog_question_search (catalog_question_search, rowid, terms) VALUES ('delete', old.rowid, old.terms); INSERT INTO catalog_question_search (rowid, terms) VALUES (new.rowid, new.terms); END;
 
 CREATE TABLE collection_exams (
   organization_id TEXT NOT NULL, id TEXT NOT NULL, collection_id TEXT NOT NULL,

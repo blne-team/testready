@@ -4,7 +4,7 @@ import {
 import { kindOf, resourceName } from '../access/names'
 import { ScopedRepository } from '../access/repository'
 import { actingMember, allowed, holdersOf, inPerson, lastOwner, learnerRole, mayAdd, mayGive, staffPermission } from '../access/rule'
-import { sqlNow } from '../platform/access-sql'
+import { sqlNow } from '../platform/clock'
 import { AuditSql } from '../platform/audit'
 import { pageOf } from '../platform/http'
 import { sortCursorOf, type SortCursor } from '../platform/request'

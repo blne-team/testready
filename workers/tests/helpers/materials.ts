@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { materialFileLimits, materialFormatOf, newId, sectionBatches, speechClipFormat, storedFileLimits, type MaterialRead, type MaterialSection } from '@testready/shared'
+import { materialFileLimits, materialFormatOf, newId, sectionBatches, storedFileLimits, type MaterialRead, type MaterialSection } from '@testready/shared'
 import { vi } from 'vitest'
 import { digest } from '../../src/platform/digest'
 import { call, json, origin } from './api'
@@ -53,48 +53,6 @@ export async function uploadInParts(path: string, cookie: string, file: Original
   const tags = []
   for (let number = 1; number <= count; number++) tags.push(await json(await parts.part(file, number)))
   return json(await parts.complete(tags), 201)
-}
-
-/**
- * A speech clip of `ms` as the browser encodes one (`speech-clip.ts`): an Ogg stream of an Opus identification header, a
- * comment header and one audio page whose granule position gives its length.
- */
-export function speechClip(ms: number) {
-  const preSkip = 312
-  const page = (type: number, granule: bigint, sequence: number, packet: Uint8Array) => {
-    const bytes = new Uint8Array(27 + 1 + packet.length)
-    const view = new DataView(bytes.buffer)
-    bytes.set([0x4f, 0x67, 0x67, 0x53, 0, type])
-    view.setBigInt64(6, granule, true)
-    view.setUint32(14, 1, true)
-    view.setUint32(18, sequence, true)
-    bytes[26] = 1
-    bytes[27] = packet.length
-    bytes.set(packet, 28)
-    return bytes
-  }
-  const head = new Uint8Array(19)
-  head.set(new TextEncoder().encode('OpusHead'))
-  head[8] = 1
-  head[9] = 1
-  new DataView(head.buffer).setUint16(10, preSkip, true)
-  new DataView(head.buffer).setUint32(12, speechClipFormat.sampleRate, true)
-  const tags = new Uint8Array(16)
-  tags.set(new TextEncoder().encode('OpusTags'))
-  const pages = [page(2, 0n, 0, head), page(0, 0n, 1, tags), page(4, BigInt(preSkip + ms * 48), 2, new Uint8Array([0xf8, 0xff, 0xfe]))]
-  const bytes = new Uint8Array(pages.reduce((sum, part) => sum + part.length, 0))
-  pages.reduce((offset, part) => (bytes.set(part, offset), offset + part.length), 0)
-  return bytes
-}
-
-/** A round of clips for `…/material-files/:key/transcript`, each with the moment it starts. */
-export function transcriptRound(path: string, cookie: string, clips: { audio: Uint8Array; start: number }[]) {
-  const form = new FormData()
-  for (const clip of clips) {
-    form.append('clip', new File([clip.audio.slice()], `clip.${speechClipFormat.extension}`, { type: speechClipFormat.type }))
-    form.append('start', String(clip.start))
-  }
-  return request(`${path}/transcript`, cookie, 'POST', form)
 }
 
 /**

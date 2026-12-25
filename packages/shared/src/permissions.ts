@@ -52,7 +52,6 @@ export const permissions = {
   'content.publish': { class: 'staff', area: 'content', scopes: learnings, needs: ['content.read'] },
   // Deciding who learns somewhere takes no right to read its drafts or change it.
   'content.audience.write': { class: 'staff', area: 'content', scopes: collections },
-  'content.tutor.preview': { class: 'staff', area: 'content', scopes: learnings, needs: ['content.read'] },
   'members.read': { class: 'staff', area: 'people', scopes: organization },
   'members.invite': { class: 'staff', area: 'people', scopes: organization, needs: ['members.read'] },
   'members.suspend': { class: 'staff', area: 'people', scopes: organization, needs: ['members.read'] },

@@ -4,7 +4,7 @@ import { me, ScopedRepository, withMe } from '../access/repository'
 import { attemptOpens, learningMistakes, openMistakes, setMistakes } from '../catalog/attempts'
 import { courseTables } from '../catalog/courses'
 import { examOpens, examQuestions, setOpens } from '../catalog/releases'
-import { sqlNow } from '../platform/access-sql'
+import { sqlNow } from '../platform/clock'
 
 type Running = { id: string; title: string; attemptId: string; deadlineAt: number }
 type Place = { kind: 'learning' | 'set'; id: string; title: string; count: number }

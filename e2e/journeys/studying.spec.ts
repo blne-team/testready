@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { answer, asked, course, lectures, study } from '../course.ts'
 import { expect, test } from '../people.ts'
 
@@ -83,4 +84,12 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
   await learner.open()
   await learner.link(words('homeAllLectures')).click()
   await expect(page.getByText(words('learningNoMistakes'))).toBeVisible()
+
+  // All of it is theirs to take away, their answers with it.
+  await page.goto('/#/account')
+  const taken = page.waitForEvent('download')
+  await page.getByRole('button', { name: new RegExp(words('accountExport')) }).first().click()
+  const records = (JSON.parse(await readFile(await (await taken).path(), 'utf8')) as { records: { kind: string }[] }).records
+  expect(new Set(records.map(({ kind }) => kind))).toEqual(new Set(['progress', 'attempt', 'answer']))
+  await learner.audit('own data')
 })

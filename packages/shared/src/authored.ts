@@ -19,6 +19,6 @@ export interface Authoring { state: ContentState; changed: LastChange | null; ca
 export const publicationInput = z.strictObject({ revision: z.number().int().min(0) })
 
 /** What keeps a draft from going live. Each names the item to fix. */
-export const problemCodes = ['no_questions', 'set_not_released', 'no_lesson', 'narration_missing'] as const
+const problemCodes = ['no_questions', 'set_not_released', 'no_lesson', 'narration_missing'] as const
 /** `count` is how many are missing, for a problem that counts: a lecture's clips of narration. */
 export interface Problem { code: typeof problemCodes[number]; item: { kind: ResourceKind; id: string; title: string }; count?: number }

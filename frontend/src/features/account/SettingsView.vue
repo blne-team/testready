@@ -15,11 +15,12 @@ import { Separator } from '@/ui/components/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
 import { accents, themes, useTheme, type AccentColor, type Theme } from '@/ui/theme'
 import ConnectedAgents from './ConnectedAgents.vue'
+import OwnData from './OwnData.vue'
 import SignInMethods from './SignInMethods.vue'
 import { accountApi } from './api'
 
 /**
- * What belongs to the person whatever organization they are in: how they sign in, the agents they connected, and how the site looks on this device
+ * What belongs to the person whatever organization they are in: how they sign in, the agents they connected, their own data in each organization, and how the site looks on this device
  * (its theme and accent; the interface language is chosen in the account menu).
  */
 const i18n = useI18nStore()
@@ -48,16 +49,17 @@ void load()
       <SignInMethods v-model:passkeys="value.passkeys" v-model:identities="value.identities" />
       <ConnectedAgents v-model:agents="value.agents" />
     </ReadState>
+    <OwnData />
 
     <PageSection id="appearance" class="scroll-mt-[calc(var(--site-header-height)+1rem)]" :title="i18n.t('settingsAppearanceHeading')">
       <Card class="gap-0 py-0">
         <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
           <span :id="`${id}-theme`" class="text-sm font-medium">{{ i18n.t('settingsTheme') }}</span>
-          <!-- Full width on a phone, and each icon above its label where even that is narrow, so every locale's labels fit. -->
+          <!-- Full width on a phone, with each icon above its label, so every locale's labels fit. -->
           <ToggleGroup type="single" variant="outline" :model-value="theme" :aria-labelledby="`${id}-theme`" class="w-full sm:w-fit"
             @update:model-value="value => value && (theme = value as Theme)">
             <ToggleGroupItem v-for="option in themes" :key="option.value" :value="option.value"
-              class="h-auto min-h-9 flex-auto shrink py-1.5 whitespace-normal max-[24rem]:flex-col max-[24rem]:gap-1 sm:flex-none data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground">
+              class="h-auto min-h-9 flex-auto shrink py-1.5 whitespace-normal max-sm:flex-col max-sm:gap-1 sm:flex-none data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground">
               <component :is="option.icon" aria-hidden="true" />{{ i18n.t(option.label) }}
             </ToggleGroupItem>
           </ToggleGroup>

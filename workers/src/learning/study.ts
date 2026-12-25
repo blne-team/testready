@@ -1,22 +1,17 @@
-import {
-  dayMs, homeLimits, joinLesson, learnerLesson, learningLimits, lectureFeedbackLimits, lessonAnswer, lessonAnswerLimits, lessonQuestion, lessonReachable, newId, pageLimits, reachableSteps, viewerPage, type Item, type ItemPage,
-  type ItemResponse, type LearnerHome, type LearnerLessonPages, type LearningCollection, type LearningMaterial, type LearningOverview, type LectureAttempt, type LectureFeedback,
-  type LectureFeedbackInput, type LecturePicture, type LecturePictures, type LectureRead, type LectureSummary, type LessonAnswer, type LessonDocument, type LessonHeader, type LessonPage, type LessonPosition, type MaterialFile, type StudiedLearning, type StudyDay,
-} from '@testready/shared'
-import { collectionOpen, learnerMay, learningOpens, lectureOpens, moduleOpens, ownWorkPlace } from '../access/conditions'
+import { dayMs, homeLimits, joinLesson, learnerLesson, learningLimits, lectureFeedbackLimits, lessonAnswer, lessonAnswerLimits, lessonQuestion, lessonReachable, newId, pageLimits, reachableSteps, type Item, type ItemPage, type ItemResponse, type LearnerHome, type LearnerLessonPages, type LearningCollection, type LearningOverview, type LectureAttempt, type LectureFeedback, type LectureFeedbackInput, type LecturePicture, type LecturePictures, type LectureRead, type LectureSummary, type LessonAnswer, type LessonDocument, type LessonHeader, type LessonPage, type LessonPosition, type StudiedLearning, type StudyDay } from '@testready/shared'
+import { collectionOpen, learningOpens, lectureOpens, moduleOpens } from '../access/conditions'
 import { me, ScopedRepository, withMe } from '../access/repository'
 import { allowed, inPerson, personMay } from '../access/rule'
 import { siteMedia } from '../ai/capabilities'
 import { attemptItems, attemptProgress, itemAnswers, kindWhere, learningMistakes, openMistakes, verdictsShown } from '../catalog/attempts'
 import { isAlone, learningPlace, placeOf, within, type Within } from '../catalog/courses'
-import { referencedSection, sectionRows } from '../catalog/citations'
 import { gradeResponse, type JudgeRefusal, type WrittenAnswerJudge } from '../catalog/grading'
 import { ownMaterialFields, ownMaterialOf } from '../catalog/materials'
 import { practisable, setOpens } from '../catalog/releases'
 import { bytePage, bytePageOf, pageOf, type RequestContext } from '../platform/http'
 import { lessonPagesOf, lessonPagesPage, lessonStepsOf, lessonStopsOf, onLessonPage, type LessonPageRow } from '../platform/lesson-pages'
 import { cursorOf, sortCursorOf, type KeysetCursor, type SortCursor } from '../platform/request'
-import { author, ofKind } from './authoring-store'
+import { ofKind } from './authoring-store'
 import { Courses } from './courses'
 import { narrationColumn, narrationOf, type NarrationVoice } from './narration-clips'
 import { Waiting } from './waiting'
@@ -55,13 +50,6 @@ function answeredStops(lesson: LessonDocument, solved: string): LessonPosition['
     const question = lessonQuestion(lesson, questionId)
     return question ? [[questionId, lessonAnswer(question.item, response, { correct: true, ...aiFeedback !== null && { aiFeedback } })]] : []
   }))
-}
-
-type MaterialRow = Omit<LearningMaterial, 'file' | 'page' | 'start' | 'viewerPage'> & { file: string | null; page: number | null; start: number | null; position: number }
-/** A cited section as a learning lists it, with its page or moment, its material's original, and where a viewer shows it. */
-function citedMaterial({ file: fileJson, page, start, position, ...section }: MaterialRow): LearningMaterial {
-  const file = fileJson ? JSON.parse(fileJson) as MaterialFile : null
-  return { ...section, ...(page !== null && { page }), ...(start !== null && { start }), file, viewerPage: viewerPage({ file }, { page: page ?? undefined }, position) }
 }
 
 const resumeFields = `l.id AS lectureId, json_extract(l.publication, '$.title') AS lecture, g.id AS learningId, ${learningPlace('g', 'c')} AS learning,
@@ -205,9 +193,8 @@ export class Study extends ScopedRepository {
       ${ofKind.module.from} WHERE ${reads} AND m.published_revision IS NOT NULL AND ${shown} ORDER BY position, title COLLATE NOCASE, m.id`, id)
     /** Module `m` shows its titles to someone who cannot open it. */
     const discovered = (m: string) => `(g.owner_id IS NULL AND NOT ${moduleOpens(m, 'g')} AND ${allowed('content.discover', `${m}.id`)})`
-    const [details, open, closed, lectures, closedLectures, upcoming, sections, boards, materials, attempts, missed] = await this.db.batch([
-      this.prepare(`SELECT ${learningFields}, ${isAlone('g')} AS alone, g.published_revision AS revision, c.access_note AS accessNote, ${author('edit')} AS edits, ${ownWorkPlace('g.id')} AS keeps,
-          ${learnerMay('learning.explain', 'g.id', 'g')} AS asks
+    const [details, open, closed, lectures, closedLectures, upcoming, materials, attempts, missed] = await this.db.batch([
+      this.prepare(`SELECT ${learningFields}, ${isAlone('g')} AS alone, g.published_revision AS revision, c.access_note AS accessNote
         ${learningFrom} WHERE ${reads}`, id),
       modules(moduleOpens('m', 'g')), modules(discovered('m')),
       this.prepare(`${withMe} SELECT ${lectureFields}, EXISTS (SELECT 1 FROM ${progress} AND lp.completed) AS completed, EXISTS (SELECT 1 FROM ${progress} AND lp.step > 0) AS started
@@ -217,12 +204,6 @@ export class Study extends ScopedRepository {
       this.prepare(`SELECT l.id, l.learning_id AS learningId, l.module_id AS moduleId, l.revision, json_extract(l.draft, '$.title') AS title, json_extract(l.draft, '$.position') AS position
         ${lectureFrom} JOIN learning_modules m ON m.organization_id = ?1 AND m.id = l.module_id WHERE ${reads} AND g.owner_id IS NULL AND l.published_revision IS NULL
           AND json_extract(l.draft, '$.announced') = 1 AND m.published_revision IS NOT NULL AND (${moduleOpens('m', 'g')} OR ${discovered('m')}) ORDER BY position, title COLLATE NOCASE, l.id`, id),
-      this.prepare(`SELECT section.id, m.id AS materialId, m.published_revision AS revision, json_extract(m.publication, '$.title') AS title, json_extract(m.publication, '$.edition') AS edition,
-          json_extract(m.publication, '$.sourceUrl') AS sourceUrl, section.locator, section.page, section.start, json_extract(m.publication, '$.file') AS file, section.position
-        FROM learnings g JOIN json_each(g.publication, '$.references') ref JOIN materials m ON m.organization_id = ?1 AND m.collection_id = g.collection_id JOIN ${sectionRows} ON ${referencedSection('ref')}
-        WHERE ${reads} AND ${allowed('learning.view', 'm.id')} ORDER BY ref.key`, id),
-      this.prepare(`${withMe} SELECT b.id, b.title, b.goal, b.details_revision AS detailsRevision FROM boards b JOIN learnings g ON g.organization_id = ?1 AND g.id = b.learning_id
-        WHERE ${reads} AND b.organization_id = ?1 AND b.member_id = ${me} AND b.lecture_id IS NULL AND ${allowed('board.view', 'b.id')} ORDER BY b.id DESC`, id),
       this.prepare(`SELECT ${ownMaterialFields} FROM materials m JOIN learnings g ON g.organization_id = ?1 AND g.id = m.learning_id
         WHERE ${reads} AND m.organization_id = ?1 AND m.publication IS NOT NULL AND ${allowed('personal.view', 'm.id')} ORDER BY title COLLATE NOCASE, m.id`, id),
       this.prepare(`${withMe} SELECT a.id, a.checkpoint_lecture_id AS lectureId, a.updated_at AS updatedAt, ${attemptProgress('a')}
@@ -230,22 +211,21 @@ export class Study extends ScopedRepository {
         WHERE ${reads} AND a.organization_id = ?1 AND a.member_id = ${me} AND ${inPerson} ORDER BY a.updated_at DESC, a.id DESC LIMIT ?4`, id, learningLimits.checkpointAttempts),
       this.prepare(`${withMe}, ${openMistakes}, ${learningMistakes(`g.id = ?3 AND ${lectureOpens('l', 'g')}`, (set, collection) => setOpens(set, collection))} SELECT COUNT(*) AS count FROM learning_mistakes WHERE ${inPerson}`, id),
     ])
-    const found = details!.results[0] as (Omit<StudiedLearning, 'owned' | 'lectures' | 'completed'> & { owned: number; alone: number; revision: number; accessNote: string; edits: number; keeps: number; asks: number }) | undefined
+    const found = details!.results[0] as (Omit<StudiedLearning, 'owned' | 'lectures' | 'completed'> & { owned: number; alone: number; revision: number; accessNote: string; }) | undefined
     if (!found) return null
-    const { accessNote, edits, keeps, asks, owned, alone, ...row } = found
+    const { accessNote, owned, alone, ...row } = found
     const locked = { modules: closed!.results as LearningOverview['modules'], lectures: closedLectures!.results as LectureSummary[] }
     return {
-      ...row, owned: owned === 1, alone: alone === 1, can: { edit: edits === 1, keepWork: keeps === 1, ask: asks === 1 }, modules: open!.results as LearningOverview['modules'],
+      ...row, owned: owned === 1, alone: alone === 1, modules: open!.results as LearningOverview['modules'],
       lectures: (lectures!.results as (LectureSummary & { completed: number; started: number })[]).map(lecture => ({ ...lecture, completed: lecture.completed === 1, started: lecture.started === 1 })),
       locked: locked.modules.length || locked.lectures.length ? { note: accessNote, ...locked } : null, upcoming: upcoming!.results as LectureSummary[],
-      sections: (sections!.results as MaterialRow[]).map(citedMaterial), boards: boards!.results as LearningOverview['boards'],
       materials: (materials!.results as { id: string; title: string; file: string | null }[]).map(ownMaterialOf), attempts: attempts!.results as LectureAttempt[],
       mistakes: (missed!.results[0] as { count: number }).count,
     }
   }
 
   /**
-   * A published lecture with its lesson's header and first page of pages, the member's board on it, and the step they left
+   * A published lecture with its lesson's header and first page of pages, and the step they left
    * its lesson at, at that revision; null when it does not open for them.
    */
   async lecture(learningId: string, id: string): Promise<LectureRead | null> {
@@ -254,15 +234,15 @@ export class Study extends ScopedRepository {
         AND ${practisable('d.id')} AND ${allowed('practice.submit', 'd.id')})`
     const [found, pages] = await this.db.batch([
       this.prepare(`${withMe} SELECT ${lectureFields}, json_extract(l.publication, '$.objectives') AS objectives, json_extract(l.publication, '$.lesson') AS lesson, ${checkpoint} AS practice,
-          (SELECT lp.step FROM ${progress}) AS step, (SELECT id FROM boards WHERE organization_id = ?1 AND member_id = ${me} AND lecture_id = l.id) AS board,
+          (SELECT lp.step FROM ${progress}) AS step,
           ${narrationColumn('l.id')}, ${solvedAnswers} AS solved ${lectureFrom} WHERE ${lectureRead}`, id, learningId),
       this.pages(learningId, id, -1),
     ])
-    const row = found!.results[0] as (LectureSummary & PagesContext & { objectives: string; practice: string | null; step: number | null; board: string | null }) | undefined
+    const row = found!.results[0] as (LectureSummary & PagesContext & { objectives: string; practice: string | null; step: number | null }) | undefined
     if (!row) return null
-    const { lesson: header, practice, step, board, clips, solved, ...lecture } = row
+    const { lesson: header, practice, step, clips, solved, ...lecture } = row
     return {
-      lecture: { ...lecture, lesson: JSON.parse(header) as LessonHeader, practice: practice && JSON.parse(practice) }, step, board,
+      lecture: { ...lecture, lesson: JSON.parse(header) as LessonHeader, practice: practice && JSON.parse(practice) }, step,
       lesson: await this.readable({ revision: lecture.revision, lesson: header, clips, solved }, pages!.results as LessonPageRow[]),
     }
   }

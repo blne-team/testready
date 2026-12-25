@@ -86,7 +86,7 @@ describe('giving access', () => {
     const org = await organization()
     const [physics, maths] = [await org.collection(), await org.collection()]
     const lead = await org.member('lead')
-    const role = await custom(org, 'Lead', 'access.read', 'access.assign', 'content.read', 'content.write', 'content.tutor.preview')
+    const role = await custom(org, 'Lead', 'access.read', 'access.assign', 'content.read', 'content.write')
     await org.give(lead.id, role.id, physics)
     const sam = await org.member('sam')
     await expectStatus(give(org, lead, sam.id, 'author', physics), 204)

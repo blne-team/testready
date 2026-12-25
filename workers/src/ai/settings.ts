@@ -14,7 +14,7 @@ import { endpointPolicy, openCredential, sealCredential } from './credentials'
 import { hostedModel, listModels, profileModel, textCompletion, type HostedModel, type TextCompletion } from './model'
 
 type CredentialRow = AiCredential & { sealedKey: string }
-type SettingsRow = Pick<AiConfiguration, 'revision' | 'defaultProfileId' | 'dailyTokens' | 'systemPrompt'>
+type SettingsRow = Pick<AiConfiguration, 'revision' | 'defaultProfileId' | 'dailyTokens' | 'systemPrompt'> & { skills: string }
 interface Statement { sql: string; args: unknown[] }
 
 /** Why a provider cannot connect with the selected key or model. */
@@ -48,7 +48,8 @@ export class AiConfigurationRepository extends ScopedRepository {
   static async read(env: Bindings, scope: Scope) {
     const { db, organization, session } = scope
     const [settings, profiles, credentials, media] = await db.batch([
-      db.prepare(`SELECT revision, default_profile AS defaultProfileId, daily_tokens AS dailyTokens, system_prompt AS systemPrompt
+      db.prepare(`SELECT revision, default_profile AS defaultProfileId, daily_tokens AS dailyTokens, system_prompt AS systemPrompt,
+          (SELECT json_group_array(name ORDER BY name) FROM tutor_skills WHERE organization_id = ?1 AND enabled = 1) AS skills
         FROM ai_settings WHERE organization_id = ?1 AND ${allowed('ai.config.read', '?1')}`).bind(organization, session),
       db.prepare(`SELECT p.id, p.name, p.provider, p.credential_id AS credentialId, c.endpoint, p.model, p.max_tokens AS maxTokens, p.temperature, p.top_p AS topP,
           p.reasoning_effort AS reasoningEffort, p.timeout_seconds AS timeoutSeconds, p.retries,
@@ -71,7 +72,7 @@ export class AiConfigurationRepository extends ScopedRepository {
     const chosen = this.profile(this.settings.defaultProfileId ?? '')
     return {
       // Pi still lists the model, and the deployment approves its key's endpoint.
-      ...this.settings, available: !!chosen && !!profileModel(chosen) && !aiEndpointError(this.policy, chosen.provider, chosen.endpoint),
+      ...this.settings, skills: JSON.parse(this.settings.skills) as string[], available: !!chosen && !!profileModel(chosen) && !aiEndpointError(this.policy, chosen.provider, chosen.endpoint),
       endpointPolicy: this.policy, credentials: this.credentials.map(({ sealedKey: _key, ...credential }) => credential), profiles: this.profiles, media: this.media,
     }
   }

@@ -1,7 +1,7 @@
 import { rasterImageType, storedFileLimits } from '@testready/shared'
 
 /** The longest side, in pixels, of an image the app sends to the tutor or renders itself (`full`) and of a thumbnail. */
-export const imageSides = { full: 1600, thumbnail: 448 } as const
+export const imageSides = { full: 1600 } as const
 const jpegQuality = 0.85
 /** The quality of a lossy WebP, which keeps transparency, when a stored image is encoded again. */
 const webpQuality = 0.9
@@ -46,11 +46,6 @@ function onWhite(canvas: HTMLCanvasElement) {
   return canvas
 }
 
-/** An image file drawn on white, since JPEG has no transparency, at most `maxSide` pixels on its longest side. */
-export async function opaqueCanvas(file: Blob, maxSide: number) {
-  return onWhite(await fileToCanvas(file, maxSide))
-}
-
 /** A JPEG data URL of a canvas, scaled down to at most `maxSide` pixels on its longest side. */
 export function canvasToJpegDataUrl(canvas: HTMLCanvasElement, maxSide: number): string {
   let target = canvas
@@ -77,7 +72,7 @@ function hasTransparency(canvas: HTMLCanvasElement) {
 }
 
 /** Whether `file` is an SVG drawing, by its type or, when the browser gives none, by how it starts. */
-export const isSvgFile = async (file: Blob) => file.type === 'image/svg+xml'
+const isSvgFile = async (file: Blob) => file.type === 'image/svg+xml'
   || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(await file.slice(0, 512).text())
 
 /**

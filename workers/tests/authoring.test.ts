@@ -8,12 +8,11 @@ import type { RequestContext } from '../src/platform/http'
 import { call, expectStatus, json, streamStatus, upload } from './helpers/api'
 import { authorOf, citedMaterial, draftLecture, lectureFixture, type Author } from './helpers/authoring'
 import { count, practiceSetSave, question, sql } from './helpers/fixtures'
-import { firstPage, lessonAnimation, lessonImage, lessonSave, lottie, sampleLesson } from './helpers/lessons'
+import { firstPage, lessonAnimation, lessonImage, lessonSave, lottie, sampleLesson, pixel } from './helpers/lessons'
 import { saveMaterial } from './helpers/materials'
 import { organization } from './helpers/organizations'
-import { tutorImage } from './helpers/tutor'
 
-const png = Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0))
+const png = Uint8Array.from(atob(pixel.split(',')[1]!), character => character.charCodeAt(0))
 const workspaceOf = async (author: Author, learning: string) => (await json(await author(`/learnings/${learning}`))).workspace
 /** Orders a syllabus: `modules` in order, each with the lectures to sit in it, at the revisions the editor lists now. */
 async function order(author: Author, learning: string, modules: [string, string[]][]) {
@@ -45,8 +44,8 @@ describe('staff learnings', () => {
     })
     // Too late: the answer holds the lecture as it is now.
     expect(await json(await save(author), 409)).toMatchObject({ error: 'management_conflict', current: { title: 'Rewritten', revision: 2 } })
-    expect((await workspaceOf(authorOf(org, writer), learning)).can).toEqual({ edit: true, publish: false, narrate: true, previewGuide: true })
-    expect((await workspaceOf(authorOf(org, publisher), learning)).can).toEqual({ edit: false, publish: true, narrate: false, previewGuide: false })
+    expect((await workspaceOf(authorOf(org, writer), learning)).can).toEqual({ edit: true, publish: false, narrate: true })
+    expect((await workspaceOf(authorOf(org, publisher), learning)).can).toEqual({ edit: false, publish: true, narrate: false })
 
     // The parts go live together: whoever may publish there chooses them, and learners' states follow.
     const items = [['learning', learning, 0], ['module', module, 0], ['lecture', lecture, 2]] as const
@@ -230,7 +229,7 @@ describe('own learnings', () => {
     expect((await json(await mine(`/lectures/${lecture}`, 'PUT', { ...details, moduleId: module, revision: null }))).lecture.state).toBe('draft')
     await expectStatus(mine(`/lectures/${lecture}/lesson`, 'PUT', lessonSave(0, sampleLesson())), 200)
     expect((await workspaceOf(mine, learning)).lectures[0]).toMatchObject({ state: 'published', revision: 1 })
-    expect((await workspaceOf(mine, learning)).can).toEqual({ edit: true, publish: false, narrate: false, previewGuide: false })
+    expect((await workspaceOf(mine, learning)).can).toEqual({ edit: true, publish: false, narrate: false })
     // Nobody else reads or changes it, staff and owner included, and staff's list leaves it out.
     const bob = await org.member('bob', maker)
     for (const who of [org.owner, bob]) {

@@ -3,9 +3,9 @@ import { textBodyBytes } from './limits.ts'
 /**
  * Tutor skills follow the Agent Skills pattern: the tutor sees each enabled skill's name and description, and loads its
  * instructions with the `use_skill` tool when a request calls for it. AI configuration editors manage the skills.
- * At most `enabled` skills are offered at once. `usageDays` is the window of the usage counts the skills page shows.
+ * At most `enabled` skills are offered at once.
  */
-export const tutorSkillLimits = { enabled: 12, description: 300, instructions: 4000, markdown: 5000, usageDays: 30 } as const
+export const tutorSkillLimits = { enabled: 12, description: 300, instructions: 4000, markdown: 5000 } as const
 /** The largest body of a skill save, which carries the skill's `SKILL.md`. */
 export const tutorSkillBodyBytes = textBodyBytes(tutorSkillLimits.markdown)
 
@@ -26,12 +26,4 @@ export interface TutorSkill extends Omit<TutorSkillInput, 'revision'> {
   description: string
   revision: number
   updatedAt: number
-  /** `use_skill` calls in tutor runs over the last `usageDays` days. */
-  uses: number
-  /** Practice Tutor replies that used the skill and that learners reported. */
-  reports: number
-}
-
-export interface TutorSkillList {
-  skills: TutorSkill[]
 }

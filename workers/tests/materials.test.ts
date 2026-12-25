@@ -59,7 +59,7 @@ describe('collection materials', () => {
     expect((await saveMaterial(org, learner, id, input, null)).status).toBe(403)
     expect((await saveMaterial(org, author, id, details(maths), null)).status).toBe(404)
     expect((await json(await saveMaterial(org, author, id, { ...input, file: key }, null))).material).toEqual({
-      id, collectionId: physics, title: 'Winding pages', revision: 0, publishedRevision: null, state: 'draft', can: ['content.read', 'content.write', 'content.tutor.preview'],
+      id, collectionId: physics, title: 'Winding pages', revision: 0, publishedRevision: null, state: 'draft', can: ['content.read', 'content.write'],
       changed: { at: expect.any(Number), by: { id: author.id, name: 'author' }, agent: null },
     })
     expect((await json(await org.call(author, `/materials/${id}`))).material).toMatchObject({ id, revision: 0, file, practiceSets: [] })
@@ -129,7 +129,7 @@ describe('collection materials', () => {
     const { collectionId: _collection, ...draft } = input
     const saved = await new MaterialRepository({ db: env.DB, organization: org.id, session }).saveDetails(id, collection, draft, file, 0)
     // The agent may do what both it and its person may.
-    expect(saved).toMatchObject({ state: 'draft', changed: { by: { id: author.id, name: 'author' }, agent: 'Agent' }, can: ['content.read', 'content.write', 'content.tutor.preview'] })
+    expect(saved).toMatchObject({ state: 'draft', changed: { by: { id: author.id, name: 'author' }, agent: 'Agent' }, can: ['content.read', 'content.write'] })
     expect((await json(await org.call(org.owner, `/collections/${collection}/materials`))).items[0].changed).toMatchObject({ by: { name: 'author' }, agent: 'Agent' })
   })
 

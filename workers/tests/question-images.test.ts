@@ -1,14 +1,14 @@
 import { env } from 'cloudflare:workers'
 import { newId, questionImageLimits, siteLimitDefaults, storedFileLimits, type Question } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
+import { pixel } from './helpers/lessons'
 import { removeUnusedFiles } from '../src/learning/stored-file-uses'
 import { call, expectStatus, json, streamStatus, upload } from './helpers/api'
 import { count, practiceSetSave, question } from './helpers/fixtures'
 import { afterWindow } from './helpers/materials'
 import { organization, type TestMember } from './helpers/organizations'
-import { tutorImage } from './helpers/tutor'
 
-const png = Uint8Array.from(atob(tutorImage.split(',')[1]!), character => character.charCodeAt(0))
+const png = Uint8Array.from(atob(pixel.split(',')[1]!), character => character.charCodeAt(0))
 
 /** An organization with a collection, and ways to upload images to it, save practice sets that show them and see them. */
 async function collectionWithImages() {
