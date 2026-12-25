@@ -104,7 +104,6 @@ const codeMessages: Record<Exclude<HostedErrorCode, AgentErrorCode>, CodeMessage
   ai_unavailable: 'workspaceAiUnavailable',
   image_provider_unavailable: 'requestImageProviderUnavailable',
   ai_completion_failed: 'workspaceAiCompletionFailed',
-  invalid_ai_output: 'workspaceAiInvalid',
   ai_endpoint_mismatch: 'workspaceAiEndpointMismatch',
   ai_endpoint_unavailable: 'workspaceAiEndpointUnavailable',
   ai_credential_name_taken: 'workspaceAiKeyNameTaken',

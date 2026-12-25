@@ -8,7 +8,7 @@ export const permissionWords: Record<RoleablePermission, TextKey> = {
   'learning.create': 'permissionLearningCreate', 'learning.explain': 'permissionLearningExplain',
   'practice.view': 'permissionPracticeView', 'practice.submit': 'permissionPracticeSubmit', 'practice.answers': 'permissionPracticeAnswers',
   'practice.explain': 'permissionPracticeExplain',
-  'generate.run': 'permissionGenerateRun', 'speech.use': 'permissionSpeechUse', 'images.generate': 'permissionImagesGenerate',
+  'speech.use': 'permissionSpeechUse', 'images.generate': 'permissionImagesGenerate',
   'content.read': 'permissionContentRead', 'content.write': 'permissionContentWrite', 'content.publish': 'permissionContentPublish',
   'content.audience.write': 'permissionContentAudienceWrite', 'content.tutor.preview': 'permissionContentTutorPreview',
   'members.read': 'permissionMembersRead', 'members.invite': 'permissionAccountsInvite', 'members.suspend': 'permissionMembersSuspend',

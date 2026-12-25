@@ -70,7 +70,7 @@ Learner permissions keep today's names. They now apply at a scope instead of the
 | `practice.view`, `practice.submit` | See practice sets and exams, and answer them | Organization, collection, item |
 | `practice.answers` | See answers and explanations | Organization, collection, item |
 | `practice.explain` | The assistant as coach, at a question of these | Organization, collection, item |
-| `generate.run`, `speech.use`, `images.generate` | Generate questions, use voice, create images | Organization |
+| `speech.use`, `images.generate` | Use voice, create images | Organization |
 | **Content staff** | | |
 | `content.read`, `content.write`, `content.publish` | Read drafts and keys, edit, publish and archive. Creating a collection needs `content.write` at the organization | Organization, collection, learning |
 | `content.audience.write` | See, give and remove learner roles on this content, say who can open each item, answer requests for it, and edit its note on getting access. It needs no right to read drafts. The holder can look up groups by name, but not their members | Organization, collection |
@@ -119,7 +119,7 @@ Prerequisites stay as today: for example, `practice.submit` works only together 
 | **Personal** | The member's own space | Everything under *Personal space* above |
 | **Board editor**, **Board viewer** | Board | `board.view`, `board.edit` and `board.agents`, or `board.view` alone |
 
-Voice, images, generating questions and own learnings are not in a built-in learner role. An organization adds them with a role of its own. The *Personal* role is created with the membership and cannot be removed. Board roles are given only by sharing a board, never on the access pages.
+Voice, images and own learnings are not in a built-in learner role. An organization adds them with a role of its own. The *Personal* role is created with the membership and cannot be removed. Board roles are given only by sharing a board, never on the access pages.
 
 ### How today's arrangements look
 
@@ -300,7 +300,7 @@ All three are built from the one rule. The TypeScript copy of the decision disap
 | Learnings, lectures, progress, mistakes | `learning.view` on the learning or a module in it. An own learning: `personal.view`, and `learning.view` at its collection |
 | Boards and own materials | `board.*` on the board, or `personal.*` on the material, with the *Place* condition |
 | Material text and files | `learning.view` on the material, or `personal.view` for an own one |
-| Generate, speech | `generate.run`, `speech.use` |
+| Speech | `speech.use` |
 | The assistant's conversations | To ask: what its job there needs (`assistantNeeds`), which is `learning.explain`, `practice.explain`, or elsewhere either of them or `content.read`, and on a board `board.agents`. What the place shows is read by the person's own request. To read, stop or delete: it is one's own |
 | Learning authoring | `content.read` or `content.write` on the learning. An own learning needs `personal.manage`, and `learning.create` at its collection |
 | Collections, practice-set drafts, exams, materials in the manager workspace | `content.read`, `content.write`, `content.publish` |

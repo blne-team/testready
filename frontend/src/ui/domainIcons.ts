@@ -1,7 +1,7 @@
 import {
   AudioLines, BookMarked, Bot, ChartColumn, ClipboardCheck, ClipboardList, Compass, Cpu, DoorOpen, Dumbbell, FileText, GalleryHorizontalEnd, Gauge, History, Inbox,
   GraduationCap, House, IdCard, ImageSparkles, Key, KeyRound, Languages, LayoutTemplate, Library, ListChecks, ListX, MessageSquareWarning, MessagesSquare, Mic, Presentation, Puzzle, ScrollText, Search, Settings2, ShieldCheck, Tags,
-  UserRound, Users, UsersRound, WandSparkles,
+  UserRound, Users, UsersRound,
 } from '@lucide/vue'
 
 /**
@@ -16,7 +16,6 @@ export const domainIcons = {
   explore: Compass,
   myPractice: Dumbbell,
   practiceRecords: ChartColumn,
-  generate: WandSparkles,
   search: Search,
   // Learning
   learning: BookMarked,

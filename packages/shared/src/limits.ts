@@ -100,13 +100,6 @@ export const practiceSetLimits = { title: 150, batchBytes: 192 * kibibyte, batch
  */
 export const practiceSetImportLimits = { uploadConcurrency: 4, shownIssues: 10 } as const
 
-/**
- * Learning tools: `sourceChars` caps the text a generation request cites (its document's name, a file name, is within
- * `materialLimits.fileName`), `questions` the questions one request generates, and `queryChars` any search or tutor query.
- */
-export const learningToolLimits = {
-  sourceChars: 16000, questions: 8, queryChars: 500,
-} as const
 
 /**
  * Page sizes for hosted lists. `tutorConversations` pages one place's conversations and `tutorTurns` a conversation's

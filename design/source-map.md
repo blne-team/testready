@@ -23,7 +23,7 @@ frontend/src/
   features/settings/  an organization's settings: sections.ts lists each with how it stands, useSettings.ts reads them once and saves one
   features/ai/  an organization's AI: parts.ts lists each part with how it stands, useAi.ts reads it once and sends each change at its revision, ConnectModelDialog connects a model
   app/          The frame every page stands in. Being rebuilt for organizations (design/platform/pages.md): what is named here
-                is moved, and features/ manage, site-settings, tutor-skills, data-privacy and generate, a
+                is moved, and features/ manage, site-settings, tutor-skills and data-privacy, a
                 learning's boards, conversations, own materials and editor, and tutor/ wait for their turn, unreachable until then.
                 Who and where: session.ts (the person and their organizations), organization.ts (the open organization, what its
                 member may do, and `orgRequest`, which every call of its pages goes through), pageAccess.ts with AccessGate (the
@@ -129,8 +129,7 @@ workers/
                 original (materials.ts: MaterialStore, the saves both scopes share, and Materials; citations.ts:
                 citableMaterial), originals uploaded (material-files.ts) and transcribed (material-transcripts.ts), the
                 full-text search text of passages and questions (material-text.ts), question images (question-images.ts), the
-                routes that read materials and images (reading-routes.ts), and question
-                generation (generation.ts)
+                routes that read materials and images (reading-routes.ts)
   src/tutor/    how the assistant teaches, as its organization sets it: skills (skills.ts; skill-file.ts, how every path reads a
                 `SKILL.md`; skill-routes.ts), and speech (speech.ts). Waiting for boards: their tools (board-tools.ts), what they
                 may cover (board-layout.ts), the tools' JSON Schemas from Zod (tool.ts) and lesson-instructions.ts
@@ -153,7 +152,7 @@ workers/
                 for each kind of source behind one interface (origins.ts). The attempts themselves (repository.ts), the one way a
                 command changes one (attempts.ts), where an exam stands (exam-standing.ts), and a learning's mistakes
                 (mistakes.ts). A question that no longer opens keeps its place as `unavailable`.
-  src/tools/    generating questions and reading aloud (routes.ts), and the account's data export of every record kind
+  src/tools/    reading aloud (routes.ts), and the account's data export of every record kind
                 (account-export.ts, `GET /account/export`). D1 applies the page's byte budget to record JSON, with an exception
                 for the first record. The cursor uses the shared sort codec (sortCursor, sortCursorOf)
   src/management/ the manager workspace: people (people-repository.ts, people-routes.ts: accounts, invitations and recovery

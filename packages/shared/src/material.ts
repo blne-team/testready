@@ -15,12 +15,6 @@ import { speechClipBytes } from './speech-clip.ts'
  * details, then its sections in batches (`materialSectionLimits`), and the last batch completes the revision.
  */
 
-/**
- * The largest file the browser reads to take its text when nothing keeps the file: a source to generate questions from.
- * A material's original is kept and may be as large as the organization's upload limit (`SiteLimitValues.uploadBytes`).
- */
-export const documentReadBytes = 8 * mebibyte
-
 /** The longest details of a material: its title, edition, a section's locator, its original's file name and source link. */
 export const materialLimits = {
   title: 500,

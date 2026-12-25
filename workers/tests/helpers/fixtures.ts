@@ -106,7 +106,6 @@ export async function group(name: string, permissions: string[] = [], members: s
   return id
 }
 
-export const generation = { source: 'A series circuit provides one current path.', sourceName: '', typeCounts: { single_choice: 2 }, difficulty: 'medium' }
 
 /** A question of a practice set with a new id: `written` read as an import reads it. */
 export const asQuestion = (written: ItemInput): Question => ({ id: newId(), item: item.parse(written) })

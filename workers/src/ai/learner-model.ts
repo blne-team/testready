@@ -13,7 +13,7 @@ import { hostedModel, profileModel, textCompletion, type CompletionAllowance, ty
 
 /**
  * The one way into the model a member's AI help runs on. Every feature that uses it (tutor runs of every kind, staff tutor
- * trials, question generation and the grading of written answers) goes through `learnerModel`, so each checks the daily
+ * trials, and the grading of written answers) goes through `learnerModel`, so each checks the daily
  * allowance and the burst limit the same way, counts its tokens and leads its instructions with the organization's system
  * prompt.
  *

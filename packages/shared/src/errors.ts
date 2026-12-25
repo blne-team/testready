@@ -57,7 +57,7 @@ export const hostedErrorCodes = [
   // AI and the tutor; `ai_credential_in_use` when a key to delete is still named by a profile or media capability, and
   // `ai_profile_in_use` when a profile to delete is the site default or assigned to a group; `tutor_reply_limit` when
   // a run used its steps or its reply's output budget before answering
-  'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'invalid_ai_output', 'ai_endpoint_unavailable', 'ai_endpoint_mismatch',
+  'ai_unavailable', 'image_provider_unavailable', 'ai_completion_failed', 'ai_endpoint_unavailable', 'ai_endpoint_mismatch',
   'ai_credential_name_taken', 'ai_credential_in_use', 'ai_profile_name_taken', 'ai_profile_in_use', 'ai_provider_auth', 'ai_provider_settings',
   'ai_provider_failed', 'tutor_reply_limit',
   'ai_daily_limit', 'tutor_skill_name_taken', 'tutor_skill_limit',

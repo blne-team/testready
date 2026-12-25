@@ -21,7 +21,7 @@ export interface CollectionDelegation {
   permissions: CollectionManagementPermission[]
 }
 export const learnerPermissions = [
-  'practice.view', 'practice.submit', 'practice.answers', 'practice.explain', 'generate.run',
+  'practice.view', 'practice.submit', 'practice.answers', 'practice.explain',
   'learning.view', 'learning.explain', 'learning.boards', 'learning.create', 'speech.use', 'images.generate',
 ] as const
 export type LearnerPermission = typeof learnerPermissions[number]
@@ -41,7 +41,6 @@ export const learningOperations = {
   'practice.answers': ['practice.view', 'practice.answers'],
   /** The Practice Tutor reads the answer key, so it needs `practice.answers` too. */
   'ai.practice_explain': ['practice.view', 'practice.answers', 'practice.explain'],
-  'ai.generate': ['generate.run'],
   'ai.speech': ['speech.use'],
   'ai.image': ['images.generate'],
 } as const satisfies Record<string, readonly LearnerPermission[]>

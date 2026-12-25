@@ -71,9 +71,10 @@ A practice set is a list of questions on one subject. Learners practise it, a le
 A question is {item: {prompt, interaction, hint, explanation}}. The interaction has the same forms as in a lesson: read topic questions for them and for what makes a question good.
 
 - Take each question from something the materials say, and check the right answer against them. Work every calculation twice.
-- Ask for a decision or a result, not for a sentence remembered.
+- Ask for a decision or a result, not for a sentence remembered. No two questions of a set test the same thing in the same way.
+- Where the materials have questions of their own, keep what one tests and how hard it is, and change the case and its numbers. Never copy one.
 - Give every option its \`feedback\`, and the question an \`explanation\` that says why the answer is right and names the rule or section.
-- Wrong options are what someone thinks who makes a known mistake. Never "all of the above", and never one that is longer or more careful than the rest.
+- Each wrong option is one particular mistake: the wrong rule or table, a condition misread, a slip in the sum. Never "all of the above", and never one that is longer or more careful than the rest.
 - Cover the objectives evenly, from plain to hard, and keep one subject to a set, so an exam can draw so many questions from each.
 - Mark a set for exams only (\`examOnly\`) when its questions must not be seen before.
 

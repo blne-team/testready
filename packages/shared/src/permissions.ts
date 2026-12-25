@@ -44,7 +44,6 @@ export const permissions = {
   'practice.answers': { class: 'learner', area: 'practice', scopes: questions, needs: ['practice.view'] },
   // The practice tutor reads the answer key.
   'practice.explain': { class: 'learner', area: 'practice', scopes: questions, needs: ['practice.answers'] },
-  'generate.run': { class: 'learner', area: 'tools', scopes: organization },
   'speech.use': { class: 'learner', area: 'tools', scopes: organization },
   'images.generate': { class: 'learner', area: 'tools', scopes: organization },
 

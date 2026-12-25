@@ -132,7 +132,7 @@ contracts needs both apps' type checks.
 | `workers/src/assistant`, `packages/shared/src/assistant.ts` | `assistant`, `unit/gives-away`, `unit/links`; browser journey `assistant`; the [cases with a real model](tutor-skills/README.md#evaluate-changes-in-the-repository) after a change of `instructions.ts` |
 | `workers/src/learning` | `study`, `courses`, `learning`, `board-items`, `unit/card-layout`, `unit/narration-clips`, `quotas`, `cpu-budget`, `stored-files`, `catalog-lists`, `tutor-board`, `learning-data`, `learning-integrity`, `authoring`, `mistakes`, `lecture-narration`, `board-media`, `own-materials`, `collection-preview`, `question-images`, `data`, `mcp` |
 | `workers/src/practice` | `courses`, `practice`, `exams`, `mistakes` (checkpoints and Home too), `study`, `question-images`, `isolation` |
-| `workers/src/tools` | read aloud and generation `ai-unmoved`; the account export `learning-data`, `board-items`, `practice`, `exams`, `learning`, `materials`, `mcp`, `study` |
+| `workers/src/tools` | read aloud `ai-unmoved`; the account export `learning-data`, `board-items`, `practice`, `exams`, `learning`, `materials`, `mcp`, `study` |
 | `workers/src/management` | `members`, `groups-and-roles`, `opening`, `settings`, `content`, `isolation` |
 | `workers/src/mcp` | `mcp`, `assistant` (`tools.ts`, `app-call.ts`), `security`; browser journey `connecting` |
 | `workers/src/app.ts`, `workers/src/site.ts` | `security`, `data`; every integration test passes through both |
@@ -147,7 +147,6 @@ contracts needs both apps' type checks.
 | `frontend/src/features/people` | frontend checks; browser journeys `managing`, `access`, `asking`; Worker `members`, `groups-and-roles`, `opening` |
 | `frontend/src/features/practice` | frontend checks, frontend `requests` (starting, answering, conflicts); browser journeys `practising`, `keyboard`; Worker `practice`, `exams`, `mistakes` |
 | `frontend/src/features/learning` | frontend checks, frontend `authoring`, `boardItems`, `boardSnapshot`, `lessonPlayback`, `lessonSaves`, `svgFigure`, `requests` (lesson and board reads); Worker `learning`, `board-items`, `tutor-board`, `learning-data`, `authoring`, `mistakes`, `board-media`, `materials`, `lecture-narration`, `learning-integrity`, `study` (Home, pictures and the week too), `courses`; browser journeys `studying`, `exploring`, `finding`, `reading`, `teaching`; for `lesson/`, `objects/` and `board/`, a lecture and a board on desktop and phone in the preview |
-| `frontend/src/features/generate` | frontend checks; Worker `ai-unmoved` |
 | `frontend/src/features/manage` | frontend checks, frontend `requests` (directory lookups and preview choices); Worker `quotas`, `collection-preview`, `question-images`, `materials`, `exams`, `identity` |
 | `frontend/src/features/teach` | frontend checks, frontend `materialSave`; Worker `content`, `materials`, `exams`; browser journey `teaching` |
 | `frontend/src/features/ai` | frontend checks; Worker `ai-profiles`, `ai-capabilities`; the journey `ai`, whose model provider is `e2e/provider.ts` |

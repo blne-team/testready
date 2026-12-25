@@ -9,7 +9,6 @@ const learnerPermissionLabels = {
   'practice.submit': 'permissionPracticeSubmit',
   'practice.answers': 'permissionPracticeAnswers',
   'practice.explain': 'permissionPracticeExplain',
-  'generate.run': 'permissionGenerateRun',
   'learning.view': 'permissionLearningView',
   'learning.explain': 'permissionLearningExplain',
   'learning.boards': 'permissionLearningBoards',

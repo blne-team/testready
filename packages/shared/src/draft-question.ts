@@ -3,7 +3,7 @@ import type { Authoring, ItemPage } from './authored.ts'
 import { refusedAs } from './errors.ts'
 import { packBatches } from './batches.ts'
 import { practiceSetLimits } from './limits.ts'
-import { item, type Item } from './item.ts'
+import { item } from './item.ts'
 import type { Question } from './question.ts'
 import { questionImageLimits } from './practice.ts'
 import { uuidPattern } from './ids.ts'
@@ -34,40 +34,6 @@ export interface PracticeSetForm extends Omit<PracticeSetSummary, 'revision' | '
   revision: number | null
   questions: Question[]
 }
-
-/**
- * The common forms of a question, which Generate asks for and the practice-set editor starts a question from: each is an
- * item interaction, and true or false is a choice of two options.
- */
-export const itemFormats = ['single_choice', 'multi_choice', 'true_false', 'fill_blank', 'short_answer'] as const
-export type ItemFormat = typeof itemFormats[number]
-
-/** Whether `item` has the form `format` names. */
-export function hasFormat(format: ItemFormat, { interaction }: Item) {
-  switch (format) {
-    case 'single_choice': return interaction.kind === 'choice' && !interaction.multiple
-    case 'multi_choice': return interaction.kind === 'choice' && interaction.multiple
-    case 'true_false': return interaction.kind === 'choice' && !interaction.multiple && interaction.options.length === 2
-    case 'fill_blank': return interaction.kind === 'textEntry'
-    case 'short_answer': return interaction.kind === 'extendedText'
-  }
-}
-
-export const difficulties = ['easy', 'medium', 'hard'] as const
-export type Difficulty = typeof difficulties[number]
-
-/** A request to generate draft questions: the source text to write them from, how many of each form, and how hard. */
-export interface DraftGenerationInput {
-  source: string
-  sourceName: string
-  typeCounts: Partial<Record<ItemFormat, number>>
-  difficulty: Difficulty
-}
-
-/** What Generate asks for until the person changes it: four single-choice questions of medium difficulty. */
-export const defaultDraftGeneration = {
-  typeCounts: { single_choice: 4 }, difficulty: 'medium',
-} as const satisfies Pick<DraftGenerationInput, 'typeCounts' | 'difficulty'>
 
 const imageDescription = z.string().trim().max(questionImageLimits.descriptionChars)
 
