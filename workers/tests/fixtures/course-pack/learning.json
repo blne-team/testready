@@ -1520,6 +1520,525 @@
       "lang": "en",
       "pages": [
        {
+        "id": "whole-machine",
+        "regions": [
+         {
+          "id": "top",
+          "kind": "flow",
+          "box": {
+           "x": 2,
+           "y": 3,
+           "width": 94,
+           "height": 10
+          }
+         },
+         {
+          "id": "whole",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 14,
+           "width": 62,
+           "height": 83
+          }
+         },
+         {
+          "id": "beside",
+          "kind": "flow",
+          "box": {
+           "x": 67,
+           "y": 14,
+           "width": 31,
+           "height": 83
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "machine-title",
+          "region": "top",
+          "kind": "heading",
+          "text": "A generator, inside and out"
+         },
+         {
+          "id": "generator",
+          "region": "whole",
+          "kind": "model",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "alt": "A generator: a coil on an axle between two magnets, with two rings, two brushes and a lamp.",
+          "parts": [
+           {
+            "id": "magnets",
+            "text": "Magnets",
+            "shapes": [
+             {
+              "shape": "box",
+              "size": [
+               1,
+               2.7,
+               3
+              ],
+              "at": [
+               -2,
+               0,
+               0
+              ],
+              "color": "red"
+             },
+             {
+              "shape": "box",
+              "size": [
+               1,
+               2.7,
+               3
+              ],
+              "at": [
+               2,
+               0,
+               0
+              ],
+              "color": "blue"
+             }
+            ]
+           },
+           {
+            "id": "turning",
+            "text": "Coil",
+            "turns": {
+             "axis": "z"
+            },
+            "shapes": [
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               1.05,
+               -1.35
+              ],
+              "to": [
+               0,
+               1.05,
+               1.35
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               -1.05,
+               -1.35
+              ],
+              "to": [
+               0,
+               -1.05,
+               1.35
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               1.05,
+               -1.35
+              ],
+              "to": [
+               0,
+               -1.05,
+               -1.35
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               1.05,
+               1.35
+              ],
+              "to": [
+               0,
+               0.15,
+               1.35
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               -1.05,
+               1.35
+              ],
+              "to": [
+               0,
+               -0.15,
+               1.35
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               0.15,
+               1.35
+              ],
+              "to": [
+               0,
+               0.15,
+               2
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.075,
+              "from": [
+               0,
+               -0.15,
+               1.35
+              ],
+              "to": [
+               0,
+               -0.15,
+               2.5
+              ],
+              "color": "copper"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.05,
+              "from": [
+               0,
+               0,
+               -2.3
+              ],
+              "to": [
+               0,
+               0,
+               3
+              ],
+              "color": "steel"
+             }
+            ]
+           },
+           {
+            "id": "rings",
+            "text": "Slip rings",
+            "shapes": [
+             {
+              "shape": "ring",
+              "radius": 0.24,
+              "bar": 0.085,
+              "at": [
+               0,
+               0,
+               2
+              ],
+              "axis": "z",
+              "color": "brass"
+             },
+             {
+              "shape": "ring",
+              "radius": 0.24,
+              "bar": 0.085,
+              "at": [
+               0,
+               0,
+               2.5
+              ],
+              "axis": "z",
+              "color": "brass"
+             }
+            ]
+           },
+           {
+            "id": "brushes",
+            "text": "Brushes",
+            "shapes": [
+             {
+              "shape": "box",
+              "size": [
+               0.24,
+               0.2,
+               0.2
+              ],
+              "at": [
+               0.42,
+               0,
+               2
+              ],
+              "color": "dark"
+             },
+             {
+              "shape": "box",
+              "size": [
+               0.24,
+               0.2,
+               0.2
+              ],
+              "at": [
+               -0.42,
+               0,
+               2.5
+              ],
+              "color": "dark"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.035,
+              "from": [
+               0.42,
+               0,
+               2
+              ],
+              "to": [
+               0.42,
+               -1.35,
+               2
+              ],
+              "color": "grey"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.035,
+              "from": [
+               -0.42,
+               0,
+               2.5
+              ],
+              "to": [
+               -0.42,
+               -1.35,
+               2.5
+              ],
+              "color": "grey"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.035,
+              "from": [
+               0.42,
+               -1.35,
+               2
+              ],
+              "to": [
+               0,
+               -1.35,
+               3.1
+              ],
+              "color": "grey"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.035,
+              "from": [
+               -0.42,
+               -1.35,
+               2.5
+              ],
+              "to": [
+               0,
+               -1.35,
+               3.1
+              ],
+              "color": "grey"
+             }
+            ]
+           },
+           {
+            "id": "lamp",
+            "text": "Lamp",
+            "shapes": [
+             {
+              "shape": "ball",
+              "radius": 0.3,
+              "at": [
+               0,
+               -0.95,
+               3.1
+              ],
+              "color": "yellow"
+             },
+             {
+              "shape": "rod",
+              "radius": 0.16,
+              "from": [
+               0,
+               -1.4,
+               3.1
+              ],
+              "to": [
+               0,
+               -1.16,
+               3.1
+              ],
+              "color": "steel"
+             }
+            ]
+           }
+          ],
+          "views": [
+           {
+            "id": "side",
+            "text": "Side",
+            "yaw": 41,
+            "tilt": 22
+           },
+           {
+            "id": "end",
+            "text": "End",
+            "yaw": 0,
+            "tilt": 0
+           }
+          ]
+         },
+         {
+          "id": "crank",
+          "region": "beside",
+          "kind": "control",
+          "input": "slider",
+          "text": "Turn the coil",
+          "initial": 0.05,
+          "range": [
+           0,
+           360
+          ],
+          "unit": "°",
+          "decimals": 0,
+          "bindings": [
+           {
+            "object": "generator",
+            "part": "turning",
+            "track": "rotate",
+            "from": 0,
+            "to": 360
+           }
+          ]
+         },
+         {
+          "id": "why-rings",
+          "region": "beside",
+          "kind": "callout",
+          "tone": "note",
+          "text": "The **rings** turn with the coil. The **brushes** stay still and rub on them, so the wires never twist."
+         }
+        ],
+        "steps": [
+         {
+          "id": "m1",
+          "say": "This machine turns movement into electricity. Take hold of it and look inside.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "machine-title"
+           },
+           {
+            "op": "add",
+            "id": "generator"
+           }
+          ]
+         },
+         {
+          "id": "m2",
+          "say": "Between two magnets sits a coil of wire, and something makes it turn: wind, water or your hand.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "crank"
+           },
+           {
+            "op": "emphasize",
+            "id": "generator",
+            "mark": "highlight",
+            "part": "turning",
+            "at": {
+             "said": "a coil"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "crank",
+            "track": "value",
+            "at": {
+             "said": "makes it turn"
+            },
+            "until": {
+             "said": "your hand",
+             "edge": "end"
+            },
+            "from": 0.05,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "m3",
+          "say": "Two rings carry the current out, and the brushes that rub on them stay where they are.",
+          "ops": [
+           {
+            "op": "emphasize",
+            "id": "generator",
+            "mark": "highlight",
+            "part": "rings",
+            "at": {
+             "said": "Two rings"
+            }
+           },
+           {
+            "op": "add",
+            "id": "why-rings",
+            "at": {
+             "said": "the brushes"
+            }
+           },
+           {
+            "op": "emphasize",
+            "id": "generator",
+            "mark": "highlight",
+            "part": "brushes",
+            "at": {
+             "said": "the brushes"
+            }
+           }
+          ]
+         },
+         {
+          "id": "m4",
+          "say": "Now look at it from the end. On the next page we draw just this view.",
+          "ops": [],
+          "cues": [
+           {
+            "object": "generator",
+            "track": "view",
+            "at": {
+             "said": "look at it"
+            },
+            "until": {
+             "said": "from the end",
+             "edge": "end"
+            },
+            "to": "end"
+           }
+          ]
+         }
+        ]
+       },
+       {
         "id": "p1",
         "regions": [
          {

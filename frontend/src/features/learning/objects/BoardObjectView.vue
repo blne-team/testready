@@ -8,6 +8,7 @@ import BoardIllustration from './BoardIllustration'
 import BoardImage from './BoardImage.vue'
 import { figureStyle } from './presentation'
 import BoardControl from './BoardControl.vue'
+import BoardModel from './BoardModel.vue'
 import BoardPlot from './BoardPlot.vue'
 import BoardQuestion from './BoardQuestion.vue'
 import BoardReadout from './BoardReadout.vue'
@@ -71,6 +72,7 @@ const notePadding = `${itemText.notePadding}px`
     </div>
     <BoardShape v-else-if="drawn" :shape="drawn" :size="size" :trace="pose?.trace" />
     <BoardIllustration v-else-if="item.kind === 'illustration'" :item="item" :marks="parts" />
+    <BoardModel v-else-if="item.kind === 'model'" :item="item" :marks="parts" class="lesson-label" />
     <BoardPlot v-else-if="item.kind === 'plot'" class="lesson-label" :plot="item" :quantities="quantities" :set-quantity="setQuantity" />
     <BoardImage v-else-if="item.kind === 'image' && mediaUrl" :item="item" :src="mediaUrl(item.media)" :parts="parts" />
     <BoardAnimation v-else-if="item.kind === 'animation' && mediaUrl" class="size-full" :item="item" :src="mediaUrl(item.media)" :playhead="pose?.value" />

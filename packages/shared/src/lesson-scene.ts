@@ -1,3 +1,4 @@
+import { modelViewpoint, type ModelViewpoint } from './board-model.ts'
 import { isDriver, type DriverKind } from './board-object.ts'
 import type { LearnerObject } from './board-object-schema.ts'
 import { boardAfterSteps, lessonSteps, type LearnerLesson, type LessonNarration } from './lesson.ts'
@@ -12,7 +13,8 @@ type Pose = FigurePose & { state?: string }
 type TimedCue = { cue: Extract<MotionCue, { track: 'state' }>; from: number } | { cue: Exclude<MotionCue, { track: 'state' }>; from: number; to: number }
 type Keyframe = { step: number; before: Pose; cues: TimedCue[]; after: Pose }
 type Source = Extract<LearnerObject<'page'>, { kind: DriverKind }>
-export type LessonInput = number | string
+/** What a learner sets: a control's position, a scenario's state, or where they look at a model from. */
+export type LessonInput = number | string | ModelViewpoint
 type Control = { kind: 'scenario'; state: ScenarioState } | { kind: 'control'; value: number }
 /** What sets an object: a link of a control or a scenario to it, or an expression a control has computed for it. */
 type Setting = { id: string; link: Source['bindings'][number] } | { computed: ComputedBinding; value: (quantities: Quantities) => number }
@@ -34,7 +36,10 @@ function sample(before: Pose, cues: TimedCue[], position: number): Pose {
     const { cue, from, to } = timed
     if (position < from && pose[cue.track] !== undefined) continue
     const share = to > from ? (position - from) / (to - from) : Number(position >= from)
-    project(pose, cue, easedShare(cue, Math.min(1, Math.max(0, share))))
+    const eased = easedShare(cue, Math.min(1, Math.max(0, share)))
+    if (cue.track === 'view') {
+      if (position >= from) pose.view = { ...pose.view && { from: pose.view.to }, to: cue.to, share: eased }
+    } else project(pose, cue, eased)
   }
   return pose
 }
@@ -44,6 +49,8 @@ export interface LessonMoment {
   board: ReturnType<typeof boardAfterSteps>
   presentation: (object: string, part?: string) => (() => FigurePose) | undefined
   control: (id: string) => Control | undefined
+  viewpoint: (id: string) => ModelViewpoint | undefined
+  turns: (id: string, part: string) => [number, number]
   quantities: () => Quantities
   positionFor: (id: string, quantity: number) => number | undefined
   grips: (object: string) => LessonGrip[]
@@ -61,6 +68,7 @@ export interface LessonStage {
   waiting: ReadonlySet<string>
   /** Objects the step erases later, which the finished board no longer holds. */
   staying: string[]
+  /** What is marked. A mark on a model's part, which has the rest of the model step back, lasts as long as its step. */
   marks: ReturnType<typeof boardAfterSteps>['marks']
 }
 
@@ -81,6 +89,19 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
   }
   const tracks = new Map<string, Keyframe[]>()
   const addresses = new Map<string, Set<string>>()
+  /** Of object `id`, added in the step before `added`, the addresses that first fade in from nothing before it is erased. */
+  function fadingIn(id: string, added: number) {
+    const first = new Map<string, number>()
+    for (const { step, page } of steps.slice(added - 1)) {
+      if (page !== steps[added - 1]!.page) break
+      if (step !== steps[added - 1]!.step && step.ops.some(op => op.op === 'erase' && op.id === id)) break
+      for (const cue of step.cues ?? []) if (cue.object === id && cue.track === 'opacity') {
+        const key = motionAddress(id, cue.part)
+        if (!first.has(key)) first.set(key, cue.from)
+      }
+    }
+    return [...first].flatMap(([key, from]) => from === 0 ? [key] : [])
+  }
   /** When each step's movements end. */
   const movementEnds: number[][] = []
   steps.forEach(({ step }, index) => {
@@ -93,6 +114,12 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
         erased.add(key)
       }
     }
+    // What first fades in is hidden until then, so that it gives nothing away.
+    const hidden = new Set(step.ops.flatMap(op => op.op === 'add' ? fadingIn(op.id, index + 1).map(key => {
+      changes.set(key, [])
+      addresses.set(op.id, (addresses.get(op.id) ?? new Set<string>()).add(key))
+      return key
+    }) : []))
     for (const cue of step.cues ?? []) {
       const key = motionAddress(cue.object, 'part' in cue ? cue.part : undefined)
       const keys = addresses.get(cue.object) ?? new Set<string>()
@@ -110,7 +137,7 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
     movementEnds.push([...changes.values()].flatMap(cues => cues.map(timed => 'to' in timed ? timed.to : timed.from)))
     for (const [id, cues] of changes) {
       const history = tracks.get(id) ?? []
-      const before = erased.has(id) ? {} : history.at(-1)?.after ?? {}
+      const before = hidden.has(id) ? { opacity: 0 } : erased.has(id) ? {} : history.at(-1)?.after ?? {}
       history.push({ step: index + 1, before, cues, after: sample(before, cues, 1) })
       tracks.set(id, history)
     }
@@ -148,7 +175,7 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
     for (const id of board.visible) {
       for (const key of addresses.get(id) ?? []) {
         const frame = tracks.get(key)?.find(entry => entry.step <= applied)
-        if (frame?.cues.length) active.set(key, frame)
+        if (frame && (frame.cues.length || Object.keys(frame.after).length)) active.set(key, frame)
       }
       const item = objects.get(id)!
       if (!isDriver(item)) continue
@@ -180,7 +207,30 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
       const value = typeof input === 'number' ? input : pose(id).value ?? source.initial
       return { kind: 'control', value: source.input === 'switch' ? Math.round(value) : value }
     }
+    /** Where model `id` is looked at from: as the learner turned it, else as the lesson looks at it now. */
+    function viewpoint(id: string): ModelViewpoint | undefined {
+      const item = seen.has(id) ? objects.get(id) : undefined
+      if (item?.kind !== 'model') return
+      const input = inputs.get(id)
+      if (typeof input === 'object') return input
+      const of = (view?: string): ModelViewpoint => item.views?.find(({ id }) => id === view) ?? item.views?.[0] ?? modelViewpoint
+      const { view } = pose(id)
+      const [from, to, share] = [of(view?.from), of(view?.to), view?.share ?? 1]
+      return { yaw: from.yaw + (to.yaw - from.yaw) * share, tilt: from.tilt + (to.tilt - from.tilt) * share }
+    }
+    /** The least and the most degrees that part `part` of model `id` is turned by, in the whole lesson. */
+    function turns(id: string, part: string): [number, number] {
+      const own = (link: { object: string; part?: string; track: string }) => link.object === id && link.part === part && link.track === 'rotate'
+      const cues = steps.flatMap(({ step }) => (step.cues ?? []).flatMap(cue => 'part' in cue && 'from' in cue && own(cue) ? [cue.from, cue.to] : []))
+      const items = [...objects.values()].filter(isDriver)
+      const links = items.flatMap(item => (item.bindings as MotionBinding[]).flatMap(link => own(link) ? [link.from, link.to] : []))
+      // What an expression turns can go all the way round.
+      const worked = items.some(item => item.kind === 'control' && item.computed?.some(own)) ? [0, 360] : []
+      const all = [0, ...cues, ...links, ...worked]
+      return [Math.min(...all), Math.max(...all)]
+    }
     function accepts(id: string, input: LessonInput) {
+      if (typeof input === 'object') return !!viewpoint(id)
       const current = control(id)
       if (current?.kind === 'scenario') return typeof input === 'string' && allowsTransition(current.state, input)
       return current?.kind === 'control' && typeof input === 'number' && input >= 0 && input <= 1
@@ -237,10 +287,15 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
     /** The board once the first `count` operations of its step have happened, beside the finished board. */
     function stage(count: number): LessonStage {
       const current = operations[applied - 1]
-      if (count >= moments.length || !current) return { waiting: new Set(), staying: [], marks: board.marks }
+      const marked = (marks: LessonStage['marks']) => {
+        if (!Object.keys(marks).some(id => objects.get(id)?.kind === 'model')) return marks
+        const now = current ? boardAfterSteps([{ page: current.page, ops: moments.length ? current.ops.slice(0, count) : current.ops }], 1, current.page).marks : {}
+        return Object.fromEntries(Object.entries(marks).map(([id, held]) => [id, objects.get(id)?.kind === 'model' ? now[id] ?? [] : held]))
+      }
+      if (count >= moments.length || !current) return { waiting: new Set(), staying: [], marks: marked(board.marks) }
       const so = boardAfterSteps([...operations.slice(0, applied - 1), { page: current.page, ops: current.ops.slice(0, count) }], applied, lesson.pages[0]!.id)
       const there = new Set(so.visible)
-      return { waiting: new Set(board.visible.filter(id => !there.has(id))), staying: so.visible.filter(id => !board.visible.includes(id)), marks: so.marks }
+      return { waiting: new Set(board.visible.filter(id => !there.has(id))), staying: so.visible.filter(id => !board.visible.includes(id)), marks: marked(so.marks) }
     }
     function focus() {
       if (!points.length) return
@@ -250,7 +305,7 @@ export function lessonScene(lesson: LearnerLesson, narration: LessonNarration | 
     }
     /** Whether something the step times is still to happen or under way. */
     const unfinished = () => time() < over
-    return { board, presentation, control, quantities, positionFor, grips, focus, accepts, stage, happened, unfinished }
+    return { board, presentation, control, viewpoint, turns, quantities, positionFor, grips, focus, accepts, stage, happened, unfinished }
   }
 
   return { steps, at }

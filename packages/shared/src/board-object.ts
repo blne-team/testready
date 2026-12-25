@@ -24,10 +24,11 @@ import { issueParams } from './schema-issues.ts'
 /**
  * The families of motion tracks an object or a named part takes on a lesson page: `transform` (move, turn, scale, fade),
  * `trace` (a stroke drawn along its length), `value` (a number from 0 to 1 it shows: a slider's position, an animation's
- * playhead) and `state` (a scenario's state). None, for what stays as it is.
+ * playhead), `state` (a scenario's state) and `view` (where a model is looked at from). None, for what stays as it is.
+ * What takes some of the transforms alone names those: a part of a model.
  */
-export type MotionFamily = 'transform' | 'trace' | 'value' | 'state'
-export type Motion = readonly MotionFamily[]
+export type MotionFamily = 'transform' | 'trace' | 'value' | 'state' | 'view'
+export type Motion = readonly (MotionFamily | 'rotate' | 'opacity')[]
 /** The motions most objects and parts take: none, transforms, or a stroke's transforms and trace. */
 export const motions = { still: [], moves: ['transform'], strokes: ['transform', 'trace'] } as const satisfies Record<string, Motion>
 const { still, moves, strokes } = motions
@@ -62,6 +63,7 @@ export const boardComponents = {
   stroke:    { family: 'drawing', motion: still, page: false,       board: { ...drawable, tutorDraw: false } },
   plot:      { family: 'figure', motion: moves,  page: 'teachable', board: drawable },
   illustration: { family: 'figure', motion: moves, page: 'authored', board: false },
+  model:     { family: 'figure', motion: ['transform', 'view'], page: 'authored', board: false },
   image:     { family: 'media', motion: moves,   page: 'authored',  board: { ...drawable, resize: 'proportional' } },
   animation: { family: 'media', motion: ['transform', 'value'], page: 'authored', board: false },
   document:  { family: 'media', motion: still,   page: false,       board: viewer },
@@ -197,8 +199,8 @@ type ObjectWords =
   | { kind: 'question'; item: Parameters<typeof itemText>[0] }
   | ({ kind: 'plot'; alt?: string } & Parameters<typeof plotText>[0])
   | { kind: 'lesson'; page: { steps: { say: string; caption?: string }[] } }
-  | { kind: 'image'; alt?: string; parts?: { text: string }[] }
-  | { kind: Exclude<BoardObjectKind, ContentKind | DriverKind | 'question' | 'plot' | 'lesson' | 'image'>; alt?: string }
+  | { kind: 'image' | 'model'; alt?: string; parts?: { text: string }[] }
+  | { kind: Exclude<BoardObjectKind, ContentKind | DriverKind | 'question' | 'plot' | 'lesson' | 'image' | 'model'>; alt?: string }
 
 /** The words of one object, as the tutor, search and screen readers read them. */
 export function boardObjectText(item: ObjectWords): string {
@@ -207,7 +209,7 @@ export function boardObjectText(item: ObjectWords): string {
     case 'question': return itemText(item.item)
     case 'plot': return [item.alt, plotText(item)].filter(Boolean).join('\n')
     case 'lesson': return item.page.steps.map(stepWords).filter(Boolean).join('\n')
-    case 'image': return [item.alt, ...item.parts?.map(part => part.text) ?? []].filter(Boolean).join('\n')
+    case 'image': case 'model': return [item.alt, ...item.parts?.map(part => part.text) ?? []].filter(Boolean).join('\n')
     default: return item.alt ?? ''
   }
 }

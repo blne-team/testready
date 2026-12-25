@@ -23,6 +23,7 @@ const lessonObject = boardObject('page')
  */
 const examples: Record<string, { placements: ('page' | 'board')[]; object: Record<string, unknown> }> = {
   illustration: { placements: ['page'], object: { kind: 'illustration', alt: 'Dial', svg: '<svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5"/></svg>' } },
+  model: { placements: ['page'], object: { kind: 'model', alt: 'A lever', parts: [{ id: 'bar', text: 'Bar', shapes: [{ shape: 'box', size: [4, 1, 1], at: [0, 0, 0], color: 'steel' }] }] } },
   scenario: { placements: ['page'], object: { kind: 'scenario', text: 'Motor',
     states: [{ id: 'off', text: 'Off', actions: [{ text: 'Start', to: 'on' }] }, { id: 'on', text: 'On', actions: [] }],
     bindings: [{ object: 'arm', track: 'rotate', from: 0, to: 90, when: ['on'] }] } },

@@ -224,7 +224,7 @@ the step, and comes forward when the learner moves something:
 Moves, turns and growth start and stop gently. Add `"ease": "steady"` for one speed. The **Narration** card says when some
 moments are estimated, because the site's speech provider gives no word times for the language. Silent steps use reading time.
 Keep intervals on each track in order without overlap. The figure holds its final pose until another cue changes it
-or the step erases the object. Reduced motion shows the settled pose. Use words to explain changes that matter.
+or the step erases the object. What first fades in from `opacity` 0 is hidden until then. Reduced motion shows the settled pose. Use words to explain changes that matter.
 
 | Track | Values |
 | --- | --- |
@@ -235,6 +235,7 @@ or the step erases the object. Reduced motion shows the settled pose. Use words 
 | `trace` | Fraction of a line, arrow or path to highlight, from 0 to 1 |
 | `value` | A slider or switch position from 0 to 1. Switches turn on at 0.5. |
 | `state` | An available destination state of a scenario. Give only `object`, `track`, `at` and `to`. |
+| `view` | One of a [model's](#show-something-in-3d) views, as `to` |
 
 To let learners rotate a drawing called `arm`, place this object in a flow region called `notes`.
 Add both objects in the same step or add the arm first.
@@ -286,6 +287,36 @@ See the [shared limits and track definitions](packages/shared/src/lesson-motion.
 Operating a control pauses playback. **Reset** with the control's name restores it to the paused demonstration.
 Play resumes the explanation. Replaying or moving to a step clears local experiments.
 A downloaded lesson file includes the authored controls and cues. Import it into TestReady to play it again.
+
+#### Show something in 3D
+
+Use a `model` for something learners should turn round and look into: how parts fit, what is behind, which way something
+turns. When one side shows it all, an illustration is clearer. A model is made of simple shapes, so it suits machines,
+circuits, solids and molecules, and not a heart or a leaf.
+
+```json
+{ "id": "hinge", "kind": "model", "region": "figure", "box": { "x": 0, "y": 0, "width": 100, "height": 100 },
+  "alt": "A door on a hinge",
+  "parts": [
+    { "id": "post", "text": "Post", "shapes": [
+      { "shape": "rod", "radius": 0.15, "from": [0, 0, 0], "to": [0, 4, 0], "color": "steel" }] },
+    { "id": "door", "text": "Door", "turns": { "axis": "y" }, "shapes": [
+      { "shape": "box", "size": [2.4, 3.6, 0.15], "at": [1.4, 2, 0], "color": "wood" }] }],
+  "views": [{ "id": "front", "text": "Front", "yaw": 25, "tilt": 15 }, { "id": "above", "text": "Above", "yaw": 0, "tilt": 85 }] }
+```
+
+- Lengths are in any unit, as the model is fitted to its box. `x` runs to the right, `y` up and `z` towards the reader.
+- `parts` are what learners can name and point at. A part turns about its own line when it has `turns`, and slides when
+  it has `slides`, how far along `x`, `y` and `z`.
+- Shapes are `box`, `ball`, `rod` (a cone with `tip`), `ring` and `plate`, a flat outline with a thickness.
+- `views` are places to look from. The model opens at the first, and a cue goes to another:
+  `{ "object": "hinge", "track": "view", "at": { "said": "from above" }, "to": "above" }`.
+- Cues and controls move a part by its `part` id: `rotate` in degrees, clockwise as seen from the end the axis
+  points to (from the right, from above or from the reader), `value` from 0 to 1 to slide it, and `opacity` to
+  look inside.
+
+Learners turn a model by pulling it or with the arrow keys, which pauses the lesson, and choose a part by its name.
+**Reset** goes back to the lesson's own view. The sample course's lesson *How a turning coil makes electricity* opens with a model.
 
 #### Animate part of an illustration
 

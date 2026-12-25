@@ -3,7 +3,8 @@ import { lectures } from '../course.ts'
 import { expect, test, type Person } from '../people.ts'
 
 const lecture = lectures.find(({ lesson }) => lesson.pages.some(page => page.objects.some(({ kind }) => kind === 'readout')))!
-const objects = new Map(lecture.lesson.pages[0]!.objects.map(object => [object.id, object]))
+const [machine, ...rest] = lecture.lesson.pages
+const objects = new Map(rest.flatMap(page => page.objects).map(object => [object.id, object]))
 
 /** Long enough for the lesson to move something over a sentence, which takes as long as reading it. */
 const sentenceMs = 25_000
@@ -20,6 +21,49 @@ async function pull({ page }: Person, area: Locator, from: [number, number], to:
   await page.mouse.up()
 }
 
+test('someone turns a machine round to look inside, and finds its parts by name', async ({ arrive }) => {
+  const learner = await arrive('learner')
+  const { page, words } = learner
+  await learner.link(words('homeAllLectures')).click()
+  await learner.link(new RegExp(lecture.title)).click()
+  await learner.button(words('lessonStart')).click()
+  const model = page.getByRole('application', { name: /A generator/ })
+  const picture = () => model.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const view = (name: string) => page.getByRole('group', { name: words('modelViews') }).getByRole('button', { name, exact: true })
+  await expect(model).toBeVisible()
+  await expect(page.locator('[data-drawing]')).toHaveCount(0)
+  await expect(view('Side')).toHaveAttribute('aria-pressed', 'true')
+
+  // It turns with the hand and with the keyboard, and goes back to how the lesson shows it.
+  // The start card goes first, which lies over it.
+  await model.hover()
+  const before = await picture()
+  await pull(learner, model, [0.4, 0.5], [0.7, 0.5])
+  await expect(view('Side')).toHaveAttribute('aria-pressed', 'false')
+  const pulled = await picture()
+  expect(pulled).not.toBe(before)
+  await model.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(picture).not.toBe(pulled)
+  await learner.button(words('modelReset')).click()
+  await expect(view('Side')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(picture).toBe(before)
+
+  // A part stands out by its name, or by choosing it on the model.
+  const part = (name: string) => page.getByRole('group', { name: words('modelParts') }).getByRole('button', { name, exact: true })
+  await part('Brushes').click()
+  await expect(part('Brushes')).toHaveAttribute('aria-pressed', 'true')
+  await learner.audit('a model with one part in front')
+  await part('Brushes').click()
+  await expect.poll(picture).toBe(before)
+
+  // The lesson turns the coil by its control, and at last looks from the end.
+  const next = learner.button(words('lessonNextStep'))
+  for (let step = 1; step < machine!.steps.length; step++) await next.click()
+  await expect(view('End')).toHaveAttribute('aria-pressed', 'true', { timeout: sentenceMs })
+  await learner.audit('a model seen from its end')
+})
+
 // It plays two sentences to their end.
 test.setTimeout(120_000)
 test('someone finds out how a generator works by moving its parts', async ({ arrive }) => {
@@ -33,6 +77,8 @@ test('someone finds out how a generator works by moving its parts', async ({ arr
   const angle = page.getByRole('slider', { name: (objects.get('angle') as { text: string }).text })
   const turned = async () => Number(await angle.getAttribute('aria-valuenow'))
   const answer = (text: string) => page.getByRole('button', { name: text, exact: true })
+
+  for (let step = 1; step <= machine!.steps.length; step++) await next.click()
 
   // The coil turns in their hand, and its control says how far, before they answer from what they saw.
   await next.click()

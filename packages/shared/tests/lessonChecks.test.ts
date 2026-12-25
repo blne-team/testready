@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { framePosition, lessonDocument, lessonProblems, storyboard } from '../src/index.ts'
+import { lessonDocument, lessonProblems, storyboard } from '../src/index.ts'
 
 type Change = Record<string, unknown>
 const box = (x: number, y = 0) => ({ x, y, width: 20, height: 20 })
@@ -68,9 +68,14 @@ test('a question whose answer stands on the page is named, unless the page shows
   assert.deepEqual(found([text('t', 'So $P = 24\\,\\mathrm{W}$'), question], [asked[0]!, { ops: [erase('t'), add('q')], ask: 'q' }]), [])
 })
 
-test('a storyboard shows each step as it ends, and halfway through one that moves something', () => {
-  const lesson = parsed([label('a', 0)], [{ ops: [add('a')] }, { cues: [{ object: 'a', track: 'x', from: 0, to: 50, at: 0, until: 1 }] }])
+test('a question the learner has answered may go at once', () => {
+  const question = { id: 'q', region: 'notes', kind: 'question', item: { prompt: 'What does the current do when the resistance is doubled and the voltage stays the same? Say why in your own words.', interaction: { kind: 'extendedText', reference: 'Any' } } }
+  assert.deepEqual(found([question], [{ say: 'Try it.', ops: [add('q')], ask: 'q' }, { say: 'On we go.', ops: [erase('q')] }]), [])
+})
+
+test('a storyboard shows each step as it ends, and halfway through what it moves', () => {
+  const lesson = parsed([label('a', 0)], [{ ops: [add('a')] }, { cues: [{ object: 'a', track: 'x', from: 0, to: 50, at: 0.5, until: 0.9 }, { object: 'a', track: 'opacity', from: 1, to: 0.5, at: 0, until: 0.1 }] }])
   const frames = storyboard(lesson)
   assert.deepEqual(frames.map(({ applied, step, moment }) => `${applied} ${step} ${moment}`), ['1 s1 end', '2 s2 middle', '2 s2 end'])
-  assert.deepEqual(frames.map(framePosition), [1, .5, 1])
+  assert.deepEqual(frames.map(({ position }) => position), [1, .7, 1])
 })

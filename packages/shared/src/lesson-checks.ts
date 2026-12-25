@@ -108,7 +108,9 @@ function* pageProblems(page: LessonPage): Generator<Omit<LessonProblem, 'page'>>
     const moments = new Map<string, string[]>()
     for (const action of step.ops) {
       if (action.op === 'erase') {
-        const text = plain(objectWords(byId.get(action.id)))
+        const item = byId.get(action.id)
+        // The lesson waits at a question for as long as the learner needs.
+        const text = item?.kind === 'question' ? '' : plain(objectWords(item))
         if (spokenLength(text) >= checks.passageLength && spokenLength(text) > (shown.get(action.id) ?? 0) * checks.readingPace) {
           yield { code: 'text_brief', step: step.id, objects: [action.id], message: 'This text is erased before it can be read: keep it for longer, or shorten it' }
         }

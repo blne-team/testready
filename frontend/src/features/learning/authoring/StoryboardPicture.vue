@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { framePosition, learnerLesson, type LessonDocument, type StoryboardFrame } from '@testready/shared'
+import { learnerLesson, type LessonDocument, type StoryboardFrame } from '@testready/shared'
 import { authorPosition } from '../lesson/authorPosition'
 import LessonPicture from '../lesson/LessonPicture.vue'
 
@@ -16,5 +16,5 @@ function onDrawn(isCut: boolean) {
 </script>
 
 <template>
-  <LessonPicture class="border" :class="{ 'outline-3 outline-destructive': cut }" :lesson="shown" :position="authorPosition(lesson, frame.applied)" :still="framePosition(frame)" :media-url="mediaUrl" @drawn="onDrawn" />
+  <LessonPicture class="border" :class="{ 'outline-3 outline-destructive': cut }" :lesson="shown" :position="authorPosition(lesson, frame.applied)" :still="frame.position" :media-url="mediaUrl" @drawn="onDrawn" />
 </template>

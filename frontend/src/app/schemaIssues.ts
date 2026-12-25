@@ -52,6 +52,8 @@ const reasonMessages: Record<SchemaIssueReason, TextKey> = {
   erase_in_flow: 'schemaEraseInFlow',
   object_readded: 'schemaObjectReadded',
   cue_across_clips: 'schemaCueAcrossClips',
+  model_rod: 'schemaModelRod',
+  model_shapes: 'schemaModelShapes',
   quantity_missing: 'schemaQuantityMissing',
   quantity_off: 'schemaQuantityOff',
   plot_needs_range: 'schemaPlotNeedsRange',

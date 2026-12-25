@@ -5,6 +5,7 @@ import {
   boxedKind, isDriver, motions, percentField, wordsField, type BoardObjectKind, type BoardPlacement, type ComponentKinds, type KindAt, type Motion,
 } from './board-object.ts'
 import { readIllustration, illustrationLimits, illustrationPartMotion } from './illustration.ts'
+import { modelFields, modelPartMotion } from './board-model.ts'
 import { lessonMedia } from './lesson-media.ts'
 import { inOneClip, moment, phrasePlace, unspokenText, type Moment, type Phrase } from './lesson-moments.ts'
 import {
@@ -68,6 +69,8 @@ const kindFields = {
   scenario: { text: words(boardObjectLimits.labelChars), ...scenarioFields },
   /** An SVG drawing in the illustration vocabulary (`readIllustration`), which the page check reads once with its parts. */
   illustration: { alt: words(boardObjectLimits.altChars), svg: words(illustrationLimits.chars) },
+  /** A 3D model the learner turns, of named parts made of simple shapes. */
+  model: modelFields,
   control: { text: words(boardObjectLimits.labelChars), ...controlFields },
   heading: { text: words(boardObjectLimits.headingChars) },
   /** Markdown with inline and display math. */
@@ -381,7 +384,7 @@ const formulaPart = new RegExp(String.raw`\\htmlData\{${lessonPartAttribute}=(${
 
 /**
  * The named parts of an object, read once per object of a page: the tagged terms of its formulas, the ids of an
- * illustration's elements and an image's listed parts. Undefined for an illustration its vocabulary does not read.
+ * illustration's elements, and the parts an image or a model lists. Undefined for an illustration its vocabulary does not read.
  */
 function objectParts() {
   const read = new Map<string, ReadonlyMap<string, Motion> | undefined>()
@@ -392,6 +395,8 @@ function objectParts() {
         return drawing && new Map([...drawing.parts].map(([id, tag]) => [id, illustrationPartMotion(tag)]))
       }
       case 'image': return new Map(item.parts?.map(part => [part.id, motions.moves]))
+      // The page check also runs on a model whose own fields failed.
+      case 'model': return new Map(item.parts?.map(part => [part.id, modelPartMotion(part)]))
       default: return new Map([...boardObjectText(item).matchAll(formulaPart)].map(([, id]) => [id!, motions.still]))
     }
   }
@@ -558,6 +563,9 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
         }
         return
       }
+      if (cue.track === 'view' && target?.kind === 'model' && !target.views?.some(view => view.id === cue.to)) {
+        issue({ path: [...path, 'to'], message: `"${cue.object}" has no view "${cue.to}"`, params: issueParams('part_missing', { id: cue.object, part: cue.to }) })
+      }
       if (!target || !added.has(cue.object) || (placedTrack(cue.track) && !target.box) || writers.has(key) || !compatible(target, cue.track, part)) {
         issue({ path, message: 'Choose a visible control or compatible figure object with no other control on that track', params: issueParams('motion_target') })
       }
@@ -565,7 +573,7 @@ function pageMotion(items: PageObject[], objects: ReadonlyMap<string, PageObject
       const until = end === undefined ? undefined : order(end)
       if (from === undefined || (end !== undefined && until === undefined)) return
       if (until === undefined || until <= from || from < (ends.get(key) ?? 0)) {
-        issue({ path, message: 'Give each track ordered, non-overlapping intervals of positive duration', params: issueParams('motion_interval') })
+        issue({ path, message: end === undefined ? 'Say when this movement ends: a cue that starts at a fraction, or as a phrase ends, needs until' : 'Give each track ordered, non-overlapping intervals of positive duration', params: issueParams('motion_interval') })
       }
       // The lengths of clips are known only once they are said, so a movement's ends are measured in one clip.
       else if (typeof cue.at === 'object' && typeof end === 'object' && !inOneClip(item.say, { from, to: until })) {

@@ -100,17 +100,23 @@ export function allowsTransition(state: ScenarioState, to: string) {
 
 export const motionCue = z.discriminatedUnion('track', [
   z.strictObject({ object: lessonId, track: z.literal('state'), at: moment, to: lessonId }),
+  /** Looks at a model from one of its views, going there from wherever it was looked at. */
+  z.strictObject({ object: lessonId, track: z.literal('view'), ...timing, to: lessonId }),
   ...tracks.map(track => track.extend(timing)),
 ])
 export type MotionCue = z.infer<typeof motionCue>
 export type MotionBinding = z.infer<typeof binding>
-export type FigurePose = Partial<Record<ShownTrack, number>> & { pivot?: [number, number] }
+export type FigurePose = Partial<Record<ShownTrack, number>> & {
+  pivot?: [number, number]
+  /** A model's view, by its id, and on the way to it, how far (`share`) from the one before, or from where it opens. */
+  view?: { from?: string; to: string; share: number }
+}
 
 // Object and part ids cannot contain a dot, so `object.part` names one part of one object.
 export const motionAddress = (object: string, part?: string) => part ? `${object}.${part}` : object
 
-/** The family of motion a track belongs to: a trace, a value or a state is its own; every other track transforms. */
-const familyOf = (track: MotionCue['track']): MotionFamily => track === 'state' || track === 'value' || track === 'trace' ? track : 'transform'
+/** The family of motion a track belongs to: a trace, a value, a state or a view is its own; every other track transforms. */
+const familyOf = (track: MotionCue['track']): MotionFamily => track === 'state' || track === 'value' || track === 'trace' || track === 'view' ? track : 'transform'
 
 /** When a cue ends: at `until`, or else at the end of the phrase it starts with; undefined when it gives neither. */
 export function cueEnd({ at, until }: Exclude<MotionCue, { track: 'state' }>): Moment | undefined {
@@ -119,12 +125,12 @@ export function cueEnd({ at, until }: Exclude<MotionCue, { track: 'state' }>): M
 
 /** How far a cue has moved, from 0 to 1, once `share` of its time has passed. */
 export function easedShare(cue: Exclude<MotionCue, { track: 'state' }>, share: number) {
-  const gentle = cue.ease ? cue.ease === 'gentle' : familyOf(cue.track) === 'transform' && cue.track !== 'opacity'
+  const gentle = cue.ease ? cue.ease === 'gentle' : cue.track === 'view' || (familyOf(cue.track) === 'transform' && cue.track !== 'opacity')
   return gentle ? share * share * (3 - 2 * share) : share
 }
 
 /** Whether an object or a part that takes the motion `motion` accepts `track`. */
-export const allowsTrack = (motion: Motion, track: MotionCue['track']) => motion.includes(familyOf(track))
+export const allowsTrack = (motion: Motion, track: MotionCue['track']) => motion.includes(familyOf(track)) || (motion as readonly string[]).includes(track)
 
 /** Whether `track` places what it moves within its box (a transform or a trace), so its target needs a box; a value or a state does not. */
 export const placedTrack = (track: MotionCue['track']) => familyOf(track) === 'transform' || familyOf(track) === 'trace'
