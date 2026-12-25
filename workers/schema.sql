@@ -1010,6 +1010,13 @@ CREATE TABLE assistant_changes (
   FOREIGN KEY (organization_id, run_id) REFERENCES assistant_runs(organization_id, id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX assistant_changes_run ON assistant_changes(organization_id, run_id, position);
+-- The stored files that what a change puts back shows, which are kept while it can be undone.
+CREATE TABLE assistant_change_files (
+  organization_id TEXT NOT NULL, change_id TEXT NOT NULL, key TEXT NOT NULL,
+  PRIMARY KEY (organization_id, change_id, key),
+  FOREIGN KEY (organization_id, change_id) REFERENCES assistant_changes(organization_id, id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE INDEX assistant_change_files_key ON assistant_change_files(organization_id, key);
 
 -- ───────────────────────────── A record and its resource ─────────────────────────────
 

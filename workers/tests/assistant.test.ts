@@ -7,7 +7,7 @@ import { transcriptionProbe } from '../src/ai/transcription-probe'
 import { removeUnusedFiles } from '../src/learning/stored-file-uses'
 import { expectStatus, json, streamStatus, upload } from './helpers/api'
 import { citedMaterial, lectureFixture } from './helpers/authoring'
-import { lessonSave, pixel, sampleLesson } from './helpers/lessons'
+import { lessonImage, lessonSave, pixel, sampleLesson } from './helpers/lessons'
 import { fishAudioDouble, fishAudioKey } from './helpers/fish-audio'
 import { afterWindow } from './helpers/materials'
 import { messageText, requestTokens, systemPrompt, toolCall, toolResults, type ChatRequest, type Reply } from './helpers/completion'
@@ -432,6 +432,47 @@ describe('changing things', () => {
     await json(await org.call(org.owner, `/collections/${collection.id}`, 'PUT', { title: 'Mine', summary: '', subjectId: null, revision: 1 }))
     expect(await json(await teacher.does(later.id, 'undo'), 409)).toEqual({ error: 'management_conflict' })
     expect((await read(`/collections/${collection.id}`)).collection.title).toBe('Mine')
+  })
+
+  it('keeps the pictures it took away while it can put them back, and no longer', async () => {
+    const fixture = await lectureFixture()
+    const { org, lecture } = fixture
+    await giveModel(org)
+    const [teacher, collection] = [changing(org, org.owner), await org.collection()]
+    const png = Uint8Array.from(atob(pixel.split(',')[1]!), character => character.charCodeAt(0))
+    const [setId, asked, drawn] = [newId(), newId(), newId()]
+    const store = (path: string) => expectStatus(upload(org.path(path), org.owner.cookie, 'image/png', png, 'PUT'), 204)
+    await store(`/collections/${collection}/question-images/${drawn}`)
+    await json(await org.call(org.owner, `/practice-sets/${setId}`, 'PUT', { collectionId: collection, title: 'Drill', examOnly: false, revision: null, moved: [], removed: [],
+      questions: [{ id: asked, ...choice('Which reading?'), image: { id: drawn, description: 'A meter' } }] }))
+    const shown = newId()
+    await store(`/authoring/lectures/${lecture}/media/${shown}`)
+    const read = async () => json(await org.call(org.owner, `/authoring/lectures/${lecture}`))
+    const revision = async () => (await read()).lecture.revision as number
+    const [pictured, plain] = [sampleLesson(lessonImage(shown)), sampleLesson()]
+    const write = async (lesson: typeof plain) => json(await org.call(org.owner, `/authoring/lectures/${lecture}/lesson`, 'PUT', lessonSave(await revision(), lesson)))
+    await write(pictured)
+    const [before, at] = [(await read()).lesson.pages, await revision()]
+    const stored = async () => (await Promise.all([shown, drawn].map(key => env.FILES.head(`${org.id}/${key}`)))).map(Boolean)
+
+    does(
+      () => ['write_lesson', { lectureId: lecture, ...lessonSave(at, plain) }],
+      () => ['save_practice_set', { setId, revision: 0, courseId: collection, title: 'Drill', questions: [{ id: asked, ...choice('Which reading?'), image: null }] }],
+      // What it saves next in the same answer still goes back to the first.
+      () => ['save_practice_set', { setId, revision: 1, courseId: collection, title: 'Drill', questions: [{ id: asked, ...choice('What reading?') }] }],
+    )
+    const { turn: { changes } } = await teacher.ask(newId())
+    expect(changes).toHaveLength(2)
+    await afterWindow(() => removeUnusedFiles(env))
+    expect(await stored()).toEqual([true, true])
+    for (const change of changes) expect(await json(await teacher.does(change.id, 'undo'))).toMatchObject({ state: 'undone' })
+    expect((await read()).lesson.pages).toEqual(before)
+    expect((await json(await org.call(org.owner, `/practice-sets/${setId}`))).items[0].image).toEqual({ id: drawn, description: 'A meter' })
+
+    // Taken off by hand, nothing puts it back.
+    await write(plain)
+    await afterWindow(() => removeUnusedFiles(env))
+    expect(await stored()).toEqual([false, true])
   })
 
   it('takes a lesson back to what it was, with none if there was none', async () => {

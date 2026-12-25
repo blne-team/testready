@@ -16,6 +16,7 @@ export const useSession = defineStore('session', () => {
   const account = shallowRef<AccountSession['account']>()
   const memberships = shallowRef<AccountSession['memberships']>([])
   const providers = shallowRef<AccountSession['providers']>([])
+  /** Who is signed in now, by id, or null for nobody: what one tab tells the others when that may have changed. */
   const channel = new BroadcastChannel('testready-account')
   let request: { controller: AbortController; result: Promise<AccountSession['account']> } | undefined
 
@@ -50,14 +51,8 @@ export const useSession = defineStore('session', () => {
     if (error instanceof HostedRequestError && error.status === 401) clear()
   }
 
-  /** Tells the other tabs that who is signed in changed. */
-  const notifyChange = () => channel.postMessage('changed')
-
-  /** Reads the session again after it changed in this browser or another tab. */
-  function reload() {
-    clear()
-    return refresh()
-  }
+  /** Tells the other tabs who is signed in now. */
+  const notifyChange = () => channel.postMessage(account.value?.id ?? null)
 
   /** Signs in with a passkey the browser offers for this site. A dismissed prompt rejects with the browser's `NotAllowedError`. */
   async function signIn(signal: AbortSignal) {
@@ -71,8 +66,12 @@ export const useSession = defineStore('session', () => {
 
   /** Adopts the session the Worker just set in this browser (a sign-in or a claimed link) and tells the other tabs. */
   async function signedIn() {
-    notifyChange()
-    await reload()
+    clear()
+    try {
+      await refresh()
+    } finally {
+      notifyChange()
+    }
   }
 
   async function signOut(signal: AbortSignal) {
@@ -82,7 +81,11 @@ export const useSession = defineStore('session', () => {
     notifyChange()
   }
 
-  channel.addEventListener('message', () => void reload().catch(() => {}))
+  // The same person signed in again keeps what they have open here, unsaved edits too. For anyone else this tab starts over.
+  channel.addEventListener('message', ({ data }) => {
+    if (data !== account.value?.id) clear()
+    void refresh().catch(() => {})
+  })
 
   watch(account, (person, _previous, cleanup) => {
     if (!person) return

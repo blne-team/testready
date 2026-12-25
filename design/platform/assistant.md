@@ -51,7 +51,7 @@ TestReady is a learning system built around an agent. A button floats on every p
 | What others see or can reach: publishing, roles, groups, settings | It shows exactly what will change, and the person presses the button |
 | Deleting, inviting, recovering accounts, AI keys | It opens the right page, and the person does it |
 
-**Undo puts back what was there before its first change of a thing in that answer.** It is refused once somebody else has touched the thing since, and a course, learning or module is only taken away while nothing else was put in it. So undoing never costs anyone work.
+**Undo puts back what was there before its first change of a thing in that answer.** It is refused once somebody else has touched the thing since, and a course, learning or module is only taken away while nothing else was put in it. So undoing never costs anyone work. The pictures it took away are kept while they can be put back (`assistant_change_files`), which ends with the run's record.
 
 **A longer allowance for work.** An answer that may change something can make 40 model requests, one that only talks 8 (`assistantLimits`). If it stops half way, what it changed stays in sight with its Undo.
 
@@ -107,6 +107,8 @@ Elsewhere it does not speak first. A greeting on every page is noise.
 **A picture and a voice.** Where the person's model reads pictures, they attach or paste one with a question. The browser makes it fit `assistantLimits.pictureBytes`. It is stored for them alone, counts toward their files, goes to the model with the question and with the next few, and is deleted with the conversation ([conversation-pictures.ts](../../workers/src/tutor/conversation-pictures.ts)). Where the organization has transcription, they may say a question of up to a minute. Its words come into the box for them to change and send, so any text model can answer it, and the recording is kept nowhere ([speech.ts](../../workers/src/assistant/speech.ts)).
 
 **Not there yet,** though the released site has it: sending a file, reading a reply aloud, adding to a question while it is answered, sharing a reply with the staff, and trying a skill or a guide before it is used. Drawing comes with boards. A lesson's own question does not speak first after a mistake yet; its *Ask about this* does the same with one press.
+
+**An answer ends 30 seconds after its page is closed,** as Cloudflare stops it. [Answers that outlive the page](assistant-runs.md) proposes how it goes on.
 
 **Nor is there a page for staff to look at kept replies,** nor one that counts how much it helps.
 

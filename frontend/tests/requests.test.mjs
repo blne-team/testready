@@ -190,6 +190,30 @@ test('an organization still opening as its person leaves neither opens afterward
   assert.equal(organization.current, undefined)
 })
 
+test('signing in again in another tab keeps what the same person has open, and starts over for anyone else', async t => {
+  const { organization, session } = await inOrganization(t)
+  await organization.open('acme')
+  const open = organization.current
+  const other = new BroadcastChannel('testready-account')
+  t.after(() => other.close())
+  const reads = () => globalThis.fetch.mock.calls.filter(({ arguments: [url] }) => url.endsWith('/auth/session')).length
+  const told = async id => {
+    const before = reads()
+    other.postMessage(id)
+    await t.waitFor(() => assert.equal(reads(), before + 1))
+    await settled()
+  }
+  await told('account')
+  assert.equal(organization.current, open)
+  // Nor does it matter that the session could not be read then.
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline') })
+  await told('account')
+  assert.deepEqual([organization.current, session.account.id], [open, 'account'])
+  // Someone else's session is not acted in with this person's page, even while it is not known whose it is.
+  await told('another')
+  assert.deepEqual([organization.current, session.account], [undefined, null])
+})
+
 test('a lost start is sent again as it was, and another choice is another attempt', async t => {
   const { organization } = await inOrganization(t)
   await organization.open('acme')

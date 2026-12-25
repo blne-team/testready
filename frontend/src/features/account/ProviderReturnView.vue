@@ -10,8 +10,8 @@ import LoadingState from '@/ui/LoadingState.vue'
 
 /**
  * Where an external provider's sign-in comes back to (`/#/signed-in?result=…&to=…`): reports how it ended and returns to
- * the page it started from. The round trip was a full page load, so the app has already read the session afresh; a new
- * sign-in only needs telling to the other tabs.
+ * the page it started from. The round trip was a full page load, so the app reads the session afresh; a new sign-in only
+ * needs telling to the other tabs, once it is known whose it is.
  */
 const route = useRoute()
 const router = useRouter()
@@ -37,7 +37,7 @@ const destination = typeof to === 'string' && to.startsWith('/') && !to.startsWi
 
 // Once mounted, so the page's toaster is listening even when the app opens on this page.
 onMounted(() => {
-  if (result === 'signed_in' || result === 'joined' || result === 'registered') session.notifyChange()
+  if (result === 'signed_in' || result === 'joined' || result === 'registered') void session.read().catch(() => null).then(session.notifyChange)
   toast[outcome.tone](i18n.t(outcome.message))
   void router.replace(destination)
 })

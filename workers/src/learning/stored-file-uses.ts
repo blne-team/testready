@@ -7,14 +7,18 @@ import { conversationPictureUse } from '../tutor/conversation-pictures'
 import { lectureMediaUse } from './lecture-media'
 import { narrationClipUse } from './narration-clips'
 
+/** SQL on the claim `file`: a draft the assistant changed shows it again once the change is undone, which it still can be. */
+const undoUse = `EXISTS (SELECT 1 FROM assistant_change_files shown JOIN assistant_changes change ON change.organization_id = shown.organization_id AND change.id = shown.change_id AND change.state = 'done'
+  WHERE shown.organization_id = file.organization_id AND shown.key = file.key)`
+
 /**
  * Each kind's use of a stored file: SQL on the claim `file` that holds while something uses it. Learning is the highest
  * layer that holds a kind, so it gathers them for the one sweep and for what a learner's stored files count.
  */
 const fileUses = {
-  question_image: questionImageUse,
+  question_image: `(${questionImageUse} OR ${undoUse})`,
   material_file: materialFileUse,
-  lecture_media: lectureMediaUse,
+  lecture_media: `(${lectureMediaUse} OR ${undoUse})`,
   narration_clip: narrationClipUse,
   conversation_picture: conversationPictureUse,
 } as const satisfies Record<StoredFileKind, string>

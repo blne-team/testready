@@ -1,4 +1,4 @@
-import { newId, type AssistantChange, type AssistantItemKind, type DraftLessonPages, type LearningWorkspace, type LectureDraftRead, type PracticeSetPage, type PracticeSetRequest } from '@testready/shared'
+import { newId, type AssistantChange, type AssistantItemKind, type DraftLessonPages, type LearningWorkspace, type LessonPage, type LectureDraftRead, type PracticeSetPage, type PracticeSetRequest } from '@testready/shared'
 import { kindOf, resourceName } from '../access/names'
 import { ScopedRepository } from '../access/repository'
 import { actingMember } from '../access/rule'
@@ -21,6 +21,8 @@ interface Draft {
   saved: (body: never) => { id: string; title: string; revision: number }
   /** What restores it, read before the call. */
   before?: (calls: AgentCalls, id: string, input: Input) => Promise<ApiCall | null>
+  /** The stored files that the body of a restoring request shows. */
+  files?: (body: unknown) => string[]
   /** One restoring request in place of two of the same record, the first of which has what was there longest. */
   merged?: (first: ApiCall, second: ApiCall) => ApiCall
   /** Where a record it created is deleted. */
@@ -36,7 +38,7 @@ const pick = <T extends object, K extends keyof T>(from: T, ...keys: K[]) => Obj
 const authoring = (kind: string) => (id: string) => `/authoring/${kind}/${id}`
 
 type Made = { id: string; title: string; revision: number }
-type LessonBody = { lang: string; macros?: Record<string, string>; order: string[]; pages: { id: string }[] }
+type LessonBody = { lang: string; macros?: Record<string, string>; order: string[]; pages: LessonPage[] }
 type SetBody = PracticeSetRequest
 
 /** The draft lesson of a lecture whole; null when it has none. */
@@ -97,6 +99,7 @@ const drafts: Record<string, Draft> = {
       }
       return put(`/practice-sets/${id}`, { ...pick(set!, 'collectionId', 'title', 'examOnly'), questions: kept, moved: [], removed: [] } satisfies SetBody)
     },
+    files: body => (body as SetBody).questions.flatMap(question => question.image?.id ?? []),
     merged(first, second) {
       const [older, newer] = [first.body as SetBody, second.body as SetBody]
       const known = new Set([...older.questions.map(question => question.id), ...older.removed])
@@ -118,6 +121,7 @@ const drafts: Record<string, Draft> = {
       const { version: _version, ...header } = now.header
       return put(`/authoring/lectures/${id}/lesson`, { ...header, order: now.pages.map(page => page.id), pages: now.pages.filter(page => (pages as { id: string }[]).some(written => written.id === page.id)) } satisfies LessonBody)
     },
+    files: body => (body as LessonBody).pages.flatMap(page => page.objects.flatMap(object => 'media' in object ? object.media : [])),
     merged(first, second) {
       if (first.method === 'DELETE') return first
       const [older, newer] = [first.body as LessonBody, second.body as LessonBody]
@@ -170,11 +174,18 @@ export class AssistantChanges extends ScopedRepository {
     return row && changeOf(row)
   }
 
-  private async add(run: string, change: Pick<AssistantChange, 'act' | 'state' | 'item' | 'names'>, { undo = null, proposal = null }: { undo?: Undo | null; proposal?: object | null }) {
+  /** Names the stored files that change `id` puts back, for as long as it can. */
+  private shows(id: string, { calls }: Undo, files: Draft['files']) {
+    return this.prepare(`INSERT INTO assistant_change_files (organization_id, change_id, key) SELECT ?1, change.id, file.value FROM assistant_changes change, json_each(?4) file WHERE ${mine} AND change.id = ?3
+      ON CONFLICT DO NOTHING`, id, JSON.stringify(files ? calls.flatMap(({ body }) => body ? files(body) : []) : []))
+  }
+
+  private async add(run: string, change: Pick<AssistantChange, 'act' | 'state' | 'item' | 'names'>, { undo = null, files, proposal = null }: { undo?: Undo | null; files?: Draft['files']; proposal?: object | null }) {
     const id = newId()
-    await this.prepare(`INSERT INTO assistant_changes (organization_id, id, run_id, position, act, item_kind, item_id, names, state, undo, proposal)
+    const added = this.prepare(`INSERT INTO assistant_changes (organization_id, id, run_id, position, act, item_kind, item_id, names, state, undo, proposal)
       SELECT ?1, ?3, run.id, (SELECT COUNT(*) FROM assistant_changes WHERE organization_id = ?1 AND run_id = ?4), ?5, ?6, ?7, ?8, ?9, ?10, ?11 FROM assistant_runs run WHERE run.organization_id = ?1 AND run.id = ?4 AND run.member_id = ${actingMember}`,
-    id, run, change.act, change.item?.kind ?? null, change.item?.id ?? null, JSON.stringify(change.names), change.state, undo && JSON.stringify(undo), proposal && JSON.stringify(proposal)).run()
+    id, run, change.act, change.item?.kind ?? null, change.item?.id ?? null, JSON.stringify(change.names), change.state, undo && JSON.stringify(undo), proposal && JSON.stringify(proposal))
+    await this.db.batch([added, ...undo ? [this.shows(id, undo, files)] : []])
     return (await this.one(id))!
   }
 
@@ -196,7 +207,7 @@ export class AssistantChanges extends ScopedRepository {
     if (!known) {
       const name = saved.title ?? (await this.named([id])).get(id)?.name ?? ''
       const undo: Undo | null = given ? added && { calls: [added], revision: saved.revision } : { calls: [{ method: 'DELETE', path: draft.path(id) }], revision: saved.revision, created: true }
-      const changes = [await this.add(run, { act: given ? 'changed' : 'created', state: 'done', item: { kind: draft.kind, id }, names: { item: name } }, { undo })]
+      const changes = [await this.add(run, { act: given ? 'changed' : 'created', state: 'done', item: { kind: draft.kind, id }, names: { item: name } }, { undo, files: draft.files })]
       // A learning made with its modules and lectures is as many things, each of which can be taken back.
       const made = (answer.body as { modules?: { module: Made; lectures: Made[] }[] }).modules ?? []
       for (const { module, lectures } of made) for (const [kind, part] of [['module', module], ...lectures.map(lecture => ['lecture', lecture] as const)] as const) {
@@ -208,8 +219,9 @@ export class AssistantChanges extends ScopedRepository {
     if (undo) {
       const at = undo.calls.findIndex(entry => entry.path === added?.path)
       const steps = undo.created || !added ? undo.calls : at < 0 ? [...undo.calls, added] : undo.calls.map((entry, index) => index === at ? draft.merged?.(entry, added) ?? entry : entry)
-      await this.prepare(`UPDATE assistant_changes AS change SET undo = ?4, names = json_set(names, '$.item', COALESCE(?5, json_extract(names, '$.item'))) WHERE ${mine} AND change.id = ?3`,
-        known.id, JSON.stringify({ ...undo, calls: steps, revision: saved.revision } satisfies Undo), saved.title ?? null).run()
+      const goesBack: Undo = { ...undo, calls: steps, revision: saved.revision }
+      await this.db.batch([this.prepare(`UPDATE assistant_changes AS change SET undo = ?4, names = json_set(names, '$.item', COALESCE(?5, json_extract(names, '$.item'))) WHERE ${mine} AND change.id = ?3`,
+        known.id, JSON.stringify(goesBack), saved.title ?? null), this.shows(known.id, goesBack, draft.files)])
     }
     return { answer, changes: [(await this.one(known.id))!] }
   }
