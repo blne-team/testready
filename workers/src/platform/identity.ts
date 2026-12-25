@@ -1,4 +1,4 @@
-import { accountPermissions, learnerPermissions, secondMs, sessionLimits, type AccountPermission, type AgentAccess, type HostedAccount } from '@testready/shared'
+import { accountPermissions, learnerPermissions, secondMs, sessionLimits, type AccountPermission, type HostedAccount } from '@testready/shared'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { Actor, RequestContext } from './http'
 import { AGENT_SESSION_HEADER } from './agent-endpoints'
@@ -30,7 +30,6 @@ export async function startSession(c: RequestContext, token: string) {
 
 type SessionRow = Pick<HostedAccount, 'id' | 'name' | 'email' | 'role' | 'expiresAt'> & {
   saveAiConversations: number
-  agentAccess: AgentAccess | null
   learningGrants: string
   globalGrants: string
   scopedGrants: string
@@ -41,24 +40,22 @@ export class IdentityRepository {
   constructor(private readonly db: D1Database) {}
 
   /**
-   * The read of the signed-in account of the session whose token digest is `tokenDigest`, which must be a browser's
-   * session or, when `agent`, an agent's; an agent's account carries the access the person granted it.
+   * The read of the signed-in account of the browser session whose token digest is `tokenDigest`.
    */
-  actorRead(tokenDigest: string, agent = false): Read<Actor | null> {
+  actorRead(tokenDigest: string): Read<Actor | null> {
     return read(this.db.prepare(`
       SELECT u.id, u.name, u.email, u.role, s.expires_at AS expiresAt, u.save_ai_conversations AS saveAiConversations,
-        s.agent_access AS agentAccess,
         ${grantColumns.global('u.id')} AS globalGrants, ${grantColumns.groups('u.id')} AS scopedGrants,
         ${grantColumns.collections('u.id')} AS collectionGrants,
         (SELECT json_group_array(DISTINCT permission) FROM (${learningGrantRows('u.id')})) AS learningGrants
       FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_digest = ? AND ${activeSession('s')} AND ${activeAccount('u')} AND ${agent ? 'NOT ' : ''}${browserSession('s')}
-    `).bind(tokenDigest), ([row]: SessionRow[]) => row ? { ...this.account(row), agentAccess: row.agentAccess } : null)
+      WHERE s.token_digest = ? AND ${activeSession('s')} AND ${activeAccount('u')} AND ${browserSession('s')}
+    `).bind(tokenDigest), ([row]: SessionRow[]) => row ? this.account(row) : null)
   }
 
   /** The signed-in account of session `token` (`actorRead`). */
-  async actor(token: string, agent = false) {
-    return readAlone(this.actorRead(await digest(token), agent))
+  async actor(token: string) {
+    return readAlone(this.actorRead(await digest(token)))
   }
 
   private account(row: SessionRow): HostedAccount {

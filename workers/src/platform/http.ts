@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { requestBodyLimits, type AgentAccess, type HostedAccount, type HostedErrorCode } from '@testready/shared'
+import { requestBodyLimits, type HostedAccount, type HostedErrorCode } from '@testready/shared'
 import type { Operation } from './policy'
 
 export interface Bindings {
@@ -26,8 +26,8 @@ export interface Bindings {
   /** The OAuth library's helpers for the consent flow, which it provides to the app. */
   OAUTH_PROVIDER: OAuthHelpers
 }
-/** The account a request acts for; `agentAccess` is what an agent's session may do, and null for a browser's session. */
-export type Actor = HostedAccount & { agentAccess: AgentAccess | null }
+/** The account a request acts for. */
+export type Actor = HostedAccount
 /** Request variables; `ai/capabilities.ts` adds the site's media capabilities, read once a route needs them (`aiMedia`), to Hono's `ContextVariableMap`. */
 export type App = { Bindings: Bindings; Variables: { actor: Actor; operation: Operation } }
 export type RequestContext = Context<App>

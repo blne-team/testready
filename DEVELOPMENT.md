@@ -119,15 +119,15 @@ contracts needs both apps' type checks.
 | --- | --- |
 | `workers/src/platform` | `access`, `security`, `identity`, `stored-files`, `site-languages`, `data`, `mcp`, `ai-profiles`, `ai-capabilities`, `conversations`; `quotas.ts` and `group-settings.ts` `quotas`, `ai-profiles`; `lesson-pages.ts` `learning`, `authoring`, `lecture-narration`, `cpu-budget`; `stored-objects.ts` also `question-images`, `materials`, `own-materials`; `digest.ts` `cpu-budget`, `board-media`; `access-sql.ts`, `authorization.ts`, `http.ts` and `request.ts` serve every route: the whole suite; a new or removed error code also needs shared `hostedErrorCodes` |
 | `workers/src/sign-in` | `sign-in`, `members`, `security`, `isolation` |
-| `workers/src/access`, `packages/shared/src/permissions.ts` | `access-rule`, `opening`, `courses`, `study` (what opens), `members`, `groups-and-roles`, `isolation`; shared `permissions` |
+| `workers/src/access`, `packages/shared/src/permissions.ts` | `access-rule`, `opening`, `mcp` (`agents.ts`), `courses`, `study` (what opens), `members`, `groups-and-roles`, `isolation`; shared `permissions` |
 | `workers/src/ai` | `ai-profiles`, `ai-capabilities`, [`media-queue`](workers/tests/media-queue.test.ts) (concurrency and failure in workerd), `ai-skills`, `pi-tutor`, `lecture-narration`, `materials`, `conversations` |
-| `workers/src/catalog` | `courses`, `practice`, `catalog-lists`, `exams`, `mistakes`, `learning` (lesson answers), `question-images`, `materials` (saves, reads and originals), `own-materials`, `tutor`, `course-pack`, `site-languages`, `data`, `collection-preview`, `ai-profiles`, `quotas`, `cpu-budget` (material text) |
+| `workers/src/catalog` | `courses`, `practice`, `catalog-lists`, `exams`, `mistakes`, `learning` (lesson answers), `question-images`, `materials` (saves, reads and originals), `material-search`, `own-materials`, `tutor`, `course-pack`, `site-languages`, `data`, `collection-preview`, `ai-profiles`, `quotas`, `cpu-budget` (material text) |
 | `workers/src/tutor` | `tutor`, `pi-tutor`, `tutor-board`, `conversations`, `ai-skills`, `learning`, `board-media`, `mistakes`, `materials`, `ai-capabilities`, `data`, `unit/board-tools`, `unit/board-layout`, `unit/quotes` |
 | `workers/src/learning` | `study`, `courses`, `learning`, `board-items`, `unit/card-layout`, `unit/narration-clips`, `quotas`, `cpu-budget`, `stored-files`, `catalog-lists`, `tutor-board`, `learning-data`, `learning-integrity`, `authoring`, `mistakes`, `lecture-narration`, `board-media`, `own-materials`, `collection-preview`, `question-images`, `data`, `mcp`, `conversations`, `pi-tutor` |
 | `workers/src/practice` | `courses`, `practice`, `exams`, `mistakes` (checkpoints and Home too), `study`, `question-images`, `isolation` |
 | `workers/src/tools` | search and citations `tutor`, `collection-preview`, `learning`, `materials`; read aloud `ai-capabilities`; generation `tutor`, `ai-profiles`, `site-languages`; the staff trial `ai-skills`, `learning`; the Search tutor and the conversation routes `tutor`, `conversations`, `pi-tutor`; the account export `learning-data`, `board-items`, `practice`, `exams`, `learning`, `materials`, `mcp`, `study` |
 | `workers/src/management` | `members`, `groups-and-roles`, `opening`, `settings`, `content`, `isolation` |
-| `workers/src/mcp` | `mcp`, `identity`, `security` |
+| `workers/src/mcp` | `mcp`, `security`; browser journey `connecting` |
 | `workers/src/app.ts`, `workers/src/site.ts` | `security`, `data`; every integration test passes through both |
 | `workers/schema.sql` | the whole suite |
 | `workers/scripts/course-pack.ts` | `course-pack`, and the local site, which loads one |
@@ -145,7 +145,7 @@ contracts needs both apps' type checks.
 | `frontend/src/features/ai-settings`, `tutor-skills` | frontend checks; Worker `ai-profiles`, `ai-capabilities`, `ai-skills` |
 | `frontend/src/features/data-privacy` | frontend checks; Worker `data`, `ai-capabilities`, `conversations`, `tutor`, `study` |
 | `frontend/src/features/site-settings` | frontend checks; Worker `site-languages`, `identity`, `quotas` |
-| `frontend/src/features/account` | frontend checks, frontend `policies`; Worker `identity`, `mcp`, `learning-data` |
+| `frontend/src/features/account` | frontend checks, frontend `policies`; browser journeys `access`, `connecting`; Worker `sign-in`, `mcp` |
 | `packages/shared/src/board-object.ts`, `board-object-schema.ts`, `board.ts`, `lesson.ts`, `lesson-moments.ts`, `lesson-motion.ts`, `lesson-scene.ts`, `illustration.ts`, `lottie.ts`, `lesson-media.ts`, `raster-image.ts`, `plot.ts`, `plot-expression.ts` | shared `boardObject`, `lesson`, `lessonMoments`, `lessonTiming`, `illustration`, `imageParts`, `animation`; frontend `lessonPlayback`; Worker `authoring`, `unit/board-tools`, `unit/board-layout`, `tutor-board`, `learning`, `course-pack`; the frontend build (mathjs only in the chunks that validate or draw objects) |
 | `packages/shared/src/material.ts`, `speech-clip.ts`, `frontend/src/ui/documentText.ts`, `ui/pdfText.ts`, `ui/ocr.ts`, `ui/ocrFiles.ts`, `ui/outlineSections.ts`, `ui/speech.ts`, `ui/svgFigure.ts`, `app/materials.ts` | shared `material`, frontend `outlineSections`, `figurePages`, `documentText`, `materialText` and `requests`; Worker `materials`, `tutor`, `learning`; a DOCX, PDF and audio upload in the preview |
 | `packages/shared/src/item.ts`, `draft-question.ts`, `question.ts` | shared `item`, `practiceSetFile`, `lesson`; Worker `practice`, `exams`, `learning`, `mistakes`, `course-pack` |

@@ -13,7 +13,7 @@ const unitTests = 'tests/unit/**/*.test.ts'
 const waiting = [
   'access', 'ai-capabilities', 'ai-profiles', 'ai-skills', 'board-items', 'board-media', 'catalog-lists',
   'collection-preview', 'conversations', 'cpu-budget', 'data', 'learning', 'learning-data',
-  'learning-integrity', 'material-uses', 'mcp', 'media-queue', 'pi-tutor', 'practice-unmoved', 'quotas',
+  'learning-integrity', 'material-uses', 'media-queue', 'pi-tutor', 'practice-unmoved', 'quotas',
   'site-languages', 'tutor', 'tutor-board',
 ]
 

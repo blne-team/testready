@@ -20,15 +20,15 @@ export const agentEndpoints = {
 
 /**
  * Revokes the OAuth grants the library holds for account `userId`'s agents, with every token issued under them: those of
- * agent `agentId` when given, else all of them. Whatever ends an agent's session (disconnecting it, ending the account's
- * sessions, suspending or deleting the account, recovery that removes its sign-in methods) calls it after the session's
+ * `agents` when given, else all of them. Whatever ends an agent's session (disconnecting it, ending the account's
+ * sessions, deleting the member or the account, recovery that removes its sign-in methods) calls it after the session's
  * end is written, so no refresh token outlives the session it was issued for.
  */
-export async function revokeAgentGrants(oauth: OAuthHelpers, userId: string, agentId?: string) {
+export async function revokeAgentGrants(oauth: OAuthHelpers, userId: string, agents?: readonly string[]) {
   let cursor: string | undefined
   do {
     const page = await oauth.listUserGrants(userId, { cursor })
-    await Promise.all(page.items.filter(grant => agentId === undefined || grant.metadata?.agentId === agentId)
+    await Promise.all(page.items.filter(grant => !agents || agents.includes(String(grant.metadata?.agentId)))
       .map(grant => oauth.revokeGrant(grant.id, userId)))
     cursor = page.cursor
   } while (cursor)

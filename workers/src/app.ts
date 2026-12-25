@@ -35,7 +35,6 @@ import { accountExportRoutes } from './tools/account-export'
 import OAuthProvider from '@cloudflare/workers-oauth-provider'
 import { agentAccessLevels, agentLimits, dayMs, minuteMs, secondMs } from '@testready/shared'
 
-import { agentConnectionRoutes } from './mcp/connections'
 import { consentRoutes } from './mcp/consent'
 import { lessonViewRoutes } from './mcp/lesson-view'
 import { mcpHandler } from './mcp/server'
@@ -116,7 +115,6 @@ app.route('/learning', learningRoutes)
 app.route('/', tutorConversationRoutes)
 app.route('/', tutorTrialRoutes)
 app.route('/', consentRoutes)
-app.route('/account', agentConnectionRoutes)
 app.route('/', lessonViewRoutes(app.fetch))
 
 /**

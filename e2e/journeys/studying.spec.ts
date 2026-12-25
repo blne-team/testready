@@ -71,6 +71,7 @@ test('a wrong checkpoint answer waits in the learning until it is put right', as
 
   await learner.open()
   await learner.link(words('homeAllLectures')).click()
+  await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeVisible()
   await learner.audit('a course with a mistake')
   await learner.link(words('learningSeeMistakes')).click()
   await expect(page.getByText(question.prompt)).toBeVisible()

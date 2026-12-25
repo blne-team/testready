@@ -14,11 +14,12 @@ import { RadioGroup, RadioGroupItem } from '@/ui/components/radio-group'
 import { Separator } from '@/ui/components/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/components/toggle-group'
 import { accents, themes, useTheme, type AccentColor, type Theme } from '@/ui/theme'
+import ConnectedAgents from './ConnectedAgents.vue'
 import SignInMethods from './SignInMethods.vue'
 import { accountApi } from './api'
 
 /**
- * What belongs to the person whatever organization they are in: how they sign in, and how the site looks on this device
+ * What belongs to the person whatever organization they are in: how they sign in, the agents they connected, and how the site looks on this device
  * (its theme and accent; the interface language is chosen in the account menu).
  */
 const i18n = useI18nStore()
@@ -33,7 +34,7 @@ function load() {
     const loaded = await accountApi.signInMethods(signal)
     if (signal.aborted) return
     methods.value = loaded
-    // The sign-in section appears once it loads, after the router's scroll to a linked section.
+    // The first sections appear once they load, after the router's scroll to a linked section.
     await nextTick()
     if (route.hash) document.getElementById(route.hash.slice(1))?.scrollIntoView()
   }, 'settingsLoadError')
@@ -45,23 +46,24 @@ void load()
   <PageFrame width="reading" :title="i18n.t('settingsTitle')">
     <ReadState v-slot="{ value }" :value="methods" :message="loading.message.value" :busy="loading.busy.value" @retry="load">
       <SignInMethods v-model:passkeys="value.passkeys" v-model:identities="value.identities" />
+      <ConnectedAgents v-model:agents="value.agents" />
     </ReadState>
 
     <PageSection id="appearance" class="scroll-mt-[calc(var(--site-header-height)+1rem)]" :title="i18n.t('settingsAppearanceHeading')">
       <Card class="gap-0 py-0">
         <CardContent class="flex flex-wrap items-center justify-between gap-4 py-5">
           <span :id="`${id}-theme`" class="text-sm font-medium">{{ i18n.t('settingsTheme') }}</span>
-          <!-- Full width on a phone, where each choice shrinks and its label wraps, so every locale's labels fit. -->
+          <!-- Full width on a phone, and each icon above its label where even that is narrow, so every locale's labels fit. -->
           <ToggleGroup type="single" variant="outline" :model-value="theme" :aria-labelledby="`${id}-theme`" class="w-full sm:w-fit"
             @update:model-value="value => value && (theme = value as Theme)">
             <ToggleGroupItem v-for="option in themes" :key="option.value" :value="option.value"
-              class="h-auto min-h-9 flex-auto shrink py-1.5 whitespace-normal sm:flex-none data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground">
+              class="h-auto min-h-9 flex-auto shrink py-1.5 whitespace-normal max-[24rem]:flex-col max-[24rem]:gap-1 sm:flex-none data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground">
               <component :is="option.icon" aria-hidden="true" />{{ i18n.t(option.label) }}
             </ToggleGroupItem>
           </ToggleGroup>
         </CardContent>
         <Separator />
-        <CardContent class="space-y-4 py-5">
+        <CardContent class="grid gap-4 py-5">
           <span :id="`${id}-accent`" class="text-sm font-medium">{{ i18n.t('settingsAccentColor') }}</span>
           <RadioGroup :model-value="accent" class="flex flex-wrap gap-4" :aria-labelledby="`${id}-accent`"
             @update:model-value="value => accent = value as AccentColor">

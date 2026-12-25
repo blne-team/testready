@@ -2,7 +2,8 @@ import { courseLimits, noSubject, type Course, type LearningPlace } from '@testr
 import { collectionOpen } from '../access/conditions'
 import { me, withMe } from '../access/repository'
 import { freeInside, givenTo, heldAt, holdings, placesOf } from '../access/rule'
-import type { RequestContext } from '../platform/http'
+import { badRequest, type RequestContext } from '../platform/http'
+import { agentSession } from '../platform/identity'
 import { idField, parseValue, trimmedField } from '../platform/request'
 import { newestRelease } from './releases'
 
@@ -80,10 +81,11 @@ export const courseTables = `holdings AS MATERIALIZED (${holdings([...studying, 
 /** What a list of courses, or of what is in them, keeps to: these courses, one subject, and words in the title. */
 export interface Within { courses?: readonly string[]; subject?: string; q?: string }
 
-/** The filter a request names (`CourseFilter`): `course`, `subject`, `home` (1) and `q`, each left out for none. Which courses are on the person's Home is asked here, once. */
+/** The filter a request names (`CourseFilter`): `course`, `subject`, `home` (1) and `q`, each left out for none. Which courses are on the person's Home is asked here, once, and is not for their agents. */
 export async function courseFilter(c: RequestContext): Promise<Within> {
   const { course, subject, home, q } = c.req.query()
   const { db, organization, session } = c.get('scope')
+  if (home === '1' && agentSession(c)) badRequest()
   const only = course !== undefined ? [parseValue(idField, course)]
     : home === '1' ? (await db.prepare(`${withMe}, ${courseTables} SELECT id FROM courses WHERE home`).bind(organization, session).all<{ id: string }>()).results.map(({ id }) => id) : undefined
   return {

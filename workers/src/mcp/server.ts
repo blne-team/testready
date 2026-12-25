@@ -4,21 +4,20 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider'
 import { z } from 'zod'
 import {
-  agentRequestLimits, kibibyte, learningLimits, lectureImageLimits, lottieMediaType, materialDraftInput, materialLimits, materialReference, materialSectionBatch,
-  materialSectionLimits, minuteMs, narrationLimits, newId, ownMaterialInput, pageLimits, rasterImageTypes, requestBodyLimits, storedFileLimits,
-  storyboardLimits, type AgentAccess,
+  agentAccessLevels, agentRequestLimits, courseLimits, kibibyte, learningLimits, lectureImageLimits, lottieMediaType, materialDraftInput, materialLimits, materialReference, materialSectionBatch,
+  materialSectionLimits, minuteMs, narrationLimits, newId, ownMaterialInput, pageLimits, rasterImageTypes, requestBodyLimits, searchLimits, storedFileLimits,
+  storyboardLimits, type AgentAccess, type MaterialPassage,
 } from '@testready/shared'
+import { AgentConnections } from '../access/agents'
 import { fail, requestBodyLimit, type Bindings } from '../platform/http'
-import { idField } from '../platform/request'
-import { fromBase64, toBase64 } from '../platform/digest'
+import { idField, trimmedField } from '../platform/request'
+import { digest, fromBase64, toBase64 } from '../platform/digest'
 import { rasterImageContentType } from '../platform/stored-objects'
-import { agentMay } from '../platform/authorization'
 import { agentEndpoints } from '../platform/agent-endpoints'
-import { IdentityRepository } from '../platform/identity'
 import {
   inlineLessonAnimation, inlineLessonImage, learningCreateBody, lectureCreateBody, lectureSaveBody, lessonBody, moduleBody, lectureImageBody, syllabusBody,
 } from '../learning/authoring-input'
-import { agentCalls, type AgentCalls, type ApiCall, type AppFetch, type Refusal } from './app-call'
+import { agentCalls, type AgentCalls, type AgentPlace, type ApiCall, type AppFetch, type Refusal } from './app-call'
 import type { AgentProps } from './consent'
 import { lessonGuide, lessonGuideIndex, lessonGuideTopics } from './lesson-guide'
 import { viewLessonPage } from './lesson-view'
@@ -29,8 +28,8 @@ type ToolRequest = ApiCall & { answer?: (body: unknown) => unknown }
 type ToolRefusal = { refused: Refusal }
 /** What a tool answers: a body, sent as JSON unless it is text already, and a picture it may come with. */
 type ToolAnswer = { status: number; body: unknown; image?: { bytes: Uint8Array<ArrayBuffer>; type: string } }
-/** What a tool acts with: the deployment, and the API and session of the agent. */
-interface ToolContext { env: Bindings; calls: AgentCalls; session: string }
+/** What a tool acts with: the deployment, the agent's place in it and the API there, and the address of the organization's pages. */
+interface ToolContext { env: Bindings; calls: AgentCalls; place: AgentPlace; pages: string }
 /**
  * The upload of a file an agent sent inline, as file `media` of lecture `lectureId`, as the editor uploads one: refused past
  * `maxBytes`, its kind's bound in `agentRequestLimits`.
@@ -38,12 +37,19 @@ interface ToolContext { env: Bindings; calls: AgentCalls; session: string }
 const inlineUpload = (lectureId: string, media: string, bytes: Uint8Array<ArrayBuffer>, type: string, maxBytes: number): ToolRequest | ToolRefusal =>
   bytes.byteLength > maxBytes
     ? { refused: { error: 'agent_file_too_large', maxBytes } }
-    : { method: 'PUT', path: `/learning/authoring/lectures/${lectureId}/media/${media}`, file: { bytes, type }, answer: () => ({ id: media }) }
+    : { method: 'PUT', path: `/authoring/lectures/${lectureId}/media/${media}`, file: { bytes, type }, answer: () => ({ id: media }) }
 
 const id = idField
 const learning = { learningId: id.describe('The learning') }
 /** A list's page cursor: the `nextCursor` of the page before, or none for the first page. */
 const cursor = z.string().max(pageLimits.cursorChars).optional().describe('The nextCursor of the page before; omit for the first page')
+
+const courseId = id.optional().describe('Only this course; omit for every course the person can reach')
+/** `path` with the values of `query` that are given. */
+function withQuery(path: string, query: Record<string, string | undefined>) {
+  const given = Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)
+  return given.length ? `${path}?${new URLSearchParams(given)}` : path
+}
 
 interface AgentTool {
   name: string
@@ -63,13 +69,13 @@ function acting<Input extends z.ZodObject>({ run, ...definition }: Omit<AgentToo
   return { ...definition, run: (args, context) => run(args as z.output<Input>, context) }
 }
 
-/** A tool that makes one API request; `created` is a new id the request may use for what it creates. */
+/** A tool that makes one API request; `created` is a new id the request may use for what it creates, and `pages` where the organization's pages are. */
 const tool = <Input extends z.ZodObject>({ request, ...definition }: Omit<AgentTool, 'input' | 'run'> & {
-  input: Input; request: (args: z.output<Input>, created: string) => ToolRequest | ToolRefusal
+  input: Input; request: (args: z.output<Input>, created: string, pages: string) => ToolRequest | ToolRefusal
 }) => acting<Input>({
   ...definition,
-  async run(args, { calls }) {
-    const made = request(args, newId())
+  async run(args, { calls, pages }) {
+    const made = request(args, newId(), pages)
     if ('refused' in made) return { status: 400, body: made.refused }
     const { answer = body => body, ...call } = made
     const { status, body } = await calls.json(call)
@@ -88,94 +94,125 @@ const materialSave = (path: string, materialId: string, body: unknown): ToolRequ
  */
 const tools: AgentTool[] = [
   tool({
+    name: 'search_materials', access: 'learning:read', readOnly: true,
+    description: `Searches the study materials of the person's courses for passages that answer a question: the ${searchLimits.materialPassages} that match its words best, each with its text, the material and course it is from, its section (\`locator\`, and \`position\`, the \`from\` that read_material goes on reading at) and \`url\`, the page that opens it there. It finds words, not meanings: name the topic in the words the material would use, in its language, and try others when nothing fits. Answer from what it finds, cite the title and locator with the url, and say so when the materials do not answer the question. It searches only what the person can open.`,
+    input: z.object({ question: trimmedField(searchLimits.materialQueryChars).describe('The words to look for'), courseId }),
+    request: ({ question, courseId: course }, _created, pages) => ({
+      method: 'GET', path: withQuery('/material-passages', { question, course }),
+      answer: body => ({ passages: (body as { passages: MaterialPassage[] }).passages.map(passage => ({ ...passage, url: `${pages}/materials/${passage.material.id}?section=${passage.section.id}` })) }),
+    }),
+  }),
+  tool({
+    name: 'list_materials', access: 'learning:read', readOnly: true,
+    description: 'The published study materials of the person\'s courses, a page at a time: each with its id and `revision`, which read_material takes, title, edition, kind (`view`), and the course it is from (`collection`, whose id is the courseId of other tools). One with `locked` is there and does not open for them. Pass a page\'s nextCursor as cursor for the next.',
+    input: z.object({ courseId, title: trimmedField(courseLimits.queryChars).optional().describe('Words in the title'), cursor }),
+    request: ({ courseId: course, title: q, cursor: after }) => ({ method: 'GET', path: withQuery('/materials', { course, q, cursor: after }) }),
+  }),
+  tool({
     name: 'list_learnings', access: 'learning:read', readOnly: true,
-    description: 'The learnings the account can study (its own and published ones), a page at a time, and the first page of the collections it may create a learning of its own from. Pass a page\'s nextCursor as cursor for the next page of learnings.',
+    description: 'The learnings the person can study, their own and published ones, a page at a time. Pass a page\'s nextCursor as cursor for the next.',
+    input: z.object({ courseId, cursor }),
+    request: ({ courseId: course, cursor: after }) => ({ method: 'GET', path: withQuery('/learnings', { course, cursor: after }) }),
+  }),
+  tool({
+    name: 'list_learning_places', access: 'learning:read', readOnly: true,
+    description: 'The courses the person can make a learning of their own in, whose ids create_learning takes as collectionId, a page at a time.',
     input: z.object({ cursor }),
-    request: ({ cursor: after }) => ({ method: 'GET', path: after ? `/learning/learnings?cursor=${encodeURIComponent(after)}` : '/learning' }),
+    request: ({ cursor: after }) => ({ method: 'GET', path: withQuery('/learning-places', { cursor: after }) }),
+  }),
+  tool({
+    name: 'list_collections', access: 'learning:read', readOnly: true,
+    description: 'For staff: the collections (courses) whose content the person works on, published or not, a page at a time.',
+    input: z.object({ cursor }),
+    request: ({ cursor: after }) => ({ method: 'GET', path: withQuery('/collections', { cursor: after }) }),
   }),
   tool({
     name: 'list_collection_learnings', access: 'learning:read', readOnly: true,
-    description: 'For staff: the learnings of a collection whose content the account manages, published or not, a page at a time. Pass a page\'s nextCursor as cursor for the next.',
+    description: 'For staff: the learnings of a collection whose content the person manages, published or not, a page at a time. Pass a page\'s nextCursor as cursor for the next.',
     input: z.object({ collectionId: id, cursor }),
-    request: ({ collectionId, cursor: after }) => ({
-      method: 'GET', path: `/learning/authoring/collections/${collectionId}/learnings${after ? `?cursor=${encodeURIComponent(after)}` : ''}`,
-    }),
+    request: ({ collectionId, cursor: after }) => ({ method: 'GET', path: withQuery(`/collections/${collectionId}/learnings`, { cursor: after }) }),
   }),
   tool({
     name: 'get_learning', access: 'learning:read', readOnly: true,
     description: 'A learning the account can author: its details, syllabus of modules and lectures, the published materials of its collection (documents and media) at their published revision, whose sections read_material reads, the sections its drafts cite (`cited`, with their locators), its practice sets and its tutor guide.',
-    input: z.object(learning), request: ({ learningId }) => ({ method: 'GET', path: `/learning/authoring/learnings/${learningId}` }),
+    input: z.object(learning), request: ({ learningId }) => ({ method: 'GET', path: `/authoring/learnings/${learningId}` }),
   }),
   tool({
     name: 'read_sections', access: 'learning:read', readOnly: true,
     description: `The text of material sections, to ground lecture content in them, each with its locator and the text's format (\`markdown\` or \`plain\`): up to ${learningLimits.sectionReads} a call. Name each by materialId, revision and sectionId from get_learning.`,
     input: z.object({ ...learning, sections: z.array(materialReference).min(1).max(learningLimits.sectionReads) }),
-    request: ({ learningId, sections }) => ({ method: 'GET', path: `/learning/authoring/learnings/${learningId}/sections?${new URLSearchParams(
+    request: ({ learningId, sections }) => ({ method: 'GET', path: `/authoring/learnings/${learningId}/sections?${new URLSearchParams(
       sections.map(section => ['section', `${section.materialId}:${section.revision}:${section.sectionId}`]))}` }),
   }),
   tool({
     name: 'list_questions', access: 'learning:read', readOnly: true,
     description: `A page of the questions of one of the learning\'s practice sets, in order, for lecture checkpoints: at most ${pageLimits.releaseQuestions}. \`nextCursor\` is the \`cursor\` of the next page, null on the last.`,
-    input: z.object({ ...learning, slug: id, version: z.number().int().min(1), cursor: z.string().optional().describe('The `nextCursor` of the page before; omit for the first page') }),
-    request: ({ learningId, slug, version, cursor }) => ({ method: 'GET', path: `/learning/authoring/learnings/${learningId}/questions?${new URLSearchParams({ slug, version: String(version), ...cursor !== undefined && { cursor } })}` }),
+    input: z.object({ ...learning, setId: id, version: z.number().int().min(1), cursor }),
+    request: ({ learningId, setId, version, cursor: after }) => ({ method: 'GET', path: withQuery(`/authoring/learnings/${learningId}/questions`, { set: setId, version: String(version), cursor: after }) }),
   }),
   tool({
     name: 'get_lecture', access: 'learning:read', readOnly: true,
     description: `A lecture draft, a page of its lesson\'s pages at a time. Without a cursor: the lecture (its details, checkpoint, revision and its lesson\'s header: \`lang\` and \`macros\`, null until a lesson is written) and \`lesson\`, the first page of its pages (at most ${pageLimits.lessonPages}) with their narration (the prepared audio clips of each step that has them). \`lesson.nextCursor\` is the \`cursor\` of the next page of pages, null on the last; each page names the draft \`revision\` it was read at, and a page of another revision means the lesson changed: read it again from the start.`,
     input: z.object({ lectureId: id, cursor }),
     request: ({ lectureId, cursor: after }) => ({
-      method: 'GET', path: `/learning/authoring/lectures/${lectureId}${after ? `/lesson?cursor=${encodeURIComponent(after)}` : ''}`,
+      method: 'GET', path: after ? withQuery(`/authoring/lectures/${lectureId}/lesson`, { cursor: after }) : `/authoring/lectures/${lectureId}`,
     }),
   }),
   tool({
     name: 'list_collection_materials', access: 'learning:read', readOnly: true,
-    description: 'For staff: the materials of a collection whose content the account manages, each as its draft (id, title, the draft\'s `revision` and the `publishedRevision`, null until people publish it), and the practice sets in reach (slug and title) a material\'s practiceSetIds may name.',
-    input: z.object({ collectionId: id }),
-    request: ({ collectionId }) => ({ method: 'GET', path: `/manager/collections/${collectionId}/materials` }),
+    description: 'For staff: the materials of a collection whose content the person manages, each as its draft (id, title, the draft\'s `revision` and the `publishedRevision`, null until people publish it), a page at a time. Pass a page\'s nextCursor as cursor for the next.',
+    input: z.object({ collectionId: id, cursor }),
+    request: ({ collectionId, cursor: after }) => ({ method: 'GET', path: withQuery(`/collections/${collectionId}/materials`, { cursor: after }) }),
+  }),
+  tool({
+    name: 'list_collection_practice_sets', access: 'learning:read', readOnly: true,
+    description: 'For staff: the practice sets of a collection whose content the person manages, whose ids a material\'s practiceSetIds may name, a page at a time.',
+    input: z.object({ collectionId: id, cursor }),
+    request: ({ collectionId, cursor: after }) => ({ method: 'GET', path: withQuery(`/collections/${collectionId}/practice-sets`, { cursor: after }) }),
   }),
   tool({
     name: 'read_material', access: 'learning:read', readOnly: true,
-    description: `A material at a revision: its details (title, edition, sourceUrl, practiceSetIds and its original \`file\`, or null) and a page of its sections in order, each with its id, locator, text and the text's format (\`markdown\` or \`plain\`), up to ${pageLimits.materialSections} sections within ${pageLimits.materialBytes} bytes of UTF-8 text and locators (at least one section when available). \`next\` is the \`from\` of the next page, null on the last. It reads a published material of a learning's collection at the revision get_learning gave, a collection material's draft for its staff at the revision list_collection_materials gave, and a material of the account's own at revision 0.`,
+    description: `A material at a revision: its details (title, edition, sourceUrl, practiceSetIds and its original \`file\`, or null) and a page of its sections in order, each with its id, locator, text and the text's format (\`markdown\` or \`plain\`), up to ${pageLimits.materialSections} sections within ${pageLimits.materialBytes} bytes of UTF-8 text and locators (at least one section when available). \`next\` is the \`from\` of the next page, null on the last. It reads a published study material at the revision search_materials, list_materials or get_learning gave, a collection material's draft for its staff at the revision list_collection_materials gave, and a material of the account's own at revision 0.`,
     input: z.object({ materialId: id, revision: z.int().min(0), from: z.int().min(0).optional().describe('The `next` of the page before; omit for the first page') }),
     request: ({ materialId, revision, from }) => ({
-      method: 'GET', path: `/catalog/materials/${materialId}/revisions/${revision}${from === undefined ? '' : `?from=${from}`}`,
+      method: 'GET', path: withQuery(`/materials/${materialId}/revisions/${revision}`, { from: from?.toString() }),
     }),
   }),
   tool({
     name: 'create_learning', access: 'learning:author',
     description: 'Proposes a new learning on a collection. `owned` true makes it the account\'s own private learning, live to it as saved; false makes a draft for the collection\'s staff to review and publish, which needs content rights on the collection. Returns the learning.',
     input: learningCreateBody.omit({ revision: true }),
-    request: (input, created) => ({ method: 'PUT', path: `/learning/authoring/learnings/${created}`, body: { ...input, revision: null } }),
+    request: (input, created) => ({ method: 'PUT', path: `/authoring/learnings/${created}`, body: { ...input, revision: null } }),
   }),
   tool({
     name: 'save_module', access: 'learning:author',
     description: 'Creates a module, last in a learning\'s syllabus (revision null and no moduleId), or saves one\'s title and description at the revision get_learning gave. Returns the module.',
     input: moduleBody.extend({ moduleId: id.optional() }),
-    request: ({ moduleId, ...module }, created) => ({ method: 'PUT', path: `/learning/authoring/modules/${moduleId ?? created}`, body: module }),
+    request: ({ moduleId, ...module }, created) => ({ method: 'PUT', path: `/authoring/modules/${moduleId ?? created}`, body: module }),
   }),
   tool({
     name: 'create_lecture', access: 'learning:author',
     description: 'Creates a lecture, last in a module of the learning: title, objectives as observable actions, cited sections and a checkpoint of questions from one practice set. Returns the lecture.',
     input: lectureCreateBody.omit({ revision: true }),
-    request: (lecture, created) => ({ method: 'PUT', path: `/learning/authoring/lectures/${created}`, body: { ...lecture, revision: null } }),
+    request: (lecture, created) => ({ method: 'PUT', path: `/authoring/lectures/${created}`, body: { ...lecture, revision: null } }),
   }),
   tool({
     name: 'save_lecture', access: 'learning:author',
     description: 'Saves a lecture\'s details at the revision get_lecture or get_learning gave: title, objectives as observable actions, cited sections and a checkpoint of questions from one practice set. It stays in its module and place (order_syllabus moves it) and keeps its lesson. Returns the lecture with its new revision.',
     input: lectureSaveBody.extend({ lectureId: id }),
-    request: ({ lectureId, ...lecture }) => ({ method: 'PUT', path: `/learning/authoring/lectures/${lectureId}`, body: lecture }),
+    request: ({ lectureId, ...lecture }) => ({ method: 'PUT', path: `/authoring/lectures/${lectureId}`, body: lecture }),
   }),
   tool({
     name: 'order_syllabus', access: 'learning:author',
     description: 'Orders a learning\'s syllabus: every module in order, each with every lecture that is to sit in it in order, at the revisions get_learning gave. Moves lectures between modules. Leaving out or adding an item, or a stale revision, changes nothing. Returns the modules and lectures with their new places and revisions.',
     input: z.strictObject({ ...learning, ...syllabusBody.shape }),
-    request: ({ learningId, modules }) => ({ method: 'PUT', path: `/learning/authoring/learnings/${learningId}/syllabus`, body: { modules } }),
+    request: ({ learningId, modules }) => ({ method: 'PUT', path: `/authoring/learnings/${learningId}/syllabus`, body: { modules } }),
   }),
   tool({
     name: 'write_lesson', access: 'learning:author', destructive: true,
     description: `Saves the lecture's draft lesson at the revision from get_lecture, a batch of pages at a time. Read lesson_guide before you write: it says how to work, what makes a lesson teach, and the format. Send the lesson's \`lang\` and optional \`macros\`, \`order\` (the id of every page the lesson holds after this save, in order; a page left out is deleted) and \`pages\` (the pages this save writes, each named in \`order\`, new or replacing the page of its id; pages saved before and still in \`order\` are kept). The lesson teaches under the lecture's title and has none of its own. One call carries at most ${Math.floor(requestBodyLimits.lesson / kibibyte)} KiB of JSON (larger is refused as lesson_too_large with maxBytes), so write a page or a few in a call, each with the revision the previous one returned and an \`order\` of the pages written so far. In a learning of the account's own, its pages count toward the account's text quota (refused past it as text_storage_limit with the limit and the bytes used). A page the schema refuses comes back with the path of each problem, and nothing is saved. A save returns the lecture's new revision and \`problems\`, what the checks find in the pages it wrote: fix them, then look at the page with view_page.`,
     input: lessonBody.extend({ lectureId: id }),
-    request: ({ lectureId, ...lesson }) => ({ method: 'PUT', path: `/learning/authoring/lectures/${lectureId}/lesson`, body: lesson }),
+    request: ({ lectureId, ...lesson }) => ({ method: 'PUT', path: `/authoring/lectures/${lectureId}/lesson`, body: lesson }),
   }),
   acting({
     name: 'lesson_guide', access: 'learning:read', readOnly: true,
@@ -188,7 +225,7 @@ const tools: AgentTool[] = [
     description: 'What the checks find in a lecture\'s draft lesson, each problem with its page, step and objects and what to do about it, a page of the lesson\'s pages at a time: pass a page\'s nextCursor as cursor for the next. They are advice, and none stops a publication.',
     input: z.object({ lectureId: id, cursor }),
     request: ({ lectureId, cursor: after }) => ({
-      method: 'GET', path: `/learning/authoring/lectures/${lectureId}/checks${after ? `?cursor=${encodeURIComponent(after)}` : ''}`,
+      method: 'GET', path: withQuery(`/authoring/lectures/${lectureId}/checks`, { cursor: after }),
     }),
   }),
   acting({
@@ -198,30 +235,30 @@ const tools: AgentTool[] = [
       lectureId: id, page: z.int().min(1).describe('The page\'s number in the lesson, from 1'),
       from: z.int().min(0).optional().describe('The `next` of the picture before; omit for the page\'s first frames'),
     }),
-    async run({ lectureId, page, from = 0 }, { env, calls, session }) {
-      const viewed = await viewLessonPage(env, calls, session, { lectureId, page, from })
+    async run({ lectureId, page, from = 0 }, { env, calls, place }) {
+      const viewed = await viewLessonPage(env, calls, place, { lectureId, page, from })
       return 'refused' in viewed ? { status: 400, body: viewed.refused } : { status: 200, ...viewed }
     },
   }),
   tool({
     name: 'save_material', access: 'learning:author', destructive: true,
-    description: `Begins saving a collection's material as a draft for the collection's staff to review and publish, which needs content rights on the collection; its sections follow with write_material_sections. A new material has no materialId and revision null; an existing draft is saved at the revision list_collection_materials gave (a stale one changes nothing and is refused as management_conflict), and its save replaces the draft's details and all its sections. Details: \`title\` (up to ${materialLimits.title} characters), \`edition\` (up to ${materialLimits.edition}, or empty), \`sourceUrl\` (the https address the source is published at, up to ${materialLimits.url} characters, or empty), \`practiceSetIds\` (distinct practice sets from list_collection_materials the material supports, which their questions' tutor then draws on) and \`file\`: null for a material of text alone, or the id of an existing draft's original from read_material to keep it (people upload originals in the editor). Answers materialId, the \`revision\` being saved and the \`save\` token. The draft changes only when the last batch is written; until then it reads as before, and beginning again replaces an unfinished save. To change only an existing draft's details, send \`keepSections\` true with its title and edition unchanged (they are part of every section's search terms): its sections stay as they are, and the save completes at once, answering the material.`,
+    description: `Begins saving a collection's material as a draft for the collection's staff to review and publish, which needs content rights on the collection; its sections follow with write_material_sections. A new material has no materialId and revision null; an existing draft is saved at the revision list_collection_materials gave (a stale one changes nothing and is refused as management_conflict), and its save replaces the draft's details and all its sections. Details: \`title\` (up to ${materialLimits.title} characters), \`edition\` (up to ${materialLimits.edition}, or empty), \`sourceUrl\` (the https address the source is published at, up to ${materialLimits.url} characters, or empty), \`practiceSetIds\` (distinct practice sets from list_collection_practice_sets the material supports, which their questions' tutor then draws on) and \`file\`: null for a material of text alone, or the id of an existing draft's original from read_material to keep it (people upload originals in the editor). Answers materialId, the \`revision\` being saved and the \`save\` token. The draft changes only when the last batch is written; until then it reads as before, and beginning again replaces an unfinished save. To change only an existing draft's details, send \`keepSections\` true with its title and edition unchanged (they are part of every section's search terms): its sections stay as they are, and the save completes at once, answering the material.`,
     input: materialDraftInput.extend({ materialId: id.optional() }),
-    request: ({ materialId, ...draft }, created) => materialSave(`/manager/materials/${materialId ?? created}`, materialId ?? created, draft),
+    request: ({ materialId, ...draft }, created) => materialSave(`/materials/${materialId ?? created}`, materialId ?? created, draft),
   }),
   tool({
     name: 'add_own_material', access: 'learning:author',
     description: `Begins adding a material of the account's own to a learning it studies, private to it, which its tutor reads and cites there: its \`title\` (up to ${materialLimits.title} characters); its sections follow with write_material_sections and the learningId. Answers materialId, its \`revision\` (0) and the \`save\` token. An own material is added once, when its last batch is written, and never changes; beginning again with its materialId before then starts the save over. An own material's text counts toward the account's text quota; a batch past it is refused as text_storage_limit with the limit and the bytes used.`,
     input: z.object({ ...learning, materialId: id.optional(), title: ownMaterialInput.shape.title }),
     request: ({ learningId, materialId, title }, created) =>
-      materialSave(`/learning/learnings/${learningId}/materials/${materialId ?? created}`, materialId ?? created, { title, file: null }),
+      materialSave(`/learnings/${learningId}/materials/${materialId ?? created}`, materialId ?? created, { title, file: null }),
   }),
   tool({
     name: 'write_material_sections', access: 'learning:author',
     description: `Writes a batch of the sections of a save that save_material or add_own_material began (with the learningId for an own material). Send every section of the material in order, in batches of at most ${materialSectionLimits.batchSections} sections and ${materialSectionLimits.batchChars} characters of text: \`save\` the save token, \`from\` the number of sections written so far (0 first, then each answer's \`written\`), the \`sections\`, and \`last\` true on the final batch, which completes the save and answers the material. Each section has an \`id\` (a new UUID, unique in the material, which citations name), a \`locator\` saying where it is in the source, such as "Chapter 2, §3" or "p. 14" (up to ${materialLimits.locator} characters), its \`text\` (at most one batch of text: split a longer section at paragraph ends into parts that keep its locator) and the text's \`format\`: \`markdown\` when it is Markdown, with tables as Markdown tables and equations as $…$ or $$…$$ LaTeX, which readers see rendered, or \`plain\` for text shown as written; only a material with an original names a section's PDF \`page\` or its \`start\` in a recording, in milliseconds. During an unfinished save, an identical non-final batch can be sent again and returns the number of sections written. A replay with changed boundaries or section fields, a batch out of order, or a batch for a replaced or completed save is refused as material_save_changed. Begin the save again if needed. Sections past the limits are refused as material_section_too_long or material_batch_too_large. A save not completed within ${storedFileLimits.claimMs / minuteMs} minutes is dropped.`,
     input: materialSectionBatch.extend({ materialId: id, learningId: id.optional().describe('The learning of an own material; omit for a collection\'s') }),
     request: ({ materialId, learningId, ...batch }) => ({
-      method: 'PUT', path: `${learningId ? `/learning/learnings/${learningId}/materials` : '/manager/materials'}/${materialId}/sections`, body: batch,
+      method: 'PUT', path: `${learningId ? `/learnings/${learningId}/materials` : '/materials'}/${materialId}/sections`, body: batch,
     }),
   }),
   tool({
@@ -245,20 +282,23 @@ const tools: AgentTool[] = [
     name: 'generate_lesson_image', access: 'learning:author',
     description: `Generates an image for the lecture\'s lesson from a drawing prompt of at most ${lectureImageLimits.promptChars} characters, with the site\'s image provider, for an account granted image generation. Use the returned id as the media of an image object, with meaningful alt text, and write it into the lesson within ${storedFileLimits.claimMs / minuteMs} minutes, or it is dropped. An image in a learning of the account\'s own counts toward its file quota, refused past it as file_storage_limit with the limit and the bytes used.`,
     input: lectureImageBody.extend({ lectureId: id }),
-    request: ({ lectureId, ...image }) => ({ method: 'POST', path: `/learning/authoring/lectures/${lectureId}/media`, body: image }),
+    request: ({ lectureId, ...image }) => ({ method: 'POST', path: `/authoring/lectures/${lectureId}/media`, body: image }),
   }),
   tool({
     name: 'prepare_narration', access: 'learning:author',
     description: `Prepares the spoken narration of a lecture\'s draft lesson with the site\'s speech provider, one round at a time: each call synthesizes at most ${narrationLimits.clipsPerRequest} of the clips not yet voiced, once, in the lesson\'s language (a long narration is said in several clips), and returns the draft revision, the narration map from step id to its clips in order, and \`remaining\`, the clips still to prepare. Call it after the lesson is final, and again until remaining is 0; a lecture is published only with every clip prepared.`,
     input: z.object({ lectureId: id }),
-    request: ({ lectureId }) => ({ method: 'POST', path: `/learning/authoring/lectures/${lectureId}/narration` }),
+    request: ({ lectureId }) => ({ method: 'POST', path: `/authoring/lectures/${lectureId}/narration` }),
   }),
 ]
+
+/** Whether an agent connected with `access` has the tools of `required`. */
+const agentMay = (access: AgentAccess, required: AgentAccess) => agentAccessLevels.indexOf(access) >= agentAccessLevels.indexOf(required)
 
 /** One MCP server per request: the agent's tools within the access it was granted. */
 function agentServer(context: ToolContext, access: AgentAccess) {
   const server = new McpServer({ name: 'TestReady', version: '1.0.0' }, {
-    instructions: 'TestReady prepares learners for exams. Collections hold materials and question banks; learnings turn them into a syllabus of modules and lectures, each taught by a lesson: a board its author builds up in steps with narration. You act for one signed-in account with its own permissions. Read the materials before writing and cite them. To write a lesson, start with lesson_guide, look at each page with view_page, and leave publishing to people.',
+    instructions: 'TestReady is a place to learn any subject. A course (a collection) holds study materials and question banks; its learnings turn them into a syllabus of modules and lectures, each taught by a lesson: a board its author builds up in steps with narration. You act for one person in one organization, and reach what they can. The study materials are the source to answer and write from: find passages with search_materials, read on with read_material, and cite where each answer comes from. While the person has a timed exam running every tool answers agents_paused: tell them, and wait. To write a lesson, start with lesson_guide, look at each page with view_page, and leave publishing to people.',
   })
   for (const tool of tools) {
     if (!agentMay(access, tool.access)) continue
@@ -283,22 +323,23 @@ function agentServer(context: ToolContext, access: AgentAccess) {
  * The MCP endpoint, behind the OAuth library: each request carries a verified token whose props name the agent's session.
  * A token outlives a session that ended, so the session is checked first and an ended one is refused as an invalid token,
  * the OAuth answer that makes the client connect again. Tools reach the app in-process with that session, so they meet
- * exactly the authorization, validation and audit of the web app, and each route admits agents only at its own level.
+ * exactly the authorization, validation and audit of the web app: the agent's role limits what it may do there.
  */
 export function mcpHandler(app: AppFetch) {
   const mcp = new Hono<{ Bindings: Bindings }>()
   mcp.all(agentEndpoints.mcp, requestBodyLimit(agentRequestLimits.requestBytes, 'agent_request_too_large'), async c => {
     const ctx = c.executionCtx as OAuthResourceContext<AgentProps>
-    const agent = await new IdentityRepository(c.env.DB).actor(ctx.props.sessionToken, true)
-    if (!agent?.agentAccess) {
+    const session = ctx.props.sessionToken
+    const agent = await new AgentConnections(c.env.DB).acting(await digest(session))
+    if (!agent) {
       const metadata = `${c.env.APP_ORIGIN}${agentEndpoints.discovery.protectedResource}${agentEndpoints.mcp}`
       // RFC 6750's error vocabulary, as the library answers other invalid tokens.
       c.header('WWW-Authenticate', `Bearer realm="OAuth", error="invalid_token", error_description="The agent's session ended", resource_metadata="${metadata}"`)
       return fail(c, 'invalid_token', 401, { error_description: 'The agent was disconnected or its session ended.' })
     }
-    const session = ctx.props.sessionToken
+    const place = { organization: agent.organization, session }
     const transport = new StreamableHTTPTransport()
-    await agentServer({ env: c.env, calls: agentCalls(app, c.env, ctx, session), session }, agent.agentAccess).connect(transport)
+    await agentServer({ env: c.env, calls: agentCalls(app, c.env, ctx, place), place, pages: `${c.env.APP_ORIGIN}/#/o/${agent.slug}` }, agent.access).connect(transport)
     return transport.handleRequest(c)
   })
   return { fetch: mcp.fetch }

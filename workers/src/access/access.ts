@@ -1,4 +1,5 @@
 import { effectivePermissions, type Permission } from '@testready/shared'
+import { examUnderWay } from './conditions'
 import { actingMember, allowed, heldAnywhere, heldOn, inPerson, knows, signedIn } from './rule'
 
 /** Where a request acts: one organization, in one session. Who acts, and through which agent, follows from the session in SQL. */
@@ -29,6 +30,10 @@ export async function isMember({ db, organization, session }: Scope, agents = fa
     .bind(organization, session).first<{ member: number; live: number }>()
   return read!.member ? { allowed: true } : { allowed: false, status: read!.live ? 404 : 401 }
 }
+
+/** Whether the person behind the session has a timed exam running, while which their agents may do nothing here. */
+export const takingExam = async ({ db, organization, session }: Scope) =>
+  await db.prepare(`SELECT ${examUnderWay} AS running`).bind(organization, session).first<number>('running') === 1
 
 /** The member behind the session, for what is counted by member outside D1; null when it is nobody's here. */
 export const memberOf = ({ db, organization, session }: Scope) =>

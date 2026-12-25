@@ -1,4 +1,5 @@
 import type { Permission } from '@testready/shared'
+import { sqlNow } from '../platform/access-sql'
 import { actingMember, allowed, mayOpenInside, personMay } from './rule'
 
 /**
@@ -51,3 +52,7 @@ export const lectureOpens = (l: string, g: string) => `(${l}.published_revision 
  */
 export const learnerMay = (permission: Permission, item: string, g: string) =>
   `CASE WHEN ${g}.owner_id IS NULL THEN ${allowed(permission, item)} ELSE ${personMay(permission, `${g}.collection_id`)} END`
+
+/** The person behind the session has a timed exam running, which pauses the tutor and their agents in the organization. */
+export const examUnderWay = `EXISTS (SELECT 1 FROM attempts running INDEXED BY attempts_running_exam WHERE running.organization_id = ?1 AND running.member_id = ${actingMember}
+  AND running.kind = 'exam' AND running.status = 'in_progress' AND running.deadline_at > ${sqlNow})`

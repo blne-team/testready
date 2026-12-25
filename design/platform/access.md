@@ -1,6 +1,6 @@
 # Access
 
-**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content and exams are built too; those on boards, and the pause of tutors and agents during an exam, come with those areas, the pages of people, groups and roles are built, and a place's own Access page and *Explain* are not. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
+**Status: being built in phase 1.** The rule, roles, groups, giving access and the audit log are built in the Worker, on a branch. The conditions on content and exams are built too; those on boards come with them. Agents connect to an organization and pause during an exam; the tutor's pause comes with its move. The pages of people, groups and roles are built, and a place's own Access page and *Explain* are not. Part of the [platform redesign](../platform-redesign.md). It will replace the access model in [authorization.md](../authorization.md), whose rules on sessions, passkeys and one-time links stay except where [Organizations](organizations.md) changes them.
 
 One question covers every check: **may this member do this, here?** One module answers it, from one kind of record, with one SQL rule.
 
@@ -257,7 +257,7 @@ sequenceDiagram
 
 ## Agents
 
-A person allows an agent at the consent page, for one organization. The connection then holds its own assignments, and every check needs both.
+A person allows an agent at the consent page, for one organization they choose. The connection then holds its own assignments, and every check needs both. Someone in two organizations connects it twice, so that what an agent knows of one is never at hand in the other. The person sees all their agents in Settings, with the organization of each, and ends one there, also while an organization suspends them.
 
 | Choice at consent | Role given to the connection |
 | --- | --- |
@@ -266,6 +266,10 @@ A person allows an agent at the consent page, for one organization. The connecti
 | Work on my boards (new, asked separately) | *Agent board partner*: `board.view`, `board.edit`, at the personal space or at chosen boards |
 
 An agent can never publish, assign roles, change settings or read attempts, whatever the person may do. Its tools do not include those actions, and its roles do not contain their permissions. A role at the personal space covers boards made later. A role at one board covers only that board.
+
+**An agent waits while its person has a timed exam running** in that organization: every call answers `403 agents_paused`. This is asked once for each call, before its route does anything.
+
+Its tools are the organization's own calls. A reader finds passages, lists and reads study materials, and reads learnings; an author also writes drafts.
 
 The built-in tutor needs no assignment. It acts only while the person holds the tutor permission for that place, and its tools are fixed in code.
 

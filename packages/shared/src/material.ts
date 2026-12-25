@@ -275,6 +275,17 @@ export interface LearnerMaterial {
 }
 
 /**
+ * A passage that answers a search of the study materials (`GET …/material-passages`), as an agent cites it: its text as it
+ * is written, and the section it is from, at its `position` in the material.
+ */
+export interface MaterialPassage {
+  material: Pick<LearnerMaterial, 'id' | 'revision' | 'title' | 'edition'>
+  collection: LearnerMaterial['collection']
+  section: { id: string; locator: string; position: number }
+  text: string
+}
+
+/**
  * A save of a material in progress: its details are saved first (`PUT …/materials/:id`, or `PUT
  * …/learnings/:id/materials/:materialId` for a learner's own), which answers the revision its sections go to and
  * the save that writes them; each batch then sends sections in order (`MaterialSectionBatch`), and the `last` completes

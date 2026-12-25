@@ -1,11 +1,13 @@
 import { Hono } from 'hono'
-import { passkeyLimits, type LinkedIdentity, type Passkey } from '@testready/shared'
+import { passkeyLimits, type AccountSignInMethods, type LinkedIdentity, type Passkey } from '@testready/shared'
 import { z } from 'zod'
+import { AgentConnections } from '../access/agents'
 import { platformAudit, type PlatformEntry } from '../access/audit'
 import { platformRoute } from '../access/routes'
 import { lastOwner } from '../access/rule'
 import { removeSpaces } from '../access/resources'
 import { browserAccount, signedInAccount } from '../access/sessions'
+import { revokeAgentGrants } from '../platform/agent-endpoints'
 import { AuditSql, auditSql } from '../platform/audit'
 import { fail, type App, type RequestContext } from '../platform/http'
 import { sessionDigest } from '../platform/identity'
@@ -13,7 +15,7 @@ import { idParam, notFound, parsed } from '../platform/request'
 import { joinStatements, linkOfToken, linkTokenField } from './links'
 import { passkeyName, registrationCredential, registrationOptions, verifiedPasskey } from './passkeys'
 
-/** The person's own account: how they sign in, joining another organization, and deleting it. No agent reaches any of it. */
+/** The person's own account: how they sign in, the agents they connected, joining another organization, and deleting it. No agent reaches any of it. */
 export const accountRoutes = new Hono<App>()
 const route = platformRoute(accountRoutes)
 
@@ -35,16 +37,24 @@ const atPasskeyLimit = async (c: RequestContext) => (await c.env.DB.prepare('SEL
 /** The name of the provider the platform offers for the issuer of identity `identity` (a row alias), or the issuer itself. */
 const providerName = (identity: string) => `COALESCE((SELECT name FROM sign_in_providers WHERE issuer = ${identity}.issuer), ${identity}.issuer)`
 
-/** How the account signs in: its passkeys, and the identities it linked, each named by its provider. */
+/** How the account is reached: its passkeys, the identities it linked, each named by its provider, and its agents. */
 route('GET', '/sign-in-methods', 'account', async c => {
   const mine = await own(c)
-  const [passkeys, identities] = await c.env.DB.batch([
+  const [[passkeys, identities], agents] = await Promise.all([c.env.DB.batch([
     c.env.DB.prepare(`SELECT ${passkeyFields} FROM passkeys WHERE account_id = ?1 AND ${ownAccount} ORDER BY id`).bind(...mine),
     c.env.DB.prepare(`SELECT identity.id, (SELECT id FROM sign_in_providers WHERE issuer = identity.issuer) AS providerId, ${providerName('identity')} AS provider,
         identity.email, identity.created_at AS createdAt, identity.last_used_at AS lastUsedAt
       FROM auth_identities identity WHERE identity.account_id = ?1 AND ${ownAccount} ORDER BY identity.id`).bind(...mine),
-  ])
-  return c.json({ passkeys: (passkeys!.results as PasskeyRow[]).map(passkeyOf), identities: identities!.results as LinkedIdentity[] })
+  ]), new AgentConnections(c.env.DB).list(mine[1])])
+  return c.json({ passkeys: (passkeys!.results as PasskeyRow[]).map(passkeyOf), identities: identities!.results as LinkedIdentity[], agents } satisfies AccountSignInMethods)
+})
+
+route('DELETE', '/agents/:organization/:id', 'account', async c => {
+  const id = idParam(c, 'id')
+  const [account, session] = await own(c)
+  if (!await new AgentConnections(c.env.DB).disconnect(idParam(c, 'organization'), session, id)) return notFound(c)
+  await revokeAgentGrants(c.env.OAUTH_PROVIDER, account, [id])
+  return c.body(null, 204)
 })
 
 route('POST', '/passkeys/options', 'account', async c => {
@@ -130,5 +140,7 @@ route('DELETE', '/', 'account', async c => {
     ...removeSpaces(DB, `SELECT organization_id, id FROM memberships WHERE account_id = ?1 AND ${deleted}`, [mine[0]]),
     DB.prepare("DELETE FROM accounts WHERE id = ? AND status = 'deleted'").bind(mine[0]),
   ])
-  return marked!.results.length ? c.body(null, 204) : fail(c, 'last_owner', 409)
+  if (!marked!.results.length) return fail(c, 'last_owner', 409)
+  await revokeAgentGrants(c.env.OAUTH_PROVIDER, mine[0])
+  return c.body(null, 204)
 })

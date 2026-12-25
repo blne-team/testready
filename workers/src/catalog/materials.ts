@@ -1,5 +1,5 @@
 import {
-  browserView, materialViewOf, newId, pageLimits, type MaterialDetails, type MaterialFile, type MaterialRead, type MaterialSave, type MaterialSection,
+  browserView, materialViewOf, newId, pageLimits, searchLimits, type Locale, type MaterialDetails, type MaterialFile, type MaterialPassage, type MaterialRead, type MaterialSave, type MaterialSection,
   type MaterialSectionBatch, type MaterialTextFormat, type OwnMaterial, type ItemPage, type LearnerMaterial,
 } from '@testready/shared'
 import type { Scope } from '../access/access'
@@ -11,7 +11,7 @@ import { notFound, sortCursorOf, type SortCursor } from '../platform/request'
 import { quotaUse, textStorageOf, textStorageRoom, type TextUse } from '../platform/quotas'
 import { claimWindowStart, storedFiles } from '../platform/stored-objects'
 import { within, type Within } from './courses'
-import { materialHeading, materialPassages } from './material-text'
+import { materialHeading, materialPassages, materialQuery, organizationTerm } from './material-text'
 
 /**
  * The one store of materials (design/learning.md §8), for both scopes: a collection's materials, which staff edit as drafts
@@ -247,6 +247,31 @@ export class Materials extends MaterialStore {
         c.id AS courseId, c.title AS courseTitle, c.access_note AS accessNote, ${allowed('learning.view', 'm.id')} AS opens
       FROM materials m INDEXED BY materials_collection JOIN collections c ON c.organization_id = ?1 AND c.id = m.collection_id
       WHERE m.organization_id = ?1 AND m.published_revision IS NOT NULL AND ${collectionOpen('c.id')} AND (${allowed('learning.view', 'm.id')} OR ${allowed('content.discover', 'm.id')}) AND ${where}`, ...args).all<PublishedRow>()
+  }
+
+  /**
+   * The passages that best match the words of `question`, of the published materials that open for the session, best first.
+   * What is closed to it is never searched. Each match is checked against the materials that open, found once, and only
+   * the best are looked up. The one search of study materials, for whoever asks: people, their agents and
+   * the tutor.
+   */
+  async search(question: string, filter: Within = {}): Promise<MaterialPassage[]> {
+    const language = (await this.prepare('SELECT content_locale FROM organization_settings WHERE organization_id = ?1 AND ?2 IS NOT NULL').first<Locale>('content_locale'))!
+    const terms = materialQuery(question, language)
+    if (!terms) return []
+    const only = within(filter, 'c.id', publishedTitle, 5)
+    const { results } = await this.prepare(`WITH open AS MATERIALIZED (SELECT m.id, m.published_revision AS revision, ${publishedTitle} AS title, json_extract(m.publication, '$.edition') AS edition, c.id AS courseId, c.title AS courseTitle
+        FROM materials m INDEXED BY materials_collection JOIN collections c ON c.organization_id = ?1 AND c.id = m.collection_id
+        WHERE m.organization_id = ?1 AND m.published_revision IS NOT NULL AND ${collectionOpen('c.id')} AND ${allowed('learning.view', 'm.id')} AND ${only.sql}),
+      best AS MATERIALIZED (SELECT s.material_id, s.revision, s.section_id, s.position, s.body, bm25(material_search) AS rank FROM material_search CROSS JOIN material_passages s ON s.rowid = material_search.rowid
+        WHERE material_search MATCH ?3 AND s.organization_id = ?1 AND (s.material_id, s.revision) IN (SELECT id, revision FROM open) ORDER BY rank, s.material_id, s.position LIMIT ?4)
+      SELECT open.id, open.revision, open.title, open.edition, open.courseId, open.courseTitle, section.id AS sectionId, section.locator, section.position, best.body AS text
+      FROM best CROSS JOIN open ON open.id = best.material_id CROSS JOIN material_sections section ON section.organization_id = ?1 AND section.material_id = best.material_id AND section.revision = best.revision AND section.id = best.section_id
+      ORDER BY best.rank, best.material_id, best.position`,
+    `${organizationTerm(this.scope.organization)} AND (${terms})`, searchLimits.materialPassages, ...only.args)
+      .all<Pick<LearnerMaterial, 'id' | 'revision' | 'title' | 'edition'> & { courseId: string; courseTitle: string; sectionId: string; locator: string; position: number; text: string }>()
+    return results.map(({ id, revision, title, edition, courseId, courseTitle, sectionId, locator, position, text }) =>
+      ({ material: { id, revision, title, edition }, collection: { id: courseId, title: courseTitle }, section: { id: sectionId, locator, position }, text }))
   }
 
   /** The details a reader reads at `revision`: a publication, or a collection material's draft for its staff. */

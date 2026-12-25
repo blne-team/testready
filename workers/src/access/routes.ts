@@ -3,7 +3,7 @@ import type { Permission } from '@testready/shared'
 import { defaultBodyLimit, fail, hasBodyLimit, type App, type RequestContext } from '../platform/http'
 import { agentSession, sessionDigest } from '../platform/identity'
 import { idParam } from '../platform/request'
-import { authorize, isMember, type Decision, type Scope } from './access'
+import { authorize, isMember, takingExam, type Decision, type Scope } from './access'
 import { signedInAccount, type SignedInAccount } from './sessions'
 
 declare module 'hono' {
@@ -55,7 +55,7 @@ export type At = 'organization' | { param: string }
 
 /**
  * Routes of an organization, at `/orgs/:organization`. Each names what it needs (`Needs`) and where a permission is asked.
- * The organization always comes from the address.
+ * The organization always comes from the address. An agent waits while its person has a timed exam running.
  */
 export const organizationRoute = (router: Hono<App>) => {
   const at = (method: Method, path: string, needs: Needs, where: At, ...handlers: Handler<App>[]) =>
@@ -65,6 +65,7 @@ export const organizationRoute = (router: Hono<App>) => {
       if (needs === 'member' && agentSession(c)) return refuse(c, 403)
       const decision = await decide()
       if (!decision.allowed) return refuse(c, decision.status)
+      if (agentSession(c) && await takingExam(scope)) return fail(c, 'agents_paused', 403)
       c.set('scope', scope)
       c.set('decide', decide)
       await next()

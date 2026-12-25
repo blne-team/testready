@@ -3,7 +3,7 @@ import { requestBodyLimits } from './limits.ts'
 import { materialBatchBodyBytes } from './material.ts'
 
 /**
- * How much an agent connected through the MCP server may do for the account, within the account's own grants, from least to
+ * How much an agent connected through the MCP server may do for its person, within what they may do themself, from least to
  * most: `learning:author` includes `learning:read`. Agents read and propose drafts; only people publish. The levels are also
  * the OAuth scopes agents request, and the person connecting the agent picks one.
  */
@@ -36,9 +36,10 @@ export const agentRequestLimits = {
   requestBytes: Math.max(requestBodyLimits.lesson, materialBatchBodyBytes, base64Chars(agentImageBytes), agentAnimationBytes) + requestBodyLimits.default,
 } as const
 
-/** An agent the account connected, as Settings lists it. `id` names the connection, not its session. */
+/** An agent the person connected to one of their organizations, as Settings lists it. `id` names the connection, not its session. */
 export interface AgentConnection {
   id: string
+  organization: { id: string; name: string }
   clientName: string
   redirectHost: string
   access: AgentAccess
@@ -52,25 +53,24 @@ export interface AgentConnection {
 export interface AccountSignInMethods {
   passkeys: Passkey[]
   identities: LinkedIdentity[]
+  agents: AgentConnection[]
 }
 
 /**
  * `GET /oauth/consent?<the agent's authorization request>`: what the person is asked to allow. `client.name` is the name
  * the agent registered itself with, unverified; access goes to `client.redirectHost`, and `client.loopback` marks an app on
- * the person's own computer. `handle` answers the request once, from this browser.
+ * the person's own computer. An agent works in one organization, one of `organizations`, where the person is an active
+ * member. `handle` answers the request once, from this browser.
  */
 export interface AgentConsentRequest {
   handle: string
   client: { name: string; redirectHost: string; loopback: boolean }
   requested: AgentAccess
+  organizations: { id: string; name: string }[]
 }
 
-/** `POST /oauth/consent`: the person's answer, and the access they chose when allowing. */
-export interface AgentConsentDecision {
-  handle: string
-  decision: 'allow' | 'deny'
-  access: AgentAccess
-}
+/** `POST /oauth/consent`: the person's answer, with the organization and the access they chose when they allow it. */
+export type AgentConsentDecision = { handle: string; decision: 'deny' } | { handle: string; decision: 'allow'; organization: string; access: AgentAccess }
 
 /** The answer to a consent decision: where to send the browser, back to the agent. */
 export interface AgentConsentOutcome {

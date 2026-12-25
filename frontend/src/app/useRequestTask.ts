@@ -11,7 +11,7 @@ import { useI18nStore, type NamedMessage } from '@/i18n/store'
 export type RequestMessage = TextKey | NamedMessage
 
 /** The codes only an agent's MCP requests receive, which no page shows. */
-type AgentErrorCode = 'invalid_token' | 'agent_request_too_large' | 'agent_file_too_large' | 'lesson_view_unavailable' | 'lesson_view_failed'
+type AgentErrorCode = 'invalid_token' | 'agent_request_too_large' | 'agent_file_too_large' | 'agents_paused' | 'lesson_view_unavailable' | 'lesson_view_failed'
 
 /**
  * A message of an error code: a message, or one made from the details the error carries, such as the limit it names, and

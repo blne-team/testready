@@ -95,7 +95,7 @@ workers/
   src/app.ts    application Worker: middleware, error mapping, route mounting, the OAuth provider, scheduled cleanup
   src/platform/ http helpers and error mapping (http.ts), request plumbing (request.ts: AccountRepository, idParam,
                 numberParam, keysetCursor, parsed), reads batched into one D1 round trip (reads.ts: read, readBatch), audit entries
-                (audit.ts), identity and sessions (identity.ts), route authorization (authorization.ts: hostedRoute, agentMay), policy (policy.ts), SQL access predicates and the SQL
+                (audit.ts), identity and sessions (identity.ts), route authorization (authorization.ts: hostedRoute), policy (policy.ts), SQL access predicates and the SQL
                 clock (access-sql.ts), manager grants (staff-grants.ts), tokens and the one base64 codec (digest.ts), sealed secrets, site
                 settings (site-settings.ts: saveSiteSetting; site-languages.ts, trace-retention.ts), learning visibility (readable
                 learnings and lectures, learning-visibility.ts: learningRead and lectureRead with a learner's grants), the stored-file protocol (stored-objects.ts: StoredFiles, one organization's files,
@@ -106,9 +106,9 @@ workers/
                 learner groups give (group-settings.ts: groupSetting, the AI assignment's and the quotas'), the sign-in endpoints
                 (auth-endpoints.ts: authEndpoints, signInLimits), agent endpoints and the agent session header (agent-endpoints.ts)
   src/access/   who may do what in an organization: the one SQL rule over roles (rule.ts: allowed, knows, personMay), its other
-                conditions (conditions.ts: collectionOpen, what of a learning opens, ownWorkPlace), decisions before a route acts (access.ts), the
+                conditions (conditions.ts: collectionOpen, what of a learning opens, ownWorkPlace, examUnderWay), decisions before a route acts (access.ts), the
                 routes of organizations and of the platform (routes.ts), the base of repositories (repository.ts), sessions,
-                the audit log (audit.ts), what every authored record says of itself (authored.ts) and personal spaces
+                the audit log (audit.ts), the agents people connect (agents.ts), what every authored record says of itself (authored.ts) and personal spaces
                 (resources.ts)
   src/sign-in/  how people get in: one-time links and joining an organization (links.ts, link-sql.ts, new-account.ts, organization-door.ts), passkeys, sign-in providers
                 and their settings (sign-in-providers.ts, site-sign-in.ts, provider-routes.ts), auth and account routes
@@ -175,7 +175,7 @@ workers/
                 quotas and use as Users shows them),
                 the site's language and sign-in routes (site-routes.ts), and data retention and tutor report routes (data-routes.ts)
   src/mcp/      MCP server and tools (server.ts; app-call.ts, the app's API called in-process with the agent's session; lesson-guide.ts;
-                lesson-view.ts, a picture of a draft page taken by Browser Run with a sealed ticket), OAuth consent API (consent.ts), connected agents in Settings (connections.ts)
+                lesson-view.ts, a picture of a draft page taken by Browser Run with a sealed ticket), OAuth consent API (consent.ts). The connections themselves are access/agents.ts
   schema.sql    D1 schema, all a new deployment starts from (it has no content), with structural checks only (JSON shape, columns
                 null together, single-row settings, foreign keys); code lists and limits live in the shared contract and are checked
                 at the route; scripts/ operator-link.mjs and account-link.mjs (the SQL and one-time link that create or recover an
@@ -195,7 +195,7 @@ Worker modules depend only downward: `platform → access → ai → sign-in →
 ## Where features and settings belong
 
 - **Learn** (top navigation; a bottom bar on phones): Home, Learnings, Practice, Exams and Records, then Search when it moves. Teach and Manage join it in the header for those who hold their permissions ([pages.md](platform/pages.md)). AI help lives inside these pages; behaviours such as study guides or quizzes are tutor skills, not page buttons.
-- **Settings** (account menu): what belongs to the person in every organization, *Sign-in methods* and *Appearance*. What belongs to a member of one organization (saving tutor conversations, their data, their agents) comes with those areas. The interface language is chosen from the header's language menu, which signed-out visitors also see.
+- **Settings** (account menu): what belongs to the person in every organization, *Sign-in methods*, *Connected agents* (each names its organization) and *Appearance*. What belongs to a member of one organization (saving tutor conversations, their data) comes with those areas. The interface language is chosen from the header's language menu, which signed-out visitors also see.
 - **Manager workspace**, grouped in `frontend/src/app/navigation.ts` by what each area governs:
   - *Content*: collections with their materials, practice sets, exams and learnings. A collection's **Learnings** tab lists its staff learnings and opens each in the learning editor at `/manager/learnings/:learningId/edit`; a learner who creates learnings edits their own at `/learning/:learningId/edit`, and both routes render the same editor (`AuthoringView`). Its **Free preview** tab chooses the preview groups and items (`collection_preview_groups`, `collection_preview_items`) and the note on its paid content (`collections.paid_note`), edited with the audience grant; the rest of its published sets, exams and learning modules shows to preview groups as paid content (`PaidContent`: listed with a badge, opened as a notice with the note, never its content).
   - *People*: **Users** (invitations and their one-time links, suspension, recovery links, an account's own daily tutor allowance, its own quotas (owner-only), owner-only account deletion) and **Learner groups** (with each group's quotas, owner-only).

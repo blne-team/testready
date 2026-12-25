@@ -180,9 +180,11 @@ export class MemberRepository extends ScopedRepository {
     return 'changed'
   }
 
-  /** The account of member `id`, which the platform's records of its agents are kept by. */
-  accountOf(id: string) {
-    return this.prepare('SELECT account_id FROM memberships WHERE organization_id = ?1 AND id = ?3', id).first<string | null>('account_id')
+  /** The account of member `id`, which the OAuth grants of its agents are kept by, and the agents they connected here. */
+  async agentsOf(id: string) {
+    const row = await this.prepare(`SELECT member.account_id AS account, (SELECT json_group_array(agent.id) FROM agent_connections agent WHERE agent.organization_id = ?1 AND agent.member_id = member.id) AS agents
+      FROM memberships member WHERE member.organization_id = ?1 AND member.id = ?3`, id).first<{ account: string | null; agents: string }>()
+    return row?.account ? { account: row.account, agents: JSON.parse(row.agents) as string[] } : null
   }
 
   /** Whether the member keeps copies of their tutor conversations for review; turning it off clears the copies already kept. */

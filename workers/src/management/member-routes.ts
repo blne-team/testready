@@ -97,7 +97,11 @@ route('PUT', '/members/:id/status', 'members.suspend', 'organization', async c =
 
 route('DELETE', '/members/:id', 'members.delete', 'organization', async c => {
   const id = idParam(c, 'id')
-  return await store(c).remove(id) ? c.body(null, 204) : notDone(c, id, 'status')
+  // Read first: the member takes their agents along.
+  const connected = await store(c).agentsOf(id)
+  if (!await store(c).remove(id)) return notDone(c, id, 'status')
+  if (connected?.agents.length) await revokeAgentGrants(c.env.OAUTH_PROVIDER, connected.account, connected.agents)
+  return c.body(null, 204)
 })
 
 route('POST', '/members/:id/recovery', 'members.recover', 'organization', async c => {
@@ -118,6 +122,6 @@ route('DELETE', '/members/:id/sessions', 'members.sessions.revoke', 'organizatio
 
 /** An agent's OAuth grant ends with its session, so no refresh token outlives it. */
 async function endAgents(c: RequestContext, member: string) {
-  const account = await store(c).accountOf(member)
-  if (account) await revokeAgentGrants(c.env.OAUTH_PROVIDER, account)
+  const connected = await store(c).agentsOf(member)
+  if (connected) await revokeAgentGrants(c.env.OAUTH_PROVIDER, connected.account)
 }

@@ -46,7 +46,7 @@ So the database stores **only what someone chose**. Everything else follows from
 ## What Explore shows
 
 - **What opens, and what one may know of** (`content.discover`). A course that does not open is marked *Locked*, one that opens in part *Partly open*, each with the note its staff write. Its lectures are named only as far as they may be known of.
-- **Search looks through titles:** courses, paths, lectures, practice sets and exams. It answers only what the person may know of, so a count never gives away what is hidden. Asking questions of the content itself is the tutor's Search, which moves later.
+- **Search looks through titles:** courses, paths, lectures, practice sets and exams. It answers only what the person may know of, so a count never gives away what is hidden. What the study materials say is searched by agents ([below](#study-materials)).
 - **A course's picture is the board of its first lecture,** as everywhere else ([pages.md](pages.md#how-pages-behave)). One with only practice has a plain board.
 - **Counts are what the person would find,** not what the course holds.
 
@@ -56,14 +56,16 @@ So the database stores **only what someone chose**. Everything else follows from
 
 **They are one source for people and for agents.** People open and read them; agents search and read the same ones. There is one store, one search index and one access rule, so an agent never finds what its person could not open, and no material is for agents alone. What learners may not read is not published, or is only for people given it.
 
-**Agents search them** (plan, with the move of agent connections and the tutor to organizations):
+**Agents search them** through the one search there is (`Materials.search`):
 
-- **One search,** over the published materials of the courses that open for the person, with the same filter as every list (`course`, `subject`, `home`). It answers passages, best first, each with its material, section and place in it. The tutor and connected agents call the same one, and it replaces the tutor's own query.
-- **A question asked anywhere in a course may use every material of that course that opens for the person,** the ones its lecture or learning cites first. Today a question in a learning sees only the sections the learning cites.
+- **It looks through the published materials of the courses that open for the person,** with the same filter as every list (`course`, `subject`), and answers passages, best first, each with its material, section and place in it.
+- **It finds words, not meanings,** in every language the interface has, without the common words of the organization's content language. So an agent is told to look for the words the material would use, and to try others.
 - **What is closed is never used or mentioned.** The search has the access rule in it, as every list does.
-- **Every answer cites the sections it used,** and a citation leads to that section on the material's page, where the person can check it.
-- **A connected agent** gets a tool that searches and the one that reads a material (`read_material`), as far as both the person and its own role allow.
-- **During a timed exam** neither searches for that person ([access.md](access.md#conditions)).
+- **Every passage has an address,** which opens the material at that section, where the person can check it.
+- **A connected agent** has it as a tool, beside those that list materials and read one ([access.md](access.md#agents)).
+- **During a timed exam** no agent of that person can use it, or anything else ([access.md](access.md#conditions)).
+
+**The tutor will use the same search** (plan, with its move to organizations), in place of its own query. A question asked anywhere in a course may then use every material of that course that opens for the person, the ones its lecture or learning cites first. Today a question in a learning sees only the sections the learning cites. Every answer cites the sections it used.
 
 ## Data
 
@@ -85,6 +87,7 @@ So the database stores **only what someone chose**. Everything else follows from
 | `GET …/courses/:id` | The course page: the course, the first page of its paths, sets and exams, and its path whole when it has only one |
 | `GET …/learnings`, `…/lectures`, `…/practice/sets`, `…/practice/exams`, `…/materials` | A page of what is in courses |
 | `GET …/materials/:id/published` | A published material, or that it is there and locked |
+| `GET …/material-passages?question=` | The passages of materials that answer a question, with the filter below |
 | `PUT …/courses/:id/home` `{ shown }` | The course as it is listed now. Repeating it changes nothing |
 | `PUT …/collections/:id` | A course's title, summary and subject, by its staff |
 | `PUT …/settings/subjects` | The subjects |
@@ -102,6 +105,7 @@ Rows read in D1, for a member who may open all of 200 courses of 50 lectures eac
 | A course's page | 2,000 to 3,000 |
 | Lectures by a word, in every course | about 53,000 |
 | Lectures by a word, in one course | about 3,000 |
+| Study materials by a word, in 200 materials of 40 passages | 4,000 for a word in a tenth of them, 25,000 for one in all |
 
 The first version read 900,000 for Home and 3.6 million for Explore. What brought it down: the roles are read once for a request, the tables are joined in a fixed order (`CROSS JOIN`) by a named index, since D1 keeps no statistics to choose by, and counting begins at the courses on the page.
 

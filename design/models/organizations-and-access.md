@@ -139,8 +139,11 @@ classDiagram
     +take(id, member)
   }
   class AgentConnections {
-    +connect(client, choices)
-    +disconnect(agent)
+    +places()
+    +connect(organization, client, access)
+    +list()
+    +disconnect(organization, agent)
+    +acting()
   }
   class OrganizationDirectory {
     <<operators>>
@@ -162,8 +165,8 @@ export declare function authorize(scope: Scope, permission: Permission, resource
 export declare function allowed(permission: Permission, resource: string): string
 export declare function capabilities(scope: Scope, resources: readonly string[]): Promise<Map<string, Permission[]>>
 export declare function explain(scope: Scope, member: string, permission: Permission, resource: string): Promise<AccessExplanation>
-/** An SQL condition: the session's member has a timed exam running, which pauses every tutor and agent. */
-export declare function examRunning(): string
+/** An SQL condition: the session's person has a timed exam running, which pauses every tutor and agent. */
+export declare const examUnderWay: string
 ```
 
 ## Rules, and where each is kept

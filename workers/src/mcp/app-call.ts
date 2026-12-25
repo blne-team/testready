@@ -7,7 +7,7 @@ import type { Bindings } from '../platform/http'
 /** The application Worker's own API, called in-process. */
 export type AppFetch = (request: Request, env: Bindings, ctx: ExecutionContext) => Response | Promise<Response>
 
-/** An API request made for an agent: with a JSON `body`, or with a `file`'s bytes and media type as the browser uploads them. */
+/** A request to an organization's API (`path` follows its address) made for an agent: with a JSON `body`, or with a `file`'s bytes and media type as the browser uploads them. */
 export interface ApiCall {
   method: 'GET' | 'POST' | 'PUT'
   path: string
@@ -18,14 +18,17 @@ export interface ApiCall {
 /** What is answered as the API answers an error, though no request was made. */
 export type Refusal = { error: HostedErrorCode } & Record<string, unknown>
 
-/** Makes API requests in the agent session `session`, so each meets exactly the authorization, validation and audit of the web app. */
-export function agentCalls(app: AppFetch, env: Bindings, ctx: ExecutionContext, session: string) {
+/** Whose requests are made: the organization the agent works in, and the token of its session. */
+export interface AgentPlace { organization: string; session: string }
+
+/** Makes requests to the API of the agent's organization in its session, so each meets exactly the authorization, validation and audit of the web app. */
+export function agentCalls(app: AppFetch, env: Bindings, ctx: ExecutionContext, { organization, session }: AgentPlace) {
   async function call({ method, path, body, file }: ApiCall) {
     // A file goes as the browser uploads one: its bytes with their type, length and SHA-256.
     const content: Record<string, string> = file
       ? { 'Content-Type': file.type, 'Content-Length': String(file.bytes.byteLength), 'X-Content-SHA256': await digest(file.bytes) }
       : { 'Content-Type': 'application/json' }
-    return app(new Request(`${env.APP_ORIGIN}${apiBase}${path}`, {
+    return app(new Request(`${env.APP_ORIGIN}${apiBase}/orgs/${organization}${path}`, {
       method, headers: { Origin: env.APP_ORIGIN, ...content, [AGENT_SESSION_HEADER]: session },
       body: file?.bytes ?? (body === undefined ? undefined : JSON.stringify(body)),
     }), env, ctx)

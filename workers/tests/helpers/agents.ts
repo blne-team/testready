@@ -1,7 +1,10 @@
 import { env } from 'cloudflare:workers'
 import { expect } from 'vitest'
 import { accountPages, type AgentAccess, type AgentConsentDecision, type AgentConsentOutcome, type AgentConsentRequest } from '@testready/shared'
+import { AgentConnections } from '../../src/access/agents'
+import { AGENT_SESSION_HEADER } from '../../src/platform/agent-endpoints'
 import { api, cookieOf, cookies, origin, rawCall } from './api'
+import { sessionDigestOf, type TestMember } from './organizations'
 
 export const redirectUri = 'https://agent.example/callback'
 
@@ -52,9 +55,9 @@ export async function openConsent(cookie: string, path: string) {
   return { response, consent, handle: consent.handle, cookie: cookies(cookie, cookieOf(response, '__Host-oauth-'))! }
 }
 
-/** Answers consent with `decision` and the access the person chose, as the connect page posts it. */
-export function answerConsent(cookie: string, handle: string, decision: AgentConsentDecision['decision'], access: AgentAccess = 'learning:read') {
-  return rawCall(`${api}/oauth/consent`, { cookie, method: 'POST', body: { handle, decision, access } satisfies AgentConsentDecision })
+/** Answers consent as the connect page posts it: denied, or allowed in the organization at the access the person chose. */
+export function answerConsent(cookie: string, handle: string, allowed: { organization: string; access: AgentAccess } | null) {
+  return rawCall(`${api}/oauth/consent`, { cookie, method: 'POST', body: (allowed ? { handle, decision: 'allow', ...allowed } : { handle, decision: 'deny' }) satisfies AgentConsentDecision })
 }
 
 /** Exchanges an authorization code for tokens, as the client does. */
@@ -77,12 +80,12 @@ export function refreshTokens(clientId: string, refreshToken: string) {
   }))
 }
 
-/** Connects an agent for the signed-in `cookie` at `access`, end to end, and returns its access token. */
-export async function connectAgent(cookie: string, access: AgentAccess, name = 'Study Agent') {
+/** Connects an agent of `who` to `organization` at `access`, end to end, and returns its access token. */
+export async function connectAgent(organization: { id: string }, { cookie }: { cookie: string }, access: AgentAccess, name = 'Study Agent') {
   const clientId = await registerClient(name)
   const { verifier, challenge } = await pkce()
   const consent = await openConsent(cookie, authorizePath(clientId, challenge, access))
-  const approved = await answerConsent(consent.cookie, consent.handle, 'allow', access)
+  const approved = await answerConsent(consent.cookie, consent.handle, { organization: organization.id, access })
   const text = await approved.text()
   expect(approved.status, text).toBe(200)
   const location = new URL((JSON.parse(text) as AgentConsentOutcome).redirectTo)
@@ -117,3 +120,19 @@ export async function callTool(token: string, tool: string, args: object) {
 export const initialize = (token: string) => mcp(token, 'initialize', {
   protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test-agent', version: '1.0.0' },
 })
+
+/**
+ * Connects an agent of `who` without the OAuth ceremony, and answers its id and the token of its session. Agents only ever
+ * get this token inside the OAuth library's encrypted props, so a test uses it to call the API as the MCP server does.
+ */
+export async function agentSession(organization: { id: string }, who: TestMember, access: AgentAccess) {
+  return (await new AgentConnections(env.DB).connect(organization.id, await sessionDigestOf(who), { name: 'Direct agent', redirectHost: 'agent.example' }, access))!
+}
+
+/** A request to the application Worker as the MCP server makes it, carrying `token` in the agent session header. */
+export function asAgent(token: string, path: string, method = 'GET', body?: unknown) {
+  return env.APP.fetch(new Request(`${origin}${api}${path}`, {
+    method, headers: { Origin: origin, 'Content-Type': 'application/json', [AGENT_SESSION_HEADER]: token },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  }))
+}

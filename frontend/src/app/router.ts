@@ -44,6 +44,10 @@ export const router = createRouter({
     { path: `${accountPages.join}/:token?`, name: 'join', component: () => import('@/features/account/JoinView.vue') },
     // Where an external provider's sign-in returns; the page reports the result and moves on to the page it started from.
     { path: accountPages.signedIn, name: 'signed-in', component: () => import('@/features/account/ProviderReturnView.vue') },
+    // An agent's request to connect, which the signed-in person allows or denies.
+    { path: accountPages.connect, name: 'connect', component: () => import('@/features/account/ConnectView.vue'), meta: { for: 'account', signInPrompt: 'agentConnectSignIn' } },
+    // The storyboard the site's own browser takes a picture of for an agent.
+    { path: accountPages.lessonView, name: 'lesson-view', component: () => import('@/features/learning/authoring/LessonViewPage.vue'), meta: { layout: 'bare' } },
     { path: '/account', name: 'settings', component: () => import('@/features/account/SettingsView.vue'), meta: { for: 'account' } },
     { path: '/privacy', name: 'privacy', component: () => import('@/features/account/PolicyView.vue'), props: { kind: 'privacy' } },
     { path: '/terms', name: 'terms', component: () => import('@/features/account/PolicyView.vue'), props: { kind: 'terms' } },

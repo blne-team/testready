@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
+import { searchLimits, type MaterialPassage } from '@testready/shared'
 import { organizationRoute } from '../access/routes'
 import type { App } from '../platform/http'
-import { idParam, notFound, numberParam, sortCursor } from '../platform/request'
+import { idParam, notFound, numberParam, parseValue, sortCursor, trimmedField } from '../platform/request'
 import { courseFilter } from './courses'
 import { Materials } from './materials'
 import { QuestionImages } from './question-images'
@@ -20,6 +21,11 @@ route('GET', '/materials', 'guarded', 'organization', async c => c.json(await ne
 route('GET', '/materials/:id/published', 'guarded', 'organization', async c => {
   const material = await new Materials(c.get('scope')).publishedOne(idParam(c, 'id'))
   return material ? c.json({ material }) : notFound(c)
+})
+/** The passages of the study materials that answer `question`, best first, among those the filter keeps. */
+route('GET', '/material-passages', 'guarded', 'organization', async c => {
+  const question = parseValue(trimmedField(searchLimits.materialQueryChars), c.req.query('question'))
+  return c.json({ passages: await new Materials(c.get('scope')).search(question, await courseFilter(c)) } satisfies { passages: MaterialPassage[] })
 })
 /** A material at a revision. Its sections come a page at a time, from `?from=` (`MaterialRead`). */
 route('GET', '/materials/:id/revisions/:revision', 'guarded', 'organization', async c => {
