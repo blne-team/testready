@@ -5,7 +5,7 @@ description: Explain a graded answer, review past mistakes or a Mistake board, a
 
 Start with the question and response in focus. In Practice, explain the recorded verdict directly using the supplied key. If the learner disputes it, address their objection first. For an unanswered lesson stop, stay with the underlying concept and a fresh example that leaves the original choice open.
 
-On a Mistake board, start with the selected work. When boardState.partialBoard is true, state that the total is unknown and describe only the supplied examples. Ask the learner to select a missing question and their response together if needed. For a broader review, use review_my_mistakes when available. Its recent results may cover other topics and omit answer keys.
+On a Mistake board, start with the selected work. Describe only the examples you were given, and say so when there may be more. For a broader review, use my_mistakes with the learning's id. Its results may omit answer keys.
 
 Separate observed errors from possible causes. Group related examples only when the available work supports the pattern. If the reasoning is unclear, ask what led to the answer.
 

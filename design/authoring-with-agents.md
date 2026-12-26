@@ -14,7 +14,7 @@ A teacher describes a lecture to an agent such as Claude or Codex. The agent rea
 | **Pictures and animation** | Any web code | Illustrations with named parts, images, Lottie, plots, tracks | Keep ours. The tutor can read every part, and a phone can lay it out |
 | **Audio** | A file the author supplies | Made by the site from the narration text, once per clip (`prepare_narration`) | Keep ours, and add [word times](lesson-timing.md). Consider a teacher's own voice later |
 | **Interactions** | None. A video only plays | Graded questions, controls, scenarios, the board and the tutor | Keep ours. This is the point of the product |
-| **Guidance** | A short core text, and more to read when needed | `lesson_guide`, in topics | Built |
+| **Guidance** | A short core text, and more to read when needed | `guide`, in topics | Built |
 | **Checks** | About 60, each with a fix | Validation, and eight checks (`check_lesson`) | Built, more to come |
 | **Looking at the result** | Sheets of frames | The storyboard, and `view_page` | Built |
 | **Large files** | Local files | Images up to 1 MB and animations up to 0.4 MB, and no originals or audio | **Add** |
@@ -46,7 +46,7 @@ flowchart TD
 
 ### 1. A guide the agent reads in parts (built)
 
-`lesson_guide` returns a short core text, or one topic in full. The topics are starting (how to work and what makes a lesson teach), the format, figures, motion, questions, and reviewing. The description of `write_lesson` says only what the tool does.
+`guide` returns one topic in full. For a lesson they are how to work and what makes one teach, how a page looks, the format, figures, motion, questions, and reviewing. How a page looks has the measures givemotion's guidance showed ours to lack: the board's colours, the sizes of words and lines, and how one drawing is built up part by part. Its example page is drawn as well as any page should be, because agents take their standard from it. The description of `write_lesson` says only what the tool does.
 
 The core text holds the teaching rules, such as one new idea a step, ask before telling, and move only what changes meaning. An organization can add its own page, such as its terms or house style.
 
@@ -74,6 +74,16 @@ A lecture gains one state between draft and published: **submitted**. A teacher 
 - **A teacher who may publish** can skip this and publish directly.
 - **An agent may submit, but never publish,** as today.
 
+## Tried against givemotion
+
+**25 December 2026.** Fresh agents each wrote one page on a subject of a givemotion demo, the proof of a² + b² = c² or the water cycle, with nothing but the guide and pictures of their page. In stills the pages came close to the demos, and unlike them they can be operated. This was one run of each, judged by eye, and movement was not compared.
+
+- **Seeing the page matters.** An agent that could not see its page wrote a sound proof with words cut off and colours lost. The built-in assistant has no `view_page` yet.
+- **Drawing guidance helps some subjects more.** With the topic on how a page looks, the proof's figure was larger and more solid. The water cycle was good with the guide as it was before, too.
+- **What the format could not do,** in the agents' own reports: draw a line on in its own colour, move a part along a path, repeat a movement such as rain, set larger words beside a figure, and show an agent more than one moment within a step.
+
+Two of these pages are in the [sample course](../workers/tests/fixtures/course-pack/learning.json).
+
 ## Who may prepare and upload lectures
 
 **Only people with permission.** Creating a lecture, changing it, uploading files to it and submitting it all need `content.write` on that learning or collection. An agent needs it too, and so does the person it acts for. If either loses it, the next request is refused, including an upload already granted. A learner with `learning.create` can make lectures in private learnings of their own, which nobody else sees. There, `personal.manage` takes the place of `content.write`.
@@ -98,5 +108,5 @@ We would first extend our own objects, with [focus and readouts](lesson-presenta
 | Step | Delivers | Done when |
 | --- | --- | --- |
 | **1** | [Phrase timing](lesson-timing.md) | As its specification says |
-| **2** (built, not yet tried on a real chapter) | `lesson_guide`, `check_lesson`, `view_page` and the storyboard | An agent given one chapter and one paragraph of instructions writes a lecture that passes every check, and a teacher needs only small corrections |
+| **2** (built, not yet tried on a real chapter) | `guide`, `check_lesson`, `view_page` and the storyboard | An agent given one chapter and one paragraph of instructions writes a lecture that passes every check, and a teacher needs only small corrections |
 | **3** | `request_upload`, and submitting for review | A teacher prepares a lecture from a PDF with their agent, and another person publishes it, without leaving the agent except to look and publish |

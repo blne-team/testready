@@ -2,7 +2,7 @@ import type { Locator } from '@playwright/test'
 import { lectures } from '../course.ts'
 import { expect, test, type Person } from '../people.ts'
 
-const lecture = lectures.find(({ lesson }) => lesson.pages.some(page => page.objects.some(({ kind }) => kind === 'readout')))!
+const lecture = lectures.find(({ lesson }) => lesson.pages.some(page => page.objects.some(({ kind }) => kind === 'model')))!
 const [machine, ...rest] = lecture.lesson.pages
 const objects = new Map(rest.flatMap(page => page.objects).map(object => [object.id, object]))
 

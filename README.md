@@ -51,7 +51,7 @@ pnpm preview:local
 ```
 
 Open the two one-time links the command prints, one for a learner and one for an owner, and create a passkey for each.
-The preview runs at http://localhost:8790 with a sample learning of three short lessons and the example tutor skills of
+The preview runs at http://localhost:8790 with a sample learning of five short lessons and the example tutor skills of
 [tutor-skills](tutor-skills). To set up AI, live reload and course packs, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Documentation
