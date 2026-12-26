@@ -42,7 +42,13 @@ synthetic cases to that provider and can incur charges. They bypass site allowan
 pnpm --dir workers run eval:tutor --live --case waiting --case wrong > /tmp/tutor-results.jsonl
 ```
 
-Omit the case flags to run the full set. Each line records the review criteria, answer or error, tool calls and time.
+Omit the case flags to run the full set. Each line records the review criteria, answer or error, the skills it loaded, its
+tokens, tool calls and time.
+
+To see whether a skill earns its place, run the cases with it and again with `--without <name>`, which may be repeated, and
+compare the answers. The assistant's own instructions already ask for much of what a skill says, and each skill it loads costs
+another model request.
+
 Compare each answer against its criteria, and repeat variable cases before drawing conclusions. A successful request
 alone says little about teaching quality.
 
