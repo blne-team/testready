@@ -3,6 +3,33 @@ import { item, newId, type ItemInput, type ItemResponse, type Question } from '@
 
 export const sql = (query: string, ...args: unknown[]) => env.DB.prepare(query).bind(...args).run()
 
+/** The rows D1 reads for the statements `work` runs, as it counts them toward the day's allowance. */
+export async function rowsRead(work: (db: D1Database) => Promise<unknown>) {
+  let read = 0
+  const bare = new WeakMap<object, D1PreparedStatement>()
+  const counted = <R extends D1Result>(result: R) => {
+    read += result.meta.rows_read
+    return result
+  }
+  const wrapped = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const made = {
+      bind: (...args: unknown[]) => wrapped(statement.bind(...args)),
+      run: async () => counted(await statement.run()), all: async () => counted(await statement.all()),
+      first: async (column?: string) => {
+        const row = counted(await statement.all<Record<string, unknown>>()).results[0]
+        return row ? column === undefined ? row : row[column] : null
+      },
+    } as D1PreparedStatement
+    bare.set(made, statement)
+    return made
+  }
+  await work({
+    prepare: (query: string) => wrapped(env.DB.prepare(query)),
+    batch: async (statements: D1PreparedStatement[]) => (await env.DB.batch(statements.map(statement => bare.get(statement)!))).map(counted),
+  } as unknown as D1Database)
+  return read
+}
+
 /**
  * A value for a field the site keeps unique, such as a group, profile or skill name or an email's local part: `label`
  * with the random end of a new id, since every test in a file shares its database. A kebab-case label stays a valid

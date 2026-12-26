@@ -1,7 +1,11 @@
 import { env } from 'cloudflare:workers'
 import { newId, storedFileLimits } from '@testready/shared'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { removeUnusedFiles } from '../src/learning/storage/stored-file-uses'
 import { StoredFiles, sweepStoredFiles, type StoredFileKind } from '../src/platform/storage/stored-objects'
+import { lectureFixture } from './helpers/authoring'
+import { rowsRead, sql } from './helpers/fixtures'
+import { afterWindow } from './helpers/materials'
 import { organization } from './helpers/organizations'
 
 let [org, files]: [string, StoredFiles] = ['', new StoredFiles(env, '')]
@@ -138,5 +142,19 @@ describe('stored files', () => {
     await sweepStoredFiles(env, uses('0'))
     expect(await claimOf(key)).toBeNull()
     expect(await env.FILES.head(`${org}/${key}`)).toBeNull()
+  })
+
+  it('are swept for a few rows each, however many there are', async () => {
+    // Clips are the most of a site's files by far: one for each thing its lessons say. The Free plan has 5 million rows a day.
+    const { org: { id: school }, lecture } = await lectureFixture()
+    const clips = 400
+    const names = JSON.stringify(Array.from({ length: clips }, (_, index) => ({ clip: index.toString(16).padStart(64, '0'), said: index < clips - 1 ? 'one' : 'something else' })))
+    await sql(`UPDATE lecture_pages SET page = json_set(page, '$.steps', json_array(json_object('id', 's1', 'say', 'This is one.', 'ops', json_array()))) WHERE lecture_id = ? AND copy = 'draft'`, lecture)
+    await sql(`INSERT INTO stored_files (organization_id, key, kind, bytes, created_at) SELECT ?, value ->> 'clip', 'narration_clip', 1, 0 FROM json_each(?)`, school, names)
+    await sql(`INSERT INTO lecture_narration (organization_id, lecture_id, clip, said) SELECT ?, ?, value ->> 'clip', value ->> 'said' FROM json_each(?)`, school, lecture, names)
+    const read = await afterWindow(() => rowsRead(db => removeUnusedFiles({ ...env, DB: db })))
+    const left = await env.DB.prepare('SELECT COUNT(*) AS count FROM lecture_narration WHERE organization_id = ?').bind(school).first('count')
+    expect(left).toBe(clips - 1)
+    expect(read).toBeLessThan(clips * 25)
   })
 })

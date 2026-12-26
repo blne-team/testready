@@ -78,6 +78,8 @@ export const lectureSays = (l = 'l', n = 'n') => `(${(['draft', 'publication'] a
  * Prepared lesson narration: stored files, one clip per part of a step's narration, content-addressed by the SHA-256 of
  * what decides its audio, so identical narration is synthesized once and shared; each lecture whose lesson says a clip
  * names it (`lecture_narration`). SQL on the claim `file`: a lecture naming it says its text in its draft or publication.
+ * It names its index: without statistics SQLite would read every clip of the organization for each one, and the daily
+ * sweep alone would take more rows than D1's Free plan has in a day.
  */
-export const narrationClipUse = `EXISTS (SELECT 1 FROM lecture_narration n JOIN learning_lectures l ON l.organization_id = n.organization_id AND l.id = n.lecture_id
+export const narrationClipUse = `EXISTS (SELECT 1 FROM lecture_narration n INDEXED BY lecture_narration_clip JOIN learning_lectures l ON l.organization_id = n.organization_id AND l.id = n.lecture_id
   WHERE n.organization_id = file.organization_id AND n.clip = file.key AND ${lectureSays('l', 'n')})`
