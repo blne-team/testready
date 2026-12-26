@@ -86,6 +86,8 @@ function loadMath() {
     })
     .catch(() => { mathLoading = undefined })
 }
+/** Resolves once no formula waits for its renderer any more, whether it came or not. */
+export const formulasLoaded = () => mathLoading
 
 /**
  * `@vscode/markdown-it-katex` is CommonJS that sets `exports.default`. The production build imports CommonJS the way Node

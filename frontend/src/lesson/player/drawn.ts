@@ -1,12 +1,15 @@
+import { formulasLoaded } from '@/ui/text/markdown'
+
 /** What a lesson page draws after it is mounted: a plot or an animation while it is being drawn, and a diagram until it is drawn or fails. */
 const drawing = '[data-drawing], .md-mermaid:not([data-state="ready"], [data-state="error"])'
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 
-/** Waits until everything on the lesson page in `root` is drawn, its pictures and typefaces loaded, or until `signal` aborts. */
+/** Waits until everything on the lesson page in `root` is drawn, its formulas, pictures and typefaces loaded, or until `signal` aborts. */
 export async function drawn(root: HTMLElement, signal: AbortSignal) {
   // What a loaded picture brings with it (its named parts) is there a frame later.
   for (let still = 0; still < 2 && !signal.aborted;) {
+    await formulasLoaded()
     await nextFrame()
     const images = [...root.querySelectorAll('img')]
     // A picture below the fold of a region that scrolls would otherwise never load.
