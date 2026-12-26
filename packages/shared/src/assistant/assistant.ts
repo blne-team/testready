@@ -28,7 +28,7 @@ export const assistantLimits = {
   spokenMs, spokenBytes: speechClipBytes(spokenMs),
   /**
    * A picture shown with a question. The browser makes it fit, which leaves handwriting readable, and every model request
-   * of a run sends it again within the Worker's CPU time. Of earlier turns' pictures the latest `historyPictures` go along.
+   * of a run sends it again. Of earlier turns' pictures the latest `historyPictures` go along.
    */
   pictureBytes: 600 * kibibyte, historyPictures: 2,
 } as const

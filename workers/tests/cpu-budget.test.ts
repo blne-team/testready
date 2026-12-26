@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  agentRequestLimits, assistantLimits, itemView, encodeClipTimes, lessonProblems, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
+  agentRequestLimits, itemView, encodeClipTimes, lessonProblems, lessonSchemaVersion, materialBatchBodyBytes, materialSectionBatch,
   materialSectionLimits, narrationLimits, newId, plotExpressionChars, plotLimits, practiceSetBatch, practiceSetLimits, requestBodyLimits, sectionBatches,
   learnerLesson, lottieMediaType, pageLimits, type LessonHeader, type LessonObject, type LessonPage,
 } from '@testready/shared'
@@ -16,6 +16,8 @@ import { digest, toBase64 } from '../src/platform/crypto/digest'
  * The CPU the largest request of each batched save takes on the Workers runtime: its synchronous work, from the body's
  * JSON to the statements' bound rows, timed inside workerd. Production runs the Free plan, which gives a request 10 ms of
  * CPU, so each save's work stays within `budgetMs` of it, with room for the rest of the request.
+ * The assistant's answers are not here: they run in a Durable Object, which has about 30 seconds
+ * (design/platform/board-rooms.md#what-phase-0-showed).
  *
  * The runtime's clock moves in whole milliseconds, and each test file runs in an isolate of its own: a path's first run
  * is cold (its schemas and code never ran before in the file's isolate), and later runs are warm (`cpu`). Run one test
@@ -244,18 +246,6 @@ describe('the largest animation an agent sends through MCP', () => {
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'add_lesson_media', arguments: { lectureId: newId(), animation } } })
     reported('MCP animation', body.length, addMedia(body, lottieMediaType))
-  })
-})
-
-describe('the largest picture shown to the assistant', () => {
-  it('is made ready for a model and sent with every request of an answer within the budget', () => {
-    const picture = Uint8Array.from({ length: assistantLimits.pictureBytes }, (_, index) => (index * 2_654_435_761 >>> 13) & 0xff)
-    let bytes = 0
-    reported('picture', picture.length, cpu(() => {
-      const url = `data:image/jpeg;base64,${toBase64(picture)}`
-      for (let request = 0; request < assistantLimits.talk.steps; request++) bytes = JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url } }] }] }).length
-    }))
-    expect(bytes).toBeGreaterThan(picture.length)
   })
 })
 
