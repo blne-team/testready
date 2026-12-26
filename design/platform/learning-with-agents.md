@@ -85,7 +85,7 @@ stateDiagram-v2
 
 ## Three workflows
 
-They build on tutor skills that already exist: [check-my-working](../../tutor-skills/check-my-working/SKILL.md), [review-mistakes](../../tutor-skills/review-mistakes/SKILL.md) and [teach-it-back](../../tutor-skills/teach-it-back/SKILL.md).
+They build on what the tutor already does: its own instructions for checking a learner's working, and the skills [review-mistakes](../../tutor-skills/review-mistakes/SKILL.md) and [teach-it-back](../../tutor-skills/teach-it-back/SKILL.md).
 
 ### Check my working
 

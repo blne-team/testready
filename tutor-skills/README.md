@@ -1,21 +1,16 @@
 # Ways of teaching
 
 The assistant sees the name and description of each enabled skill. It can load the full method with `use_skill`.
-Choose the skill by what the learner wants to do next. A learner working on a graph might want a hint, a
-correction to their drawing or a complete demonstration.
+Its own instructions already cover what most learners ask for: explaining an idea, a hint, checking their working, a
+complete example and finding a rule in the materials. A skill is for a method those do not hold.
 
 | Learner request | Skill | What to look for |
 | --- | --- | --- |
-| “Why does this step work?” | [explain-concept](explain-concept/SKILL.md) | One idea tied to the point of confusion |
 | “Show me how these connect.” | [visual-explanation](visual-explanation/SKILL.md) | A diagram or a table of checked values, and a cue about where to look |
-| “Show a complete example.” | [worked-example](worked-example/SKILL.md) | Decisions in order, each with its reason, and a check |
-| “One hint, please.” | [guided-practice](guided-practice/SKILL.md) | One next move, with the calculation left to the learner |
-| “Where did I go wrong?” | [check-my-working](check-my-working/SKILL.md) | The first consequential slip in their attempt |
 | “Why was this marked wrong?” | [review-mistakes](review-mistakes/SKILL.md) | The evidence for a grade or a pattern in the visible examples |
 | “Quiz me.” | [self-check](self-check/SKILL.md) | A fresh question and time to answer |
 | “Can I explain it to you?” | [teach-it-back](teach-it-back/SKILL.md) | Feedback on the learner's own explanation |
 | “What should I review?” | [study-review](study-review/SKILL.md) | A concise summary or a plan grounded in available evidence |
-| “Where is this rule?” | [reference-lookup](reference-lookup/SKILL.md) | A cited location, or a clear account of what could be verified |
 
 ## Use in an organization
 
