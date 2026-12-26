@@ -677,9 +677,8 @@ Try a draft on one sample question using your own model and allowance. It replac
 Check follow-ups, boards, materials, catalog questions and mistakes separately as a learner.
 
 For graphs and diagrams, import and enable [visual-explanation](tutor-skills/visual-explanation/SKILL.md).
-Try asking “How does doubling x change x²?” on a lecture or personal board. The tutor can plot a curve and
-mark points directly on the board without an image provider. Choose **New teaching page** to ask for a sequence.
-The model decides which skills to load and what to draw.
+Try asking “How does doubling x change x²?” on a lecture. The tutor answers with a table of values or a diagram in the
+conversation, without an image provider. The model decides which skills to load.
 
 ## Tutor records and privacy
 

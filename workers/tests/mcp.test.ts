@@ -921,7 +921,7 @@ describe('a lesson an agent looks at', () => {
     const { token } = await connectAgent(org, org.owner)
     await initialize(token)
     const guide = async (args: object) => (await mcp(token, 'tools/call', { name: 'guide', arguments: args })).data.result.content[0].text as string
-    for (const topic of ['course', 'practice', 'lesson', 'format', 'figures', 'motion', 'questions', 'review']) expect(await guide({ topic })).toMatch(/^# /)
+    for (const topic of ['course', 'practice', 'lesson', 'look', 'format', 'figures', 'motion', 'questions', 'review']) expect(await guide({ topic })).toMatch(/^# /)
   })
 })
 
