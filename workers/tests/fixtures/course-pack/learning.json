@@ -1,14 +1,14 @@
 {
  "id": "01a25000-0000-7000-8000-000000000040",
  "title": "Sample lessons",
- "description": "Four short lessons in different fields: science, language, mathematics and technology.",
+ "description": "Five short lessons in science, language, mathematics and technology.",
  "references": [],
  "guide": "Ask the learner to predict what comes next before each step.",
  "modules": [
   {
    "id": "01a25000-0000-7000-8000-000000000041",
    "title": "Sample lessons",
-   "description": "One lesson each in science, language, mathematics and technology.",
+   "description": "Short lessons in science, language, mathematics and technology.",
    "lectures": [
     {
      "id": "01a25000-0000-7000-8000-000000000042",
@@ -32,403 +32,419 @@
         "id": "p1",
         "regions": [
          {
-          "id": "scene",
+          "id": "title",
+          "kind": "flow",
+          "box": {
+           "x": 4,
+           "y": 3,
+           "width": 92,
+           "height": 11
+          }
+         },
+         {
+          "id": "picture",
           "kind": "figure",
           "box": {
            "x": 2,
-           "y": 3,
-           "width": 60,
-           "height": 94
+           "y": 15,
+           "width": 64,
+           "height": 83
           }
          },
          {
           "id": "notes",
           "kind": "flow",
           "box": {
-           "x": 65,
-           "y": 3,
-           "width": 33,
-           "height": 94
+           "x": 69,
+           "y": 16,
+           "width": 28,
+           "height": 81
           }
          }
         ],
         "objects": [
          {
-          "id": "title",
-          "region": "scene",
-          "box": {
-           "x": 2,
-           "y": 1,
-           "width": 70,
-           "height": 11
-          },
+          "id": "heading",
+          "region": "title",
           "kind": "heading",
-          "text": "The water cycle"
+          "text": "How does sea water get to the top of a hill?"
          },
          {
-          "id": "question",
-          "region": "notes",
-          "kind": "text",
-          "text": "**Today:** where does rain come from?"
-         },
-         {
-          "id": "sun",
-          "region": "scene",
+          "id": "scene",
+          "region": "picture",
+          "kind": "illustration",
           "box": {
-           "x": 82,
-           "y": 4,
-           "width": 13,
-           "height": 15
-          },
-          "kind": "ellipse",
-          "fill": true,
-          "dashed": false,
-          "color": "yellow"
-         },
-         {
-          "id": "rays",
-          "region": "scene",
-          "box": {
-           "x": 77,
+           "x": 0,
            "y": 0,
-           "width": 23,
-           "height": 23
+           "width": 100,
+           "height": 100
           },
-          "kind": "path",
-          "d": "M50 0 L50 12 M50 88 L50 100 M0 50 L12 50 M88 50 L100 50 M15 15 L23 23 M77 77 L85 85 M85 15 L77 23 M23 77 L15 85",
-          "fill": false,
-          "dashed": false,
-          "color": "yellow"
+          "alt": "A sunny scene with the sea on the left and a green hill on the right. Water rises from the sea, forms a cloud, falls as rain on the hill and runs down a river back to the sea.",
+          "svg": "<svg viewBox=\"0 0 1024 830\"><defs>\n<linearGradient id=\"skyg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#5fb2e6\"/><stop offset=\"1\" stop-color=\"#c3e6f6\"/></linearGradient>\n<linearGradient id=\"seag\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#3d9fe0\"/><stop offset=\"1\" stop-color=\"#17609f\"/></linearGradient>\n<linearGradient id=\"hillg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#a5d67c\"/><stop offset=\"1\" stop-color=\"#66ad5c\"/></linearGradient>\n<radialGradient id=\"sung\"><stop offset=\"0\" stop-color=\"#fff0a8\" stop-opacity=\"0.95\"/><stop offset=\"1\" stop-color=\"#fff0a8\" stop-opacity=\"0\"/></radialGradient>\n<clipPath id=\"land\"><path d=\"M520 604C610 590 640 480 712 428C765 390 830 388 885 432C930 468 975 482 1020 488V830H650C640 765 600 735 556 706C520 680 490 625 520 604Z\"/><path d=\"M610 594H540C474 600 470 680 534 716C588 744 620 772 630 830H655L690 700Z\"/></clipPath><clipPath id=\"frame\"><rect x=\"8\" y=\"8\" width=\"1008\" height=\"814\" rx=\"36\"/></clipPath></defs>\n<g clip-path=\"url(#frame)\">\n<rect x=\"0\" y=\"0\" width=\"1024\" height=\"590\" fill=\"url(#skyg)\"/>\n<g id=\"sun\"><circle cx=\"140\" cy=\"138\" r=\"190\" fill=\"url(#sung)\"/><g stroke=\"#ffb52e\" stroke-width=\"12\" stroke-linecap=\"round\"><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(0)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(30)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(60)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(90)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(120)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(150)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(180)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(210)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(240)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(270)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(300)\"/><path d=\"M0 -84V-106\" transform=\"translate(140 138) rotate(330)\"/></g><circle cx=\"140\" cy=\"138\" r=\"66\" fill=\"#ffc93c\"/><path d=\"M118 146q22 24 44 0\" fill=\"none\" stroke=\"#a8620c\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"118\" cy=\"124\" r=\"6\" fill=\"#a8620c\"/><circle cx=\"162\" cy=\"124\" r=\"6\" fill=\"#a8620c\"/></g>\n<path d=\"M690 620C780 470 900 440 1024 420V620Z\" fill=\"#7fbf9a\"/>\n<g id=\"sea\"><rect x=\"0\" y=\"588\" width=\"1024\" height=\"242\" fill=\"url(#seag)\"/><g fill=\"none\" stroke=\"#a9dcf8\" stroke-width=\"6\" stroke-linecap=\"round\"><path d=\"M50 632q18-12 36 0t36 0M190 780q18-12 36 0t36 0M420 790q18-12 36 0t36 0M450 622q15-10 30 0\"/></g></g>\n<g id=\"boat\"><path d=\"M66 716H190L168 752H88Z\" fill=\"#c4512f\"/><path d=\"M126 706V616L70 700Z\" fill=\"#ffffff\"/><path d=\"M134 706V632L178 700Z\" fill=\"#ffe1b8\"/></g>\n<path d=\"M610 594H540C474 600 470 680 534 716C588 744 620 772 630 830H655L690 700Z\" fill=\"#f3dfa6\"/>\n<path id=\"hill\" d=\"M520 604C610 590 640 480 712 428C765 390 830 388 885 432C930 468 975 482 1020 488V830H650C640 765 600 735 556 706C520 680 490 625 520 604Z\" fill=\"url(#hillg)\"/>\n<g clip-path=\"url(#land)\"><path d=\"M781 409L777 413L771 417L765 422L758 427L750 433L742 440L734 446L727 453L719 460L713 468L707 476L703 486L702 498L705 510L709 519L715 526L721 532L726 537L730 542L733 546L734 548L734 548L732 543L732 538L732 537L730 538L727 540L723 543L717 546L710 550L702 554L693 559L683 564L672 570L661 576L650 583L638 590L625 598L611 607L596 616L581 626L565 636L549 645L534 655L520 663L506 671L493 678L482 684L528 760L539 752L552 743L565 734L580 723L594 713L610 702L625 691L639 680L654 669L667 659L679 650L690 641L699 634L709 628L718 621L727 615L735 609L743 603L751 597L759 591L766 585L773 577L779 569L784 558L786 543L782 529L776 519L769 512L763 506L757 502L751 498L747 495L744 492L742 491L742 493L741 494L741 493L743 489L747 483L752 477L758 470L764 463L771 457L778 450L784 443L790 437L795 432L799 427Z\" fill=\"#5b9a50\"/></g>\n<g transform=\"translate(950 540) scale(0.95)\"><rect x=\"-6\" y=\"-10\" width=\"12\" height=\"44\" rx=\"4\" fill=\"#7a5236\"/><circle cx=\"0\" cy=\"-34\" r=\"34\" fill=\"#2f7d4b\"/><circle cx=\"-9\" cy=\"-43\" r=\"18\" fill=\"#4a9c61\"/></g><g transform=\"translate(985 574) scale(1.1)\"><rect x=\"-6\" y=\"-10\" width=\"12\" height=\"44\" rx=\"4\" fill=\"#7a5236\"/><circle cx=\"0\" cy=\"-34\" r=\"34\" fill=\"#2f7d4b\"/><circle cx=\"-9\" cy=\"-43\" r=\"18\" fill=\"#4a9c61\"/></g><g transform=\"translate(905 552) scale(0.8)\"><rect x=\"-6\" y=\"-10\" width=\"12\" height=\"44\" rx=\"4\" fill=\"#7a5236\"/><circle cx=\"0\" cy=\"-34\" r=\"34\" fill=\"#2f7d4b\"/><circle cx=\"-9\" cy=\"-43\" r=\"18\" fill=\"#4a9c61\"/></g>\n<g clip-path=\"url(#land)\"><g id=\"river\"><g id=\"river1\"><path d=\"M785 413L781 417L775 421L769 426L762 432L754 438L746 444L738 451L731 457L724 464L718 471L712 478L709 487L708 497L736 493L735 493L736 490L738 485L742 479L747 473L753 466L760 459L767 452L774 445L780 439L786 433L791 427L795 423Z\" fill=\"#2f8fdb\"/><path d=\"M776 434L769 440L762 446L754 453L747 460L741 466L735 473\" fill=\"none\" stroke=\"#bfe6ff\" stroke-width=\"5\" stroke-linecap=\"round\"/></g><g id=\"river2\"><path d=\"M709 487L708 497L710 507L714 515L719 522L725 527L730 533L734 538L738 542L739 545L739 545L738 543L738 540L737 541L774 565L778 556L780 543L777 531L771 522L765 516L759 511L753 506L747 502L743 499L739 496L737 494L736 493L735 493Z\" fill=\"#2f8fdb\"/><path d=\"M724 507L729 512L734 517L739 522L744 526L749 531L753 535\" fill=\"none\" stroke=\"#bfe6ff\" stroke-width=\"5\" stroke-linecap=\"round\"/></g><g id=\"river3\"><path d=\"M738 540L737 541L735 542L731 545L726 548L720 551L713 555L705 559L696 564L686 569L676 575L665 581L653 588L642 595L676 645L687 636L696 629L705 623L715 616L723 610L732 604L740 598L748 592L755 586L762 580L768 573L774 565L778 556Z\" fill=\"#2f8fdb\"/><path d=\"M750 567L744 572L737 577L730 582L722 587L713 592L703 598\" fill=\"none\" stroke=\"#bfe6ff\" stroke-width=\"5\" stroke-linecap=\"round\"/></g><g id=\"river4\"><path d=\"M653 588L642 595L628 603L614 612L599 621L584 631L568 641L553 650L538 660L523 668L509 676L497 683L485 690L525 754L536 747L548 738L562 729L576 718L591 708L606 697L621 686L636 675L650 664L664 654L676 645L687 636Z\" fill=\"#2f8fdb\"/><path d=\"M628 631L613 641L598 652L583 662L568 672L553 682L538 692\" fill=\"none\" stroke=\"#bfe6ff\" stroke-width=\"5\" stroke-linecap=\"round\"/></g></g></g>\n<g id=\"heat\" fill=\"none\" stroke=\"#ff8a1f\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M96 266L76 548M58 526L76 552L98 530M150 270L164 548M143 530L165 552L185 527\"/></g>\n<g id=\"vapour\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"15\" stroke-linecap=\"round\"><path d=\"M232 582q22 -25 0 -50q-22 -25 0 -50q22 -25 0 -50q-22 -25 0 -50\"/><path d=\"M292 590q22 -22 0 -45q-22 -22 0 -45q22 -22 0 -45q-22 -22 0 -45\"/><path d=\"M352 582q22 -25 0 -50q-22 -25 0 -50q22 -25 0 -50q-22 -25 0 -50\"/></g>\n<g id=\"rainbox\"><rect x=\"590\" y=\"50\" width=\"320\" height=\"400\" fill=\"none\"/><g><path transform=\"translate(668 298) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(706 336) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(744 296) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(782 338) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(820 298) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(836 352) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(672 366) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(708 404) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(750 374) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(662 424) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/><path transform=\"translate(820 404) scale(0.95)\" d=\"M0 -22C8 -8 13 -1 13 7A13 13 0 0 1 -13 7C-13 -1 -8 -8 0 -22Z\" fill=\"#1f6fc4\"/></g></g>\n<g id=\"cloud\"><rect x=\"0\" y=\"60\" width=\"910\" height=\"260\" fill=\"none\"/><g id=\"body\"><g id=\"puffa\"><circle cx=\"404\" cy=\"198\" r=\"42\" fill=\"#fff\"/></g><g id=\"puffb\"><circle cx=\"500\" cy=\"196\" r=\"42\" fill=\"#fff\"/></g><g id=\"white\"><g fill=\"#ffffff\" stroke=\"#ffffff\" stroke-width=\"0\"><circle cx=\"375\" cy=\"205\" r=\"48\"/><circle cx=\"425\" cy=\"165\" r=\"62\"/><circle cx=\"492\" cy=\"170\" r=\"54\"/><circle cx=\"535\" cy=\"208\" r=\"44\"/><rect x=\"345\" y=\"196\" width=\"215\" height=\"58\" rx=\"29\"/></g><path d=\"M352 226q14 26 40 26H530q28 0 42-26\" fill=\"none\" stroke=\"#d3e4ee\" stroke-width=\"8\" stroke-linecap=\"round\"/></g><g id=\"dark\"><g fill=\"#6d7f90\" stroke=\"#6d7f90\" stroke-width=\"6\"><circle cx=\"375\" cy=\"205\" r=\"48\"/><circle cx=\"425\" cy=\"165\" r=\"62\"/><circle cx=\"492\" cy=\"170\" r=\"54\"/><circle cx=\"535\" cy=\"208\" r=\"44\"/><rect x=\"345\" y=\"196\" width=\"215\" height=\"58\" rx=\"29\"/></g><path d=\"M352 226q14 26 40 26H530q28 0 42-26\" fill=\"none\" stroke=\"#4f6172\" stroke-width=\"8\" stroke-linecap=\"round\"/></g></g></g>\n<g id=\"arrow1\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M322 716C200 620 200 466 280 350\" stroke=\"#17324a\" stroke-width=\"30\"/><path transform=\"translate(282 347) rotate(-54)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#17324a\" stroke-width=\"30\"/><path d=\"M322 716C200 620 200 466 280 350\" stroke=\"#ffd84a\" stroke-width=\"16\"/><path transform=\"translate(282 347) rotate(-54)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#ffd84a\" stroke-width=\"16\"/></g>\n<g id=\"arrow2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M380 214C440 128 500 116 572 136\" stroke=\"#17324a\" stroke-width=\"30\"/><path transform=\"translate(574 137) rotate(18)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#17324a\" stroke-width=\"30\"/><path d=\"M380 214C440 128 500 116 572 136\" stroke=\"#ffd84a\" stroke-width=\"16\"/><path transform=\"translate(574 137) rotate(18)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#ffd84a\" stroke-width=\"16\"/></g>\n<g id=\"arrow3\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M866 272C894 330 894 390 868 444\" stroke=\"#17324a\" stroke-width=\"30\"/><path transform=\"translate(867 446) rotate(114)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#17324a\" stroke-width=\"30\"/><path d=\"M866 272C894 330 894 390 868 444\" stroke=\"#ffd84a\" stroke-width=\"16\"/><path transform=\"translate(867 446) rotate(114)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#ffd84a\" stroke-width=\"16\"/></g>\n<g id=\"arrow4\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M838 560C800 700 690 770 502 752\" stroke=\"#17324a\" stroke-width=\"30\"/><path transform=\"translate(500 752) rotate(186)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#17324a\" stroke-width=\"30\"/><path d=\"M838 560C800 700 690 770 502 752\" stroke=\"#ffd84a\" stroke-width=\"16\"/><path transform=\"translate(500 752) rotate(186)\" d=\"M-34 -30L10 0L-34 30\" stroke=\"#ffd84a\" stroke-width=\"16\"/></g>\n<g id=\"name1\"><circle cx=\"396\" cy=\"470\" r=\"24\" fill=\"#17324a\"/><text x=\"396\" y=\"481\" font-size=\"32\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">1</text><text x=\"432\" y=\"483\" font-size=\"36\" font-weight=\"700\" fill=\"#17324a\">Evaporation</text></g>\n<g id=\"name2\"><circle cx=\"360\" cy=\"296\" r=\"24\" fill=\"#17324a\"/><text x=\"360\" y=\"307\" font-size=\"32\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">2</text><text x=\"396\" y=\"309\" font-size=\"36\" font-weight=\"700\" fill=\"#17324a\">Condensation</text></g>\n<g id=\"name3\"><circle cx=\"958\" cy=\"308\" r=\"24\" fill=\"#17324a\"/><text x=\"958\" y=\"319\" font-size=\"32\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">3</text><text x=\"958\" y=\"372\" font-size=\"36\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#17324a\">Rain</text></g>\n<g id=\"name4\"><circle cx=\"872\" cy=\"664\" r=\"24\" fill=\"#17324a\"/><text x=\"872\" y=\"675\" font-size=\"32\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">4</text><text x=\"908\" y=\"677\" font-size=\"36\" font-weight=\"700\" fill=\"#17324a\">River</text></g>\n<g id=\"cold\"><text x=\"452\" y=\"70\" font-size=\"34\" text-anchor=\"middle\" font-weight=\"700\" fill=\"#17324a\">cold air</text></g>\n<g id=\"puddle\"><text x=\"904\" y=\"750\" font-size=\"34\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#17324a\">Puddle</text><ellipse cx=\"904\" cy=\"781\" rx=\"88\" ry=\"20\" fill=\"#4d8a47\"/><g id=\"wet\"><ellipse cx=\"904\" cy=\"779\" rx=\"80\" ry=\"15\" fill=\"#3d9fe0\"/><path d=\"M860 776h40M914 784h30\" stroke=\"#bfe6ff\" stroke-width=\"5\" stroke-linecap=\"round\"/></g></g>\n<g id=\"dot\"><rect x=\"-1024\" y=\"0\" width=\"2048\" height=\"830\" fill=\"none\"/><g id=\"dotwater\"><path d=\"M395 594C413 624 431 640 431 664A36 36 0 0 1 359 664C359 640 377 624 395 594Z\" fill=\"#1c5fb8\" stroke=\"#ffffff\" stroke-width=\"7\" stroke-linejoin=\"round\"/></g><g id=\"dotgas\"><rect x=\"-1024\" y=\"0\" width=\"1024\" height=\"830\" fill=\"none\"/><g transform=\"translate(-1024 0)\"><path d=\"M395 594C413 624 431 640 431 664A36 36 0 0 1 359 664C359 640 377 624 395 594Z\" fill=\"#e6f4fc\" fill-opacity=\"0.95\" stroke=\"#ffffff\" stroke-width=\"5\" stroke-linejoin=\"round\"/><g fill=\"none\" stroke=\"#17324a\" stroke-width=\"5\" stroke-linecap=\"round\"><path d=\"M384 674q11 11 22 0\"/></g><circle cx=\"383\" cy=\"656\" r=\"5\" fill=\"#17324a\"/><circle cx=\"407\" cy=\"656\" r=\"5\" fill=\"#17324a\"/></g></g><g id=\"face\"><path d=\"M384 674q11 11 22 0\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"383\" cy=\"656\" r=\"5\" fill=\"#fff\"/><circle cx=\"407\" cy=\"656\" r=\"5\" fill=\"#fff\"/></g></g>\n</g></svg>"
          },
          {
-          "id": "sea",
-          "region": "scene",
-          "box": {
-           "x": 0,
-           "y": 80,
-           "width": 52,
-           "height": 16
-          },
-          "kind": "path",
-          "d": "M0 25 Q12.5 5 25 25 T50 25 T75 25 T100 25 M0 70 Q12.5 50 25 70 T50 70 T75 70 T100 70",
-          "fill": false,
-          "dashed": false,
-          "color": "blue"
-         },
-         {
-          "id": "sea-label",
-          "region": "scene",
-          "box": {
-           "x": 2,
-           "y": 72,
-           "width": 12,
-           "height": 6
-          },
-          "kind": "label",
-          "text": "sea",
-          "color": "blue"
-         },
-         {
-          "id": "evaporation",
-          "region": "scene",
-          "box": {
-           "x": 16,
-           "y": 40,
-           "width": 22,
-           "height": 36
-          },
-          "kind": "arrow",
-          "points": [
-           10,
-           100,
-           90,
-           0
-          ],
-          "dashed": true,
-          "color": "ink"
-         },
-         {
-          "id": "evaporation-label",
-          "region": "scene",
-          "box": {
-           "x": 0,
-           "y": 52,
-           "width": 17,
-           "height": 6
-          },
-          "kind": "label",
-          "text": "evaporation",
-          "color": "ink"
-         },
-         {
-          "id": "term-evaporation",
-          "region": "notes",
-          "kind": "text",
-          "text": "**Evaporation**: liquid water → water vapour. Takes energy in."
-         },
-         {
-          "id": "cloud",
-          "region": "scene",
-          "box": {
-           "x": 38,
-           "y": 20,
-           "width": 30,
-           "height": 17
-          },
-          "kind": "path",
-          "d": "M20 85 C5 85 5 55 20 52 C20 25 45 15 55 35 C62 10 90 15 88 45 C100 48 100 85 85 85 Z",
-          "fill": false,
-          "dashed": false,
-          "color": "ink"
-         },
-         {
-          "id": "show-cloud",
+          "id": "trip",
           "region": "notes",
           "kind": "control",
-          "input": "switch",
-          "text": "Show the cloud",
+          "input": "slider",
+          "text": "Take Dot round",
           "initial": 0,
-          "bindings": [
+          "range": [
+           0,
+           100
+          ],
+          "unit": "%",
+          "decimals": 0,
+          "computed": [
            {
-            "object": "cloud",
-            "track": "opacity",
-            "from": 0,
-            "to": 1
+            "object": "scene",
+            "part": "dot",
+            "track": "x",
+            "value": "-3.66*min(1,max(0,(trip-0)/8)) - 0.98*min(1,max(0,(trip-8)/17)) + 7.32*min(1,max(0,(trip-25)/10)) + 13.92*min(1,max(0,(trip-35)/15)) + 2.69*min(1,max(0,(trip-50)/12)) - 3.32*min(1,max(0,(trip-62)/8)) + 1.76*min(1,max(0,(trip-70)/7)) - 4.3*min(1,max(0,(trip-77)/8)) - 6.35*min(1,max(0,(trip-85)/7)) - 7.08*min(1,max(0,(trip-92)/8))"
            },
            {
-            "object": "cloud",
-            "track": "scale",
-            "from": 0.6,
-            "to": 1
+            "object": "scene",
+            "part": "dot",
+            "track": "y",
+            "value": "-7.83*min(1,max(0,(trip-0)/8)) - 30.72*min(1,max(0,(trip-8)/17)) - 16.87*min(1,max(0,(trip-25)/10)) + 24.1*min(1,max(0,(trip-50)/12)) + 9.64*min(1,max(0,(trip-62)/8)) + 6.99*min(1,max(0,(trip-70)/7)) + 7.71*min(1,max(0,(trip-77)/8)) + 11.81*min(1,max(0,(trip-85)/7)) - 4.82*min(1,max(0,(trip-92)/8))"
+           },
+           {
+            "object": "scene",
+            "part": "dotgas",
+            "track": "opacity",
+            "value": "min(1,max(0,(trip-3)/5))*min(1,max(0,(33-trip)/6))"
+           },
+           {
+            "object": "scene",
+            "part": "dotgas",
+            "track": "x",
+            "value": "100"
+           },
+           {
+            "object": "scene",
+            "part": "dotwater",
+            "track": "opacity",
+            "value": "1-min(1,max(0,(trip-3)/5))*min(1,max(0,(33-trip)/6))"
+           },
+           {
+            "object": "scene",
+            "part": "face",
+            "track": "opacity",
+            "value": "1-min(1,max(0,(trip-3)/5))*min(1,max(0,(33-trip)/6))"
            }
           ]
          },
          {
-          "id": "condensation-label",
-          "region": "scene",
-          "box": {
-           "x": 40,
-           "y": 13,
-           "width": 26,
-           "height": 6
-          },
-          "kind": "label",
-          "text": "condensation",
-          "color": "ink"
+          "id": "card1",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "note",
+          "text": "**1. Evaporation**\\\nWater → gas"
          },
          {
-          "id": "term-condensation",
+          "id": "card2",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "note",
+          "text": "**2. Condensation**\\\nGas → tiny drops"
+         },
+         {
+          "id": "card3",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "note",
+          "text": "**3. Precipitation**\\\nHeavy drops fall as rain"
+         },
+         {
+          "id": "card4",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "note",
+          "text": "**4. Collection**\\\nRivers run to the sea"
+         },
+         {
+          "id": "guess",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "key",
+          "text": "**Guess first**\\\nWhat could lift Dot up there?"
+         },
+         {
+          "id": "rule",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "key",
+          "text": "**The water cycle**\n\nThe same water goes round and round. The sun keeps it moving."
+         },
+         {
+          "id": "stop",
           "region": "notes",
           "kind": "text",
-          "text": "**Condensation**: vapour cools into droplets. Gives energy out."
+          "text": "**Try it:** stop where Dot is a gas."
          },
          {
-          "id": "heavy-droplets",
+          "id": "try",
           "region": "notes",
           "kind": "question",
           "item": {
-           "prompt": "What happens when the droplets in a cloud grow too heavy?",
+           "prompt": "A puddle dries up in the sun. Can its water ever fall as rain?",
+           "hint": "Where does the water go when the puddle dries?",
+           "explanation": "Any warm water can evaporate: from a sea, a lake or a puddle.",
            "interaction": {
             "kind": "choice",
             "multiple": false,
             "options": [
              {
-              "id": "evaporate",
-              "text": "They evaporate again",
+              "id": "gone",
+              "text": "No, the sun has used it up",
               "correct": false,
-              "feedback": "Evaporation needs heat, and the rising air is cooling. Think about what gravity does to something heavy."
+              "feedback": "The puddle is gone, but its water is not. The sun turned it into a gas you cannot see."
              },
              {
-              "id": "fall",
-              "text": "They fall as precipitation",
+              "id": "joins",
+              "text": "Yes, it can rise and join a cloud",
               "correct": true,
-              "feedback": "Once droplets merge and grow heavy enough, gravity wins and they fall."
+              "feedback": "Yes! It rises as vapour, cools high up and joins a cloud, just as Dot did."
              },
              {
-              "id": "stay",
-              "text": "They stay in the cloud",
+              "id": "sea",
+              "text": "No, clouds only take sea water",
               "correct": false,
-              "feedback": "Clouds do not hold water forever. The droplets keep merging until the air can no longer hold them up."
+              "feedback": "Most vapour does come from the sea, but the sun can warm the water in a puddle too."
              }
             ]
            }
           }
-         },
-         {
-          "id": "rain",
-          "region": "scene",
-          "box": {
-           "x": 44,
-           "y": 40,
-           "width": 16,
-           "height": 20
-          },
-          "kind": "path",
-          "d": "M20 0 L12 30 M50 0 L42 30 M80 0 L72 30 M35 45 L27 75 M65 45 L57 75",
-          "fill": false,
-          "dashed": false,
-          "color": "blue"
-         },
-         {
-          "id": "land",
-          "region": "scene",
-          "box": {
-           "x": 58,
-           "y": 58,
-           "width": 42,
-           "height": 38
-          },
-          "kind": "path",
-          "d": "M0 100 L30 20 L48 55 L65 30 L100 100 Z",
-          "fill": false,
-          "dashed": false,
-          "color": "green"
-         },
-         {
-          "id": "precipitation-label",
-          "region": "scene",
-          "box": {
-           "x": 62,
-           "y": 43,
-           "width": 26,
-           "height": 6
-          },
-          "kind": "label",
-          "text": "precipitation",
-          "color": "ink"
-         },
-         {
-          "id": "term-precipitation",
-          "region": "notes",
-          "kind": "text",
-          "text": "**Precipitation**: heavy droplets fall as rain, snow or hail."
-         },
-         {
-          "id": "collection",
-          "region": "scene",
-          "box": {
-           "x": 30,
-           "y": 86,
-           "width": 30,
-           "height": 12
-          },
-          "kind": "arrow",
-          "points": [
-           100,
-           20,
-           50,
-           90,
-           0,
-           40
-          ],
-          "dashed": false,
-          "color": "blue"
-         },
-         {
-          "id": "collection-label",
-          "region": "scene",
-          "box": {
-           "x": 38,
-           "y": 75,
-           "width": 18,
-           "height": 6
-          },
-          "kind": "label",
-          "text": "collection",
-          "color": "blue"
-         },
-         {
-          "id": "term-collection",
-          "region": "notes",
-          "kind": "text",
-          "text": "**Collection**: rivers and groundwater carry water back to the sea."
          }
         ],
         "steps": [
          {
           "id": "s1",
-          "say": "Today's question: where does rain actually come from? We will build the answer on the board.",
+          "say": "This is Dot, one small drop of water in the sea. Soon Dot will be at the top of that hill. But water runs down, not up. What do you think could lift Dot so high?",
           "ops": [
            {
             "op": "add",
-            "id": "title"
+            "id": "heading"
            },
            {
             "op": "add",
-            "id": "question"
-           }
-          ]
-         },
-         {
-          "id": "s2",
-          "say": "Start with the energy source. The Sun heats the surface of the sea.",
-          "ops": [
-           {
-            "op": "add",
-            "id": "sun",
-            "at": {
-             "said": "The Sun"
-            }
+            "id": "scene"
            },
            {
             "op": "add",
-            "id": "rays",
-            "at": {
-             "said": "heats"
-            }
+            "id": "trip"
            },
            {
             "op": "add",
-            "id": "sea",
+            "id": "guess",
             "at": {
-             "said": "the sea"
-            }
-           },
-           {
-            "op": "add",
-            "id": "sea-label",
-            "at": {
-             "said": "the sea"
-            }
-           }
-          ]
-         },
-         {
-          "id": "s3",
-          "say": "Warmed water evaporates: liquid water becomes invisible water vapour, and it rises.",
-          "ops": [
-           {
-            "op": "add",
-            "id": "evaporation",
-            "at": {
-             "said": "evaporates"
-            }
-           },
-           {
-            "op": "add",
-            "id": "evaporation-label",
-            "at": {
-             "said": "evaporates"
-            }
-           },
-           {
-            "op": "add",
-            "id": "term-evaporation",
-            "at": {
-             "said": "water vapour"
+             "said": "What do you think"
             }
            }
           ],
           "cues": [
            {
-            "object": "evaporation",
-            "track": "trace",
+            "object": "scene",
+            "part": "dot",
+            "track": "opacity",
             "at": {
-             "said": "evaporates"
+             "said": "This is Dot"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s2",
+          "say": "The sun warms the sea. Some of the water turns into vapour, a gas you cannot see. It rises into the sky, and Dot goes with it. This is evaporation.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "guess"
+           },
+           {
+            "op": "add",
+            "id": "card1",
+            "at": {
+             "said": "This is evaporation"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "scene",
+            "part": "heat",
+            "track": "opacity",
+            "at": {
+             "said": "The sun warms the sea"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "vapour",
+            "track": "opacity",
+            "at": {
+             "said": "turns into vapour"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "vapour",
+            "track": "scaleY",
+            "at": {
+             "said": "turns into vapour"
+            },
+            "from": 0,
+            "to": 1,
+            "until": {
+             "said": "you cannot see",
+             "edge": "end"
+            }
+           },
+           {
+            "object": "trip",
+            "track": "value",
+            "at": {
+             "said": "It rises"
             },
             "until": {
-             "said": "it rises",
+             "said": "Dot goes with it",
              "edge": "end"
+            },
+            "from": 0,
+            "to": 0.25,
+            "ease": "gentle"
+           },
+           {
+            "object": "scene",
+            "part": "name1",
+            "track": "opacity",
+            "at": {
+             "said": "This is evaporation"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s3",
+          "say": "High up, the air is cold. The vapour cools and turns back into tiny drops. The drops gather into a cloud. This is condensation.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "card2",
+            "at": {
+             "said": "This is condensation"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "scene",
+            "part": "heat",
+            "track": "opacity",
+            "at": {
+             "said": "High up"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "scene",
+            "part": "cold",
+            "track": "opacity",
+            "at": {
+             "said": "the air is cold"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "trip",
+            "track": "value",
+            "at": {
+             "said": "The vapour cools"
+            },
+            "until": {
+             "said": "tiny drops",
+             "edge": "end"
+            },
+            "from": 0.25,
+            "to": 0.35,
+            "ease": "gentle"
+           },
+           {
+            "object": "scene",
+            "part": "puffa",
+            "track": "opacity",
+            "at": {
+             "said": "tiny drops"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "puffb",
+            "track": "opacity",
+            "at": {
+             "said": "tiny drops"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "puffa",
+            "track": "scale",
+            "at": {
+             "said": "tiny drops"
+            },
+            "from": 0.2,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "puffb",
+            "track": "scale",
+            "at": {
+             "said": "tiny drops"
+            },
+            "from": 0.2,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "white",
+            "track": "opacity",
+            "at": {
+             "said": "gather into a cloud"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "white",
+            "track": "scale",
+            "at": {
+             "said": "gather into a cloud"
+            },
+            "from": 0.6,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "name2",
+            "track": "opacity",
+            "at": {
+             "said": "This is condensation"
             },
             "from": 0,
             "to": 1
@@ -437,147 +453,358 @@
          },
          {
           "id": "s4",
-          "say": "As the vapour rises it cools and condenses into tiny droplets. Those droplets are the cloud.",
+          "say": "The wind blows the cloud over the hill. More drops join, and it grows dark and heavy. Now it rains, which is called precipitation, and Dot lands on the hill.",
           "ops": [
            {
             "op": "add",
-            "id": "cloud"
-           },
-           {
-            "op": "add",
-            "id": "condensation-label"
-           },
-           {
-            "op": "add",
-            "id": "term-condensation"
-           },
-           {
-            "op": "add",
-            "id": "show-cloud"
+            "id": "card3",
+            "at": {
+             "said": "it rains"
+            }
            }
           ],
           "cues": [
            {
-            "object": "show-cloud",
+            "object": "scene",
+            "part": "cold",
+            "track": "opacity",
+            "at": {
+             "said": "The wind"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "scene",
+            "part": "vapour",
+            "track": "opacity",
+            "at": {
+             "said": "The wind"
+            },
+            "from": 1,
+            "to": 0.45
+           },
+           {
+            "object": "scene",
+            "part": "cloud",
+            "track": "x",
+            "at": {
+             "said": "blows the cloud over the hill"
+            },
+            "from": 0,
+            "to": 31.32,
+            "ease": "gentle"
+           },
+           {
+            "object": "trip",
             "track": "value",
-            "at": 0.25,
-            "until": 0.75,
+            "at": {
+             "said": "blows the cloud over the hill"
+            },
+            "from": 0.35,
+            "to": 0.5,
+            "ease": "gentle"
+           },
+           {
+            "object": "scene",
+            "part": "dark",
+            "track": "opacity",
+            "at": {
+             "said": "grows dark and heavy"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "body",
+            "track": "scale",
+            "at": {
+             "said": "grows dark and heavy"
+            },
+            "from": 1,
+            "to": 1.15
+           },
+           {
+            "object": "scene",
+            "part": "rainbox",
+            "track": "opacity",
+            "at": {
+             "said": "it rains"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "rainbox",
+            "track": "y",
+            "at": {
+             "said": "it rains"
+            },
+            "from": -30,
+            "to": 0,
+            "until": {
+             "said": "lands on the hill",
+             "edge": "end"
+            }
+           },
+           {
+            "object": "scene",
+            "part": "name3",
+            "track": "opacity",
+            "at": {
+             "said": "it rains"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "trip",
+            "track": "value",
+            "at": {
+             "said": "Dot lands on the hill"
+            },
+            "from": 0.5,
+            "to": 0.62,
+            "ease": "gentle"
+           }
+          ]
+         },
+         {
+          "id": "s5",
+          "say": "The water runs down the hill, first as a stream, then as a river, and at last it collects in the sea. Dot is home again.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "card4",
+            "at": {
+             "said": "then as a river"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "scene",
+            "part": "river1",
+            "track": "opacity",
+            "at": {
+             "said": "runs down the hill"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "river2",
+            "track": "opacity",
+            "at": {
+             "said": "first as a stream"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "river3",
+            "track": "opacity",
+            "at": {
+             "said": "then as a river"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "river4",
+            "track": "opacity",
+            "at": {
+             "said": "at last"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "name4",
+            "track": "opacity",
+            "at": {
+             "said": "then as a river"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "trip",
+            "track": "value",
+            "at": {
+             "said": "runs down the hill"
+            },
+            "until": {
+             "said": "collects in the sea",
+             "edge": "end"
+            },
+            "from": 0.62,
+            "to": 1,
+            "ease": "gentle"
+           }
+          ]
+         },
+         {
+          "id": "s6",
+          "say": "Up from the sea. Across the sky. Down as rain. And back along the river. It is one big loop, and the same water goes round it again and again. We call it the water cycle.",
+          "caption": "Up from the sea, across the sky, down as rain, back along the river: one big loop, called the water cycle.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "card1"
+           },
+           {
+            "op": "erase",
+            "id": "card2"
+           },
+           {
+            "op": "erase",
+            "id": "card3"
+           },
+           {
+            "op": "erase",
+            "id": "card4"
+           },
+           {
+            "op": "add",
+            "id": "rule",
+            "at": {
+             "said": "We call it"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "scene",
+            "part": "vapour",
+            "track": "opacity",
+            "at": {
+             "said": "Up from the sea"
+            },
+            "from": 0.45,
+            "to": 0
+           },
+           {
+            "object": "scene",
+            "part": "arrow1",
+            "track": "opacity",
+            "at": {
+             "said": "Up from the sea"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "arrow2",
+            "track": "opacity",
+            "at": {
+             "said": "Across the sky"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "arrow3",
+            "track": "opacity",
+            "at": {
+             "said": "Down as rain"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "scene",
+            "part": "arrow4",
+            "track": "opacity",
+            "at": {
+             "said": "back along the river"
+            },
             "from": 0,
             "to": 1
            }
           ]
          },
          {
-          "id": "s5",
-          "say": "Before I draw the next part, it is your turn. What happens when the droplets get too heavy?",
-          "ops": [
-           {
-            "op": "erase",
-            "id": "show-cloud"
-           },
-           {
-            "op": "add",
-            "id": "heavy-droplets"
-           }
-          ],
-          "ask": "heavy-droplets"
-         },
-         {
-          "id": "s6",
-          "say": "They fall. Rain, snow or hail: all of it is precipitation, and here it lands on the hills.",
+          "id": "s7",
+          "say": "Watch Dot go round once more, up to the cloud, over to the hill and home again. Then move the slider and take Dot round yourself. Where is Dot a gas?",
           "ops": [
            {
             "op": "add",
-            "id": "rain"
-           },
-           {
-            "op": "add",
-            "id": "land"
-           },
-           {
-            "op": "add",
-            "id": "precipitation-label"
-           },
-           {
-            "op": "add",
-            "id": "term-precipitation"
+            "id": "stop",
+            "at": {
+             "said": "Then move the slider"
+            }
            }
           ],
           "cues": [
            {
-            "object": "rain",
-            "track": "y",
-            "at": 0,
-            "until": 0.4,
-            "from": -25,
-            "to": 0
-           }
-          ]
-         },
-         {
-          "id": "s7",
-          "say": "On land, water runs off in rivers or soaks into the ground, and makes its way back to the sea.",
-          "ops": [
-           {
-            "op": "add",
-            "id": "collection",
+            "object": "trip",
+            "track": "value",
             "at": {
-             "said": "water runs off"
-            }
-           },
-           {
-            "op": "add",
-            "id": "collection-label",
-            "at": {
-             "said": "water runs off"
-            }
-           },
-           {
-            "op": "add",
-            "id": "term-collection",
-            "at": {
-             "said": "back to the sea"
-            }
+             "said": "go round once more"
+            },
+            "until": {
+             "said": "home again",
+             "edge": "end"
+            },
+            "from": 0,
+            "to": 1,
+            "ease": "gentle"
            }
           ]
          },
          {
           "id": "s8",
-          "say": "Notice the two energy steps. Evaporation takes energy in, and condensation gives it back out.",
+          "say": "Now look at this puddle on the ground. The sun comes out, and the puddle dries up. What can happen to its water?",
           "ops": [
            {
-            "op": "emphasize",
-            "id": "term-evaporation",
-            "mark": "highlight"
+            "op": "erase",
+            "id": "trip"
            },
            {
-            "op": "emphasize",
-            "id": "term-condensation",
-            "mark": "highlight"
+            "op": "erase",
+            "id": "rule"
+           },
+           {
+            "op": "erase",
+            "id": "stop"
+           },
+           {
+            "op": "add",
+            "id": "try"
            }
           ],
-          "focus": [
+          "cues": [
            {
-            "objects": [
-             "evaporation",
-             "evaporation-label",
-             "term-evaporation"
-            ],
+            "object": "scene",
+            "part": "puddle",
+            "track": "opacity",
             "at": {
-             "said": "Evaporation takes"
-            }
+             "said": "this puddle"
+            },
+            "from": 0,
+            "to": 1
            },
            {
-            "objects": [
-             "cloud",
-             "condensation-label",
-             "term-condensation"
-            ],
+            "object": "scene",
+            "part": "wet",
+            "track": "scale",
             "at": {
-             "said": "condensation gives"
-            }
+             "said": "the puddle dries up"
+            },
+            "from": 1,
+            "to": 0.35
            }
-          ]
+          ],
+          "ask": "try"
          }
         ]
        },
@@ -585,123 +812,212 @@
         "id": "p2",
         "regions": [
          {
-          "id": "summary",
+          "id": "energy-top",
           "kind": "flow",
           "box": {
-           "x": 3,
-           "y": 4,
-           "width": 55,
-           "height": 92
+           "x": 4,
+           "y": 3,
+           "width": 92,
+           "height": 11
+          }
+         },
+         {
+          "id": "energy-picture",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 15,
+           "width": 64,
+           "height": 83
           }
          },
          {
           "id": "check",
           "kind": "flow",
           "box": {
-           "x": 62,
-           "y": 4,
-           "width": 35,
-           "height": 92
+           "x": 69,
+           "y": 20,
+           "width": 28,
+           "height": 77
           }
          }
         ],
         "objects": [
          {
-          "id": "summary-title",
-          "region": "summary",
+          "id": "energy-title",
+          "region": "energy-top",
           "kind": "heading",
-          "text": "One closed loop"
+          "text": "What keeps it going? Heat"
          },
          {
-          "id": "summary-steps",
-          "region": "summary",
-          "kind": "text",
-          "text": "1. **Evaporation**: the Sun's heat lifts water as vapour.\n2. **Condensation**: rising vapour cools into cloud droplets.\n3. **Precipitation**: heavy droplets fall.\n4. **Collection**: water returns to the sea, and the loop starts again."
+          "id": "energy",
+          "region": "energy-picture",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "kind": "illustration",
+          "alt": "Water, its particles close together, and vapour, its particles far apart. Heat goes in as water evaporates and comes out as vapour condenses.",
+          "svg": "<svg viewBox=\"0 0 1024 830\"><g id=\"water\"><rect x=\"50\" y=\"200\" width=\"326\" height=\"400\" rx=\"30\" fill=\"#283833\" stroke=\"#f1efe6\" stroke-width=\"6\"/><path d=\"M53 430H373V570Q373 597 346 597H80Q53 597 53 570Z\" fill=\"#245fba\" fill-opacity=\"0.55\"/><circle cx=\"98\" cy=\"548\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"150\" cy=\"552\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"202\" cy=\"546\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"254\" cy=\"552\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"306\" cy=\"548\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"124\" cy=\"504\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"176\" cy=\"506\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"228\" cy=\"502\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"280\" cy=\"506\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"330\" cy=\"502\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"96\" cy=\"460\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"150\" cy=\"462\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"202\" cy=\"458\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"254\" cy=\"462\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"306\" cy=\"460\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><text x=\"213\" y=\"166\" font-size=\"44\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#f1efe6\">Water</text></g><g id=\"gas\"><rect x=\"648\" y=\"200\" width=\"326\" height=\"400\" rx=\"30\" fill=\"#283833\" stroke=\"#f1efe6\" stroke-width=\"6\"/><circle cx=\"716\" cy=\"290\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"862\" cy=\"262\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"926\" cy=\"384\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"772\" cy=\"404\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"880\" cy=\"510\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><circle cx=\"712\" cy=\"532\" r=\"24\" fill=\"#8ec5ff\" stroke=\"#3b78b8\" stroke-width=\"5\"/><text x=\"811\" y=\"166\" font-size=\"44\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#f1efe6\">Vapour</text></g><g id=\"up\"><path d=\"M404 310H604M574 278L610 310L574 342\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"512\" y=\"252\" font-size=\"34\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#f1efe6\">evaporation</text></g><g id=\"heat-in\"><path d=\"M140 742q-16 -20 0 -40t0 -40M213 742q-16 -20 0 -40t0 -40M286 742q-16 -20 0 -40t0 -40M126 674l14 -20 14 20M199 674l14 -20 14 20M272 674l14 -20 14 20\" fill=\"none\" stroke=\"#ff9d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"213\" y=\"796\" font-size=\"42\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffb36b\">heat goes in</text></g><g id=\"down\"><path d=\"M620 490H420M450 458L414 490L450 522\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"512\" y=\"572\" font-size=\"34\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#f1efe6\">condensation</text></g><g id=\"heat-out\"><path d=\"M738 640q16 20 0 40t0 40M811 640q16 20 0 40t0 40M884 640q16 20 0 40t0 40M724 714l14 20 14 -20M797 714l14 20 14 -20M870 714l14 20 14 -20\" fill=\"none\" stroke=\"#ff9d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"811\" y=\"796\" font-size=\"42\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffb36b\">heat comes out</text></g></svg>"
          },
          {
-          "id": "summary-key",
-          "region": "summary",
-          "kind": "callout",
-          "tone": "key",
-          "text": "The Sun supplies the energy that lifts the water; gravity brings it back down."
-         },
-         {
-          "id": "heat-release",
+          "id": "sweat",
           "region": "check",
           "kind": "question",
           "item": {
-           "prompt": "Which step releases heat into the air?",
+           "prompt": "You are hot, and sweat dries on your skin. What does that do to your skin?",
            "interaction": {
             "kind": "choice",
             "multiple": false,
             "options": [
              {
-              "id": "evaporation",
-              "text": "Evaporation",
-              "correct": false,
-              "feedback": "Evaporation takes heat in: that is why sunlight drives it."
-             },
-             {
-              "id": "condensation",
-              "text": "Condensation",
+              "id": "cools",
+              "text": "It cools it",
               "correct": true,
-              "feedback": "When vapour turns back into droplets, it gives back the energy evaporation took in."
+              "feedback": "Yes. The sweat evaporates, and the heat it needs comes out of your skin."
              },
              {
-              "id": "precipitation",
-              "text": "Precipitation",
+              "id": "warms",
+              "text": "It warms it",
               "correct": false,
-              "feedback": "Falling water does not change state, so no heat is released by the fall itself."
+              "feedback": "Drying is evaporation, which takes heat in. Where does that heat come from?"
              },
              {
-              "id": "collection",
-              "text": "Collection",
+              "id": "nothing",
+              "text": "Nothing",
               "correct": false,
-              "feedback": "Collection moves liquid water around; it does not change its state."
+              "feedback": "The sweat turns into vapour, and that needs heat. It takes it from what it touches."
              }
             ]
            }
           }
+         },
+         {
+          "id": "summary-key",
+          "region": "check",
+          "kind": "callout",
+          "tone": "key",
+          "text": "**The sun** lifts the water.\n\n**Gravity** brings it back down."
          }
         ],
         "steps": [
          {
           "id": "s9",
-          "say": "Let us put it together on a fresh board: one closed loop, in four steps.",
+          "say": "Let us look closer. In water, the particles hold on to each other. In vapour, they fly about alone.",
           "ops": [
            {
             "op": "add",
-            "id": "summary-title"
+            "id": "energy-title"
            },
            {
             "op": "add",
-            "id": "summary-steps"
+            "id": "energy"
+           }
+          ],
+          "cues": [
+           {
+            "object": "energy",
+            "part": "water",
+            "track": "opacity",
+            "at": {
+             "said": "In water"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "energy",
+            "part": "gas",
+            "track": "opacity",
+            "at": {
+             "said": "In vapour"
+            },
+            "from": 0,
+            "to": 1
            }
           ]
          },
          {
           "id": "s10",
-          "say": "The Sun lifts the water, and gravity brings it back down. One last check before we finish.",
-          "ops": [
+          "say": "To pull them apart takes energy. So heat goes in as water evaporates, and at sea that heat comes from the sun.",
+          "ops": [],
+          "cues": [
            {
-            "op": "add",
-            "id": "summary-key"
+            "object": "energy",
+            "part": "up",
+            "track": "opacity",
+            "at": {
+             "said": "pull them apart"
+            },
+            "from": 0,
+            "to": 1
            },
            {
-            "op": "add",
-            "id": "heat-release"
+            "object": "energy",
+            "part": "heat-in",
+            "track": "opacity",
+            "at": {
+             "said": "heat goes in"
+            },
+            "from": 0,
+            "to": 1
            }
-          ],
-          "ask": "heat-release"
+          ]
          },
          {
           "id": "s11",
-          "say": "That is the whole cycle. Keep this board: your notes stay on it.",
+          "say": "When vapour condenses, the particles come together again, and the same heat comes back out into the air.",
+          "ops": [],
+          "cues": [
+           {
+            "object": "energy",
+            "part": "down",
+            "track": "opacity",
+            "at": {
+             "said": "vapour condenses"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "energy",
+            "part": "heat-out",
+            "track": "opacity",
+            "at": {
+             "said": "heat comes back out"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s12",
+          "say": "Now use that on yourself. What happens when sweat dries on your skin?",
           "ops": [
            {
-            "op": "emphasize",
+            "op": "add",
+            "id": "sweat"
+           }
+          ],
+          "ask": "sweat"
+         },
+         {
+          "id": "s13",
+          "say": "That is the whole cycle. The sun lifts the water, and gravity brings it back down. Keep this board: your notes stay on it.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "sweat"
+           },
+           {
+            "op": "add",
             "id": "summary-key",
-            "mark": "underline"
+            "at": {
+             "said": "The sun lifts"
+            }
            }
           ]
          }
@@ -724,13 +1040,33 @@
         "id": "p1",
         "regions": [
          {
+          "id": "ser-picture",
+          "kind": "figure",
+          "box": {
+           "x": 3,
+           "y": 3,
+           "width": 45,
+           "height": 55
+          }
+         },
+         {
           "id": "ser",
           "kind": "flow",
           "box": {
            "x": 3,
-           "y": 4,
+           "y": 59,
            "width": 45,
-           "height": 92
+           "height": 39
+          }
+         },
+         {
+          "id": "estar-picture",
+          "kind": "figure",
+          "box": {
+           "x": 52,
+           "y": 3,
+           "width": 45,
+           "height": 55
           }
          },
          {
@@ -738,13 +1074,26 @@
           "kind": "flow",
           "box": {
            "x": 52,
-           "y": 4,
+           "y": 59,
            "width": 45,
-           "height": 92
+           "height": 39
           }
          }
         ],
         "objects": [
+         {
+          "id": "ser-card",
+          "region": "ser-picture",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "kind": "illustration",
+          "alt": "An identity card of Ana: a teacher, from Mexico, tall. A clock shows three.",
+          "svg": "<svg viewBox=\"0 0 720 560\"><rect x=\"10\" y=\"10\" width=\"700\" height=\"540\" rx=\"36\" fill=\"#f1efe6\"/><path d=\"M10 110V46Q10 10 46 10H674Q710 10 710 46V110Z\" fill=\"#245fba\"/><text x=\"44\" y=\"82\" font-size=\"56\" font-weight=\"700\" fill=\"#ffffff\">ser</text><text x=\"676\" y=\"78\" font-size=\"36\" text-anchor=\"end\" fill=\"#ffffff\">what she is</text><rect x=\"44\" y=\"146\" width=\"250\" height=\"290\" rx=\"20\" fill=\"#cfe0ee\"/><g transform=\"translate(57 166) scale(1.12)\"><path d=\"M34 128C22 20 62 -4 100 -4S178 20 166 128Q168 168 152 176H48Q32 168 34 128Z\" fill=\"#4a2f27\"/><path d=\"M8 240Q12 184 72 176H128Q188 184 192 240Z\" fill=\"#d9584a\"/><path d=\"M78 150H122V184Q100 204 78 184Z\" fill=\"#d9a07a\"/><ellipse cx=\"100\" cy=\"100\" rx=\"48\" ry=\"58\" fill=\"#e9b893\"/><path d=\"M50 92Q54 36 104 38Q146 40 150 92Q124 80 112 58Q92 84 50 92Z\" fill=\"#4a2f27\"/><circle cx=\"80\" cy=\"102\" r=\"6\" fill=\"#22302c\"/><circle cx=\"120\" cy=\"102\" r=\"6\" fill=\"#22302c\"/><path d=\"M80 128Q100 146 120 128\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/></g><text x=\"169\" y=\"504\" font-size=\"50\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#22302c\">Ana</text><g stroke=\"#c9c5b6\" stroke-width=\"4\"><path d=\"M330 240H676M330 336H676M330 432H676\"/></g><g id=\"job\"><text x=\"330\" y=\"216\" font-size=\"46\" font-weight=\"700\" fill=\"#22302c\" >profesora</text></g><g id=\"origin\"><text x=\"330\" y=\"312\" font-size=\"46\" font-weight=\"700\" fill=\"#22302c\" >de México</text></g><g id=\"trait\"><text x=\"330\" y=\"408\" font-size=\"46\" font-weight=\"700\" fill=\"#22302c\" >alta</text></g><g id=\"time\"><circle cx=\"366\" cy=\"490\" r=\"36\" fill=\"#ffffff\" stroke=\"#22302c\" stroke-width=\"6\"/><path d=\"M366 466V490H384\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"420\" y=\"506\" font-size=\"46\" font-weight=\"700\" fill=\"#22302c\">las tres</text></g></svg>"
+         },
          {
           "id": "ser-title",
           "region": "ser",
@@ -752,111 +1101,220 @@
           "text": "ser: what something is"
          },
          {
-          "id": "ser-uses",
-          "region": "ser",
-          "kind": "text",
-          "text": "- identity and profession\n- origin\n- lasting traits\n- time and dates"
-         },
-         {
           "id": "ser-examples",
           "region": "ser",
           "kind": "text",
           "lang": "es",
-          "text": "*Soy* profesora.  \n*Es* de México.  \n*Son* las tres."
+          "text": "**Es** profesora.  \n**Es** de México.  \n**Es** alta.  \n**Son** las tres."
+         },
+         {
+          "id": "estar-room",
+          "region": "estar-picture",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "kind": "illustration",
+          "alt": "The same Ana in the evening: at home, tired, with soup that has gone cold.",
+          "svg": "<svg viewBox=\"0 0 720 560\"><defs><clipPath id=\"walls\"><rect x=\"10\" y=\"10\" width=\"700\" height=\"540\" rx=\"36\"/></clipPath></defs><g clip-path=\"url(#walls)\"><rect x=\"10\" y=\"10\" width=\"700\" height=\"540\" fill=\"#3f6b5c\"/><rect x=\"10\" y=\"10\" width=\"700\" height=\"100\" fill=\"#197555\"/><rect x=\"10\" y=\"440\" width=\"700\" height=\"110\" fill=\"#8a5a3c\"/><rect x=\"10\" y=\"432\" width=\"700\" height=\"16\" fill=\"#a9724f\"/></g><text x=\"44\" y=\"82\" font-size=\"56\" font-weight=\"700\" fill=\"#ffffff\">estar</text><text x=\"676\" y=\"78\" font-size=\"36\" text-anchor=\"end\" fill=\"#ffffff\">how and where she is now</text><g transform=\"translate(-34 0)\"><rect x=\"318\" y=\"150\" width=\"170\" height=\"150\" rx=\"10\" fill=\"#16243f\" stroke=\"#e9dcc3\" stroke-width=\"12\"/><circle cx=\"440\" cy=\"194\" r=\"20\" fill=\"#f7eec6\"/><circle cx=\"363\" cy=\"190\" r=\"4\" fill=\"#fff\"/><circle cx=\"382\" cy=\"252\" r=\"4\" fill=\"#fff\"/><path d=\"M403 150V300M318 225H488\" stroke=\"#e9dcc3\" stroke-width=\"8\"/></g><g transform=\"translate(50 172) scale(1.12)\"><path d=\"M34 128C22 20 62 -4 100 -4S178 20 166 128Q168 168 152 176H48Q32 168 34 128Z\" fill=\"#4a2f27\"/><path d=\"M8 240Q12 184 72 176H128Q188 184 192 240Z\" fill=\"#d9584a\"/><path d=\"M78 150H122V184Q100 204 78 184Z\" fill=\"#d9a07a\"/><ellipse cx=\"100\" cy=\"100\" rx=\"48\" ry=\"58\" fill=\"#e9b893\"/><path d=\"M50 92Q54 36 104 38Q146 40 150 92Q124 80 112 58Q92 84 50 92Z\" fill=\"#4a2f27\"/><path d=\"M70 104Q80 112 90 104M110 104Q120 112 130 104\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M88 136Q100 129 112 136\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M72 118q8 5 16 0M112 118q8 5 16 0\" fill=\"none\" stroke=\"#c48a66\" stroke-width=\"3\" stroke-linecap=\"round\"/></g><g id=\"soup\"><ellipse cx=\"576\" cy=\"426\" rx=\"110\" ry=\"20\" fill=\"#dfe9ee\"/><path d=\"M478 352H674Q666 424 612 428H540Q486 424 478 352Z\" fill=\"#f4f7f8\"/><ellipse cx=\"576\" cy=\"352\" rx=\"98\" ry=\"20\" fill=\"#d98a3d\"/><g stroke=\"#8ec5ff\" stroke-width=\"7\" stroke-linecap=\"round\"><path d=\"M576 250V306M552 264L600 292M600 264L552 292\"/></g></g><g id=\"home\"><text x=\"369\" y=\"366\" font-size=\"46\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">en casa</text></g><g id=\"tired\"><text x=\"162\" y=\"520\" font-size=\"46\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">cansada</text></g><g id=\"cold\"><text x=\"576\" y=\"520\" font-size=\"46\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">fría</text></g></svg>"
          },
          {
           "id": "estar-title",
           "region": "estar",
           "kind": "heading",
-          "text": "estar: how or where something is"
-         },
-         {
-          "id": "estar-uses",
-          "region": "estar",
-          "kind": "text",
-          "text": "- location\n- temporary states and feelings\n- the result of a change"
+          "text": "estar: how or where it is"
          },
          {
           "id": "estar-examples",
           "region": "estar",
           "kind": "text",
           "lang": "es",
-          "text": "*Estoy* en casa.  \nLa sopa *está* fría.  \n*Estamos* cansados."
+          "text": "**Está** en casa.  \n**Está** cansada.  \nLa sopa **está** fría."
          },
          {
           "id": "test-question",
           "region": "estar",
           "kind": "callout",
           "tone": "key",
-          "text": "Ask yourself: is this what it **is**, or how or where it **is** right now?"
+          "text": "Is it what it **is**, or how or where it is **now**?"
          }
         ],
         "steps": [
          {
           "id": "s1",
-          "say": "Spanish has two verbs for to be. Let us split the board. On the left, ser: what something is.",
+          "say": "Spanish has two verbs for to be. Meet Ana. Her card says what she is, and that takes ser.",
           "ops": [
            {
             "op": "add",
-            "id": "ser-title"
+            "id": "ser-card"
+           },
+           {
+            "op": "add",
+            "id": "ser-title",
+            "at": {
+             "said": "takes ser"
+            }
            }
           ]
          },
          {
           "id": "s2",
-          "say": "Ser covers identity and profession, where someone is from, lasting traits, and the time.",
+          "say": "She is a teacher. She is from Mexico. She is tall. And it is three o'clock: the time takes ser too.",
           "ops": [
            {
             "op": "add",
-            "id": "ser-uses"
+            "id": "ser-examples",
+            "at": {
+             "said": "the time takes"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "ser-card",
+            "part": "job",
+            "track": "opacity",
+            "at": {
+             "said": "a teacher"
+            },
+            "from": 0,
+            "to": 1
            },
            {
-            "op": "add",
-            "id": "ser-examples"
+            "object": "ser-card",
+            "part": "origin",
+            "track": "opacity",
+            "at": {
+             "said": "from Mexico"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "ser-card",
+            "part": "trait",
+            "track": "opacity",
+            "at": {
+             "said": "She is tall"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "ser-card",
+            "part": "time",
+            "track": "opacity",
+            "at": {
+             "said": "three o'clock"
+            },
+            "from": 0,
+            "to": 1
            }
           ]
          },
          {
           "id": "s3",
-          "say": "On the right, estar: how or where something is, right now.",
+          "say": "Now the same Ana, this evening. Nothing about who she is has changed. But how she is, and where, takes estar.",
           "ops": [
            {
             "op": "add",
-            "id": "estar-title"
+            "id": "estar-room",
+            "at": {
+             "said": "the same Ana"
+            }
+           },
+           {
+            "op": "add",
+            "id": "estar-title",
+            "at": {
+             "said": "takes estar"
+            }
            }
           ]
          },
          {
           "id": "s4",
-          "say": "Estar covers location, temporary states and feelings, and the result of a change.",
+          "say": "She is at home. She is tired. And her soup is cold: it was hot, and it changed.",
           "ops": [
            {
             "op": "add",
-            "id": "estar-uses"
+            "id": "estar-examples",
+            "at": {
+             "said": "it changed"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "estar-room",
+            "part": "home",
+            "track": "opacity",
+            "at": {
+             "said": "at home"
+            },
+            "from": 0,
+            "to": 1
            },
            {
-            "op": "add",
-            "id": "estar-examples"
+            "object": "estar-room",
+            "part": "tired",
+            "track": "opacity",
+            "at": {
+             "said": "She is tired"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "estar-room",
+            "part": "soup",
+            "track": "opacity",
+            "at": {
+             "said": "her soup"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "estar-room",
+            "part": "cold",
+            "track": "opacity",
+            "at": {
+             "said": "is cold"
+            },
+            "from": 0,
+            "to": 1
            }
           ]
          },
          {
           "id": "s5",
-          "say": "One question sorts most cases. Is this what it is, or how or where it is at the moment?",
+          "say": "So one question sorts most cases. Is this what it is, or how or where it is at the moment?",
           "ops": [
            {
             "op": "add",
-            "id": "test-question"
+            "id": "test-question",
+            "at": {
+             "said": "one question"
+            }
            },
            {
             "op": "emphasize",
             "id": "ser-title",
-            "mark": "underline"
+            "mark": "underline",
+            "at": {
+             "said": "what it is"
+            }
            },
            {
             "op": "emphasize",
             "id": "estar-title",
-            "mark": "underline"
+            "mark": "underline",
+            "at": {
+             "said": "how or where"
+            }
            }
           ]
          }
@@ -866,32 +1324,55 @@
         "id": "p2",
         "regions": [
          {
-          "id": "practice",
+          "id": "practice-top",
           "kind": "flow",
           "box": {
-           "x": 3,
-           "y": 4,
-           "width": 56,
-           "height": 92
+           "x": 4,
+           "y": 3,
+           "width": 92,
+           "height": 11
           }
          },
          {
-          "id": "tips",
+          "id": "practice-picture",
+          "kind": "figure",
+          "box": {
+           "x": 3,
+           "y": 15,
+           "width": 50,
+           "height": 82
+          }
+         },
+         {
+          "id": "practice",
           "kind": "flow",
           "box": {
-           "x": 63,
-           "y": 4,
-           "width": 34,
-           "height": 92
+           "x": 57,
+           "y": 17,
+           "width": 40,
+           "height": 80
           }
          }
         ],
         "objects": [
          {
           "id": "practice-title",
-          "region": "practice",
+          "region": "practice-top",
           "kind": "heading",
           "text": "Your turn"
+         },
+         {
+          "id": "scenes",
+          "region": "practice-picture",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "kind": "illustration",
+          "alt": "First a sleepy woman on a sofa today, then a party in a garden with lanterns.",
+          "svg": "<svg viewBox=\"0 0 800 820\"><defs><clipPath id=\"frame\"><rect x=\"20\" y=\"20\" width=\"760\" height=\"780\" rx=\"36\"/></clipPath><radialGradient id=\"lamp\"><stop offset=\"0\" stop-color=\"#fff3b8\" stop-opacity=\"0.9\"/><stop offset=\"1\" stop-color=\"#fff3b8\" stop-opacity=\"0\"/></radialGradient></defs><g id=\"sister\" clip-path=\"url(#frame)\"><rect x=\"20\" y=\"20\" width=\"760\" height=\"780\" rx=\"36\" fill=\"#3a4a6b\"/><rect x=\"20\" y=\"560\" width=\"760\" height=\"240\" fill=\"#6d4a63\"/><rect x=\"80\" y=\"430\" width=\"640\" height=\"250\" rx=\"60\" fill=\"#8f6583\"/><rect x=\"50\" y=\"520\" width=\"130\" height=\"190\" rx=\"50\" fill=\"#a87a9b\"/><rect x=\"620\" y=\"520\" width=\"130\" height=\"190\" rx=\"50\" fill=\"#a87a9b\"/><g transform=\"translate(210 230) scale(1.9)\"><path d=\"M34 128C22 20 62 -4 100 -4S178 20 166 128Q168 168 152 176H48Q32 168 34 128Z\" fill=\"#4a2f27\"/><path d=\"M8 240Q12 184 72 176H128Q188 184 192 240Z\" fill=\"#5b8f7b\"/><path d=\"M78 150H122V184Q100 204 78 184Z\" fill=\"#d9a07a\"/><ellipse cx=\"100\" cy=\"100\" rx=\"48\" ry=\"58\" fill=\"#e9b893\"/><path d=\"M50 92Q54 36 104 38Q146 40 150 92Q124 80 112 58Q92 84 50 92Z\" fill=\"#4a2f27\"/><path d=\"M70 104Q80 112 90 104M110 104Q120 112 130 104\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M88 136Q100 129 112 136\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M72 118q8 5 16 0M112 118q8 5 16 0\" fill=\"none\" stroke=\"#c48a66\" stroke-width=\"3\" stroke-linecap=\"round\"/></g><g fill=\"#ffffff\" font-weight=\"700\"><text x=\"560\" y=\"270\" font-size=\"60\">z</text><text x=\"610\" y=\"206\" font-size=\"84\">z</text></g><text x=\"400\" y=\"776\" font-size=\"48\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">hoy</text></g><g id=\"party\" clip-path=\"url(#frame)\"><rect x=\"20\" y=\"20\" width=\"760\" height=\"780\" rx=\"36\" fill=\"#1c2f52\"/><circle cx=\"650\" cy=\"130\" r=\"44\" fill=\"#f7eec6\"/><path d=\"M20 560Q200 500 400 540T780 520V764Q780 800 744 800H56Q20 800 20 764Z\" fill=\"#3f8256\"/><g><rect x=\"92\" y=\"330\" width=\"26\" height=\"250\" fill=\"#6d4a35\"/><circle cx=\"105\" cy=\"290\" r=\"100\" fill=\"#2f7d4b\"/><circle cx=\"80\" cy=\"262\" r=\"52\" fill=\"#4a9c61\"/><rect x=\"684\" y=\"350\" width=\"26\" height=\"230\" fill=\"#6d4a35\"/><circle cx=\"697\" cy=\"320\" r=\"88\" fill=\"#2f7d4b\"/><circle cx=\"676\" cy=\"296\" r=\"46\" fill=\"#4a9c61\"/></g><path d=\"M130 250Q400 400 680 270\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"5\"/><circle cx=\"230\" cy=\"336\" r=\"52\" fill=\"url(#lamp)\"/><path d=\"M206 310H254V362H206Z\" fill=\"#ff9fb2\"/><circle cx=\"350\" cy=\"368\" r=\"52\" fill=\"url(#lamp)\"/><path d=\"M326 342H374V394H326Z\" fill=\"#f2d35b\"/><circle cx=\"470\" cy=\"364\" r=\"52\" fill=\"url(#lamp)\"/><path d=\"M446 338H494V390H446Z\" fill=\"#8ec5ff\"/><circle cx=\"590\" cy=\"330\" r=\"52\" fill=\"url(#lamp)\"/><path d=\"M566 304H614V356H566Z\" fill=\"#b9d89a\"/><g transform=\"translate(240 500)\"><path d=\"M-52 190V80Q-52 40 0 40T52 80V190Z\" fill=\"#d9584a\"/><circle cx=\"0\" cy=\"0\" r=\"40\" fill=\"#e9b893\"/><path d=\"M-42 2Q-44 -46 0 -46T42 2Q20 -18 0 -20T-42 2Z\" fill=\"#4a2f27\"/><path d=\"M-14 12Q0 26 14 12\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"-14\" cy=\"0\" r=\"4\" fill=\"#22302c\"/><circle cx=\"14\" cy=\"0\" r=\"4\" fill=\"#22302c\"/></g><g transform=\"translate(560 500)\"><path d=\"M-52 190V80Q-52 40 0 40T52 80V190Z\" fill=\"#8f6bd1\"/><circle cx=\"0\" cy=\"0\" r=\"40\" fill=\"#a8714e\"/><path d=\"M-42 2Q-44 -46 0 -46T42 2Q20 -18 0 -20T-42 2Z\" fill=\"#22181a\"/><path d=\"M-14 12Q0 26 14 12\" fill=\"none\" stroke=\"#22302c\" stroke-width=\"5\" stroke-linecap=\"round\"/><circle cx=\"-14\" cy=\"0\" r=\"4\" fill=\"#22302c\"/><circle cx=\"14\" cy=\"0\" r=\"4\" fill=\"#22302c\"/></g><rect x=\"300\" y=\"620\" width=\"200\" height=\"22\" rx=\"8\" fill=\"#e9dcc3\"/><path d=\"M322 642V740M478 642V740\" stroke=\"#e9dcc3\" stroke-width=\"14\"/><path d=\"M356 620V570H444V620Z\" fill=\"#fff\"/><path d=\"M356 588q11 14 22 0t22 0 22 0 22 0\" fill=\"none\" stroke=\"#ff9fb2\" stroke-width=\"8\"/><path d=\"M400 566V540\" stroke=\"#f2d35b\" stroke-width=\"8\" stroke-linecap=\"round\"/><text x=\"400\" y=\"776\" font-size=\"48\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#ffffff\">en el jardín</text></g></svg>"
          },
          {
           "id": "tired",
@@ -926,7 +1407,7 @@
           }
          },
          {
-          "id": "party",
+          "id": "fiesta",
           "region": "practice",
           "kind": "question",
           "item": {
@@ -953,22 +1434,22 @@
          },
          {
           "id": "event-rule",
-          "region": "tips",
+          "region": "practice",
           "kind": "callout",
           "tone": "warning",
-          "text": "**The exception:** events. *La clase **es** en el aula 5.*"
+          "text": "**The exception: events**\n\n*La fiesta **es** en el jardín.*\n\n*La clase **es** en el aula 5.*"
          },
          {
           "id": "tips-summary",
-          "region": "tips",
+          "region": "practice",
           "kind": "text",
-          "text": "**ser** — identity, origin, traits, time, events.\n\n**estar** — location, states, results of change."
+          "text": "| ser | estar |\n| --- | --- |\n| identity, origin | place |\n| lasting traits | states, feelings |\n| time, events | results of change |"
          }
         ],
         "steps": [
          {
           "id": "s6",
-          "say": "Your turn. Which verb completes this sentence?",
+          "say": "Your turn. My sister is tired today. Which verb completes the sentence?",
           "ops": [
            {
             "op": "add",
@@ -976,47 +1457,95 @@
            },
            {
             "op": "add",
+            "id": "scenes"
+           },
+           {
+            "op": "add",
             "id": "tired"
+           }
+          ],
+          "cues": [
+           {
+            "object": "scenes",
+            "part": "sister",
+            "track": "opacity",
+            "at": {
+             "said": "My sister"
+            },
+            "from": 0,
+            "to": 1
            }
           ],
           "ask": "tired"
          },
          {
           "id": "s7",
-          "say": "Now a harder one. Think before you answer.",
+          "say": "Now a harder one. The party is in the garden. Think before you answer.",
           "ops": [
            {
+            "op": "erase",
+            "id": "tired"
+           },
+           {
             "op": "add",
-            "id": "party"
+            "id": "fiesta"
            }
           ],
-          "ask": "party"
+          "cues": [
+           {
+            "object": "scenes",
+            "part": "sister",
+            "track": "opacity",
+            "at": {
+             "said": "Now a harder one"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "scenes",
+            "part": "party",
+            "track": "opacity",
+            "at": {
+             "said": "The party"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ],
+          "ask": "fiesta"
          },
          {
           "id": "s8",
-          "say": "That one catches almost everybody. Events take ser, even when you say where they are.",
+          "say": "That one catches almost everybody. A person or a thing is somewhere with estar, but events take ser, even when you say where they are.",
           "ops": [
            {
-            "op": "add",
-            "id": "event-rule"
+            "op": "erase",
+            "id": "fiesta"
            },
            {
             "op": "add",
-            "id": "tips-summary"
-           },
-           {
-            "op": "emphasize",
             "id": "event-rule",
-            "mark": "circle"
+            "at": {
+             "said": "events take ser"
+            }
+           },
+           {
+            "op": "add",
+            "id": "tips-summary",
+            "at": {
+             "said": "even when"
+            }
            }
           ],
           "focus": [
            {
             "objects": [
-             "event-rule"
+             "event-rule",
+             "scenes"
             ],
             "at": {
-             "said": "Events take"
+             "said": "events take ser"
             }
            }
           ]
@@ -1043,98 +1572,61 @@
         "id": "p1",
         "regions": [
          {
+          "id": "title-row",
+          "kind": "flow",
+          "box": {
+           "x": 4,
+           "y": 3,
+           "width": 92,
+           "height": 11
+          }
+         },
+         {
           "id": "figure",
           "kind": "figure",
           "box": {
            "x": 2,
-           "y": 3,
-           "width": 56,
-           "height": 94
+           "y": 15,
+           "width": 64,
+           "height": 83
           }
          },
          {
           "id": "work",
           "kind": "flow",
           "box": {
-           "x": 62,
-           "y": 4,
-           "width": 35,
-           "height": 92
+           "x": 69,
+           "y": 20,
+           "width": 28,
+           "height": 77
           }
          }
         ],
         "objects": [
          {
           "id": "title",
-          "region": "figure",
-          "box": {
-           "x": 2,
-           "y": 1,
-           "width": 96,
-           "height": 12
-          },
+          "region": "title-row",
           "kind": "heading",
           "text": "Why a triangle is half a rectangle"
          },
          {
-          "id": "rectangle",
+          "id": "area",
           "region": "figure",
           "box": {
-           "x": 12,
-           "y": 26,
-           "width": 68,
-           "height": 50
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
           },
-          "kind": "rectangle",
-          "fill": false,
-          "dashed": false,
-          "color": "ink"
+          "kind": "illustration",
+          "alt": "A rectangle 6 squares wide and 4 high. Its diagonal cuts it into two triangles that fit over each other.",
+          "svg": "<svg viewBox=\"0 0 1024 830\"><g id=\"rectangle\"><rect x=\"150\" y=\"150\" width=\"660\" height=\"440\" fill=\"#283833\"/><path d=\"M260 150V590M370 150V590M480 150V590M590 150V590M700 150V590M150 260H810M150 370H810M150 480H810\" stroke=\"#4d5f58\" stroke-width=\"3\"/><rect x=\"150\" y=\"150\" width=\"660\" height=\"440\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"7\" stroke-linejoin=\"round\"/></g><path id=\"other\" d=\"M150 590V150H810Z\" fill=\"#d4bcff\" fill-opacity=\"0.45\"/><path id=\"half\" d=\"M150 590L810 150V590Z\" fill=\"#f2d35b\" fill-opacity=\"0.5\" stroke=\"#f2d35b\" stroke-width=\"7\" stroke-linejoin=\"round\"/><g transform=\"translate(150 590) rotate(-33.69)\"><path id=\"diagonal\" d=\"M0 0H793.2\" stroke=\"#f2d35b\" stroke-width=\"9\" stroke-linecap=\"round\"/></g><g id=\"base\"><path d=\"M150 624H810M150 610v28M810 610v28\" stroke=\"#8ec5ff\" stroke-width=\"6\" stroke-linecap=\"round\"/><text x=\"480\" y=\"682\" font-size=\"44\" font-weight=\"600\" text-anchor=\"middle\" fill=\"#8ec5ff\">base b</text></g><g id=\"height\"><path d=\"M844 150V590M830 150h28M830 590h28\" stroke=\"#b9d89a\" stroke-width=\"6\" stroke-linecap=\"round\"/><text x=\"872\" y=\"385\" font-size=\"44\" font-weight=\"600\" fill=\"#b9d89a\">h</text></g></svg>"
          },
          {
           "id": "rectangle-area",
           "region": "work",
           "kind": "text",
-          "text": "Rectangle: $A = b \\times h$"
-         },
-         {
-          "id": "diagonal",
-          "region": "figure",
-          "box": {
-           "x": 12,
-           "y": 26,
-           "width": 68,
-           "height": 50
-          },
-          "kind": "line",
-          "points": [
-           0,
-           100,
-           100,
-           0
-          ],
-          "dashed": false,
-          "color": "yellow"
-         },
-         {
-          "id": "two-halves",
-          "region": "work",
-          "kind": "text",
-          "text": "The diagonal cuts it into two **identical** triangles."
-         },
-         {
-          "id": "shaded",
-          "region": "figure",
-          "box": {
-           "x": 12,
-           "y": 26,
-           "width": 68,
-           "height": 50
-          },
-          "kind": "path",
-          "d": "M0 100 L100 0 L100 100 Z",
-          "fill": true,
-          "dashed": false,
-          "color": "yellow"
+          "text": "Rectangle\n\n$$\\large 6 \\times 4 = 24$$\n\n$$\\large A = b \\times h$$"
          },
          {
           "id": "turn",
@@ -1143,46 +1635,27 @@
           "input": "slider",
           "text": "Turn the triangle",
           "initial": 0,
+          "range": [
+           0,
+           180
+          ],
+          "unit": "°",
+          "decimals": 0,
           "bindings": [
            {
-            "object": "shaded",
+            "object": "area",
+            "part": "half",
             "track": "rotate",
-            "from": 180,
-            "to": 0
+            "from": 0,
+            "to": -180
            }
           ]
-         },
-         {
-          "id": "base",
-          "region": "figure",
-          "box": {
-           "x": 36,
-           "y": 79,
-           "width": 20,
-           "height": 7
-          },
-          "kind": "label",
-          "text": "base b",
-          "color": "ink"
-         },
-         {
-          "id": "height",
-          "region": "figure",
-          "box": {
-           "x": 82,
-           "y": 47,
-           "width": 16,
-           "height": 7
-          },
-          "kind": "label",
-          "text": "height h",
-          "color": "ink"
          },
          {
           "id": "triangle-area",
           "region": "work",
           "kind": "text",
-          "text": "$$\\area = \\tfrac{1}{2}\\, b\\, \\htmlData{part=height}{h}$$"
+          "text": "Triangle\n\n$$\\large \\area = \\tfrac{1}{2}\\, b\\, \\htmlData{part=height}{h}$$"
          },
          {
           "id": "try-one",
@@ -1226,7 +1699,7 @@
         "steps": [
          {
           "id": "s1",
-          "say": "Start with a rectangle. Its area is the base times the height.",
+          "say": "Here is a rectangle. It is six squares wide and four high, so it holds twenty-four squares: its area is the base times the height.",
           "ops": [
            {
             "op": "add",
@@ -1234,41 +1707,98 @@
            },
            {
             "op": "add",
-            "id": "rectangle"
+            "id": "area"
            },
            {
             "op": "add",
-            "id": "rectangle-area"
-           }
-          ]
-         },
-         {
-          "id": "s2",
-          "say": "Now draw one diagonal, from corner to corner.",
-          "ops": [
-           {
-            "op": "add",
-            "id": "diagonal"
-           },
-           {
-            "op": "add",
-            "id": "two-halves",
+            "id": "rectangle-area",
             "at": {
-             "said": "corner",
-             "nth": 2
+             "said": "twenty-four squares"
             }
            }
           ],
           "cues": [
            {
-            "object": "diagonal",
-            "track": "trace",
+            "object": "area",
+            "part": "rectangle",
+            "track": "opacity",
             "at": {
-             "said": "from corner"
+             "said": "a rectangle"
             },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "area",
+            "part": "base",
+            "track": "opacity",
+            "at": {
+             "said": "six squares wide"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "area",
+            "part": "height",
+            "track": "opacity",
+            "at": {
+             "said": "four high"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s2",
+          "say": "Now cut it from corner to corner. That makes two triangles.",
+          "ops": [],
+          "cues": [
+           {
+            "object": "area",
+            "part": "diagonal",
+            "track": "opacity",
+            "at": {
+             "said": "cut it"
+            },
+            "from": 0,
+            "to": 1,
+            "until": {
+             "said": "cut it",
+             "edge": "end"
+            }
+           },
+           {
+            "object": "area",
+            "part": "diagonal",
+            "track": "scaleX",
+            "at": {
+             "said": "cut it"
+            },
+            "from": 0,
+            "to": 1,
             "until": {
              "said": "to corner",
              "edge": "end"
+            }
+           },
+           {
+            "object": "area",
+            "part": "other",
+            "track": "opacity",
+            "at": {
+             "said": "two triangles"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "area",
+            "part": "half",
+            "track": "opacity",
+            "at": {
+             "said": "two triangles"
             },
             "from": 0,
             "to": 1
@@ -1277,49 +1807,37 @@
          },
          {
           "id": "s3",
-          "say": "The two triangles are identical, so each one is exactly half of the rectangle.",
+          "say": "Are they the same size? Turn the yellow one half way round. It covers the other exactly, so each of them is half of the rectangle.",
           "ops": [
            {
             "op": "add",
-            "id": "shaded"
-           },
-           {
-            "op": "add",
-            "id": "base"
-           },
-           {
-            "op": "add",
-            "id": "height"
-           },
-           {
-            "op": "emphasize",
-            "id": "two-halves",
-            "mark": "underline"
-           },
-           {
-            "op": "add",
-            "id": "turn"
+            "id": "turn",
+            "at": {
+             "said": "Turn the yellow one"
+            }
            }
           ],
           "cues": [
            {
             "object": "turn",
             "track": "value",
-            "at": 0,
-            "until": 0.65,
+            "at": {
+             "said": "Turn the yellow one"
+            },
+            "until": {
+             "said": "covers the other",
+             "edge": "end"
+            },
             "from": 0,
-            "to": 1
+            "to": 1,
+            "ease": "gentle"
            }
           ]
          },
          {
           "id": "s4",
-          "say": "So the area of the triangle is half the base times the height.",
+          "say": "Turn it back. Half of twenty-four squares is twelve. So the area of a triangle is half the base times the height.",
           "ops": [
-           {
-            "op": "erase",
-            "id": "turn"
-           },
            {
             "op": "add",
             "id": "triangle-area",
@@ -1336,12 +1854,42 @@
              "said": "the height"
             }
            }
+          ],
+          "cues": [
+           {
+            "object": "turn",
+            "track": "value",
+            "at": {
+             "said": "Turn it back"
+            },
+            "from": 1,
+            "to": 0,
+            "ease": "gentle"
+           },
+           {
+            "object": "area",
+            "part": "other",
+            "track": "opacity",
+            "at": {
+             "said": "Half of"
+            },
+            "from": 1,
+            "to": 0.25
+           }
           ]
          },
          {
           "id": "s5",
           "say": "Try one before we go on.",
           "ops": [
+           {
+            "op": "erase",
+            "id": "turn"
+           },
+           {
+            "op": "erase",
+            "id": "rectangle-area"
+           },
            {
             "op": "add",
             "id": "try-one"
@@ -1355,154 +1903,1177 @@
         "id": "p2",
         "regions": [
          {
+          "id": "title-row-2",
+          "kind": "flow",
+          "box": {
+           "x": 4,
+           "y": 3,
+           "width": 92,
+           "height": 11
+          }
+         },
+         {
           "id": "figure-2",
           "kind": "figure",
           "box": {
            "x": 2,
-           "y": 3,
-           "width": 56,
-           "height": 94
+           "y": 15,
+           "width": 64,
+           "height": 83
           }
          },
          {
           "id": "work-2",
           "kind": "flow",
           "box": {
-           "x": 62,
-           "y": 4,
-           "width": 35,
-           "height": 92
+           "x": 69,
+           "y": 16,
+           "width": 28,
+           "height": 81
           }
          }
         ],
         "objects": [
          {
-          "id": "frame",
-          "region": "figure-2",
-          "box": {
-           "x": 12,
-           "y": 26,
-           "width": 68,
-           "height": 50
-          },
-          "kind": "rectangle",
-          "fill": false,
-          "dashed": true,
-          "color": "ink"
+          "id": "title-2",
+          "region": "title-row-2",
+          "kind": "heading",
+          "text": "And when it has no right angle?"
          },
          {
-          "id": "general",
+          "id": "any",
           "region": "figure-2",
           "box": {
-           "x": 12,
-           "y": 26,
-           "width": 68,
-           "height": 50
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
           },
-          "kind": "path",
-          "d": "M0 100 L35 0 L100 100 Z",
-          "fill": true,
-          "dashed": false,
-          "color": "yellow"
+          "kind": "illustration",
+          "alt": "A triangle in a rectangle 6 squares wide and 4 high. Its height cuts it into two right triangles, whose sizes change as its top corner slides.",
+          "svg": "<svg viewBox=\"0 0 1024 830\"><rect x=\"150\" y=\"150\" width=\"660\" height=\"440\" fill=\"#283833\"/><path d=\"M260 150V590M370 150V590M480 150V590M590 150V590M700 150V590M150 260H810M150 370H810M150 480H810\" stroke=\"#4d5f58\" stroke-width=\"3\"/><rect x=\"150\" y=\"150\" width=\"660\" height=\"440\" fill=\"none\" stroke=\"#b8c4bd\" stroke-width=\"5\" stroke-dasharray=\"16 14\"/><path id=\"left\" d=\"M150 590L810 150V590Z\" fill=\"#f2d35b\" fill-opacity=\"0.6\"/><path id=\"right\" d=\"M150 590V150L810 590Z\" fill=\"#d4bcff\" fill-opacity=\"0.6\"/><g id=\"drop\"><rect x=\"150\" y=\"150\" width=\"660\" height=\"440\" fill=\"none\"/><path d=\"M150 150V590\" stroke=\"#b9d89a\" stroke-width=\"9\" stroke-linecap=\"round\"/><path d=\"M150 556h34v34\" fill=\"none\" stroke=\"#b9d89a\" stroke-width=\"5\"/><text x=\"174\" y=\"340\" font-size=\"48\" font-weight=\"700\" fill=\"#b9d89a\">h</text></g><g id=\"tip\"><rect x=\"132\" y=\"90\" width=\"696\" height=\"120\" fill=\"none\"/><circle cx=\"150\" cy=\"150\" r=\"18\" fill=\"#f1efe6\"/></g><g id=\"base\"><path d=\"M150 624H810M150 610v28M810 610v28\" stroke=\"#8ec5ff\" stroke-width=\"6\" stroke-linecap=\"round\"/><text x=\"480\" y=\"682\" font-size=\"44\" font-weight=\"600\" text-anchor=\"middle\" fill=\"#8ec5ff\">base b</text></g></svg>"
          },
          {
-          "id": "drop",
-          "region": "figure-2",
-          "box": {
-           "x": 12,
-           "y": 26,
-           "width": 68,
-           "height": 50
-          },
-          "kind": "line",
-          "points": [
-           35,
-           0,
-           35,
-           100
-          ],
-          "dashed": true,
-          "color": "red"
-         },
-         {
-          "id": "drop-label",
-          "region": "figure-2",
-          "box": {
-           "x": 38,
-           "y": 47,
-           "width": 16,
-           "height": 7
-          },
-          "kind": "label",
-          "text": "h",
-          "color": "red"
-         },
-         {
-          "id": "not-right",
+          "id": "top",
           "region": "work-2",
-          "kind": "text",
-          "text": "Not a right triangle? Drop the height. It splits the triangle into two right triangles, each half of its own rectangle."
+          "kind": "control",
+          "input": "slider",
+          "text": "Slide the top corner",
+          "initial": 0.3,
+          "range": [
+           0,
+           6
+          ],
+          "decimals": 1,
+          "computed": [
+           {
+            "object": "any",
+            "part": "left",
+            "track": "scaleX",
+            "value": "top / 6",
+            "pivot": [
+             0,
+             50
+            ]
+           },
+           {
+            "object": "any",
+            "part": "right",
+            "track": "scaleX",
+            "value": "1 - top / 6",
+            "pivot": [
+             100,
+             50
+            ]
+           },
+           {
+            "object": "any",
+            "part": "drop",
+            "track": "x",
+            "value": "100 top / 6"
+           },
+           {
+            "object": "any",
+            "part": "tip",
+            "track": "x",
+            "value": "11000 top / 696"
+           }
+          ]
+         },
+         {
+          "id": "yellow",
+          "region": "work-2",
+          "kind": "readout",
+          "text": "Yellow",
+          "value": "4 top / 2",
+          "decimals": 1,
+          "unit": "squares"
+         },
+         {
+          "id": "violet",
+          "region": "work-2",
+          "kind": "readout",
+          "text": "Violet",
+          "value": "4 (6 - top) / 2",
+          "decimals": 1,
+          "unit": "squares"
+         },
+         {
+          "id": "both",
+          "region": "work-2",
+          "kind": "readout",
+          "text": "Together",
+          "value": "yellow + violet",
+          "decimals": 0,
+          "unit": "squares"
          },
          {
           "id": "any-triangle",
           "region": "work-2",
           "kind": "callout",
           "tone": "key",
-          "text": "Any triangle: $A = \\tfrac{1}{2} b h$, with $h$ measured at right angles to $b$."
+          "text": "**Any triangle**\n\n$$\\area = \\tfrac{1}{2}\\, b\\, h$$\n\n$h$ stands at right angles to $b$."
+         },
+         {
+          "id": "slanted",
+          "region": "work-2",
+          "kind": "question",
+          "item": {
+           "prompt": "A triangle has a base of 14 cm. Its other sides are 13 cm and 15 cm, and it is 12 cm high. What is its area?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "height",
+              "text": "84 cm²",
+              "correct": true,
+              "feedback": "½ × 14 × 12. The slanted sides do not count."
+             },
+             {
+              "id": "side",
+              "text": "91 cm²",
+              "correct": false,
+              "feedback": "That takes the side of 13 cm as the height. The height stands at right angles to the base."
+             },
+             {
+              "id": "whole",
+              "text": "168 cm²",
+              "correct": false,
+              "feedback": "That is the whole rectangle around it. Take half."
+             }
+            ]
+           }
+          }
          }
         ],
         "steps": [
          {
           "id": "s6",
-          "say": "But what if the triangle has no right angle? Put it inside a rectangle again.",
+          "say": "This triangle has no right angle. Is it still half of the rectangle around it?",
           "ops": [
            {
             "op": "add",
-            "id": "frame"
+            "id": "title-2"
            },
            {
             "op": "add",
-            "id": "general"
+            "id": "any"
            },
            {
             "op": "add",
-            "id": "not-right"
+            "id": "top"
+           }
+          ],
+          "cues": [
+           {
+            "object": "any",
+            "part": "tip",
+            "track": "opacity",
+            "at": {
+             "said": "the rectangle"
+            },
+            "from": 0,
+            "to": 1
            }
           ]
          },
          {
           "id": "s7",
-          "say": "Drop the height from the top corner. Each side is now half of its own smaller rectangle.",
+          "say": "Drop its height from the top corner. Now there are two right triangles, and each is half of its own smaller rectangle.",
           "ops": [
            {
             "op": "add",
-            "id": "drop"
+            "id": "yellow",
+            "at": {
+             "said": "two right triangles"
+            }
            },
            {
             "op": "add",
-            "id": "drop-label"
-           },
+            "id": "violet",
+            "at": {
+             "said": "two right triangles"
+            }
+           }
+          ],
+          "cues": [
            {
-            "op": "emphasize",
-            "id": "not-right",
-            "mark": "highlight"
+            "object": "any",
+            "part": "drop",
+            "track": "opacity",
+            "at": {
+             "said": "Drop its height"
+            },
+            "from": 0,
+            "to": 1
            }
           ]
          },
          {
           "id": "s8",
-          "say": "So the rule holds for every triangle: half the base times the height.",
+          "say": "Slide the top corner along. One part grows as the other shrinks, and together they always make twelve squares, half of twenty-four. Try it yourself.",
           "ops": [
            {
             "op": "add",
+            "id": "both",
+            "at": {
+             "said": "together they"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "top",
+            "track": "value",
+            "at": {
+             "said": "Slide the top corner"
+            },
+            "until": {
+             "said": "the other shrinks",
+             "edge": "end"
+            },
+            "from": 0.3,
+            "to": 0.9,
+            "ease": "gentle"
+           },
+           {
+            "object": "top",
+            "track": "value",
+            "at": {
+             "said": "together they always"
+            },
+            "until": {
+             "said": "half of twenty-four",
+             "edge": "end"
+            },
+            "from": 0.9,
+            "to": 0.5,
+            "ease": "gentle"
+           }
+          ],
+          "focus": [
+           {
+            "objects": [
+             "any",
+             "top",
+             "both"
+            ],
+            "at": {
+             "said": "together they"
+            }
+           }
+          ]
+         },
+         {
+          "id": "s9",
+          "say": "So the rule holds for every triangle: half the base times the height, whatever its shape.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "yellow"
+           },
+           {
+            "op": "erase",
+            "id": "violet"
+           },
+           {
+            "op": "erase",
+            "id": "both"
+           },
+           {
+            "op": "add",
+            "id": "any-triangle",
+            "at": {
+             "said": "half the base"
+            }
+           }
+          ]
+         },
+         {
+          "id": "s10",
+          "say": "One last triangle. Look closely at which length is its height.",
+          "ops": [
+           {
+            "op": "erase",
             "id": "any-triangle"
            },
            {
-            "op": "emphasize",
-            "id": "any-triangle",
-            "mark": "circle"
+            "op": "add",
+            "id": "slanted"
+           }
+          ],
+          "ask": "slanted"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "01a25000-0000-7000-8000-000000000046",
+     "title": "Why a² + b² = c²",
+     "objectives": "- Explain why the squares on the two short sides of a right triangle together equal the square on its longest side.\n- Find the longest side from the two short ones.",
+     "references": [],
+     "practice": null,
+     "lesson": {
+      "version": 1,
+      "lang": "en",
+      "pages": [
+       {
+        "id": "p1",
+        "regions": [
+         {
+          "id": "title",
+          "kind": "flow",
+          "box": {
+           "x": 4,
+           "y": 4,
+           "width": 92,
+           "height": 10
+          }
+         },
+         {
+          "id": "drawing",
+          "kind": "figure",
+          "box": {
+           "x": 2,
+           "y": 14,
+           "width": 64,
+           "height": 84
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "flow",
+          "box": {
+           "x": 68,
+           "y": 21.5,
+           "width": 28,
+           "height": 76.5
+          }
+         }
+        ],
+        "objects": [
+         {
+          "id": "heading",
+          "region": "title",
+          "kind": "heading",
+          "text": "What links the sides of a right triangle?"
+         },
+         {
+          "id": "figure",
+          "region": "drawing",
+          "kind": "illustration",
+          "box": {
+           "x": 0,
+           "y": 0,
+           "width": 100,
+           "height": 100
+          },
+          "alt": "A right triangle with a square on each side. Then two equal big squares, each holding the same four triangles: in one the empty space is a tilted square, c squared; in the other it is two squares, a squared and b squared.",
+          "svg": "<svg viewBox=\"0 0 1024 840\">\n<g transform=\"translate(368 516) rotate(180)\"><rect id=\"sqA\" x=\"0\" y=\"0\" width=\"192\" height=\"192\" fill=\"#8ec5ff\" fill-opacity=\"0.3\" stroke=\"#8ec5ff\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g transform=\"translate(656 516) rotate(90)\"><rect id=\"sqB\" x=\"0\" y=\"0\" width=\"288\" height=\"288\" fill=\"#b9d89a\" fill-opacity=\"0.3\" stroke=\"#b9d89a\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g transform=\"translate(368 324) rotate(-56.3)\"><rect id=\"sqC\" x=\"0\" y=\"0\" width=\"346.1\" height=\"346.1\" fill=\"#f2d35b\" fill-opacity=\"0.3\" stroke=\"#f2d35b\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g>\n<g id=\"nameA2\"><text x=\"276\" y=\"448\" font-size=\"84\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a²</text></g><g id=\"nameB2\"><text x=\"512\" y=\"688\" font-size=\"84\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b²</text></g><g id=\"nameC2\"><text x=\"616\" y=\"292\" font-size=\"84\" text-anchor=\"middle\" fill=\"#f2d35b\" font-weight=\"700\">c²</text></g>\n<g id=\"tri\"><rect width=\"1024\" height=\"840\" fill=\"none\"/><polygon points=\"368,516 656,516 368,324\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n<g id=\"corner\"><path d=\"M368 482h34v34\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"5\"/></g>\n<g id=\"sideA\"><text x=\"340\" y=\"434\" font-size=\"48\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a</text></g><g id=\"sideB\"><text x=\"512\" y=\"560\" font-size=\"48\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b</text></g><g id=\"sideC\"><text x=\"529.8\" y=\"407.4\" font-size=\"48\" text-anchor=\"middle\" fill=\"#f2d35b\" font-weight=\"700\">c</text></g></g>\n<g id=\"first\"><rect x=\"504\" y=\"24\" width=\"560\" height=\"560\" fill=\"none\"/>\n<rect x=\"564\" y=\"84\" width=\"440\" height=\"440\" fill=\"#283833\"/>\n<g id=\"firsthole\"><polygon points=\"828,524 1004,260 740,84 564,348\" fill=\"#f2d35b\" fill-opacity=\"0.3\"/><text x=\"788\" y=\"332\" font-size=\"92\" text-anchor=\"middle\" fill=\"#f2d35b\" font-weight=\"700\">c²</text></g>\n\n<g id=\"first1\"><rect x=\"564\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"564,524 828,524 564,348\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g id=\"first2\"><rect x=\"564\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"1004,524 828,524 1004,260\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g id=\"first3\"><rect x=\"564\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"1004,84 1004,260 740,84\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g id=\"first4\"><rect x=\"564\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"564,84 564,348 740,84\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g>\n<rect x=\"564\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\n<g id=\"firstn\"><text x=\"696\" y=\"566\" font-size=\"42\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b</text><text x=\"916\" y=\"566\" font-size=\"42\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a</text><text x=\"536\" y=\"448\" font-size=\"42\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a</text><text x=\"536\" y=\"228\" font-size=\"42\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b</text></g></g><g id=\"copy\"><rect x=\"2\" y=\"24\" width=\"560\" height=\"560\" fill=\"none\"/>\n<rect x=\"62\" y=\"84\" width=\"440\" height=\"440\" fill=\"#283833\"/>\n<g id=\"copyhole\"><polygon points=\"326,524 502,260 238,84 62,348\" fill=\"#f2d35b\" fill-opacity=\"0.3\"/><text x=\"286\" y=\"332\" font-size=\"92\" text-anchor=\"middle\" fill=\"#f2d35b\" font-weight=\"700\">c²</text></g>\n<g id=\"b2\"><rect x=\"62\" y=\"84\" width=\"264\" height=\"264\" fill=\"#b9d89a\" fill-opacity=\"0.3\" stroke=\"#b9d89a\" stroke-width=\"6\"/><text x=\"194\" y=\"244\" font-size=\"84\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b²</text></g><g id=\"a2\"><rect x=\"326\" y=\"348\" width=\"176\" height=\"176\" fill=\"#8ec5ff\" fill-opacity=\"0.3\" stroke=\"#8ec5ff\" stroke-width=\"6\"/><text x=\"414\" y=\"464\" font-size=\"84\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a²</text></g>\n<g id=\"copy1\"><rect x=\"62\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"62,524 326,524 62,348\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g id=\"copy2\"><rect x=\"62\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"502,524 326,524 502,260\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g id=\"copy3\"><rect x=\"62\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"502,84 502,260 238,84\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g><g id=\"copy4\"><rect x=\"62\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\"/><polygon points=\"62,84 62,348 238,84\" fill=\"#6d8279\" stroke=\"#f1efe6\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g>\n<rect x=\"62\" y=\"84\" width=\"440\" height=\"440\" fill=\"none\" stroke=\"#f1efe6\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\n<g id=\"copyn\"><text x=\"194\" y=\"566\" font-size=\"42\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b</text><text x=\"414\" y=\"566\" font-size=\"42\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a</text><text x=\"34\" y=\"448\" font-size=\"42\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a</text><text x=\"34\" y=\"228\" font-size=\"42\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b</text></g></g>\n<rect id=\"result\" x=\"180\" y=\"614\" width=\"706\" height=\"154\" rx=\"28\" fill=\"#283833\" stroke=\"#b8c4bd\" stroke-width=\"4\"/>\n<g id=\"sum\"><rect width=\"1024\" height=\"840\" fill=\"none\"/><text x=\"154\" y=\"732\" font-size=\"116\" text-anchor=\"middle\" fill=\"#8ec5ff\" font-weight=\"700\">a²</text><text x=\"282\" y=\"732\" font-size=\"96\" text-anchor=\"middle\" fill=\"#f1efe6\" >+</text><text x=\"410\" y=\"732\" font-size=\"116\" text-anchor=\"middle\" fill=\"#b9d89a\" font-weight=\"700\">b²</text></g>\n<g id=\"equals\"><text x=\"661\" y=\"732\" font-size=\"96\" text-anchor=\"middle\" fill=\"#f1efe6\" >=</text></g><g id=\"whole\"><text x=\"784\" y=\"732\" font-size=\"116\" text-anchor=\"middle\" fill=\"#f2d35b\" font-weight=\"700\">c²</text></g></svg>"
+         },
+         {
+          "id": "names",
+          "region": "notes",
+          "kind": "text",
+          "text": "$\\Large \\textcolor{#8ec5ff}{a},\\ \\textcolor{#b9d89a}{b}$ — the two short sides\n\n$\\Large \\textcolor{#f2d35b}{c}$ — the **hypotenuse**, opposite the right angle"
+         },
+         {
+          "id": "ask",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "note",
+          "text": "**Is this true?**\n\n$\\Large \\textcolor{#8ec5ff}{a^2} + \\textcolor{#b9d89a}{b^2} = \\textcolor{#f2d35b}{c^2}$"
+         },
+         {
+          "id": "square",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Why a square?**\n\nIts four sides are equal.\n\nAt each corner, the triangle’s two smaller angles take $90^\\circ$ of the $180^\\circ$. That leaves $90^\\circ$."
+         },
+         {
+          "id": "slide",
+          "region": "notes",
+          "kind": "control",
+          "input": "slider",
+          "text": "Slide the triangles",
+          "initial": 0,
+          "range": [
+           0,
+           100
+          ],
+          "unit": "%",
+          "decimals": 0,
+          "computed": [
+           {
+            "object": "figure",
+            "part": "copy3",
+            "track": "x",
+            "value": "-40 * min(1, slide / 30)"
+           },
+           {
+            "object": "figure",
+            "part": "copy3",
+            "track": "y",
+            "value": "60 * min(1, slide / 30)"
+           },
+           {
+            "object": "figure",
+            "part": "copy4",
+            "track": "x",
+            "value": "60 * min(1, max(0, slide / 30 - 1))"
+           },
+           {
+            "object": "figure",
+            "part": "copy2",
+            "track": "y",
+            "value": "-40 * min(1, max(0, slide / 30 - 2))"
+           },
+           {
+            "object": "figure",
+            "part": "copyhole",
+            "track": "opacity",
+            "value": "max(0, 1 - slide / 12)"
+           },
+           {
+            "object": "figure",
+            "part": "a2",
+            "track": "opacity",
+            "value": "min(1, max(0, (slide - 90) / 5))"
+           },
+           {
+            "object": "figure",
+            "part": "b2",
+            "track": "opacity",
+            "value": "min(1, max(0, (slide - 95) / 5))"
            }
           ]
+         },
+         {
+          "id": "same",
+          "region": "notes",
+          "kind": "text",
+          "text": "**Same area left**\n\nOnly the triangles moved."
+         },
+         {
+          "id": "rule",
+          "region": "notes",
+          "kind": "callout",
+          "tone": "key",
+          "text": "**Pythagoras’ theorem**\n\nTrue in every right triangle, with $c$ opposite the right angle."
+         },
+         {
+          "id": "try",
+          "region": "notes",
+          "kind": "question",
+          "item": {
+           "prompt": "A right triangle has short sides of **6 cm** and **8 cm**. How long is its longest side?",
+           "interaction": {
+            "kind": "choice",
+            "multiple": false,
+            "options": [
+             {
+              "id": "sum",
+              "text": "14 cm",
+              "correct": false,
+              "feedback": "You added the lengths. It is the squares on the sides that add up: 36 and 64."
+             },
+             {
+              "id": "root",
+              "text": "10 cm",
+              "correct": true,
+              "feedback": "Yes. 36 + 64 = 100, and 100 is the square of 10."
+             },
+             {
+              "id": "area",
+              "text": "100 cm",
+              "correct": false,
+              "feedback": "100 is the area of the square on that side. How long is the side of that square?"
+             }
+            ]
+           },
+           "hint": "Find the areas of the two small squares first.",
+           "explanation": "$6^2 + 8^2 = 36 + 64 = 100 = 10^2$, so $c = 10$ cm."
+          }
+         }
+        ],
+        "steps": [
+         {
+          "id": "s1",
+          "say": "Here is a right triangle. Its two short sides, a and b, meet at the right angle. The longest side, c, lies across from that angle.",
+          "ops": [
+           {
+            "op": "add",
+            "id": "heading"
+           },
+           {
+            "op": "add",
+            "id": "figure"
+           },
+           {
+            "op": "add",
+            "id": "names",
+            "at": {
+             "said": "The longest side"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "opacity",
+            "at": {
+             "said": "a right triangle"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "scale",
+            "at": {
+             "said": "Here"
+            },
+            "from": 2.1,
+            "to": 2.1
+           },
+           {
+            "object": "figure",
+            "part": "sideA",
+            "track": "opacity",
+            "at": {
+             "said": "a and b"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sideB",
+            "track": "opacity",
+            "at": {
+             "said": "a and b"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "corner",
+            "track": "opacity",
+            "at": {
+             "said": "the right angle"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sideC",
+            "track": "opacity",
+            "at": {
+             "said": "The longest side"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s2",
+          "say": "Now put a square on each side. Their areas are a squared, b squared and c squared. Do the two smaller squares, together, make the large one?",
+          "caption": "Now put a square on each side. Their areas are a², b² and c². Do the two smaller squares, together, make the large one?",
+          "ops": [
+           {
+            "op": "add",
+            "id": "ask",
+            "at": {
+             "said": "Do the two smaller squares"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "scale",
+            "at": {
+             "said": "Now put"
+            },
+            "from": 2.1,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sqA",
+            "track": "scaleX",
+            "at": {
+             "said": "on each side"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sqA",
+            "track": "opacity",
+            "at": {
+             "said": "on each"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sqB",
+            "track": "scaleX",
+            "at": {
+             "said": "on each side"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sqB",
+            "track": "opacity",
+            "at": {
+             "said": "on each"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sqC",
+            "track": "scaleX",
+            "at": {
+             "said": "on each side"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sqC",
+            "track": "opacity",
+            "at": {
+             "said": "on each"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "nameA2",
+            "track": "opacity",
+            "at": {
+             "said": "a squared"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "nameB2",
+            "track": "opacity",
+            "at": {
+             "said": "b squared"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "nameC2",
+            "track": "opacity",
+            "at": {
+             "said": "c squared"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sideA",
+            "track": "opacity",
+            "at": {
+             "said": "a squared"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "sideB",
+            "track": "opacity",
+            "at": {
+             "said": "b squared"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "sideC",
+            "track": "opacity",
+            "at": {
+             "said": "c squared"
+            },
+            "from": 1,
+            "to": 0
+           }
+          ]
+         },
+         {
+          "id": "s3",
+          "say": "Take the triangle alone, and set it in the corner of a big square. Add three more copies, one in each corner. Each side of the big square is now a plus b.",
+          "caption": "Take the triangle alone, and set it in the corner of a big square. Add three more copies, one in each corner. Each side of the big square is now a + b.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "names"
+           }
+          ],
+          "cues": [
+           {
+            "object": "figure",
+            "part": "sqA",
+            "track": "opacity",
+            "at": {
+             "said": "Take the triangle alone"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "sqB",
+            "track": "opacity",
+            "at": {
+             "said": "Take the triangle alone"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "sqC",
+            "track": "opacity",
+            "at": {
+             "said": "Take the triangle alone"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "nameA2",
+            "track": "opacity",
+            "at": {
+             "said": "Take the triangle alone"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "nameB2",
+            "track": "opacity",
+            "at": {
+             "said": "Take the triangle alone"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "nameC2",
+            "track": "opacity",
+            "at": {
+             "said": "Take the triangle alone"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "x",
+            "at": {
+             "said": "set it in the corner"
+            },
+            "from": 0,
+            "to": -10.94
+           },
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "y",
+            "at": {
+             "said": "set it in the corner"
+            },
+            "from": 0,
+            "to": 21.8
+           },
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "scale",
+            "at": {
+             "said": "set it in the corner"
+            },
+            "from": 1,
+            "to": 1.375
+           },
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "opacity",
+            "at": {
+             "said": "a big square"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "tri",
+            "track": "opacity",
+            "at": {
+             "said": "Add three"
+            },
+            "from": 1,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "first2",
+            "track": "opacity",
+            "at": {
+             "said": "three more"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "first3",
+            "track": "opacity",
+            "at": {
+             "said": "copies"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "first4",
+            "track": "opacity",
+            "at": {
+             "said": "one in each corner"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "firstn",
+            "track": "opacity",
+            "at": {
+             "said": "a plus b"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "x",
+            "at": {
+             "said": "Take"
+            },
+            "from": -45,
+            "to": -45
+           },
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "y",
+            "at": {
+             "said": "Take"
+            },
+            "from": 18,
+            "to": 18
+           },
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "scale",
+            "at": {
+             "said": "Take"
+            },
+            "from": 1.5,
+            "to": 1.5
+           }
+          ]
+         },
+         {
+          "id": "s4",
+          "say": "What do the four triangles leave empty? A tilted square. Each of its sides is c, so the empty space is c squared.",
+          "caption": "What do the four triangles leave empty? A tilted square. Each of its sides is c, so the empty space is c².",
+          "ops": [
+           {
+            "op": "add",
+            "id": "square",
+            "at": {
+             "said": "Each of its sides"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "figure",
+            "part": "firsthole",
+            "track": "opacity",
+            "at": {
+             "said": "A tilted square"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s5",
+          "say": "Keep that picture, and make a copy of it. In the copy, slide one triangle down to meet its twin. Slide the next one across. Slide the last one up.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "square"
+           },
+           {
+            "op": "add",
+            "id": "slide"
+           }
+          ],
+          "cues": [
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "x",
+            "at": {
+             "said": "Keep that picture"
+            },
+            "from": -45,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "y",
+            "at": {
+             "said": "Keep that picture"
+            },
+            "from": 18,
+            "to": 0
+           },
+           {
+            "object": "figure",
+            "part": "first",
+            "track": "scale",
+            "at": {
+             "said": "Keep that picture"
+            },
+            "from": 1.5,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "whole",
+            "track": "opacity",
+            "at": {
+             "said": "Keep that picture"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "copy",
+            "track": "opacity",
+            "at": {
+             "said": "and make"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "copy",
+            "track": "x",
+            "at": {
+             "said": "make a copy of it"
+            },
+            "from": 89.64,
+            "to": 0
+           },
+           {
+            "object": "slide",
+            "track": "value",
+            "at": {
+             "said": "slide one triangle down to meet its twin"
+            },
+            "from": 0,
+            "to": 0.3
+           },
+           {
+            "object": "slide",
+            "track": "value",
+            "at": {
+             "said": "Slide the next one across"
+            },
+            "from": 0.3,
+            "to": 0.6
+           },
+           {
+            "object": "slide",
+            "track": "value",
+            "at": {
+             "said": "Slide the last one up"
+            },
+            "from": 0.6,
+            "to": 0.9
+           }
+          ]
+         },
+         {
+          "id": "s6",
+          "say": "The big square is the same, and so are the four triangles. So the empty space must be the same too. But now it is a squared and b squared.",
+          "caption": "The big square is the same, and so are the four triangles. So the empty space must be the same too. But now it is a² and b².",
+          "ops": [
+           {
+            "op": "add",
+            "id": "same",
+            "at": {
+             "said": "So the empty space"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "slide",
+            "track": "value",
+            "at": {
+             "said": "a squared and b squared"
+            },
+            "from": 0.9,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "sum",
+            "track": "opacity",
+            "at": {
+             "said": "a squared and b squared"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s7",
+          "say": "So a squared plus b squared equals c squared, in every right triangle. Move the slider yourself, and watch one picture turn into the other.",
+          "caption": "So a² + b² = c², in every right triangle. Move the slider yourself, and watch one picture turn into the other.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "ask"
+           },
+           {
+            "op": "erase",
+            "id": "same"
+           },
+           {
+            "op": "add",
+            "id": "rule",
+            "at": {
+             "said": "in every right triangle"
+            }
+           }
+          ],
+          "cues": [
+           {
+            "object": "figure",
+            "part": "sum",
+            "track": "x",
+            "at": {
+             "said": "So a squared"
+            },
+            "from": 0,
+            "to": 12
+           },
+           {
+            "object": "figure",
+            "part": "equals",
+            "track": "opacity",
+            "at": {
+             "said": "equals"
+            },
+            "from": 0,
+            "to": 1
+           },
+           {
+            "object": "figure",
+            "part": "result",
+            "track": "opacity",
+            "at": {
+             "said": "equals"
+            },
+            "from": 0,
+            "to": 1
+           }
+          ]
+         },
+         {
+          "id": "s8",
+          "say": "Now use it on a triangle with sides you know.",
+          "ops": [
+           {
+            "op": "erase",
+            "id": "rule"
+           },
+           {
+            "op": "add",
+            "id": "try"
+           }
+          ],
+          "ask": "try"
          }
         ]
        }
@@ -2048,7 +3619,7 @@
            "x": 2,
            "y": 3,
            "width": 54,
-           "height": 59
+           "height": 56
           }
          },
          {
@@ -2056,9 +3627,9 @@
           "kind": "flow",
           "box": {
            "x": 2,
-           "y": 64,
+           "y": 60,
            "width": 54,
-           "height": 33
+           "height": 38
           }
          },
          {
@@ -2325,7 +3896,7 @@
            360
           ],
           "y": [
-           -11,
+           -14,
            11
           ],
           "xLabel": "Angle in degrees",

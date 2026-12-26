@@ -33,7 +33,7 @@ database schema changes. Both commands use port 8790, so stop one with Ctrl+C be
 Both commands run the preview Workers against an in-memory D1 database and set the site up through its own API, as its
 people would: the operator creates the organization, invites its administrator and loads the sample course, and the
 administrator invites the learner. The course ([workers/tests/fixtures/course-pack](workers/tests/fixtures/course-pack))
-has two practice sets, a study guide, an exam, and a learning of four lessons in different fields. Restarting clears your changes.
+has two practice sets, a study guide, an exam, and a learning of five lessons in different fields. Restarting clears your changes.
 
 `--persist <dir>` keeps the database and stored files in `dir` between runs, and prints the one-time links again until
 each person has a passkey.
