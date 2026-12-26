@@ -21,6 +21,7 @@ erDiagram
   learning_lectures ||--o{ lecture_pages : "draft and publication"
   learning_lectures ||--o{ lecture_reviews : "submitted for"
   learning_lectures ||--o{ lecture_narration : says
+  learning_lectures ||--o| rewritten_lectures : "rewritten since the daily sweep"
   learning_lectures ||--o{ lecture_media : shows
 ```
 

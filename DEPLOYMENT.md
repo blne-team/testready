@@ -315,6 +315,12 @@ For lecture feedback, check that `lecture_feedback` exists. If it does not, appl
 `CREATE INDEX` statements from `workers/schema.sql` before deploying the application Worker: the account export reads it,
 so without it **Download my data** fails as well as the feedback routes. Nothing else changes; the table starts empty.
 
+For the daily sweep to look only at lectures that changed, check that `rewritten_lectures` exists. If it does not, apply its
+`CREATE TABLE` and the two triggers after it, `lecture_pages_rewritten` and `lecture_pages_removed`, from
+`workers/schema.sql` before deploying the application Worker, then
+`INSERT INTO rewritten_lectures SELECT organization_id, id FROM learning_lectures`, so that the first sweep looks at every
+lecture once. Without the table no unused file is removed.
+
 ## Roll back
 
 `$WRANGLER rollback --config "$TESTREADY_APP_CONFIG"` returns the application Worker to its previous version; do the

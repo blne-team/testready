@@ -27,6 +27,7 @@ This is about the design of the tables, not their contents. Every table of today
 | `attempts`, `attempt_items`, `attempt_answers`, `attempt_mutations` | Keyed |
 | `stored_files`, `stored_file_uploads` | Keyed. The file's key starts with the organization |
 | `stored_file_sweep` | Kept, on the platform |
+| `rewritten_lectures` | New. The lectures whose clips the daily sweep looks at |
 | `learning_boards` | `boards`, keyed. Keeps title, goal, place and size. Its revision and write token go in phase 3 |
 | `board_items`, `tutor_proposals` | Replaced by board rooms in phase 3 |
 | `board_images` | Keyed. From phase 3 it also records whether its board still uses the image, as the room reports |

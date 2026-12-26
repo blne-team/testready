@@ -152,9 +152,12 @@ describe('stored files', () => {
     await sql(`UPDATE lecture_pages SET page = json_set(page, '$.steps', json_array(json_object('id', 's1', 'say', 'This is one.', 'ops', json_array()))) WHERE lecture_id = ? AND copy = 'draft'`, lecture)
     await sql(`INSERT INTO stored_files (organization_id, key, kind, bytes, created_at) SELECT ?, value ->> 'clip', 'narration_clip', 1, 0 FROM json_each(?)`, school, names)
     await sql(`INSERT INTO lecture_narration (organization_id, lecture_id, clip, said) SELECT ?, ?, value ->> 'clip', value ->> 'said' FROM json_each(?)`, school, lecture, names)
-    const read = await afterWindow(() => rowsRead(db => removeUnusedFiles({ ...env, DB: db })))
+    const sweep = () => afterWindow(() => rowsRead(db => removeUnusedFiles({ ...env, DB: db })))
+    const read = await sweep()
     const left = await env.DB.prepare('SELECT COUNT(*) AS count FROM lecture_narration WHERE organization_id = ?').bind(school).first('count')
     expect(left).toBe(clips - 1)
     expect(read).toBeLessThan(clips * 25)
+    // What its lectures say is not read again while nobody changes it.
+    expect(await sweep()).toBeLessThan(clips * 6)
   })
 })
