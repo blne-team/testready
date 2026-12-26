@@ -11,24 +11,24 @@ import { configEncryptionSecret, openSealed, sealSecret } from '../platform/cryp
 import { agentCalls, type AgentCalls, type AgentPlace, type AppFetch, type Refusal } from './app-call'
 
 /**
- * How an agent sees a lesson it wrote: a picture of part of a page's storyboard, which the site's own headless browser
+ * How an agent, or the assistant, sees a lesson it wrote: a picture of part of a page's storyboard, which the site's own headless browser
  * (Browser Run, the optional `BROWSER` binding) takes of the app's lesson view page. That browser is signed in as nobody.
- * It carries a ticket, a sealed cookie only this Worker can write, that names the agent's organization and session, one page of one draft
- * and a time soon past; the routes below read exactly that for it, in the agent's session, so a picture shows nothing the
- * agent may not read, and nothing once its connection ends.
+ * It carries a ticket, a sealed cookie only this Worker can write, that names the organization and session it looks in (an
+ * agent's, or for the assistant the person's own), one page of one draft and a time soon past; the routes below read exactly
+ * that for it, in that session, so a picture shows nothing the session may not read, and nothing once it ends.
  */
 const ticketCookie = 'testready-lesson-view'
 const ticketMs = 2 * minuteMs
 const ticketOwner = (env: Bindings) => ({ kind: 'lesson_view', id: ticketCookie, audience: env.APP_ORIGIN } as const)
 const ticket = z.strictObject({
-  organization: z.string().regex(uuidPattern), session: z.string(), lectureId: z.string().regex(uuidPattern), page: z.number().int().min(1), from: z.number().int().min(0), until: z.number(),
+  organization: z.string().regex(uuidPattern), session: z.string(), person: z.literal(true).optional(), lectureId: z.string().regex(uuidPattern), page: z.number().int().min(1), from: z.number().int().min(0), until: z.number(),
 })
 type Ticket = z.infer<typeof ticket>
 
 const lecturePath = (lectureId: string) => `/authoring/lectures/${lectureId}`
 
 /** Page `page` (from 1) of the draft lesson, with its header, as the agent reads it; null when it is out of reach or there is none. */
-async function draftPage({ json }: AgentCalls, lectureId: string, page: number) {
+export async function draftPage({ json }: AgentCalls, lectureId: string, page: number) {
   const first = await json({ method: 'GET', path: lecturePath(lectureId) })
   if (first.status !== 200) return null
   const { lecture, lesson } = first.body as LectureDraftRead

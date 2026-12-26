@@ -3,6 +3,7 @@ import { assistantLimits, type AssistantChange, type Permission } from '@testrea
 import { z } from 'zod'
 import { tool, type AgentTool, type ToolContext } from '../../mcp/tools/tool'
 import { tools as sharedTools } from '../../mcp/tools/tools'
+import { toBase64 } from '../../platform/crypto/digest'
 import { idField, validationMessages } from '../../platform/web/request'
 import type { AssistantChanges } from '../conversations/changes'
 
@@ -52,20 +53,21 @@ const own: AgentTool[] = [
   }),
 ]
 
-const offeredTo = (held: readonly Permission[]) => (entry: AgentTool) => !entry.outside && (!entry.needs || entry.needs.some(permission => held.includes(permission)))
+/** The tools for someone who holds `held` somewhere, and whose model reads pictures when it `sees`. */
+const offeredTo = (held: readonly Permission[], sees = false) => (entry: AgentTool) => !entry.outside && (sees || !entry.picture) && (!entry.needs || entry.needs.some(permission => held.includes(permission)))
 /** Whether someone who holds `held` can have it change anything. */
 export const changesSomething = (held: readonly Permission[]) => sharedTools(true).some(entry => entry.changes && offeredTo(held)(entry))
 /** Carries out what was proposed with tool `name`. */
 export const runShared = (context: ToolContext, name: string, input: Record<string, unknown>) => sharedTools(true).find(entry => entry.name === name)!.run(input, context)
 
 /**
- * The tools of one run, for someone who holds `held` somewhere. `read` hears each answer as the model gets it, and
+ * The tools of one run, for someone who holds `held` somewhere; its model `sees` pictures or does not. `read` hears each answer as the model gets it, and
  * `opened` what it opened, which the reply then rests on.
  */
-export function assistantTools(context: ToolContext, held: readonly Permission[], { run, changes, changed, read, opened }: {
-  run: string; changes: AssistantChanges; changed: (change: AssistantChange) => void; read: (text: string) => void; opened: (id: string) => void
+export function assistantTools(context: ToolContext, held: readonly Permission[], { run, sees, changes, changed, read, opened }: {
+  run: string; sees: boolean; changes: AssistantChanges; changed: (change: AssistantChange) => void; read: (text: string) => void; opened: (id: string) => void
 }): PiTool[] {
-  const offered = [...own, ...sharedTools(true).filter(offeredTo(held))]
+  const offered = [...own, ...sharedTools(true).filter(offeredTo(held, sees))]
   return [
     ...offered.map((entry): PiTool => ({
       name: entry.name, label: entry.name, description: entry.description, parameters: schemaOf(entry.input),
@@ -78,7 +80,7 @@ export function assistantTools(context: ToolContext, held: readonly Permission[]
           return answer(JSON.stringify({ waits: 'It is not done. The person sees it under your answer, and carries it out or turns it down there.' }))
         }
         const call = () => entry.run(input.data, context)
-        const { answer: { status, body }, changes: made } = entry.changes ? await changes.drafted(run, entry.name, input.data, context.calls, call) : { answer: await call(), changes: [] }
+        const { answer: { status, body, image }, changes: made } = entry.changes ? await changes.drafted(run, entry.name, input.data, context.calls, call) : { answer: await call(), changes: [] }
         made.forEach(changed)
         const text = (typeof body === 'string' ? body : JSON.stringify(body)).slice(0, assistantLimits.toolChars)
         if (status < 400) {
@@ -87,7 +89,8 @@ export function assistantTools(context: ToolContext, held: readonly Permission[]
           if (entry.name === 'open' && !['group', 'person', 'access'].includes(input.data.kind as string)) opened(input.data.id as string)
           if (entry.name === 'search_materials') for (const { material } of (body as { passages: { material: { id: string } }[] }).passages) opened(material.id)
         }
-        return answer(text, status >= 400)
+        const said = answer(text, status >= 400)
+        return image ? { ...said, content: [...said.content, { type: 'image' as const, data: toBase64(image.bytes), mimeType: image.type }] } : said
       },
     })),
     calculateTool,

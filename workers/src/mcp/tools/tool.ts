@@ -25,8 +25,10 @@ export interface AgentTool {
   description: string
   input: z.ZodObject
   changes?: Changes
-  /** For an agent someone connects alone: it takes files or whole texts, which such an agent has at hand, or answers a picture. */
+  /** For an agent someone connects alone: it takes files or whole texts, which such an agent has at hand. */
   outside?: true
+  /** Answers a picture: the assistant is offered it where its model reads pictures. */
+  picture?: true
   run: (args: Record<string, unknown>, context: ToolContext) => Promise<ToolAnswer>
 }
 
@@ -51,7 +53,7 @@ const next: Partial<Record<HostedErrorCode, string>> = {
   file_storage_limit: 'The person\'s storage is full: `used` of `limit` bytes. Tell them.',
   agent_file_too_large: 'Make the file smaller than `maxBytes`, or ask the person to add it in the editor.',
   lesson_view_unavailable: 'This site cannot take pictures. Rely on check_lesson, and ask the person to look at the storyboard.',
-  rate_limited: 'Wait ten seconds, then try once more.',
+  rate_limited: 'Wait ten seconds, or do something else first, then try once more.',
   image_provider_unavailable: 'No service makes images here. Draw an illustration instead, or ask the person for a picture.',
   ai_unavailable: 'The organization has not set this service up. Tell the person: it is under Manage, AI.',
   last_owner: 'An organization keeps at least one owner. Make someone else an owner first.',

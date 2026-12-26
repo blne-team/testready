@@ -114,7 +114,7 @@ export const lookTools = (person: boolean): AgentTool[] => [
     request: ({ lectureId, cursor: after }) => ({ method: 'GET', path: withQuery(`/authoring/lectures/${lectureId}/checks`, { cursor: after }) }),
   }),
   acting({
-    name: 'view_page', needs: ['content.read', 'learning.create'], outside: true,
+    name: 'view_page', needs: ['content.read', 'learning.create'], picture: true,
     description: `A picture of one page of a lecture's draft lesson as learners see it: up to ${storyboardLimits.frames} frames, each step as it ends and one that moves something also halfway through, each under its number and with its narration. A frame outlined in red has words cut off. It answers what each frame shows, \`next\` (the \`from\` of the frames after these, null after the last) and the page's \`problems\`. Look at every page you write.`,
     input: z.strictObject({
       lectureId: id, page: z.int().min(1).describe('The page\'s number in the lesson, from 1'),

@@ -50,8 +50,8 @@ route('PUT', '/lectures/:id/lesson', lessonSize, async c => {
   const id = param(c, 'id')
   const { revision, lang, macros, order, pages } = await parsed(c, lessonSaveBody, { details: true })
   const header: LessonHeader = { version: lessonSchemaVersion, lang, ...macros && { macros } }
-  const save = { header, order, pages }
   const store = sources(c)
+  const save = { header, order: order ?? [...new Set([...await store.pageOrder(id), ...pages.map(page => page.id)])], pages }
   const saved = await store.saveLesson(id, revision, save)
   if (saved !== null) {
     return c.json({ revision: saved, problems: lessonProblems({ pages }) } satisfies LessonChange)

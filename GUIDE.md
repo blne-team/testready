@@ -715,7 +715,7 @@ check the agent's name and where its access goes, and choose its access:
 - **Read:** the learnings, collections, materials and question banks available to your account.
 - **Read and draft:** also create learnings, write drafts of their syllabus and lectures, write each lecture's lesson
   (`lesson_guide` says how to write a good one, `check_lesson` lists what to improve, and `view_page` shows the agent
-  a page as learners see it, where the site has a browser for it), upload or generate lesson images, prepare narration, and bring sources as materials: the text of a collection's material draft (with content
+  a page as learners see it, where the site has a browser for it), correct part of a page, upload or generate lesson images, prepare narration, and bring sources as materials: the text of a collection's material draft (with content
   rights on the collection) or of your own material in a learning. Agents send text and images up to 1 MB; you
   attach original files and larger images in the editor.
 

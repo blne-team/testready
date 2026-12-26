@@ -19,6 +19,9 @@ export function drafted(told: string, on: { id?: string }, answers: Answer[]): S
     const steps: (() => Step)[] = [
       () => ['save_learning', { courseId: on.id, title: 'Fire safety', description: 'How a fire starts and stops.', modules: [{ title: 'The basics', lectures: [{ title: 'What a fire needs', objectives: 'Name the three things a fire needs.' }] }] }],
       () => ['write_lesson', { lectureId: lecture!.id, revision: lecture!.revision, lang: 'en', order: [page.id], pages: [page] }],
+      // It looks at the page as learners see it, and puts right what it finds.
+      () => ['view_page', { lectureId: lecture!.id, page: 1 }],
+      () => ['correct_page', { lectureId: lecture!.id, revision: answers[2]!.revision, page: 1, replace: [{ id: 'rule', find: 'Heat, fuel and air.', with: 'Heat, fuel and oxygen.' }] }],
       () => 'I drafted one lecture. It still needs questions.',
     ]
     return steps[answers.length]!()

@@ -82,7 +82,7 @@ Each check has a name, a place and a suggested fix, so a person or an agent can 
 
 A lesson can be rebuilt at any step, so the storyboard is the same page view drawn many times at a small size, each picture as it comes near the window.
 
-A connected agent gets the same pictures from `view_page`. [Preparing lectures with an agent](authoring-with-agents.md#3-a-way-to-see-the-lesson) says how.
+A connected agent gets the same pictures from `view_page`. [Preparing lectures with an agent](authoring-with-agents.md#3-a-way-to-see-the-lesson-built) says how.
 
 ### One author, one fresh reviewer
 

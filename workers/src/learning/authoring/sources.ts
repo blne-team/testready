@@ -76,6 +76,13 @@ export class AuthoringSources extends AuthoringStore {
     return changed ? revision + 1 : null
   }
 
+  /** The ids of the draft lesson's pages in order, for a save that keeps it. */
+  async pageOrder(id: string) {
+    const { results } = await this.prepare(`SELECT page.id ${ofKind.lecture.from} JOIN lecture_pages page ON ${onLessonPage('page', 'l.id', 'draft')}
+      WHERE l.organization_id = ?1 AND l.id = ?3 AND ${author('edit')} ORDER BY page.position`, id).all<{ id: string }>()
+    return results.map(page => page.id)
+  }
+
   /** Takes the draft lesson away at `revision`, so the lecture has none, as before one was written, and in an own learning, where the draft is what is studied, is not open either; its new revision, or null when nothing changed. */
   async removeLesson(id: string, revision: number) {
     const token = newId()
