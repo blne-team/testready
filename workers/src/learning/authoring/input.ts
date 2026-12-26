@@ -71,18 +71,18 @@ const distinct = (ids: string[]) => new Set(ids).size === ids.length
 /**
  * `PUT /lectures/:id/lesson`: a save of the draft lesson at the revision the author read: its language and macros, the
  * ids of every page it is to hold in order (`order`), and the pages it writes now (`pages`, each named in `order`), new or
- * replacing the page of their id; a page `order` leaves out goes. A lesson larger than one request's body saves in several,
+ * replacing the page of their id; a page `order` leaves out goes. Without `order` every page stays where it is, and new ones go last. A lesson larger than one request's body saves in several,
  * each keeping the pages saved before it (`requestBodyLimits.lesson`).
  */
 export const lessonBody = z.strictObject({
   revision: revisionField,
   lang: languageTag.describe('The lesson\'s content language'),
   macros: lessonMacros.optional().describe('TeX macros for every formula of the lesson'),
-  order: z.array(lessonId).min(1).refine(distinct, 'Each page is listed once')
-    .describe('The id of every page the lesson holds after this save, in order; a page left out is deleted'),
+  order: z.array(lessonId).min(1).refine(distinct, 'Each page is listed once').optional()
+    .describe('The id of every page the lesson holds after this save, in order; a page left out is deleted. Leave `order` out to keep every page where it is, new ones last'),
   pages: z.array(lessonPage).refine(pages => distinct(pages.map(page => page.id)), 'Each page is written once')
-    .describe('The pages this save writes, new or replacing the page of the same id; every page saved before and still in order is kept'),
-}).refine(({ order, pages }) => pages.every(page => order.includes(page.id)), { path: ['order'], message: 'The order names every page written' })
+    .describe('The pages this save writes, new or replacing the page of the same id; every other page is kept, unless `order` leaves it out'),
+}).refine(({ order, pages }) => !order || pages.every(page => order.includes(page.id)), { path: ['order'], message: 'The order names every page written' })
 /** `PUT …/lectures/:id/lesson` as the route reads it: `lessonBody`, once its pages' plot expressions fit one save. */
 export const lessonSaveBody = withinPlotBudget(({ pages }) => Array.isArray(pages)
   ? (pages as ({ objects?: unknown } | null)[]).flatMap(page => Array.isArray(page?.objects) ? page.objects as unknown[] : []) : [], lessonBody)

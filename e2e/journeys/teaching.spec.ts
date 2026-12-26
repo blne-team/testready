@@ -42,6 +42,9 @@ test('a teacher starts a course, has a lecture drafted, takes a draft back, and 
   await panel.getByRole('link', { name: 'What a fire needs' }).click()
   await expect(page).toHaveURL(/teach\/lectures/)
   await expect(page.getByRole('main').getByText('What a fire needs').first()).toBeVisible()
+  // It saw its page as learners do, and corrected a word of it. The storyboard draws a step as one scrolls to it.
+  await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Take one away, and it goes out.' }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('main').getByText('Heat, fuel and oxygen.').first()).toBeVisible()
   await teacher.audit('a drafted lecture')
   await teacher.page.goBack()
   await panel.getByRole('button', { name: `${words('commonUndo')} · What a fire needs` }).click()

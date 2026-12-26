@@ -59,9 +59,11 @@ The core text holds the teaching rules, such as one new idea a step, ask before 
 | Who | How |
 | --- | --- |
 | **The teacher** | The [storyboard](lesson-presentation.md#the-storyboard) and the preview in the lecture editor |
-| **Any agent** | `view_page` returns a picture of up to six frames of one page: each step as it ends, and one that moves something also halfway through |
+| **Any agent, and our assistant** where its model reads pictures | `view_page` returns a picture of up to six frames of one page: each step as it ends, and one that moves something also halfway through |
 
 The Worker cannot draw a page, so Cloudflare's Browser Run opens it and takes the picture. This replaces the `describe_step` planned before: a picture shows an agent what crowds, collides or is cut off, which a list of objects does not. The Workers Free plan allows 10 minutes of browser time a day and one picture every 10 seconds, enough for an agent working page by page. A deployment without the binding answers `lesson_view_unavailable`, and the checks still work. [Agents through MCP](saas.md#agents-through-mcp) says how the browser is let in.
+
+**What it finds wrong it corrects in place** (`correct_page`): a piece of text, such as one line of a drawing, some fields of an object or step, or a part added or taken out. Sending a whole page again for one label costs as much as writing it, and other parts change on the way.
 
 ### 4. Upload links for large files
 
@@ -78,7 +80,7 @@ A lecture gains one state between draft and published: **submitted**. A teacher 
 
 **25 December 2026.** Fresh agents each wrote one page on a subject of a givemotion demo, the proof of a² + b² = c² or the water cycle, with nothing but the guide and pictures of their page. In stills the pages came close to the demos, and unlike them they can be operated. This was one run of each, judged by eye, and movement was not compared.
 
-- **Seeing the page matters.** An agent that could not see its page wrote a sound proof with words cut off and colours lost. The built-in assistant has no `view_page` yet.
+- **Seeing the page matters.** An agent that could not see its page wrote a sound proof with words cut off and colours lost. The built-in assistant had no `view_page` then. It has now, but has not been tried this way with a real model.
 - **Drawing guidance helps some subjects more.** With the topic on how a page looks, the proof's figure was larger and more solid. The water cycle was good with the guide as it was before, too.
 - **What the format could not do,** in the agents' own reports: draw a line on in its own colour, move a part along a path, repeat a movement such as rain, set larger words beside a figure, and show an agent more than one moment within a step.
 

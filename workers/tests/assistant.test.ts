@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { agentSession, asAgent } from './helpers/agents'
 import { transcriptionProbe } from '../src/ai/media/transcription-probe'
 import { removeUnusedFiles } from '../src/learning/storage/stored-file-uses'
-import { expectStatus, json, streamStatus, upload } from './helpers/api'
+import { api, call, expectStatus, json, streamStatus, upload } from './helpers/api'
+import { browserDouble } from './helpers/browser'
 import { citedMaterial, lectureFixture } from './helpers/authoring'
 import { lessonImage, lessonSave, pixel, sampleLesson } from './helpers/lessons'
 import { fishAudioDouble, fishAudioKey } from './helpers/fish-audio'
@@ -503,6 +504,44 @@ describe('changing things', () => {
     expect(written).toMatchObject({ act: 'changed', names: { item: 'Empty' } })
     await json(await teacher.does(written.id, 'undo'))
     expect((await read(`/authoring/lectures/${lecture.id}`)).lecture).toMatchObject({ lesson: null, revision: 2 })
+  })
+
+  it('looks at the page it wrote, corrects a part of it, and takes the whole back', async () => {
+    const fixture = await lectureFixture()
+    const { org, lecture } = fixture
+    await giveModel(org, ...seeing)
+    const teacher = changing(org, org.owner)
+    const read = async () => json(await org.call(org.owner, `/authoring/lectures/${lecture}`))
+    const before = await read()
+    const [page] = before.lesson.pages
+    const look = (): [string, object] => ['view_page', { lectureId: lecture, page: 1 }]
+    const correct = (say: string, step: number): [string, object] => ['correct_page', { lectureId: lecture, revision: before.lecture.revision + step, page: 1, steps: [{ id: page.steps[0].id, say }] }]
+    does(look, () => correct('First try.', 0), look, () => correct('Second try.', 1), look)
+    const { turn: { changes } } = await teacher.ask(newId(), { question: 'Make the first step clearer.' })
+    const { messages, tools } = modelProvider.lastChat().body
+    expect(tools!.map(tool => tool.function.name)).toContain('view_page')
+    // It gets the picture with what the picture shows, and of three only the latest two.
+    const answers = [...toolResults(messages).values()]
+    expect(answers[4]).toMatchObject({ page: page.id, revision: before.lecture.revision + 2, frames: expect.any(Array) })
+    const pictures = messages.flatMap(message => Array.isArray(message.content) ? message.content.flatMap(part => part.image_url?.url ?? []) : [])
+    expect(pictures).toEqual(Array(assistantLimits.toolPictures).fill(`data:image/jpeg;base64,${btoa('picture')}`))
+    expect(messages.map(messageText).filter(text => text.includes('no longer see this picture'))).toHaveLength(1)
+    // The site's browser reads the page with the ticket, in the person's own session, and nothing else of theirs.
+    const { cookies: [carried] } = browserDouble.taken.at(-1)!
+    const cookie = `${carried!.name}=${carried!.value}`
+    expect((await json(await call(`${api}/lesson-view`, { cookie }))).lesson.pages[0].steps[0].say).toBe('Second try.')
+    expect((await call(org.path(`/authoring/lectures/${lecture}`), { cookie })).status).toBe(401)
+
+    expect(changes).toMatchObject([{ act: 'changed', item: { kind: 'lecture', id: lecture }, undo: true }])
+    await json(await teacher.does(changes[0]!.id, 'undo'))
+    expect((await read()).lesson.pages).toEqual(before.lesson.pages)
+
+    // A model that reads no pictures is offered none, and can still correct.
+    await giveModel(org)
+    says('Yes?')
+    await teacher.ask(newId())
+    const offered = modelProvider.lastChat().body.tools!.map(tool => tool.function.name)
+    expect([offered.includes('view_page'), offered.includes('correct_page')]).toEqual([false, true])
   })
 
   it('puts a syllabus back in its order, whatever else it changed, and not once somebody moved its parts', async () => {

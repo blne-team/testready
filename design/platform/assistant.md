@@ -54,6 +54,8 @@ TestReady is a learning system built around an agent. A button floats on every p
 
 **Undo puts back what was there before its first change of a thing in that answer.** It is refused once somebody else has touched the thing since, and a course, learning or module is only taken away while nothing else was put in it. So undoing never costs anyone work. The pictures it took away are kept while they can be put back (`assistant_change_files`), which ends with the run's record.
 
+**It looks at the lesson pages it writes,** where its model reads pictures, and corrects a part of one without writing the rest again ([how](../authoring-with-agents.md#3-a-way-to-see-the-lesson-built)). Each picture is paid for again with every request that follows, so only the latest `assistantLimits.toolPictures` stay in the conversation.
+
 **A longer allowance for work.** An answer that may change something can make 40 model requests, one that only talks 8 (`assistantLimits`). If it stops half way, what it changed stays in sight with its Undo.
 
 **Confirming is the Worker's rule, not the model's.** A document it reads could tell it to publish something. A change of the third kind is stored as a suggestion, and only the person's own press carries it out.

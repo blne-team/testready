@@ -79,7 +79,7 @@ Adding a tool for each call of the API would make more than 60. Anthropic's advi
 | **Prepare** (drafts) | |
 | `save_course`, `save_learning`, `save_module`, `save_lecture`, `save_exam` | Create one, or save it at the revision read |
 | `save_practice_set` | The same, with its questions a batch at a time. A question that is changed keeps its place and its picture unless the call names others |
-| `order_syllabus`, `write_lesson`, `prepare_narration` | The order of a learning, the pages of a lesson, and its voice |
+| `order_syllabus`, `write_lesson`, `correct_page`, `prepare_narration` | The order of a learning, the pages of a lesson, part of one page, and its voice |
 | `save_material`, `write_material_sections`, `add_lesson_media` | A material with its text, and an image, animation or drawing for a lesson |
 | **Manage** (what others notice) | |
 | `publish` | Make drafts what learners see, or withdraw them, several of a learning at once |
@@ -87,6 +87,8 @@ Adding a tool for each call of the API would make more than 60. Anthropic's advi
 | `save_group`, `save_settings` | Create or rename a group and change its members, and save a section of the settings |
 
 **A tool says what it changes** (`changes` in [tool.ts](../../workers/src/mcp/tools/tool.ts)): nothing, drafts, or what others see (`shared`). A connected agent's client learns from it when to ask its person. [Our assistant](assistant.md#how-it-works) saves drafts with Undo, and leaves the last kind to a press.
+
+**The assistant has `view_page` where its model reads pictures** (`picture`), and none of the tools that take files or whole texts (`outside`).
 
 **`write_lesson` does not carry its form.** The guide has it, a kind at a time, with a whole page as an example. The Worker checks a page as strictly as before and answers each problem with its path.
 

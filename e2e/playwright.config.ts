@@ -32,7 +32,8 @@ export default defineConfig({
   use: { baseURL: origin, channel: 'chrome', launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: {
     command: `pnpm --dir ../frontend exec vite build --logLevel warn && node ../workers/scripts/preview-local.mjs --links ${linksFile} --outbound e2e/provider.ts`,
-    env: { TESTREADY_PREVIEW_PORT: String(port) }, timeout: 120_000,
+    // With CI set, the browser that takes the assistant's pictures starts without its sandbox, which containers do not allow. It opens the site's own pages alone.
+    env: { TESTREADY_PREVIEW_PORT: String(port), CI: '1' }, timeout: 120_000,
     // It answers requests while it is still being set up, and says when everyone in it exists.
     wait: { stdout: /TestReady local preview: / },
   },

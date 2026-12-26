@@ -79,6 +79,25 @@ async function wholeLesson(calls: AgentCalls, id: string) {
   return { header: first.lecture.lesson, pages }
 }
 
+/** A draft lesson as a save of some of its pages changes it: `written` names those, of the pages as they were. */
+const lessonDraft = (written: (input: Input, pages: LessonPage[]) => unknown[]): Draft => ({
+  kind: 'lecture', id: input => input.lectureId as string, saved: body => body, path: authoring('lectures'),
+  async before(calls, id, input) {
+    const now = await wholeLesson(calls, id)
+    if (!now) return { method: 'DELETE', path: `/authoring/lectures/${id}/lesson` }
+    const { version: _version, ...header } = now.header
+    const changes = written(input, now.pages)
+    return put(`/authoring/lectures/${id}/lesson`, { ...header, order: now.pages.map(page => page.id), pages: now.pages.filter(page => changes.includes(page.id)) } satisfies LessonBody)
+  },
+  files: body => (body as LessonBody).pages.flatMap(page => page.objects.flatMap(object => 'media' in object ? object.media : [])),
+  merged(first, second) {
+    if (first.method === 'DELETE') return first
+    const [older, newer] = [first.body as LessonBody, second.body as LessonBody]
+    const known = new Set(older.pages.map(page => page.id))
+    return { ...first, body: { ...older, pages: [...older.pages, ...newer.pages.filter(page => !known.has(page.id) && older.order.includes(page.id))] } }
+  },
+})
+
 const drafts: Record<string, Draft> = {
   save_course: {
     kind: 'course', id: input => input.courseId as string | undefined, saved: ({ collection }: { collection: { id: string; title: string; revision: number } }) => collection, path: id => `/collections/${id}`,
@@ -137,22 +156,8 @@ const drafts: Record<string, Draft> = {
       return now && put(`/exams/${id}`, pick(now.exam, 'collectionId', 'title', 'minutes', 'passPercent', 'sections'))
     },
   },
-  write_lesson: {
-    kind: 'lecture', id: input => input.lectureId as string, saved: body => body, path: authoring('lectures'),
-    async before(calls, id, { pages }) {
-      const now = await wholeLesson(calls, id)
-      if (!now) return { method: 'DELETE', path: `/authoring/lectures/${id}/lesson` }
-      const { version: _version, ...header } = now.header
-      return put(`/authoring/lectures/${id}/lesson`, { ...header, order: now.pages.map(page => page.id), pages: now.pages.filter(page => (pages as { id: string }[]).some(written => written.id === page.id)) } satisfies LessonBody)
-    },
-    files: body => (body as LessonBody).pages.flatMap(page => page.objects.flatMap(object => 'media' in object ? object.media : [])),
-    merged(first, second) {
-      if (first.method === 'DELETE') return first
-      const [older, newer] = [first.body as LessonBody, second.body as LessonBody]
-      const known = new Set(older.pages.map(page => page.id))
-      return { ...first, body: { ...older, pages: [...older.pages, ...newer.pages.filter(page => !known.has(page.id) && older.order.includes(page.id))] } }
-    },
-  },
+  write_lesson: lessonDraft(({ pages }) => (pages as { id: string }[]).map(page => page.id)),
+  correct_page: lessonDraft(({ page }, pages) => pages.slice(page as number - 1, page as number).map(({ id }) => id)),
 }
 
 /** What a tool that others would notice does, in the names of those it is about. */

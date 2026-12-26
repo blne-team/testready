@@ -114,7 +114,7 @@ A lesson is a board built up in steps while a voice explains it. The learner set
 1. Read the learning (open) and the sections you will teach from (read_material). Take facts, terms and numbers from them and cite them.
 2. Plan before you write: the lecture's objectives, one page for each idea, the steps of each page, and where the learner answers. If a person is with you, show them the plan first.
 3. Read the topics you need here: look and format always; figures for anything drawn; motion for timing and movement; questions for question stops.
-4. Write one page (write_lesson), its figure first and complete. Fix every problem it returns, look at it (view_page) and correct the drawing. Then add the steps and the movement, look again, name its three worst faults and fix them. Do that at least twice before the next page. Where you have no view_page, answer the questions of topic review from the coordinates.
+4. Write one page (write_lesson), its figure first and complete. Fix every problem it returns, look at it (view_page) and correct the drawing. To correct a page send only what changes (correct_page), never the whole page again. Then add the steps and the movement, look again, name its three worst faults and fix them. Do that at least twice before the next page. Where you have no view_page, answer the questions of topic review from the coordinates.
 5. When all pages are good, run check_lesson over the whole lesson, then prepare_narration until nothing remains. Publishing is the person's decision.
 
 ## What makes it teach
@@ -251,11 +251,11 @@ A question object holds one \`item\`: a \`prompt\` (Markdown), an \`interaction\
     about: 'what to look for in the pictures and the checks',
     text: `# Reviewing a lesson
 
-view_page answers a picture of up to ${storyboardLimits.frames} frames of one page: each step as it ends, and one that moves something also halfway through its longest movement. Look at every page this way before you say you are done.
+view_page answers a picture of up to ${storyboardLimits.frames} frames of one page: each step as it ends, and one that moves something also halfway through its longest movement. Look at every page this way before you say you are done, and again after you corrected it.
 
 In each frame ask:
 1. Where does the eye go first? Is that what this step is about?
-2. Can every word be read? A frame marked in red has words cut off: enlarge the box, shorten the words or start a new page.
+2. Can every word be read? A frame marked in red has words cut off: enlarge the box, shorten the words or start a new page. For a box, correct_page takes {"objects": [{"id": …, "box": {…}}]}, and for a word or a line of a drawing, replace.
 3. Does anything touch or cover something it should not? Are labels next to what they name?
 4. Is there a large empty area, or is everything in one corner?
 5. Halfway through a movement, does the drawing still make sense? In a model, is what the step names in sight, and does everything meet where it should?

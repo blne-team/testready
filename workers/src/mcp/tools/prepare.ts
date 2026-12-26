@@ -8,6 +8,8 @@ import { idField as id, optionalTrimmedField, revisionField, trimmedField } from
 import { rasterImageContentType } from '../../platform/storage/stored-objects'
 import { lectureCreateBody, learningCreateBody, lectureImageBody, lessonBody, moduleBody, syllabusBody } from '../../learning/authoring/input'
 import type { AgentCalls } from '../app-call'
+import { draftPage } from '../lesson-view'
+import { corrected, corrections, namingParts } from './page-corrections'
 import { acting, tool, wrong, type AgentTool, type ToolRefusal, type ToolRequest } from './tool'
 
 const writes = ['content.write', 'learning.create'] as const satisfies readonly Permission[]
@@ -147,12 +149,28 @@ export const prepareTools: AgentTool[] = [
   }),
   tool({
     name: 'write_lesson', needs: writes, changes: 'drafts',
-    description: `Writes pages of a lecture's draft lesson. Read the guide first: lesson, format, and the topics your page needs, which have the whole form of a page. One call carries at most ${Math.floor(requestBodyLimits.lesson / kibibyte)} KiB, so write one page or a few at a time, each call with the revision the one before answered. A page whose form is wrong comes back with the path of each problem, and nothing is saved. A save answers the new revision and \`problems\`, what the checks find in those pages: fix them.`,
+    description: `Writes pages of a lecture's draft lesson. Read the guide first: lesson, format, and the topics your page needs, which have the whole form of a page. One call carries at most ${Math.floor(requestBodyLimits.lesson / kibibyte)} KiB, so write one page or a few at a time, each call with the revision the one before answered. To change part of a page already written, use correct_page. A page whose form is wrong comes back with the path of each problem, and nothing is saved. A save answers the new revision and \`problems\`, what the checks find in those pages: fix them.`,
     input: z.strictObject({
       lectureId: id, ...lessonFields, macros: z.record(z.string(), z.string()).optional().describe('TeX macros for every formula of the lesson'),
-      pages: z.array(z.record(z.string(), z.unknown())).describe('The pages this call writes, each {id, regions, objects, steps}: new, or in place of the page of its id. Pages written before and still in `order` stay'),
+      pages: z.array(z.record(z.string(), z.unknown())).describe('The pages this call writes, each {id, regions, objects, steps}: new, or in place of the page of its id'),
     }),
     request: ({ lectureId, ...lesson }) => ({ method: 'PUT', path: `/authoring/lectures/${lectureId}/lesson`, body: lesson }),
+  }),
+  acting({
+    name: 'correct_page', needs: writes, changes: 'drafts',
+    description: 'Changes part of one page of a lecture\'s draft lesson and leaves the rest as it is, so you send only what changes. `replace` changes a piece of text inside a part, such as one element of an illustration\'s svg or a sentence of what a step says. `objects`, `steps` and `regions` change fields of parts, or add parts. Answers the new revision and `problems`, as write_lesson does. A correction whose page would be wrong saves nothing, and says what is wrong with which part.',
+    input: z.strictObject({
+      lectureId: id, revision: revisionField, page: z.int().min(1).describe('The page\'s number in the lesson, from 1'), ...corrections.shape,
+    }),
+    async run({ lectureId, revision: at, page: number, ...changes }, { calls }) {
+      const draft = await draftPage(calls, lectureId, number)
+      if (!draft) return { status: 404, body: { error: 'not_found' } }
+      const made = corrected(draft.page, changes)
+      if ('refused' in made) return refuse(made.refused)
+      const { version: _version, ...header } = draft.header
+      const saved = await calls.json({ method: 'PUT', path: `/authoring/lectures/${lectureId}/lesson`, body: { ...header, revision: at, pages: [made.page] } })
+      return { ...saved, body: namingParts(saved.body, made.page) }
+    },
   }),
   tool({
     name: 'add_lesson_media', needs: writes, changes: 'drafts', outside: true,

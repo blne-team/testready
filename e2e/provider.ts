@@ -28,14 +28,15 @@ export default async function answer(request: Request): Promise<Response | undef
   const system = messageText(asked.messages[0])
   if (system.startsWith('This is a connection test.')) return completion(asked, { tool_calls: [toolCall('ready', 'submit_result', { status: 'READY' })] })
   // The assistant, in each of its jobs: it says what it was told of the page, so that a journey can check it.
-  const said = asked.messages.findLast(message => message.role === 'user')
+  const asking = asked.messages.findLastIndex(message => message.role === 'user' && messageText(message).startsWith('<page>'))
+  const said = asked.messages[asking] ?? asked.messages.findLast(message => message.role === 'user')
   const told = messageText(said)
   const page = /<page>\n(.*)\n<\/page>/.exec(told)?.[1]
   if (page) {
     // Long enough for someone to close the page meanwhile.
     if (told.endsWith(slowly)) await setTimeout(5000)
     if (Array.isArray(said?.content) && said.content.some(part => part.image_url)) return completion(asked, { content: 'I see the picture you show me.' })
-    const answers = [...toolResults(asked.messages.slice(asked.messages.findLastIndex(message => message.role === 'user'))).values()]
+    const answers = [...toolResults(asked.messages.slice(asking)).values()]
     const looked = answers.length > 0
     if (system.includes('this teacher\'s assistant') || system.includes('run their organization')) {
       const next = drafted(told, JSON.parse(page), answers)

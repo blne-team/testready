@@ -28,9 +28,10 @@ export const assistantLimits = {
   spokenMs, spokenBytes: speechClipBytes(spokenMs),
   /**
    * A picture shown with a question. The browser makes it fit, which leaves handwriting readable, and every model request
-   * of a run sends it again. Of earlier turns' pictures the latest `historyPictures` go along.
+   * of a run sends it again. Of earlier turns' pictures the latest `historyPictures` go along, and of those its tools
+   * answered in the run the latest `toolPictures`: a page before and after it was corrected.
    */
-  pictureBytes: 600 * kibibyte, historyPictures: 2,
+  pictureBytes: 600 * kibibyte, historyPictures: 2, toolPictures: 2,
 } as const
 
 const id = z.uuid()

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
-import { agentLimits, agentRequestLimits, agentScope, newId, sectionBatches, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
+import { agentLimits, agentRequestLimits, agentScope, newId, sectionBatches, type LessonPage, type MaterialSection, dayMs, minuteMs } from '@testready/shared'
 import { AGENT_SESSION_HEADER } from '../src/platform/web/agent-endpoints'
 import { mcpHandler } from '../src/mcp/server'
 import { account, api, call, expectStatus, json, origin, sessionToken, streamStatus, upload } from './helpers/api'
@@ -17,7 +17,7 @@ import {
 } from './helpers/agents'
 
 const readTools = ['list', 'open', 'checkpoint_questions', 'search_materials', 'read_material', 'guide', 'check_lesson', 'view_page']
-const writeTools = ['save_course', 'save_learning', 'save_module', 'save_lecture', 'order_syllabus', 'write_lesson', 'add_lesson_media', 'prepare_narration', 'save_material', 'write_material_sections',
+const writeTools = ['save_course', 'save_learning', 'save_module', 'save_lecture', 'order_syllabus', 'write_lesson', 'correct_page', 'add_lesson_media', 'prepare_narration', 'save_material', 'write_material_sections',
   'save_practice_set', 'save_exam']
 const sharedTools = ['publish', 'set_access', 'save_group', 'save_settings']
 
@@ -832,8 +832,8 @@ describe('what stays with people', () => {
       ['save_group', { name: 'Evening' }], ['save_group', { groupId: newId(), name: 'Evening', revision: 0 }], ['save_group', { groupId: newId(), add: 'a@b.example' }], ['save_group', { groupId: newId(), remove: newId() }],
       ['save_settings', { section: 'subjects', value: [], expected: [] }],
     ]
-    // The guide makes no request, and a view several (`a lesson an agent looks at`, below).
-    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => !['guide', 'view_page'].includes(name))
+    // The guide makes no request, and a view and a correction read the page first (`a lesson an agent looks at`, below).
+    const listed = (await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => !['guide', 'view_page', 'correct_page'].includes(name))
     expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(listed.sort())
     for (const [name, args] of calls) {
       const result = await rpc('tools/call', { name, arguments: args })
@@ -904,6 +904,57 @@ describe('a lesson an agent looks at', () => {
     const [connected] = await connectedAgents(staff.cookie)
     await expectStatus(call(`${api}/account/agents/${org.id}/${connected.id}`, { cookie: staff.cookie, method: 'DELETE' }), 204)
     expect((await lessonView(ticket)).status).toBe(404)
+  })
+
+  it('is corrected a part at a time, and the rest stays as it is', async () => {
+    const { org, staff, author: staffAuthor, lecture: lectureId, revision } = await staffed()
+    const { token } = await connectAgent(org, staff)
+    await initialize(token)
+    const lesson = sampleLesson()
+    lesson.pages.push({
+      id: 'p2', regions: [{ id: 'more', kind: 'flow', box: { x: 0, y: 0, width: 100, height: 100 } }],
+      objects: ['one', 'two'].map(id => ({ id, region: 'more', kind: 'heading' as const, text: `Part ${id}` })),
+      steps: ['one', 'two'].map(id => ({ id: `show-${id}`, say: `This is ${id}.`, ops: [{ op: 'add' as const, id }] })),
+    })
+    await expectStatus(staffAuthor(`/lectures/${lectureId}/lesson`, 'PUT', lessonSave(revision, lesson)), 200)
+    const pages = async () => lessonRead(await callTool(token, 'open', { kind: 'lecture', id: lectureId })).pages as LessonPage[]
+    const correct = (at: number, changes: object, page = 2) => callTool(token, 'correct_page', { lectureId, revision: at, page, ...changes })
+
+    expect(await correct(revision + 1, {
+      replace: [{ id: 'one', find: 'Part', with: 'Section' }, { id: 'show-two', find: 'is two', with: 'comes first' }],
+      objects: [{ id: 'three', region: 'more', kind: 'text', text: 'Three.' }], steps: [{ id: 'show-three', say: '', ops: [{ op: 'add', id: 'three' }] }],
+      stepOrder: ['show-two', 'show-one', 'show-three'],
+    })).toEqual({ isError: false, body: { revision: revision + 2, problems: [] } })
+    const corrected = {
+      ...lesson.pages[1], objects: [{ id: 'one', region: 'more', kind: 'heading', text: 'Section one' }, lesson.pages[1]!.objects[1], { id: 'three', region: 'more', kind: 'text', text: 'Three.', color: 'ink' }],
+      steps: [{ id: 'show-two', say: 'This comes first.', ops: [{ op: 'add', id: 'two' }] }, lesson.pages[1]!.steps[0], { id: 'show-three', say: '', ops: [{ op: 'add', id: 'three' }] }],
+    }
+    expect(await pages()).toEqual([lesson.pages[0], { ...corrected, objects: corrected.objects.map(object => expect.objectContaining(object!)) }])
+    expect((await agentsOf('lecture.lesson_written', lectureId)).at(-1)).toBe('Study Agent')
+    expect(await correct(revision + 2, { remove: ['three', 'show-three'] })).toMatchObject({ isError: false, body: { revision: revision + 3 } })
+    const before = await pages()
+    expect(before[1]!.objects.map(object => object.id)).toEqual(['one', 'two'])
+
+    // What does not fit says which part is wrong, and saves nothing.
+    const refused = async (changes: object, issue: string) =>
+      expect(await correct(revision + 3, changes)).toMatchObject({ isError: true, body: { error: 'invalid_request', issues: [expect.stringContaining(issue)] } })
+    await refused({ remove: ['two'] }, 'show-two.ops.0: This page has no object "two"')
+    await refused({ objects: [{ id: 'one', colour: 'red' }] }, 'one: ')
+    await refused({ replace: [{ id: 'one', find: 'Part', with: 'x' }] }, '"one" does not have the text "Part"')
+    await refused({ replace: [{ id: 'one', find: 'o', with: 'x' }] }, 'times')
+    await refused({ replace: [{ id: 'four', find: 'o', with: 'x' }] }, 'no part "four"')
+    await refused({ steps: [{ id: 'one', say: '' }] }, 'one of the page\'s objects')
+    await refused({ stepOrder: ['show-one'] }, 'show-two, show-one')
+    expect(await correct(revision + 2, { remove: ['one'] })).toMatchObject({ isError: true, body: { error: 'invalid_request' } })
+    expect(await correct(revision + 2, { objects: [{ id: 'one', text: 'Late' }] })).toMatchObject({ isError: true, body: { error: 'management_conflict' } })
+    expect(await correct(revision + 3, {}, 3)).toMatchObject({ isError: true, body: { error: 'not_found' } })
+    expect(await pages()).toEqual(before)
+
+    // A page written without an order goes last.
+    const { lang } = lesson
+    const third = { ...lesson.pages[1]!, id: 'p3', regions: [{ ...lesson.pages[1]!.regions[0]!, id: 'last' }], objects: [{ id: 'end', region: 'last', kind: 'text', text: 'The end.' }], steps: [{ id: 'finish', say: '', ops: [{ op: 'add', id: 'end' }] }] }
+    expect((await callTool(token, 'write_lesson', { lectureId, revision: revision + 3, lang, pages: [third] })).isError).toBe(false)
+    expect((await pages()).map(page => page.id)).toEqual(['p1', 'p2', 'p3'])
   })
 
   it('answers why there is no picture', async () => {

@@ -1,6 +1,6 @@
-import { Agent, type AgentTool, type AgentTurnDecision } from '@earendil-works/pi-agent-core'
+import { Agent, type AgentMessage, type AgentTool, type AgentTurnDecision } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, ImageContent, Message, UserMessage } from '@earendil-works/pi-ai'
-import { aiUsageEstimate, type AssistantEvent } from '@testready/shared'
+import { aiUsageEstimate, assistantLimits, type AssistantEvent } from '@testready/shared'
 import type { LearnerModel } from '../../ai/text/learner-model'
 import { failedStop, modelTokenUsage } from '../../ai/text/model'
 import { AiLimitError, AiProviderError } from '../../platform/web/http'
@@ -40,6 +40,14 @@ function charsOf(messages: readonly unknown[]) {
     return null
   })
   return text.length + pictures * aiUsageEstimate.pictureTokens * aiUsageEstimate.charsPerToken
+}
+/** The conversation as the model gets it: of the pictures its tools answered only the latest, since each is paid for again with every request. */
+function withLatestPictures(messages: AgentMessage[]) {
+  let left: number = assistantLimits.toolPictures
+  return [...messages].reverse().map(message => {
+    if (message.role !== 'toolResult' || !message.content.some(part => part.type === 'image') || left-- > 0) return message
+    return { ...message, content: [...message.content.filter(part => part.type !== 'image'), { type: 'text' as const, text: '(You no longer see this picture. Look again if you need it.)' }] }
+  }).reverse()
 }
 const textOf = (message: AssistantMessage) => message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
 
@@ -83,6 +91,7 @@ export async function answer(learner: Pick<LearnerModel, 'hosted' | 'remaining' 
       request = { began: Date.now(), budget, inputChars: () => charsOf(context.messages) }
       return hosted.stream(context, budget, { ...options, onResponse: response => { status = response.status } }, requests === bounds.steps || calls >= bounds.toolCalls ? 'none' : 'auto')
     },
+    transformContext: async messages => withLatestPictures(messages),
     prepareRequest: kept(async () => {
       await mayGoOn()
       signal.throwIfAborted()

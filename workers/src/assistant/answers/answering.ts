@@ -103,7 +103,7 @@ export function answeringRoutes(app: AppFetch, runs: Runs) {
         tell({ change })
       }
       const offered = [
-        ...assistantTools(acting, held, { run: question.id, changes: new AssistantChanges(scope), changed, read: text => idsIn(text).forEach(found => known.add(found)), opened: found => sources.add(found) }),
+        ...assistantTools(acting, held, { run: question.id, sees: readsPictures, changes: new AssistantChanges(scope), changed, read: text => idsIn(text).forEach(found => known.add(found)), opened: found => sources.add(found) }),
         ...skills.length ? [skillTool(skills)] : [],
       ]
       const changes = changesSomething(held)
