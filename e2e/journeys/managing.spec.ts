@@ -1,12 +1,12 @@
 import { course, lectures } from '../course.ts'
-import { expect, test, type Person } from '../people.ts'
+import { expect, Staff, test, type Person } from '../people.ts'
 import { origin } from '../site.ts'
 
 const unique = (name: string) => `${name} ${crypto.randomUUID().slice(0, 6)}`
 const permission = ({ page, words }: Person, key: 'permissionPracticeView' | 'permissionPracticeSubmit' | 'permissionPracticeAnswers' | 'permissionLearningView') =>
   page.getByRole('switch', { name: new RegExp(`^${words(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })
 
-test('an administrator makes a role, gives it to a group and invites someone into it, who may do just that', async ({ arrive, accept }) => {
+test('an administrator makes a role, gives it to a group and invites someone into it, who may do just that', async ({ arrive, accept, staff }) => {
   test.setTimeout(120_000)
   const admin = await arrive('administrator', 'organization')
   const { page, words } = admin
@@ -60,7 +60,9 @@ test('an administrator makes a role, gives it to a group and invites someone int
   await guest.open()
   await expect(guest.page.getByRole('article')).toContainText([course.title])
   await expect(guest.page.getByText(words('homeGivenBy', { group }))).toBeVisible()
-  await guest.open('/explore?kind=lectures')
+  // The courses other journeys make are there to find too, so this keeps to its own.
+  const itsLectures = `/explore?kind=lectures&course=${staff.collection}`
+  await guest.open(itsLectures)
   const locked = guest.page.getByRole('img', { name: words('courseLocked') })
   await expect(locked).toHaveCount(lectures.length)
   await guest.open('/manage/roles')
@@ -76,7 +78,7 @@ test('an administrator makes a role, gives it to a group and invites someone int
   await expect(page.getByText(words('roleChangesAll'))).toBeVisible()
   await admin.button(words('roleSave')).click()
   await expect(admin.button(words('roleSave'))).toBeDisabled()
-  await guest.open('/explore?kind=lectures')
+  await guest.open(itsLectures)
   await guest.page.reload()
   await expect(guest.link(lectures[0]!.title)).toBeVisible()
   await expect(locked).toHaveCount(0)
@@ -108,7 +110,8 @@ test('a person is found, given a role until a day, and what is done to them can 
   await admin.open('/manage/people')
   await page.getByRole('searchbox', { name: words('peopleSearch') }).fill(person.name)
   await admin.link(new RegExp(person.name)).click()
-  await expect(page.getByText(words('personReachNothing'))).toBeVisible()
+  // What everyone here has is all they have.
+  await expect(page.getByText(words('reachEveryone'))).toBeVisible()
   await admin.button(words('giveRole')).click()
   const dialog = page.getByRole('dialog')
   await dialog.locator('label').filter({ has: page.getByText(words('roleLearner'), { exact: true }) }).click()
@@ -140,4 +143,44 @@ test('a person is found, given a role until a day, and what is done to them can 
   await expect(page.getByRole('button', { name: words('personSuspend'), exact: true })).toBeVisible()
   await person.page.reload()
   await expect(person.link(course.title)).toBeVisible()
+})
+
+test('a founder sees what everyone in a new organization has, takes it away and gives it back', async ({ staff, accept }) => {
+  test.setTimeout(120_000)
+  const { slug, link } = await staff.found('Hillside School')
+  const founder = await accept('Fay Founder', link)
+  const { page, words } = founder
+  const school = await Staff.open(page.request, slug)
+  const title = unique('Astronomy')
+  await school.course(title)
+  const newcomer = await accept('Nico Newcomer', (await school.invite('Nico Newcomer')).link.url)
+  const explore = () => newcomer.page.goto(`/#/o/${slug}/explore`)
+  const card = newcomer.page.getByRole('article').filter({ has: newcomer.page.getByRole('link', { name: title }) })
+  await explore()
+  await expect(card).toContainText(words('courseLocked'))
+
+  await page.goto(`/#/o/${slug}/manage/groups`)
+  await founder.link(words('everyone')).click()
+  await expect(page.getByText(words('everyoneIntro'))).toBeVisible()
+  const take = founder.button(words('roleTakeNamed', { role: words('rolePreviewVisitor') }))
+  await expect(take).toBeVisible()
+  await founder.audit('what everyone has')
+  await take.click()
+  await expect(page.getByText(words('everyoneNone'))).toBeVisible()
+  await newcomer.page.reload()
+  await expect(newcomer.page.getByText(words('pageDenied'))).toBeVisible()
+
+  // Learners' roles alone are offered: whoever joins has them too.
+  await founder.button(words('giveRole')).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: words('giveEveryone') })).toBeVisible()
+  const role = (name: string) => dialog.locator('label').filter({ has: page.getByText(name, { exact: true }) })
+  await expect(role(words('roleLearner'))).toBeVisible()
+  await expect(role(words('roleAuthor'))).toHaveCount(0)
+  await role(words('rolePreviewVisitor')).click()
+  await founder.audit('a role for everyone')
+  await dialog.getByRole('button', { name: words('giveRole') }).click()
+  await expect(take).toBeVisible()
+  await newcomer.page.reload()
+  await expect(card).toContainText(words('courseLocked'))
 })

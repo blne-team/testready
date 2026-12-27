@@ -40,6 +40,7 @@ Each opens with one read. Lists longer than a page go on from there.
 | **People** | Find someone | Name, status and groups | Invite, open |
 | **A person** | Understand and help one person | What may be done to them now, what they can reach and why, their groups, storage used and allowed, their agents | Give roles, add to groups, change quotas, help them sign in, disconnect an agent, suspend |
 | **A group** | Run a class or a team | Members, the group's roles, its quotas | Add and remove members, give roles |
+| **Everyone**, first among the groups | Decide what comes with belonging here | The roles everyone holds, in a new organization *Preview visitor* across all of it | Give learner roles, take them away |
 | **Roles** | Decide what people may do | Every role, what it allows, and how often it is given | Make one, start from a built-in one, change or delete their own |
 | **Settings** | Set the organization up | Every section, of which they see those they may change, each with how it stands now | Save one section. One that someone else changed meanwhile keeps what they typed, and says so |
 | **Platform** | Run the installation | Organizations with their state, owners and use | Create, suspend, invite an owner |

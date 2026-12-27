@@ -216,7 +216,7 @@ There are four ways to give someone access. The write checks each limit in SQL:
 | `board.share` | *Board editor* or *Board viewer* on that board, to a member of the organization |
 | The consent page, and Settings | To one's own agent, everything one may do, or roles one holds in full at the place |
 
-**Joining a group gives its roles**, so adding a member is also giving access. Someone with `groups.members.write` can add members only to groups whose roles contain nothing but learner permissions. To add someone to a group with a staff role, they must be able to assign that role. The same holds for inviting someone into a group. The group that newly registered people join may hold learner roles only.
+**Joining a group gives its roles**, so adding a member is also giving access. Someone with `groups.members.write` can add members only to groups whose roles contain nothing but learner permissions. To add someone to a group with a staff role, they must be able to assign that role. The same holds for inviting someone into a group. The group that newly registered people join may hold learner roles only, and so may everyone in the organization: nobody chose who is among them.
 
 Other rules:
 

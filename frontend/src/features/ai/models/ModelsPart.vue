@@ -35,7 +35,7 @@ const model = computed(() => props.ai.profiles.find(entry => entry.id === props.
           <bdi>{{ entry.name }}</bdi>
           <template #detail>{{ providerName(i18n, entry.provider) }} · <bdi dir="ltr">{{ entry.model }}</bdi></template>
           <template #end>
-            <Badge v-if="entry.id === ai.defaultProfileId" :variant="ai.available ? 'default' : 'destructive'">{{ i18n.t(ai.available ? 'aiEveryone' : 'workspaceAiDefaultUnavailable') }}</Badge>
+            <Badge v-if="entry.id === ai.defaultProfileId" :variant="ai.available ? 'default' : 'destructive'">{{ i18n.t(ai.available ? 'everyone' : 'workspaceAiDefaultUnavailable') }}</Badge>
             <Badge v-if="entry.groups" variant="secondary">{{ i18n.t('aiGroupCount', { n: i18n.n(entry.groups) }, entry.groups) }}</Badge>
           </template>
         </ListRow>

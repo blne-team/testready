@@ -37,7 +37,7 @@ route('GET', '/groups/:id', 'groups.read', group, async c => {
   if (!found) return notFound(c)
   const may = (permission: Permission) => found.group.can.includes(permission)
   const [members, given, quotas] = await Promise.all([
-    may('groups.members.read') ? groups(c).members(id, '') : null, may('access.read') ? access(c).ofGroup(id, null) : null, new SettingsRepository(c.get('scope')).groupQuotas(id),
+    may('groups.members.read') ? groups(c).members(id, '') : null, may('access.read') ? access(c).givenTo(id, null) : null, new SettingsRepository(c.get('scope')).groupQuotas(id),
   ])
   return c.json({ ...found, members, access: given, ...quotas && { quotas: quotas.quotas } } satisfies GroupDetail)
 })
@@ -49,7 +49,7 @@ route('PATCH', '/groups/:id', 'groups.write', group, bodySize, async c => {
 })
 route('DELETE', '/groups/:id', 'groups.write', group, async c => await groups(c).remove(idParam(c, 'id')) ? c.body(null, 204) : unchanged(c))
 route('GET', '/groups/:id/members', 'groups.members.read', group, async c => c.json(await groups(c).members(idParam(c, 'id'), idCursor(c.req.query('cursor')) ?? '')))
-route('GET', '/groups/:id/access', 'access.read', group, async c => c.json(await access(c).ofGroup(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 3))))
+route('GET', '/groups/:id/access', 'access.read', group, async c => c.json(await access(c).givenTo(idParam(c, 'id'), sortCursor(c.req.query('cursor'), 3))))
 route('POST', '/groups/:id/members', 'groups.members.write', group, bodySize, async c => {
   const added = await groups(c).add(idParam(c, 'id'), (await parsed(c, bodies.add)).member)
   if (added === 'already_member') return fail(c, added, 409)
@@ -57,6 +57,9 @@ route('POST', '/groups/:id/members', 'groups.members.write', group, bodySize, as
 })
 route('DELETE', '/groups/:id/members/:member', 'groups.members.write', group, async c =>
   await groups(c).take(idParam(c, 'id'), idParam(c, 'member')) ? c.body(null, 204) : unchanged(c))
+
+/** The roles everyone in the organization holds, and where. */
+route('GET', '/everyone/access', 'access.read', 'organization', async c => c.json(await access(c).givenTo(c.get('scope').organization, sortCursor(c.req.query('cursor'), 3))))
 
 /** What roles contain is for whoever gives them, sees who holds them or defines them. */
 route('GET', '/roles', 'guarded', 'organization', async c => {

@@ -63,7 +63,7 @@ sequenceDiagram
   participant T as TestReady
   actor Ow as First owner
   Op->>T: Create "Acme" with limits
-  T->>T: Organization, default settings,<br/>invited membership with the Owner role
+  T->>T: Organization, default settings,<br/>invited membership with the Owner role,<br/>everyone as Preview visitor
   T-->>Op: One-time link
   Op->>Ow: Sends the link
   Ow->>T: Opens it and signs in or creates a passkey

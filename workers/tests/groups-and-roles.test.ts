@@ -122,6 +122,30 @@ describe('giving access', () => {
     expect((await org.call(await org.member('learner', 'learner'), '/roles')).status).toBe(403)
   })
 
+  it('are given to everyone in the organization by staff who may, and are learners\' alone', async () => {
+    const org = await organization()
+    const [learner, people] = [await org.member('learner'), await org.member('people', 'people-manager')]
+    const finds = await custom(org, 'Finder', 'content.discover')
+    expect((await session(org, learner)).held).toEqual([])
+    for (const role of ['preview-visitor', finds.id]) await expectStatus(give(org, org.owner, org.id, role), 204)
+    expect((await session(org, learner)).held).toEqual(['content.discover'])
+    // Whoever may see roles reads what everyone holds; to anyone else it is not there to read.
+    const given = await held(org, people, '/everyone/access')
+    expect(given.map(entry => [entry.principal.kind, entry.roleId, entry.scope.id])).toEqual(['preview-visitor', finds.id].sort().map(role => ['organization', role, org.id]))
+    expect((await org.call(learner, '/everyone/access')).status).toBe(403)
+    // It is part of what each person can reach, on their own page too, and theirs to see.
+    for (const [who, access] of [[learner, await held(org, learner, `/members/${learner.id}/access`)], [people, (await json(await org.call(people, `/members/${learner.id}`))).access.items]] as const) {
+      expect(access.map((entry: Assignment) => [entry.principal.kind, entry.roleId]).sort(), who.id).toEqual(['preview-visitor', finds.id].sort().map(role => ['organization', role]))
+    }
+    // Nobody chose who is among them, so no role gives them staff's work, and none they hold gains it.
+    for (const role of ['auditor', 'author', 'administrator']) expect((await give(org, org.owner, org.id, role)).status, role).toBe(403)
+    const widened = await org.call(org.owner, `/roles/${finds.id}`, 'PUT', { name: 'Finder', permissions: ['content.discover', 'members.read'], revision: finds.revision })
+    expect(widened.status).toBe(403)
+    expect((await take(org, learner, org.id, 'preview-visitor')).status).toBe(403)
+    for (const role of ['preview-visitor', finds.id]) await expectStatus(take(org, org.owner, org.id, role), 204)
+    expect((await session(org, learner)).held).toEqual([])
+  })
+
   it('ends when it was said to, and can be given an end later', async () => {
     const org = await organization()
     const collection = await org.collection()
