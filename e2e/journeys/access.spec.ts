@@ -2,16 +2,20 @@ import { course, lectures } from '../course.ts'
 import { expect, test } from '../people.ts'
 import { wordsOf } from '../words.ts'
 
-test('someone with no role is welcomed, and finds nothing they cannot open', async ({ arrive }) => {
+test('someone given nothing is welcomed, and finds what there is, closed to them', async ({ arrive }) => {
   const person = await arrive()
   const { page, words } = person
   await expect(page.getByRole('heading', { name: words('homeWelcome', { name: person.name }) })).toBeVisible()
-  await person.audit('home of someone with no role')
+  await person.audit('home of someone given nothing')
   await expect(page.getByText(course.title)).toBeHidden()
-  for (const path of ['/explore', '/practice', '/exams']) {
-    await person.open(path)
-    await expect(page.getByText(words('pageDenied'))).toBeVisible()
-  }
+  await person.open('/explore')
+  const card = page.getByRole('article').filter({ has: page.getByRole('link', { name: course.title }) })
+  await expect(card).toContainText(words('courseLocked'))
+  await person.link(course.title).click()
+  await expect(page.getByText(words('courseLockedNote'))).toBeVisible()
+  await expect(person.button(words('askAccess'))).toBeVisible()
+  await person.open('/manage/groups')
+  await expect(page.getByText(words('pageDenied'))).toBeVisible()
   await person.audit('a page they may not open')
 })
 
@@ -24,10 +28,10 @@ test('a role opens the course, and taking it away closes the course at once', as
   await person.link(words('homeAllLectures')).click()
   await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeVisible()
   await staff.take(person.member, 'learner')
-  person.expects(403, 404)
   await page.reload()
-  await expect(page.getByRole('heading', { name: course.title, level: 1 })).toBeHidden()
-  await expect(page.getByText(words('pageDenied'))).toBeVisible()
+  // It stays there to know of, as every course is to everyone, and to ask for.
+  await expect(page.getByText(words('courseLockedNote'))).toBeVisible()
+  await expect(person.button(words('askAccess'))).toBeVisible()
 })
 
 test('a suspended member is told so, and comes back to what they had', async ({ arrive, staff }) => {

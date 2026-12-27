@@ -22,8 +22,8 @@ const limitsAgents = (role: string) => `EXISTS (SELECT 1 FROM organization_setti
 /** SQL that is true while `principal` is an agent, whose roles are its person's to give and take. */
 const agents = (principal: string) => `(${kindOf(principal)} IS 'agent')`
 const nameTaken = (name: string, except: string) => `EXISTS (SELECT 1 FROM roles WHERE organization_id = ?1 AND name = ${name} COLLATE NOCASE AND id <> ${except})`
-/** The group that people who register join may hold learner roles only. */
-const joinedByAnyone = (principal: string) => `EXISTS (SELECT 1 FROM organization_settings WHERE organization_id = ?1 AND registration_group_id = ${principal})`
+/** Everyone in the organization (`?1` itself), and the group that people who register join, may hold learner roles only: nobody chose who is among them. */
+const joinedByAnyone = (principal: string) => `(${principal} = ?1 OR EXISTS (SELECT 1 FROM organization_settings WHERE organization_id = ?1 AND registration_group_id = ${principal}))`
 
 type AssignmentRow = { principalId: string; principalKind: Assignment['principal']['kind']; principalName: string; scopeId: string; scopeKind: ResourceKind; scopeName: string; roleId: string; roleName: string; expiresAt: number | null; removable: number }
 const assignmentFields = `given.principal_id AS principalId, ${kindOf('given.principal_id')} AS principalKind, ${resourceName('given.principal_id', kindOf('given.principal_id'))} AS principalName,
@@ -63,7 +63,7 @@ export class AccessRepository extends ScopedRepository {
   /**
    * Changes a role of the organization's own at the revision staff read, for everyone who holds it: so whatever it gains,
    * the staff member must hold and be able to give everywhere the role is given, and it gains no staff permission while
-   * the group that registering people join holds it. Where the role is the most agents may do, it gains only by a person who
+   * everyone, or the group that registering people join, holds it. Where the role is the most agents may do, it gains only by a person who
    * may change that setting.
    */
   async changeRole(id: string, { name, permissions }: RoleInput, revision: number): Promise<Role | 'name_taken' | null> {
@@ -158,13 +158,13 @@ export class AccessRepository extends ScopedRepository {
 
   /** Every role member `member` holds and where, through whom: their own, their groups', and everyone's. */
   of(member: string, cursor: SortCursor | null) {
-    return this.assignments(`given.principal_id IN (${holdersOf('?3')}) AND EXISTS (SELECT 1 FROM memberships WHERE organization_id = ?1 AND id = ?3)
+    return this.assignments(`given.principal_id IN (${holdersOf('?3')} UNION ALL SELECT ?1) AND EXISTS (SELECT 1 FROM memberships WHERE organization_id = ?1 AND id = ?3)
       AND (?3 = ${actingMember} OR ${allowed('access.read', '?1')})`, [member], cursor)
   }
 
-  /** The roles group `group` gives its members, and where. */
-  ofGroup(group: string, cursor: SortCursor | null) {
-    return this.assignments(`given.principal_id = ?3 AND ${allowed('access.read', '?3')}`, [group], cursor)
+  /** The roles given to `holder`, a group or everyone (the organization itself), and where. */
+  givenTo(holder: string, cursor: SortCursor | null) {
+    return this.assignments(`given.principal_id = ?3 AND ${allowed('access.read', '?3')}`, [holder], cursor)
   }
 
   /** What a role is given to and where, as the checks before giving it read them; null when any is not there. */

@@ -20,9 +20,10 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Dia
 import { Field, FieldLabel } from '@/ui/components/field'
 import { Input } from '@/ui/components/input'
 import { peopleApi } from '../api'
+import EveryonePanel from './EveryonePanel.vue'
 import GroupPanel from './GroupPanel.vue'
 
-/** The groups there are, and the one chosen beside them. */
+/** Everyone, and the groups there are, with the one chosen beside them. `everyone` stands for the group that nobody is put in. */
 defineProps<{ groupId?: string }>()
 const i18n = useI18nStore()
 const router = useRouter()
@@ -57,17 +58,27 @@ const { busy, message, save } = useSave((called: string, signal) => peopleApi.cr
       </Dialog>
     </template>
     <ListDetail :open="!!groupId" :label="i18n.t('navGroups')">
-      <PagedRows v-slot="{ rows }" :list="groups" :empty="{ title: 'groupsNone', detail: 'groupsNoneDetail' }">
-        <RowList>
-          <li v-for="group in rows" :key="group.id">
-            <ListRow :to="{ name: 'groups', params: { groupId: group.id } }" :current="group.id === groupId">
-              <template #media><domain.group class="size-5 shrink-0" aria-hidden="true" /></template>
-              <bdi>{{ group.name }}</bdi>
+      <div class="grid gap-6">
+        <RowList v-if="organization.may('access.read')">
+          <li>
+            <ListRow :to="{ name: 'groups', params: { groupId: 'everyone' } }" :current="groupId === 'everyone'">
+              <template #media><domain.accounts class="size-5 shrink-0" aria-hidden="true" /></template>
+              {{ i18n.t('everyone') }}
             </ListRow>
           </li>
         </RowList>
-      </PagedRows>
-      <template #detail><GroupPanel v-if="groupId" :key="groupId" :group-id="groupId" /></template>
+        <PagedRows v-slot="{ rows }" :list="groups" :empty="{ title: 'groupsNone', detail: 'groupsNoneDetail' }">
+          <RowList>
+            <li v-for="group in rows" :key="group.id">
+              <ListRow :to="{ name: 'groups', params: { groupId: group.id } }" :current="group.id === groupId">
+                <template #media><domain.group class="size-5 shrink-0" aria-hidden="true" /></template>
+                <bdi>{{ group.name }}</bdi>
+              </ListRow>
+            </li>
+          </RowList>
+        </PagedRows>
+      </div>
+      <template #detail><EveryonePanel v-if="groupId === 'everyone'" /><GroupPanel v-else-if="groupId" :key="groupId" :group-id="groupId" /></template>
     </ListDetail>
   </PageFrame>
 </template>

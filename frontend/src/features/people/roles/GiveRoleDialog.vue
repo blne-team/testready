@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import type { Assignment, NamedResource } from '@testready/shared'
+import { permissions, type Assignment, type NamedResource } from '@testready/shared'
 import RoleChoice from '@/app/access/RoleChoice.vue'
 import { preparedCourses } from '@/app/content/courses'
 import { useRead, useSave, whole } from '@/app/requests/data'
@@ -19,7 +19,7 @@ import { Spinner } from '@/ui/components/spinner'
 import { peopleApi } from '../api'
 
 /**
- * Gives a person or a group a role: where, which, and until when. The places are those this person sees, and the roles
+ * Gives a person, a group or everyone (the organization) a role: where, which, and until when. The places are those this person sees, and the roles
  * those the Worker says they may give there, so nothing offered is refused; what the chosen role allows is spelled out
  * before it is given. With `at` the place is settled, as when someone asked for it, and a learner's role is offered first.
  */
@@ -54,11 +54,13 @@ watch(open, shown => {
   giving.clear()
   place.value = props.at?.id ?? organization.current!.organization.id
 })
-watch(access, offered => {
-  if (offered && !offered.roles.some(({ id: key }) => key === chosen.value)) chosen.value = props.at && offered.roles.some(({ id: key }) => key === 'learner') ? 'learner' : ''
+/** Everyone may hold learners' roles only. */
+const roles = computed(() => props.to.kind === 'organization' ? access.value?.roles.filter(role => role.permissions.every(name => permissions[name].class === 'learner')) : access.value?.roles)
+watch(roles, offered => {
+  if (offered && !offered.some(({ id: key }) => key === chosen.value)) chosen.value = props.at && offered.some(({ id: key }) => key === 'learner') ? 'learner' : ''
 })
 
-const role = computed(() => access.value?.roles.find(entry => entry.id === chosen.value))
+const role = computed(() => roles.value?.find(entry => entry.id === chosen.value))
 /** The courses there are, when the chosen role would open all of them. */
 const widens = computed(() => role.value?.permissions.some(name => name === 'learning.view' || name === 'practice.view') ? access.value?.courses : null)
 
@@ -73,7 +75,7 @@ function give() {
     <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
       <form class="grid gap-5" novalidate @submit.prevent="give">
         <DialogHeader>
-          <DialogTitle>{{ i18n.t('giveTo', { name: to.name }) }}</DialogTitle>
+          <DialogTitle>{{ to.kind === 'organization' ? i18n.t('giveEveryone') : i18n.t('giveTo', { name: to.name }) }}</DialogTitle>
           <DialogDescription class="sr-only">{{ i18n.t('rolesIntro') }}</DialogDescription>
         </DialogHeader>
         <p v-if="at"><bdi class="font-medium">{{ at.name }}</bdi></p>
@@ -87,9 +89,9 @@ function give() {
           </NativeSelect>
         </Field>
         <WorkspaceNotice v-if="unread" tone="error" :text="i18n.t(unread)" />
-        <LoadingState v-else-if="!access" />
-        <WorkspaceNotice v-else-if="!access.roles.length" :text="i18n.t('giveNone')" />
-        <RoleChoice v-else v-model="chosen" v-model:expires-at="expiresAt" :roles="access.roles" :disabled="giving.busy.value">
+        <LoadingState v-else-if="!roles" />
+        <WorkspaceNotice v-else-if="!roles.length" :text="i18n.t('giveNone')" />
+        <RoleChoice v-else v-model="chosen" v-model:expires-at="expiresAt" :roles="roles" :disabled="giving.busy.value">
           <template v-if="widens">
             <p class="font-medium">{{ i18n.t('giveOpensAll', { courses: i18n.n(widens.published - widens.given) }) }}</p>
             <p v-if="widens.given">{{ i18n.t('giveKeepsClosed', { courses: i18n.n(widens.given) }) }}</p>

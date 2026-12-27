@@ -1,5 +1,5 @@
 import type {
-  AccessRequest, AccountLink, Assignment, GroupDetail, GroupMember, Member, MemberAiAllowance, MemberAiAllowanceInput, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
+  AccessRequest, AccountLink, Assignment, GroupDetail, GroupMember, ItemPage, Member, MemberAiAllowance, MemberAiAllowanceInput, MemberDetail, MemberGroup, MemberInvitation, MemberInvitationInput, MembershipStatus, PlaceAccess, Role, RoleInput,
 } from '@testready/shared'
 import { about } from '@/app/requests/data'
 
@@ -25,6 +25,9 @@ export const peopleApi = {
   group: (id: string) => people.one<GroupDetail>(at('groups', id)),
   groupMembers: (id: string) => people.list<GroupMember>(`${at('groups', id)}/members`),
   groupAccess: (id: string) => people.list<Assignment>(`${at('groups', id)}/access`),
+  /** The roles everyone in the organization holds: their first page, and all of them as a list. */
+  everyone: () => people.one<ItemPage<Assignment>>('/everyone/access'),
+  everyoneAccess: () => people.list<Assignment>('/everyone/access'),
   createGroup: (name: string, signal: AbortSignal) => people.send<MemberGroup>('/groups', signal, 'POST', { name }),
   renameGroup: ({ id, revision }: MemberGroup, name: string, signal: AbortSignal) => people.send<MemberGroup>(at('groups', id), signal, 'PATCH', { name, revision }),
   deleteGroup: (id: string, signal: AbortSignal) => people.send<void>(at('groups', id), signal, 'DELETE'),

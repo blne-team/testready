@@ -35,7 +35,9 @@ people register this way. See [Sign-in with Google or Microsoft](DEPLOYMENT.md#s
 - Grant learning permissions directly on an account, or through **People → Learner groups**, before or after the
   person joins. Access combines direct grants with the grants of every group the account belongs to. The account
   editor shows both the direct and the inherited grants.
-- New accounts start without protected learning permissions.
+- Everyone in a new organization can find every published course in **Explore**. What they have no role for is shown as
+  **Locked**, and they can ask for access to it. To change what everyone has, open **Manage → Groups → Everyone**. Take
+  **Preview visitor** away there to hide the courses people have no role for. Everyone can hold learners' roles only.
 - A site owner can grant or remove the manager role. Owners give managers site-wide access, group assignments or
   collection assignments with staff presets or individual grants.
 - **Generate** and **Search** appear in the navigation when the account can generate questions or search the catalog.

@@ -47,6 +47,8 @@ So a course for one class is *only people given this* with a role for that class
 
 Organizations choose the setting. They do not write conditions of their own, such as "on weekdays" or "from the campus". A policy language would need every list translated into SQL, and nobody has asked for more than this yet. When a real need comes, it becomes one more named condition.
 
+**In a new organization everyone is *Preview visitor*, across all of it.** So every published course is in everyone's Explore, *Locked* unless a role or its setting opens it, and they can ask for it. Roles only add: while everyone holds this one, no published course is hidden from anybody. An organization that wants some hidden takes it away under **Manage → Groups → Everyone**, and gives *Preview visitor* to the groups or at the courses it chooses. An organization made before this was so gives it there once.
+
 **There is one way to make something free,** and no role for it. *Preview visitor* says who may know of a course.
 
 ## Asking for access
@@ -91,6 +93,16 @@ Rows read for 200 courses of 50 lectures, with a tenth of the lectures free, bes
 | A page of Explore, for a preview visitor | 17,100 | 21,800 | 32,000 |
 | A course's page, for a preview visitor | 1,300 | 2,500 | 3,900 |
 
+That everyone may know of every course has a price too, as each course is then looked at for each person. Rows read for the same 200 courses, none of them free:
+
+| Read | Without it | With it |
+| --- | --- | --- |
+| Home, for someone given one course | 1,100 | 4,000 |
+| Home, for someone given nothing | 400 | 3,100 |
+| A page of Explore, for someone given one course | 1,300 | 7,500 |
+
+[What a read costs](courses.md#what-it-costs) says how it is kept down. The table above it was measured before that.
+
 Changing one item's setting reads that item's places and what is in it, and not the rest of the organization.
 
 ## API
@@ -99,6 +111,7 @@ Changing one item's setting reads that item's places and what is in it, and not 
 | --- | --- |
 | `PUT …/access/:resource/opening` `{ opening, expected }` | Changes the setting. Needs `content.audience.write` there |
 | `GET …/access/:resource` | Who holds roles, with the item's setting and the nearest above it. At the organization, how many courses there are and how many are only for people given them |
+| `GET …/everyone/access?cursor=` | The roles everyone in the organization holds, and where. Needs `access.read` |
 | `GET`, `PUT`, `DELETE …/requests/:item` | What opening the item takes for the person and what became of their request; ask; take it back |
 | `GET …/requests?cursor=` | The requests this person may answer |
 | `PUT …/access/:resource/:principal/:role` | Gives a role, and ends that member's requests for what it opens |

@@ -1,10 +1,11 @@
 import { courseLimits, dayMs, newId, noSubject, type Course, type CourseList, type CoursePage, type LearnerHome, type Subject } from '@testready/shared'
 import { describe, expect, it } from 'vitest'
+import { Courses } from '../src/learning/study/courses'
 import { expectStatus, json } from './helpers/api'
 import { lectureFixture } from './helpers/authoring'
-import { sql } from './helpers/fixtures'
+import { rowsRead, sql } from './helpers/fixtures'
 import { lessonSave, sampleLesson } from './helpers/lessons'
-import { organization, type TestMember, type TestOrganization } from './helpers/organizations'
+import { organization, sessionDigestOf, type TestMember, type TestOrganization } from './helpers/organizations'
 import { choices, practising, publishExam, publishSet } from './helpers/practice'
 
 /** What someone finds, and does about it. */
@@ -158,6 +159,31 @@ describe('Explore', () => {
     const rest = await courses(`?cursor=${first.nextCursor}`)
     expect([...first.items, ...rest.items].map(course => course.title)).toEqual(titles)
     expect([first.items.length, rest.nextCursor, rest.subjects]).toEqual([courseLimits.page, null, undefined])
+  })
+
+  it('asks about no lecture by itself for someone who may know of every course, and finds the courses once', async () => {
+    const org = await organization()
+    const [courses, each] = [30, 40]
+    for (let made = 0; made < courses; made++) {
+      const collection = await org.collection(`Course ${made}`)
+      const learning = await org.learning(collection)
+      const shelf = newId()
+      await sql(`INSERT INTO resources (organization_id, id, kind, parent_id) VALUES (?, ?, 'module', ?)`, org.id, shelf, learning)
+      await sql(`INSERT INTO learning_modules (organization_id, id, learning_id, draft, published_revision, publication) VALUES (?, ?, ?, '{}', 0, '{}')`, org.id, shelf, learning)
+      const ids = JSON.stringify(Array.from({ length: each }, () => newId()))
+      await sql(`INSERT INTO resources (organization_id, id, kind, parent_id) SELECT ?, value, 'lecture', ? FROM json_each(?)`, org.id, shelf, ids)
+      await sql(`INSERT INTO learning_lectures (organization_id, id, learning_id, module_id, draft, published_revision, publication, published_module_id) SELECT ?1, value, ?2, ?3, '{}', 0, '{}', ?3 FROM json_each(?4)`, org.id, learning, shelf, ids)
+      await org.open(collection)
+    }
+    await org.give(org.id, 'preview-visitor')
+    const visitor = await org.member('visitor')
+    const session = await sessionDigestOf(visitor)
+    let list: CourseList | undefined
+    const read = await rowsRead(async db => { list = await new Courses({ db, organization: org.id, session } as never).list(null, {}) })
+    expect(list).toMatchObject({ subjects: [{ subject: null, courses }] })
+    expect(list!.items.map(course => [course.opens, course.counts.lectures])).toEqual(Array(courseLimits.page).fill(['none', each]))
+    // A lecture is counted with its module, and each course is found with a few rows more.
+    expect(read).toBeLessThan(courseLimits.page * each * 3 + courses * 40)
   })
 })
 

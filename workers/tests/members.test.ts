@@ -34,6 +34,23 @@ describe('creating an organization', () => {
     expect((await create(undefined)).status).toBe(401)
   })
 
+  it('lets everyone who joins know of every course and open none, until staff decide otherwise', async () => {
+    const { organization: created, ownerLink } = await json(await create((await operator()).cookie), 201)
+    const owner = await claimLink(linkToken(ownerLink.url))
+    const as = (cookie: string | undefined, path: string, method = 'GET', body?: unknown) => call(`${api}/orgs/${created.id}${path}`, { cookie, method, body })
+    const { collection } = await json(await as(owner.cookie, '/collections', 'POST', { title: 'Physics' }), 201)
+    const { link } = await json(await as(owner.cookie, '/members', 'POST', { name: 'Newcomer', email: null, groupIds: [] }), 201)
+    const newcomer = await claimLink(linkToken(link.url))
+    const courses = async () => (await json(await as(newcomer.cookie, '/courses'))).items.map((course: { title: string; opens: string }) => [course.title, course.opens])
+    // One that is not open to learners yet is not theirs to know of.
+    expect(await courses()).toEqual([])
+    await expectStatus(as(owner.cookie, `/collections/${collection.id}/publication`, 'PUT'), 200)
+    expect(await courses()).toEqual([['Physics', 'none']])
+    expect((await json(await as(newcomer.cookie, '/session'))).held).toEqual(['content.discover'])
+    await expectStatus(as(owner.cookie, `/access/${created.id}/${created.id}/preview-visitor`, 'DELETE'), 204)
+    expect(await courses()).toEqual([])
+  })
+
   it('needs an address no other organization has, in the form of an address', async () => {
     const { cookie } = await operator()
     const slug = `taken-${newId().slice(-12)}`

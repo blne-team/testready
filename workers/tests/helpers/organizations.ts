@@ -15,13 +15,17 @@ export async function operator(subject = 'operator') {
 /** A person in an organization: their account, their member id and space (one id), and a browser signed in to it. */
 export interface TestMember { account: string; id: string; cookie: string }
 
-/** An organization of its own for a test, with an owner, made through the API, and ways to set people up in it directly. */
+/**
+ * An organization of its own for a test, with an owner, made through the API, and ways to set people up in it directly. What
+ * everyone holds in a new one is taken away, so that people have what the test gives them and nothing else.
+ */
 export async function organization(name = 'Acme') {
   const slug = `org-${newId().slice(-12)}`
   const created: CreatedOrganization = await json(await call(`${api}/platform/organizations`, {
     cookie: (await operator()).cookie, method: 'POST', body: { name, slug, owner: { name: 'Olivia Owner', email: null } },
   }), 201)
   const { id } = created.organization
+  await run('DELETE FROM role_assignments WHERE organization_id = ?1 AND principal_id = ?1', id)
   const { response, cookie } = await claimLink(linkToken(created.ownerLink.url))
   await expectStatus(response, 204)
   const joined = (await env.DB.prepare('SELECT id, account_id AS account FROM memberships WHERE organization_id = ?').bind(id).first<{ id: string; account: string }>())!

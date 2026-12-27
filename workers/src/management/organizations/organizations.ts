@@ -31,6 +31,8 @@ export async function createOrganization(db: D1Database, { actor, session, origi
     personalRoleStatement(db, id, owner),
     db.prepare(`INSERT INTO role_assignments (organization_id, principal_id, scope_id, role_id, created_at) SELECT organization_id, id, ?1, 'owner', ?3 FROM resources WHERE organization_id = ?1 AND id = ?2`)
       .bind(id, owner, now),
+    // Everyone may know of every course, and asks for what is closed to them. It is a role like any other, which staff can take away.
+    db.prepare(`INSERT INTO role_assignments (organization_id, principal_id, scope_id, role_id, created_at) SELECT ?1, ?1, ?1, 'preview-visitor', ?2 WHERE ${created}`).bind(id, now),
     platformAudit(db, actor, { action: 'organization.created', target: id, detail: { name: input.name, slug: input.slug } }, { sql: created, args: [id] }),
     db.prepare(issueInvitationSql('?1', '?2', 'member.organization_id = ?3 AND member.id = ?4')).bind(tokenDigest, now, id, owner),
   ])

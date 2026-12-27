@@ -46,25 +46,31 @@ const heldScopes = (which: string) => `SELECT scope_id FROM holdings WHERE permi
 /**
  * The tables of a statement about courses, after `withMe`: `courses` has a row for each open course the person may know of.
  * Its `opens` is 2 for a course that opens as a whole, 1 in part and 0 not at all; `views` whether all its lectures open;
- * `home` whether it is on their Home, `studied` when they were last in it, and `given` whether it was given to them in
- * particular, through group `through`.
+ * `known` whether they may know of all that is in it; `home` whether it is on their Home, `studied` when they were last in it,
+ * and `given` whether it was given to them in particular, through group `through`.
  *
  * What someone holds is a few rows, read once (`holdings`). They lead to the courses with a part that may open (`inside`), as
  * the items with an opening of their own do, which also say what stays closed to them (`shut`): the many lectures of an
- * organization are never each asked about. What they did is found from their own progress and, in each course, their newest
- * attempt, so none of it is a record to keep. A course is on their Home if they chose so, and else if it was given to them.
+ * organization are never each asked about. Nor is a course that nothing they hold could open: `near` finds whether a role at it
+ * or in it does, something free in it, or a role across the organization (`across`) that opens more than what is free. What they
+ * did is found from their own progress and, in each course, their newest attempt, so none of it is a record to keep. A course is
+ * on their Home if they chose so, and else if it was given to them.
  */
 export const courseTables = `holdings AS MATERIALIZED (${holdings([...studying, 'content.discover'])}),
   inside AS MATERIALIZED (${placesOf(heldScopes("IN ('learning.view', 'practice.view')"))}),
   heard AS MATERIALIZED (${placesOf(heldScopes("= 'content.discover'"))}),
-  asked AS MATERIALIZED (SELECT c.id, ${heldAt('learning.view', 'c.id')} AS views, ${heldAt('practice.view', 'c.id')} AS practises, c.id IN (SELECT scope_id FROM inside) OR ${freeInside('c.id')} AS inside,
-      EXISTS (SELECT 1 FROM resource_scopes shut INDEXED BY resource_scopes_opening CROSS JOIN resources own ON own.organization_id = ?1 AND own.id = shut.resource_id
+  across AS MATERIALIZED (SELECT COUNT(*) > 0 AS held, IFNULL(MAX(permission <> 'content.discover' AND state IN (0, 2)), 0) AS wide, IFNULL(MAX(permission = 'content.discover'), 0) AS known FROM holdings WHERE scope_id = ?1),
+  near AS MATERIALIZED (SELECT c.id, c.id IN (SELECT scope_id FROM inside) OR ${freeInside('c.id')} AS inside, across.wide, across.known OR c.id IN (${heldScopes("= 'content.discover'")}) AS known
+    FROM across CROSS JOIN collections c WHERE c.organization_id = ?1 AND c.published_at IS NOT NULL AND c.archived_at IS NULL
+      AND (across.held OR c.id IN (SELECT scope_id FROM inside) OR c.id IN (SELECT scope_id FROM heard))),
+  asked AS MATERIALIZED (SELECT c.id, (c.inside OR c.wide) AND ${heldAt('learning.view', 'c.id')} AS views, (c.inside OR c.wide) AND ${heldAt('practice.view', 'c.id')} AS practises, c.inside, c.known,
+      (c.inside OR c.wide) AND EXISTS (SELECT 1 FROM resource_scopes shut INDEXED BY resource_scopes_opening CROSS JOIN resources own ON own.organization_id = ?1 AND own.id = shut.resource_id
         WHERE shut.organization_id = ?1 AND shut.scope_id = c.id AND shut.opening = 'given' AND own.id <> c.id AND ${publishedItem('own')}
           AND NOT CASE WHEN own.kind IN ('set', 'exam') THEN ${heldAt('practice.view', 'own.id')} ELSE ${heldAt('learning.view', 'own.id')} END) AS shut
-    FROM collections c WHERE c.organization_id = ?1 AND c.published_at IS NOT NULL AND c.archived_at IS NULL
-      AND (EXISTS (SELECT 1 FROM holdings WHERE scope_id = ?1) OR c.id IN (SELECT scope_id FROM inside) OR c.id IN (SELECT scope_id FROM heard))),
-  reached AS MATERIALIZED (SELECT id, views AND NOT shut AS views, CASE WHEN (views OR practises) AND NOT shut THEN 2 WHEN (views OR practises OR inside) AND ${partOpens('asked.id')} THEN 1
-      WHEN ?1 IN (${heldScopes("= 'content.discover'")}) OR id IN (SELECT scope_id FROM heard) THEN 0 END AS opens FROM asked),
+    FROM near c),
+  reached AS MATERIALIZED (SELECT id, views AND NOT shut AS views, known,
+      CASE WHEN (views OR practises) AND NOT shut THEN 2 WHEN (views OR practises OR inside) AND ${partOpens('asked.id')} THEN 1
+      WHEN known OR id IN (SELECT scope_id FROM heard) THEN 0 END AS opens FROM asked),
   given AS MATERIALIZED (SELECT place.scope_id AS id, CASE WHEN COUNT(*) = COUNT(held.group_id) THEN MIN(held.group_id) END AS through
     FROM (${givenTo(me, studying)}) held CROSS JOIN resource_scopes place ON place.organization_id = ?1 AND place.resource_id = held.scope_id WHERE place.scope_id IN (SELECT id FROM reached) GROUP BY place.scope_id),
   studied AS MATERIALIZED (SELECT id, MAX(at) AS at FROM (
@@ -72,7 +78,7 @@ export const courseTables = `holdings AS MATERIALIZED (${holdings([...studying, 
         WHERE lp.organization_id = ?1 AND lp.member_id = ${me}
       UNION ALL SELECT reached.id, (SELECT MAX(a.updated_at) FROM attempts a WHERE a.organization_id = ?1 AND a.member_id = ${me} AND a.collection_id = reached.id) FROM reached)
     WHERE at IS NOT NULL GROUP BY id),
-  courses AS MATERIALIZED (SELECT reached.id, reached.opens, reached.views, given.id IS NOT NULL AS given, given.through, studied.at AS studied, chosen.chosen_at,
+  courses AS MATERIALIZED (SELECT reached.id, reached.opens, reached.views, reached.known, given.id IS NOT NULL AS given, given.through, studied.at AS studied, chosen.chosen_at,
       reached.opens > 0 AND IFNULL(chosen.shown, given.id IS NOT NULL) AS home
     FROM reached LEFT JOIN given ON given.id = reached.id LEFT JOIN studied ON studied.id = reached.id
       LEFT JOIN home_courses chosen ON chosen.organization_id = ?1 AND chosen.member_id = ${me} AND chosen.collection_id = reached.id
@@ -107,8 +113,8 @@ export function within({ courses, subject, q }: Within, c: string, title: string
   return { sql: parts.join(' AND ') || '1', args }
 }
 
-/** In a course that opens as a whole everything is there to find; in another, `item` is asked about. */
-export const found = (item: string, permission: 'learning.view' | 'practice.view') => `(courses.opens = 2 OR ${heldAt(permission, item)} OR ${heldAt('content.discover', item)})`
+/** In a course that opens as a whole, or that they may know all of, everything is there to find; in another, `item` is asked about. */
+export const found = (item: string, permission: 'learning.view' | 'practice.view') => `(courses.opens = 2 OR courses.known OR ${heldAt(permission, item)} OR ${heldAt('content.discover', item)})`
 /** Lecture `l` of course `courses` opens for them. */
 export const lectureViewed = `(courses.views OR ${heldAt('learning.view', 'l.id')})`
 /** The columns of a `Course`, of a row of `courses` and its collection `c`. */

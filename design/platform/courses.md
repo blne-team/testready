@@ -100,14 +100,14 @@ Rows read in D1, for a member who may open all of 200 courses of 50 lectures eac
 
 | Read | Rows |
 | --- | --- |
-| Home | about 5,000 |
-| A page of Explore (24 courses) | about 24,000 |
+| Home | about 4,500 |
+| A page of Explore (24 courses) | about 12,000 |
 | A course's page | 2,000 to 3,000 |
 | Lectures by a word, in every course | about 53,000 |
 | Lectures by a word, in one course | about 3,000 |
 | Study materials by a word, in 200 materials of 40 passages | 4,000 for a word in a tenth of them, 25,000 for one in all |
 
-The first version read 900,000 for Home and 3.6 million for Explore. What brought it down: the roles are read once for a request, the tables are joined in a fixed order (`CROSS JOIN`) by a named index, since D1 keeps no statistics to choose by, and counting begins at the courses on the page.
+The first version read 900,000 for Home and 3.6 million for Explore. What brought it down: the roles are read once for a request, the tables are joined in a fixed order (`CROSS JOIN`) by a named index, since D1 keeps no statistics to choose by, and counting begins at the courses on the page. Finding the courses is most of what is left, so a page and its subjects are read in one statement. No lecture is asked about by itself in a course that someone may know all of, and no course that nothing they hold could open.
 
 **Search reads the titles that are reachable.** It finds any part of a word, two-character words in Chinese, Japanese and Korean too. A search table of titles becomes worth its upkeep if organizations grow well beyond this size.
 
