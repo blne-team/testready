@@ -332,6 +332,45 @@ describe('prepared lecture narration', () => {
     expect(await stored(replacement)).not.toBeNull()
     expect(await claimsOf(lecture)).toEqual([replacement])
   })
+
+  it('sweeps a clip that several lectures said once the last of them says something else', async () => {
+    const { org, lecture, module, lectureDetails, revision, author } = await spokenFixture()
+    const [text, sibling] = [ownText(), newId()]
+    await expectStatus(author(`/lectures/${sibling}`, 'PUT', { ...lectureDetails, moduleId: module, revision: null }), 200)
+    const write = (id: string, at: number, said: string) => expectStatus(author(`/lectures/${id}/lesson`, 'PUT', lessonSave(at, saying(said))), 200)
+    await write(lecture, revision, text)
+    await write(sibling, 0, text)
+    for (const id of [lecture, sibling]) await prepareAll(author, id)
+    const [clip] = await claimsOf(lecture)
+    expect(await claimsOf(sibling)).toContain(clip)
+    const stored = () => env.FILES.head(`${org.id}/${clip}`)
+
+    // They change on different days. In between, the one that changed first is not looked at again.
+    await write(lecture, revision + 1, ownText())
+    await sweepLater()
+    expect([(await claimsOf(lecture)).includes(clip!), (await claimsOf(sibling)).includes(clip!)]).toEqual([false, true])
+    expect(await stored()).not.toBeNull()
+    await write(sibling, 1, ownText())
+    await sweepLater()
+    expect(await stored()).toBeNull()
+  })
+
+  it('keeps a clip whose text is taken out and put back before the sweep, and drops those of a page taken out', async () => {
+    const { org, lecture, revision, author } = await spokenFixture()
+    const text = ownText()
+    const said = saying(text)
+    const more = { ...firstPage(said), id: 'more', regions: [{ id: 'more-notes', kind: 'flow' as const, box: { x: 0, y: 0, width: 100, height: 100 } }],
+      objects: [{ id: 'more-words', region: 'more-notes', kind: 'text' as const, text: 'More.', color: 'ink' as const }], steps: [{ id: 'more-step', say: ownText('One more thing.'), ops: [{ op: 'add' as const, id: 'more-words' }] }] }
+    const write = (at: number, lesson: LessonDocument) => expectStatus(author(`/lectures/${lecture}/lesson`, 'PUT', lessonSave(at, lesson)), 200)
+    await write(revision, { ...said, pages: [...said.pages, more] })
+    await prepareAll(author, lecture)
+    const clips = (await draftLecture(author, lecture)).narration!
+    await write(revision + 1, { ...saying(ownText()), pages: [...saying(ownText()).pages, more] })
+    await write(revision + 2, said)
+    await sweepLater()
+    expect(await claimsOf(lecture)).toEqual(clips.s1!.clips)
+    expect(await env.FILES.head(`${org.id}/${clips['more-step']!.clips[0]}`)).toBeNull()
+  })
 })
 
 /** A word of letters no other test says, for narration written as it is spoken. */

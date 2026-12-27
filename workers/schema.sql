@@ -771,6 +771,22 @@ CREATE TABLE lecture_narration (
   FOREIGN KEY (organization_id, clip) REFERENCES stored_files(organization_id, key) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX lecture_narration_clip ON lecture_narration(organization_id, clip);
+-- Lectures with a page rewritten or taken away since the daily sweep, which alone may no longer say a clip they name.
+CREATE TABLE rewritten_lectures (
+  organization_id TEXT NOT NULL, lecture_id TEXT NOT NULL,
+  PRIMARY KEY (organization_id, lecture_id),
+  FOREIGN KEY (organization_id, lecture_id) REFERENCES learning_lectures(organization_id, id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER lecture_pages_rewritten AFTER UPDATE OF page ON lecture_pages WHEN new.page IS NOT old.page BEGIN
+  INSERT INTO rewritten_lectures (organization_id, lecture_id) SELECT new.organization_id, new.lecture_id
+    WHERE NOT EXISTS (SELECT 1 FROM rewritten_lectures WHERE organization_id = new.organization_id AND lecture_id = new.lecture_id);
+END;
+-- The pages of a deleted lecture go after it, and leave nothing to look at.
+CREATE TRIGGER lecture_pages_removed AFTER DELETE ON lecture_pages BEGIN
+  INSERT INTO rewritten_lectures (organization_id, lecture_id) SELECT organization_id, id FROM learning_lectures
+    WHERE organization_id = old.organization_id AND id = old.lecture_id
+      AND NOT EXISTS (SELECT 1 FROM rewritten_lectures WHERE organization_id = old.organization_id AND lecture_id = old.lecture_id);
+END;
 -- When each word of a clip is said, copied from the stored audio's own metadata.
 CREATE TABLE narration_times (
   organization_id TEXT NOT NULL, clip TEXT NOT NULL, words TEXT NOT NULL,

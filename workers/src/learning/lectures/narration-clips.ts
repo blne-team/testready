@@ -71,15 +71,25 @@ export const narrationOf = (scope: Pick<Scope, 'db' | 'organization'>, speech: N
 export const says = (lecture: string, copy: LessonCopy, text: string, organization?: string) =>
   `EXISTS (SELECT 1 FROM ${lessonStepsOf(lecture, copy, organization)} WHERE instr(json_extract(step.value, '$.say'), ${text}) > 0)`
 
-/** The draft or the publication of lecture `l` says the text of claim `n`. */
-export const lectureSays = (l = 'l', n = 'n') => `(${(['draft', 'publication'] as const).map(copy => says(`${l}.id`, copy, `${n}.said`, `${n}.organization_id`)).join(' OR ')})`
+/** The draft or the publication of lecture `lecture` (a SQL expression) says the text of claim `n`. */
+export const lectureSays = (lecture = 'l.id') => `(${(['draft', 'publication'] as const).map(copy => says(lecture, copy, 'n.said', 'n.organization_id')).join(' OR ')})`
 
 /**
  * Prepared lesson narration: stored files, one clip per part of a step's narration, content-addressed by the SHA-256 of
  * what decides its audio, so identical narration is synthesized once and shared; each lecture whose lesson says a clip
- * names it (`lecture_narration`). SQL on the claim `file`: a lecture naming it says its text in its draft or publication.
- * It names its index: without statistics SQLite would read every clip of the organization for each one, and the daily
- * sweep alone would take more rows than D1's Free plan has in a day.
+ * names it (`lecture_narration`). SQL on the claim `file`: a lecture names it. It names its index: without statistics
+ * SQLite would read every clip of the organization for each one, and the daily sweep alone would take more rows than D1's
+ * Free plan has in a day.
  */
-export const narrationClipUse = `EXISTS (SELECT 1 FROM lecture_narration n INDEXED BY lecture_narration_clip JOIN learning_lectures l ON l.organization_id = n.organization_id AND l.id = n.lecture_id
-  WHERE n.organization_id = file.organization_id AND n.clip = file.key AND ${lectureSays('l', 'n')})`
+export const narrationClipUse = `EXISTS (SELECT 1 FROM lecture_narration n INDEXED BY lecture_narration_clip
+  WHERE n.organization_id = file.organization_id AND n.clip = file.key)`
+
+/**
+ * Takes from the lectures rewritten since the last run the clips that neither their draft nor their publication says any
+ * more. A lecture names a clip only while it says it, so the others have none to look for.
+ */
+export const forgetUnsaidClips = (db: D1Database) => db.batch([
+  db.prepare(`DELETE FROM lecture_narration AS n WHERE (n.organization_id, n.lecture_id) IN (SELECT organization_id, lecture_id FROM rewritten_lectures)
+    AND NOT ${lectureSays('n.lecture_id')}`),
+  db.prepare('DELETE FROM rewritten_lectures'),
+])

@@ -5,7 +5,7 @@ import { materialFileUse } from '../../catalog/materials/materials'
 import { questionImageUse } from '../../catalog/questions/question-images'
 import { conversationPictureUse } from '../../teaching/conversation-pictures'
 import { lectureMediaUse } from '../lectures/lecture-media'
-import { narrationClipUse } from '../lectures/narration-clips'
+import { forgetUnsaidClips, narrationClipUse } from '../lectures/narration-clips'
 
 /** SQL on the claim `file`: a draft the assistant changed shows it again once the change is undone, which it still can be. */
 const undoUse = `EXISTS (SELECT 1 FROM assistant_change_files shown JOIN assistant_changes change ON change.organization_id = shown.organization_id AND change.id = shown.change_id AND change.state = 'done'
@@ -24,7 +24,10 @@ const fileUses = {
 } as const satisfies Record<StoredFileKind, string>
 
 /** The daily sweep of every stored file, with each kind's use. */
-export const removeUnusedFiles = (env: Bindings) => sweepStoredFiles(env, fileUses)
+export async function removeUnusedFiles(env: Bindings) {
+  await forgetUnsaidClips(env.DB)
+  await sweepStoredFiles(env, fileUses)
+}
 
 /**
  * SQL: the bytes of files member `member` keeps (`FileUse`), which their file quota bounds: the
