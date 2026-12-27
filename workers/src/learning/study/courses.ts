@@ -6,30 +6,44 @@ import { sortCursorOf, type SortCursor } from '../../platform/web/request'
 
 const from = `${courseFrom} LEFT JOIN ${subjects} subject ON subject.id = c.subject_id`
 /** A list goes by subject, in the organization's order with those in none last, then by title. */
-const order = ['subject.position IS NULL', 'IFNULL(subject.position, 0)', 'c.title COLLATE NOCASE', 'c.id']
+const order = (position: string) => [`${position} IS NULL`, `IFNULL(${position}, 0)`, 'c.title COLLATE NOCASE', 'c.id'].join(', ')
+const listOrder = order('subject.position')
 const lectureOrder = ['c.title COLLATE NOCASE', 'c.id', "json_extract(g.publication, '$.title') COLLATE NOCASE", 'g.id', "json_extract(shelf.publication, '$.position')", 'shelf.id', "json_extract(l.publication, '$.position')", 'l.id']
 
 /** The courses a person can reach, and those on their Home. */
 export class Courses extends ScopedRepository {
-  /** How many courses there are for them in each subject. */
-  private bySubject() {
-    return this.prepare(`${withMe}, ${courseTables} SELECT iif(subject.id IS NULL, NULL, json_object('id', subject.id, 'name', subject.name)) AS subject, COUNT(*) AS courses ${from}
-      GROUP BY subject.id ORDER BY subject.position IS NULL, subject.position`)
+  /**
+   * The rows of `page`, a SELECT from `courses`, in the order of its `place`, with how many courses there are for them in each
+   * subject. It is one statement, since most of what either reads is finding the courses.
+   */
+  private async withSubjects<Row extends { id: string }>(page: string, ...args: unknown[]) {
+    const { results } = await this.prepare(`${withMe}, ${courseTables}, page AS MATERIALIZED (${page})
+      SELECT page.*, (SELECT json_group_array(json_object('subject', json(counted.subject), 'courses', counted.courses)) FROM (
+          SELECT iif(subject.id IS NULL, NULL, json_object('id', subject.id, 'name', subject.name)) AS subject, COUNT(*) AS courses ${from}
+          GROUP BY subject.id ORDER BY subject.position IS NULL, subject.position) counted) AS counted
+      FROM (SELECT 1) LEFT JOIN page ORDER BY page.place`, ...args).all<(Row | { id: null }) & { counted: string }>()
+    return {
+      rows: results.filter((row): row is Row & { counted: string } => row.id !== null).map(({ counted: _counted, ...row }) => row as unknown as Row),
+      subjects: JSON.parse(results[0]!.counted) as SubjectCourses[],
+    }
   }
 
   async list(cursor: SortCursor | null, filter: Within): Promise<CourseList> {
+    type Row = CourseRow & { position: number | null; place: number }
     const after = cursor ?? []
     const only = within(filter, 'c.id', 'c.title', 3 + after.length)
-    const [found, counted] = await this.db.batch([
-      this.prepare(`${withMe}, ${courseTables} SELECT ${courseFields}, subject.position ${from} WHERE ${only.sql} AND ${cursor ? `(${order.join(', ')}) > (?3, ?4, ?5, ?6)` : '1'}
-        ORDER BY ${order.join(', ')} LIMIT ${courseLimits.page + 1}`, ...after, ...only.args),
-      ...cursor ? [] : [this.bySubject()],
-    ])
-    const { page, last } = pageOf(found!.results as (CourseRow & { position: number | null })[], courseLimits.page)
+    // What is in a course is counted for those on the page alone, so they are chosen first.
+    const found = `SELECT ${courseFields}, courses.position, ROW_NUMBER() OVER (ORDER BY ${order('courses.position')}) AS place
+      FROM (SELECT courses.*, subject.position ${from} WHERE ${only.sql} AND ${cursor ? `(${listOrder}) > (?3, ?4, ?5, ?6)` : '1'}
+      ORDER BY ${listOrder} LIMIT ${courseLimits.page + 1}) courses JOIN collections c ON c.organization_id = ?1 AND c.id = courses.id`
+    // The subjects are said once, with the first page.
+    const read = cursor ? { rows: (await this.prepare(`${withMe}, ${courseTables} ${found} ORDER BY place`, ...after, ...only.args).all<Row>()).results, subjects: undefined }
+      : await this.withSubjects<Row>(found, ...only.args)
+    const { page, last } = pageOf(read.rows, courseLimits.page)
     return {
-      items: page.map(({ position: _position, ...row }) => courseOf(row)),
+      items: page.map(({ position: _position, place: _place, ...row }) => courseOf(row)),
       nextCursor: last ? sortCursorOf(last.position === null ? 1 : 0, last.position ?? 0, last.title, last.id) : null,
-      ...counted && { subjects: subjectsOf(counted.results as SubjectRow[]) },
+      ...read.subjects && { subjects: read.subjects },
     }
   }
 
@@ -40,19 +54,16 @@ export class Courses extends ScopedRepository {
 
   /** The courses on the member's Home: those given to them and not begun, the others with the last used first, and the subjects there are to look in. */
   async home(): Promise<Pick<LearnerHome, 'given' | 'courses' | 'total' | 'subjects'>> {
-    const [home, counted] = await this.db.batch([
-      this.prepare(`${withMe}, ${courseTables} SELECT ${courseFields}, (SELECT name FROM groups WHERE organization_id = ?1 AND id = courses.through) AS "group", courses.fresh, courses.total
+    type Row = CourseRow & { group: string | null; fresh: number; total: number; place: number }
+    const { rows, subjects } = await this.withSubjects<Row>(`SELECT ${courseFields}, (SELECT name FROM groups WHERE organization_id = ?1 AND id = courses.through) AS "group", courses.fresh, courses.total, courses.place
         FROM (SELECT *, COUNT(*) OVER () AS total, ROW_NUMBER() OVER (PARTITION BY fresh ORDER BY used DESC, id) AS place
           FROM (SELECT *, given AND studied IS NULL AND chosen_at IS NULL AS fresh, MAX(IFNULL(studied, 0), IFNULL(chosen_at, 0)) AS used FROM courses WHERE home)) courses
           JOIN collections c ON c.organization_id = ?1 AND c.id = courses.id
-        WHERE courses.place <= ${courseLimits.home} ORDER BY courses.fresh, courses.place`),
-      this.bySubject(),
-    ])
-    const rows = home!.results as (CourseRow & { group: string | null; fresh: number; total: number })[]
-    const read = rows.map(({ group, fresh, total, ...row }) => ({ course: courseOf(row), group, fresh: fresh === 1, total }))
+        WHERE courses.place <= ${courseLimits.home}`)
+    const read = rows.map(({ group, fresh, total, place: _place, ...row }) => ({ course: courseOf(row), group, fresh: fresh === 1, total }))
     return {
       given: read.filter(({ fresh }) => fresh).map(({ course, group }): GivenCourse => ({ ...course, group })), courses: read.filter(({ fresh }) => !fresh).map(({ course }) => course),
-      total: read[0]?.total ?? 0, subjects: subjectsOf(counted!.results as SubjectRow[]),
+      total: read[0]?.total ?? 0, subjects,
     }
   }
 
@@ -82,6 +93,3 @@ export class Courses extends ScopedRepository {
     return course && course.opens !== 'none' ? course : null
   }
 }
-
-type SubjectRow = { subject: string | null; courses: number }
-const subjectsOf = (rows: SubjectRow[]): SubjectCourses[] => rows.map(({ subject, courses }) => ({ subject: subject === null ? null : JSON.parse(subject), courses }))
